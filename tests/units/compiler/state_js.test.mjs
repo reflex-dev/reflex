@@ -731,13 +731,20 @@ test("hot reload before the microtask runs prevents speculative setup", async ()
 
 test("blocked session storage rejects the connect, not speculative setup", async () => {
   const app = await setup();
+  const blocked = new Error("storage blocked");
   app.window.sessionStorage.getItem = () => {
-    throw new Error("storage blocked");
+    throw blocked;
   };
   // The warmed transport carries no token, so it never reads session storage.
   app.flush();
   assert.equal(app.sockets.length, 1);
-  await assert.rejects(app.connect(), new Error("storage blocked"));
+  await assert.rejects(
+    app.connect(),
+    (error) =>
+      error.code === "storage_blocked" &&
+      error.cause === blocked &&
+      /site storage is blocked/i.test(error.message),
+  );
   assert.equal(app.sockets[0].namespaceConnects, 0);
 });
 
