@@ -18,6 +18,11 @@ from reflex_components_radix.primitives.dialog import (
 
 
 def _trigger() -> Component:
+    """Create a dialog trigger around an unstyled button.
+
+    Returns:
+        The dialog trigger.
+    """
     return DialogTrigger.create(Button.create("Open"), as_child=True)
 
 
@@ -53,7 +58,11 @@ def _trigger() -> Component:
     ],
 )
 def test_dialog_parts_inside_root(children: Callable[[], list[Component]]) -> None:
-    """Radix only needs the parts inside the root, with or without a portal."""
+    """Radix only needs the parts inside the root, with or without a portal.
+
+    Args:
+        children: Creates the parts to place in the root.
+    """
     parts = children()
     root = DialogRoot.create(*parts)
 
