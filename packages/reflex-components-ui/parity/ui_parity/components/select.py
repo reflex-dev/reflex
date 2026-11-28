@@ -374,6 +374,10 @@ def _open_list(run: Run, trigger: str, key: str = "Enter") -> None:
     page.keyboard.press(key)
     page.locator(LIST).wait_for()
     page.wait_for_function("document.activeElement.getAttribute('role') === 'option'")
+    # Radix listens for a pointer outside the list from a timer it sets when
+    # the list mounts, and a browser may deliver a click before that timer:
+    # one turn of the timers puts the listener in place.
+    page.evaluate("() => new Promise((resolve) => setTimeout(resolve, 0))")
 
 
 def _wait_for_closed(run: Run) -> None:
