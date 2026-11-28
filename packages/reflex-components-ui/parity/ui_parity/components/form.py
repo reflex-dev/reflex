@@ -225,11 +225,13 @@ def _invalid(run: Run) -> None:
     assert page.evaluate(FOCUSED) == "email"
     assert page.locator("#submissions").text_content() == "0"
     assert page.locator("#email-field").get_attribute("data-invalid") is not None
-    described = _control(run, "email").get_attribute("aria-describedby") or ""
-    assert [
-        page.locator(f"[id='{message}']").text_content()
-        for message in described.split()
-    ] == ["Email is needed", "Outside"]
+    # Radix links the messages to the control from an effect, after they show.
+    page.wait_for_function(
+        "expected => (document.querySelector(\"#form [name='email']\")"
+        ".getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)"
+        ".map(id => document.getElementById(id)?.textContent).join('|') === expected",
+        arg="Email is needed|Outside",
+    )
 
 
 @CONTRACT.step("a change forgets the reason, and leaving the control reads it again")
