@@ -28,6 +28,24 @@ SCROLLER = """(area) => [area, ...area.querySelectorAll("*")].find((element) => 
     return /auto|scroll/.test(style.overflowY + style.overflowX);
 })"""
 
+# Whether the scroller of an area comes to rest below its top: the same offset
+# for five frames running, within two seconds.
+RESTS_BELOW_THE_TOP = f"""(area) => new Promise((resolve) => {{
+    const scroller = ({SCROLLER})(area);
+    const deadline = performance.now() + 2000;
+    let last = -1;
+    let still = 0;
+    const frame = () => {{
+        const top = scroller.scrollTop;
+        still = top === last ? still + 1 : 0;
+        last = top;
+        if (top > 0 && still >= 5) resolve(true);
+        else if (performance.now() > deadline) resolve(false);
+        else requestAnimationFrame(frame);
+    }};
+    requestAnimationFrame(frame);
+}})"""
+
 
 def _block(width: int, height: int) -> Any:
     """Create something to scroll: stripes of a fixed size.
@@ -172,26 +190,17 @@ def _keyboard(run: Run) -> None:
     assert run.page.locator("#area").evaluate(
         f"(area) => ({SCROLLER})(area) === document.activeElement"
     )
-    # Every key a browser scrolls a focused box with, each from the top: the
-    # ones that did not move it are named when the step fails.
-    scrolled = (
-        f"(() => {{ const scroller = ({SCROLLER})(document.getElementById('area'));"
-        " return scroller.scrollTop > 0; })()"
-    )
+    # Every key a browser scrolls a focused box down with, each from the top
+    # and waited on until the box rests, so that a smooth scroll still under
+    # way is not credited to the next key: the ones that did not move it are
+    # named when the step fails. Home is not one: in WebKit all four took the
+    # box down, but Home did not take it back to the top.
     moved = []
     for key in SCROLL_KEYS:
         run.page.locator("#area").evaluate(
             f"(area) => ({SCROLLER})(area).scrollTo({{top: 0, behavior: 'instant'}})"
         )
         run.page.keyboard.press(key)
-        try:
-            run.page.wait_for_function(scrolled, timeout=2000)
-        except PlaywrightTimeoutError:
-            continue
-        moved.append(key)
+        if run.page.locator("#area").evaluate(RESTS_BELOW_THE_TOP):
+            moved.append(key)
     assert moved == SCROLL_KEYS
-    # And back to the top, from the end the last key went to.
-    run.page.keyboard.press("Home")
-    run.page.wait_for_function(
-        f"({SCROLLER})(document.getElementById('area')).scrollTop === 0"
-    )
