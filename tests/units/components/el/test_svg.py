@@ -114,6 +114,7 @@ def test_g():
 
 
 def test_presentation_props_render_as_attributes():
+    """Every presentation prop renders as an attribute of its element."""
     path = Path.create(
         clip_path="url(#clip)",
         clip_rule="evenodd",
@@ -212,6 +213,11 @@ def test_presentation_props_render_as_attributes():
     ],
 )
 def test_presentation_props(element: type[SvgPresentationProps]):
+    """The containers, shapes and text elements all take the presentation props.
+
+    Args:
+        element: The SVG element to create.
+    """
     rendered = element.create(
         fill="none", opacity=0.5, stroke_width=2, transform="scale(2)"
     ).render()
@@ -271,6 +277,13 @@ def test_responsive_presentation_props_style_the_element():
 def test_animation_fill(
     element: type[Component], props: dict[str, str], rendered_props: list[str]
 ):
+    """The animation elements take fill, whether the animated value is kept.
+
+    Args:
+        element: The animation element to create.
+        props: The props to create it with.
+        rendered_props: The props it renders.
+    """
     assert element.create(**props).render() == {
         "name": f'"{element.tag}"',
         "props": rendered_props,
@@ -279,6 +292,7 @@ def test_animation_fill(
 
 
 def test_filter():
+    """A filter renders its region attributes and its filter primitives."""
     shadow = Filter.create(
         FeDropShadow.create(
             dx=0,
@@ -491,6 +505,13 @@ def test_filter_elements(
     props: dict[str, object],
     expected: tuple[str, list[str]],
 ):
+    """Each filter element renders its tag and its props as attributes.
+
+    Args:
+        create: The namespace function creating the element.
+        props: The props to create it with.
+        expected: The tag and the props it renders.
+    """
     tag, rendered_props = expected
     assert create(**props).render() == {
         "name": f'"{tag}"',
