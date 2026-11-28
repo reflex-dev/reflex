@@ -284,6 +284,10 @@ class SvgPresentationProps(BaseHTML):
         doc="Fill rule of a shape inside a clipPath: nonzero or evenodd."
     )
 
+    color: Var[str | Color] = field(
+        doc="Color the currentColor keyword resolves to, e.g. in fill or stroke."
+    )
+
     direction: Var[str] = field(doc="Base direction of the text: ltr or rtl.")
 
     dominant_baseline: Var[str] = field(doc="Baseline the text is aligned to.")

@@ -117,6 +117,7 @@ def test_presentation_props_render_as_attributes():
     path = Path.create(
         clip_path="url(#clip)",
         clip_rule="evenodd",
+        color="red",
         d="M0 0h10",
         direction="rtl",
         dominant_baseline="middle",
@@ -150,6 +151,7 @@ def test_presentation_props_render_as_attributes():
         "props": [
             'clipPath:"url(#clip)"',
             'clipRule:"evenodd"',
+            'color:"red"',
             'd:"M0 0h10"',
             'direction:"rtl"',
             'dominantBaseline:"middle"',
