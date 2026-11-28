@@ -338,6 +338,7 @@ class PopupContent(PopupPart):
         module, sync, heard = self._script[:3]
         yield script(module, sync)
         yield script(module, heard)
+        yield script("popup", "popupBeforeToggle")
         if self._open is not None:
             yield self._open
 
@@ -379,6 +380,8 @@ class PopupContent(PopupPart):
             "role": self._role,
             "tabIndex": self._tab_index,
             "data-rx-popup": "",
+            # Before it is first drawn, the popup is put on whole pixels.
+            "onBeforeToggle": script("popup", "popupBeforeToggle"),
             **self._popup,
             # Called whenever the page renders: a popup bound to state takes
             # whether it is open from there.

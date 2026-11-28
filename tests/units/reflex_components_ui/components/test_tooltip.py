@@ -59,12 +59,13 @@ def test_tooltip(
                 "name": '"div"',
                 "props": [
                     '"aria-label":"Save"',
-                    "className:sx_6a0d355fdc_c",
+                    "className:sx_95cc9f27bd_c",
                     '"data-close-delay":0',
                     '"data-default-open":true',
                     '"data-open-delay":0',
                     '"data-rx-popup":""',
                     'id:"rx-tooltip-1"',
+                    "onBeforeToggle:popupBeforeToggle",
                     "onBlur:hoverEvent",
                     "onPointerEnter:hoverEvent",
                     "onPointerLeave:hoverEvent",
@@ -90,10 +91,10 @@ def test_tooltip(
             "right": "auto",
             "bottom": "auto",
             "left": "auto",
-            "marginTop": "var(--rx-popup-offset, 9px)",
-            "marginRight": "0",
-            "marginBottom": "var(--rx-popup-offset, 9px)",
-            "marginLeft": "var(--rx-popup-shift, 0px)",
+            "marginTop": "calc(var(--rx-popup-offset, 9px) + var(--rx-popup-snap-y, 0px))",
+            "marginRight": "calc(0px - var(--rx-popup-snap-x, 0px))",
+            "marginBottom": "calc(var(--rx-popup-offset, 9px) - var(--rx-popup-snap-y, 0px))",
+            "marginLeft": "calc(var(--rx-popup-shift, 0px) + var(--rx-popup-snap-x, 0px))",
             "paddingTop": "var(--space-1)",
             "paddingRight": "var(--space-2)",
             "paddingBottom": "var(--space-1)",
@@ -200,11 +201,12 @@ def test_tooltip_bound_to_state(ui_plugin: UIPlugin):
         "onPointerLeave:hoverEvent",
     ]
     assert popup["props"] == [
-        f'className:sx_7d0b44bf5e_c + " " + (sx_7d0b44bf5e_0[{TooltipState.still!s}] ?? "")',
+        f'className:sx_1d362a8deb_c + " " + (sx_1d362a8deb_0[{TooltipState.still!s}] ?? "")',
         f'"data-close-delay":({TooltipState.still!s} ? 0 : 100)',
         '"data-open-delay":200',
         '"data-rx-popup":""',
         'id:"rx-tooltip-1"',
+        "onBeforeToggle:popupBeforeToggle",
         "onBlur:hoverEvent",
         "onPointerEnter:hoverEvent",
         "onPointerLeave:hoverEvent",
@@ -219,7 +221,7 @@ def test_tooltip_bound_to_state(ui_plugin: UIPlugin):
 
 
 def test_tooltip_imports_its_script(ui_plugin: UIPlugin):
-    """A page with a tooltip loads the script of the popups that open under the pointer, and no other."""
+    """A page with a tooltip loads the script of the popups that open under the pointer, and what puts a popup on whole pixels."""
     component = rx.ui.tooltip(rx.el.button("Save"), content="Saves the file")
     imports = component._get_all_imports()
     assert {
@@ -229,6 +231,7 @@ def test_tooltip_imports_its_script(ui_plugin: UIPlugin):
             ImportVar(tag="hoverEvent"),
             ImportVar(tag="hoverSync"),
         ],
+        "$/reflex-ui/behaviors/popup.js": [ImportVar(tag="popupBeforeToggle")],
     }
 
 

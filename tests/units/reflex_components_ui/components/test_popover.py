@@ -60,10 +60,11 @@ def test_popover(
             {
                 "name": '"div"',
                 "props": [
-                    "className:sx_1ea534d980_c",
+                    "className:sx_3d26714754_c",
                     '"data-default-open":true',
                     '"data-rx-popup":""',
                     'id:"rx-popover-1"',
+                    "onBeforeToggle:popupBeforeToggle",
                     "onBlur:popupEvent",
                     "onClick:popupEvent",
                     "onKeyDown:popupEvent",
@@ -96,10 +97,10 @@ def test_popover(
             "right": "auto",
             "bottom": "auto",
             "left": "auto",
-            "marginTop": "var(--rx-popup-offset, 8px)",
-            "marginRight": "var(--rx-popup-shift, 0px)",
-            "marginBottom": "var(--rx-popup-offset, 8px)",
-            "marginLeft": "0",
+            "marginTop": "calc(var(--rx-popup-offset, 8px) + var(--rx-popup-snap-y, 0px))",
+            "marginRight": "calc(var(--rx-popup-shift, 0px) - var(--rx-popup-snap-x, 0px))",
+            "marginBottom": "calc(var(--rx-popup-offset, 8px) - var(--rx-popup-snap-y, 0px))",
+            "marginLeft": "var(--rx-popup-snap-x, 0px)",
             "padding": "var(--popover-content-padding)",
             "borderTopWidth": "0",
             "borderRightWidth": "0",
@@ -192,9 +193,10 @@ def test_popover_with_an_id(ui_plugin: UIPlugin):
                     {
                         "name": '"div"',
                         "props": [
-                            "className:sx_10268a09e0_c",
+                            "className:sx_e28bbf7e11_c",
                             '"data-rx-popup":""',
                             'id:"panel"',
+                            "onBeforeToggle:popupBeforeToggle",
                             "onBlur:popupEvent",
                             "onClick:popupEvent",
                             "onKeyDown:popupEvent",
@@ -211,8 +213,9 @@ def test_popover_with_an_id(ui_plugin: UIPlugin):
             {
                 "name": '"div"',
                 "props": [
-                    "className:sx_10268a09e0_c",
+                    "className:sx_e28bbf7e11_c",
                     '"data-rx-popup":""',
+                    "onBeforeToggle:popupBeforeToggle",
                     "onBlur:popupEvent",
                     "onClick:popupEvent",
                     "onKeyDown:popupEvent",
@@ -270,9 +273,10 @@ def test_popover_bound_to_state(ui_plugin: UIPlugin):
         "({  })))], args, ({  })))) })"
     )
     assert rendered["children"][1]["props"] == [
-        "className:sx_13adaeddb0_c",
+        "className:sx_b28f9a43f1_c",
         '"data-rx-popup":""',
         'id:"rx-popover-1"',
+        "onBeforeToggle:popupBeforeToggle",
         f"onBlur:((event) => popupEvent(event, {on}))",
         f"onClick:((event) => popupEvent(event, {on}))",
         f"onKeyDown:((event) => popupEvent(event, {on}))",
@@ -297,6 +301,7 @@ def test_popover_imports_its_script(ui_plugin: UIPlugin):
         "$/reflex-ui/behaviors/popup.js": [
             ImportVar(tag="popupSync"),
             ImportVar(tag="popupEvent"),
+            ImportVar(tag="popupBeforeToggle"),
         ],
     }
 

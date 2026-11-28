@@ -78,6 +78,7 @@ DEFAULT_PROPERTIES: tuple[str, ...] = (
     "box-shadow",
     "color",
     "opacity",
+    "isolation",
     "font-family",
     "font-size",
     "font-weight",
@@ -165,6 +166,27 @@ class Cell:
 
 Selector = str | tuple[str, str]
 
+# What a part selector starts with when the part is looked up in the whole
+# page rather than in the frame.
+IN_PAGE = "@page "
+
+
+def in_page(selector: str) -> str:
+    """Look a part up in the whole page rather than in its frame.
+
+    Radix renders a popup in a portal at the end of the body, out of the
+    frame of its trigger. A cell that opens it is driven alone, one system
+    at a time, so the popup that is open is the one of that frame.
+
+    Args:
+        selector: The CSS selector of the part, which should match only an
+            open popup.
+
+    Returns:
+        The selector, marked to be looked up in the page.
+    """
+    return IN_PAGE + selector
+
 
 @dataclasses.dataclass(frozen=True)
 class Matrix:
@@ -196,7 +218,11 @@ class Matrix:
         target: The CSS selector, below the frame, of the element whose
             computed style is read: one string, or one per system. The default
             is the first element of the frame that renders.
-        parts: Inner elements whose computed style is compared too, by name.
+        parts: Inner elements whose computed style is compared too, by name:
+            a selector, or one per system, which may end in ``::before`` or
+            ``::after`` where a system draws with a pseudo-element what the
+            other has an element for, and may be looked up in the whole
+            page (``in_page``) for a popup that is not in its frame.
         properties: The computed properties compared.
         threshold: How far a pixel's color may be off, from 0 to 1, before the
             pixel counts as differing.
