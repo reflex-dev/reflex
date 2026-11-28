@@ -81,7 +81,7 @@ config = rx.Config(
 )
 ```
 
-`extra_links` lists URLs that are not pages of the app, e.g. a feed the build writes, after the pages' links. Each takes the keys of a page's sitemap configuration with a required `loc`, an absolute URL or a path resolved against `deploy_url`; `trailing_slash` leaves such a `loc` as it is:
+`extra_links` lists URLs that are not pages of the app, e.g. a feed the build writes, after the pages' links. Each takes the keys of a page's sitemap configuration with a required `loc`, an absolute URL or a path resolved against `deploy_url`, which must be set for relative paths; `trailing_slash` leaves such a `loc` as it is:
 
 ```python
 rx.plugins.SitemapPlugin(extra_links=[{"loc": "/blog/feed.xml", "changefreq": "daily"}])
