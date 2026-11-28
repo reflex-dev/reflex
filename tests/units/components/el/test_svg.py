@@ -1,6 +1,7 @@
 from collections.abc import Callable
 
 import pytest
+from reflex_base.breakpoints import Breakpoints
 from reflex_base.components.component import Component
 from reflex_components_core.el.elements.media import (
     Animate,
@@ -222,6 +223,26 @@ def test_presentation_props(element: type[SvgPresentationProps]):
         ],
         "children": [],
     }
+
+
+def test_responsive_presentation_props_style_the_element():
+    """A responsive presentation value applies as style, the way it did as a style keyword."""
+    # The stub types a presentation prop as its attribute value only.
+    path = Path.create(
+        d="M0 0h10",
+        fill=["red", "blue"],  # pyright: ignore[reportArgumentType]
+        font_size=Breakpoints.create(initial="1em", md="2em"),  # pyright: ignore[reportArgumentType]
+        stroke="black",
+        style={"fill": "green", "opacity": 0.5},
+    )
+    assert str(path) == (
+        'jsx("path",{css:({ ["@media screen and (min-width: 0)"] : ({ ["fill"] : "red" }), '
+        '["@media screen and (min-width: 30em)"] : ({ ["fill"] : "blue" }), '
+        '["opacity"] : 0.5, '
+        '["@media screen and (min-width: 0px)"] : ({ ["fontSize"] : "1em" }), '
+        '["@media screen and (min-width: 62em)"] : ({ ["fontSize"] : "2em" }) }),'
+        'd:"M0 0h10",stroke:"black"},)'
+    )
 
 
 @pytest.mark.parametrize(

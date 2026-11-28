@@ -7,6 +7,7 @@ from reflex_base.constants.colors import Color
 from reflex_base.constants.compiler import MemoizationMode
 from reflex_base.vars.base import Var
 
+from reflex_components_core.core.breakpoints import Breakpoints
 from reflex_components_core.el.elements.inline import ReferrerPolicy
 
 from .base import BaseHTML, RawTextBaseHTML, VoidBaseHTML
@@ -358,6 +359,38 @@ class SvgPresentationProps(BaseHTML):
     transform: Var[str] = field(
         doc="Transformations applied to the element and its children."
     )
+
+    @classmethod
+    def create(cls, *children, **props) -> Component:
+        """Create the element, applying a responsive presentation value as style.
+
+        A responsive value (a list or breakpoints) varies per breakpoint, which
+        only CSS can, so it applies as style like any other style keyword.
+
+        Args:
+            *children: The children of the component.
+            **props: The props of the component.
+
+        Returns:
+            The component.
+        """
+        responsive = {
+            name: value
+            for name, value in props.items()
+            if isinstance(value, (list, Breakpoints))
+            and name in _SVG_PRESENTATION_PROPS
+        }
+        for name in responsive:
+            del props[name]
+        component = super().create(*children, **props)
+        if responsive:
+            component.style.update(responsive)
+        return component
+
+
+_SVG_PRESENTATION_PROPS = frozenset(
+    SvgPresentationProps.get_fields().keys() - BaseHTML.get_fields().keys()
+)
 
 
 class Svg(SvgPresentationProps):
