@@ -1,1 +1,1 @@
-`rx.asset` hashes an asset file only when it changed since the last call, and a shared asset finds its calling module without `inspect.stack()`, which read the source of every frame on the stack.
+`rx.asset` reuses an asset file's content hash while the file's stat (size, inode, timestamps) is unchanged; a file changed less than two seconds before the call is still hashed on every call, because another write in the same timestamp tick could keep its stat. A shared asset finds its calling module without `inspect.stack()`, which read the source of every frame on the stack.
