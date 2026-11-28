@@ -152,15 +152,16 @@ STYLED_MEMO_DECLARATIONS = [
 # each value, and the other is a plain solid button.
 ACTIONS_MEMO_DECLARATIONS = [
     (
-        'const sx_8d448f3b8d = stylex.create({ s: {"marginTop": "0", "marginRight'
+        'const sx_e93db4cb5c = stylex.create({ s: {"marginTop": "0", "marginRight'
         '": "0", "marginBottom": "0", "marginLeft": "0", "paddingTop": "0", "padd'
         'ingRight": "var(--space-3)", "paddingBottom": "0", "paddingLeft": "var(-'
         '-space-3)", "borderTopWidth": "0", "borderRightWidth": "0", "borderBotto'
         'mWidth": "0", "borderLeftWidth": "0", "borderTopStyle": "none", "borderR'
         'ightStyle": "none", "borderBottomStyle": "none", "borderLeftStyle": "non'
         'e", "backgroundColor": {"default": "var(--accent-9)", "@media (hover: ho'
-        'ver)": {":hover:not(:active)": "var(--accent-10)"}, ":active:not([data-s'
-        'tate=\'open\'])": "var(--accent-10)", "[data-disabled]": "var(--gray-a3)"}'
+        'ver)": {":hover:not(:active)": "var(--accent-10)"}, "[data-state=\'open\']'
+        '": "var(--accent-10)", ":active:not([data-state=\'open\'])": "var(--accent'
+        '-10)", "[data-disabled]": "var(--gray-a3)"}'
         ', "backgroundImage": "none", "appearance": "none", "boxSizing": "border-'
         'box", "fontSize": "var(--font-size-2)", "lineHeight": "var(--line-height'
         '-2)", "letterSpacing": "var(--letter-spacing-2)", "fontWeight": "var(--f'
@@ -195,21 +196,22 @@ ACTIONS_MEMO_DECLARATIONS = [
         'se-button-height)", "--rx-icon-opacity": "0.9"}, a0_0: {"position": "rel'
         'ative"} });'
     ),
-    ("const sx_8d448f3b8d_c = stylex.props(sx_8d448f3b8d.s).className;"),
+    ("const sx_e93db4cb5c_c = stylex.props(sx_e93db4cb5c.s).className;"),
     (
-        'const sx_8d448f3b8d_0 = { __proto__: null, "true": stylex.props(sx_8d448'
-        "f3b8d.a0_0).className };"
+        'const sx_e93db4cb5c_0 = { __proto__: null, "true": stylex.props(sx_e93db'
+        "4cb5c.a0_0).className };"
     ),
     (
-        'const sx_6fb0976665 = stylex.create({ s: {"marginTop": "0", "marginRight'
+        'const sx_f2580dfc68 = stylex.create({ s: {"marginTop": "0", "marginRight'
         '": "0", "marginBottom": "0", "marginLeft": "0", "paddingTop": "0", "padd'
         'ingRight": "var(--space-3)", "paddingBottom": "0", "paddingLeft": "var(-'
         '-space-3)", "borderTopWidth": "0", "borderRightWidth": "0", "borderBotto'
         'mWidth": "0", "borderLeftWidth": "0", "borderTopStyle": "none", "borderR'
         'ightStyle": "none", "borderBottomStyle": "none", "borderLeftStyle": "non'
         'e", "backgroundColor": {"default": "var(--accent-9)", "@media (hover: ho'
-        'ver)": {":hover:not(:active)": "var(--accent-10)"}, ":active:not([data-s'
-        'tate=\'open\'])": "var(--accent-10)", "[data-disabled]": "var(--gray-a3)"}'
+        'ver)": {":hover:not(:active)": "var(--accent-10)"}, "[data-state=\'open\']'
+        '": "var(--accent-10)", ":active:not([data-state=\'open\'])": "var(--accent'
+        '-10)", "[data-disabled]": "var(--gray-a3)"}'
         ', "backgroundImage": "none", "appearance": "none", "boxSizing": "border-'
         'box", "fontSize": "var(--font-size-2)", "lineHeight": "var(--line-height'
         '-2)", "letterSpacing": "var(--letter-spacing-2)", "fontWeight": "var(--f'
@@ -240,7 +242,7 @@ ACTIONS_MEMO_DECLARATIONS = [
         'isible)": "0"}, ":focus-visible:not([data-disabled])": "2px"}, "height":'
         ' "var(--base-button-height)", "--rx-icon-opacity": "0.9"} });'
     ),
-    ("const sx_6fb0976665_c = stylex.props(sx_6fb0976665.s).className;"),
+    ("const sx_f2580dfc68_c = stylex.props(sx_f2580dfc68.s).className;"),
     (
         'const sx_21e3781dc3 = stylex.create({ s: {"boxSizing": "border-box", "fo'
         'ntFamily": "var(--default-font-family)", "fontWeight": "var(--font-weigh'
