@@ -3,7 +3,7 @@
 import itertools
 import re
 from collections.abc import Callable
-from typing import Any, Literal, get_args
+from typing import Any, get_args
 
 import pytest
 from reflex_base.utils.imports import ImportVar
@@ -1378,11 +1378,14 @@ def test_select_unknown_side(ui_plugin: UIPlugin):
     """A side a list cannot be on is an error that lists the sides."""
     with pytest.raises(StyleError) as error:
         rx.ui.select.content(side="above")  # pyright: ignore[reportArgumentType]
-    # In the order of the Literal Python keeps for these four values, which
-    # is the one of whichever module first wrote them.
-    sides = ", ".join(
-        f'"{side}"' for side in get_args(Literal["top", "right", "bottom", "left"])
+    # In the order of the Literal the field holds: Var caches its aliases with
+    # Literals that differ only in order as equal, so the field gets the order
+    # of whichever module wrote Var of these four values first.
+    choices = get_args(
+        get_args(select_module.SelectContent.get_fields()["side"].annotated_type)[0]
     )
+    assert sorted(choices) == ["bottom", "left", "right", "top"]
+    sides = ", ".join(f'"{side}"' for side in choices)
     assert (
         str(error.value)
         == f'rx.ui.select_content: unknown side "above". The values are {sides}.'
