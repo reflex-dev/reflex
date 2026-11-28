@@ -173,8 +173,19 @@ CHECKED = (
 HELD = 60
 # The text of the item that has the focus, or nothing when no item has it.
 FOCUSED_ITEM = "(document.activeElement.closest('label')?.textContent ?? null)"
-# Whether the focus is in the group with nothing checked.
-IN_PICK = "document.activeElement.closest('#pick') !== null"
+# Where the focus is: "pick" in the group with nothing checked, else the id of
+# the element that has it.
+FOCUS_AT = (
+    "document.activeElement.closest('#pick') ? 'pick' : document.activeElement.id"
+)
+# Put a button first on the page, for the focus to go to when it leaves the
+# group with nothing checked backwards. Without it the focus would leave the
+# page, where Firefox leaves document.activeElement on the last item.
+BUTTON_BEFORE = (
+    "() => { const button = document.createElement('button');"
+    " button.id = 'before'; button.textContent = 'Before';"
+    " document.body.prepend(button); }"
+)
 
 
 def _wait_for_checked(run: Run, group: str, items: list[str]) -> None:
@@ -243,14 +254,15 @@ def _tab(run: Run) -> None:
 @CONTRACT.step("Shift+Tab stops once in a group with nothing checked")
 def _shift_tab_once(run: Run) -> None:
     page = run.page
-    page.keyboard.press("Tab")
-    page.keyboard.press("Tab")
+    page.evaluate(BUTTON_BEFORE)
+    for _ in range(3):
+        page.keyboard.press("Tab")
     _wait_for_focus(run, "Red")
-    inside = []
+    seen = []
     for _ in range(2):
         page.keyboard.press("Shift+Tab")
-        inside.append(page.evaluate(IN_PICK))
-    assert inside == [True, False]
+        seen.append(page.evaluate(FOCUS_AT))
+    assert seen == ["pick", "before"]
     _wait_for_checked(run, "pick", [])
 
 

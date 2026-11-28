@@ -127,6 +127,20 @@ reason = "The items of rx.ui.radio_group are native radio buttons, and the brows
 
 [[contract]]
 component = "radio_group"
+step = "Shift+Tab into a group with nothing checked stops on its first item"
+system = "rx"
+engines = ["firefox"]
+reason = "In Firefox, Shift+Tab from the checked item of rx.radio_group does not leave the group: the focus comes back to that item. The items of rx.ui.radio_group are native radio buttons, which Shift+Tab leaves in every browser."
+
+[[contract]]
+component = "radio_group"
+step = "Shift+Tab stops once in a group with nothing checked"
+system = "rx"
+engines = ["firefox"]
+reason = "In Firefox, Shift+Tab from the checked item of rx.radio_group does not leave the group: the focus comes back to that item. The items of rx.ui.radio_group are native radio buttons, which Shift+Tab leaves in every browser."
+
+[[contract]]
+component = "radio_group"
 step = "the arrow keys go round at the ends of a group"
 engines = ["webkit"]
 reason = "The items of rx.ui.radio_group are native radio buttons, which the arrow keys move through as the browser does it. Safari stops at the first and at the last button of a group, where the other browsers and rx.radio_group go round to the other end. Every item is reached with the arrow keys in both."
