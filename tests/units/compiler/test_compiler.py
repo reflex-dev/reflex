@@ -1,4 +1,5 @@
 import dataclasses
+import hashlib
 import importlib.util
 import json
 import os
@@ -538,12 +539,18 @@ def test_compile_stylesheets_no_reset(tmp_path: Path, mocker: MockerFixture):
     )
 
 
-def test_compile_stylesheets_versioned_asset(tmp_path: Path, mocker: MockerFixture):
+@pytest.mark.parametrize("frontend_path", ["", "/app"])
+def test_compile_stylesheets_versioned_asset(
+    tmp_path: Path, mocker: MockerFixture, frontend_path: str
+):
     """A stylesheet given as an `rx.asset` url compiles like its plain path.
+
+    The url carries a version query and, when configured, the frontend_path prefix.
 
     Args:
         tmp_path: The test directory.
         mocker: Pytest mocker object.
+        frontend_path: The configured frontend_path.
     """
     project = tmp_path / "test_project"
     project.mkdir()
@@ -560,9 +567,16 @@ def test_compile_stylesheets_versioned_asset(tmp_path: Path, mocker: MockerFixtu
     mocker.patch(
         "reflex.compiler.utils.get_web_dir", return_value=project / constants.Dirs.WEB
     )
+    mocker.patch(
+        "reflex.assets.get_config",
+        return_value=rx.Config(app_name="testing", frontend_path=frontend_path),
+    )
+    stylesheet = rx.asset("style.css")
+    content_hash = hashlib.sha256((assets_dir / "style.css").read_bytes()).hexdigest()
+    assert stylesheet == f"{frontend_path}/style.css?v={content_hash[:8]}"
 
     _, code = compiler.compile_root_stylesheet(
-        ["/style.css?v=0123abcd"], reset_style=False
+        [stylesheet, "/style.css?v=0123abcd"], reset_style=False
     )
 
     assert code == "@layer __reflex_base;\n@import url('./style.css');"

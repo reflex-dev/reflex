@@ -48,6 +48,7 @@ from reflex_components_core.base.fragment import Fragment
 from reflex_components_radix.plugin import RadixThemesPlugin
 from rich.progress import Progress
 
+from reflex.assets import AssetPathStr
 from reflex.compiler import templates, utils
 from reflex.compiler.plugins import default_page_plugins
 from reflex.compiler.plugins.memoize import MemoizeStatefulPlugin, scope_memo_body_hooks
@@ -408,9 +409,16 @@ def _compile_root_stylesheet(
 
     for stylesheet in stylesheets:
         if not utils.is_valid_url(stylesheet):
-            # check if stylesheet provided exists. The version query rx.asset
-            # appends is dropped: the bundler versions the compiled stylesheet.
-            asset_path = stylesheet.partition("?")[0].strip("/")
+            # check if stylesheet provided exists. An rx.asset url carries the
+            # frontend_path prefix, which is not part of the file's path, and a
+            # version query, which is dropped: the bundler versions the
+            # compiled stylesheet.
+            url = (
+                stylesheet._raw_path
+                if isinstance(stylesheet, AssetPathStr)
+                else stylesheet
+            )
+            asset_path = url.partition("?")[0].strip("/")
             stylesheet_full_path = assets_app_path / asset_path
 
             if not stylesheet_full_path.exists():
