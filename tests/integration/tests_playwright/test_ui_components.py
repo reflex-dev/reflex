@@ -907,6 +907,34 @@ def UIComponentsApp(radix: bool = False):
                     ),
                 ),
             ),
+            # A menu for each row of a list, each with a sub-menu: each trigger
+            # opens its own menu, and each item its own sub-menu.
+            rx.foreach(
+                ["ink", "jet"],
+                lambda name: rx.ui.dropdown_menu.root(
+                    rx.ui.dropdown_menu.trigger(rx.ui.button("Menu ", name)),
+                    rx.ui.dropdown_menu.content(
+                        rx.ui.dropdown_menu.item("Open ", name),
+                        rx.ui.dropdown_menu.sub(
+                            rx.ui.dropdown_menu.sub_trigger("Share ", name),
+                            rx.ui.dropdown_menu.sub_content(
+                                rx.ui.dropdown_menu.item("Mail ", name)
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            rx.ui.context_menu.root(
+                rx.ui.context_menu.trigger(rx.el.div("Canvas", id="canvas")),
+                rx.ui.context_menu.content(
+                    rx.ui.context_menu.checkbox("Snap", default_checked=True)
+                ),
+            ),
+            rx.ui.hover_card.root(
+                rx.ui.hover_card.trigger(rx.ui.link("Author", href="#author")),
+                rx.ui.hover_card.content("Writes things"),
+                open_delay=0,
+            ),
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
@@ -1973,3 +2001,30 @@ def test_overlays_and_disclosure_work_in_an_app(ui_app: AppHarness, page: Page):
     account.get_by_text("Seats").click()
     expect(account.get_by_text("Five.")).to_be_visible()
     expect(account.locator("details[open]")).to_have_count(1)
+
+    # The menus of a list share the ids they are rendered with: the script of
+    # a menu tells them apart, and places each sub-menu beside its item.
+    page.get_by_role("button", name="Menu jet").click()
+    menu = page.get_by_role("menu")
+    expect(menu).to_have_count(1)
+    expect(menu.get_by_role("menuitem").first).to_have_text("Open jet")
+    page.get_by_role("menuitem", name="Share jet").hover()
+    expect(page.get_by_role("menu")).to_have_count(2)
+    expect(page.get_by_role("menuitem", name="Mail jet")).to_be_visible()
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+
+    # A context menu opens at the pointer, and its checkbox item is checked.
+    page.locator("#canvas").click(button="right")
+    snap = page.get_by_role("menuitemcheckbox", name="Snap")
+    expect(snap).to_have_attribute("aria-checked", "true")
+    snap.click()
+    expect(page.get_by_role("menu")).to_have_count(0)
+    page.locator("#canvas").click(button="right")
+    expect(snap).to_have_attribute("aria-checked", "false")
+    page.keyboard.press("Escape")
+
+    # A hover card opens under the pointer.
+    page.get_by_role("link", name="Author").hover()
+    expect(page.locator(":popover-open")).to_have_text("Writes things")

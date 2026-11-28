@@ -18,6 +18,8 @@ ARROW = 5
 TOOLTIP: ComponentStyles = {
     "base": unchecked({
         **POPUP,
+        # The text of the page around it, not the one of a native popover.
+        "color": "inherit",
         "overflow": "visible",
         "box_sizing": "border-box",
         "padding": f"{tokens.space[1]} {tokens.space[2]}",

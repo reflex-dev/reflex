@@ -63,7 +63,7 @@ def test_dialog(
                 "props": [
                     '"aria-describedby":"about"',
                     '"aria-labelledby":"rx-dialog-1-labelledby"',
-                    "className:sx_bf687cb34b_c",
+                    "className:sx_826e1f6eca_c",
                     '"data-default-open":true',
                     '"data-rx-popup":""',
                     'id:"rx-dialog-1"',
@@ -152,6 +152,7 @@ def test_dialog(
             "maxWidth": "none",
             "maxHeight": "none",
             "outlineStyle": "none",
+            "userSelect": "auto",
             "transitionProperty": {
                 "default": "display, overlay",
                 "::before": "opacity",
@@ -316,7 +317,7 @@ def test_dialog_in_a_dialog(ui_plugin: UIPlugin):
             {
                 "name": '"dialog"',
                 "props": [
-                    "className:sx_bf687cb34b_c",
+                    "className:sx_826e1f6eca_c",
                     '"data-rx-popup":""',
                     'id:"rx-dialog-2"',
                     "onCancel:dialogEvent",
@@ -359,7 +360,7 @@ def test_dialog_in_a_dialog(ui_plugin: UIPlugin):
                                             {
                                                 "name": '"dialog"',
                                                 "props": [
-                                                    "className:sx_bf687cb34b_c",
+                                                    "className:sx_826e1f6eca_c",
                                                     '"data-rx-popup":""',
                                                     'id:"rx-dialog-1"',
                                                     "onCancel:dialogEvent",
@@ -427,7 +428,7 @@ def test_dialog_parts_alone(ui_plugin: UIPlugin):
             {
                 "name": '"dialog"',
                 "props": [
-                    "className:sx_bf687cb34b_c",
+                    "className:sx_826e1f6eca_c",
                     '"data-rx-popup":""',
                     "onCancel:dialogEvent",
                     "onClose:dialogEvent",
@@ -521,7 +522,7 @@ def test_dialog_bound_to_state(ui_plugin: UIPlugin):
         "({  })))], args, ({  }))))"
     )
     assert dialog["props"] == [
-        "className:sx_bf687cb34b_c",
+        "className:sx_826e1f6eca_c",
         '"data-rx-popup":""',
         'id:"rx-dialog-1"',
         "onCancel:dialogEvent",

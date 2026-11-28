@@ -10,7 +10,7 @@ from playwright.sync_api import Locator, Page
 import reflex as rx
 from ui_parity.contract import NO_JAVASCRIPT, SERVER, Contract, Run
 from ui_parity.look import Point, State
-from ui_parity.matrix import DARK, FOCUS_VISIBLE, HOVER, LIGHT, Matrix
+from ui_parity.matrix import DARK, FOCUS_VISIBLE, HOVER, LIGHT, Matrix, in_page
 from ui_parity.samples import PARAGRAPH, focused, wait_for_text
 
 SIZES = ["1", "2", "3", "4"]
@@ -103,6 +103,18 @@ def close_dialog(page: Page, target: Locator, point: Point) -> None:
     )
 
 
+# The parts of an open dialog, in each system: Radix renders it at the end of
+# the page, an overlay around a panel; rx.ui renders a native dialog, which
+# draws the overlay with its ::before, around a panel.
+_RADIX = ".rt-BaseDialogContent"
+PARTS = {
+    "overlay": (in_page(".rt-BaseDialogOverlay::before"), "dialog[open]::before"),
+    "content": (in_page(_RADIX), "dialog[open] > div > div"),
+    "title": (in_page(f"{_RADIX} h1"), "dialog[open] h1"),
+    "description": (in_page(f"{_RADIX} p"), "dialog[open] p"),
+    "close": (in_page(f"{_RADIX} button"), "dialog[open] button"),
+}
+
 OPENED = State(enter=open_dialog, leave=close_dialog, matches="[data-state='open']")
 
 MATRIX = Matrix(
@@ -132,6 +144,7 @@ MATRIX = Matrix(
     stage=(1200, 700),
     crop="stage",
     target="button",
+    parts=PARTS,
     states={OPEN: OPENED},
     # Not held to zero. At a threshold of zero every cell but two is equal
     # pixel for pixel: the ring of the focus on the trigger, which the

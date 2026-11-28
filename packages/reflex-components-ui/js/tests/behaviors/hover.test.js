@@ -169,6 +169,25 @@ test("the focus of the keyboard opens the popup at once, and closes it when it l
   expect(shown()).toBe(false);
 });
 
+test("the focus of the keyboard opens a hover card after its delay, and closes it after the other", () => {
+  render("");
+  api.hoverSync(popup, null, on);
+  const matches = trigger.matches.bind(trigger);
+  trigger.matches = (selector) =>
+    selector === ":focus-visible" || matches(selector);
+  send("focus");
+  vi.advanceTimersByTime(199);
+  expect(shown()).toBe(false);
+  vi.advanceTimersByTime(1);
+  expect([shown(), trigger.dataset.state]).toEqual([true, "open"]);
+  send("blur", trigger, { to: document.getElementById("elsewhere") });
+  vi.advanceTimersByTime(99);
+  expect(shown()).toBe(true);
+  vi.advanceTimersByTime(1);
+  expect([shown(), trigger.dataset.state]).toEqual([false, "closed"]);
+  expect(seen).toEqual(["open:true", "open:false"]);
+});
+
 test("Escape, a press outside and a press on the button of a tooltip close it", () => {
   api.hoverSync(popup, null, on);
   const open = () => {

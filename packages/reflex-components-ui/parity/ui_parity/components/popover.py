@@ -10,7 +10,7 @@ from playwright.sync_api import Locator, Page
 import reflex as rx
 from ui_parity.contract import NO_JAVASCRIPT, SERVER, Contract, Run
 from ui_parity.look import Point, State
-from ui_parity.matrix import DARK, FOCUS_VISIBLE, HOVER, LIGHT, Matrix
+from ui_parity.matrix import DARK, FOCUS_VISIBLE, HOVER, LIGHT, Matrix, in_page
 from ui_parity.samples import PARAGRAPH, wait_for_text
 
 SIZES = ["1", "2", "3", "4"]
@@ -117,6 +117,17 @@ MATRIX = Matrix(
     stage=(560, 340),
     crop="stage",
     target="button",
+    parts={
+        "content": (in_page(".rt-PopoverContent"), "[data-rx-popup]:popover-open"),
+        "title": (
+            in_page(".rt-PopoverContent > span"),
+            "[data-rx-popup]:popover-open > span",
+        ),
+        "close": (
+            in_page(".rt-PopoverContent button"),
+            "[data-rx-popup]:popover-open button",
+        ),
+    },
     states={OPEN: OPENED},
     # Not held to zero. At a threshold of zero 40 of the 45 cells are equal
     # pixel for pixel, and the others differ by one pixel of 190400 on the

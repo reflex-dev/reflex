@@ -136,8 +136,9 @@ export function hoverSync(popup, open, on) {
  *
  * The pointer opens the popup and closes it after the delays the popup
  * says, so it can go from one to the other. The focus of the keyboard
- * opens it at once, and closes it when it leaves both. A press on what a
- * tooltip is on closes the tooltip.
+ * opens a tooltip at once, and a hover card after the same delays, and
+ * closes it when it leaves both. A press on what a tooltip is on closes
+ * the tooltip.
  *
  * @param {{ type: string, currentTarget: HTMLElement, pointerType?: string, relatedTarget?: EventTarget | null }} event
  *   The pointer or the focus coming or going.
@@ -160,13 +161,13 @@ export function hoverEvent(event) {
     return;
   const open = type === "pointerenter" || type === "focus";
   const data = popup.dataset;
+  // A tooltip follows the focus at once, a hover card after its delays.
+  const delayed =
+    type === "pointerenter" ||
+    type === "pointerleave" ||
+    (type !== "pointerdown" && popup.role !== "tooltip");
+  const delay = delayed ? Number(open ? data.openDelay : data.closeDelay) : 0;
   clearTimeout(state.timer);
-  state.timer = Number(
-    setTimeout(
-      () => ask(popup, open),
-      type === "pointerenter" || type === "pointerleave"
-        ? Number(open ? data.openDelay : data.closeDelay)
-        : 0,
-    ),
-  );
+  if (delay) state.timer = Number(setTimeout(() => ask(popup, open), delay));
+  else ask(popup, open);
 }

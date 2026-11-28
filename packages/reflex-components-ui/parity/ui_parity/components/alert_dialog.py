@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import reflex as rx
-from ui_parity.components.dialog import OPEN, OPENED, body
+from ui_parity.components.dialog import OPEN, OPENED, PARTS, body
 from ui_parity.contract import NO_JAVASCRIPT, SERVER, Contract, Run
 from ui_parity.matrix import DARK, FOCUS_VISIBLE, HOVER, LIGHT, Matrix
 from ui_parity.samples import focused, wait_for_text
@@ -60,6 +60,7 @@ MATRIX = Matrix(
     stage=(1200, 700),
     crop="stage",
     target="button",
+    parts=PARTS,
     states={OPEN: OPENED},
     # Not held to zero. At a threshold of zero every cell but one is equal
     # pixel for pixel: the ring of the focus on the trigger, which the

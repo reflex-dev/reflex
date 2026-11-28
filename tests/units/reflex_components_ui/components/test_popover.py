@@ -60,7 +60,7 @@ def test_popover(
             {
                 "name": '"div"',
                 "props": [
-                    "className:sx_3d26714754_c",
+                    "className:sx_2fbab4a681_c",
                     '"data-default-open":true',
                     '"data-rx-popup":""',
                     'id:"rx-popover-1"',
@@ -97,7 +97,7 @@ def test_popover(
             "right": "auto",
             "bottom": "auto",
             "left": "auto",
-            "marginTop": "calc(var(--rx-popup-offset, 8px) + var(--rx-popup-snap-y, 0px))",
+            "marginTop": "calc(10px + var(--rx-popup-snap-y, 0px))",
             "marginRight": "calc(var(--rx-popup-shift, 0px) - var(--rx-popup-snap-x, 0px))",
             "marginBottom": "calc(var(--rx-popup-offset, 8px) - var(--rx-popup-snap-y, 0px))",
             "marginLeft": "var(--rx-popup-snap-x, 0px)",
@@ -106,10 +106,10 @@ def test_popover(
             "borderRightWidth": "0",
             "borderBottomWidth": "0",
             "borderLeftWidth": "0",
-            "borderTopStyle": "none",
-            "borderRightStyle": "none",
-            "borderBottomStyle": "none",
-            "borderLeftStyle": "none",
+            "borderTopStyle": "solid",
+            "borderRightStyle": "solid",
+            "borderBottomStyle": "solid",
+            "borderLeftStyle": "solid",
             "boxSizing": "border-box",
             "width": "max-content",
             "height": "auto",
@@ -140,6 +140,7 @@ def test_popover(
             "boxShadow": "var(--shadow-5)",
             "minWidth": "anchor-size(width)",
             "outlineStyle": "none",
+            "outlineWidth": "0",
             "overflowX": "auto",
             "overflowY": "auto",
             "--inset-padding-top": "var(--popover-content-padding)",
@@ -193,7 +194,7 @@ def test_popover_with_an_id(ui_plugin: UIPlugin):
                     {
                         "name": '"div"',
                         "props": [
-                            "className:sx_e28bbf7e11_c",
+                            "className:sx_8dd6075b6b_c",
                             '"data-rx-popup":""',
                             'id:"panel"',
                             "onBeforeToggle:popupBeforeToggle",
@@ -213,7 +214,7 @@ def test_popover_with_an_id(ui_plugin: UIPlugin):
             {
                 "name": '"div"',
                 "props": [
-                    "className:sx_e28bbf7e11_c",
+                    "className:sx_8dd6075b6b_c",
                     '"data-rx-popup":""',
                     "onBeforeToggle:popupBeforeToggle",
                     "onBlur:popupEvent",
@@ -273,7 +274,7 @@ def test_popover_bound_to_state(ui_plugin: UIPlugin):
         "({  })))], args, ({  })))) })"
     )
     assert rendered["children"][1]["props"] == [
-        "className:sx_b28f9a43f1_c",
+        "className:sx_178ccdbf1d_c",
         '"data-rx-popup":""',
         'id:"rx-popover-1"',
         "onBeforeToggle:popupBeforeToggle",

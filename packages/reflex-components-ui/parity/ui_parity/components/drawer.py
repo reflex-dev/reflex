@@ -11,7 +11,7 @@ import reflex as rx
 from ui_parity.components.dialog import OPEN, close_dialog, open_dialog
 from ui_parity.contract import NO_JAVASCRIPT, SERVER, Contract, Run
 from ui_parity.look import Point, State
-from ui_parity.matrix import DARK, FOCUS_VISIBLE, HOVER, LIGHT, Matrix
+from ui_parity.matrix import DARK, FOCUS_VISIBLE, HOVER, LIGHT, Matrix, in_page
 from ui_parity.samples import wait_for_text
 
 DIRECTIONS = ["bottom", "top", "left", "right"]
@@ -126,6 +126,16 @@ MATRIX = Matrix(
     stage=(1200, 700),
     crop="stage",
     target="button",
+    parts={
+        "overlay": (
+            in_page("[data-vaul-overlay]"),
+            "div[data-rx-popup]:has(+ dialog[open])",
+        ),
+        "content": (in_page("[data-vaul-drawer]"), "dialog[open] > div"),
+        "title": (in_page("[data-vaul-drawer] h2"), "dialog[open] h2"),
+        "description": (in_page("[data-vaul-drawer] p"), "dialog[open] p"),
+        "close": (in_page("[data-vaul-drawer] button"), "dialog[open] button"),
+    },
     states={
         OPEN: State(enter=open_dialog, leave=_close, matches="[data-state='open']")
     },

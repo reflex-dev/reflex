@@ -16,11 +16,15 @@ let ids = 0;
  * Find what opens a popup.
  *
  * @param {Element} popup The popover.
- * @returns {Element | null} The first element whose `popovertarget` it is.
+ * @returns {Element | null} The first element whose `popovertarget` it is,
+ *   or that a script opens it from: an item of a menu that opens a
+ *   sub-menu, the element a context menu is on.
  */
 export function opener(popup) {
   return popup.id
-    ? document.querySelector(`[popovertarget="${popup.id}"]`)
+    ? document.querySelector(
+        `[popovertarget="${popup.id}"], [data-rx-opens="${popup.id}"]`,
+      )
     : null;
 }
 
@@ -49,7 +53,11 @@ export function pair(popup, trigger) {
   ];
   popup.id = `${popup.id || "rx-popup"}-${++ids}`;
   popup.setAttribute("data-rx-popup-paired", "");
-  for (const element of named) element.setAttribute("popovertarget", popup.id);
+  for (const element of named)
+    element.setAttribute(
+      element.hasAttribute("data-rx-opens") ? "data-rx-opens" : "popovertarget",
+      popup.id,
+    );
   trigger.setAttribute("aria-controls", popup.id);
 }
 

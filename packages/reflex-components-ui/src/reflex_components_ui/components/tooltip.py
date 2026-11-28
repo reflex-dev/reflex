@@ -48,7 +48,7 @@ class TooltipTrigger(HoverTrigger):
     """What a tooltip describes: the child of the tooltip."""
 
     # A press on what a tooltip is on closes the tooltip.
-    _heard: ClassVar[tuple[str, ...]] = (*HoverTrigger._heard, "onPointerDown")
+    _heard: ClassVar[tuple[str, ...]] = (*HoverTrigger._heard, "onPointerDown")  # pyright: ignore[reportAttributeAccessIssue]
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
         """Render the trigger.
@@ -63,7 +63,7 @@ class TooltipTrigger(HoverTrigger):
         return (
             super()
             ._render(props)
-            .add_props(**{"aria-describedby": self._popup.get("data-rx-hover")})
+            .add_props(**{"aria-describedby": self._popup.get("data-rx-hover")})  # pyright: ignore[reportAttributeAccessIssue]
         )
 
 
@@ -174,8 +174,8 @@ class Tooltip(HoverContent):
         )
         trigger = TooltipTrigger.create(*children)
         name = popup.id if popup.id is not None else f"rx-tooltip-{next(_popup._ids)}"
-        popup._join(None, name, None)
-        trigger._join(None, name, None)
+        popup._join(None, name, None)  # pyright: ignore[reportAttributeAccessIssue]
+        trigger._join(None, name, None)  # pyright: ignore[reportAttributeAccessIssue]
         return Fragment.create(trigger, popup)
 
     def _join(self, root: Any, name: Any, on_open_change: Any) -> None:
@@ -187,14 +187,14 @@ class Tooltip(HoverContent):
             on_open_change: Nothing: the tooltip has the event itself.
         """
         if self.id is None:
-            self._popup["id"] = name
+            self._popup["id"] = name  # pyright: ignore[reportAttributeAccessIssue]
         self._open = self.open
         if self.default_open is not None:
-            self._popup["data-default-open"] = self.default_open
+            self._popup["data-default-open"] = self.default_open  # pyright: ignore[reportAttributeAccessIssue]
         delay = self.delay_duration
-        self._popup["data-open-delay"] = _OPEN_DELAY if delay is None else delay
+        self._popup["data-open-delay"] = _OPEN_DELAY if delay is None else delay  # pyright: ignore[reportAttributeAccessIssue]
         still = self.disable_hoverable_content
-        self._popup["data-close-delay"] = (
+        self._popup["data-close-delay"] = (  # pyright: ignore[reportAttributeAccessIssue]
             _CLOSE_DELAY if still is None else choose(literal(still), 0, _CLOSE_DELAY)
         )
 

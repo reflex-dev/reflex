@@ -10,7 +10,7 @@ from playwright.sync_api import Locator, Page
 import reflex as rx
 from ui_parity.contract import NO_JAVASCRIPT, SERVER, Contract, Run
 from ui_parity.look import Point, State
-from ui_parity.matrix import DARK, FOCUS_VISIBLE, LIGHT, Matrix
+from ui_parity.matrix import DARK, FOCUS_VISIBLE, LIGHT, Matrix, in_page
 from ui_parity.samples import wait_for_text
 
 SIDES = ["top", "right", "bottom", "left"]
@@ -107,6 +107,10 @@ MATRIX = Matrix(
     stage=(480, 200),
     crop="stage",
     target="button",
+    parts={
+        "content": (in_page(".rt-TooltipContent"), "[role=tooltip]:popover-open"),
+        "text": (in_page(".rt-TooltipText"), "[role=tooltip]:popover-open > p"),
+    },
     states={
         OPEN: State(
             enter=_show,

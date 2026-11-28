@@ -60,7 +60,7 @@ def test_alert_dialog(
                 "props": [
                     '"aria-describedby":"rx-dialog-1-describedby"',
                     '"aria-labelledby":"rx-dialog-1-labelledby"',
-                    "className:sx_bf687cb34b_c",
+                    "className:sx_826e1f6eca_c",
                     '"data-rx-keep":"outside"',
                     '"data-rx-popup":""',
                     'id:"rx-dialog-1"',
@@ -154,6 +154,7 @@ def test_alert_dialog(
             "maxWidth": "none",
             "maxHeight": "none",
             "outlineStyle": "none",
+            "userSelect": "auto",
             "transitionProperty": {
                 "default": "display, overlay",
                 "::before": "opacity",

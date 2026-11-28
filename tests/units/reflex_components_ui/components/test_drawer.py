@@ -73,7 +73,7 @@ def test_drawer(
                         "props": [
                             '"aria-describedby":"rx-dialog-1-describedby"',
                             '"aria-labelledby":"rx-dialog-1-labelledby"',
-                            "className:sx_ec0690f8c2_c",
+                            "className:sx_a309248e5f_c",
                             '"data-rx-popup":""',
                             'id:"rx-dialog-1"',
                             "onCancel:dialogEvent",
@@ -186,6 +186,7 @@ def test_drawer(
             "maxWidth": "none",
             "maxHeight": "none",
             "outlineStyle": "none",
+            "userSelect": "auto",
             "transitionProperty": "display, overlay",
             "transitionDuration": "0.55s",
             "--rx-dialog-shown": {"default": 0, "[open]": 1},
@@ -310,7 +311,7 @@ def test_drawer_that_is_not_modal_nor_dismissible(
             {
                 "name": '"dialog"',
                 "props": [
-                    "className:sx_9705da5fe6_c",
+                    "className:sx_26229be874_c",
                     '"data-modal":"false"',
                     '"data-rx-keep":"all"',
                     '"data-rx-popup":""',
@@ -367,6 +368,7 @@ def test_drawer_that_is_not_modal_nor_dismissible(
             "maxWidth": "none",
             "maxHeight": "none",
             "outlineStyle": "none",
+            "userSelect": "auto",
             "transitionProperty": "display, overlay",
             "transitionDuration": "0.55s",
             "--rx-dialog-shown": {"default": 0, "[open]": 1},

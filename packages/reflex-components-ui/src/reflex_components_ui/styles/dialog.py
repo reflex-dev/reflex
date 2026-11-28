@@ -36,6 +36,8 @@ SURFACE: dict[str, Any] = {
     "max_width": "none",
     "max_height": "none",
     "outline_style": "none",
+    # Not the selection the browser gives the text of a modal dialog.
+    "user_select": "auto",
     "::backdrop": {"background_color": "transparent"},
     "transition_property": "display, overlay",
     "transition_duration": {"default": "0s", MOTION: f"var({DURATION})"},

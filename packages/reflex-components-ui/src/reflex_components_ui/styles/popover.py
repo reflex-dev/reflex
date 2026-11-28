@@ -35,6 +35,7 @@ POPOVER_CONTENT: ComponentStyles = {
         "min_width": "anchor-size(width)",
         "max_width": "min(480px, calc(100vw - 20px))",
         "outline_style": "none",
+        "outline_width": "0",
         "overflow": "auto",
         "--inset-padding-top": f"var({_PADDING})",
         "--inset-padding-right": f"var({_PADDING})",
