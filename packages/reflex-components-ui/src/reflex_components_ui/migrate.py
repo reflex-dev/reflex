@@ -652,27 +652,59 @@ def _insert_item(
     source.edit(end, end, separator + text)
 
 
-_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
+# A scope of its own: a function, a lambda or a comprehension.
+_Scope = (
+    ast.FunctionDef
+    | ast.AsyncFunctionDef
+    | ast.Lambda
+    | ast.ListComp
+    | ast.SetComp
+    | ast.GeneratorExp
+    | ast.DictComp
+)
+_SCOPES = (
+    ast.FunctionDef,
+    ast.AsyncFunctionDef,
+    ast.Lambda,
+    ast.ListComp,
+    ast.SetComp,
+    ast.GeneratorExp,
+    ast.DictComp,
+)
+_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
+
+# What a name is bound to: the reflex module, a name imported from it, or
+# something the analysis does not know (None).
+_MODULE = ("module",)
 
 
-def _scope_names(
-    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda,
-) -> tuple[set[str], set[str]]:
-    """Find the names a function binds in its own scope, and those it reads.
-
-    The bodies of the functions and classes it holds are scopes of their own;
-    only their names are bound in it. An import from reflex binds no name of
-    its own: the analysis reads it as the import it is.
+def _scope_parts(node: _Scope) -> tuple[list[ast.AST], list[ast.AST]]:
+    """Split a scope into what runs around it and what runs in it.
 
     Args:
-        node: The function.
+        node: The scope.
 
     Returns:
-        The names it binds, and the names it reads.
+        The nodes evaluated in the enclosing scope (decorators, defaults,
+        annotations, the first iterable of a comprehension), and those
+        evaluated in the scope itself.
     """
+    if isinstance(node, _COMPREHENSIONS):
+        first, *rest = node.generators
+        inner: list[ast.AST] = (
+            [node.key, node.value] if isinstance(node, ast.DictComp) else [node.elt]
+        )
+        return [first.iter], [*inner, first.target, *first.ifs, *rest]
     arguments = node.args
-    bound = {
-        arg.arg
+    outer: list[ast.AST] = [
+        *arguments.defaults,
+        *(default for default in arguments.kw_defaults if default is not None),
+    ]
+    if isinstance(node, ast.Lambda):
+        return outer, [node.body]
+    outer.extend(node.decorator_list)
+    outer.extend(
+        arg.annotation
         for arg in (
             *arguments.posonlyargs,
             *arguments.args,
@@ -680,33 +712,96 @@ def _scope_names(
             *arguments.kwonlyargs,
             arguments.kwarg,
         )
-        if arg is not None
-    }
-    used: set[str] = set()
-    stack: list[ast.AST] = (
-        list(node.body) if isinstance(node.body, list) else [node.body]
+        if arg is not None and arg.annotation is not None
     )
+    if node.returns is not None:
+        outer.append(node.returns)
+    return outer, list(node.body)
+
+
+def _scope_names(node: _Scope) -> tuple[dict[str, set[Any]], set[str]]:
+    """Find what each name a scope binds is bound to, and the names it reads.
+
+    The scopes it holds are scopes of their own: of a function or a class
+    only the name is bound here, with what runs around it, and of a
+    comprehension only what runs around it and the targets of its ``:=``.
+    A name declared ``global`` or ``nonlocal`` is no binding of the scope,
+    though what it assigns to that name is.
+
+    Args:
+        node: The scope.
+
+    Returns:
+        What every name bound in the scope may be bound to (``_MODULE``,
+        ``("from", name)`` for a name imported from reflex, None for anything
+        else), and the names the scope reads.
+    """
+    bindings: dict[str, set[Any]] = {}
+
+    def bind(name: str, target: Any = None) -> None:
+        bindings.setdefault(name, set()).add(target)
+
+    if not isinstance(node, _COMPREHENSIONS):
+        arguments = node.args
+        for arg in (
+            *arguments.posonlyargs,
+            *arguments.args,
+            arguments.vararg,
+            *arguments.kwonlyargs,
+            arguments.kwarg,
+        ):
+            if arg is not None:
+                bind(arg.arg)
+    used: set[str] = set()
+    stack = _scope_parts(node)[1]
     while stack:
         child = stack.pop()
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bind(child.name)
+            if isinstance(child, ast.ClassDef):
+                stack.extend([*child.decorator_list, *child.bases, *child.keywords])
+            else:
+                stack.extend(_scope_parts(child)[0])
+            continue
         if isinstance(child, _SCOPES):
-            if not isinstance(child, ast.Lambda):
-                bound.add(child.name)
+            stack.extend(_scope_parts(child)[0])
+            if isinstance(child, _COMPREHENSIONS):
+                stack.extend(
+                    named.target
+                    for named in ast.walk(child)
+                    if isinstance(named, ast.NamedExpr)
+                )
             continue
         if isinstance(child, ast.Name):
-            (used if isinstance(child.ctx, ast.Load) else bound).add(child.id)
+            if isinstance(child.ctx, ast.Load):
+                used.add(child.id)
+            else:
+                bind(child.id)
         elif isinstance(child, ast.Import):
-            # An import of reflex binds what the analysis already knows as it.
-            bound.update(
-                alias.asname or alias.name.partition(".")[0]
-                for alias in child.names
-                if alias.name != "reflex"
-            )
-        elif isinstance(child, ast.ImportFrom) and (
-            child.level or child.module != "reflex"
+            for alias in child.names:
+                if alias.asname:
+                    bind(alias.asname, _MODULE if alias.name == "reflex" else None)
+                else:
+                    # import reflex.el binds reflex, the package.
+                    top = alias.name.partition(".")[0]
+                    bind(top, _MODULE if top == "reflex" else None)
+        elif isinstance(child, ast.ImportFrom):
+            from_reflex = child.level == 0 and child.module == "reflex"
+            for alias in child.names:
+                if alias.name != "*":
+                    bind(
+                        alias.asname or alias.name,
+                        ("from", alias.name) if from_reflex else None,
+                    )
+        elif (
+            isinstance(child, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar))
+            and child.name
         ):
-            bound.update(alias.asname or alias.name for alias in child.names)
+            bind(child.name)
+        elif isinstance(child, ast.MatchMapping) and child.rest:
+            bind(child.rest)
         stack.extend(ast.iter_child_nodes(child))
-    return bound, used
+    return bindings, used
 
 
 class _Analysis:
@@ -835,22 +930,36 @@ class _Analysis:
         if any(alias.name in covered for alias in node.names):
             self.import_nodes.append(node)
 
-    def _function(
-        self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
-    ) -> None:
-        """Visit a function, where its own bindings hide the names of reflex.
+    def _scope(self, node: _Scope) -> None:
+        """Visit a scope, where a name it binds to something else hides reflex.
+
+        A name it binds to what the file already binds it to, the reflex module
+        or the same name imported from reflex, is that binding still.
 
         Args:
-            node: The function.
+            node: The function, lambda or comprehension.
         """
-        bound, used = _scope_names(node)
-        hidden_modules = self.modules & bound
+        outer, inner = _scope_parts(node)
+        for child in outer:
+            self._visit(child)
+        bindings, used = _scope_names(node)
+        hidden_modules = {
+            name
+            for name in self.modules & bindings.keys()
+            if bindings[name] != {_MODULE}
+        }
         hidden_imports = {
-            name: self.imported.pop(name) for name in bound & self.imported.keys()
+            name: self.imported.pop(name)
+            for name in [*self.imported.keys() & bindings.keys()]
+            if bindings[name] != {("from", self.imported[name])}
         }
         hidden = sorted(hidden_modules | hidden_imports.keys())
         if hidden:
-            name = getattr(node, "name", "a lambda")
+            name = getattr(
+                node,
+                "name",
+                "a lambda" if isinstance(node, ast.Lambda) else "a comprehension",
+            )
             self.source.report(
                 node,
                 "unresolved",
@@ -868,7 +977,7 @@ class _Analysis:
             self.blocked_names.update(hidden_imports.keys() & used)
         self.modules -= hidden_modules
         try:
-            for child in ast.iter_child_nodes(node):
+            for child in inner:
                 self._visit(child)
         finally:
             self.modules |= hidden_modules
@@ -883,8 +992,8 @@ class _Analysis:
         if isinstance(node, ast.ClassDef):
             self._class(node)
             return
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-            self._function(node)
+        if isinstance(node, _SCOPES):
+            self._scope(node)
             return
         if isinstance(node, ast.Call):
             self._call(node)
