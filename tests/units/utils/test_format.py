@@ -851,6 +851,16 @@ def test_format_array_ref(input, output):
         ("library", "library"),
         ("@library@^0.1.2", "@library"),
         ("@library", "@library"),
+        ("@ui-sdk/react@0.1.0-beta.17/tabs", "@ui-sdk/react/tabs"),
+        ("library@1.0.0/sub/path", "library/sub/path"),
+        ("@scope/library/sub@1.0.0", "@scope/library/sub"),
+        ("library@../library", "library"),
+        ("library@./vendor/library", "library"),
+        ("library@/opt/library", "library"),
+        ("library@~/library", "library"),
+        ("library@file:../library", "library"),
+        ("library@github:owner/library", "library"),
+        ("library@owner/library#main", "library"),
     ],
 )
 def test_format_library_name(input: str, output: str):

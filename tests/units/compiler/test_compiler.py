@@ -267,6 +267,16 @@ def test_compile_import_statement(
                 {"lib": "axios", "default": "axios", "rest": []},
             ],
         ),
+        (
+            {
+                "@ui-sdk/react@0.1.0-beta.17/tabs": [ImportVar(tag="Tabs")],
+                "react-map-gl@1.0.0/maplibre": [ImportVar(tag="Map")],
+            },
+            [
+                {"lib": "@ui-sdk/react/tabs", "default": "", "rest": ["Tabs"]},
+                {"lib": "react-map-gl/maplibre", "default": "", "rest": ["Map"]},
+            ],
+        ),
     ],
 )
 def test_compile_imports(import_dict: ParsedImportDict, test_dicts: list[dict]):

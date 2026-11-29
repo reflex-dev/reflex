@@ -3926,6 +3926,26 @@ def test_get_frontend_packages_maps_versioned_subpath_imports_to_pinned_base(
     assert "@scope/pkg@2.0.0/subpath" not in install_set
 
 
+def test_get_frontend_packages_installs_the_package_of_pinned_subpaths(
+    mocker: MockerFixture,
+):
+    """Imports of subpaths of a pinned package install the package once, pinned."""
+    conf = rx.Config(app_name="testing")
+    mocker.patch("reflex.app.get_config", return_value=conf)
+    install_frontend_packages = mocker.patch(
+        "reflex.app.js_runtimes.install_frontend_packages"
+    )
+
+    App(theme=None)._get_frontend_packages({
+        "@ui-sdk/react@0.1.0-beta.17/tabs": {ImportVar(tag="Tabs")},
+        "@ui-sdk/react@0.1.0-beta.17/dialog": {ImportVar(tag="Dialog")},
+        "@ui-sdk/core@0.1.0-beta.17": {ImportVar(tag=None, render=False)},
+    })
+
+    install_set, _ = install_frontend_packages.call_args.args
+    assert install_set == {"@ui-sdk/react@0.1.0-beta.17", "@ui-sdk/core@0.1.0-beta.17"}
+
+
 def test_get_frontend_packages_keeps_local_and_git_specifiers_intact(
     mocker: MockerFixture,
 ):
