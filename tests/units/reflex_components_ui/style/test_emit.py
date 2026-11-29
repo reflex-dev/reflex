@@ -427,21 +427,36 @@ CASES: dict[str, tuple[dict[str, Any], tuple[Any, ...]]] = {
         {"styles": BUTTON, "props": {"kind": S.kind, "size": S.size}},
         emitted(
             declaration=(
-                'const sx_954f5c8b18 = stylex.create({ a0_0: {"color": "white", '
+                'const sx_eb53fb84d7 = stylex.create({ a0_0: {"color": "white", '
                 '"paddingTop": "4px", "backgroundColor": "var(--ruby-9)", "height": '
                 '"1em"}, a0_1: {"color": "white", "paddingTop": "4px", '
                 '"backgroundColor": "var(--ruby-9)", "height": "2em", "fontWeight": '
-                '700}, a0_2: {"color": "black", "opacity": 0.5, "height": "1em"}, '
-                'a0_3: {"color": "black", "opacity": 0.5, "height": "2em"}, a0: '
-                '{"color": "black", "paddingTop": "4px"} });\n'
-                'const sx_954f5c8b18_0 = { __proto__: null, "solid": { __proto__: '
-                'null, "1": stylex.props(sx_954f5c8b18.a0_0).className, "2": '
-                'stylex.props(sx_954f5c8b18.a0_1).className }, "soft": { __proto__: '
-                'null, "1": stylex.props(sx_954f5c8b18.a0_2).className, "2": '
-                "stylex.props(sx_954f5c8b18.a0_3).className } };\n"
-                "const sx_954f5c8b18_0d = stylex.props(sx_954f5c8b18.a0).className;"
+                '700}, a0_2: {"color": "white", "paddingTop": "4px", '
+                '"backgroundColor": "var(--ruby-9)"}, a0_3: {"color": "black", '
+                '"opacity": 0.5, "height": "1em"}, a0_4: {"color": "black", '
+                '"opacity": 0.5, "height": "2em"}, a0_5: {"color": "black", '
+                '"opacity": 0.5}, a0_6: {"color": "black", "paddingTop": "4px", '
+                '"height": "1em"}, a0_7: {"color": "black", "paddingTop": "4px", '
+                '"height": "2em"}, a0_8: {"color": "black", "paddingTop": "4px"} });\n'
+                'const sx_eb53fb84d7_0 = { __proto__: null, "solid": { __proto__: '
+                'null, "1": stylex.props(sx_eb53fb84d7.a0_0).className, "2": '
+                "stylex.props(sx_eb53fb84d7.a0_1).className, null: "
+                'stylex.props(sx_eb53fb84d7.a0_2).className }, "soft": { __proto__: '
+                'null, "1": stylex.props(sx_eb53fb84d7.a0_3).className, "2": '
+                "stylex.props(sx_eb53fb84d7.a0_4).className, null: "
+                "stylex.props(sx_eb53fb84d7.a0_5).className }, null: { __proto__: "
+                'null, "1": stylex.props(sx_eb53fb84d7.a0_6).className, "2": '
+                "stylex.props(sx_eb53fb84d7.a0_7).className, null: "
+                "stylex.props(sx_eb53fb84d7.a0_8).className } };"
             ),
-            lookups=("(sx_954f5c8b18_0[<kind>]?.[<size>] ?? sx_954f5c8b18_0d)",),
+            # A value the table does not list is looked up as the default of
+            # its prop, which keeps what the other prop picks.
+            lookups=(
+                (
+                    "((sx_eb53fb84d7_0[<kind>] ?? sx_eb53fb84d7_0[null])[<size>] ?? "
+                    "(sx_eb53fb84d7_0[<kind>] ?? sx_eb53fb84d7_0[null])[null])"
+                ),
+            ),
             imports=(RUBY,),
             vars=(
                 "<kind>",

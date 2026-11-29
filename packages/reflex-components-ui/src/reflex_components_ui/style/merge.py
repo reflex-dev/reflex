@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 from reflex_base.breakpoints import breakpoints_values
 from reflex_base.vars.base import LiteralVar, Var
+from reflex_base.vars.object import ObjectVar
 
 from reflex_components_ui.style.lower import (
     PROP_BREAKPOINTS,
@@ -75,15 +76,20 @@ class Alternatives:
         vars: The Var each prop is bound to.
         values: The style for each combination of values of the props that
             changes anything, keyed by the values in the order of ``props``.
+            A group of several props has every combination, so that each prop
+            can fall back on its own.
+        others: For a group of several props, the value each prop is looked
+            up by when it has one the table does not list: its default.
     """
 
-    __slots__ = ("_key", "props", "values", "vars")
+    __slots__ = ("_key", "others", "props", "values", "vars")
 
     def __init__(
         self,
         props: tuple[str, ...],
         vars: tuple[Var, ...],
-        values: dict[tuple[str, ...], Lowered],
+        values: dict[tuple[str | None, ...], Lowered],
+        others: tuple[str | None, ...] = (),
     ):
         """Hold the alternatives of a group of props.
 
@@ -91,10 +97,12 @@ class Alternatives:
             props: The names of the props.
             vars: The Var each prop is bound to.
             values: The style for each combination of their values.
+            others: The value each prop of a group of several falls back to.
         """
         self.props = props
         self.vars = vars
         self.values = values
+        self.others = others
         self._key = None
 
     @property
@@ -110,6 +118,7 @@ class Alternatives:
                 self.props,
                 tuple([var._hash_key() for var in self.vars]),
                 tuple([(combo, style.key) for combo, style in self.values.items()]),
+                self.others,
             )
         return key
 
@@ -138,7 +147,8 @@ class Alternatives:
         Returns:
             The constructor call that would rebuild them.
         """
-        return f"Alternatives({self.props!r}, {self.vars!r}, {self.values!r})"
+        others = f", {self.others!r}" if self.others else ""
+        return f"Alternatives({self.props!r}, {self.vars!r}, {self.values!r}{others})"
 
 
 class Merged:
@@ -489,17 +499,22 @@ def _difference(
 
 
 def _merge_dynamic(
+    name: str,
     table: _Table,
     keys: tuple[str | None, ...],
     bound: dict[int, Var],
+    responsive: dict[int, Mapping[str, Any]] | None,
     layers: list[Layer],
 ) -> tuple[dict[str, LoweredValue], tuple[Alternatives, ...]]:
     """Merge the styles of an element some of whose props are bound to state.
 
     Args:
+        name: The display name of the component, for error messages.
         table: The lowered style table.
         keys: The value of each consulted prop, None for the bound ones.
         bound: The Var of each bound prop, by its position in ``keys``.
+        responsive: The value per breakpoint of each responsive prop, by its
+            position in ``keys``, which meets each value of the bound props.
         layers: The lowered layout props and user style.
 
     Returns:
@@ -519,16 +534,19 @@ def _merge_dynamic(
         chosen = list(keys)
         for position, value in assigned.items():
             chosen[position] = value
-        props = dict(table.resolve(tuple(chosen)))
+        choice = tuple(chosen)
+        props = dict(table.resolve(choice))
+        if responsive is not None:
+            apply_layer(props, _responsive_layer(name, table, choice, responsive))
         for layer in layers:
             apply_layer(props, layer)
         return props
 
     static = merged_with({})
     domains: dict[int, dict[Any, None]] = {position: {} for position in bound}
-    for position, values in table.variants:
+    for position, styles in table.variants:
         if position in bound:
-            domains[position].update(dict.fromkeys(values))
+            domains[position].update(dict.fromkeys(styles))
     # Each bound prop starts in a group of its own.
     group_of = {position: [position] for position in bound}
     for needed, _ in table.compound:
@@ -555,26 +573,36 @@ def _merge_dynamic(
         group = group_of[position]
         if group[0] != position:
             continue
+        values: dict[tuple[str | None, ...], Lowered]
         if len(group) == 1:
             values = {
                 (value,): finish(change, unset=True)
                 for value, change in changes[position].items()
                 if change
             }
+            others = ()
         else:
-            values = {}
-            for combo in product(*[domains[member] for member in group]):
-                change = _difference(
-                    static, merged_with(dict(zip(group, combo, strict=True)))
+            # A value the table does not list is looked up as the default, so
+            # that it leaves what the other props of the group pick.
+            others = tuple([keys[member] for member in group])
+            for member, other in zip(group, others, strict=True):
+                domains[member][other] = None
+            values = {
+                combo: finish(
+                    _difference(
+                        static, merged_with(dict(zip(group, combo, strict=True)))
+                    ),
+                    unset=True,
                 )
-                if change:
-                    values[combo] = finish(change, unset=True)
-        if values:
+                for combo in product(*[domains[member] for member in group])
+            }
+        if any(change.style for change in values.values()):
             alternatives.append(
                 Alternatives(
                     tuple([table.consulted[member] for member in group]),
                     tuple([bound[member] for member in group]),
                     values,
+                    others,
                 )
             )
     return static, tuple(alternatives)
@@ -663,9 +691,7 @@ def _merge(
             part: _merge(name, inner, props, None, None) for part, inner in table.parts
         }
 
-    layers = (
-        [] if responsive is None else [_responsive_layer(name, table, keys, responsive)]
-    )
+    layers = []
     if layout:
         layers.append(lower_layer(name, None, layout))
     inline = None
@@ -677,16 +703,18 @@ def _merge(
     elif style:
         for item in style:
             if isinstance(item, Var):
-                inline = item
+                inline = spread(inline, item)
             elif item:
                 layers.append(lower_layer(name, item))
 
     if bound is None:
         merged_props = dict(table.resolve(keys))
+        if responsive is not None:
+            apply_layer(merged_props, _responsive_layer(name, table, keys, responsive))
         for layer in layers:
             apply_layer(merged_props, layer)
         return Merged(finish(merged_props, inline), (), parts)
-    merged_props, dynamic = _merge_dynamic(table, keys, bound, layers)
+    merged_props, dynamic = _merge_dynamic(name, table, keys, bound, responsive, layers)
     return Merged(finish(merged_props, inline), dynamic, parts)
 
 
@@ -708,6 +736,57 @@ def unchecked(style: Mapping[str, Any]) -> Any:
     return style
 
 
+def spread(under: Var | None, top: Var) -> Var:
+    """Join two whole styles bound to state, the later one winning.
+
+    Args:
+        under: The whole style before, if there is one.
+        top: The whole style after it.
+
+    Returns:
+        A Var of the properties of both, those of ``top`` over those of ``under``.
+    """
+    if under is None:
+        return top
+    return under.to(ObjectVar).merge(top.to(ObjectVar))
+
+
+def _under(
+    alternatives: Alternatives,
+    static: Mapping[str, LoweredValue],
+    layer: Layer,
+    props: dict[str, LoweredValue],
+) -> Alternatives:
+    """Lay a style over each value of the state-bound props of an element.
+
+    Args:
+        alternatives: The styles the values of the props select.
+        static: The style of the element they apply over.
+        layer: The style laid over the element.
+        props: The style of the element with the layer over it.
+
+    Returns:
+        The alternatives, with what each changes in ``props`` once the layer
+        is over it too, and, for a single prop, no value that changes nothing.
+    """
+    values = {}
+    for combo, change in alternatives.values.items():
+        full = dict(static)
+        for prop, value in change.style.items():
+            if value is None:
+                full.pop(prop, None)
+            else:
+                full[prop] = value
+        apply_layer(full, layer)
+        difference = _difference(props, full)
+        # A group of several props keeps every combination to fall back on.
+        if difference or alternatives.others:
+            values[combo] = finish(difference, unset=True)
+    return Alternatives(
+        alternatives.props, alternatives.vars, values, alternatives.others
+    )
+
+
 def over(under: Merged, top: Merged) -> Merged:
     """Lay the styles of one element over those of another.
 
@@ -721,13 +800,25 @@ def over(under: Merged, top: Merged) -> Merged:
     Returns:
         The styles of the one element.
     """
+    layer = (top.style.style, ())
     props = dict(under.style.style)
-    apply_layer(props, (top.style.style, ()))
+    apply_layer(props, layer)
     # A whole style bound to state is a Var, which has no truth value.
     inline = top.style.inline if top.style.inline is not None else under.style.inline
+    dynamic = under.dynamic
+    if layer[0] and dynamic:
+        laid = [
+            _under(alternatives, under.style.style, layer, props)
+            for alternatives in dynamic
+        ]
+        dynamic = tuple([
+            alternatives
+            for alternatives in laid
+            if any(change.style for change in alternatives.values.values())
+        ])
     return Merged(
         finish(props, inline),
-        (*under.dynamic, *top.dynamic),
+        (*dynamic, *top.dynamic),
         {**under.parts, **top.parts} if under.parts else top.parts,
     )
 

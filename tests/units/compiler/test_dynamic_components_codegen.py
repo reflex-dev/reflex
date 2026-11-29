@@ -144,11 +144,23 @@ def test_component_registration_bundles_subpaths_before_serialization(
         prototype = ComponentWithSlot.create(slot=rx.hstack(rx.el.div(icon)))
     else:
         prototype = icon
-    subpath = (
-        "lucide-react/dynamic.mjs"
+    subpath, alias = (
+        ("lucide-react/dynamic.mjs", "lucide_react_dynamic_mjs")
         if reactive
-        else "lucide-react/dist/esm/icons/apple.mjs"
+        else (
+            "lucide-react/dist/esm/icons/apple.mjs",
+            "lucide_react_dist_esm_icons_apple_mjs",
+        )
     )
+    libraries = {
+        "direct": [],
+        "nested": [loader("@radix-ui/themes", "radix_ui_themes")],
+        "libraryless": [loader("@radix-ui/themes", "radix_ui_themes")],
+        "prop": [
+            loader("slot-library", "slot_library"),
+            loader("@radix-ui/themes", "radix_ui_themes"),
+        ],
+    }[placement]
     with RegistrationContext() as context:
         bundle_library(prototype)
         bundle_library(prototype)
@@ -156,8 +168,11 @@ def test_component_registration_bundles_subpaths_before_serialization(
         with context.fork():
             _reset_bundled_libraries_for_compile()
             _, app_root_code = compiler.compile_app_root(rx.el.div())
-            assert f'    "{subpath}": () => ' in app_root_code
-            assert '    "lucide-react": () => ' not in app_root_code
+            assert app_root_loaders(app_root_code) == [
+                loader("@emotion/react", "emotion_react"),
+                *libraries,
+                loader(subpath, alias),
+            ]
             assert RegistrationContext.get().bundled_libraries.count(subpath) == 1
             code = serializers.serialize(prototype)
         assert isinstance(code, str)
@@ -173,10 +188,13 @@ def test_explicit_subpath_registration_does_not_require_package_root(reactive: b
         reactive: Whether the component uses a named dynamic-icon import.
     """
     icon = rx.icon(Var("icon_name").to(str)) if reactive else rx.icon("apple")
-    subpath = (
-        "lucide-react/dynamic.mjs"
+    subpath, alias = (
+        ("lucide-react/dynamic.mjs", "lucide_react_dynamic_mjs")
         if reactive
-        else "lucide-react/dist/esm/icons/apple.mjs"
+        else (
+            "lucide-react/dist/esm/icons/apple.mjs",
+            "lucide_react_dist_esm_icons_apple_mjs",
+        )
     )
     with RegistrationContext() as context:
         bundle_library(subpath)
@@ -184,7 +202,10 @@ def test_explicit_subpath_registration_does_not_require_package_root(reactive: b
         _, app_root_code = compiler.compile_app_root(rx.el.div())
         code = serializers.serialize(icon)
         assert "lucide-react" not in context.bundled_libraries
-    assert f'    "{subpath}": () => ' in app_root_code
+    assert app_root_loaders(app_root_code) == [
+        loader("@emotion/react", "emotion_react"),
+        loader(subpath, alias),
+    ]
     assert isinstance(code, str)
     assert f"window.__reflex['{subpath}']" in code
     assert "cdn.jsdelivr.net/npm/lucide-react" not in code
@@ -254,14 +275,44 @@ def test_initial_state_components_bundle_their_imports(lazy: bool, mocker):
             subpath = f"lucide-react/dist/esm/icons/{icon}.mjs"
             assert subpath in context.bundled_libraries
             assert f"window.__reflex['{subpath}'].default" in context_code
-            assert (
-                f'    "{subpath}": () => ' if lazy else f'from "{subpath}";'
-            ) in root_code
             assert subpath not in context._explicit_bundled_libraries
             assert any(
                 field.package_path == f"/dist/esm/icons/{icon}.mjs" and field.install
                 for field in lucide_imports
             )
+        libraries = [
+            ("@emotion/react", "emotion_react"),
+            ("@radix-ui/themes", "radix_ui_themes"),
+            *(
+                (
+                    f"lucide-react/dist/esm/icons/{icon}.mjs",
+                    f"lucide_react_dist_esm_icons_{icon}_mjs",
+                )
+                for icon in ("apple", "lamp", "tag", "book")
+            ),
+            ("initial-only-library", "initial_only_library"),
+        ]
+        if lazy:
+            assert app_root_loaders(root_code) == [
+                loader(library, alias) for library, alias in libraries
+            ]
+        else:
+            assert [
+                line
+                for line in root_code.splitlines()
+                if line.startswith("import * as")
+            ] == [
+                'import * as React from "react";',
+                'import * as emotion_react from "@emotion/react";',
+                'import * as utils_context from "$/utils/context";',
+                'import * as utils_context_registry from "$/utils/context-registry";',
+                'import * as utils_state from "$/utils/state";',
+                'import * as utils_refs from "$/utils/refs";',
+                *(
+                    f'import * as {alias} from "{library}";'
+                    for library, alias in libraries[1:]
+                ),
+            ]
         assert "cdn.jsdelivr.net/npm/lucide-react" not in context_code
         assert (
             "const InitialWidget = window.__reflex['initial-only-library'].default"
@@ -369,8 +420,10 @@ def test_component_registration_uses_import_var_subpath(library: str, is_default
         with context.fork() as forked:
             _reset_bundled_libraries_for_compile()
             _, app_root_code = compiler.compile_app_root(rx.el.div())
-            assert f'    "{root}": () => ' not in app_root_code
-            assert f'    "{subpath}": () => ' in app_root_code
+            assert app_root_loaders(app_root_code) == [
+                loader("@emotion/react", "emotion_react"),
+                loader(subpath, "test_library_deep_mjs"),
+            ]
             assert root not in forked.bundled_libraries
             code = serializers.serialize(component)
             assert root not in forked.bundled_libraries

@@ -240,6 +240,7 @@ class BaseTestState(rx.State):
     sizes: rx.Field[list[str]] = rx.field(["1", "2"])
     loading: rx.Field[bool] = rx.field(False)
     styles: rx.Field[dict[str, str]] = rx.field(default_factory=dict)
+    more_styles: rx.Field[dict[str, str]] = rx.field(default_factory=dict)
 
     @rx.event
     def noop(self):
@@ -495,6 +496,16 @@ def test_whole_style_from_state_is_the_inline_style(ui_plugin: UIPlugin):
     assert component.render()["props"] == [f"style:{S.styles!s}"]
 
 
+def test_whole_styles_from_state_in_a_list_are_spread_in_order(ui_plugin: UIPlugin):
+    """Each whole style keeps what the ones after it do not set."""
+    styles: Any = [S.styles, {"color": "red"}, S.more_styles]
+    component = Plain.create(style=styles)
+    assert component.render()["props"] == [
+        "className:sx_643bca3ac3_c",
+        f"style:({{...{S.styles!s}, ...{S.more_styles!s}}})",
+    ]
+
+
 # The styles of each value of the button's kind, and of a value that is none.
 KIND_DECLARATION = (
     'const sx_749372103b = stylex.create({ a0_0: {"color": "white", '
@@ -526,20 +537,34 @@ KIND_LOOKUP = "(sx_749372103b_0[<kind>] ?? sx_749372103b_0d)"
             # Props that a compound style combines are indexed together.
             {"kind": S.kind, "size": S.size},
             (
-                'const sx_5874f5ad04 = stylex.create({ a0_0: {"color": "white", '
+                'const sx_644072fb04 = stylex.create({ a0_0: {"color": "white", '
                 '"backgroundColor": "black", "height": "1em"}, a0_1: {"color": '
                 '"white", "backgroundColor": "black", "height": "2em", "fontWeight": '
-                '700}, a0_2: {"color": "black", "opacity": 0.5, "height": "1em"}, '
-                'a0_3: {"color": "black", "opacity": 0.5, "height": "2em"}, a0: '
-                '{"color": "black"} });\n'
-                'const sx_5874f5ad04_0 = { __proto__: null, "solid": { __proto__: '
-                'null, "1": stylex.props(sx_5874f5ad04.a0_0).className, "2": '
-                'stylex.props(sx_5874f5ad04.a0_1).className }, "soft": { __proto__: '
-                'null, "1": stylex.props(sx_5874f5ad04.a0_2).className, "2": '
-                "stylex.props(sx_5874f5ad04.a0_3).className } };\n"
-                "const sx_5874f5ad04_0d = stylex.props(sx_5874f5ad04.a0).className;"
+                '700}, a0_2: {"color": "white", "backgroundColor": "black"}, a0_3: '
+                '{"color": "black", "opacity": 0.5, "height": "1em"}, a0_4: {"color": '
+                '"black", "opacity": 0.5, "height": "2em"}, a0_5: {"color": "black", '
+                '"opacity": 0.5}, a0_6: {"color": "black", "height": "1em"}, a0_7: '
+                '{"color": "black", "height": "2em"}, a0_8: {"color": "black"} });\n'
+                'const sx_644072fb04_0 = { __proto__: null, "solid": { __proto__: '
+                'null, "1": stylex.props(sx_644072fb04.a0_0).className, "2": '
+                "stylex.props(sx_644072fb04.a0_1).className, null: "
+                'stylex.props(sx_644072fb04.a0_2).className }, "soft": { __proto__: '
+                'null, "1": stylex.props(sx_644072fb04.a0_3).className, "2": '
+                "stylex.props(sx_644072fb04.a0_4).className, null: "
+                "stylex.props(sx_644072fb04.a0_5).className }, null: { __proto__: "
+                'null, "1": stylex.props(sx_644072fb04.a0_6).className, "2": '
+                "stylex.props(sx_644072fb04.a0_7).className, null: "
+                "stylex.props(sx_644072fb04.a0_8).className } };"
             ),
-            ["className:(sx_5874f5ad04_0[<kind>]?.[<size>] ?? sx_5874f5ad04_0d)"],
+            # A value the table does not list is looked up as the default of
+            # its prop, which keeps what the other prop picks.
+            [
+                (
+                    "className:((sx_644072fb04_0[<kind>] ?? sx_644072fb04_0[null])"
+                    "[<size>] ?? (sx_644072fb04_0[<kind>] ?? sx_644072fb04_0[null])"
+                    "[null])"
+                )
+            ],
         ),
     ],
 )

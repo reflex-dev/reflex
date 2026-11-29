@@ -777,6 +777,42 @@ class _Analysis:
         if any(alias.name in covered for alias in node.names):
             self.import_nodes.append(node)
 
+    def _function(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
+    ) -> None:
+        """Visit a function, where its own bindings hide the names of reflex.
+
+        Args:
+            node: The function.
+        """
+        bound = {arg.arg for arg in ast.walk(node.args) if isinstance(arg, ast.arg)}
+        bound.update(
+            child.id
+            for child in ast.walk(node)
+            if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store)
+        )
+        hidden_modules = self.modules & bound
+        hidden_imports = {
+            name: self.imported.pop(name) for name in bound & self.imported.keys()
+        }
+        hidden = sorted(hidden_modules | hidden_imports.keys())
+        if hidden:
+            name = getattr(node, "name", "a lambda")
+            self.source.report(
+                node,
+                "unresolved",
+                f"{name} binds {', '.join(hidden)} itself: its uses of "
+                f"{'it' if len(hidden) == 1 else 'them'} are not migrated. "
+                "Check them by hand.",
+            )
+        self.modules -= hidden_modules
+        try:
+            for child in ast.iter_child_nodes(node):
+                self._visit(child)
+        finally:
+            self.modules |= hidden_modules
+            self.imported.update(hidden_imports)
+
     def _visit(self, node: ast.AST) -> None:
         """Visit a node and what it holds.
 
@@ -785,6 +821,9 @@ class _Analysis:
         """
         if isinstance(node, ast.ClassDef):
             self._class(node)
+            return
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            self._function(node)
             return
         if isinstance(node, ast.Call):
             self._call(node)
@@ -1002,9 +1041,17 @@ class _Analysis:
                 kwargs[keyword.arg] = ast.literal_eval(keyword.value)
             except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
                 continue
-        message = _probe(names, _literal_args(node), _freeze(kwargs), in_state=True)
+        args = _literal_args(node)
+        message = _probe(names, args, _freeze(kwargs), in_state=True)
         if message is None:
-            return False
+            # A probe that failed for another reason tells nothing.
+            if _builds(names, args):
+                return False
+            message = (
+                f"rx.ui.{'.'.join(names)} does not build from the literal "
+                "children of the call, so whether it renders from state is "
+                "unknown."
+            )
         self.radix.append((node, f"rx.{'.'.join(names)}"))
         self.source.report(
             node,
@@ -1540,14 +1587,6 @@ def _theme(source: _Source, call: ast.Call, module: str, *, keep: bool) -> str:
     drop = []
     for index, arg in enumerate(arguments):
         if isinstance(arg, ast.keyword) and arg.arg in _THEME_OPTIONS:
-            if arg.arg == "appearance":
-                source.report(
-                    arg,
-                    "theme",
-                    "rx.ui.Theme(appearance=...) colors the components in that "
-                    "appearance, but does not set the color mode of the app: "
-                    "rx.color_mode_cond and the color mode controls still follow it.",
-                )
             continue
         if isinstance(arg, ast.keyword) and arg.arg is None:
             source.report(
@@ -1572,6 +1611,27 @@ def _theme(source: _Source, call: ast.Call, module: str, *, keep: bool) -> str:
     if not keep:
         del source.edits[saved:]
     return text
+
+
+def _literal_theme(call: ast.Call) -> bool:
+    """Tell whether the options an rx.ui.Theme keeps of an rx.theme are literals.
+
+    Only then does the theme mean the same in another file.
+
+    Args:
+        call: The rx.theme(...) call.
+
+    Returns:
+        Whether every kept option, and every mapping passed with ``**``, is a
+        literal.
+    """
+    for keyword in call.keywords:
+        if keyword.arg is None or keyword.arg in _THEME_OPTIONS:
+            try:
+                ast.literal_eval(keyword.value)
+            except ValueError:
+                return False
+    return True
 
 
 def _is_theme_call(node: ast.expr | None, modules: set[str]) -> bool:
@@ -1782,7 +1842,17 @@ class _Config:
             analysis, _, keyword = app_theme
             value = keyword.value
             if isinstance(value, ast.Call) and _is_theme_call(value, analysis.modules):
-                return _theme(analysis.source, value, module, keep=False)
+                if _literal_theme(value):
+                    return _theme(analysis.source, value, module, keep=False)
+                analysis.source.report(
+                    keyword,
+                    "theme",
+                    "the theme of App uses names of its file, which are not "
+                    "defined in rxconfig.py: it stays, and UIPlugin has the "
+                    "default theme. Give UIPlugin an rx.ui.Theme(...) with the "
+                    "same options yourself.",
+                )
+                return None
             analysis.source.report(
                 keyword,
                 "theme",
@@ -1897,6 +1967,14 @@ def _migrate_config(config: _Config, analyses: Sequence[_Analysis]) -> None:
         return
     analysis, call, keyword = app_theme
     source = analysis.source
+    value = keyword.value
+    if (
+        isinstance(value, ast.Call)
+        and _is_theme_call(value, analysis.modules)
+        and not _literal_theme(value)
+    ):
+        # Reported where the theme of UIPlugin was looked for.
+        return
     if radix_gone:
         arguments = _arguments(call)
         source.remove(arguments, [arguments.index(keyword)], source.end(call) - 1)

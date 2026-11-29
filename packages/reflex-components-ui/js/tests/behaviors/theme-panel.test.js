@@ -57,7 +57,7 @@ function controls() {
         .map(
           (value) =>
             `<label><input type="radio" name="${name}" value="${value}"
-              aria-describedby="tip-${name}-${value}">
+              data-rx-theme-option="${name}" aria-describedby="tip-${name}-${value}">
             <div id="tip-${name}-${value}"><p>${value}</p></div></label>`,
         )
         .join(""),
@@ -96,7 +96,7 @@ function render(themes, around = "") {
 function checked(panel) {
   return Object.fromEntries(
     [...panel.querySelectorAll("input:checked")].map((input) => [
-      /** @type {HTMLInputElement} */ (input).name,
+      /** @type {HTMLInputElement} */ (input).dataset.rxThemeOption,
       /** @type {HTMLInputElement} */ (input).value,
     ]),
   );
@@ -122,7 +122,9 @@ function tip(name, value) {
  */
 function choose(panel, name, value) {
   const input = /** @type {HTMLInputElement} */ (
-    panel.querySelector(`input[name="${name}"][value="${value}"]`)
+    panel.querySelector(
+      `input[data-rx-theme-option="${name}"][value="${value}"]`,
+    )
   );
   input.checked = true;
   themePanelEvent({ type: "change", currentTarget: panel, target: input });
@@ -452,4 +454,47 @@ test("a tooltip that is not there, or has no paragraph, is no trouble", () => {
   choose(panel, "grayColor", "slate");
   choose(panel, "accentColor", "gray");
   expect(gray.textContent).toBe("Gray (Slate)");
+});
+
+test("a theme inside one with an appearance of its own shows and changes that one", async () => {
+  vi.useFakeTimers();
+  const panel = render([APP, "ap-dark", "a-red g-accent"]);
+  const theme = /** @type {HTMLElement} */ (panel.parentElement);
+  stop = themePanel(panel, TABLES, "auto");
+  expect(checked(panel).appearance).toBe("dark");
+  // A choice overrides the appearance on the theme the panel edits, not on
+  // the page.
+  choose(panel, "appearance", "light");
+  expect([theme.className, document.documentElement.className]).toEqual([
+    "reflex-ui-theme a-red g-accent ap-light",
+    "light",
+  ]);
+  // The page changing under it does not change what the theme shows.
+  document.documentElement.className = "dark";
+  await Promise.resolve();
+  expect(checked(panel).appearance).toBe("light");
+});
+
+test("two panels on a page keep their choices apart", () => {
+  const markup = (/** @type {string} */ id) =>
+    `<div class="reflex-ui-theme ${APP}"><div id="${id}">${controls()}</div></div>`;
+  document.body.innerHTML = markup("one") + markup("two");
+  const [one, two] = ["one", "two"].map(
+    (id) => /** @type {HTMLElement} */ (document.getElementById(id)),
+  );
+  const stops = [one, two].map((panel) => themePanel(panel, TABLES, "auto"));
+  choose(one, "accentColor", "red");
+  expect([checked(one).accentColor, checked(two).accentColor]).toEqual([
+    "red",
+    "blue",
+  ]);
+  // Each panel's radio buttons are a group of their own.
+  const names = (/** @type {HTMLElement} */ panel) =>
+    new Set(
+      [...panel.querySelectorAll("input[type=radio]")].map(
+        (input) => /** @type {HTMLInputElement} */ (input).name,
+      ),
+    );
+  expect([...names(one)].filter((name) => names(two).has(name))).toEqual([]);
+  for (const stopPanel of stops) stopPanel?.();
 });

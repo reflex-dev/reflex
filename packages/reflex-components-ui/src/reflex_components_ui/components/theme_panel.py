@@ -473,7 +473,13 @@ def _radio(
     return kind.create(
         type="radio",
         name=name,
-        custom_attrs={"value": value, **props.pop("custom_attrs", {})},
+        # The script renames the groups of each panel, and reads the option
+        # from its attribute.
+        custom_attrs={
+            "value": value,
+            "data-rx-theme-option": name,
+            **props.pop("custom_attrs", {}),
+        },
         **props,
     )
 

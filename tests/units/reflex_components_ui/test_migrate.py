@@ -214,6 +214,140 @@ def test_main_check_and_diff(
     assert capsys.readouterr().out == "0 files would change, 0 items to review.\n"
 
 
+def test_app_theme_with_names_stays(tmp_path: Path):
+    """A theme of App whose options use names of its file stays where it is.
+
+    Moved to rxconfig.py, the names would be undefined there.
+
+    Args:
+        tmp_path: Where the app is written.
+    """
+    app = (
+        "import reflex as rx\n"
+        "\n"
+        'ACCENT = "orange"\n'
+        "app = rx.App(theme=rx.theme(accent_color=ACCENT))\n"
+    )
+    config = 'import reflex as rx\n\nconfig = rx.Config(app_name="app")\n'
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "app.py").write_text(app)
+    (tmp_path / "rxconfig.py").write_text(config)
+    result = migrate.migrate([tmp_path])
+    _write(result)
+    assert _tree(tmp_path) == {
+        "app/app.py": app,
+        "rxconfig.py": (
+            "import reflex as rx\n"
+            "\n"
+            'config = rx.Config(app_name="app", '
+            "plugins=[rx.plugins.UIPlugin()])\n"
+        ),
+    }
+    assert [item.format(tmp_path) for item in result.items] == [
+        (
+            "app/app.py:4:14: [theme] the theme of App uses names of its file, "
+            "which are not defined in rxconfig.py: it stays, and UIPlugin has the "
+            "default theme. Give UIPlugin an rx.ui.Theme(...) with the same "
+            "options yourself."
+        )
+    ]
+
+
+def test_unchecked_state_component_stays(tmp_path: Path):
+    """A component built in a state that cannot be probed stays on rx.
+
+    The icon of the button is not a literal, so the probe builds the button
+    without a child, which rx.ui refuses: that tells nothing of whether it
+    renders from state, which it does not.
+
+    Args:
+        tmp_path: Where the app is written.
+    """
+    app = (
+        "import reflex as rx\n"
+        "\n"
+        "\n"
+        "class State(rx.State):\n"
+        "    @rx.var\n"
+        "    def like(self) -> rx.Component:\n"
+        '        return rx.icon_button(rx.icon("heart"))\n'
+    )
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "app.py").write_text(app)
+    (tmp_path / "rxconfig.py").write_text(
+        'import reflex as rx\n\nconfig = rx.Config(app_name="app")\n'
+    )
+    result = migrate.migrate([tmp_path])
+    _write(result)
+    assert _tree(tmp_path)["app/app.py"] == app
+    assert [item.format(tmp_path) for item in result.items] == [
+        (
+            "app/app.py:7:16: [state] rx.icon_button is built in a state, and "
+            "kept: rx.ui.icon_button does not build from the literal children "
+            "of the call, so whether it renders from state is unknown."
+        )
+    ]
+
+
+def test_local_names_are_not_the_module(tmp_path: Path):
+    """A parameter or local named as the reflex module or an import is left alone.
+
+    Args:
+        tmp_path: Where the app is written.
+    """
+    app = (
+        "import reflex as rx\n"
+        "from reflex import text\n"
+        "\n"
+        "\n"
+        "def page(rx):\n"
+        '    return rx.box("Hello")\n'
+        "\n"
+        "\n"
+        "def other():\n"
+        "    text = rx.heading\n"
+        '    return text("Hi")\n'
+        "\n"
+        "\n"
+        "def index():\n"
+        '    return page(rx.ui), rx.box("World")\n'
+    )
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "app.py").write_text(app)
+    (tmp_path / "rxconfig.py").write_text(
+        'import reflex as rx\n\nconfig = rx.Config(app_name="app")\n'
+    )
+    result = migrate.migrate([tmp_path])
+    _write(result)
+    assert _tree(tmp_path)["app/app.py"] == (
+        "import reflex as rx\n"
+        "from reflex_components_ui import text\n"
+        "\n"
+        "\n"
+        "def page(rx):\n"
+        '    return rx.box("Hello")\n'
+        "\n"
+        "\n"
+        "def other():\n"
+        "    text = rx.ui.heading\n"
+        '    return text("Hi")\n'
+        "\n"
+        "\n"
+        "def index():\n"
+        '    return page(rx.ui), rx.ui.box("World")\n'
+    )
+    assert [item.format(tmp_path) for item in result.items] == [
+        (
+            "app/app.py:5:1: [unresolved] page binds rx itself: its uses of it "
+            "are not migrated. Check them by hand."
+        ),
+        (
+            "app/app.py:9:1: [unresolved] other binds text itself: its uses of "
+            "it are not migrated. Check them by hand."
+        ),
+    ]
+
+
 def test_reports_follow_the_allowlist():
     """The codemod reports every prop difference the parity allowlist records."""
     entries = allowlist.load().api

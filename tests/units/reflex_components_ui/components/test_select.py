@@ -1,7 +1,7 @@
 """Tests for reflex_components_ui.components.select."""
 
 from collections.abc import Callable
-from typing import Any, get_args
+from typing import Any, Literal, get_args
 
 import pytest
 from reflex_base.utils.imports import ImportVar
@@ -22,6 +22,7 @@ class SelectState(rx.State):
 
     fruit: str = "a"
     fruits: list[str] = ["a", "b"]
+    position: Literal["item-aligned", "popper"] = "popper"
 
     @rx.event
     def set_fruit(self, fruit: str):
@@ -174,6 +175,19 @@ def test_select_of_a_list(ui_plugin: UIPlugin):
             ),
         ],
     )
+
+
+def test_select_position_bound_to_state(ui_plugin: UIPlugin):
+    """A list placed by state lies over its trigger while that state is item-aligned."""
+    component = rx.ui.select(["a"], position=SelectState.position)
+    assert tree(component.render())[2][1][1] == [
+        'align:"start"',
+        f'alignItemWithTrigger:(reflex___state____state__{STATE}.position_rx_state_ === "item-aligned")',
+        "className:sx_42734c738f_c",
+        "collisionPadding:10",
+        'side:"bottom"',
+        "sideOffset:4",
+    ]
 
 
 def test_select_trigger_shows_what_it_is_given(ui_plugin: UIPlugin):

@@ -537,4 +537,11 @@ class CreateComp(Component):
     ],
 )
 def test_rewrite_component_import(module: str, is_reflex_package: bool, expected: str):
+    """A component module is imported from the package that holds it.
+
+    Args:
+        module: The module a component is imported from.
+        is_reflex_package: Whether the stub is generated for the reflex package.
+        expected: The module the stub imports it from.
+    """
     assert _rewrite_component_import(module, is_reflex_package) == expected

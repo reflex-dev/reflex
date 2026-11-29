@@ -451,6 +451,16 @@ def test_form_control_child_is_a_native_control(ui_plugin: UIPlugin):
     )
 
 
+def test_form_control_props_go_on_its_child(ui_plugin: UIPlugin):
+    """A control rendered as its child has no element of its own, so props other than its name are an error that says where they go."""
+    with pytest.raises(TypeError) as error:
+        rx.ui.form.control(rx.el.input(), id="email", name="email", color="red")
+    assert (
+        str(error.value)
+        == "rx.ui.form.control renders its child in its place, so give color, id to the child instead."
+    )
+
+
 def test_form_message_unknown_match(ui_plugin: UIPlugin):
     """A condition a message cannot have is an error."""
     with pytest.raises(TypeError) as error:

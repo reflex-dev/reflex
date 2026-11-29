@@ -74,6 +74,26 @@ def _label(index: int, count: int) -> dict[str, Any]:
     return {"aria_label": f"Value {index + 1} of {count}"}
 
 
+def _bound_label(values: Var, index: Var) -> Var:
+    """Name a thumb of a slider bound to a list, as ``_label`` does, in the browser.
+
+    Args:
+        values: The list the slider is bound to.
+        index: Which thumb it is, from 0.
+
+    Returns:
+        The label of the thumb, undefined for the only thumb of a slider.
+    """
+    count = f"({values!s} ?? []).length"
+    return Var(
+        f"({count} === 1 ? undefined : {count} === 2 ? "
+        f'["Minimum", "Maximum"][{index!s}] : '
+        f"`Value ${{{index!s} + 1}} of ${{{count}}}`)",
+        _var_type=str,
+        _var_data=values._get_all_var_data(),
+    )
+
+
 class SliderThumb(SDKPart, Part):
     """A thumb of a slider, around the range input that takes the focus."""
 
@@ -201,11 +221,15 @@ class Slider(SDKPart):
             props["default_value"] = default_value
         thumbs: list[Any]
         if isinstance(values, Var):
-            # The thumbs of a list in state are counted in the browser.
+            # The thumbs of a list in state are counted and named in the browser.
             thumbs = [
                 foreach(
                     values,
-                    lambda _, index: SliderThumb.create(part="thumb", index=index),
+                    lambda _, index: SliderThumb.create(
+                        part="thumb",
+                        index=index,
+                        aria_label=_bound_label(values, index),
+                    ),
                 )
             ]
         else:

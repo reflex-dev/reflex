@@ -1,6 +1,6 @@
 """Tests for reflex_components_ui.components.context_menu."""
 
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from reflex_base.utils.imports import ImportVar
@@ -146,6 +146,30 @@ def test_context_menu_keeps_an_offset_it_is_given(ui_plugin: UIPlugin):
         'align:"start"',
         "alignOffset:3",
         "className:sx_cf3c9fe7e2_c",
+        "collisionPadding:10",
+        'side:"right"',
+        "sideOffset:2",
+    ]
+
+
+class SizeState(rx.State):
+    """The size a menu is bound to."""
+
+    size: Literal["1", "2"] = "1"
+
+
+def test_context_menu_size_bound_to_state(ui_plugin: UIPlugin):
+    """A menu of a size bound to state is raised by the padding of that size."""
+    menu = rx.ui.context_menu
+    content = menu.content(menu.item("Copy"), size=SizeState.size)
+    size = (
+        "reflex___state____state__tests___units___reflex_components_ui___"
+        "components___test_context_menu____size_state.size_rx_state_"
+    )
+    assert tree(content.render())[1] == [
+        'align:"start"',
+        f'alignOffset:({size} === "1" ? -4 : -8)',
+        f'className:sx_46dd3a2071_c + " " + (sx_46dd3a2071_0[{size}] ?? sx_46dd3a2071_0d)',
         "collisionPadding:10",
         'side:"right"',
         "sideOffset:2",

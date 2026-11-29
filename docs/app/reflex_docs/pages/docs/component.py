@@ -1124,9 +1124,9 @@ def compact_component_docs(
     component, name = component_tuple
     doc = generate_documentation(component)
     own, global_props = split_props(component, doc.props)
-    return rx.box(
+    return rx.el.div(
         h3_comp(text=name),
-        rx.box(render_markdown(doc.description or ""), class_name="pb-2"),
+        rx.el.div(render_markdown(doc.description or ""), class_name="pb-2"),
         compact_props_table(own)
         if any(not prop.name.startswith("on_") for prop in own)
         else rx.el.p("No component specific props.", class_name=_COMPACT_TEXT_CLASS),
@@ -1208,18 +1208,17 @@ def variant_switch(path: str, current: str, variants: Sequence[str]) -> rx.Compo
         ("", "High Level" if "low" in variants else "rx"),
         *((segment, labels[segment]) for segment in variants),
     ]
-    return rx.box(
-        rx.box(class_name="flex-grow"),
-        rx.box(
+    return rx.el.div(
+        rx.el.div(class_name="flex-grow"),
+        rx.el.div(
             *(
-                rx.link(
-                    rx.box(
-                        rx.text(label),
+                rx.el.a(
+                    rx.el.div(
+                        rx.el.span(label),
                         class_name=active_class_name
                         if segment == current
                         else non_active_class_name,
                     ),
-                    underline="none",
                     class_name=link_class_name,
                     **(
                         {"aria_current": "page"}

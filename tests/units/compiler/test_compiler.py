@@ -733,14 +733,12 @@ def test_compile_app_root_uses_unique_window_library_aliases(
         _, code = compiler.compile_app_root(rx.el.div("hello"))
 
     if lazy:
-        loader = (
-            '    "{}": () => import("$/utils/dynamic_libraries/{}")'
-            ".then((module) => module.default),"
-        )
-        lines = code.splitlines()
-        assert loader.format("foo.bar", "foo_bar") in lines
-        assert loader.format("foo_bar", "foo_bar_2") in lines
-        assert loader.format("foo/bar.mjs", "foo_bar_mjs") in lines
+        assert app_root_loaders(code) == [
+            loader("@emotion/react", "emotion_react"),
+            loader("foo.bar", "foo_bar"),
+            loader("foo_bar", "foo_bar_2"),
+            loader("foo/bar.mjs", "foo_bar_mjs"),
+        ]
     else:
         assert 'import * as foo_bar from "foo.bar";' in code
         assert 'import * as foo_bar_2 from "foo_bar";' in code

@@ -13,7 +13,7 @@ from typing import Any, ClassVar
 
 from reflex_base.components.component import Component
 from reflex_base.components.tags import CommonTag
-from reflex_base.vars.base import get_unique_variable_name
+from reflex_base.vars.base import Var, get_unique_variable_name
 
 from reflex_components_ui.base import Part, UIComponent
 from reflex_components_ui.components._group import descendants, literal
@@ -49,7 +49,7 @@ _CHEVRON = (
 )
 
 
-def raised(size: Any) -> int:
+def raised(size: Any) -> int | Var[int]:
     """Get how far up a menu goes for the text of its first item to be level.
 
     A sub-menu, and a context menu, are as far up as the padding of the menu,
@@ -59,10 +59,17 @@ def raised(size: Any) -> int:
         size: The size of the menu.
 
     Returns:
-        The offset along what opens the menu, in pixels.
+        The offset along what opens the menu, in pixels: worked out in the
+        browser for a size bound to state.
     """
     size = literal(size)
-    return -4 * int(size if size in ("1", "2") else 2)
+    if isinstance(size, Var):
+        return Var(
+            f'({size!s} === "1" ? -4 : -8)',
+            _var_type=int,
+            _var_data=size._get_all_var_data(),
+        )
+    return -4 if size == "1" else -8
 
 
 class MenuRoot(PopupRootPart):

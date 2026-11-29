@@ -49,7 +49,7 @@ from reflex_bench.report.table import (
     render_run,
     render_samples,
 )
-from reflex_bench.scheduler import Event, Policy, Scheduler, plan, utc_now
+from reflex_bench.scheduler import Event, Planned, Policy, Scheduler, plan, utc_now
 from reflex_bench.schema import (
     FAIL_ON,
     RUN_KINDS,
@@ -589,10 +589,10 @@ def _output_options(command: Any) -> Any:
     )(command)
 
 
-def _select(
+def _plan(
     filters: Sequence[str], suite: str | None, overrides: Mapping[str, object]
-) -> list[Benchmark]:
-    """Select the benchmarks to run and check the ``--param`` overrides against them.
+) -> list[Planned]:
+    """Select the benchmarks to run and plan their instances with the overrides.
 
     Args:
         filters: Globs on the benchmark id.
@@ -600,11 +600,11 @@ def _select(
         overrides: The ``--param`` overrides.
 
     Returns:
-        The selected benchmarks.
+        The instances to run.
 
     Raises:
-        UsageError: When nothing matches or no selected benchmark takes a
-            ``--param``.
+        UsageError: When nothing matches, no selected benchmark takes a
+            ``--param``, or a setting is given more than one value.
     """
     benchmarks = select(discover().values(), filters, suite)
     if not benchmarks:
@@ -618,7 +618,10 @@ def _select(
     if unknown := sorted(overrides.keys() - known):
         msg = f"unknown --param {', '.join(unknown)}; the selected benchmarks take: {', '.join(sorted(known)) or 'none'}"
         raise click.UsageError(msg)
-    return benchmarks
+    try:
+        return plan(benchmarks, overrides, suite)
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
 
 
 def _resolve(spec: str, python: str, home: Path, console: Console) -> Subject:
@@ -846,7 +849,7 @@ def run(
             check_baseline_name(save_as)
     except ValueError as exc:
         raise click.UsageError(str(exc)) from exc
-    benchmarks = _select(filters, suite, overrides)
+    planned = _plan(filters, suite, overrides)
 
     home = bench_home()
     subject = _resolve(reflex, python, home, console)
@@ -870,7 +873,7 @@ def run(
             subject, policy, home=home, seed=seed, keep=keep, on_event=progress.emit
         )
         try:
-            scheduler.run(plan(benchmarks, overrides, suite))
+            scheduler.run(planned)
         except KeyboardInterrupt:
             # The instance in progress has no complete entry, so it is left out.
             doc["interrupted"] = True
@@ -1035,7 +1038,7 @@ def ab_command(
             check_baseline_name(save_as)
     except ValueError as exc:
         raise click.UsageError(str(exc)) from exc
-    benchmarks = _select(filters, suite, overrides)
+    planned = _plan(filters, suite, overrides)
 
     home = bench_home()
     # Both environments are built before anything is timed.
@@ -1074,7 +1077,7 @@ def ab_command(
     ]
     with _Progress(console, live=live, ndjson=ndjson) as progress:
         doc["benchmarks"] = ab.run(
-            plan(benchmarks, overrides, suite),
+            planned,
             schedulers[0],
             schedulers[-1],
             order=order,

@@ -23,12 +23,18 @@ def unresolved_ui_plugin(monkeypatch: pytest.MonkeyPatch):
 def test_ui_plugin_resolves_to_the_plugin_of_the_components_package(
     unresolved_ui_plugin: None,
 ):
+    """`UIPlugin` is the plugin of the components package, cached once resolved.
+
+    Args:
+        unresolved_ui_plugin: The fixture that forgets `UIPlugin` was resolved.
+    """
     assert rx.plugins.UIPlugin is reflex_components_ui.plugin.UIPlugin
     # Resolved once: the module attribute now answers.
     assert vars(reflex.plugins)["UIPlugin"] is reflex_components_ui.plugin.UIPlugin
 
 
 def test_importing_reflex_plugins_does_not_import_the_components_package():
+    """`rx.plugins.UIPlugin` costs nothing until it is used."""
     code = (
         "import sys, reflex.plugins\n"
         "from reflex.plugins import *\n"
@@ -65,6 +71,12 @@ class _NotInstalled:
 def test_ui_plugin_without_the_extra_says_what_to_install(
     unresolved_ui_plugin: None, monkeypatch: pytest.MonkeyPatch
 ):
+    """Without the components package, `UIPlugin` says which extra to install.
+
+    Args:
+        unresolved_ui_plugin: The fixture that forgets `UIPlugin` was resolved.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
     for name in [
         name for name in sys.modules if name.startswith("reflex_components_ui")
     ]:
@@ -83,7 +95,12 @@ def test_ui_plugin_without_the_extra_says_what_to_install(
 def test_ui_plugin_does_not_hide_a_missing_dependency_of_the_package(
     unresolved_ui_plugin: None, monkeypatch: pytest.MonkeyPatch
 ):
-    """Only the package itself being absent means the extra is not installed."""
+    """Only the package itself being absent means the extra is not installed.
+
+    Args:
+        unresolved_ui_plugin: The fixture that forgets `UIPlugin` was resolved.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
     monkeypatch.delitem(sys.modules, "reflex_components_ui.plugin")
     monkeypatch.setitem(sys.modules, "reflex_components_ui.constants", None)
     with pytest.raises(ModuleNotFoundError) as raised:
@@ -92,6 +109,7 @@ def test_ui_plugin_does_not_hide_a_missing_dependency_of_the_package(
 
 
 def test_unknown_plugin_is_an_attribute_error():
+    """A name that is no plugin is an attribute error."""
     with pytest.raises(AttributeError) as raised:
         rx.plugins.NoSuchPlugin  # pyright: ignore[reportAttributeAccessIssue]
     assert str(raised.value) == (

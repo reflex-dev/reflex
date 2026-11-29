@@ -1543,11 +1543,16 @@ def test_errors(name: str, style: Any, layout: Any, message: str):
 
 
 def test_numbers_that_need_no_unit_pass_as_written():
-    """Zero, unitless and non-length properties, and real numbers, are kept."""
+    """Zero, unitless and non-length properties, and real numbers, are kept.
+
+    A property that takes a number besides a length, as ``columns`` takes a
+    count of columns, is no length property here.
+    """
     assert lower(
         "rx.ui.box",
         {
             "gap": "0",
+            "columns": "2",
             "line_height": "1.5",
             "opacity": "0.5",
             "z_index": "3",
@@ -1560,6 +1565,7 @@ def test_numbers_that_need_no_unit_pass_as_written():
         {
             "rowGap": "0",
             "columnGap": "0",
+            "columns": "2",
             "lineHeight": "1.5",
             "opacity": "0.5",
             "zIndex": "3",
@@ -1956,6 +1962,51 @@ def test_background_resets_the_longhands_it_does_not_name():
         },
         (),
     )
+
+
+def test_shorthand_keeps_the_longhands_of_pseudo_elements():
+    """A background replaces the box's longhands, not those of ``::before``."""
+    rest = (
+        "backgroundPosition",
+        "backgroundSize",
+        "backgroundRepeat",
+        "backgroundAttachment",
+        "backgroundOrigin",
+        "backgroundClip",
+    )
+    # In its own style: the pseudo-element keeps its size, the box loses its.
+    assert lower_layer(
+        "rx.ui.box",
+        {
+            "background_size": "contain",
+            "_before": {"content": '""', "background_size": "cover"},
+            "background": "red",
+        },
+    ) == (
+        {
+            "backgroundSize": {"::before": "cover"},
+            "content": {"::before": '""'},
+            "backgroundColor": "red",
+            "backgroundImage": "none",
+        },
+        rest,
+    )
+    # Across styles: the earlier style's pseudo-element keeps its size too.
+    merged = dict(
+        lower_layer(
+            "rx.ui.box",
+            {
+                "_hover": {"background_repeat": "no-repeat"},
+                "_after": {"background_size": "cover"},
+            },
+        )[0]
+    )
+    apply_layer(merged, lower_layer("rx.ui.box", {"background": "red"}))
+    assert merged == {
+        "backgroundSize": {"::after": "cover"},
+        "backgroundColor": "red",
+        "backgroundImage": "none",
+    }
 
 
 def test_shorthand_under_a_condition_is_written_before_its_longhands():

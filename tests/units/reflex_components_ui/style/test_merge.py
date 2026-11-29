@@ -269,6 +269,14 @@ def test_whole_dict_var_style_is_carried_with_the_table_styles():
     assert merged != merge("rx.ui.button", BUTTON, {"size": "1"})
 
 
+def test_whole_dict_var_styles_in_a_list_are_spread_in_order():
+    """Each whole style keeps what the ones after it do not set."""
+    other = Var(_js_expr="other", _var_type=dict[str, str])
+    merged = merge("rx.ui.badge", {}, {}, [MergeState.style, {"top": 0}, other])
+    assert merged.style.style == {"top": 0}
+    assert str(merged.style.inline) == f"({{...{MergeState.style!s}, ...other}})"
+
+
 def test_identical_inputs_give_one_hashable_result():
     """The emitter can share a declaration between elements that match."""
     plain = merge("rx.ui.button", BUTTON, {"variant": "solid", "size": "1"})
@@ -403,19 +411,30 @@ def test_state_bound_props_that_depend_on_each_other_are_one_alternative():
                     "height": "var(--space-6)",
                     "fontWeight": "700",
                 }),
+                ("solid", None): _lowered({**solid, "color": "white"}),
                 ("soft", "1"): _lowered({**soft.style, "height": "var(--space-5)"}),
                 ("soft", "2"): _lowered({
                     **soft.style,
                     "height": "var(--space-6)",
                     "color": {"default": "black", ":hover": "gray"},
                 }),
+                ("soft", None): soft,
                 ("ghost", "1"): _lowered({**ghost, "height": "var(--space-5)"}),
                 ("ghost", "2"): _lowered({
                     **ghost,
                     "height": "var(--space-6)",
                     "color": {"default": "black", ":hover": "gray"},
                 }),
+                ("ghost", None): _lowered(ghost),
+                (None, "1"): _lowered({"height": "var(--space-5)"}),
+                (None, "2"): _lowered({
+                    "height": "var(--space-6)",
+                    "color": {"default": "black", ":hover": "gray"},
+                }),
+                (None, None): Lowered({}),
             },
+            # A value the table does not list falls back to the default: none.
+            (None, None),
         ),
     )
 
@@ -452,6 +471,35 @@ def test_state_bound_prop_that_only_a_compound_style_reads():
     )
     assert repr(Alternatives(("tone",), (), {("loud",): Lowered({"top": 0})})) == (
         "Alternatives(('tone',), (), {('loud',): Lowered({'top': 0}, (), None)})"
+    )
+
+
+def test_grouped_state_bound_prop_falls_back_to_its_default_alone():
+    """A value of one prop of a group that the table does not list leaves the other."""
+    table: ComponentStyles = {
+        "base": {"color": "black"},
+        "variants": {"tone": {"red": {"color": "red"}}},
+        "compound": [
+            {"props": {"tone": "blue", "loading": "true"}, "style": {"cursor": "wait"}}
+        ],
+    }
+    assert merge("rx.ui.badge", table, {"tone": VARIANT, "loading": LOADING}) == Merged(
+        Lowered({"color": "black"}),
+        (
+            Alternatives(
+                ("tone", "loading"),
+                (VARIANT, LOADING),
+                {
+                    ("red", "true"): Lowered({"color": "red"}),
+                    ("red", None): Lowered({"color": "red"}),
+                    ("blue", "true"): Lowered({"cursor": "wait"}),
+                    ("blue", None): Lowered({}),
+                    (None, "true"): Lowered({}),
+                    (None, None): Lowered({}),
+                },
+                (None, None),
+            ),
+        ),
     )
 
 
@@ -695,6 +743,35 @@ def test_default_of_the_table_is_what_a_state_bound_prop_falls_back_to():
     }
 
 
+def test_compound_style_of_a_state_bound_prop_applies_at_each_breakpoint():
+    """A value per breakpoint meets each value of a prop bound to state."""
+    merged = merge(
+        "rx.ui.card",
+        RESPONSIVE_TABLE,
+        {"size": rx.breakpoints(initial="1", md="3"), "tone": LOADING},
+    )
+    assert merged == Merged(
+        Lowered({
+            "display": "block",
+            "color": {"default": "red", PROP_MD: HOVERED},
+            "height": {"default": "1px", PROP_MD: "3px"},
+        }),
+        (
+            Alternatives(
+                ("tone",),
+                (LOADING,),
+                {
+                    ("true",): Lowered({
+                        "opacity": "0.5",
+                        "width": {PROP_MD: "9px"},
+                    })
+                },
+            ),
+        ),
+        {"icon": Merged(Lowered({"width": {"default": "1em", PROP_MD: "3em"}}))},
+    )
+
+
 @pytest.mark.parametrize(
     ("props", "message"),
     [
@@ -759,6 +836,31 @@ def test_over_keeps_the_whole_style_of_the_child_over_that_of_its_parent():
     plain = merge("rx.ui.text", {"base": {"top": "2px"}})
     assert over(parent, plain).style.inline is SIZE
     assert over(plain, child).style.inline is other
+
+
+def test_over_lays_the_styles_of_a_child_on_the_state_bound_ones_of_its_parent():
+    """A property the child sets wins over every value a prop of the parent picks."""
+    parent = merge(
+        "rx.ui.heading",
+        {
+            "base": {"font_weight": "700"},
+            "variants": {
+                "size": {
+                    "1": {"font_weight": "300", "top": "1px"},
+                    "2": {"font_weight": "500"},
+                }
+            },
+        },
+        {"size": SIZE},
+    )
+    child = merge("rx.ui.text", {"base": {"font_weight": "400"}})
+    assert over(parent, child) == Merged(
+        Lowered({"fontWeight": "400"}),
+        (Alternatives(("size",), (SIZE,), {("1",): Lowered({"top": "1px"})}),),
+    )
+    # A group whose every value the child overrides goes away.
+    both = merge("rx.ui.text", {"base": {"font_weight": "400", "top": "0"}})
+    assert over(parent, both) == Merged(Lowered({"fontWeight": "400", "top": "0"}))
 
 
 def test_unchecked_passes_a_style_a_type_checker_cannot_read():

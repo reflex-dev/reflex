@@ -31,7 +31,7 @@ from __future__ import annotations
 import difflib
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from reflex_base.breakpoints import Breakpoints, breakpoint_names, breakpoints_values
@@ -125,7 +125,19 @@ UNITLESS: frozenset[str] = frozenset((
 
 # The properties whose numbers are lengths: a number written as a string,
 # such as "3", is no value of theirs to the browser, and one StyleX gives px.
-_LENGTHS: frozenset[str] = NUMERIC_PROPS - UNITLESS
+# Those that also take a plain number, as columns takes a count, are not.
+_LENGTHS: frozenset[str] = (
+    NUMERIC_PROPS
+    - UNITLESS
+    - {
+        "borderImage",
+        "boxFlex",
+        "boxFlexGroup",
+        "boxOrdinalGroup",
+        "columns",
+        "voiceBalance",
+    }
+)
 
 # A number written as a string, other than zero, which needs no unit.
 BARE_NUMBER = re.compile(r"-?(?:[1-9]\d*(?:\.\d+)?|0?\.\d*[1-9]\d*)")
@@ -885,6 +897,30 @@ def _put(
         node[last] = value
 
 
+def _drop_replaced(target: dict[str, LoweredValue], props: Iterable[str]) -> None:
+    """Remove the longhands a shorthand replaces, but for their pseudo-elements.
+
+    A pseudo-element is another box, which the shorthand of the element does
+    not set: what a ``_before`` block gives it stays.
+
+    Args:
+        target: The properties set so far.
+        props: The longhands the shorthand replaces.
+    """
+    for prop in props:
+        old: Any = target.get(prop)
+        if old.__class__ is dict and (
+            kept := {
+                condition: item
+                for condition, item in old.items()
+                if condition[:2] == "::"
+            }
+        ):
+            target[prop] = kept
+        else:
+            target.pop(prop, None)
+
+
 def _leaf(
     name: str,
     key: str,
@@ -914,8 +950,7 @@ def _leaf(
         if spread.__class__ is not dict:
             if replaces is not None and not path:
                 # What the shorthand resets without naming it, as below.
-                for longhand in replaces:
-                    out.pop(longhand, None)
+                _drop_replaced(out, replaces)
                 replaced.extend(replaces)
             for target, item in spread(name, key, value):
                 _put(out, target, path, item)
@@ -935,8 +970,7 @@ def _leaf(
     if replaces is not None and not path:
         # A longhand wins over the shorthand wherever StyleX finds it, so the
         # ones written before the shorthand go, in this style as in earlier ones.
-        for longhand in replaces:
-            out.pop(longhand, None)
+        _drop_replaced(out, replaces)
         replaced.extend(replaces)
     _put(out, camel, path, value)
 
@@ -1521,8 +1555,7 @@ def apply_layer(target: dict[str, LoweredValue], layer: Layer) -> None:
         layer: The later style.
     """
     props, replaced = layer
-    for prop in replaced:
-        target.pop(prop, None)
+    _drop_replaced(target, replaced)
     for prop, value in props.items():
         old: Any = target.get(prop)
         if value.__class__ is dict and "default" not in value:

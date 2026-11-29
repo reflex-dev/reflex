@@ -26,12 +26,18 @@ def unresolved_ui(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_ui_resolves_to_the_components_package(unresolved_ui: None):
+    """`rx.ui` is the components package, cached once resolved.
+
+    Args:
+        unresolved_ui: The fixture that forgets `rx.ui` was resolved.
+    """
     assert rx.ui is reflex_components_ui
     # Cached on the module, so later accesses skip __getattr__.
     assert vars(rx)["ui"] is reflex_components_ui
 
 
 def test_ui_is_listed():
+    """`rx.ui` is listed once in the namespace."""
     assert rx.__all__.count("ui") == 1
     assert dir(rx) == sorted(rx.__all__)
 
@@ -53,6 +59,12 @@ def test_importing_reflex_does_not_import_ui():
 def test_ui_without_the_extra_says_what_to_install(
     unresolved_ui: None, monkeypatch: pytest.MonkeyPatch
 ):
+    """Without the components package, `rx.ui` says which extra to install.
+
+    Args:
+        unresolved_ui: The fixture that forgets `rx.ui` was resolved.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
     # A None entry makes the import system report the module as not found.
     monkeypatch.setitem(sys.modules, "reflex_components_ui", None)
     with pytest.raises(ModuleNotFoundError) as raised:
@@ -65,10 +77,23 @@ def test_ui_without_the_extra_says_what_to_install(
 def test_ui_does_not_hide_a_missing_dependency_of_the_package(
     unresolved_ui: None, monkeypatch: pytest.MonkeyPatch
 ):
-    """Only the package itself being absent means the extra is not installed."""
+    """Only the package itself being absent means the extra is not installed.
+
+    Args:
+        unresolved_ui: The fixture that forgets `rx.ui` was resolved.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
     error = ModuleNotFoundError("No module named 'other'", name="other")
 
     def import_module(name: str):
+        """Fail as a missing dependency of the package does.
+
+        Args:
+            name: The module being imported.
+
+        Raises:
+            ModuleNotFoundError: Always.
+        """
         raise error
 
     monkeypatch.setattr(importlib, "import_module", import_module)
