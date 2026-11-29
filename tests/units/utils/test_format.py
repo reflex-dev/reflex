@@ -938,3 +938,10 @@ def test_sanitize_client_log_value_bounds_work_before_scanning():
 
     format.sanitize_client_log_value(CountingStr("A" * 100_000), max_length=500)
     assert scanned == 500
+
+
+def test_collect_form_dict_names_orders_by_number():
+    """Suffixes 10 and up are collected after 9, not after 1."""
+    form_dict = {f"item_{i}": i for i in range(12)}
+
+    assert format.collect_form_dict_names(form_dict)["item"] == list(range(12))

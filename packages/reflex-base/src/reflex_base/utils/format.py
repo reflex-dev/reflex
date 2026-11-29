@@ -774,11 +774,15 @@ def collect_form_dict_names(form_dict: dict[str, Any]) -> dict[str, Any]:
         The collapsed dict.
     """
     ending_digit_regex = re.compile(r"^(.*?)[_-]?(\d+)$")
-    collapsed = {}
-    for k in sorted(form_dict):
+    numbered = []
+    for k in form_dict:
         m = ending_digit_regex.match(k)
         if m:
-            collapsed.setdefault(m.group(1), []).append(form_dict[k])
+            numbered.append((m.group(1), int(m.group(2)), k))
+    collapsed = {}
+    # Sort by the suffix as a number, so "name_10" comes after "name_9".
+    for name, _, k in sorted(numbered):
+        collapsed.setdefault(name, []).append(form_dict[k])
     # collapsing never overwrites valid data from the form_dict
     collapsed.update(form_dict)
     return collapsed
