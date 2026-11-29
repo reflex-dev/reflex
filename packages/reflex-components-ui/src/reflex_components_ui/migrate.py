@@ -1540,14 +1540,6 @@ def _theme(source: _Source, call: ast.Call, module: str, *, keep: bool) -> str:
     drop = []
     for index, arg in enumerate(arguments):
         if isinstance(arg, ast.keyword) and arg.arg in _THEME_OPTIONS:
-            if arg.arg == "appearance":
-                source.report(
-                    arg,
-                    "theme",
-                    "rx.ui.Theme(appearance=...) colors the components in that "
-                    "appearance, but does not set the color mode of the app: "
-                    "rx.color_mode_cond and the color mode controls still follow it.",
-                )
             continue
         if isinstance(arg, ast.keyword) and arg.arg is None:
             source.report(
