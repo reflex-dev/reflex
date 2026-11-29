@@ -35,3 +35,10 @@ uv run --directory examples/playground --project ../.. reflex run
 - [`playground`](playground/): a small multi-page app exercising state, events and
   routing. It is also the app the Reflex macro benchmarks drive, which adds a few rules;
   see its README.
+- [`pages`](pages/): the apps whose page weight and load the Reflex benchmarks track and
+  budget: a blank app from the default template, a stateless and a stateful app of
+  `rx.el` elements, a page of one `rx.ui.button`, and a kitchen sink of every component
+  `rx` and `rx.ui` both have, once on each. `PAGES_APP` picks one
+  (`PAGES_APP=kitchen_sink_ui uv run reflex run`); `uv run reflex-bench run --suite
+  pages` measures them all (see `packages/reflex-bench/README.md`, "Page apps"). Its
+  `.content-hash` is kept like the playground's.

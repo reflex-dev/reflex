@@ -2,7 +2,8 @@
 
 A directory that can be zipped or published as it is: ``index.html``, the
 numbers as ``results.json``, and the reference, candidate and diff image of
-every cell under ``<engine>/<component>/``.
+every cell under ``<engine>/<component>/``. The reports of the shards of a run
+check disjoint components, so :func:`merge` assembles one from them.
 """
 
 from __future__ import annotations
@@ -11,6 +12,8 @@ import dataclasses
 import html
 import json
 import operator
+import shutil
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +21,7 @@ from ui_parity.look import MatrixResult
 
 RESULTS = "results.json"
 INDEX = "index.html"
+TIMINGS = "timings.json"
 
 _STYLE = """
 :root { color-scheme: light dark; font: 14px/1.4 system-ui, sans-serif; }
@@ -177,5 +181,45 @@ def write(report: Path, result: MatrixResult) -> Path:
     results.sort(key=operator.itemgetter("component", "engine"))
     path.write_text(json.dumps(results, indent=2) + "\n")
     index = report / INDEX
+    index.write_text(render(results), encoding="utf-8")
+    return index
+
+
+def merge(sources: Sequence[Path], out: Path) -> Path:
+    """Assemble one report from the reports of the shards of a run.
+
+    Args:
+        sources: The shards' report directories.
+        out: The directory of the report, created when missing.
+
+    Returns:
+        The page of the report: every shard's images, ``results.json`` with
+        every matrix, and ``timings.json`` with each shard's timings in the
+        order of ``sources``.
+
+    Raises:
+        ValueError: When two shards report the same matrix.
+    """
+    results: list[dict[str, Any]] = []
+    timings: list[Any] = []
+    for source in sources:
+        shutil.copytree(
+            source,
+            out,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns(RESULTS, INDEX, TIMINGS),
+        )
+        if (path := source / RESULTS).exists():
+            results.extend(json.loads(path.read_text()))
+        if (path := source / TIMINGS).exists():
+            timings.append(json.loads(path.read_text()))
+    matrices = [(matrix["engine"], matrix["component"]) for matrix in results]
+    if repeated := sorted({key for key in matrices if matrices.count(key) > 1}):
+        msg = f"more than one shard reports {repeated}"
+        raise ValueError(msg)
+    results.sort(key=operator.itemgetter("component", "engine"))
+    (out / RESULTS).write_text(json.dumps(results, indent=2) + "\n")
+    (out / TIMINGS).write_text(json.dumps({"shards": timings}, indent=2) + "\n")
+    index = out / INDEX
     index.write_text(render(results), encoding="utf-8")
     return index

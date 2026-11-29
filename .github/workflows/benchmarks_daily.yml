@@ -54,6 +54,13 @@ jobs:
           - shard: exact
             filters: "wire.* size.*"
             timeout: 10
+          # The page apps of examples/pages, which need rx.ui: their sizes and
+          # Lighthouse audits, reported against their budgets. Not in `daily`,
+          # which release backfills also run.
+          - shard: pages
+            suite: pages
+            filters: "size.* lighthouse.*"
+            timeout: 45
     timeout-minutes: ${{ matrix.timeout }}
     runs-on: ubuntu-24.04-arm
     steps:
@@ -68,7 +75,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install the harness
-        run: uv sync --no-dev --group bench --extra db
+        run: uv sync --no-dev --group bench --extra db --extra ui
       # The harness owns every cache a measured phase reads; none is restored.
       - name: Point the bench home at the job's temporary directory
         run: echo "REFLEX_BENCH_HOME=$RUNNER_TEMP/reflex-bench" >> "$GITHUB_ENV"
@@ -88,18 +95,31 @@ jobs:
         env:
           FILTERS: ${{ matrix.filters }}
           SHARD: ${{ matrix.shard }}
+          SUITE: ${{ matrix.suite || 'daily' }}
           # Manual dispatches are ad-hoc runs, kept out of the daily series.
           RUN_KIND: ${{ github.event_name == 'schedule' && 'daily' || 'ci' }}
         run: |
           set -f
           # shellcheck disable=SC2086
-          uv run --no-sync reflex-bench run --suite daily $FILTERS --kind "$RUN_KIND" \
+          uv run --no-sync reflex-bench run --suite "$SUITE" $FILTERS --kind "$RUN_KIND" \
             --json "$SHARD.json" --no-save --fail-on never
       - name: Summarize
         if: always() && hashFiles(format('{0}.json', matrix.shard)) != ''
         env:
           SHARD: ${{ matrix.shard }}
         run: uv run --no-sync reflex-bench export "$SHARD.json" --to md >> "$GITHUB_STEP_SUMMARY"
+      # The Lighthouse budgets are reported, never enforced: the check fails
+      # only when a budgeted benchmark is missing or failed.
+      - name: Report the page apps against their budgets
+        if: always() && matrix.shard == 'pages' && hashFiles('pages.json') != ''
+        run: |
+          {
+            echo '### Page apps'
+            uv run --no-sync reflex-bench export pages.json --to pages
+            echo '```'
+            uv run --no-sync reflex-bench budgets check pages.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
