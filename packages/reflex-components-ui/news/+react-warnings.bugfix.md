@@ -1,0 +1,1 @@
+Popovers, menus and selects no longer make React log `Invalid DOM property popovertarget` in development, and a popover, menu or hover card rendered by `rx.foreach` keeps the key React asks each item of a list for.

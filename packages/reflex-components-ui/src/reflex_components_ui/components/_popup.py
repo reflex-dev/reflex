@@ -111,9 +111,13 @@ class PopupRoot(UIComponent):
         """Keep the props that are the ones of the popup off the root.
 
         Returns:
-            Every prop: the root renders no element.
+            Every prop but the key, which a fragment takes: the root renders
+            no element.
         """
-        return [*super()._exclude_props(), *self.get_fields()]
+        return [
+            *super()._exclude_props(),
+            *(name for name in self.get_fields() if name != "key"),
+        ]
 
 
 class PopupPart(UIComponent):
@@ -197,7 +201,7 @@ class PopupTrigger(PopupPart):
             name: The id of the popup.
             on_open_change: What the popup does when it opens or closes.
         """
-        self._popup = {"popovertarget": name, "aria-controls": name}
+        self._popup = {"popoverTarget": name, "aria-controls": name}
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
         """Render the trigger.
@@ -232,7 +236,7 @@ class PopupClose(PopupTrigger):
             name: The id of the popup.
             on_open_change: What the popup does when it opens or closes.
         """
-        self._popup = {"popovertarget": name, "popovertargetaction": "hide"}
+        self._popup = {"popoverTarget": name, "popoverTargetAction": "hide"}
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
         """Render the button.

@@ -167,7 +167,7 @@ def test_button_that_allows_the_system_mode_opens_a_menu(
             "className:sx_4aef8418fd_c",
             '"data-state":"closed"',
             "onKeyDown:menuTrigger",
-            'popovertarget:"rx-dropdown-menu-1"',
+            'popoverTarget:"rx-dropdown-menu-1"',
         ],
         "children": [ICON],
     }

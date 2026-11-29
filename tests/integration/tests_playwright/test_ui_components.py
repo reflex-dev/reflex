@@ -42,6 +42,9 @@ BOX_STYLES = {
 LITERAL_STYLE = '"paddingTop": "6px"'
 CHANGED_STYLE = '"paddingTop": "7px"'
 
+# The image of the broken avatar on the actions page, which no app serves.
+MISSING_IMAGE = "/missing.png"
+
 # The elements of the styled page below the first breakpoint, before any event.
 STYLED = {
     # A width bound to state.
@@ -2127,3 +2130,105 @@ def test_theme_panel_and_color_mode_controls_work_in_an_app(
     expect(panel).to_have_attribute("inert", "")
     page.keyboard.press("t")
     expect(panel).not_to_have_attribute("inert", "")
+
+
+# Resolves once React has attached its props to the elements of the page, and
+# then two frames later, once the root committed and its effects ran.
+SETTLED = """async () => {
+    while (!document.querySelector("body *") ||
+        !Object.keys(document.querySelector("body *")).some(
+            (key) => key.startsWith("__reactProps$"))) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)));
+}"""
+
+
+def _console_problems(harness: AppHarness, page: Page, route: str) -> list[str]:
+    """Load a page of the app and collect what it reports as a problem.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+        route: The route of the page.
+
+    Returns:
+        Every console warning and error, and every uncaught exception, the
+        page reported while it loaded and hydrated.
+    """
+    assert harness.frontend_url is not None
+    problems: list[str] = []
+    page.on(
+        "console",
+        lambda message: (
+            problems.append(
+                f"console {message.type}: {message.text} at {message.location['url']}"
+            )
+            if message.type in ("warning", "error")
+            else None
+        ),
+    )
+    page.on("pageerror", lambda error: problems.append(f"error: {error}"))
+    page.route(f"**{SWEEP_SCRIPTS}*", _serve_sweep_script)
+    # The image of the broken avatar is missing in dev and in prod alike.
+    page.route(f"**{MISSING_IMAGE}", lambda route: route.fulfill(status=404))
+    page.goto(harness.frontend_url.rstrip("/") + route)
+    page.wait_for_load_state("networkidle")
+    page.evaluate(SETTLED)
+    return problems
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        "/",
+        "/wave",
+        "/actions",
+        "/controls",
+        "/overlays",
+        "/panel",
+        "/literal",
+        "/styled",
+        "/theme",
+        "/sweep",
+    ],
+)
+def test_pages_report_no_problem(ui_app: AppHarness, page: Page, route: str):
+    """No page logs a warning or an error: in dev, React reports what it rejects.
+
+    The parity contracts check the same of the production build, where React
+    strips its warnings, so an attribute React does not know passes there.
+    The broken avatar's image is the one failure a page means.
+
+    Args:
+        ui_app: The running harness.
+        page: The page to navigate.
+        route: The route of the page.
+    """
+    assert ui_app.frontend_url is not None
+    image = ui_app.frontend_url.rstrip("/") + MISSING_IMAGE
+    assert _console_problems(ui_app, page, route) == (
+        [
+            (
+                "console error: Failed to load resource: the server responded "
+                f"with a status of 404 (Not Found) at {image}"
+            )
+        ]
+        if route == "/actions"
+        else []
+    )
+
+
+@pytest.mark.parametrize("route", ["/mixed", "/bound"])
+def test_pages_beside_radix_themes_report_no_problem(
+    mixed_app: AppHarness, page: Page, route: str
+):
+    """No page of the app beside Radix Themes logs a warning or an error.
+
+    Args:
+        mixed_app: The running harness.
+        page: The page to navigate.
+        route: The route of the page.
+    """
+    assert _console_problems(mixed_app, page, route) == []

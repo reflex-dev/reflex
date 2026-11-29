@@ -508,7 +508,7 @@ class SelectTrigger(UIComponent):
             items: The options of the select.
         """
         self._size = select.size
-        attributes: dict[str, Any] = {"popovertarget": popup, "aria-controls": popup}
+        attributes: dict[str, Any] = {"popoverTarget": popup, "aria-controls": popup}
         if select.disabled is not None:
             attributes["disabled"] = select.disabled
         if not self.children[0].children:

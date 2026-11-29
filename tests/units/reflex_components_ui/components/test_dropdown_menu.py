@@ -50,7 +50,7 @@ def test_dropdown_menu(ui_plugin: UIPlugin):
                     '"aria-haspopup":"menu"',
                     '"data-state":"closed"',
                     "onKeyDown:menuTrigger",
-                    'popovertarget:"rx-dropdown-menu-2"',
+                    'popoverTarget:"rx-dropdown-menu-2"',
                 ],
                 "children": [{"contents": '"Options"'}],
             },

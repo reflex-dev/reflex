@@ -53,7 +53,7 @@ def test_popover(
                     '"aria-haspopup":"dialog"',
                     '"data-state":"closed"',
                     'id:"open"',
-                    'popovertarget:"rx-popover-1"',
+                    'popoverTarget:"rx-popover-1"',
                     "ref:ref_open",
                 ],
                 "children": [{"contents": '"Open"'}],
@@ -80,8 +80,8 @@ def test_popover(
                     {
                         "name": '"button"',
                         "props": [
-                            'popovertarget:"rx-popover-1"',
-                            'popovertargetaction:"hide"',
+                            'popoverTarget:"rx-popover-1"',
+                            'popoverTargetAction:"hide"',
                         ],
                         "children": [{"contents": '"Close"'}],
                     },
@@ -188,7 +188,7 @@ def test_popover_with_an_id(ui_plugin: UIPlugin):
                             '"aria-expanded":false',
                             '"aria-haspopup":"dialog"',
                             '"data-state":"closed"',
-                            'popovertarget:"panel"',
+                            'popoverTarget:"panel"',
                         ],
                         "children": [{"contents": '"Open"'}],
                     },
