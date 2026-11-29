@@ -2520,9 +2520,7 @@ def test_special_props(component_kwargs, exp_custom_attrs, exp_style):
 def test_custom_attrs_render_data_and_aria_names_verbatim():
     """Test that data-* and aria-* names with an underscore render as they are."""
     component = rx.el.a(custom_attrs={"data-url_code": "en", "aria-x_y": "z"})
-    props = component.render()["props"]
-    assert '"data-url_code":"en"' in props
-    assert '"aria-x_y":"z"' in props
+    assert component.render()["props"] == ['"aria-x_y":"z"', '"data-url_code":"en"']
 
 
 def test_ref():
