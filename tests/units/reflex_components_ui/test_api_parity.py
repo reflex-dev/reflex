@@ -14,8 +14,11 @@ import reflex_components_ui
 from reflex_base.components.component import Component, ComponentNamespace
 from reflex_base.event import EventHandler, no_args_event_spec
 from reflex_base.vars.base import Var
+from reflex_components_core.el import elements
+from reflex_components_core.el.elements.base import BaseHTML
 from reflex_components_ui.base import UIComponent
 from reflex_components_ui.layout.box import Box
+from reflex_components_ui.style import StyleError
 from ui_parity import allowlist
 from ui_parity.allowlist import Allowlist, ApiEntry
 from ui_parity.api import (
@@ -308,12 +311,122 @@ def test_namespace_has_the_members_of_its_radix_counterpart(namespace: str):
 
 def test_every_component_has_the_api_of_its_radix_counterpart():
     found = [item for name in COMPONENTS for item in differences(name)]
+    # The style keywords rx passes on as CSS keys and rx.ui refuses, on every
+    # component that does not declare them, as the next test holds them to.
+    found += [
+        ApiDifference("*", "style", shorthand, "a CSS key", None)
+        for shorthand in SPACING_SHORTHANDS
+    ]
     unlisted, stale = unexplained(found, allowlist.load())
     assert unlisted == [], (
         "rx.ui differs from rx: match the Radix component, or list the "
         "difference under [[api]] in allowlist.toml with its reason."
     )
     assert stale == [], "These [[api]] names are differences no more: remove them."
+
+
+# The margin and padding props of Radix Themes, and the style each one stands
+# for. An rx component that does not declare one passes it on as a CSS key,
+# which the browser ignores, so the parity of props cannot see it.
+SPACING_SHORTHANDS = {
+    "m": "margin",
+    "mx": "margin_x",
+    "my": "margin_y",
+    "mt": "margin_top",
+    "mr": "margin_right",
+    "mb": "margin_bottom",
+    "ml": "margin_left",
+    "p": "padding",
+    "px": "padding_x",
+    "py": "padding_y",
+    "pt": "padding_top",
+    "pr": "padding_right",
+    "pb": "padding_bottom",
+    "pl": "padding_left",
+}
+
+# What a component needs to be created at all.
+ARGUMENTS: dict[str, tuple[Any, ...]] = {
+    "callout": ("Text",),
+    "context_menu.radio": (["a"],),
+    "drawer.close": (rx.ui.button("Close"),),
+    "drawer.trigger": (rx.ui.button("Open"),),
+    "icon_button": ("menu",),
+    "radio": (["a"],),
+    "radio_group": (["a"],),
+    "select": (["a"],),
+}
+
+
+# The element that takes the styles of a component that is not one element,
+# and that an error names, where it is not the one the component is named for.
+STYLED = {
+    "callout": "rx.ui.callout_root",
+    "checkbox": "rx.ui.checkbox",
+    "context_menu.radio": "rx.ui.radio_group_root",
+    "radio": "rx.ui.radio_group_root",
+    "radio_group": "rx.ui.radio_group_root",
+    "select": "rx.ui.select_root",
+}
+
+# The components rx.ui does not style: an icon and a portal, which pass what
+# they are given on, or drop it, as their rx counterparts do.
+NOT_STYLED = ("accordion.icon", "drawer.portal")
+
+
+@pytest.mark.parametrize("component", COMPONENTS)
+def test_spacing_props_are_props_or_name_the_style_to_use(ui_plugin, component: str):
+    """A margin or padding prop is one where Radix declares it, else an error.
+
+    Args:
+        ui_plugin: The configured plugin.
+        component: The name of the component.
+    """
+    reference = component_class(resolve(rx, component)).get_fields()
+    candidate = component_class(resolve(reflex_components_ui, component))
+    create = resolve(reflex_components_ui, component)
+    arguments = ARGUMENTS.get(component, ())
+    for shorthand, style in SPACING_SHORTHANDS.items():
+        if shorthand in reference:
+            assert shorthand in candidate.get_fields()
+            continue
+        if component in NOT_STYLED:
+            assert not isinstance(create(*arguments, **{shorthand: "2"}), UIComponent)
+            continue
+        # The stub of the base class leaves its private members out.
+        name = STYLED.get(component) or candidate._display_name()  # pyright: ignore[reportAttributeAccessIssue]
+        with pytest.raises(StyleError) as error:
+            create(*arguments, **{shorthand: "2"})
+        assert str(error.value) == (
+            f'{name}: "{shorthand}" is not a CSS property, and '
+            f"{name.replace('rx.ui.', 'rx.', 1)} ignores it too. Use "
+            f'{style}="var(--space-2)" (or rx.ui.tokens.space[2]) for the spacing '
+            f'Radix\'s {shorthand}="2" means.'
+        )
+
+
+@pytest.mark.parametrize("component", COMPONENTS)
+def test_every_tag_as_can_select_has_its_attributes(component: str):
+    """An element ``as_`` renders as another tag takes the attributes of that tag.
+
+    The tags are those the component renders: as in Radix Themes, ``as_``
+    names others that render the default tag.
+
+    Args:
+        component: The name of the component.
+    """
+    candidate = component_class(resolve(reflex_components_ui, component))
+    if not issubclass(candidate, UIComponent):
+        return
+    fields = candidate.get_fields()
+    common = set(BaseHTML.get_fields())
+    missing = {
+        tag: sorted(
+            set(getattr(elements, tag.capitalize()).get_fields()) - common - set(fields)
+        )
+        for tag in sorted(candidate._as_tags)  # pyright: ignore[reportAttributeAccessIssue]
+    }
+    assert {tag: names for tag, names in missing.items() if names} == {}
 
 
 def wrapper(without: str | None = None) -> type[Component]:
@@ -362,7 +475,7 @@ def test_removing_a_prop_from_the_wrapper_is_a_difference():
 
 def test_box_has_the_props_of_the_radix_box_and_nothing_is_allowlisted():
     assert differences("box") == []
-    assert allowlist.load().api == ()
+    assert [entry for entry in allowlist.load().api if entry.component == "box"] == []
 
 
 class Reference(Component):

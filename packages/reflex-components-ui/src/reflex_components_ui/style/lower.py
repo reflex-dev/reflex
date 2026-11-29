@@ -1040,7 +1040,11 @@ def _block(
     """
     entries = _ENTRIES
     for key, value in style.items():
-        entry = entries.get(key) or _resolve(name, key)
+        entry = entries.get(key)
+        if entry is None:
+            if key in _SPACING_SHORTHANDS:
+                raise _spacing_shorthand(name, key, value)
+            entry = _resolve(name, key)
         if entry[0] is not None:
             _value(name, key, entry, value, path, out, replaced)
         elif isinstance(value, Var):
@@ -1205,6 +1209,59 @@ _LAYOUT: dict[str, tuple[str, tuple[str, ...], Callable[[Any], Any]]] = {
 
 # The props that set layout styles through a scale rather than a CSS value.
 LAYOUT_PROPS: frozenset[str] = frozenset(_LAYOUT)
+
+# The margin and padding props of Radix Themes. An rx component that does not
+# declare one passes it on as a CSS key, which the browser ignores: as a style
+# of rx.ui, which renders the same, it is an error that names the style to use.
+_SPACING_SHORTHANDS: frozenset[str] = frozenset((
+    "m",
+    "mx",
+    "my",
+    "mt",
+    "mr",
+    "mb",
+    "ml",
+    "p",
+    "px",
+    "py",
+    "pt",
+    "pr",
+    "pb",
+    "pl",
+))
+
+
+def _spacing_shorthand(name: str, key: str, value: Any) -> StyleError:
+    """Make the error of a margin or padding prop of Radix given as a style.
+
+    Args:
+        name: The display name of the component.
+        key: The prop, such as ``pt``.
+        value: Its value.
+
+    Returns:
+        The error, with the style and the value that set the spacing Radix
+        means by the value: a step of its spacing scale, negative for a
+        margin, or a CSS value.
+    """
+    style = _LAYOUT[key][0]
+    lead = (
+        f'{name}: "{key}" is not a CSS property, and '
+        f"{name.replace('rx.ui.', 'rx.', 1)} ignores it too."
+    )
+    if value.__class__ is not str:
+        return StyleError(
+            f"{lead} Use {style}, which takes any CSS value: step N of the "
+            'spacing scale of Radix is "var(--space-N)", or rx.ui.tokens.space[N].'
+        )
+    css = _space(value)
+    token = (
+        f" (or rx.ui.tokens.space[{value}])" if css == f"var(--space-{value})" else ""
+    )
+    return StyleError(
+        f'{lead} Use {style}="{css}"{token} for the spacing Radix\'s {key}="{value}" '
+        "means."
+    )
 
 
 def _read_layout(name: str, prop: str, value: Any, read: Callable[[Any], Any]) -> Any:
