@@ -18,7 +18,7 @@ from typing import Any
 from reflex_base.components.component import Component
 from reflex_base.event import EventHandler
 from reflex_base.utils.format import to_camel_case, to_title_case
-from reflex_base.vars.base import Var
+from reflex_base.vars.base import Var, VarData
 from reflex_components_core.el import elements
 
 from reflex_components_ui_sdk import js
@@ -84,14 +84,15 @@ class Primitive:
             its parts.
         options: The kind of each option, by its name.
         slots: Its slots, by name.
-        definition: The code of its ``definePrimitive`` call.
+        fields: What its ``definePrimitive`` call takes, as JavaScript, by
+            the name of each field in camel case.
         module: The name of the Python module that defines it.
     """
 
     name: str
     options: Mapping[str, str]
     slots: Mapping[str, Slot]
-    definition: js.Expr
+    fields: Mapping[str, Var]
     module: str
     _parts: list[tuple[str, dict[str, str]]] = dataclasses.field(default_factory=list)
 
@@ -155,14 +156,18 @@ class Primitive:
         Returns:
             The JavaScript of the module.
         """
-        imports = js.imports_of(self.definition)
+        imports = js.imports_of(
+            core.definePrimitive(*self.fields.values()),
+        )
         if self._parts:
             imports.setdefault(f"{REACT}/primitive", []).append("createParts")
         lines = [
             f"import {{ {', '.join(names)} }} from {js.to_js(specifier)};"
             for specifier, names in sorted(imports.items())
         ]
-        lines.append(f"export const {self.identifier} = {self.definition!s};")
+        lines.append(f"export const {self.identifier} = definePrimitive({{")
+        lines.extend(f"  {key}: {value!s}," for key, value in self.fields.items())
+        lines.append("});")
         prefix = to_title_case(self.name.replace("-", "_"))
         for suffix, mapping in self._parts:
             names = ", ".join(
@@ -308,14 +313,15 @@ def define_primitive(
         The primitive. The plugin writes its module.
 
     Raises:
-        PrimitiveError: For a name that is not kebab case, or a name another
-            module of the app defines a primitive under.
+        PrimitiveError: For a name that is not kebab case, a name another
+            module of the app defines a primitive under, or a function that
+            reads a state var.
     """
     if not _NAME.fullmatch(name):
         msg = f"define_primitive: name {name!r} must be kebab case, like 'star-rating'."
         raise PrimitiveError(msg)
-    frame = inspect.stack()[1]
-    module = frame.frame.f_globals.get("__name__", "__main__")
+    caller = inspect.currentframe()
+    module = caller.f_back.f_globals["__name__"] if caller and caller.f_back else ""
     existing = PRIMITIVES.get(name)
     if existing is not None and existing.module != module:
         msg = (
@@ -337,11 +343,23 @@ def define_primitive(
         slot_name: slot(slot_definition.definition)
         for slot_name, slot_definition in slots.items()
     }
+    exprs = {
+        to_camel_case(key, treat_hyphens_as_underscores=False): js.to_expr(value)
+        for key, value in fields.items()
+    }
+    data = VarData.merge(*(expr._get_all_var_data() for expr in exprs.values()))
+    if data is not None and (data.hooks or data.field_dependencies or data.deps):
+        msg = (
+            f"define_primitive: {name} reads a value of the page, such as a "
+            "state var, but its functions run outside React. Give the value "
+            "to the root of its parts as an option."
+        )
+        raise PrimitiveError(msg)
     primitive = Primitive(
         name=name,
         options=dict(options or {}),
         slots=dict(slots),
-        definition=core.definePrimitive(fields),
+        fields=exprs,
         module=module,
     )
     PRIMITIVES[name] = primitive
