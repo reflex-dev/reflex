@@ -191,10 +191,18 @@ test("Escape, a press outside and a press on the button of a tooltip close it", 
   open();
   dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
   expect(shown()).toBe(true);
-  dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-  expect(shown()).toBe(false);
+  // The Escape that closes it is spent: a dialog the popup is in stays open.
+  const escape = () => {
+    const event = new KeyboardEvent("keydown", {
+      key: "Escape",
+      cancelable: true,
+    });
+    dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  expect([escape(), shown()]).toEqual([true, false]);
   // Once closed, the popup hears nothing of the page.
-  dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(escape()).toBe(false);
   open();
   document
     .getElementById("link")

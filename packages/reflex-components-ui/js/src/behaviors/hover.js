@@ -61,8 +61,13 @@ function set(popup, open) {
     if (event.type !== "keydown") {
       if (!popup.contains(/** @type {Node} */ (event.target)))
         ask(popup, false, "outside");
-    } else if (/** @type {KeyboardEvent} */ (event).key === "Escape")
+    } else if (/** @type {KeyboardEvent} */ (event).key === "Escape") {
+      // Spent on the popup, as the topmost layer: without this, Firefox and
+      // WebKit also hand the key to a modal dialog the popup is in, which
+      // closes with it.
+      event.preventDefault();
       ask(popup, false, "escape");
+    }
   };
   addEventListener("keydown", dismiss, true);
   addEventListener("pointerdown", dismiss, true);
