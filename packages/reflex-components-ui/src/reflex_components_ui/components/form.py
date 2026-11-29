@@ -290,7 +290,8 @@ class FormControl(SDKPart):
 
         Raises:
             ValueError: If more than one child is given.
-            TypeError: If the child does not render a native form control.
+            TypeError: If the child does not render a native form control, or
+                props other than its name are given with a child.
         """
         if len(children) > 1:
             msg = f"FormControl can only have at most one child, got {len(children)} children"
@@ -304,6 +305,12 @@ class FormControl(SDKPart):
                     f"{type(child).__name__}. Give other controls such as "
                     "rx.ui.checkbox or rx.ui.select a `name` and place them "
                     "under rx.ui.form.root or rx.ui.form.field instead."
+                )
+                raise TypeError(msg)
+            if extra := sorted(props.keys() - {"name", "as_child"}):
+                msg = (
+                    "rx.ui.form.control renders its child in its place, so give "
+                    f"{', '.join(extra)} to the child instead."
                 )
                 raise TypeError(msg)
             # The child is the control: what the field gives a control goes
