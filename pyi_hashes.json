@@ -162,6 +162,7 @@
   "packages/reflex-components-ui/src/reflex_components_ui/components/tabs.pyi": "37bd6cf7d23252f304647967c44f7693",
   "packages/reflex-components-ui/src/reflex_components_ui/components/text_area.pyi": "85e3d7d2cf756b3a67683d9724b1a68b",
   "packages/reflex-components-ui/src/reflex_components_ui/components/text_field.pyi": "9fe922c888339fa55560e2cb51697ead",
+  "packages/reflex-components-ui/src/reflex_components_ui/components/theme_panel.pyi": "a49d659fc562cee9756801b48e272359",
   "packages/reflex-components-ui/src/reflex_components_ui/components/tooltip.pyi": "e40ab12c01c4c79dd540aa7872596cd3",
   "packages/reflex-components-ui/src/reflex_components_ui/layout/box.pyi": "063c5d816f7340a5348288ac9aec58dd",
   "packages/reflex-components-ui/src/reflex_components_ui/layout/center.pyi": "a38424cf14313b5358c9ad198a7880f9",
