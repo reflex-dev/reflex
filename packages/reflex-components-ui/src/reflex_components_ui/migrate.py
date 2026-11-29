@@ -827,6 +827,9 @@ class _Analysis:
         self.radix: list[tuple[Any, str]] = []
         self.skip: set[int] = set()
         self.blocked_refs: set[int] = set()
+        # The dotted names rewritten to rx.ui, and the imports moved to it.
+        self.rewritten: set[int] = set()
+        self.moved: set[str] = set()
         self.state_classes: set[str] = set()
         self.component_states: set[str] = set()
         self.in_state = 0
@@ -896,6 +899,56 @@ class _Analysis:
         """
         self._visit(tree)
         self._rewrite_imports()
+        self._remaining_radix(tree)
+
+    def _remaining_radix(self, tree: ast.Module) -> None:
+        """Keep RadixThemesPlugin for every reference that may still be Radix.
+
+        A pass over the whole file, which knows nothing of scopes: the reflex
+        module read whole, a covered component or ``radix`` reached through it
+        that was not rewritten, and a component imported from reflex whose
+        import stays.
+
+        Args:
+            tree: Its syntax tree.
+        """
+        source = self.source
+        known = [(source.start(node), source.end(node)) for node, _ in self.radix]
+        covered = _covered()
+        stack: list[ast.AST] = [tree]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, ast.Attribute):
+                base: ast.expr = node
+                first = ""
+                while isinstance(base, ast.Attribute):
+                    first = base.attr
+                    base = base.value
+                if isinstance(base, ast.Name) and base.id in self.modules:
+                    if (
+                        (first in covered or first == "radix")
+                        and id(node) not in self.rewritten
+                        and id(node) not in self.skip
+                    ):
+                        self._remaining(node, known)
+                    continue
+            elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                if node.id in self.modules or (
+                    node.id in self.imported and node.id not in self.moved
+                ):
+                    self._remaining(node, known)
+            stack.extend(ast.iter_child_nodes(node))
+
+    def _remaining(self, node: ast.expr, known: list[tuple[int, int]]) -> None:
+        """Record a reference that keeps RadixThemesPlugin, once.
+
+        Args:
+            node: The reference.
+            known: The spans of what already keeps it.
+        """
+        start = self.source.start(node)
+        if not any(low <= start < high for low, high in known):
+            self.radix.append((node, self.source.text(node)))
 
     def _import_from(self, node: ast.ImportFrom) -> None:
         """Record what a from-import binds.
@@ -967,13 +1020,7 @@ class _Analysis:
                 f"{'it' if len(hidden) == 1 else 'them'} are not migrated. "
                 "Check them by hand.",
             )
-            # What it reaches through them may be Radix: keep its plugin, and
-            # the imports it may still read.
-            self.radix.extend(
-                (node, f"{name} uses {hidden_name} of its own")
-                for hidden_name in hidden
-                if hidden_name in used
-            )
+            # An import the scope may still read stays on reflex.
             self.blocked_names.update(hidden_imports.keys() & used)
         self.modules -= hidden_modules
         try:
@@ -1088,6 +1135,7 @@ class _Analysis:
         if resolved:
             end = self.source.end(base)
             self.source.edit(end, end, ".ui")
+            self.rewritten.add(id(node))
         return True
 
     def _resolve_members(self, node: Any, names: Sequence[str]) -> bool:
@@ -1503,6 +1551,9 @@ class _Analysis:
                 if (alias.asname or alias.name) in self.imported
                 and (alias.asname or alias.name) not in self.blocked_names
             ]
+            self.moved.update(
+                node.names[index].asname or node.names[index].name for index in moved
+            )
             for alias in node.names:
                 local = alias.asname or alias.name
                 if local in self.blocked_names:
