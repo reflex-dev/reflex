@@ -153,14 +153,13 @@ export function menuSync(menu, open) {
 }
 
 /**
- * Follow the keys and the pointer on what opens a dropdown menu: its
- * `onKeyDown` and `onPointerDown`.
+ * Follow the keys on what opens a dropdown menu: its `onKeyDown`.
  *
  * Enter, Space and the down arrow open the menu with the focus on its
  * first item; the down arrow does what a press does.
  *
  * @param {{ type: string, key?: string, currentTarget: Element, preventDefault: () => void }} event
- *   The key or the pointer going down.
+ *   The key going down.
  * @returns {void}
  */
 export function menuTrigger(event) {

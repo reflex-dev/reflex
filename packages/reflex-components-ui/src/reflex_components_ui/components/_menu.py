@@ -417,9 +417,14 @@ class MenuGroup(UIComponent):
             props: The props to render (if None, then use get_props).
 
         Returns:
-            The tag: a group, to assistive technology.
+            The tag: a group, to assistive technology. A value it changes is
+            the business of its items, so a change inside it says nothing.
         """
-        return super()._render(props).add_props(role="group")
+        tag = super()._render(props)
+        rendered = {
+            name: value for name, value in tag.props.items() if name != "onChange"
+        }
+        return tag.set(props=rendered).add_props(role="group")
 
 
 class MenuSeparator(UIComponent):

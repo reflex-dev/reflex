@@ -480,9 +480,19 @@ def test_context_menu(
 
 
 class GridState(rx.State):
-    """What a checkbox item is bound to."""
+    """What a checkbox item and a radio group are bound to."""
 
     grid: bool = True
+    unit: str = "a"
+
+    @rx.event
+    def set_unit(self, unit: str):
+        """Follow the group.
+
+        Args:
+            unit: The value of the group.
+        """
+        self.unit = unit
 
     @rx.event
     def set_grid(self, grid: bool):
@@ -517,3 +527,11 @@ def test_context_menu_checkbox_bound_to_state(ui_plugin: UIPlugin):
 def test_context_menu_radio_is_a_radio_group(ui_plugin: UIPlugin):
     """rx.ui.context_menu.radio is a group of radio buttons from its items, as rx.context_menu.radio is."""
     assert isinstance(rx.ui.context_menu.radio(["a", "b"]), RadioGroupRoot)
+
+
+def test_context_menu_radio_group_hears_no_change_of_its_own(ui_plugin: UIPlugin):
+    """A radio group of a menu is a group to assistive technology, and its change is the business of its items, as in Radix."""
+    group = rx.ui.context_menu.radio_group(
+        rx.el.input(type="checkbox"), value=GridState.unit, on_change=GridState.set_unit
+    )
+    assert group.render()["props"] == ['role:"group"']

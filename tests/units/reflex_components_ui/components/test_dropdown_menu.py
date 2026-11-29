@@ -433,7 +433,8 @@ def test_dropdown_menu_bound_to_state(ui_plugin: UIPlugin):
         f'((...args) => (addEvents([(ReflexEvent("{name}.escaped", ({{  }}), '
         "({  })))], args, ({  })))) })"
     )
-    assert content["props"][1:] == [
+    assert content["props"] == [
+        "className:sx_2c641f6169_c",
         '"data-rx-popup":""',
         'id:"rx-dropdown-menu-1"',
         "onBeforeToggle:popupBeforeToggle",
@@ -449,7 +450,8 @@ def test_dropdown_menu_bound_to_state(ui_plugin: UIPlugin):
         "tabIndex:-1",
     ]
     item = content["children"][0]["children"][0]["children"][0]
-    assert item["props"][1:] == [
+    assert item["props"] == [
+        "className:sx_85bc40da55_c",
         (
             f'onClick:((...args) => (addEvents([(ReflexEvent("{name}.escaped", '
             "({  }), ({  })))], args, ({  }))))"

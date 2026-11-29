@@ -523,9 +523,7 @@ def _sub_escape(run: Run) -> None:
     page.keyboard.press("Enter")
     _shown(run)
     _focus(run, "options")
-    wait_for_value(
-        page, "document.getElementById('seen').textContent.includes('move')", True
-    )
+    wait_for_text(page, "seen", '["open","move","closed","close-focus"]')
 
 
 @CONTRACT.step("the pointer opens a sub-menu, and leaves it for another item")
