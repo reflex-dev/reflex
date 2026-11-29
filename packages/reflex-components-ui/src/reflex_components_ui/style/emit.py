@@ -200,7 +200,7 @@ class _Variables:
         return self.reference(value, prop)
 
 
-def _lookup(table: dict[str, Any], depth: int) -> str:
+def _lookup(table: dict[str | None, Any], depth: int) -> str:
     """Write the table that the values of a group of props index.
 
     Args:
@@ -263,7 +263,7 @@ def _alternatives(
         for prop in change.style
         if prop in static
     }
-    table: dict[str, Any] = {}
+    table: dict[str | None, Any] = {}
     for position, (combination, change) in enumerate(alternatives.values.items()):
         style = dict(shared)
         for prop, value in change.style.items():
@@ -283,6 +283,13 @@ def _alternatives(
         node[combination[-1]] = classes
     name = f"{_NAME}_{index}"
     tables.append(f"const {name} = {_lookup(table, len(alternatives.props))};")
+    if alternatives.others:
+        # Every combination is in the table: a value it does not list is
+        # looked up as the default of its prop.
+        node = name
+        for var, other in zip(alternatives.vars, alternatives.others, strict=True):
+            node = f"({node}[{var!s}] ?? {node}[{json.dumps(other)}])"
+        return node
     if shared:
         key = f"a{index}"
         styles[key] = shared

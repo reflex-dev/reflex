@@ -76,15 +76,20 @@ class Alternatives:
         vars: The Var each prop is bound to.
         values: The style for each combination of values of the props that
             changes anything, keyed by the values in the order of ``props``.
+            A group of several props has every combination, so that each prop
+            can fall back on its own.
+        others: For a group of several props, the value each prop is looked
+            up by when it has one the table does not list: its default.
     """
 
-    __slots__ = ("_key", "props", "values", "vars")
+    __slots__ = ("_key", "others", "props", "values", "vars")
 
     def __init__(
         self,
         props: tuple[str, ...],
         vars: tuple[Var, ...],
-        values: dict[tuple[str, ...], Lowered],
+        values: dict[tuple[str | None, ...], Lowered],
+        others: tuple[str | None, ...] = (),
     ):
         """Hold the alternatives of a group of props.
 
@@ -92,10 +97,12 @@ class Alternatives:
             props: The names of the props.
             vars: The Var each prop is bound to.
             values: The style for each combination of their values.
+            others: The value each prop of a group of several falls back to.
         """
         self.props = props
         self.vars = vars
         self.values = values
+        self.others = others
         self._key = None
 
     @property
@@ -111,6 +118,7 @@ class Alternatives:
                 self.props,
                 tuple([var._hash_key() for var in self.vars]),
                 tuple([(combo, style.key) for combo, style in self.values.items()]),
+                self.others,
             )
         return key
 
@@ -139,7 +147,8 @@ class Alternatives:
         Returns:
             The constructor call that would rebuild them.
         """
-        return f"Alternatives({self.props!r}, {self.vars!r}, {self.values!r})"
+        others = f", {self.others!r}" if self.others else ""
+        return f"Alternatives({self.props!r}, {self.vars!r}, {self.values!r}{others})"
 
 
 class Merged:
@@ -535,9 +544,9 @@ def _merge_dynamic(
 
     static = merged_with({})
     domains: dict[int, dict[Any, None]] = {position: {} for position in bound}
-    for position, values in table.variants:
+    for position, styles in table.variants:
         if position in bound:
-            domains[position].update(dict.fromkeys(values))
+            domains[position].update(dict.fromkeys(styles))
     # Each bound prop starts in a group of its own.
     group_of = {position: [position] for position in bound}
     for needed, _ in table.compound:
@@ -564,26 +573,36 @@ def _merge_dynamic(
         group = group_of[position]
         if group[0] != position:
             continue
+        values: dict[tuple[str | None, ...], Lowered]
         if len(group) == 1:
             values = {
                 (value,): finish(change, unset=True)
                 for value, change in changes[position].items()
                 if change
             }
+            others = ()
         else:
-            values = {}
-            for combo in product(*[domains[member] for member in group]):
-                change = _difference(
-                    static, merged_with(dict(zip(group, combo, strict=True)))
+            # A value the table does not list is looked up as the default, so
+            # that it leaves what the other props of the group pick.
+            others = tuple([keys[member] for member in group])
+            for member, other in zip(group, others, strict=True):
+                domains[member][other] = None
+            values = {
+                combo: finish(
+                    _difference(
+                        static, merged_with(dict(zip(group, combo, strict=True)))
+                    ),
+                    unset=True,
                 )
-                if change:
-                    values[combo] = finish(change, unset=True)
-        if values:
+                for combo in product(*[domains[member] for member in group])
+            }
+        if any(change.style for change in values.values()):
             alternatives.append(
                 Alternatives(
                     tuple([table.consulted[member] for member in group]),
                     tuple([bound[member] for member in group]),
                     values,
+                    others,
                 )
             )
     return static, tuple(alternatives)
@@ -748,7 +767,7 @@ def _under(
 
     Returns:
         The alternatives, with what each changes in ``props`` once the layer
-        is over it too, and no value that changes nothing.
+        is over it too, and, for a single prop, no value that changes nothing.
     """
     values = {}
     for combo, change in alternatives.values.items():
@@ -760,9 +779,12 @@ def _under(
                 full[prop] = value
         apply_layer(full, layer)
         difference = _difference(props, full)
-        if difference:
+        # A group of several props keeps every combination to fall back on.
+        if difference or alternatives.others:
             values[combo] = finish(difference, unset=True)
-    return Alternatives(alternatives.props, alternatives.vars, values)
+    return Alternatives(
+        alternatives.props, alternatives.vars, values, alternatives.others
+    )
 
 
 def over(under: Merged, top: Merged) -> Merged:
@@ -785,10 +807,14 @@ def over(under: Merged, top: Merged) -> Merged:
     inline = top.style.inline if top.style.inline is not None else under.style.inline
     dynamic = under.dynamic
     if layer[0] and dynamic:
-        dynamic = tuple([
-            laid
+        laid = [
+            _under(alternatives, under.style.style, layer, props)
             for alternatives in dynamic
-            if (laid := _under(alternatives, under.style.style, layer, props)).values
+        ]
+        dynamic = tuple([
+            alternatives
+            for alternatives in laid
+            if any(change.style for change in alternatives.values.values())
         ])
     return Merged(
         finish(props, inline),

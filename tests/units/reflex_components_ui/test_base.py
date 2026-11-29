@@ -537,20 +537,34 @@ KIND_LOOKUP = "(sx_749372103b_0[<kind>] ?? sx_749372103b_0d)"
             # Props that a compound style combines are indexed together.
             {"kind": S.kind, "size": S.size},
             (
-                'const sx_5874f5ad04 = stylex.create({ a0_0: {"color": "white", '
+                'const sx_644072fb04 = stylex.create({ a0_0: {"color": "white", '
                 '"backgroundColor": "black", "height": "1em"}, a0_1: {"color": '
                 '"white", "backgroundColor": "black", "height": "2em", "fontWeight": '
-                '700}, a0_2: {"color": "black", "opacity": 0.5, "height": "1em"}, '
-                'a0_3: {"color": "black", "opacity": 0.5, "height": "2em"}, a0: '
-                '{"color": "black"} });\n'
-                'const sx_5874f5ad04_0 = { __proto__: null, "solid": { __proto__: '
-                'null, "1": stylex.props(sx_5874f5ad04.a0_0).className, "2": '
-                'stylex.props(sx_5874f5ad04.a0_1).className }, "soft": { __proto__: '
-                'null, "1": stylex.props(sx_5874f5ad04.a0_2).className, "2": '
-                "stylex.props(sx_5874f5ad04.a0_3).className } };\n"
-                "const sx_5874f5ad04_0d = stylex.props(sx_5874f5ad04.a0).className;"
+                '700}, a0_2: {"color": "white", "backgroundColor": "black"}, a0_3: '
+                '{"color": "black", "opacity": 0.5, "height": "1em"}, a0_4: {"color": '
+                '"black", "opacity": 0.5, "height": "2em"}, a0_5: {"color": "black", '
+                '"opacity": 0.5}, a0_6: {"color": "black", "height": "1em"}, a0_7: '
+                '{"color": "black", "height": "2em"}, a0_8: {"color": "black"} });\n'
+                'const sx_644072fb04_0 = { __proto__: null, "solid": { __proto__: '
+                'null, "1": stylex.props(sx_644072fb04.a0_0).className, "2": '
+                "stylex.props(sx_644072fb04.a0_1).className, null: "
+                'stylex.props(sx_644072fb04.a0_2).className }, "soft": { __proto__: '
+                'null, "1": stylex.props(sx_644072fb04.a0_3).className, "2": '
+                "stylex.props(sx_644072fb04.a0_4).className, null: "
+                "stylex.props(sx_644072fb04.a0_5).className }, null: { __proto__: "
+                'null, "1": stylex.props(sx_644072fb04.a0_6).className, "2": '
+                "stylex.props(sx_644072fb04.a0_7).className, null: "
+                "stylex.props(sx_644072fb04.a0_8).className } };"
             ),
-            ["className:(sx_5874f5ad04_0[<kind>]?.[<size>] ?? sx_5874f5ad04_0d)"],
+            # A value the table does not list is looked up as the default of
+            # its prop, which keeps what the other prop picks.
+            [
+                (
+                    "className:((sx_644072fb04_0[<kind>] ?? sx_644072fb04_0[null])"
+                    "[<size>] ?? (sx_644072fb04_0[<kind>] ?? sx_644072fb04_0[null])"
+                    "[null])"
+                )
+            ],
         ),
     ],
 )

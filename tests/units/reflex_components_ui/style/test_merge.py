@@ -411,19 +411,30 @@ def test_state_bound_props_that_depend_on_each_other_are_one_alternative():
                     "height": "var(--space-6)",
                     "fontWeight": "700",
                 }),
+                ("solid", None): _lowered({**solid, "color": "white"}),
                 ("soft", "1"): _lowered({**soft.style, "height": "var(--space-5)"}),
                 ("soft", "2"): _lowered({
                     **soft.style,
                     "height": "var(--space-6)",
                     "color": {"default": "black", ":hover": "gray"},
                 }),
+                ("soft", None): soft,
                 ("ghost", "1"): _lowered({**ghost, "height": "var(--space-5)"}),
                 ("ghost", "2"): _lowered({
                     **ghost,
                     "height": "var(--space-6)",
                     "color": {"default": "black", ":hover": "gray"},
                 }),
+                ("ghost", None): _lowered(ghost),
+                (None, "1"): _lowered({"height": "var(--space-5)"}),
+                (None, "2"): _lowered({
+                    "height": "var(--space-6)",
+                    "color": {"default": "black", ":hover": "gray"},
+                }),
+                (None, None): Lowered({}),
             },
+            # A value the table does not list falls back to the default: none.
+            (None, None),
         ),
     )
 
@@ -460,6 +471,35 @@ def test_state_bound_prop_that_only_a_compound_style_reads():
     )
     assert repr(Alternatives(("tone",), (), {("loud",): Lowered({"top": 0})})) == (
         "Alternatives(('tone',), (), {('loud',): Lowered({'top': 0}, (), None)})"
+    )
+
+
+def test_grouped_state_bound_prop_falls_back_to_its_default_alone():
+    """A value of one prop of a group that the table does not list leaves the other."""
+    table: ComponentStyles = {
+        "base": {"color": "black"},
+        "variants": {"tone": {"red": {"color": "red"}}},
+        "compound": [
+            {"props": {"tone": "blue", "loading": "true"}, "style": {"cursor": "wait"}}
+        ],
+    }
+    assert merge("rx.ui.badge", table, {"tone": VARIANT, "loading": LOADING}) == Merged(
+        Lowered({"color": "black"}),
+        (
+            Alternatives(
+                ("tone", "loading"),
+                (VARIANT, LOADING),
+                {
+                    ("red", "true"): Lowered({"color": "red"}),
+                    ("red", None): Lowered({"color": "red"}),
+                    ("blue", "true"): Lowered({"cursor": "wait"}),
+                    ("blue", None): Lowered({}),
+                    (None, "true"): Lowered({}),
+                    (None, None): Lowered({}),
+                },
+                (None, None),
+            ),
+        ),
     )
 
 

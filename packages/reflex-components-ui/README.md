@@ -115,8 +115,11 @@ What follows from it:
 - A prop bound to state gets, for each of its values, the whole value of the
   properties it changes, so a value replaces the others instead of overriding
   them. Props that a compound style combines, or that set the same property,
-  are indexed together: `table[kind]?.[size]`. A value the table does not list
-  gets the style of the element without the prop.
+  are indexed together, with every combination of their values and defaults:
+  `(table[kind] ?? table[defaultKind])[size] ?? (…)[defaultSize]`. A value the
+  table does not list gets the style of the default of its prop: alone, the
+  style of the element without the prop; in a group, without changing what the
+  other props pick.
 - The element's own `class_name` is joined to the constant: `"p-8 " + sx_…_c`.
 - A component held in state is evaluated in the browser and never reaches
   StyleX: its literal styles fall back to an inline `style`, and anything
