@@ -17,7 +17,7 @@ from ui_parity.systems import CANDIDATE, SYSTEMS
 
 ALLOWLIST = Path(__file__).parents[1] / "allowlist.toml"
 
-API_KINDS = ("prop", "type", "event", "style")
+API_KINDS = ("prop", "type", "event", "style", "children")
 LOOK_CHECKS = ("pixels", "style", "a11y")
 
 
@@ -32,9 +32,11 @@ class ApiEntry:
     Attributes:
         component: The component, or ``*`` for every component.
         kind: What differs: whether a ``prop`` exists, the ``type`` of one,
-            whether an ``event`` trigger exists, or whether a ``style``
-            keyword that rx passes on as a CSS key is taken.
-        names: The props, event triggers or style keywords.
+            whether an ``event`` trigger exists, whether a ``style``
+            keyword that rx passes on as a CSS key is taken, or whether
+            ``children`` are taken.
+        names: The props, event triggers or style keywords, or
+            ``*children``.
         reason: Why, for a reader of the migration guide.
     """
 

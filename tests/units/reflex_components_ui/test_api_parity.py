@@ -351,6 +351,11 @@ def test_every_component_has_the_api_of_its_radix_counterpart():
     found.append(
         ApiDifference("*", "style", UNITLESS_LENGTH, "dropped by the browser", None)
     )
+    # The components whose element takes no children, which rx drops.
+    found += [
+        ApiDifference(component, "children", "*children", "dropped", None)
+        for component in REFUSES_CHILDREN
+    ]
     unlisted, stale = unexplained(found, allowlist.load())
     assert unlisted == [], (
         "rx.ui differs from rx: match the Radix component, or list the "
@@ -739,3 +744,75 @@ def test_errors_name_the_component_and_its_rx_counterpart_as_an_app_writes_them(
     public = shown.removeprefix("rx.ui.")
     assert component_class(resolve(reflex_components_ui, public)) is cls
     resolve(rx, public)
+
+
+# The elements that take no children: React refuses a child of one with an
+# error that takes the page down.
+VOID_ELEMENTS = frozenset((
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
+    "source", "track", "wbr",
+))  # fmt: skip
+
+# The components rendered as a void element that rx gives a child to drop,
+# where rx.ui refuses it.
+REFUSES_CHILDREN = ("color_mode.switch", "switch")
+
+
+def _refused_children(component: str) -> str:
+    """Write the error of a switch given the text "label" as a child.
+
+    Args:
+        component: The name of the component.
+
+    Returns:
+        The error.
+    """
+    name = f"rx.ui.{component}"
+    return (
+        f"{name}: the switch is a native input, which takes no children, and "
+        f"rx.{component} drops them. Put the text beside it in a label: "
+        f'rx.ui.text(rx.ui.flex({name}(), "label", spacing="2"), as_="label").'
+    )
+
+
+def _void_elements_with_children(component: Component) -> list[str]:
+    """Find the void elements a component renders with children.
+
+    Args:
+        component: The component.
+
+    Returns:
+        The type of each, in the order of the tree.
+    """
+    found = [
+        type(component).__name__
+        for _ in [None]
+        if component.tag in VOID_ELEMENTS and component.children
+    ]
+    for child in component.children:
+        if isinstance(child, Component):
+            found += _void_elements_with_children(child)
+    return found
+
+
+@pytest.mark.parametrize("component", COMPONENTS)
+def test_a_text_child_is_rendered_or_refused(ui_plugin, component: str):
+    """A text child renders where the element takes one, and is refused elsewhere.
+
+    Args:
+        ui_plugin: The configured plugin.
+        component: The name of the component.
+    """
+    create = resolve(reflex_components_ui, component)
+    arguments = (*ARGUMENTS.get(component, ()), "label")
+    if component in REFUSES_CHILDREN:
+        with pytest.raises(StyleError) as error:
+            create(*arguments)
+        assert str(error.value) == _refused_children(component)
+        return
+    try:
+        created = create(*arguments)
+    except (StyleError, TypeError, ValueError):
+        # Refused while compiling, with an error of its own.
+        return
+    assert _void_elements_with_children(created) == []

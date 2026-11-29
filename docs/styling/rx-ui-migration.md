@@ -188,6 +188,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - a11y, *: A checked item of rx.checkbox_group holds its check as an image without a name. An item of rx.ui.checkbox_group is one native input: its check is drawn by its styles and is nothing to the accessibility tree.
 - style, `background-color`, `vertical-align`, `overflow-x`, `overflow-y`: The check of rx.checkbox_group is an icon, an svg element drawn in its color. The check of rx.ui.checkbox_group is drawn by the checkbox itself: a box of the size and the color of the icon, cut to its shape by a mask. It paints the same.
 
+### color_mode.switch
+
+- children `*children`: rx.color_mode.switch drops its children, as rx.switch does. rx.ui.color_mode.switch is a native input, which takes none, so it refuses them and names the label to put the text in.
+
 ### context_menu
 
 - style, `position`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `max-height`, `max-width`: Radix places a menu with a wrapper element it moves by a transform, and the menu inside it has no position, margins or bounds of its own; it is as tall as the room Radix measures. rx.ui.context_menu is placed itself, a native popover in the top layer: fixed, at a margin from what opens it by CSS anchor positioning, and no larger than the room the viewport leaves. It is drawn on the same pixels.
@@ -290,6 +294,7 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 
 ### switch
 
+- children `*children`: rx.switch("Sync settings") renders a switch without its text: the button of Radix drops its children. rx.ui.switch is a native input, which takes none, so it refuses them and names the label to put the text in: rx.ui.text(rx.ui.flex(rx.ui.switch(), "Sync settings", spacing="2"), as_="label").
 - behaviour, `rx`, "is turned on by a click with JavaScript disabled": rx.switch is a button that JavaScript turns into a switch: until it has run, a click does nothing. rx.ui.switch is a native checkbox with the role of a switch, which a click on it or on its label turns on and off with or without JavaScript.
 - behaviour, `rx.ui`, "Enter toggles it": rx.ui.switch is a native checkbox, which the browser toggles on Space and not on Enter. rx.switch is a button, which both keys press.
 - behaviour, `rx.ui`, "Enter on a switch does not submit its form": rx.ui.switch is a native input, and the browser submits a form when Enter is pressed in one of its inputs. rx.switch toggles on that key instead.

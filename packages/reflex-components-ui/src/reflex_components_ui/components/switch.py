@@ -24,6 +24,8 @@ class Switch(CheckedInput):
 
     styles: ClassVar[ComponentStyles] = SWITCH
 
+    _kind: ClassVar[str] = "switch"
+
     as_child: Var[bool] = field(
         doc="Change the default rendered element for the one passed as a child, merging their props and behavior."
     )

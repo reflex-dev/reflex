@@ -49,6 +49,18 @@ kind = "prop"
 names = ["form", "html_for"]
 reason = "As for rx.ui.text: rx.text.span passes html_for and form on as CSS keys, which the browser ignores; rx.ui.text.span renders them as attributes when it is a label."
 
+[[api]]
+component = "switch"
+kind = "children"
+names = ["*children"]
+reason = "rx.switch(\"Sync settings\") renders a switch without its text: the button of Radix drops its children. rx.ui.switch is a native input, which takes none, so it refuses them and names the label to put the text in: rx.ui.text(rx.ui.flex(rx.ui.switch(), \"Sync settings\", spacing=\"2\"), as_=\"label\")."
+
+[[api]]
+component = "color_mode.switch"
+kind = "children"
+names = ["*children"]
+reason = "rx.color_mode.switch drops its children, as rx.switch does. rx.ui.color_mode.switch is a native input, which takes none, so it refuses them and names the label to put the text in."
+
 [[look]]
 component = "data_list"
 check = "style"

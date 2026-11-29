@@ -23,7 +23,9 @@ class ApiDifference:
     Attributes:
         component: The component.
         kind: ``prop`` or ``event`` when only one system has the name,
-            ``type`` when the prop takes different values.
+            ``type`` when the prop takes different values, ``style`` for a
+            keyword one passes on as a CSS key, ``children`` when one refuses
+            the children the other takes.
         name: The prop or the event trigger.
         reference: The type of the prop or the presence of the name on the
             Radix component, None when it lacks it.

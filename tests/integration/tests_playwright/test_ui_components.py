@@ -832,7 +832,13 @@ def UIComponentsApp(radix: bool = False):
                 ),
                 rx.ui.text_area(name="notes", default_value="None", id="notes"),
                 rx.ui.checkbox("Agree", name="agree", default_checked=True, id="agree"),
-                rx.ui.switch(name="alerts", id="alerts"),
+                # The label that the error of a switch given text names.
+                rx.ui.text(
+                    rx.ui.flex(
+                        rx.ui.switch(name="alerts", id="alerts"), "Alerts", spacing="2"
+                    ),
+                    as_="label",
+                ),
                 rx.ui.radio(["a", "b"], name="letter", default_value="b"),
                 rx.ui.checkbox_group.root(
                     rx.ui.checkbox_group.item("Ham", value="ham"),
@@ -1969,7 +1975,8 @@ def test_form_controls_work_in_an_app(ui_app: AppHarness, page: Page):
     expect(page.get_by_role("listbox")).to_be_hidden()
 
     # Native inputs: a click, and the keys of the browser.
-    page.locator("#alerts").click()
+    page.get_by_text("Alerts", exact=True).click()
+    expect(page.locator("#alerts")).to_be_checked()
     page.get_by_text("S", exact=True).click()
     page.get_by_text("Gift").click()
     # An item draws its text twice, one over the other.

@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any, ClassVar, Literal
 
 from reflex_base.components.component import Component, ComponentNamespace, field
 from reflex_base.components.tags import CommonTag
 from reflex_base.event import EventHandler, checked_input_event
 from reflex_base.vars.base import Var
+from reflex_components_core.base.bare import Bare
 from reflex_components_core.core.breakpoints import Responsive
 
 from reflex_components_ui.base import UIComponent
 from reflex_components_ui.layout.flex import Flex
-from reflex_components_ui.props import LiteralSpacing
-from reflex_components_ui.style import ComponentStyles
+from reflex_components_ui.props import LiteralSpacing, literal_value
+from reflex_components_ui.style import ComponentStyles, StyleError
 from reflex_components_ui.styles.checkbox import CHECKBOX
 from reflex_components_ui.themes import LiteralAccentColor
 from reflex_components_ui.typography.text import Text
@@ -29,6 +31,37 @@ class CheckedInput(UIComponent):
 
     # The type of the input.
     _type: ClassVar[str] = "checkbox"
+
+    # What the input is called in an error.
+    _kind: ClassVar[str] = "checkbox"
+
+    def _post_init(self, *args, **kwargs):
+        """Initialize the input, which takes no children.
+
+        Args:
+            *args: Args to initialize the component.
+            **kwargs: Kwargs to initialize the component.
+
+        Raises:
+            StyleError: If it is given children, which React refuses an input
+                with an error that takes the page down, and rx drops.
+        """
+        super()._post_init(*args, **kwargs)
+        if not self.children:
+            return
+        # The stub of the base class leaves its private members out.
+        name = self._display_name()  # pyright: ignore[reportAttributeAccessIssue]
+        # The example labels the input with its text, where it is one.
+        first = self.children[0]
+        text = literal_value(first.contents) if isinstance(first, Bare) else None
+        text = json.dumps(text if isinstance(text, str) else "label")
+        msg = (
+            f"{name}: the {self._kind} is a native input, which takes no "
+            f"children, and {name.replace('rx.ui.', 'rx.', 1)} drops them. Put "
+            "the text beside it in a label: "
+            f'rx.ui.text(rx.ui.flex({name}(), {text}, spacing="2"), as_="label").'
+        )
+        raise StyleError(msg)
 
     def _set_slot(self) -> None:
         """Render the input itself: it has no child to be rendered as."""

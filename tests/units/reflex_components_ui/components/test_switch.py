@@ -499,3 +499,24 @@ def test_switch_unknown_radius(ui_plugin: UIPlugin):
         str(error.value)
         == 'rx.ui.switch: unknown radius "large". The values are "none", "small", "full".'
     )
+
+
+def test_switch_refuses_children(ui_plugin: UIPlugin):
+    """A child of the input is an error that says to put the text in a label.
+
+    rx.switch drops it, and React refuses a child of an input with an error
+    that takes the page down.
+    """
+    with pytest.raises(StyleError) as error:
+        rx.ui.switch("Sync settings")
+    assert str(error.value) == (
+        "rx.ui.switch: the switch is a native input, which takes no children, "
+        "and rx.switch drops them. Put the text beside it in a label: "
+        'rx.ui.text(rx.ui.flex(rx.ui.switch(), "Sync settings", spacing="2"), '
+        'as_="label").'
+    )
+    # The label it names compiles.
+    label = rx.ui.text(
+        rx.ui.flex(rx.ui.switch(), "Sync settings", spacing="2"), as_="label"
+    )
+    assert label.tag == "label"

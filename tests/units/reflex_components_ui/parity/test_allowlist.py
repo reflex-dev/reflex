@@ -12,6 +12,8 @@ from ui_parity.allowlist import (
     LookEntry,
 )
 
+from tests.units.reflex_components_ui.test_api_parity import COMPONENTS
+
 # The accepted differences the first component waves bring, in the file's form.
 DOCUMENT = {
     "api": [
@@ -139,7 +141,7 @@ def test_parse_reads_every_table_with_its_defaults():
                     {"component": "box", "kind": "props", "names": [], "reason": "r"}
                 ]
             },
-            "[[api]] kind = \"props\" is not one of ['prop', 'type', 'event', 'style'].",
+            "[[api]] kind = \"props\" is not one of ['prop', 'type', 'event', 'style', 'children'].",
         ),
         (
             {
@@ -224,6 +226,8 @@ def test_committed_allowlist_names_only_rx_ui_components():
             members = [member for member in dir(value) if not member.startswith("_")]
             components.update(members)
             components.update(f"{name}.{member}" for member in members)
+    # And by the names the API test compares, the members of the color mode.
+    components.update(COMPONENTS)
     entries = allowlist.load()
     listed = {
         entry.component for entry in (*entries.api, *entries.contract, *entries.look)
