@@ -74,11 +74,11 @@ export default Component;
 # The module that renders the element: its declaration, the table of its
 # bound prop, the import of the tokens it uses and the state its styles read.
 MEMO_MODULE = """
-import {isTrue,mergeSlotProps} from "$/utils/state"
 import {useStateContext} from "$/utils/context-registry"
 import * as stylex from "@stylexjs/stylex"
 import "$/reflex-ui/colors/ruby.stylex.js"
 import {Fragment,createElement as jsx,memo,useEffect} from "react"
+import {mergeSlotProps} from "$/utils/state"
 
 
 
@@ -102,7 +102,6 @@ return Button_button_f1bbe1600e526de2c75f843fcd30a1d1;
 
 # The module of an rx.memo component, which is named after where it is defined.
 RX_MEMO_MODULE = """
-import {isTrue} from "$/utils/state"
 import * as stylex from "@stylexjs/stylex"
 import "$/reflex-ui/colors/ruby.stylex.js"
 import {Fragment,createElement as jsx,memo,useEffect} from "react"
@@ -858,7 +857,6 @@ export default Component;
 """
 
 BOUND_CHIP = """
-import {isTrue,mergeSlotProps} from "$/utils/state"
 import {useStateContext} from "$/utils/context-registry"
 import * as stylex from "@stylexjs/stylex"
 import "$/reflex-ui/tokens/accent.stylex.js"
@@ -891,6 +889,7 @@ import {accentViolet} from "$/reflex-ui/themes/accent/violet.js"
 import {accentYellow} from "$/reflex-ui/themes/accent/yellow.js"
 import {focusScope} from "$/reflex-ui/themes/focus.js"
 import {Fragment,createElement as jsx,memo,useEffect} from "react"
+import {mergeSlotProps} from "$/utils/state"
 
 
 

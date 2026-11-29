@@ -566,14 +566,42 @@ class _MemoGroup:
         _extend_imports_in_place(self.imports, memo_imports)
 
 
-# Imports every memo module needs regardless of its body: ``isTrue`` for prop
-# coercion. The component wrapper import (``memo`` from React by default)
-# rides on each definition's ``wrapper`` var data instead, so a module whose
-# memos swap or drop the default wrapper doesn't import it. Shared by the
-# grouped and un-mirrored compile paths so they can't drift apart.
+# Imports a memo module needs whatever its body: ``isTrue`` for prop
+# coercion, when the module calls it. The component wrapper import (``memo``
+# from React by default) rides on each definition's ``wrapper`` var data
+# instead, so a module whose memos swap or drop the default wrapper doesn't
+# import it. Shared by the grouped and un-mirrored compile paths so they can't
+# drift apart.
 _MEMO_BASE_IMPORTS: dict[str, list[ImportVar]] = {
     f"$/{constants.Dirs.STATE_PATH}": [ImportVar(tag="isTrue")],
 }
+
+
+def _render_memo_module(
+    render: Callable[[dict[str, list[ImportVar]]], str],
+    imports: dict[str, list[ImportVar]],
+) -> tuple[str, dict[str, list[ImportVar]]]:
+    """Render a memo module, importing ``isTrue`` only when it calls it.
+
+    An import of the event runtime the module does not use would load it into
+    the pages of an app without state, so it is added only when the code calls
+    it without the var data of its body having imported it already.
+
+    Args:
+        render: Renders the module from its imports.
+        imports: The imports of its body, with the common imports applied.
+
+    Returns:
+        The code of the module and the imports it was rendered with.
+    """
+    code = render(imports)
+    state = f"$/{constants.Dirs.STATE_PATH}"
+    if "isTrue(" in code and not any(
+        imported.tag == "isTrue" for imported in imports.get(state, ())
+    ):
+        imports = utils.merge_imports(_MEMO_BASE_IMPORTS, imports)
+        code = render(imports)
+    return code, imports
 
 
 def _compile_memo_components(
@@ -660,14 +688,17 @@ def _compile_memo_components(
         # Importing from the same file would shadow the module's own exports.
         self_specifier = memo_paths.mirrored_library_specifier(segments)
         group.imports.pop(self_specifier, None)
-        merged_imports = utils.merge_imports(_MEMO_BASE_IMPORTS, group.imports)
+        merged_imports = utils.merge_imports(group.imports)
         _apply_common_imports(merged_imports)
-        code = templates.memo_components_template(
-            imports=utils.compile_imports(merged_imports),
-            components=group.components,
-            functions=group.functions,
-            dynamic_imports=sorted(set(group.dynamic_imports)),
-            custom_codes=list(dict.fromkeys(group.custom_code)),
+        code, _ = _render_memo_module(
+            lambda imports, group=group: templates.memo_components_template(
+                imports=utils.compile_imports(imports),
+                components=group.components,
+                functions=group.functions,
+                dynamic_imports=sorted(set(group.dynamic_imports)),
+                custom_codes=list(dict.fromkeys(group.custom_code)),
+            ),
+            merged_imports,
         )
         output_files.append((module_path, code))
         _extend_imports_in_place(aggregate_imports, group.imports)
@@ -689,15 +720,17 @@ def _compile_single_memo_component(
     Returns:
         The file contents and the full import dict used to compile it.
     """
-    imports = utils.merge_imports(_MEMO_BASE_IMPORTS, component_imports)
+    imports = utils.merge_imports(component_imports)
     _apply_common_imports(imports)
-    code = templates.memo_single_component_template(
-        imports=utils.compile_imports(imports),
-        component=component_render,
-        dynamic_imports=sorted(component_render.get("dynamic_imports", []) or []),
-        custom_codes=component_render.get("custom_code", []) or [],
+    return _render_memo_module(
+        lambda imports: templates.memo_single_component_template(
+            imports=utils.compile_imports(imports),
+            component=component_render,
+            dynamic_imports=sorted(component_render.get("dynamic_imports", []) or []),
+            custom_codes=component_render.get("custom_code", []) or [],
+        ),
+        imports,
     )
-    return code, imports
 
 
 def _compile_single_memo_function(

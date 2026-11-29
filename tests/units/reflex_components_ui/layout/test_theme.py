@@ -139,7 +139,6 @@ export default Component;
 """
 
 BOUND_ACCENT_THEME = """
-import {isTrue,mergeSlotProps} from "$/utils/state"
 import {useStateContext} from "$/utils/context-registry"
 import {className as reflexUIClassName} from "$/reflex-ui/class-name.js"
 import {accentAmber} from "$/reflex-ui/themes/accent/amber.js"
@@ -172,6 +171,7 @@ import {focusScope} from "$/reflex-ui/themes/focus.js"
 import {colorScope,radiusScope,shadowScope,spaceScope,typographyScope} from "$/reflex-ui/themes/scope.js"
 import {theme as reflexUITheme} from "$/reflex-ui/themes/theme.js"
 import {Fragment,createElement as jsx,memo,useEffect} from "react"
+import {mergeSlotProps} from "$/utils/state"
 
 
 
@@ -191,7 +191,6 @@ return Themeelement_div_45c9f04fbd77a86b901df8ec7c9186f5;
 """
 
 BOUND_NAMES_THEME = """
-import {isTrue,mergeSlotProps} from "$/utils/state"
 import {useStateContext} from "$/utils/context-registry"
 import {className as reflexUIClassName} from "$/reflex-ui/class-name.js"
 import {accentAmber} from "$/reflex-ui/themes/accent/amber.js"
@@ -225,6 +224,7 @@ import {graySand} from "$/reflex-ui/themes/gray/sand.js"
 import {colorScope,radiusScope,shadowScope,spaceScope,typographyScope} from "$/reflex-ui/themes/scope.js"
 import {theme as reflexUITheme} from "$/reflex-ui/themes/theme.js"
 import {Fragment,createElement as jsx,memo,useEffect} from "react"
+import {mergeSlotProps} from "$/utils/state"
 
 
 
