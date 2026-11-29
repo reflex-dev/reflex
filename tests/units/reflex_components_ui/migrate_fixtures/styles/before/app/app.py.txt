@@ -1,0 +1,44 @@
+import reflex as rx
+
+
+class State(rx.State):
+    bg: str = "red"
+    gap: str = "2"
+
+
+def row(**props) -> rx.Component:
+    return rx.flex(rx.text("Row"), **props)
+
+
+def index() -> rx.Component:
+    return rx.vstack(
+        rx.box("Spacing", pt="2", mx="-3", style={"pb": "4", "m": "auto"}),
+        rx.box("Spacing from state", p=State.gap),
+        rx.inset(rx.text("Inset"), pt="2"),
+        rx.table.root(
+            rx.table.body(
+                rx.table.row(
+                    rx.table.cell("Cell", px="3"),
+                    rx.table.row_header_cell("Header", py="1"),
+                ),
+            ),
+        ),
+        rx.box("Nested", style={"& > div": {"color": "red"}, "_hover": {"color": "blue"}}),
+        rx.box("Backgrounds", background="red url(dots.png)", bg="linear-gradient(red, blue), red"),
+        rx.box("Fine background", background="var(--accent-3)"),
+        rx.box("From state", background=State.bg),
+        rx.box("Animated", animation="spin 1s linear infinite"),
+        rx.text("Important", color="red !important", style={"font_weight": "bold !important"}),
+        rx.button("Radix class", class_name="rt-reset my-button"),
+        rx.container(rx.vstack(), stack_children_full_width=True),
+        rx.box("Typo", paddng="1em"),
+        row(pt="2"),
+        rx.text("Label", as_="label", html_for="name"),
+        rx.scroll_area(rx.text("Long"), type="always", scroll_hide_delay=600),
+        rx.select(["a", "b"], position="item-aligned"),
+        rx.checkbox_group.root(rx.checkbox_group.item(value="a"), orientation="horizontal"),
+    )
+
+
+app = rx.App(stylesheets=["/custom.css"])
+app.add_page(index)

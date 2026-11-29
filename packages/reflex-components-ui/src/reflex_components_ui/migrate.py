@@ -24,6 +24,7 @@ import difflib
 import os
 import re
 import sys
+import tokenize
 from collections.abc import Iterator, Sequence
 from functools import cache
 from pathlib import Path
@@ -834,11 +835,13 @@ class _Analysis:
                 self.source.report(
                     keyword,
                     "unresolved",
-                    f"the props of rx.{component} passed with ** are not checked: "
-                    "check them against the report of a call that names them.",
+                    f"the props passed to rx.{component} with ** are not checked: "
+                    "check the calls that pass them for the props and styles this "
+                    "report lists.",
                 )
                 continue
-            self._notes(component, keyword)
+            # A namespace and its root take the same props.
+            self._notes(component.removesuffix(".root"), keyword)
             # A component rx.ui cannot build from its literal children alone,
             # such as a select without its items, cannot be probed.
             if builds:
@@ -928,7 +931,7 @@ class _Analysis:
         """
         prop = keyword.arg
         assert prop is not None
-        value, exact = _value(keyword.value, self.modules)
+        value, exact = _value(keyword.value, self.modules, prop)
         if value is _UNKNOWN:
             return
         if prop == "style" and isinstance(keyword.value, ast.Dict):
@@ -955,7 +958,7 @@ class _Analysis:
         for key, node in zip(style.keys, style.values, strict=True):
             if not (isinstance(key, ast.Constant) and key.value.__class__ is str):
                 continue
-            value, exact = _value(node, self.modules)
+            value, exact = _value(node, self.modules, key.value)
             if value is _UNKNOWN:
                 continue
             self._check(
@@ -1088,6 +1091,33 @@ class _Analysis:
         for match in _RADIX_CLASS.finditer(node.value):
             self.source.report(node, "radix-class", _radix_class_message(match[1]))
 
+    def _module_span(self, node: ast.ImportFrom) -> tuple[int, int]:
+        """Find the module name of a from-import, which ast gives no position.
+
+        Args:
+            node: The import.
+
+        Returns:
+            The offsets of the name's first byte and of the byte after it.
+        """
+        start = self.source.start(node)
+        lines = self.source.data[start : self.source.end(node)].splitlines(
+            keepends=True
+        )
+        tokens = tokenize.tokenize(iter(lines).__next__)
+        name = next(
+            token
+            for token in tokens
+            if token.type == tokenize.NAME and token.string == node.module
+        )
+        (row, column), (_, end_column) = name.start, name.end
+        line_start = start + sum(len(line) for line in lines[: row - 1])
+        line = lines[row - 1].decode()
+        return (
+            line_start + len(line[:column].encode()),
+            line_start + len(line[:end_column].encode()),
+        )
+
     def _rewrite_imports(self) -> None:
         """Move the covered components of from-imports to reflex_components_ui."""
         for node in self.import_nodes:
@@ -1097,13 +1127,24 @@ class _Analysis:
                 if (alias.asname or alias.name) in self.imported
                 and (alias.asname or alias.name) not in self.blocked_names
             ]
+            for alias in node.names:
+                local = alias.asname or alias.name
+                if local in self.blocked_names:
+                    self.source.report(
+                        alias,
+                        "kept",
+                        f"{local} stays imported from reflex for the use that stays "
+                        f"on rx, and so do its other uses: name them "
+                        f"rx.ui.{alias.name} to migrate them.",
+                    )
             if not moved:
+                continue
+            if len(moved) == len(node.names):
+                start, end = self._module_span(node)
+                self.source.edit(start, end, "reflex_components_ui")
                 continue
             names = ", ".join(self.source.text(node.names[index]) for index in moved)
             line = f"from reflex_components_ui import {names}"
-            if len(moved) == len(node.names):
-                self.source.edit(self.source.start(node), self.source.end(node), line)
-                continue
             close = self.source.end(node)
             self.source.remove(node.names, moved, close)
             self.source.edit(close, close, f"\n{self.source.indent(node)}{line}")
@@ -1172,17 +1213,39 @@ def _literal_args(node: ast.Call) -> Any:
         return _freeze([])
 
 
-def _value(node: ast.expr, modules: set[str]) -> tuple[Any, bool]:
+def _value(node: ast.expr, modules: set[str], key: str = "") -> tuple[Any, bool]:
     """Read the value of a prop or a style as rx.ui would see it.
+
+    Args:
+        node: The value as written.
+        modules: The names of the reflex module.
+        key: The prop or the style key it is the value of.
+
+    Returns:
+        The value and whether it is exactly the one written: a literal, or a
+        dict of them. A value read from state is a placeholder Var, and a value
+        that cannot be read is ``_UNKNOWN``, except for a margin or padding
+        prop of Radix, which rx.ui refuses whatever its value: a placeholder.
+    """
+    from reflex_base.vars.base import Var
+
+    from reflex_components_ui.style.lower import _SPACING_SHORTHANDS
+
+    value, exact = _read(node, modules)
+    if value is _UNKNOWN and key in _SPACING_SHORTHANDS:
+        return Var(_js_expr="value"), False
+    return value, exact
+
+
+def _read(node: ast.expr, modules: set[str]) -> tuple[Any, bool]:
+    """Read a value as written, without regard to what it is the value of.
 
     Args:
         node: The value as written.
         modules: The names of the reflex module.
 
     Returns:
-        The value and whether it is exactly the one written: a literal, or a
-        dict of them. A value read from state is a placeholder Var, and a value
-        that cannot be read is ``_UNKNOWN``.
+        As for :func:`_value`.
     """
     from reflex_base.vars.base import Var
 
@@ -1196,7 +1259,7 @@ def _value(node: ast.expr, modules: set[str]) -> tuple[Any, bool]:
         for key, item in zip(node.keys, node.values, strict=True):
             if not (isinstance(key, ast.Constant) and key.value.__class__ is str):
                 return _UNKNOWN, False
-            value, item_exact = _value(item, modules)
+            value, item_exact = _read(item, modules)
             if value is _UNKNOWN:
                 return _UNKNOWN, False
             out[key.value] = value
@@ -1248,17 +1311,19 @@ def _state_like(node: ast.expr | None, modules: set[str]) -> Any:
     return _UNKNOWN
 
 
-def _theme(source: _Source, call: ast.Call, module: str) -> str:
-    """Turn an rx.theme(...) call into the source of an rx.ui.Theme(...).
+def _theme(source: _Source, call: ast.Call, module: str, *, keep: bool) -> str:
+    """Turn an rx.theme(...) call into an rx.ui.Theme(...).
 
     Args:
         source: The file the call is in.
         call: The call.
-        module: The name of the reflex module in the file it goes to.
+        module: The name of the reflex module in the file the theme goes to.
+        keep: Whether the call is changed in place. Otherwise the file is left
+            as it is and only the source of the new theme is returned.
 
     Returns:
-        The source of the theme, the options rx.ui.Theme does not take left
-        out and reported.
+        The source of the theme, with the options rx.ui.Theme does not take
+        left out and reported.
     """
     arguments = _arguments(call)
     drop = []
@@ -1293,7 +1358,8 @@ def _theme(source: _Source, call: ast.Call, module: str) -> str:
     source.edit(source.start(call.func), source.end(call.func), f"{module}.ui.Theme")
     source.remove(arguments, drop, source.end(call) - 1)
     text = source.apply(source.start(call), source.end(call))
-    del source.edits[saved:]
+    if not keep:
+        del source.edits[saved:]
     return text
 
 
@@ -1329,7 +1395,8 @@ class _Config:
         self.source = analysis.source
         self.modules = analysis.modules
         self.config: ast.Call | None = None
-        self.plugins: ast.keyword | None = None
+        self.plugins: ast.List | None = None
+        self.plugins_keyword: ast.keyword | None = None
         self.radix: list[int] = []
         self.ui = False
         for node in ast.walk(tree):
@@ -1337,9 +1404,12 @@ class _Config:
                 self.config = node
                 for keyword in node.keywords:
                     if keyword.arg == "plugins":
-                        self.plugins = keyword
-        if self.plugins is not None and isinstance(self.plugins.value, ast.List):
-            for index, item in enumerate(self.plugins.value.elts):
+                        self.plugins_keyword = keyword
+        if self.plugins_keyword is not None and isinstance(
+            self.plugins_keyword.value, ast.List
+        ):
+            self.plugins = self.plugins_keyword.value
+            for index, item in enumerate(self.plugins.elts):
                 name = _last_name(item.func if isinstance(item, ast.Call) else item)
                 if name == "RadixThemesPlugin":
                     self.radix.append(index)
@@ -1349,6 +1419,29 @@ class _Config:
                 elif name == "UIPlugin":
                     self.ui = True
 
+    def _problem(self) -> str | None:
+        """Find what keeps the plugins from being changed.
+
+        Returns:
+            What to do by hand, or None when the plugins can be changed.
+        """
+        if self.config is None:
+            return (
+                "no rx.Config(...) call: add rx.plugins.UIPlugin() to the plugins "
+                "of the app yourself."
+            )
+        if self.plugins_keyword is not None and self.plugins is None:
+            return (
+                "plugins is not a list: add rx.plugins.UIPlugin() to it yourself, "
+                "and remove RadixThemesPlugin once no Radix component is left."
+            )
+        if not self.modules:
+            return (
+                "reflex is not imported as a module: add rx.plugins.UIPlugin() to "
+                "the plugins yourself."
+            )
+        return None
+
     def migrate(
         self,
         app_theme: tuple[_Analysis, ast.Call, ast.keyword] | None,
@@ -1357,53 +1450,28 @@ class _Config:
         """Configure UIPlugin, and remove RadixThemesPlugin when nothing needs it.
 
         Args:
-            app_theme: The file, the call and the keyword of an App(theme=...).
+            app_theme: The file, the call and the keyword of an App(theme=...),
+                whose theme wins over the one of RadixThemesPlugin, as it does
+                in Reflex.
             keeps: Where a Radix component stays in the app.
 
         Returns:
             Whether RadixThemesPlugin is gone, so that App(theme=...) can go too.
         """
         source = self.source
-        if self.config is None:
-            source.items.append(
-                Item(
-                    source.path,
-                    1,
-                    1,
-                    "config",
-                    "no rx.Config(...) call: add "
-                    "rx.plugins.UIPlugin() to the plugins of the app yourself.",
-                )
-            )
+        problem = self._problem()
+        if problem is not None:
+            at = self.plugins_keyword or self.config
+            if at is None:
+                source.items.append(Item(source.path, 1, 1, "config", problem))
+            else:
+                source.report(at, "config", problem)
             return False
-        if self.plugins is not None and not isinstance(self.plugins.value, ast.List):
-            source.report(
-                self.plugins,
-                "config",
-                "plugins is not a list: add rx.plugins.UIPlugin() to it yourself, "
-                "and remove RadixThemesPlugin once no Radix component is left.",
-            )
-            return False
-        module = next(iter(sorted(self.modules)), None)
-        if module is None:
-            source.items.append(
-                Item(
-                    source.path,
-                    1,
-                    1,
-                    "config",
-                    "reflex is not imported as a "
-                    "module: add rx.plugins.UIPlugin() to the plugins yourself.",
-                )
-            )
-            return False
-        theme = self._theme(module, app_theme)
-        plugin = (
-            f"{module}.plugins.UIPlugin({'' if theme is None else f'theme={theme}'})"
-        )
-        elts = self.plugins.value.elts if self.plugins else []  # pyright: ignore[reportAttributeAccessIssue]
-        keep_radix = bool(keeps)
-        if self.radix and keep_radix:
+        assert self.config is not None
+        module = min(self.modules)
+        elts = self.plugins.elts if self.plugins is not None else []
+        close = source.end(self.plugins) - 1 if self.plugins is not None else 0
+        if keeps and self.radix:
             root = source.path.parent
             where = ", ".join(
                 f"{item.format(root).split(': [', 1)[0]} ({item.message})"
@@ -1415,10 +1483,20 @@ class _Config:
                 "RadixThemesPlugin stays, for the Radix components that remain: "
                 f"{where}.",
             )
+        gone = not keeps
         if self.ui:
-            if self.radix and not keep_radix:
-                source.remove(elts, self.radix, source.end(self.plugins.value) - 1)  # pyright: ignore[reportOptionalMemberAccess]
-            return not keep_radix
+            if self.radix and gone:
+                source.remove(elts, self.radix, close)
+            return gone
+        replace = self.radix and gone
+        theme = self._theme(module, app_theme, in_place=bool(replace))
+        if replace:
+            self._replace(elts[self.radix[0]], module, theme, app_theme is not None)
+            source.remove(elts, self.radix[1:], close)
+            return True
+        plugin = (
+            f"{module}.plugins.UIPlugin({'' if theme is None else f'theme={theme}'})"
+        )
         if self.plugins is None:
             _insert_item(
                 source,
@@ -1427,33 +1505,64 @@ class _Config:
                 source.end(self.config.func) + 1,
                 f"plugins=[{plugin}]",
             )
-            return not keep_radix
-        if self.radix and not keep_radix:
-            first = elts[self.radix[0]]
-            source.edit(source.start(first), source.end(first), plugin)
-            source.remove(elts, self.radix[1:], source.end(self.plugins.value) - 1)
-            return True
-        _insert_item(
-            source,
-            elts,
-            self.plugins.value.lineno,
-            source.start(self.plugins.value) + 1,
-            plugin,
+        else:
+            _insert_item(
+                source,
+                elts,
+                self.plugins.lineno,
+                source.start(self.plugins) + 1,
+                plugin,
+            )
+        return gone
+
+    def _replace(
+        self, plugin: ast.expr, module: str, theme: str | None, from_app: bool
+    ) -> None:
+        """Turn RadixThemesPlugin into UIPlugin where it is written.
+
+        Args:
+            plugin: The plugin as written.
+            module: The name of the reflex module.
+            theme: The source of the theme, or None for the default one.
+            from_app: Whether the theme comes from App(theme=...), so that it
+                replaces the one of the plugin.
+        """
+        source = self.source
+        name = f"{module}.plugins.UIPlugin"
+        if not isinstance(plugin, ast.Call):
+            source.edit(source.start(plugin), source.end(plugin), name)
+            return
+        arguments = _arguments(plugin)
+        keyword = next((k for k in plugin.keywords if k.arg == "theme"), None)
+        convertible = keyword is not None and _is_theme_call(
+            keyword.value, self.modules
         )
-        return not keep_radix
+        if theme is not None and (from_app or not convertible):
+            text = f"{name}(theme={theme})"
+            source.edit(source.start(plugin), source.end(plugin), text)
+            return
+        source.edit(source.start(plugin.func), source.end(plugin.func), name)
+        # The theme was converted in place: only the other arguments go.
+        drop = [
+            index
+            for index, arg in enumerate(arguments)
+            if not (convertible and arg is keyword)
+        ]
+        source.remove(arguments, drop, source.end(plugin) - 1)
 
     def _theme(
         self,
         module: str,
         app_theme: tuple[_Analysis, ast.Call, ast.keyword] | None,
+        in_place: bool,
     ) -> str | None:
         """Find the theme of the app and write it as an rx.ui.Theme.
 
         Args:
             module: The name of the reflex module in rxconfig.py.
-            app_theme: The file, the call and the keyword of an App(theme=...),
-                which wins over the theme of RadixThemesPlugin as it does in
-                Reflex.
+            app_theme: The file, the call and the keyword of an App(theme=...).
+            in_place: Whether a theme of RadixThemesPlugin is converted where
+                it is written, the plugin becoming UIPlugin.
 
         Returns:
             The source of the theme, or None for the default one.
@@ -1462,7 +1571,7 @@ class _Config:
             analysis, _, keyword = app_theme
             value = keyword.value
             if isinstance(value, ast.Call) and _is_theme_call(value, analysis.modules):
-                return _theme(analysis.source, value, module)
+                return _theme(analysis.source, value, module, keep=False)
             analysis.source.report(
                 keyword,
                 "theme",
@@ -1472,7 +1581,7 @@ class _Config:
             return None
         if not self.radix or self.plugins is None:
             return None
-        plugin = self.plugins.value.elts[self.radix[0]]  # pyright: ignore[reportAttributeAccessIssue]
+        plugin = self.plugins.elts[self.radix[0]]
         if not isinstance(plugin, ast.Call):
             return None
         for keyword in plugin.keywords:
@@ -1481,7 +1590,7 @@ class _Config:
             if isinstance(keyword.value, ast.Call) and _is_theme_call(
                 keyword.value, self.modules
             ):
-                return _theme(self.source, keyword.value, module)
+                return _theme(self.source, keyword.value, module, keep=in_place)
             self.source.report(
                 keyword,
                 "theme",
