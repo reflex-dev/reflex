@@ -51,8 +51,10 @@ without it appearing in its arguments. What there is, and where it is pinned:
   and every drain shares them. A test that needs a clean copy reloads the
   modules (`vi.resetModules()`, as `tests/state_connection.test.js` does).
   Code that awaits must not assume the queue or the socket is as it left them.
-- **Work done on import**: `utils/state.js` publishes the client state store
-  on `refs`, when there is a `document`. `utils/socket.js` creates the cookie
+- **Work done on import**: `utils/refs.js` creates the registry of refs, which
+  a compiled page imports for the ref of an element with an id without the
+  rest of the runtime. `utils/state.js` publishes the client state store on
+  it, when there is a `document`. `utils/socket.js` creates the cookie
   reader, always; starts a socket transport, when there is a `window`; and
   registers itself with `utils/state.js`. A production build evaluates every
   module in node to prerender pages, so anything added here has to load
@@ -65,7 +67,11 @@ without it appearing in its arguments. What there is, and where it is pinned:
   registry in `utils/event_loop.js`, which stays empty in an app without
   state. Its exports that need the connection (`connect`,
   `hydrateClientStorage`) fail with a message there, and `useEventLoop` runs
-  the events the browser handles by itself.
+  the events the browser handles by itself. The compiled context module of
+  such an app does not import `utils/state.js` at all: its event loop is
+  `useLocalEventLoop` from `utils/event_loop.js`, which queues events through
+  the `runtime` registry `utils/state.js` fills when it loads, as a page with
+  an event handler makes it do, and loads it first otherwise.
   `tests/state_without_backend.test.js` covers that side.
 - **Script scope**: event code sent by the backend (`rx.call_script`, event
   callbacks) runs through `runScript` in `utils/state.js`, which compiles it
@@ -87,9 +93,9 @@ without it appearing in its arguments. What there is, and where it is pinned:
   (`__reflex_otel`, `__reflex`, `__reflex_load`) and the per-app `$/env.json`.
   Each is declared in `types/globals.d.ts`; reading one that is not fails the
   type check.
-- **Globals the runtime publishes**: `utils/state.js` sets `globalThis.refs`
-  on import, so code written against 0.10 that reads `refs[...]` without
-  importing it keeps working. TypeScript takes that assignment as declaring a
+- **Globals the runtime publishes**: `utils/refs.js`, which `utils/state.js`
+  imports and re-exports, sets `globalThis.refs` on import, so code written
+  against 0.10 that reads `refs[...]` without importing it keeps working. TypeScript takes that assignment as declaring a
   global, so the type check accepts a bare `refs` in any module here. The
   linter is what rejects one that was not imported (`noUndeclaredVariables`).
 - **Exported names**: compiled pages and separately published component

@@ -1,13 +1,18 @@
 // What the event loop in utils/state.js and the backend connection in
 // utils/socket.js share. Only an app with state bundles utils/socket.js, so
 // utils/state.js cannot import it: the two meet here instead.
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import env from "$/env.json";
 
 // What utils/socket.js provides, registered when it loads. Empty in an app
 // without state, which has no backend to connect to.
 export const backend = {};
+
+// What utils/state.js provides, registered when it loads: the queue of an app
+// without state. Its root runs without utils/state.js, which a page imports
+// with its first event handler.
+export const runtime = {};
 
 // A frontend event naming one synced localStorage var, turned into an
 // update_vars_internal event when it is sent: see syncLocalStorageEvent.
@@ -79,4 +84,41 @@ export const useEventRoute = () => {
   }, [location]);
 
   return /** @type {const} */ ([navigate, params, location]);
+};
+
+/**
+ * Run the event loop of an app without state: there is no backend, so events
+ * are the ones the browser handles by itself (a redirect, a script, a
+ * download), and nothing is ever sent.
+ *
+ * The events are queued by utils/state.js, which a page imports with its
+ * event handlers, so it has registered `runtime.addLocalEvents` by the time
+ * one fires. An event from anywhere else loads it first.
+ * @returns [addEvents, connectErrors], as useEventLoop does. connectErrors stays empty.
+ */
+export const useLocalEventLoop = () => {
+  const [navigate, params] = useEventRoute();
+  const connectErrors = useRef([]).current;
+
+  // One addEvents for the life of the provider, as useEventLoop has: params
+  // is a ref, and the router keeps one navigate.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: see above
+  const addEvents = useCallback(
+    /**
+     * @param {any} events The events.
+     * @param {any} args The arguments of the trigger.
+     * @param {any} event_actions The event actions of the trigger.
+     * @returns {any} What the queue returns.
+     */
+    (events, args, event_actions) => {
+      const add = () =>
+        runtime.addLocalEvents(events, args, event_actions, navigate, params);
+      return runtime.addLocalEvents
+        ? add()
+        : import("$/utils/state").then(add);
+    },
+    [],
+  );
+
+  return [addEvents, connectErrors];
 };

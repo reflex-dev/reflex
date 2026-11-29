@@ -4,9 +4,10 @@ import test from "node:test";
 import vm from "node:vm";
 
 // The modules under test: an app with state loads the connection in
-// utils/socket.js, which reaches the event queue in utils/state.js.
+// utils/socket.js, which reaches the event queue in utils/state.js, and that
+// the registry of refs in utils/refs.js.
 const sources = {};
-for (const name of ["state", "event_loop", "socket"]) {
+for (const name of ["state", "event_loop", "socket", "refs"]) {
   sources[`$/utils/${name}`] = await readFile(
     new URL(
       `../../../packages/reflex-frontend/src/utils/${name}.js`,

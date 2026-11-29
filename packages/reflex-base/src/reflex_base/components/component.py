@@ -1852,7 +1852,7 @@ class Component(BaseComponent, ABC):
 
         if self._get_ref_hook() is not None:
             # Handle hooks needed for attaching react refs to DOM nodes.
-            imports_.setdefault(f"$/{Dirs.STATE_PATH}", set()).add(
+            imports_.setdefault(f"$/{Dirs.REFS_PATH}", set()).add(
                 ImportVar(tag="useRegisteredRef")
             )
 
@@ -2464,17 +2464,18 @@ class LiteralComponentVar(CachedVarOperation, LiteralVar[Component], ComponentVa
             VarData(
                 imports=self._var_value._get_all_imports(),
             ),
-            VarData(
-                # Rendering rx.match in the code above produces conditional expressions
-                # of the form (pattern1 == element || pattern2 == element || ...), which
-                # introduce the OR operator and get compiled to a pyOr function call. Since
-                # the component itself might not otherwise require pyOr, and since we ignore
-                # the imports of the rendered Var above, we add the pyOr import here to
-                # ensure it is available. An alternative would be to have `render_dict_to_var`
-                # return a Var carrying all the required VarData, so this call could just
-                # retrieve it from there.
-                imports=_PY_OR_IMPORT
-            ),
+            # Rendering rx.match in the code above produces conditional expressions
+            # of the form (pattern1 == element || pattern2 == element || ...), which
+            # introduce the OR operator and get compiled to a pyOr function call. Since
+            # the component itself might not otherwise require pyOr, and since we ignore
+            # the imports of the rendered Var above, we add the pyOr import here when
+            # the rendered code calls it: an import of the event runtime it does not
+            # use would load it into the page of an app without state. An alternative
+            # would be to have `render_dict_to_var` return a Var carrying all the
+            # required VarData, so this call could just retrieve it from there.
+            VarData(imports=_PY_OR_IMPORT)
+            if "pyOr(" in self._cached_var_name
+            else None,
         )
 
     def __hash__(self) -> int:

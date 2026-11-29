@@ -49,7 +49,6 @@ from reflex_base.event import (
     IndividualEventType,
     _check_not_undecorated_state_method,
     event_sequence,
-    noop,
 )
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
@@ -956,8 +955,12 @@ class App(MiddlewareMixin, LifespanMixin):
         dataclasses.field(
             default_factory=lambda: {
                 (55, "ErrorBoundary"): (
-                    lambda stateful: default_error_boundary(
-                        **({"on_error": noop()} if not stateful else {})
+                    lambda stateful: (
+                        default_error_boundary()
+                        if stateful
+                        # No event of Reflex, so the root loads no event runtime.
+                        # The stub of the component leaves its private members out.
+                        else ErrorBoundary._create_without_state()  # pyright: ignore[reportAttributeAccessIssue]
                     )
                 ),
                 (5, "Overlay"): (

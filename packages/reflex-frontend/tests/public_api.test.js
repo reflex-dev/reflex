@@ -70,15 +70,22 @@ const PUBLIC_API = {
     "useEventLoop",
     "waitForSession",
   ],
-  // Internal: what utils/state.js and utils/socket.js share.
+  // Internal: what utils/state.js and utils/socket.js share, and the event loop
+  // the context module of an app without state runs without utils/state.js.
   "$/utils/event_loop": [
     "SYNC_LOCAL_STORAGE",
     "backend",
     "event_queue",
     "locationRef",
     "normalizeEvents",
+    "runtime",
     "useEventRoute",
+    "useLocalEventLoop",
   ],
+  // What a page imports to register the ref of an element with an id: apart
+  // from utils/state.js, which re-exports both, so that such a page bundles
+  // none of the event runtime.
+  "$/utils/refs": ["refs", "useRegisteredRef"],
   "$/utils/client_state": [
     "CLIENT_STATE_REF",
     "ClientStateProvider",

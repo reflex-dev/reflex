@@ -177,22 +177,31 @@ def _get_window_libraries() -> list[tuple[str, str]]:
 
 def _split_window_libraries(
     dynamic_components: bool,
+    stateful: bool = True,
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     """Split the bundled libraries into those root.jsx imports and those it defers.
 
     A deferred library costs a chunk of its whole namespace, so one the compiler
     registered is only kept when the app renders a dynamic component. A library
     the app registered itself is always kept. Emotion is deferred like any
-    other: a dynamic component loads it when it renders a ``css`` prop.
+    other: a dynamic component loads it when it renders a ``css`` prop. The
+    event runtime is left out of the root of an app without state, unless it
+    renders a dynamic component: a page loads it with its event handlers.
 
     Args:
         dynamic_components: Whether the app renders a dynamic component.
+        stateful: Whether the app has state.
 
     Returns:
         The eagerly imported libraries and the lazily loaded libraries, each
         as aliases paired with module paths.
     """
     window_libraries = _get_window_libraries()
+    if not (stateful or dynamic_components):
+        state = f"$/{constants.Dirs.STATE_PATH}"
+        window_libraries = [
+            library for library in window_libraries if library[1] != state
+        ]
     if not get_config().frontend_lazy_bundled_libraries:
         return window_libraries, []
     core_libraries = set(_eager_bundled_libraries())
@@ -213,6 +222,7 @@ def _compile_app(
     app_root: Component,
     hydrate_fallback_export: str | None = None,
     dynamic_components: bool = True,
+    stateful: bool = True,
 ) -> str:
     """Compile the app template component.
 
@@ -221,12 +231,13 @@ def _compile_app(
         hydrate_fallback_export: The exported name of the hydrate-fallback memo
             component to re-export as ``HydrateFallback``, or None for no fallback.
         dynamic_components: Whether the app renders a dynamic component.
+        stateful: Whether the app has state.
 
     Returns:
         The compiled app.
     """
     window_libraries, lazy_window_libraries = _split_window_libraries(
-        dynamic_components
+        dynamic_components, stateful
     )
 
     app_root_imports = app_root._get_all_imports()
@@ -555,14 +566,42 @@ class _MemoGroup:
         _extend_imports_in_place(self.imports, memo_imports)
 
 
-# Imports every memo module needs regardless of its body: ``isTrue`` for prop
-# coercion. The component wrapper import (``memo`` from React by default)
-# rides on each definition's ``wrapper`` var data instead, so a module whose
-# memos swap or drop the default wrapper doesn't import it. Shared by the
-# grouped and un-mirrored compile paths so they can't drift apart.
+# Imports a memo module needs whatever its body: ``isTrue`` for prop
+# coercion, when the module calls it. The component wrapper import (``memo``
+# from React by default) rides on each definition's ``wrapper`` var data
+# instead, so a module whose memos swap or drop the default wrapper doesn't
+# import it. Shared by the grouped and un-mirrored compile paths so they can't
+# drift apart.
 _MEMO_BASE_IMPORTS: dict[str, list[ImportVar]] = {
     f"$/{constants.Dirs.STATE_PATH}": [ImportVar(tag="isTrue")],
 }
+
+
+def _render_memo_module(
+    render: Callable[[dict[str, list[ImportVar]]], str],
+    imports: dict[str, list[ImportVar]],
+) -> tuple[str, dict[str, list[ImportVar]]]:
+    """Render a memo module, importing ``isTrue`` only when it calls it.
+
+    An import of the event runtime the module does not use would load it into
+    the pages of an app without state, so it is added only when the code calls
+    it without the var data of its body having imported it already.
+
+    Args:
+        render: Renders the module from its imports.
+        imports: The imports of its body, with the common imports applied.
+
+    Returns:
+        The code of the module and the imports it was rendered with.
+    """
+    code = render(imports)
+    state = f"$/{constants.Dirs.STATE_PATH}"
+    if "isTrue(" in code and not any(
+        imported.tag == "isTrue" for imported in imports.get(state, ())
+    ):
+        imports = utils.merge_imports(_MEMO_BASE_IMPORTS, imports)
+        code = render(imports)
+    return code, imports
 
 
 def _compile_memo_components(
@@ -649,14 +688,17 @@ def _compile_memo_components(
         # Importing from the same file would shadow the module's own exports.
         self_specifier = memo_paths.mirrored_library_specifier(segments)
         group.imports.pop(self_specifier, None)
-        merged_imports = utils.merge_imports(_MEMO_BASE_IMPORTS, group.imports)
+        merged_imports = utils.merge_imports(group.imports)
         _apply_common_imports(merged_imports)
-        code = templates.memo_components_template(
-            imports=utils.compile_imports(merged_imports),
-            components=group.components,
-            functions=group.functions,
-            dynamic_imports=sorted(set(group.dynamic_imports)),
-            custom_codes=list(dict.fromkeys(group.custom_code)),
+        code, _ = _render_memo_module(
+            lambda imports, group=group: templates.memo_components_template(
+                imports=utils.compile_imports(imports),
+                components=group.components,
+                functions=group.functions,
+                dynamic_imports=sorted(set(group.dynamic_imports)),
+                custom_codes=list(dict.fromkeys(group.custom_code)),
+            ),
+            merged_imports,
         )
         output_files.append((module_path, code))
         _extend_imports_in_place(aggregate_imports, group.imports)
@@ -678,15 +720,17 @@ def _compile_single_memo_component(
     Returns:
         The file contents and the full import dict used to compile it.
     """
-    imports = utils.merge_imports(_MEMO_BASE_IMPORTS, component_imports)
+    imports = utils.merge_imports(component_imports)
     _apply_common_imports(imports)
-    code = templates.memo_single_component_template(
-        imports=utils.compile_imports(imports),
-        component=component_render,
-        dynamic_imports=sorted(component_render.get("dynamic_imports", []) or []),
-        custom_codes=component_render.get("custom_code", []) or [],
+    return _render_memo_module(
+        lambda imports: templates.memo_single_component_template(
+            imports=utils.compile_imports(imports),
+            component=component_render,
+            dynamic_imports=sorted(component_render.get("dynamic_imports", []) or []),
+            custom_codes=component_render.get("custom_code", []) or [],
+        ),
+        imports,
     )
-    return code, imports
 
 
 def _compile_single_memo_function(
@@ -764,6 +808,7 @@ def compile_app_root(
     hydrate_fallback_export: str | None = None,
     *,
     dynamic_components: bool = True,
+    stateful: bool = True,
 ) -> tuple[str, str]:
     """Compile the app root.
 
@@ -774,6 +819,8 @@ def compile_app_root(
         dynamic_components: Whether the app renders a dynamic component. Without
             one, only the libraries the app registered itself are made available
             to load.
+        stateful: Whether the app has state. Without it, and without a dynamic
+            component, the root does not load the event runtime.
 
     Returns:
         The path and code of the compiled app wrapper.
@@ -784,7 +831,7 @@ def compile_app_root(
     )
 
     # Compile the document root.
-    code = _compile_app(app_root, hydrate_fallback_export, dynamic_components)
+    code = _compile_app(app_root, hydrate_fallback_export, dynamic_components, stateful)
     return output_path, code
 
 
@@ -1157,7 +1204,7 @@ class _PlainToast(Fragment):
                 "refs['__toast'] ??= plainToast",
                 _var_data=VarData(
                     imports={
-                        f"$/{constants.Dirs.STATE_PATH}": [ImportVar(tag="refs")],
+                        f"$/{constants.Dirs.REFS_PATH}": [ImportVar(tag="refs")],
                         f"$/{constants.Dirs.UTILS}/helpers/plain_toast": [
                             ImportVar(tag="plainToast", is_default=True)
                         ],
@@ -1880,7 +1927,10 @@ def compile_app(
     )
     compile_results.append(
         compile_app_root(
-            app_root, hydrate_fallback_export, dynamic_components=dynamic_components
+            app_root,
+            hydrate_fallback_export,
+            dynamic_components=dynamic_components,
+            stateful=app._state is not None,
         )
     )
     progress.advance(task)

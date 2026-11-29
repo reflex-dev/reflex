@@ -152,7 +152,7 @@ setTimeout(() => {{
             Var(
                 "const toast = refs['__toast'];",
                 _var_data=VarData(
-                    imports={f"$/{Dirs.STATE_PATH}": [ImportVar(tag="refs")]}
+                    imports={f"$/{Dirs.REFS_PATH}": [ImportVar(tag="refs")]}
                 ),
             ),
             f"const toast_props = {LiteralVar.create(props)!s};",
