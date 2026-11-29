@@ -620,3 +620,34 @@ step = "Escape closes only the sub-menu, and a choice in it closes both"
 system = "rx"
 reason = "Escape in a sub-menu of rx.dropdown_menu closes the whole menu. A sub-menu of rx.ui.dropdown_menu is a popover nested in its menu, and Escape closes only the topmost one, giving the focus back to the item that opened it, as the WAI-ARIA menu pattern describes; a second Escape closes the menu."
 
+
+[[contract]]
+component = "theme_panel"
+step = "copies the theme as the code of an rx.ui.Theme"
+system = "rx"
+reason = "rx.theme_panel copies the theme as the JSX of a Radix Themes Theme, such as <Theme accentColor=\"red\" radius=\"large\">, which a Reflex app cannot use as it is. rx.ui.theme_panel copies the Python of the rx.ui.Theme it shows, such as rx.ui.Theme(accent_color=\"red\", radius=\"large\"), leaving out what is the default of rx.ui.Theme."
+
+[[look]]
+component = "theme_panel"
+check = "style"
+properties = ["overflow-x", "overflow-y"]
+reason = "The content of rx.ui.theme_panel scrolls in an rx.ui.scroll_area, itself the element that scrolls, with the scrollbars of the browser. rx.theme_panel scrolls in a clipped box around a viewport, with scrollbars it draws itself."
+
+[[look]]
+component = "theme_panel"
+check = "pixels"
+cells = "theme-pure-gray*"
+reason = "An rx.theme(gray_color=\"gray\") inside another theme keeps the gray of the theme around it, a slate for instance, because the stylesheet of Radix Themes has no rule for the plain gray: the panel inside it is drawn in that gray. rx.ui.theme(gray_color=\"gray\") applies the plain gray, and the panel inside it is drawn in the plain gray."
+
+[[look]]
+component = "theme_panel"
+check = "style"
+cells = "theme-pure-gray*"
+properties = ["background-color", "border-bottom-color", "border-left-color", "border-right-color", "border-top-color", "box-shadow", "color", "outline-color"]
+reason = "An rx.theme(gray_color=\"gray\") inside another theme keeps the gray of the theme around it, a slate for instance, because the stylesheet of Radix Themes has no rule for the plain gray: the panel inside it is drawn in that gray. rx.ui.theme(gray_color=\"gray\") applies the plain gray, and the panel inside it is drawn in the plain gray."
+
+[[look]]
+component = "theme_panel"
+check = "a11y"
+cells = "base"
+reason = "Both panels name the radio buttons of the radius by labels that point at the fixed ids Radix Themes gives them, theme-panel-radius-none and so on. A page with several panels has those ids several times, and every label names the first radio button of the page with its id, so only the panel that comes first has names for them, whichever system it is of. In a page with one panel each radio button of the radius is named by its label in both."

@@ -291,6 +291,7 @@ def test_every_wave_is_in_the_namespace():
         "text_field",
         "text_field.slot",
         "theme",
+        "theme_panel",
         "tooltip",
         "unordered_list",
         "vstack",

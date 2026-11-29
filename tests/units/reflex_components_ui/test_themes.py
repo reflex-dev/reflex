@@ -2,6 +2,8 @@
 
 import dataclasses
 import hashlib
+import json
+import operator
 from typing import Any, get_args
 
 import pytest
@@ -15,6 +17,7 @@ from reflex_components_ui.themes import (
     app_theme_styles,
     color_scheme_styles,
     radius_styles,
+    theme_panel_tables,
     theme_styles,
 )
 
@@ -826,3 +829,55 @@ def test_radius_bound_to_state_indexes_a_table_of_class_names():
         ),
     )
     assert [var.equals(ThemeState.radius) for var in styles.vars] == [True]
+
+
+def test_theme_panel_tables_join_every_theme():
+    """The panel reads the class names of every value of every option."""
+
+    def table(themes: dict[str, tuple[str, str]]) -> str:
+        entries = ", ".join([
+            f'"{value}": reflexUIClassName({export})'
+            for value, (_, export) in themes.items()
+        ])
+        return f"{{ __proto__: null, {entries} }}"
+
+    tables = theme_panel_tables()
+    assert tables.classes == "reflexUIThemePanel"
+    assert tables.declarations == (
+        (
+            "const reflexUIThemePanel = { "
+            f"accentColor: {table(_radix_tokens.ACCENT_THEMES)}, "
+            f"grayColor: {table(_radix_tokens.GRAY_THEMES)}, "
+            f"radius: {table(_radix_tokens.RADIUS_THEMES)}, "
+            f"scaling: {table(_radix_tokens.SCALING_THEMES)}, "
+            f"panelBackground: {table(_radix_tokens.PANEL_BACKGROUND_THEMES)}, "
+            "appearance: { __proto__: null, "
+            '"light": reflexUIClassName(reflexUITheme.light), '
+            '"dark": reflexUIClassName(reflexUITheme.dark) }, '
+            f"matching: {json.dumps(_radix_tokens.MATCHING_GRAY)}, "
+            'defaults: {"accentColor": "blue", "grayColor": "auto", "radius": '
+            '"medium", "scaling": "100%", "panelBackground": "translucent", '
+            '"appearance": "inherit"} };'
+        ),
+    )
+    assert tables.vars == ()
+    assert tables.imports == tuple(
+        sorted(
+            {
+                ("class-name.js", "className", "reflexUIClassName"),
+                ("themes/theme.js", "theme", "reflexUITheme"),
+                *(
+                    (*theme, None)
+                    for themes in (
+                        _radix_tokens.ACCENT_THEMES,
+                        _radix_tokens.GRAY_THEMES,
+                        _radix_tokens.RADIUS_THEMES,
+                        _radix_tokens.SCALING_THEMES,
+                        _radix_tokens.PANEL_BACKGROUND_THEMES,
+                    )
+                    for theme in themes.values()
+                ),
+            },
+            key=operator.itemgetter(0, 1),
+        )
+    )
