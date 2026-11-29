@@ -1,0 +1,96 @@
+"""The browser session keeps a tab's state across reloads on either transport."""
+
+from collections.abc import Generator
+
+import pytest
+from playwright.sync_api import Page, expect
+
+from reflex.testing import AppHarness
+from tests.integration.utils import CLIENT_TOKEN_JS
+
+
+def BrowserSessionApp():
+    """App whose counter lives in the tab's backend state."""
+    import reflex as rx
+
+    class SessionState(rx.State):
+        count: int = 0
+
+        @rx.event
+        def increment(self):
+            self.count += 1
+
+    def index():
+        return rx.vstack(
+            rx.text(SessionState.count, id="count"),
+            rx.button("Increment", id="increment", on_click=SessionState.increment),
+        )
+
+    app = rx.App()
+    app.add_page(index)
+
+
+@pytest.fixture(scope="module", params=["websocket", "socketio"])
+def browser_session(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Generator[AppHarness, None, None]:
+    """Start the app on one event transport, enforcing session ownership.
+
+    Args:
+        request: The fixture request, whose param names the transport.
+        tmp_path_factory: Pytest fixture for temporary directories.
+
+    Yields:
+        The running app harness.
+    """
+    transport = request.param
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("REFLEX_TRANSPORT", transport)
+        # A tab whose socket arrives without the session cookie gets a new
+        # token, and with it new state.
+        env.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
+        with AppHarness.create(
+            root=tmp_path_factory.mktemp(f"browser_session_{transport}"),
+            app_name=f"browser_session_{transport}",
+            app_source=BrowserSessionApp,
+        ) as harness:
+            yield harness
+
+
+def test_session_cookie_keeps_the_tab_state_across_a_reload(
+    browser_session: AppHarness, page: Page
+):
+    """A cold tab exchanges its socket credential for the cookie its reload sends.
+
+    Args:
+        browser_session: The running app harness.
+        page: Playwright page.
+    """
+    assert browser_session.frontend_url is not None
+    sockets = []
+    page.on("websocket", lambda websocket: sockets.append(websocket.url))
+    page.goto(browser_session.frontend_url)
+    page.wait_for_function(f"Boolean({CLIENT_TOKEN_JS})")
+    token = page.evaluate(CLIENT_TOKEN_JS)
+    page.click("#increment")
+    expect(page.locator("#count")).to_have_text("1")
+    page.wait_for_function(
+        "Object.keys(localStorage).some((key) => key.endsWith(':expires_at'))"
+    )
+    cookies = [
+        cookie
+        for cookie in page.context.cookies()
+        if "reflex_session_" in cookie.get("name", "")
+    ]
+    assert len(cookies) == 1
+    assert cookies[0].get("httpOnly")
+
+    page.reload()
+
+    expect(page.locator("#count")).to_have_text("1")
+    assert page.evaluate(CLIENT_TOKEN_JS) == token
+    # Each page load connected over the transport under test.
+    socketio = browser_session.app_name.endswith("socketio")
+    event_sockets = [url for url in sockets if "/_event" in url]
+    assert len(event_sockets) == 2
+    assert all(("EIO=" in url) is socketio for url in event_sockets)
