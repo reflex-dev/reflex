@@ -36,7 +36,10 @@ def ui_form_example():
             rx.ui.vstack(
                 rx.ui.input(placeholder="First Name", name="first_name"),
                 rx.ui.input(placeholder="Last Name", name="last_name"),
-                rx.ui.hstack(rx.ui.checkbox("Checked", name="check"), rx.ui.switch("Switched", name="switch")),
+                rx.ui.hstack(
+                    rx.ui.checkbox("Checked", name="check"),
+                    rx.ui.text(rx.ui.switch(name="switch"), " Switched", as_="label"),
+                ),
                 rx.ui.button("Submit", type="submit"),
             ),
             on_submit=UIFormState.handle_submit,
