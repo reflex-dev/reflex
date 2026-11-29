@@ -28,7 +28,7 @@ from typing import Any
 from reflex_base.utils.types import safe_issubclass
 from reflex_base.vars.base import Var
 
-from reflex_components_ui.style.lower import UNITLESS, Keyframes, StyleError
+from reflex_components_ui.style.lower import COUNTS, UNITLESS, Keyframes, StyleError
 from reflex_components_ui.style.merge import Alternatives, Merged
 
 # The key under which a declaration holds the style every instance has.
@@ -150,7 +150,9 @@ class _Variables:
         Returns:
             The literal that stands for the value in the declaration.
         """
-        lengths = prop not in UNITLESS and not prop.startswith("--")
+        lengths = (
+            prop not in UNITLESS and prop not in COUNTS and not prop.startswith("--")
+        )
         var_type = var._var_type
         if safe_issubclass(var_type, str):
             lengths = False

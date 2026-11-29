@@ -324,7 +324,7 @@ def _bare_lengths(names: tuple[str, ...], args: Any, kwargs: Any) -> tuple[str, 
         such as ``"4"``, that are lengths: the browser drops such a value of
         rx, and StyleX compiles it to ``4px``.
     """
-    from reflex_components_ui.style.lower import BARE_NUMBER, UNITLESS
+    from reflex_components_ui.style.lower import BARE_NUMBER, COUNTS, UNITLESS
 
     def numbers(value: Any) -> bool:
         """Tell whether a lowered value holds a number written as a string.
@@ -350,6 +350,7 @@ def _bare_lengths(names: tuple[str, ...], args: Any, kwargs: Any) -> tuple[str, 
         prop
         for prop, value in style.items()
         if prop not in UNITLESS
+        and prop not in COUNTS
         and not prop.startswith("--")
         and base.get(prop) != value
         and numbers(value)

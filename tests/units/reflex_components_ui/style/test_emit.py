@@ -235,6 +235,31 @@ CASES: dict[str, tuple[dict[str, Any], tuple[Any, ...]]] = {
             ),
         ),
     ),
+    # A count StyleX would give px, as it lists columns among no unitless
+    # property, goes to it as text, and its Var is no length.
+    "count": (
+        {"styles": NO_STYLES, "style": {"columns": 2, "z_index": 2}},
+        emitted(
+            declaration=(
+                'const sx_b719826663 = stylex.create({ s: {"columns": "2", '
+                '"zIndex": 2} });\n'
+                "const sx_b719826663_c = stylex.props(sx_b719826663.s).className;"
+            ),
+            classes="sx_b719826663_c",
+        ),
+    ),
+    "var_count": (
+        {"styles": NO_STYLES, "style": {"columns": S.count}},
+        emitted(
+            declaration=(
+                'const sx_04509bd21b = stylex.create({ s: {"columns": "var(--v0)"} });\n'
+                "const sx_04509bd21b_c = stylex.props(sx_04509bd21b.s).className;"
+            ),
+            classes="sx_04509bd21b_c",
+            variables=('"--v0": (<count>) ?? "initial"',),
+            vars=("<count>",),
+        ),
+    ),
     "var_untyped": (
         {
             "styles": NO_STYLES,
