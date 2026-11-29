@@ -454,22 +454,6 @@ def handle_changelog_doc(doc: str, actual_path: str, resolved: ResolvedDoc):
     return make_docpage(resolved.route, resolved.display_title, doc, comp, actual_path)
 
 
-def _read_document(actual_path: str):
-    """Read a markdown file and parse it.
-
-    Args:
-        actual_path: The file.
-
-    Returns:
-        Its source and parsed document, both None when it cannot be read.
-    """
-    try:
-        source = Path(actual_path).read_text(encoding="utf-8")
-        return source, parse_document(source)
-    except Exception:
-        return None, None
-
-
 def handle_library_doc(
     doc: str,
     actual_path: str,
@@ -492,14 +476,10 @@ def handle_library_doc(
         ]
         if suffix == UI_VARIANT:
             # An rx.ui page has prose of its own; a Low Level page shares the
-            # main page's description.
-            variant_source, variant_document = _read_document(variant_path)
-            variant_descriptions[suffix] = (
-                extract_doc_description(
-                    variant_source, dict(variant_document.frontmatter.metadata)
-                )
-                if variant_source is not None and variant_document is not None
-                else None
+            # main page's description. The description reads its frontmatter
+            # itself, so the page is not parsed twice.
+            variant_descriptions[suffix] = extract_doc_description(
+                Path(variant_path).read_text(encoding="utf-8")
             )
     if doc.startswith("docs/library/graphing"):
         graphing_components[resolved.category].append(clist)
@@ -510,7 +490,11 @@ def handle_library_doc(
     # filename (e.g. "Barchart"). Derive a page-specific meta description from
     # the doc's frontmatter/body prose, and prefer an explicit frontmatter
     # `title:` for a human-friendly, keyword-rich page title.
-    source, document = _read_document(actual_path)
+    try:
+        source: str | None = Path(actual_path).read_text(encoding="utf-8")
+        document = parse_document(source)
+    except Exception:
+        source, document = None, None
     frontmatter = document.frontmatter if document is not None else None
     metadata = dict(frontmatter.metadata) if frontmatter is not None else None
     description = extract_doc_description(source, metadata) if source else None
