@@ -20,9 +20,9 @@ app/app.py:44:39: [prop] rx.text passes html_for on as a CSS key, which the brow
 app/app.py:45:41: [prop] rx.ui.scroll_area scrolls natively with the scrollbars of the browser, which take no type: it has no effect.
 app/app.py:45:56: [prop] rx.ui.scroll_area scrolls natively with the scrollbars of the browser, which take no scroll_hide_delay: it has no effect.
 app/app.py:46:31: [prop] rx.ui.select places its list as position="popper" does: below the trigger, not over it.
-app/app.py:47:38: [unit] gap="3" gives a length without a unit, which is not valid CSS: the browser drops it from rx, and rx.ui compiles it to pixels. Remove it to keep the page as it is, or give it a unit.
-app/app.py:48:28: [unit] padding="4" gives a length without a unit, which is not valid CSS: the browser drops it from rx, and rx.ui compiles it to pixels. Remove it to keep the page as it is, or give it a unit.
-app/app.py:48:72: [unit] _hover={"margin": "1.5"} gives a length without a unit, which is not valid CSS: the browser drops it from rx, and rx.ui compiles it to pixels. Remove it to keep the page as it is, or give it a unit.
+app/app.py:47:38: [style] rx.ui.flex: gap="3" is a number without a unit, which the browser drops: rx.flex ignores it too. Use gap="3px" for pixels, or gap="var(--space-3)" (rx.ui.tokens.space[3]) for step 3 of the spacing scale.
+app/app.py:48:28: [style] rx.ui.box: padding="4" is a number without a unit, which the browser drops: rx.box ignores it too. Use padding="4px" for pixels, or padding="var(--space-4)" (rx.ui.tokens.space[4]) for step 4 of the spacing scale.
+app/app.py:48:72: [style] rx.ui.box: margin="1.5" is a number without a unit, which the browser drops: rx.box ignores it too. Use margin="1.5px" for pixels.
 app/app.py:51:67: [prop] Tab moves between the native checkboxes of rx.ui.checkbox_group, and the arrow keys do not: orientation has no effect.
 app/assets/custom.css:2:1: [radix-class] targets the Radix Themes class "rt-Button", which no rx.ui component carries: style the component through its props and style, or give it a class_name of your own.
 app/assets/custom.css:3:7: [radix-class] targets the Radix Themes class "rt-Text", which no rx.ui component carries: style the component through its props and style, or give it a class_name of your own.

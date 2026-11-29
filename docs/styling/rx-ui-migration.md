@@ -136,6 +136,7 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 ### every component
 
 - style `m`, `mx`, `my`, `mt`, `mr`, `mb`, `ml`, `p`, `px`, `py`, `pt`, `pr`, `pb`, `pl`: Where Radix does not declare them, the rx components pass the margin and padding props of Radix Themes on as CSS keys, which the browser ignores: rx.box(pt="2") has no padding. rx.ui refuses them and names the style that sets the spacing Radix means, such as padding_top="var(--space-2)". The components that declare them, rx.ui.inset and the cells of rx.ui.table, take them as Radix does.
+- style `length without a unit`: rx passes a length written as a number without a unit, such as gap="3", on to CSS, where the browser drops it: rx.flex(gap="3") has no gap. rx.ui refuses it and names the spellings that work, gap="3px" or the step of the spacing scale gap="var(--space-3)". Zero, the properties that take a plain number (line_height, opacity, z_index, flex) and the props Radix declares, such as spacing, take one as before.
 
 ### accordion
 

@@ -28,7 +28,7 @@ from typing import Any
 from reflex_base.utils.types import safe_issubclass
 from reflex_base.vars.base import Var
 
-from reflex_components_ui.style.lower import Keyframes, StyleError
+from reflex_components_ui.style.lower import UNITLESS, Keyframes, StyleError
 from reflex_components_ui.style.merge import Alternatives, Merged
 
 # The key under which a declaration holds the style every instance has.
@@ -38,58 +38,6 @@ _KEY = "s"
 # escapes the character, so no style can hold it.
 _NAME = "\0"
 
-# The properties whose numbers are not lengths, as StyleX lists them: it
-# appends "px" to a literal number of any other property, and so does the
-# value of a custom property that stands for one.
-UNITLESS: frozenset[str] = frozenset((
-    "WebkitLineClamp",
-    "animationIterationCount",
-    "aspectRatio",
-    "borderImageOutset",
-    "borderImageSlice",
-    "borderImageWidth",
-    "columnCount",
-    "counterReset",
-    "counterSet",
-    "fillOpacity",
-    "flex",
-    "flexGrow",
-    "flexOrder",
-    "flexShrink",
-    "floodOpacity",
-    "fontSizeAdjust",
-    "fontWeight",
-    "gridArea",
-    "gridColumn",
-    "gridColumnEnd",
-    "gridColumnStart",
-    "gridRow",
-    "gridRowEnd",
-    "gridRowStart",
-    "hyphenateLimitChars",
-    "lineClamp",
-    "lineHeight",
-    "maskBorderOutset",
-    "maskBorderSlice",
-    "maskBorderWidth",
-    "mathDepth",
-    "opacity",
-    "order",
-    "orphans",
-    "rotate",
-    "scale",
-    "shapeImageThreshold",
-    "stopOpacity",
-    "strokeDasharray",
-    "strokeDashoffset",
-    "strokeMiterlimit",
-    "strokeOpacity",
-    "strokeWidth",
-    "tabSize",
-    "widows",
-    "zIndex",
-    "zoom",
-))
 
 _NOT_RENDERED_IN_PAGE = (
     "which a component rendered from state cannot apply: its code is evaluated "

@@ -84,6 +84,7 @@ test("renders the types and the runtime tables", () => {
         literals: ["border-box", "content-box"],
         open: null,
       },
+      { name: "gap", key: "gap", literals: [], open: "_Size" },
     ],
     ["before"],
   );
@@ -107,6 +108,7 @@ test("renders the types and the runtime tables", () => {
         color: _Value[_Color]
         box_sizing: _Value[_BoxSizing | _StrVar]
         background_origin: _Value[_BoxSizing | _StrVar]
+        gap: _Value[_Size]
         bg: _Value[_Color]
         bg_color: _Value[_Color]
         margin_x: _Value[_Size]
@@ -128,7 +130,14 @@ CSS_PROPS: dict[str, str] = {
     "color": "color",
     "box_sizing": "boxSizing",
     "background_origin": "backgroundOrigin",
+    "gap": "gap",
 }
+
+# The properties StyleX types as taking a number, by camelCase name: lengths,
+# but for the ones it lists as unitless.
+NUMERIC_PROPS: frozenset[str] = frozenset({
+    "gap",
+})
 
 `);
   expect(

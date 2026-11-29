@@ -7,6 +7,7 @@ reason the migration guide gives for it.
 
 import functools
 import types
+from collections.abc import Callable
 from typing import Any, Literal
 
 import pytest
@@ -347,6 +348,9 @@ def test_every_component_has_the_api_of_its_radix_counterpart():
         ApiDifference("*", "style", shorthand, "a CSS key", None)
         for shorthand in SPACING_SHORTHANDS
     ]
+    found.append(
+        ApiDifference("*", "style", UNITLESS_LENGTH, "dropped by the browser", None)
+    )
     unlisted, stale = unexplained(found, allowlist.load())
     assert unlisted == [], (
         "rx.ui differs from rx: match the Radix component, or list the "
@@ -408,6 +412,55 @@ NOT_STYLED = ("accordion.icon", "drawer.portal")
 NO_PROPS = ("color_mode.icon",)
 
 
+# The element that takes a style key, where it is not the one STYLED names.
+STYLED_BY_KEY = {
+    ("checkbox", "gap"): "rx.ui.flex",
+    ("text_area", "padding"): "rx.ui.text_area_input",
+}
+
+
+def _check_css_keywords(
+    component: str, keywords: dict[str, Any], message: Callable[[str, str], str]
+) -> None:
+    """Hold a component to what rx does with keywords it passes on to CSS.
+
+    Each is a prop where the Radix component declares it, and otherwise an
+    error of rx.ui, unless rx.ui does not style the component.
+
+    Args:
+        component: The name of the component.
+        keywords: The value to give each keyword.
+        message: The error of a keyword, from the name of the element that
+            takes it and the keyword.
+    """
+    reference = component_class(resolve(rx, component)).get_fields()
+    candidate = component_class(resolve(reflex_components_ui, component))
+    create = resolve(reflex_components_ui, component)
+    arguments = ARGUMENTS.get(component, ())
+    if component in NO_PROPS:
+        for namespace in (rx, reflex_components_ui):
+            for key, value in keywords.items():
+                with pytest.raises(TypeError):
+                    resolve(namespace, component)(*arguments, **{key: value})
+        return
+    for key, value in keywords.items():
+        if key in reference:
+            assert key in candidate.get_fields()
+            continue
+        if component in NOT_STYLED:
+            assert not isinstance(create(*arguments, **{key: value}), UIComponent)
+            continue
+        name = (
+            STYLED_BY_KEY.get((component, key))
+            or STYLED.get(component)
+            # The stub of the base class leaves its private members out.
+            or candidate._display_name()  # pyright: ignore[reportAttributeAccessIssue]
+        )
+        with pytest.raises(StyleError) as error:
+            create(*arguments, **{key: value})
+        assert str(error.value) == message(name, key)
+
+
 @pytest.mark.parametrize("component", COMPONENTS)
 def test_spacing_props_are_props_or_name_the_style_to_use(ui_plugin, component: str):
     """A margin or padding prop is one where Radix declares it, else an error.
@@ -416,32 +469,42 @@ def test_spacing_props_are_props_or_name_the_style_to_use(ui_plugin, component: 
         ui_plugin: The configured plugin.
         component: The name of the component.
     """
-    reference = component_class(resolve(rx, component)).get_fields()
-    candidate = component_class(resolve(reflex_components_ui, component))
-    create = resolve(reflex_components_ui, component)
-    arguments = ARGUMENTS.get(component, ())
-    if component in NO_PROPS:
-        for namespace in (rx, reflex_components_ui):
-            with pytest.raises(TypeError):
-                resolve(namespace, component)(*arguments, m="2")
-        return
-    for shorthand, style in SPACING_SHORTHANDS.items():
-        if shorthand in reference:
-            assert shorthand in candidate.get_fields()
-            continue
-        if component in NOT_STYLED:
-            assert not isinstance(create(*arguments, **{shorthand: "2"}), UIComponent)
-            continue
-        # The stub of the base class leaves its private members out.
-        name = STYLED.get(component) or candidate._display_name()  # pyright: ignore[reportAttributeAccessIssue]
-        with pytest.raises(StyleError) as error:
-            create(*arguments, **{shorthand: "2"})
-        assert str(error.value) == (
-            f'{name}: "{shorthand}" is not a CSS property, and '
+    _check_css_keywords(
+        component,
+        dict.fromkeys(SPACING_SHORTHANDS, "2"),
+        lambda name, key: (
+            f'{name}: "{key}" is not a CSS property, and '
             f"{name.replace('rx.ui.', 'rx.', 1)} ignores it too. Use "
-            f'{style}="var(--space-2)" (or rx.ui.tokens.space[2]) for the spacing '
-            f'Radix\'s {shorthand}="2" means.'
-        )
+            f'{SPACING_SHORTHANDS[key]}="var(--space-2)" (or rx.ui.tokens.space[2]) '
+            f'for the spacing Radix\'s {key}="2" means.'
+        ),
+    )
+
+
+# A length written as a number without a unit, as rx passes it on to CSS.
+UNITLESS_LENGTH = "length without a unit"
+# The length styles a layout is given most, each as such a number.
+LENGTHS = ("gap", "padding", "margin", "width")
+
+
+@pytest.mark.parametrize("component", COMPONENTS)
+def test_unitless_lengths_are_props_or_name_the_units_to_use(ui_plugin, component: str):
+    """A length without a unit is a prop where Radix declares it, else an error.
+
+    Args:
+        ui_plugin: The configured plugin.
+        component: The name of the component.
+    """
+    _check_css_keywords(
+        component,
+        dict.fromkeys(LENGTHS, "3"),
+        lambda name, key: (
+            f'{name}: {key}="3" is a number without a unit, which the browser '
+            f"drops: {name.replace('rx.ui.', 'rx.', 1)} ignores it too. Use "
+            f'{key}="3px" for pixels, or {key}="var(--space-3)" '
+            "(rx.ui.tokens.space[3]) for step 3 of the spacing scale."
+        ),
+    )
 
 
 @pytest.mark.parametrize("component", COMPONENTS)

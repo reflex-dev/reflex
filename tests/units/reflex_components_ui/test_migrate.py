@@ -200,8 +200,10 @@ def test_reports_follow_the_allowlist():
     """The codemod reports every prop difference the parity allowlist records."""
     entries = allowlist.load().api
     spacing = [entry for entry in entries if entry.kind == "style"]
+    # A length without a unit is reported through the error rx.ui gives it.
     assert [(entry.component, sorted(entry.names)) for entry in spacing] == [
-        ("*", sorted(_SPACING_SHORTHANDS))
+        ("*", sorted(_SPACING_SHORTHANDS)),
+        ("*", ["length without a unit"]),
     ]
     props = {
         (entry.component, name)

@@ -30,6 +30,9 @@ MATRIX = Matrix(
     sweep={
         "direction": ["row", "column"],
         "spacing": ["2", "5"],
+        # Not props of the Radix center: CSS, as rx passes them on, with a unit.
+        "gap": ["12px"],
+        "padding": ["16px"],
         # Centering wins over both, as it does in rx.
         "align": ["start", "end"],
         "justify": ["start", "between"],

@@ -53,8 +53,6 @@ _THEME_OPTIONS = frozenset((
 _RADIX_MODULES = ("reflex_components_radix", "reflex.components.radix")
 # A class name of Radix Themes in a string or a stylesheet.
 _RADIX_CLASS = re.compile(r"(?<![\w-])\.?(rt-[A-Za-z][\w-]*)")
-# A number written as a string, other than zero.
-_BARE_NUMBER = re.compile(r"-?(?:[1-9]\d*(?:\.\d+)?|0?\.\d*[1-9]\d*)")
 # The calls of rx whose value is a Var, whatever their arguments.
 _VAR_CALLS = frozenset(("cond", "match"))
 
@@ -323,7 +321,7 @@ def _bare_lengths(names: tuple[str, ...], args: Any, kwargs: Any) -> tuple[str, 
         such as ``"4"``, that are lengths: the browser drops such a value of
         rx, and StyleX compiles it to ``4px``.
     """
-    from reflex_components_ui.style.emit import UNITLESS
+    from reflex_components_ui.style.lower import BARE_NUMBER, UNITLESS
 
     def numbers(value: Any) -> bool:
         """Tell whether a lowered value holds a number written as a string.
@@ -336,7 +334,7 @@ def _bare_lengths(names: tuple[str, ...], args: Any, kwargs: Any) -> tuple[str, 
         """
         if value.__class__ is dict:
             return any(numbers(item) for item in value.values())
-        return value.__class__ is str and _BARE_NUMBER.fullmatch(value) is not None
+        return value.__class__ is str and BARE_NUMBER.fullmatch(value) is not None
 
     try:
         with _quiet():
