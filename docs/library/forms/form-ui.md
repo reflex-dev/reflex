@@ -14,7 +14,7 @@ import reflex as rx
 
 # Form
 
-`rx.ui.form` takes the props of `rx.form` and renders a `form` element whose fields validate natively whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
+`rx.ui.form` takes the props of `rx.form` and renders a `form` element whose fields are UI SDK's, which show the validity the browser computes, whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
 
 ## Basic Example
 

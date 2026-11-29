@@ -16,7 +16,7 @@ import reflex as rx
 
 # Drawer
 
-`rx.ui.drawer` takes the props of `rx.drawer` and renders a native modal `dialog` that slides in from an edge whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
+`rx.ui.drawer` takes the props of `rx.drawer` and renders the parts of a UI SDK drawer, which slides in from an edge, whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
 
 ## Basic Example
 

@@ -15,7 +15,7 @@ import reflex as rx
 
 # Select
 
-`rx.ui.select` takes the props of `rx.select` and renders a button and a list of options in a native popover whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
+`rx.ui.select` takes the props of `rx.select` and renders the parts of a UI SDK select, a button and a list of options, whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
 
 ## Basic Example
 
@@ -64,6 +64,6 @@ rx.ui.select.root(
 )
 ```
 
-The list is a native popover, so the page behind it stays interactive, and a
-long list scrolls natively. `position="item-aligned"` places it as
-`"popper"` does, and the trigger shows the chosen option's text.
+The page behind an open list stays interactive, a long list scrolls, and
+the trigger shows the chosen option's text. `position="item-aligned"` puts
+the chosen option over the trigger.

@@ -8,7 +8,7 @@ import reflex as rx
 
 # Slider
 
-`rx.ui.slider` takes the props of `rx.slider` and renders native range `input`s, one per thumb whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
+`rx.ui.slider` takes the props of `rx.slider` and renders the parts of a UI SDK slider, a thumb per value, whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
 
 ## Basic Example
 
@@ -41,7 +41,7 @@ rx.ui.slider(default_value=[25, 75], style={"width": "100%"})
 ```
 
 The thumbs of a range stop at their neighbours, and Shift with an arrow key
-moves a thumb by one step.
+moves a thumb by ten steps.
 
 ## Sizes and Variants
 

@@ -280,13 +280,13 @@ reason = "The items of rx.segmented_control and rx.ui.segmented_control are butt
 [[look]]
 component = "slider"
 check = "a11y"
-reason = "A thumb of rx.ui.slider is a native range input, which says its value to the accessibility tree as every such input does. A thumb of rx.slider has its value in `aria-valuenow` alone."
+reason = "A thumb of rx.ui.slider holds a native range input, which says its value to the accessibility tree as every such input does. A thumb of rx.slider has its value in `aria-valuenow` alone."
 
 [[contract]]
 component = "slider"
 step = "moves with the keyboard with JavaScript disabled"
 system = "rx"
-reason = "rx.slider is drawn and moved by JavaScript: until it has run, its thumb takes no focus and no key. The thumbs of rx.ui.slider are native range inputs, which the keyboard and the pointer move with or without JavaScript; only the filled part of the track waits for it."
+reason = "rx.slider is drawn and moved by JavaScript: until it has run, its thumb takes no focus and no key. A thumb of rx.ui.slider holds a native range input, which the keyboard moves with or without JavaScript; the thumb and the filled part of the track follow it once the page has hydrated."
 
 [[contract]]
 component = "slider"
@@ -368,7 +368,7 @@ reason = "rx.accordion and rx.ui.accordion are opened by JavaScript: until the p
 [[contract]]
 component = "accordion"
 step = "the arrow keys, Home and End move between the headers"
-reason = "The headers of rx.ui.accordion are native `summary` elements: Tab and Shift+Tab move between them, as between the headers of any `details`, and Enter and Space open and close an item. rx.accordion also moves between its headers with the arrow keys, Home and End, and `orientation` says which arrow keys do."
+reason = "Tab and Shift+Tab move between the headers of rx.ui.accordion, and Enter and Space open and close an item: UI SDK gives the headers no arrow keys, which the accordion pattern of ARIA leaves optional. rx.accordion also moves between its headers with the arrow keys, Home and End, and `orientation` says which arrow keys do."
 
 [[look]]
 component = "dialog"

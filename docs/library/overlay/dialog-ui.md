@@ -13,7 +13,7 @@ import reflex as rx
 
 # Dialog
 
-`rx.ui.dialog` takes the props of `rx.dialog` and renders a native modal `dialog` element whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
+`rx.ui.dialog` takes the props of `rx.dialog` and renders the parts of a UI SDK dialog whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
 
 ## Basic Example
 
@@ -36,9 +36,8 @@ rx.ui.dialog.root(
 )
 ```
 
-The trigger and close buttons command the native dialog, so a browser with
-invoker commands opens and closes it with or without JavaScript. The browser
-makes the page behind an open dialog inert.
+An open dialog makes the page behind it inert and keeps the focus inside;
+Escape and a press outside close it.
 
 ## Controlled
 

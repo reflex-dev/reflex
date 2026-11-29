@@ -1,10 +1,11 @@
 # Migrating to rx.ui
 
 `rx.ui` has the components of `rx` that are built on Radix Themes, with the
-same props, compiled to plain HTML elements and a static stylesheet. No
-component library ships to the browser, and most controls work before
-JavaScript has run. Moving an app is one command, plus the short list of items
-the command reports.
+same props and a static stylesheet compiled in the app's own build. A
+component with behaviour, such as a menu, a dialog or a select, renders the
+parts of [UI SDK](https://ui-sdk.dev); the others are plain HTML elements, and
+the form controls among them work before JavaScript has run. Moving an app is
+one command, plus the short list of items the command reports.
 
 ## What changes
 
@@ -100,9 +101,9 @@ app and of its state.
 
 | | `rx` | `rx.ui` |
 | --- | --- | --- |
-| JavaScript, gzipped | 240.7 kB | 171.1 kB |
-| CSS, gzipped | 82.4 kB | 24.1 kB |
-| Everything the page loads, gzipped | 335.6 kB | 216.7 kB |
+| JavaScript, gzipped | 240.7 kB | 269.2 kB |
+| CSS, gzipped | 82.4 kB | 22.7 kB |
+| Everything the page loads, gzipped | 335.6 kB | 308.5 kB |
 | Scripts that contain Emotion | 4 | 0 |
 | Lighthouse mobile score, simulated throttling | 0.97 | 1.00 |
 | Largest contentful paint, simulated | 1.21 s | 0.91 s |
@@ -112,8 +113,12 @@ app and of its state.
 | Total blocking time, DevTools | 487 ms | 64 ms |
 | Layout shift | 0 | 0 |
 
-The sizes are of one production build each, the Lighthouse figures the median
-of five audits on a shared 4-core virtual machine.
+The sizes are of one production build each. The page of `rx.ui` loads more
+JavaScript than the one of `rx`, the parts of UI SDK its menus, dialogs,
+select and other components with behaviour render, and far less CSS. The
+Lighthouse figures, the median of five audits on a shared 4-core virtual
+machine, were taken before the behaviour of `rx.ui` moved to UI SDK, when its
+page loaded 171.1 kB of JavaScript.
 
 The page looks the same except where the `rx` page does not do what its code
 asks, which `rx.ui` does:
@@ -141,7 +146,7 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 ### accordion
 
 - behaviour, `rx.ui`, "opens and closes an item with JavaScript disabled": rx.accordion and rx.ui.accordion are opened by JavaScript: until the page has hydrated, a press on a header does nothing.
-- behaviour, `rx.ui`, "the arrow keys, Home and End move between the headers": The headers of rx.ui.accordion are native `summary` elements: Tab and Shift+Tab move between them, as between the headers of any `details`, and Enter and Space open and close an item. rx.accordion also moves between its headers with the arrow keys, Home and End, and `orientation` says which arrow keys do.
+- behaviour, `rx.ui`, "the arrow keys, Home and End move between the headers": Tab and Shift+Tab move between the headers of rx.ui.accordion, and Enter and Space open and close an item: UI SDK gives the headers no arrow keys, which the accordion pattern of ARIA leaves optional. rx.accordion also moves between its headers with the arrow keys, Home and End, and `orientation` says which arrow keys do.
 - behaviour, `rx`, "opens and closes an item with JavaScript disabled": rx.accordion and rx.ui.accordion are opened by JavaScript: until the page has hydrated, a press on a header does nothing.
 
 ### alert_dialog
@@ -314,10 +319,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 
 ### slider
 
-- behaviour, `rx`, "moves with the keyboard with JavaScript disabled": rx.slider is drawn and moved by JavaScript: until it has run, its thumb takes no focus and no key. The thumbs of rx.ui.slider are native range inputs, which the keyboard and the pointer move with or without JavaScript; only the filled part of the track waits for it.
+- behaviour, `rx`, "moves with the keyboard with JavaScript disabled": rx.slider is drawn and moved by JavaScript: until it has run, its thumb takes no focus and no key. A thumb of rx.ui.slider holds a native range input, which the keyboard moves with or without JavaScript; the thumb and the filled part of the track follow it once the page has hydrated.
 - behaviour, `rx`, "the thumb of a slider has the name the slider is given": An `aria_label` of rx.slider names the element around its thumb, so the thumb, which is what a screen reader lands on, has no name. rx.ui.slider gives the label to the thumb.
 - behaviour, `rx.ui`, "a thumb can be moved past the one after it": A thumb of rx.ui.slider stops at the thumbs beside it, where a thumb of rx.slider passes them and the two change places. Home and End move the thumb that has the focus, where rx.slider moves the first and the last whichever has it.
-- a11y, *: A thumb of rx.ui.slider is a native range input, which says its value to the accessibility tree as every such input does. A thumb of rx.slider has its value in `aria-valuenow` alone.
+- a11y, *: A thumb of rx.ui.slider holds a native range input, which says its value to the accessibility tree as every such input does. A thumb of rx.slider has its value in `aria-valuenow` alone.
 - style, `width`: UI SDK gives the filled part of the track of rx.ui.slider a width, a share of the track, where rx.slider sets where it ends; the browser rounds the two to a 64th of a pixel apart, so the fill of rx.ui.slider may end a 64th of a pixel sooner.
 - pixels, *size-1*: UI SDK centers a thumb of rx.ui.slider on its value with margins, where rx.slider moves its thumb by half its width. A thumb of size 1 is drawn 13 pixels wide, an odd number, and the two land half a pixel apart: the edge of the thumb is anti-aliased otherwise.
 - pixels, *size-3*: UI SDK centers a thumb of rx.ui.slider on its value with margins, where rx.slider moves its thumb by half its width. A thumb of size 3 is drawn 19 pixels wide, an odd number, and the two land half a pixel apart: the edge of the thumb is anti-aliased otherwise.

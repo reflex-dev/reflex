@@ -12,9 +12,10 @@ is overwritten.
   cannot fold them into a string: on an element that carries a theme.
 - `colors/`, `tokens/` and `themes/` are the design tokens and the themes, as
   StyleX modules: a module adds its CSS when a page imports it.
-- `behaviors/` holds the little a component needs a script for, each in a
-  module a page imports only with that component: `image-status.js` tells an
-  avatar how the load of its image ended.
+- `behaviors/theme-panel.js` is the script of the theme panel: it swaps the
+  classes of an option on the theme element around the panel. What a
+  component does in the browser is UI SDK's, which a page imports with the
+  component.
 - `vite-plugin-stylex.js` is the plugin `vite.config.js` loads to compile the
   styles.
 

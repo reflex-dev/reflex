@@ -43,7 +43,7 @@ js/                         the javascript package, with its own tooling
     base.css                the cascade layer order and the color scheme switch
     class-name.js           joins the class names of compiled styles: a theme's
     vite-plugin-stylex.js   the StyleX Vite plugin, fitted to the Reflex build
-    behaviors/              the little a component needs a script for
+    behaviors/              the theme panel's app script
     colors/                 generated: one module for each Radix color scale
     tokens/                 generated: space, radius, typography, shadow, ...
     themes/                 generated: accent/<name>, gray/<name>, radius, scaling, ...
@@ -378,7 +378,9 @@ What a wave does for each component, in this order. `flex` (a layout), `text`
    class deriving from `UIComponent` and the element class the Radix wrapper
    derives from, with `tag`, `styles` and the same fields, copied with their
    `field(doc=...)` so that the documentation and the stubs stay complete.
-   Keep `create` as it is there. A second element is a `Part`.
+   Keep `create` as it is there. A second element is a `Part`. A component
+   with behaviour is made of the parts of UI SDK, each an `SDKPart` (see
+   [Behaviour: the parts of UI SDK](#behaviour-the-parts-of-ui-sdk)).
 4. **The name**: an entry of `_SUBMOD_ATTRS` in `__init__.py`, a namespace
    (`rx.ui.text`, `rx.ui.list`) under the name `rx` has it.
 5. **Unit tests**, `tests/units/reflex_components_ui/<package>/test_<name>.py`:
@@ -433,14 +435,11 @@ What the display and action wave settled, for the waves after it:
   progress bar rather than a `<progress>`: a plain element costs no script
   either, and the pseudo-elements a native bar is drawn with differ by
   engine, of which only Chromium could be looked at when it was written.
-- **A script is the last resort, and is a function, not a component.**
-  `js/src/behaviors/<name>.js` exports plain functions with JSDoc types and a
-  vitest file under `js/tests/behaviors/`. A component reaches one through a
-  `Var` that carries its import, such as the `ref` of the image of an
-  avatar: no hook, no state, nothing rendered again, and a page without the
-  component does not load it. Render both states on the server and let the
-  script say which one holds (`data-status`), so that the page is right
-  before it runs, and say in the contract what shows with JavaScript off.
+- **Behaviour is UI SDK's.** A component with behaviour is made of the
+  parts of UI SDK (see
+  [Behaviour: the parts of UI SDK](#behaviour-the-parts-of-ui-sdk)); the
+  page sends what UI SDK renders on the server, and the contract says what
+  shows with JavaScript off.
 - **What a class cannot say of the children of an element** is a rule of
   `base.css`, on an attribute the wrapper renders: `[data-rx-callout] > *`
   puts everything in a callout in its last column, `[data-rx-skeleton] > *`
@@ -461,186 +460,84 @@ What the display and action wave settled, for the waves after it:
   styles in the order they are written, and a whole shorthand written after
   its longhands cancels them. Write each side out, as the ghost button does.
 
-### Behaviour: the browser first, a script for the gap
+### Behaviour: the parts of UI SDK
 
-What a component does is the contract of its Radix counterpart, kept with
-as little JavaScript as the browser allows. In this order:
+What a component does is the contract of its Radix counterpart. Where Radix
+has behaviour (focus, keys, open state, placement, dismissal, roving focus,
+a value), rx.ui renders the parts of
+[UI SDK](https://www.npmjs.com/package/@ui-sdk/react), pinned at
+`constants.UI_SDK_VERSION`, in the look of Radix Themes. rx.ui owns the
+styles, the Python API and the defaults; UI SDK owns what happens in the
+browser. Nothing under `js/src/behaviors/` re-implements a primitive: the one
+script left there, `theme-panel.js`, is the theme panel's own app logic.
 
-1. **An element that already does it.** A checkbox, a radio button, a
-   switch and a thumb of a slider are native inputs, drawn by their table
-   with `appearance: none` and their `::before` and `::after`; an item with
-   text is a `<label>` around its input; a form reads the validity the
-   browser computes; the list of a select is a `popover` its trigger opens
-   with `popovertarget`. The browser then gives the keys, the focus, the
-   form value, the validation, the top layer and the dismissal, with
-   JavaScript off too.
-2. **CSS for what follows a state.** `:checked`, `:disabled`,
-   `:placeholder-shown`, `:popover-open`, and `:has()` on what is around
-   the control. Two conditions of one property that can both hold are
-   written so that only one does (`":checked:not(:disabled)"`): StyleX
-   orders rules by property, not by how they were written. What a class
-   cannot select is a rule of `base.css` on a `data-rx-*` attribute.
-3. **The compiler for what Radix hands down a context.** The root of a
-   group finds its items while compiling (`GroupRoot` in
-   `components/_group.py`, through `rx.foreach` and `rx.cond`) and gives
-   each its name, its look and its state: `_join` sets private variants
-   and attributes, and nothing is looked up in the browser. An item that is
-   not below its root in the tree of the page, as one a memoized component
-   renders, has the look of a group without props.
-4. **A script, when a step of the contract fails without one** and nothing
-   above gives it: the arrow keys of a segmented control, the filled part
-   of the track of a slider, the messages of a form, the value and the keys
-   of a select. It has this shape:
-   - plain exported functions in `js/src/behaviors/<name>.js`, typed by
-     JSDoc, with a vitest file that reaches every branch; no JSX, no hook,
-     no React state;
-   - one listener on the root for all its items (`onKeyDown`, `onClick`,
-     `onInputCapture`), or a `ref` for what must run when the page renders,
-     passed through `custom_attrs` as a `Var` that carries its import, so a
-     page without the component does not load it. A `Var` that is only
-     added in `_render` is not collected: yield it from `_get_vars`;
-   - its state is the DOM: the value of a native input, an attribute. A
-     value bound to state is handed to the `ref` as an argument, and the
-     script shows it;
-   - the server renders the right state, and the script only keeps it: the
-     trigger of a select shows the text of its value before any script
-     runs, where the options are known while compiling;
-   - together the scripts stay under 6 kB, minified and gzipped (the table
-     below). What only some browsers need is imported on demand, as
-     `popup-position.js` is where `CSS.supports` finds no anchor
-     positioning.
-5. **The contract says it against both systems.** Every step runs on
-   `rx.<name>` and on `rx.ui.<name>`; a step one of them does not pass is an
-   entry of `allowlist.toml` for that system, with a reason a user can read.
-   One step is on the server's HTML and one with JavaScript off, and they
-   say what the page is before a script runs. A reference that goes on
-   rendering after it is hydrated, as the trigger of the Radix select does,
-   is waited for with the `ready` of its matrix.
+1. **An element that already does it stays native.** A checkbox, a switch,
+   a radio group and radio cards are native inputs drawn by their tables,
+   with no script; so is a text field without slots.
+2. **Otherwise each part is an `SDKPart`** (`components/_sdk.py`): `library`
+   is `entry("<module>")` (`@ui-sdk/react@<version>/<module>`), `tag` is the
+   export (`MenuItem`), and `styles` is the table, which reaches the part
+   through `className`. `_sdk_names` renames a prop of Radix to UI SDK's
+   (`onChange` to `onValueChange`, `forceMount` to `keepMounted`). Tables
+   select UI SDK's state attributes: `[data-open]`, `[data-highlighted]`,
+   `[data-checked]`, `[data-disabled]`, `[data-side]`,
+   `[data-starting-style]` and `[data-ending-style]`, and the custom
+   properties UI SDK sets, `--available-height`, `--transform-origin`,
+   `--anchor-width`, `--accordion-panel-height`.
+3. **A part Radix renders as its child** (a trigger, a close button) sets
+   `_renders_child = True`: UI SDK's `render` prop takes the child, whose
+   styles, custom code and hooks still reach the page, and a child that is
+   not one element raises the `StyleError` that says so.
+4. **A popup** is a `PopupRootPart` and a `PopupContentPart`. The root takes
+   from its content the props UI SDK reads on the root (`_root_props`, such
+   as `loop`), and calls Radix's content events (`on_escape_key_down`,
+   `on_pointer_down_outside`, `on_focus_outside`, `on_interact_outside`,
+   `on_open_auto_focus`, `on_close_auto_focus`) from `onOpenChange` by the
+   reason UI SDK gives, in Radix's order. `PlacedContent` passes the
+   placement of Radix Themes (`_placement`: side, align, offsets, the 10
+   pixels from the edges) where the content is given none; `side` and
+   `align` are style-less variants, so that they are not lowered to CSS.
+   `_defaults` on the root holds a default of Radix where UI SDK's differs
+   (`loop=false` on a menu and a select).
+5. **The compiler still hands down what Radix hands down a context.** The
+   content of a menu gives its items its variant and contrast; an accordion
+   gives its items whether they are ghost or divided; a field names its
+   control. A prop rx.ui treats as a style variant (`disabled`,
+   `orientation`) is passed to UI SDK explicitly in `_render`.
+6. **A difference is fixed in the wrapper when the wrapper can fix it**: a
+   default of Radix, an id, an event, a key. What is UI SDK's own behaviour
+   is an entry of `parity/allowlist.toml` with a reason a user can read, and
+   the migration guide lists it.
 
-**How open state reaches styles.** A popup is a native popover, and
-`:popover-open` is its open state: the table of the popup selects on it,
-and `@starting-style` under it is where the popup comes in from. What opens
-the popup is rendered right before it, so its table selects on
-`OPENS` (`styles/popup.py`): `:is([data-state='open'], :has(+ :popover-open))`.
-The second half needs no script; the first is what `popupToggle` writes,
-with `aria-expanded`, for assistive technology and for a trigger that
-cannot be the element before its popup. `styles/popup.py` (`POPUP`,
-`placements()`) and `behaviors/popup.js` are the popup the later waves
-reuse: placed by CSS anchor positioning, turned over by
-`position-try-fallbacks`, never taller than the room the viewport leaves.
-
-| script | minified and gzipped | what it does |
-| --- | --- | --- |
-| `image-status.js` | 230 B | shows the fallback of an avatar whose image fails |
-| `text-field.js` | 240 B | a press on the box of a text field focuses its input |
-| `form-validity.js` | 698 B | shows the messages of a form that match the validity the browser computed |
-| `roving-focus.js` | 500 B | the arrow keys of a segmented control and of the triggers of tabs |
-| `slider.js` | 661 B | the filled part of the track, the order of several thumbs, a press on the track |
-| `popup.js` | 1,218 B | says on a trigger that its popover is open, puts the popover on whole pixels before it is first drawn, gives the popups of a loop their own ids, follows a popup bound to state, moves the focus in and says what dismissed it |
-| `popup-position.js` | 406 B | places a popover in a browser without anchor positioning; loaded only there |
-| `keys.js` | 355 B | the arrow keys, Home, End and typing to find an item, for a select and a menu |
-| `listbox.js` | 1,403 B | the value of a select and the keys of its list |
-| `tabs.js` | 419 B | selects a tab on a press and on the focus |
-| `accordion.js` | 323 B | keeps open the item of an accordion that does not collapse, says which items are open, follows the state |
-| `dialog.js` | 741 B | opens a modal dialog from its trigger, closes it from a button or beside its panel, its events and its state |
-| `hover.js` | 945 B | opens a tooltip and a hover card under the pointer and with the focus, after their delays |
-| `menu.js` | 1,632 B | the keys, the pointer and the choices of a menu, its sub-menus, its checkbox items, a context menu at the pointer |
-| `theme-panel.js` | 1,869 B | swaps the classes of an option on the theme element around the theme panel, shows and hides the panel with `T`, turns its appearance over with `D`, copies the theme as code |
-
-Together they are 11.6 kB, 11.2 kB without `popup-position.js`, over the 6 kB
-the scripts were budgeted; 9.8 kB without the theme panel's, which only a
-page with the panel loads. A page loads only the ones of its components: one
-with the ten components of the overlays wave loads `popup.js`, `keys.js`,
-`dialog.js`, `hover.js`, `menu.js`, `tabs.js`, `roving-focus.js` and
-`accordion.js`, 6.1 kB apart. What could go, each at a cost to the
-behaviour of Radix: typing to find an item of a menu (most of `keys.js`),
-the rest of the pointer on a sub-menu before it opens, and the events a
-popup raises when it is dismissed and how (`popupEvent`).
-
-What the form controls wave settled:
+What moving the parts to UI SDK settled:
 
 - **A component rendered from state.** Every form control but the parts of
   `rx.ui.form` has styles under a condition (`:checked`, `:disabled`,
   `:has(...)`), which code evaluated in the browser cannot apply: held in
   state as a component, each raises the `StyleError` that says to render it
   in a page and show it with `rx.cond`.
-- **Generated names.** A group that is given no `name`, a segmented
-  control, and the popup and the labels of a select are given an id from a
-  counter while compiling. Items a `rx.foreach` renders share it: give a
-  group in a loop a `name`; the script of a select tells its popups apart
-  when it first runs.
-- **One event for a group.** `on_change` of a group is one listener on its
-  root, which reads the values of its inputs from the event.
+- **An id given to a part wins.** UI SDK points every reference
+  (`aria-controls`, `aria-labelledby`, `aria-describedby`) at the id a part
+  is given, so a wrapper passes it through. A link the page needs before it
+  hydrates, such as a label of a form and its control, is written while
+  compiling.
+- **UI SDK renders more than the parts.** A segmented control has a hidden
+  radio button of a form after each item: count items with
+  `button:nth-of-type`, not `:nth-child`.
+- **What a page needs before it hydrates stays rx.ui's.** The indicator of a
+  segmented control is placed by CSS from where the chosen item is, rather
+  than measured by UI SDK.
 - **An input bound to state** is rendered through `DebounceInput`, as the
   inputs of `rx.el` are: `rx.ui.input` and `rx.ui.text_area` keep the caret
   where it is while the state follows.
-- **A popup on whole pixels.** A popover the browser places beside its
-  anchor starts on a fraction of a pixel whenever its width has one, which
-  depends on the font, and Radix rounds where it puts one. The browser
-  keeps the fraction a popover is first drawn at, in the edges of its
-  letters, and a transform resamples it: so `popupBeforeToggle` measures
-  the popover in the frame that first shows it and writes
-  `--rx-popup-snap-x` and `--rx-popup-snap-y`, which `placement()` adds to
-  one margin and takes from the one opposite.
 - **A look that holds in one font is not held.** Run a matrix under
-  `--fonts "DejaVu Sans" "Liberation Mono"` too. A round end that falls on
-  a fraction of a pixel is drawn by where it is on the page, in Radix as
-  here: give such a cell a width of whole pixels rather than a tolerance.
+  `--fonts "DejaVu Sans" "Liberation Mono"` too.
 - **What a system draws with a pseudo-element** is a part too
-  (`("button > span", "input::after")`): the comparison of what is inside
-  a cell found the gray ring a checked surface radio button of Radix keeps,
-  which a tolerance had taken for anti-aliasing.
+  (`("button > span", "input::after")`).
 - **A matrix of a popup** crops the stage, opens the popup with a state of
   its own (`states={OPEN: State(...)}`), and leaves room in the stage for
-  it: a popup that meets the edge of the viewport is moved by Radix and
-  turned over by CSS, which is the browser's business, not a cell's.
-
-What the overlays wave settled:
-
-- **A popup is the browser's.** A dialog, an alert dialog and a drawer are
-  a native modal `dialog` (`components/_dialog.py`, `behaviors/dialog.js`):
-  the browser puts it in the top layer, makes the page behind it inert,
-  moves the focus in and gives it back. A popover, a tooltip, a hover card
-  and a menu are a native `popover` (`components/_popup.py`): the browser
-  closes the topmost one on Escape and on a press outside it, and a popup
-  opened from inside another is nested in it. What opens a popup commands
-  it (`popovertarget`, `commandfor`), so a dialog, a popover and the menu of
-  a dropdown open and close with JavaScript off.
-- **The parts of a popup find each other while compiling.** A root renders
-  nothing: it finds its parts below it (`PopupRoot`, as `GroupRoot` does
-  for a group) and gives each the id of its popup, whether it is bound to
-  state and its events. The popups a loop renders share that id; the first
-  sync of each gives it one of its own (`pair` in `popup.js`). What a popup
-  holds is in the server render and keeps its state between two openings,
-  where Radix renders it when it opens.
-- **A popup is placed by CSS**, `placement()` in `styles/popup.py`: its
-  anchor, a margin on the side that faces it, and on the side away from it
-  the 10 pixels Radix keeps from the edge of the viewport, so that it turns
-  over where Radix turns over. It is fixed, in the top layer, and no larger
-  than the room the viewport leaves, where Radix moves a wrapper by a
-  transform and lets a long popup grow past the page: the allowlist says so
-  of `position`, the margins and the bounds of each popup.
-- **What Radix renders in a portal is compared in the page.** A part of a
-  matrix may be `in_page(selector)`, looked up in the whole page rather
-  than in the frame: a cell that opens a popup is driven alone, one system
-  at a time. Every popup of the wave names its parts so (overlay, panel,
-  title, description, close button, items, separator, sub-menu): that
-  found a modal dialog selecting its text, a popover without the outline
-  of Radix, and the text color of a tooltip.
-- **A menu hands its items its look while compiling.** The content finds
-  its items, its sub-menus' included, and gives them its variant and its
-  contrast as private variants, and itself whether it has checkbox items;
-  the sizes reach the items as the custom properties Radix Themes names
-  (`--base-menu-item-height`...). An item is highlighted while it has the
-  focus, which the script moves with the pointer and the keys, as Radix
-  does. A sub-menu is a popover nested in its menu: Escape closes the
-  topmost one alone, as the WAI-ARIA menu pattern says, where Radix closes
-  the whole menu. A context menu opens at an element of no size that its
-  script moves to the pointer, and that the menu is anchored to.
-- **A script is shared rather than repeated.** `keys.js` holds the arrow
-  keys, Home, End and typing to find an item, for the select and the menus;
-  `popup.js` what every popup does when it opens and closes; `hover.js`
-  the delays of a tooltip and a hover card.
+  it. A part of a matrix may be `in_page(selector)`, looked up in the whole
+  page: Radix renders a popup in a portal.
 
 What the app-level wave settled:
 
@@ -677,8 +574,17 @@ What the app-level wave settled:
 
 ### What a wave adds to a page
 
-Gzipped (`gzip -9` of each file under `.web/build/client`), for an app whose
-only plugin is `UIPlugin()`, against the same page without the components:
+The components with behaviour load the parts of UI SDK they render, from
+the modules of `@ui-sdk/react` they import, and `@ui-sdk/core`, which they
+share. `reflex-bench`'s `size.export` measures it: the kitchen sink of every
+rx.ui component is 269 kB of gzipped JavaScript, against 171 kB with the
+scripts UI SDK replaced, and a page of one `rx.ui.button`, which imports no
+part of UI SDK, is unchanged at 147 kB.
+
+The measurements below were taken with those scripts, before the parts were
+UI SDK's; they stay as the record of each wave. Gzipped (`gzip -9` of each
+file under `.web/build/client`), for an app whose only plugin is
+`UIPlugin()`, against the same page without the components:
 
 | page | JavaScript | CSS | files |
 | --- | --- | --- | --- |

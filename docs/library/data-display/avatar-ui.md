@@ -26,8 +26,7 @@ rx.ui.flex(
 ```
 
 The fallback is in the page the server sends and shows until the image has
-loaded, with or without JavaScript. `rx.avatar` renders both once JavaScript
-has run.
+loaded. `rx.avatar` renders both once JavaScript has run.
 
 ## Sizes
 

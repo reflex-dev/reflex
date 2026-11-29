@@ -11,7 +11,7 @@ import reflex as rx
 
 # Popover
 
-`rx.ui.popover` takes the props of `rx.popover` and renders a native popover anchored to its trigger whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
+`rx.ui.popover` takes the props of `rx.popover` and renders the parts of a UI SDK popover, placed beside its trigger, whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
 
 ## Basic Example
 

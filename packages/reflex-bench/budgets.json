@@ -74,14 +74,14 @@
     },
     "size.export[app=kitchen_sink_ui]": {
       "css_gzip": {
-        "max": 25300,
-        "measured": 24094,
-        "note": "Missed the 20,000 of the plan for 54 components in one accent: the theme with the accent and its gray is about 5 kB, the components' rules the rest. Corrected to the measured value + 5 %."
+        "max": 23800,
+        "measured": 22649,
+        "note": "rx.ui on UI SDK, PR #8037: the measured value + 5 %."
       },
       "js_gzip": {
-        "max": 179600,
-        "measured": 171008,
-        "note": "The measured value + 5 %."
+        "max": 282700,
+        "measured": 269221,
+        "note": "rx.ui on UI SDK, PR #8037: the measured value + 5 %. The parts of @ui-sdk/react and @ui-sdk/core its components with behaviour render; it was 171,008 with the scripts they replaced."
       },
       "emotion_files": {
         "max": 0,

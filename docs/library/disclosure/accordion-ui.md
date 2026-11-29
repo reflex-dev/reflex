@@ -9,12 +9,12 @@ import reflex as rx
 
 # Accordion
 
-`rx.ui.accordion` takes the props of `rx.accordion` and renders native `details` elements, one per item, whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
+`rx.ui.accordion` takes the props of `rx.accordion` and renders the parts of a UI SDK accordion, one item per value, whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
 
 ## Basic Example
 
-Each item is a native `details` element, so it opens and closes with or
-without JavaScript.
+Each header is a heading around a button that opens and closes its item;
+the panel of an item is in the page while it is open.
 
 ```python demo
 rx.ui.accordion.root(
@@ -79,5 +79,5 @@ def ui_controlled_accordion():
     )
 ```
 
-Tab and Shift+Tab move between the headers, as between any `details`
-elements; the arrow keys do not.
+Tab and Shift+Tab move between the headers, and Tab passes the header of a
+disabled item; the arrow keys do not move between them.

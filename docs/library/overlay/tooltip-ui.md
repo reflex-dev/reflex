@@ -8,7 +8,7 @@ import reflex as rx
 
 # Tooltip
 
-`rx.ui.tooltip` takes the props of `rx.tooltip` and renders a native popover that names its trigger while it is hovered or focused whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
+`rx.ui.tooltip` takes the props of `rx.tooltip` and renders the parts of a UI SDK tooltip, which describes its trigger and shows while it is hovered or focused, whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
 
 ## Basic Example
 

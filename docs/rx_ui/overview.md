@@ -1,6 +1,6 @@
 ---
 title: "rx.ui: Compiled Components"
-meta_description: "rx.ui components take the props of the Radix-backed rx components and compile to plain HTML elements with static CSS. Install the ui extra and add UIPlugin."
+meta_description: "rx.ui components take the props of the Radix-backed rx components and compile their styles to static CSS, with behaviour from UI SDK. Install the ui extra and add UIPlugin."
 ---
 
 ```python exec
@@ -11,10 +11,11 @@ from reflex_docs.pages.docs import ui_library_pages
 # rx.ui
 
 `rx.ui` is a set of components that take the same props as the Radix-backed
-`rx` components and render plain HTML elements. Their styles are compiled to
-static CSS by [StyleX](https://stylexjs.com) in your app's own build, and their
-behaviour comes from the browser and a few small scripts, so no component
-library is shipped to the browser.
+`rx` components. Their styles are compiled to static CSS by
+[StyleX](https://stylexjs.com) in your app's own build. A component with
+behaviour, such as a menu, a dialog or a select, renders the parts of
+[UI SDK](https://ui-sdk.dev), pinned to one version; the others render plain
+HTML elements with no JavaScript of their own.
 
 Moving a component is an import change:
 
@@ -80,9 +81,9 @@ ModuleNotFoundError: `rx.ui` requires the reflex-components-ui package, which is
   gzipped CSS for the theme's accent and gray, and 0.6 kB of gzipped
   JavaScript in the chunk every page already loads. StyleX and its Vite plugin
   run only during the build.
-- **Each component** adds only its own compiled classes. A component that
-  needs a script, such as a select or a dialog, adds a small one to the pages
-  that use it, and a page without it does not load it.
+- **Each component** adds only its own compiled classes. A component with
+  behaviour adds the parts of UI SDK it renders to the pages that use it, and
+  a page without one does not load UI SDK.
 
 ## Using Both
 

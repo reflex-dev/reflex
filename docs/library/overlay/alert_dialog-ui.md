@@ -14,7 +14,7 @@ import reflex as rx
 
 # Alert Dialog
 
-`rx.ui.alert_dialog` takes the props of `rx.alert_dialog` and renders a native modal `dialog` that asks for a decision whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
+`rx.ui.alert_dialog` takes the props of `rx.alert_dialog` and renders the parts of a UI SDK alert dialog, which asks for a decision, whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
 
 ## Basic Example
 
