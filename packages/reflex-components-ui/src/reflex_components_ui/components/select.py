@@ -467,8 +467,6 @@ class SelectContent(PlacedContent):
         """
         tag = super()._render(props)
         position = literal(self.position)
-        if position is None or position == "popper":
-            return tag
         if isinstance(position, Var):
             return tag.add_props(
                 alignItemWithTrigger=Var(
@@ -477,6 +475,8 @@ class SelectContent(PlacedContent):
                     _var_data=position._get_all_var_data(),
                 )
             )
+        if position is None or position == "popper":
+            return tag
         return tag.add_props(alignItemWithTrigger=True)
 
 
