@@ -40,6 +40,7 @@ from reflex_bench.registry import SUITES, Benchmark, discover, parse_overrides, 
 from reflex_bench.report.bmf import to_bmf
 from reflex_bench.report.format import DOT, WARN, format_value
 from reflex_bench.report.markdown import render_comparison as markdown_comparison
+from reflex_bench.report.pages import render as pages_table
 from reflex_bench.report.table import (
     make_console,
     print_lines,
@@ -1260,7 +1261,9 @@ def doctor() -> int:
 
 @cli.command()
 @click.argument("path", type=click.Path(exists=True, dir_okay=False, path_type=Path))
-@click.option("--to", "target", type=click.Choice(["md", "bmf"]), required=True)
+@click.option(
+    "--to", "target", type=click.Choice(["md", "bmf", "pages"]), required=True
+)
 @click.option(
     "-o",
     "--output",
@@ -1268,22 +1271,26 @@ def doctor() -> int:
     help="Write here instead of stdout.",
 )
 def export(path: Path, target: str, output: Path | None) -> int:
-    """Export a result as pull request markdown or Bencher Metric Format.
+    """Export a result as pull request markdown, Bencher Metric Format or the page table.
+
+    ``pages`` is the markdown table of a ``--suite pages`` run: a row per app,
+    with its page weight, build time and Lighthouse numbers.
 
     Args:
         path: The result JSON file.
-        target: ``md`` or ``bmf``.
+        target: ``md``, ``bmf`` or ``pages``.
         output: A file to write instead of standard output.
 
     Returns:
         The exit code.
     """
     doc = _load(path)
-    text = (
-        markdown_comparison(doc)
-        if target == "md"
-        else json.dumps(to_bmf(doc), indent=2, allow_nan=False) + "\n"
-    )
+    if target == "md":
+        text = markdown_comparison(doc)
+    elif target == "pages":
+        text = pages_table(doc)
+    else:
+        text = json.dumps(to_bmf(doc), indent=2, allow_nan=False) + "\n"
     if output is None:
         click.echo(text, nl=False)
     else:

@@ -6,7 +6,8 @@ in production (``reflex run --env prod``) in ``setup``, and each sample audits
 phone, the number PageSpeed Insights shows) and with the same throttling
 applied to the browser (``devtools``, "real" throttling). Lighthouse varies by
 some points from run to run, so the benchmark takes five runs, and the median
-is what counts.
+is what counts. Its budgets are reported, never enforced: on a shared runner
+the median of five still moves by more than the changes a budget should catch.
 """
 
 from __future__ import annotations

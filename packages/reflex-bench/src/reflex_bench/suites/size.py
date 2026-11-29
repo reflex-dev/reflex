@@ -364,8 +364,9 @@ def stage_app(app: str, dest: Path) -> tuple[str, dict[str, str]]:
     suites=("pr", "daily", "pages"),
     kind="track",
     params={"app": ["playground", *PAGE_APPS]},
-    # The macro runner measures the playground alone.
-    suite_params={"pr": {"app": ["playground"]}},
+    # The page apps need rx.ui, which the releases `daily` backfills lack; the
+    # macro runner measures the playground alone.
+    suite_params={"pr": {"app": ["playground"]}, "daily": {"app": ["playground"]}},
     metrics=METRICS,
     # One run: the sizes are exact and the build time is reported, not compared.
     runs=1,

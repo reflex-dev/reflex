@@ -8,6 +8,7 @@ only what the contract declared.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 
 import reflex as rx
@@ -141,40 +142,43 @@ def contract_page(contract: Contract, system: System) -> rx.Component:
     )
 
 
-def _index() -> rx.Component:
+def _index(routes: list[str]) -> rx.Component:
     """Render the list of every page, for a person browsing the app.
+
+    Args:
+        routes: The routes of the pages.
 
     Returns:
         The page.
     """
-    routes = [
-        *(parity_route(component) for component in MATRICES),
-        *(
-            contract_route(component, system)
-            for component in CONTRACTS
-            for system in SYSTEMS
-        ),
-    ]
     return rx.el.main(
         rx.el.ul(*(rx.el.li(rx.el.a(route, href=route)) for route in routes)),
         style={"padding": f"{PADDING}px"},
     )
 
 
-def create_app() -> rx.App:
-    """Build the app from every declared matrix and contract.
+def create_app(components: Collection[str] | None = None) -> rx.App:
+    """Build the app from the declared matrices and contracts.
+
+    Args:
+        components: The components whose pages it has: those a shard of a run
+            checks (``ui_parity.shards``). Every one when ``None``.
 
     Returns:
         The app.
     """
-    app = rx.App()
-    app.add_page(_index, route="/")
+    pages: dict[str, rx.Component] = {}
     for component, matrix in MATRICES.items():
-        app.add_page(parity_page(matrix), route=parity_route(component))
+        if components is None or component in components:
+            pages[parity_route(component)] = parity_page(matrix)
     for component, contract in CONTRACTS.items():
-        for system in SYSTEMS:
-            app.add_page(
-                contract_page(contract, system),
-                route=contract_route(component, system),
-            )
+        if components is None or component in components:
+            for system in SYSTEMS:
+                pages[contract_route(component, system)] = contract_page(
+                    contract, system
+                )
+    app = rx.App()
+    app.add_page(_index(list(pages)), route="/")
+    for route, page in pages.items():
+        app.add_page(page, route=route)
     return app

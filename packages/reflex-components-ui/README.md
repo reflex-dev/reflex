@@ -907,7 +907,10 @@ The run writes a report to `parity/report/` (or `--report DIR`): `index.html`
 shows the reference, the candidate and the diff of every cell with its numbers,
 grouped by component, `results.json` holds the same numbers and `timings.json`
 the run time. The directory is self-contained: zip it or publish it for review.
-CI uploads it as the `ui-parity-report` artifact of the `ui-parity` job.
+CI runs the matrices in shards (below), uploads each shard's report, and the
+`ui-parity-report` job assembles them into the `ui-parity-report` artifact, also
+when a shard failed. `scripts/ui_parity.py --merge DIR... --report OUT` does the
+same with reports at hand.
 
 To look at the pages by hand, `cd packages/reflex-components-ui/parity` and
 `uv run reflex run`: `/parity/<component>` and `/contract/<component>/<rx|ui>`.

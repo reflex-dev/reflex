@@ -138,11 +138,10 @@ def _budget(path: Path, name: str, metric: str, raw: Any) -> Budget:
     if unknown := sorted(raw.keys() - _KEYS):
         msg = f"{where} has unknown keys {unknown}"
         raise BudgetsError(msg)
-    bounds = [key for key in ("max", "min") if key in raw]
-    if len(bounds) != 1:
+    if ("max" in raw) == ("min" in raw):
         msg = f"{where} needs exactly one of max and min"
         raise BudgetsError(msg)
-    (bound,) = bounds
+    bound: Literal["max", "min"] = "max" if "max" in raw else "min"
     if not _is_number(raw[bound]) or not _is_number(raw.get("measured")):
         msg = f"{where}: {bound} and measured must be numbers >= 0"
         raise BudgetsError(msg)

@@ -174,7 +174,8 @@ def run(
         check=False,
     )
     if done.returncode != 0:
-        tail = "\n".join((done.stdout + done.stderr).splitlines()[-20:])
+        lines = [*done.stdout.splitlines(), *done.stderr.splitlines()]
+        tail = "\n".join(lines[-20:])
         msg = f"lighthouse exited with code {done.returncode}:\n{tail}"
         raise RuntimeError(msg)
     return read(json.loads(out.read_text(encoding="utf-8")))
