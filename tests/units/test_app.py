@@ -3474,7 +3474,7 @@ def test_stateful_app_imports_the_backend_connection(mocker: MockerFixture) -> N
 
     assert _imports(compile_app_root_from_page_wraps(app, {})) == [
         *app_wrap_imports,
-        'import {refs} from "$/utils/state"',
+        'import {refs} from "$/utils/refs"',
         'import plainToast from "$/utils/helpers/plain_toast"',
         overlay_import,
         *APP_ROOT_TEMPLATE_IMPORTS,

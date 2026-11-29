@@ -1852,7 +1852,7 @@ class Component(BaseComponent, ABC):
 
         if self._get_ref_hook() is not None:
             # Handle hooks needed for attaching react refs to DOM nodes.
-            imports_.setdefault(f"$/{Dirs.STATE_PATH}", set()).add(
+            imports_.setdefault(f"$/{Dirs.REFS_PATH}", set()).add(
                 ImportVar(tag="useRegisteredRef")
             )
 

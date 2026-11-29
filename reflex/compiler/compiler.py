@@ -1157,7 +1157,7 @@ class _PlainToast(Fragment):
                 "refs['__toast'] ??= plainToast",
                 _var_data=VarData(
                     imports={
-                        f"$/{constants.Dirs.STATE_PATH}": [ImportVar(tag="refs")],
+                        f"$/{constants.Dirs.REFS_PATH}": [ImportVar(tag="refs")],
                         f"$/{constants.Dirs.UTILS}/helpers/plain_toast": [
                             ImportVar(tag="plainToast", is_default=True)
                         ],

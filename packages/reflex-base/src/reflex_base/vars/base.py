@@ -1567,7 +1567,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
             _js_expr=f"refs[{Var.create(str(self))}]",
             _var_data=VarData(
                 imports={
-                    f"$/{constants.Dirs.STATE_PATH}": [imports.ImportVar(tag="refs")]
+                    f"$/{constants.Dirs.REFS_PATH}": [imports.ImportVar(tag="refs")]
                 }
             ),
         ).to(str)
