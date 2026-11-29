@@ -8,8 +8,10 @@ from ui_parity.look import (
     SHAPE,
     CellResult,
     MatrixResult,
+    State,
     StyleDifference,
     _crop,
+    _described,
     _Excuses,
     _style_differences,
     _unmatched,
@@ -295,3 +297,20 @@ def test_use_fonts_sets_the_fonts_of_both_systems_and_waits_for_them():
         ("style", css),
         ("evaluate", "document.fonts.ready"),
     ]
+
+
+def test_a_state_that_is_not_entered_says_where_the_page_is():
+    """A failure to drive a state adds what the state says of the page, when it describes it."""
+
+    def enter(page, target, point):
+        pass
+
+    page, target = object(), object()
+    assert _described(State(enter=enter), page, target) == ""  # pyright: ignore[reportArgumentType]
+    described = State(
+        enter=enter,
+        describe=lambda seen_page, seen_target: (
+            f"{seen_page is page} {seen_target is target}"
+        ),
+    )
+    assert _described(described, page, target) == "\n  True True"  # pyright: ignore[reportArgumentType]
