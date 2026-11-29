@@ -7,7 +7,7 @@
 // any input. Without this the select opens and closes, and chooses nothing.
 
 import { find, forget, move, typing } from "./keys.js";
-import { opener, pair, popupPlace, popupToggle } from "./popup.js";
+import { closedBy, opener, pair, popupPlace, popupToggle } from "./popup.js";
 
 const OPTION = "[role=option]";
 const ENABLED = `${OPTION}:not([aria-disabled=true])`;
@@ -253,7 +253,7 @@ export function selectToggle(event, on) {
     return;
   }
   const open = popupToggle(event);
-  const by = popup.dataset.rxClosedBy;
+  const by = open ? popup.dataset.rxClosedBy : closedBy(popup);
   delete popup.dataset.rxClosedBy;
   forget();
   on?.open?.(open);

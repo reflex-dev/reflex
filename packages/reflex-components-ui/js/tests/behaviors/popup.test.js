@@ -361,6 +361,35 @@ test("a popover takes the focus when it opens, and says what closed it", async (
   ]);
 });
 
+test("Escape closes a popover as Escape wherever the focus is", async () => {
+  const { api, popup, seen } = await popover();
+  api.popupSync(popup);
+  popup.showPopover();
+  // The focus is not in the popover yet: the browser closes it on the
+  // Escape all the same, in the task of the key.
+  document.body.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+  );
+  popup.hidePopover();
+  // What closes it in a later task is not the key.
+  popup.showPopover();
+  await new Promise((resolve) => setTimeout(resolve));
+  popup.hidePopover();
+  expect(seen).toEqual([
+    "open:true",
+    "openAutoFocus",
+    "escape",
+    "open:false",
+    "closeAutoFocus",
+    "open:true",
+    "openAutoFocus",
+    "outside",
+    "interact",
+    "open:false",
+    "closeAutoFocus",
+  ]);
+});
+
 test("a popover closes when the focus leaves it for the page", async () => {
   const { api, popup, seen } = await popover();
   popup.showPopover();

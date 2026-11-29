@@ -12,6 +12,36 @@ const ANCHORED = globalThis.CSS?.supports?.("position-area: bottom") ?? false;
 
 let ids = 0;
 
+// Whether an Escape is being handled: the browser closes the popovers it
+// dismisses in the task of the key, wherever the focus is.
+let escaping = false;
+globalThis.addEventListener?.(
+  "keydown",
+  (event) => {
+    if (event.key !== "Escape" || escaping) return;
+    escaping = true;
+    setTimeout(() => {
+      escaping = false;
+    });
+  },
+  true,
+);
+
+/**
+ * Take what closed a popup that is closing: what a script said, or Escape
+ * when the popup closes in the task of the key. The key closes one popup:
+ * the first that closes after it.
+ *
+ * @param {HTMLElement} popup The popover.
+ * @returns {string | undefined} What closed it, if anything said.
+ */
+export function closedBy(popup) {
+  const by = popup.dataset.rxClosedBy ?? (escaping ? "escape" : undefined);
+  delete popup.dataset.rxClosedBy;
+  escaping = false;
+  return by;
+}
+
 /**
  * Find what opens a popup.
  *
@@ -222,7 +252,7 @@ export function popupEvent(event, on) {
     }
   } else if (target === popup) {
     const open = popupToggle(event);
-    const by = data.rxClosedBy;
+    const by = open ? popup.dataset.rxClosedBy : closedBy(popup);
     delete data.rxClosedBy;
     if (open) {
       if (by !== "state") on?.open?.(open);

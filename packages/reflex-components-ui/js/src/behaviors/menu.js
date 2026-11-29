@@ -9,7 +9,13 @@
 // this a dropdown menu opens and closes, and its items do nothing.
 
 import { find, forget, move, typing } from "./keys.js";
-import { opener, popupPlace, popupSync, popupToggle } from "./popup.js";
+import {
+  closedBy,
+  opener,
+  popupPlace,
+  popupSync,
+  popupToggle,
+} from "./popup.js";
 
 const MENU = "[role=menu]";
 const ITEM = "[role^=menuitem]";
@@ -269,7 +275,7 @@ export function menuEvent(event, on) {
   if (type === "beforetoggle") {
     if (target !== menu) return;
     const open = popupToggle(event);
-    const by = data.rxClosedBy;
+    const by = open ? data.rxClosedBy : closedBy(menu);
     delete data.rxClosedBy;
     forget();
     if (open) {
