@@ -6,7 +6,7 @@ from typing import Any
 
 from reflex_components_ui import tokens
 from reflex_components_ui.style import ComponentStyles, unchecked
-from reflex_components_ui.styles.popup import POPUP, placed, placements, sdk_popup
+from reflex_components_ui.styles.popup import POPUP, placed
 
 _PADDING = "--popover-content-padding"
 
@@ -24,15 +24,15 @@ def _size(padding: str, radius: str) -> dict[str, Any]:
     return {_PADDING: padding, "border_radius": radius}
 
 
-POPOVER_CONTENT: ComponentStyles = {
+# A popover, which UI SDK places beside its trigger.
+POPOVER_CONTENT: ComponentStyles = placed({
     "base": unchecked({
         **POPUP,
-        # The text of the page around it, not the one of a native popover.
         "color": "inherit",
         "background_color": tokens.color.panel_solid,
         "box_shadow": tokens.shadow[5],
         # At least as wide as what opens it, and no wider than the page.
-        "min_width": "anchor-size(width)",
+        "min_width": "var(--anchor-width)",
         "max_width": "min(480px, calc(100vw - 20px))",
         "outline_style": "none",
         "outline_width": "0",
@@ -52,16 +52,5 @@ POPOVER_CONTENT: ComponentStyles = {
             "4": unchecked(_size(tokens.space[6], tokens.radius[5])),
         },
     },
-    "defaults": {"size": "2", "side": "bottom", "align": "start"},
-    "compound": placements("8px"),
-}
-
-# A popover of UI SDK, which places it: at least as wide as its trigger.
-SDK_POPOVER_CONTENT: ComponentStyles = placed({
-    "base": unchecked({
-        **sdk_popup(POPOVER_CONTENT["base"]),
-        "min_width": "var(--anchor-width)",
-    }),
-    "variants": POPOVER_CONTENT["variants"],
     "defaults": {"size": "2"},
 })

@@ -21,7 +21,7 @@ VARIANTS = ["solid", "soft"]
 OPEN = "open"
 KEYS = "keys"
 # What the area matches while its menu is open.
-KEYS_STATE = "[data-state='open']"
+KEYS_STATE = ":is([data-state='open'], [data-open])"
 SUB = "sub"
 _RADIX = ".rt-BaseMenuContent:not(.rt-BaseMenuSubContent)"
 _UI = "[role=menu]:popover-open:not([role=menu] *)"
@@ -198,11 +198,9 @@ MATRIX = Matrix(
         ),
     },
     states={
-        OPEN: State(
-            enter=_right_click, leave=close_menu, matches="[data-state='open']"
-        ),
+        OPEN: State(enter=_right_click, leave=close_menu, matches=KEYS_STATE),
         KEYS: State(enter=_keys, leave=close_menu, matches=KEYS_STATE),
-        SUB: State(enter=_open_sub, leave=close_menu, matches="[data-state='open']"),
+        SUB: State(enter=_open_sub, leave=close_menu, matches=KEYS_STATE),
     },
     # Not held to a threshold of zero. At zero 18 of the 39 cells are equal
     # pixel for pixel. In the 9 with a sub-menu open, the shadows of the two

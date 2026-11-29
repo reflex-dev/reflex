@@ -1,4 +1,9 @@
-"""A tooltip: a native ``popover`` that opens under the pointer and with the focus."""
+"""A tooltip: the parts of ``@ui-sdk/react/tooltip``, in the look of Radix Themes.
+
+UI SDK opens the tooltip when the pointer rests on what it describes or the
+focus reaches it, closes it on a press, on Escape and when the pointer or
+the focus leaves, and places it beside what it describes.
+"""
 
 from __future__ import annotations
 
@@ -8,14 +13,18 @@ from reflex_base.components.component import Component, field
 from reflex_base.components.tags import CommonTag
 from reflex_base.event import EventHandler, no_args_event_spec, passthrough_event_spec
 from reflex_base.vars.base import Var
-from reflex_components_core.base.fragment import Fragment
 
 from reflex_components_ui.base import Part
-from reflex_components_ui.components import _popup
 from reflex_components_ui.components._group import choose, literal
-from reflex_components_ui.components._popup import HoverContent, HoverTrigger
+from reflex_components_ui.components._sdk import (
+    COLLISION_PADDING,
+    PlacedContent,
+    PopupRootPart,
+    SDKPart,
+    entry,
+)
 from reflex_components_ui.style import ComponentStyles
-from reflex_components_ui.styles.tooltip import ARROW, TOOLTIP
+from reflex_components_ui.styles.tooltip import ARROW, OFFSET_DEFAULT, TOOLTIP
 
 LiteralSideType = Literal[
     "top",
@@ -43,43 +52,109 @@ ARIA_LABEL_KEY = "aria_label"
 _OPEN_DELAY = 200
 _CLOSE_DELAY = 100
 
+_LIBRARY = entry("tooltip")
 
-class TooltipTrigger(HoverTrigger):
-    """What a tooltip describes: the child of the tooltip."""
+# The props of rx.ui.tooltip that its root takes: whether it is open, and when.
+_ROOT_PROPS = (
+    "open",
+    "default_open",
+    "on_open_change",
+    "delay_duration",
+    "disable_hoverable_content",
+)
 
-    # Created by rx.ui.tooltip from its child, which its errors are about.
-    _named_as: ClassVar[str | None] = "tooltip"
 
-    # A press on what a tooltip is on closes the tooltip.
-    _heard: ClassVar[tuple[str, ...]] = (*HoverTrigger._heard, "onPointerDown")  # pyright: ignore[reportAttributeAccessIssue]
+class TooltipRoot(PopupRootPart):
+    """A tooltip: no element, what it describes and its popup."""
+
+    library = _LIBRARY
+
+    tag = "Tooltip"
+
+    _sdk_names: ClassVar[dict[str, str]] = {"delayDuration": "delay"}
+
+    # The tooltip describes what it is on, as in Radix: UI SDK names what has
+    # no name of its own.
+    _defaults: ClassVar[dict[str, Any]] = {
+        "delay": _OPEN_DELAY,
+        "type": "description",
+    }
+
+    default_open: Var[bool] = field(doc="Whether the tooltip is open at first.")
+
+    open: Var[bool] = field(doc="Whether the tooltip is open.")
+
+    delay_duration: Var[float | int] = field(
+        doc="How long the pointer rests on the trigger before the tooltip opens."
+    )
+
+    disable_hoverable_content: Var[bool] = field(
+        doc="Whether the tooltip closes as soon as the pointer leaves the trigger."
+    )
+
+    on_open_change: EventHandler[passthrough_event_spec(bool)] = field(
+        doc="Fired when the open state changes."
+    )
+
+    def _exclude_props(self) -> list[str]:
+        """Keep what the root turns into a delay off it.
+
+        Returns:
+            The props read as styles, and ``disable_hoverable_content``.
+        """
+        return [*super()._exclude_props(), "disable_hoverable_content"]
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the trigger.
+        """Render the root, which waits for the pointer to reach the tooltip.
 
         Args:
             props: The props to render (if None, then use get_props).
 
         Returns:
-            The tag: the child, which its tooltip describes whether it is
-            shown or not.
+            The tag, with how long the tooltip waits before it closes: not at
+            all when the pointer cannot rest on it.
         """
+        still = self.disable_hoverable_content
         return (
             super()
             ._render(props)
-            .add_props(**{"aria-describedby": self._popup.get("data-rx-hover")})  # pyright: ignore[reportAttributeAccessIssue]
+            .add_props(
+                closeDelay=_CLOSE_DELAY
+                if still is None
+                else choose(literal(still), 0, _CLOSE_DELAY)
+            )
         )
 
 
-class Tooltip(HoverContent):
+class TooltipTrigger(SDKPart):
+    """What a tooltip describes: the child of the tooltip, rendered as it."""
+
+    library = _LIBRARY
+
+    tag = "TooltipTrigger"
+
+    _renders_child: ClassVar[bool] = True
+
+    # Created by rx.ui.tooltip from its child, which its errors are about.
+    _named_as: ClassVar[str | None] = "tooltip"
+
+
+class Tooltip(PlacedContent):
     """Floating element that provides a control with contextual information via pointer or focus."""
+
+    library = _LIBRARY
+
+    tag = "TooltipContent"
 
     styles: ClassVar[ComponentStyles] = TOOLTIP
 
-    _role: ClassVar[str | None] = "tooltip"
-
-    # A tooltip is as far from what it describes as the one of Radix, which
-    # has an arrow between the two.
-    _gap: ClassVar[int] = ARROW
+    # Where Radix Themes places a tooltip: as far from what it describes as
+    # its arrow, which this one does not draw, takes it.
+    _placement: ClassVar[dict[str, Any]] = {
+        "side": "top",
+        "align": "center",
+        "collisionPadding": COLLISION_PADDING,
+    }
 
     content: Var[str] = field(doc="The content of the tooltip.")
 
@@ -162,60 +237,65 @@ class Tooltip(HoverContent):
         Run some additional handling on the props.
 
         Args:
-            *children: The positional arguments
+            *children: What the tooltip describes: one element.
             **props: The keyword arguments
 
         Returns:
-            The created component: what the tooltip describes, then the
-            tooltip, a popup that holds its text.
+            The tooltip: its root, around what it describes and its popup,
+            which holds its text.
         """
         label = props.pop(ARIA_LABEL_KEY, None)
         if label is not None:
             props.setdefault("custom_attrs", {})["aria-label"] = label
+        root = {name: props.pop(name) for name in _ROOT_PROPS if name in props}
+        if "disable_hoverable_content" in root:
+            props["disable_hoverable_content"] = root["disable_hoverable_content"]
         popup = super().create(
             Part.create(props.get("content"), part="text", tag="p"), **props
         )
-        trigger = TooltipTrigger.create(*children)
-        name = popup.id if popup.id is not None else f"rx-tooltip-{next(_popup._ids)}"
-        popup._join(None, name, None)  # pyright: ignore[reportAttributeAccessIssue]
-        trigger._join(None, name, None)  # pyright: ignore[reportAttributeAccessIssue]
-        return Fragment.create(trigger, popup)
+        return TooltipRoot.create(TooltipTrigger.create(*children), popup, **root)
 
-    def _join(self, root: Any, name: Any, on_open_change: Any) -> None:
-        """Take the name of the tooltip, and what its script reads.
+    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
+        """Render the popup, as far from what it describes as the one of Radix.
 
         Args:
-            root: Nothing: a tooltip has no root.
-            name: The id of the tooltip.
-            on_open_change: Nothing: the tooltip has the event itself.
+            props: The props to render (if None, then use get_props).
+
+        Returns:
+            The tag, its offset from what it describes widened by the arrow of
+            Radix Themes.
         """
-        if self.id is None:
-            self._popup["id"] = name  # pyright: ignore[reportAttributeAccessIssue]
-        self._open = self.open
-        if self.default_open is not None:
-            self._popup["data-default-open"] = self.default_open  # pyright: ignore[reportAttributeAccessIssue]
-        delay = self.delay_duration
-        self._popup["data-open-delay"] = _OPEN_DELAY if delay is None else delay  # pyright: ignore[reportAttributeAccessIssue]
-        still = self.disable_hoverable_content
-        self._popup["data-close-delay"] = (  # pyright: ignore[reportAttributeAccessIssue]
-            _CLOSE_DELAY if still is None else choose(literal(still), 0, _CLOSE_DELAY)
-        )
+        offset = self.side_offset
+        if offset is None:
+            gap: Any = OFFSET_DEFAULT + ARROW
+        elif isinstance(known := literal(offset), Var):
+            gap = Var(
+                f"({known!s} + {ARROW})",
+                _var_type=float,
+                _var_data=known._get_all_var_data(),
+            )
+        else:
+            gap = known + ARROW
+        return super()._render(props).add_props(sideOffset=gap)
 
     def _exclude_props(self) -> list[str]:
         """Keep the props that are no attributes off the element.
 
         Returns:
             The props read as styles, and what the tooltip hands its text
-            and its script.
+            and its root, or UI SDK does without.
         """
         return [
             *super()._exclude_props(),
             "content",
-            "default_open",
-            "open",
+            "side_offset",
             "arrow_padding",
-            "delay_duration",
+            "force_mount",
+            "avoid_collisions",
+            "sticky",
+            "hide_when_detached",
             "aria_label",
+            *_ROOT_PROPS,
         ]
 
 

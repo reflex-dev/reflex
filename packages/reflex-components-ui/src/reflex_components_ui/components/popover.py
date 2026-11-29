@@ -22,7 +22,7 @@ from reflex_components_ui.components._sdk import (
     entry,
 )
 from reflex_components_ui.style import ComponentStyles
-from reflex_components_ui.styles.popover import SDK_POPOVER_CONTENT
+from reflex_components_ui.styles.popover import POPOVER_CONTENT
 
 _LIBRARY = entry("popover")
 
@@ -66,7 +66,7 @@ class PopoverContent(PlacedContent, elements.Div):
 
     tag = "PopoverContent"
 
-    styles: ClassVar[ComponentStyles] = SDK_POPOVER_CONTENT
+    styles: ClassVar[ComponentStyles] = POPOVER_CONTENT
 
     # Where Radix Themes places a popover.
     _placement: ClassVar[dict[str, Any]] = {

@@ -17,8 +17,9 @@ KEY = 'key:"a"'
         (rx.ui.popover.root, "Popover", [KEY]),
         (rx.ui.dropdown_menu.root, "Menu", [KEY, "loop:false"]),
         (rx.ui.dropdown_menu.sub, "MenuSub", [KEY, "loop:false"]),
-        (rx.ui.context_menu.root, "Fragment", [KEY]),
-        (rx.ui.hover_card.root, "Fragment", [KEY]),
+        (rx.ui.context_menu.root, "Menu", [KEY, "loop:false"]),
+        (rx.ui.context_menu.sub, "MenuSub", [KEY, "loop:false"]),
+        (rx.ui.hover_card.root, "HoverCard", ["closeDelay:150", "delay:200", KEY]),
     ],
 )
 def test_a_popup_in_a_list_keeps_its_key(
@@ -29,9 +30,9 @@ def test_a_popup_in_a_list_keeps_its_key(
 ):
     """The root of a popup carries its key: ``rx.foreach`` keys each item by it.
 
-    A root of UI SDK is a component that renders no element, and the arrow
-    keys of a menu stop at its ends, as in Radix; the others render a
-    fragment.
+    A root of UI SDK is a component that renders no element. The arrow keys
+    of a menu stop at its ends, and a hover card waits as long as in Radix
+    Themes.
 
     Args:
         root: The root of a popup.

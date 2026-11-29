@@ -6,7 +6,7 @@ from typing import Any
 
 from reflex_components_ui import tokens
 from reflex_components_ui.style import ComponentStyles, unchecked
-from reflex_components_ui.styles.popup import POPUP, placements
+from reflex_components_ui.styles.popup import POPUP, placed
 
 _PADDING = "--hover-card-content-padding"
 
@@ -24,10 +24,10 @@ def _size(padding: str, radius: str) -> dict[str, Any]:
     return {_PADDING: padding, "border_radius": radius}
 
 
-HOVER_CARD_CONTENT: ComponentStyles = {
+# A hover card, which UI SDK places beside its trigger.
+HOVER_CARD_CONTENT: ComponentStyles = placed({
     "base": unchecked({
         **POPUP,
-        # The text of the page around it, not the one of a native popover.
         "color": "inherit",
         "background_color": tokens.color.panel_solid,
         "box_shadow": tokens.shadow[4],
@@ -48,6 +48,5 @@ HOVER_CARD_CONTENT: ComponentStyles = {
             "3": unchecked(_size(tokens.space[5], tokens.radius[5])),
         },
     },
-    "defaults": {"size": "2", "side": "bottom", "align": "start"},
-    "compound": placements("8px"),
-}
+    "defaults": {"size": "2"},
+})

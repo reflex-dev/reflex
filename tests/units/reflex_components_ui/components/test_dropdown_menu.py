@@ -103,7 +103,7 @@ def test_dropdown_menu(ui_plugin: UIPlugin):
                 "MenuContent",
                 [
                     'align:"start"',
-                    "className:sx_8c7d332986_c",
+                    "className:sx_94fcdb63b8_c",
                     "collisionPadding:10",
                     'side:"top"',
                     "sideOffset:8",
@@ -143,7 +143,7 @@ def test_dropdown_menu(ui_plugin: UIPlugin):
                                     "MenuSubContent",
                                     [
                                         "alignOffset:-4",
-                                        "className:sx_d3add7826b_c",
+                                        "className:sx_94fcdb63b8_c",
                                         "collisionPadding:10",
                                         "sideOffset:1",
                                     ],
@@ -283,7 +283,7 @@ def test_dropdown_menu_bound_to_state(ui_plugin: UIPlugin):
                 "MenuContent",
                 [
                     'align:"start"',
-                    "className:sx_ab8a2d3de6_c",
+                    "className:sx_cf3c9fe7e2_c",
                     "collisionPadding:10",
                     'side:"bottom"',
                     "sideOffset:4",

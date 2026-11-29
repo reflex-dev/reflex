@@ -217,6 +217,10 @@ def on_change(handlers: dict[str, Any], body: str) -> Var | None:
     )
 
 
+# The room Radix Themes keeps between a popup and the edges of the viewport.
+COLLISION_PADDING = 10
+
+
 # The events Radix fires on the content of a popup: the reason UI SDK gives
 # for a change of the popup says which happened.
 POPUP_EVENTS = (
@@ -327,13 +331,13 @@ class PopupRootPart(SDKPart):
         Returns:
             The tag, with what it takes from its content.
         """
+        tag = super()._render(props)
         defaults = {
             name: value
             for name, value in self._defaults.items()
-            if name not in self._from_content
-            and getattr(self, format.to_snake_case(name), None) is None
+            if name not in self._from_content and name not in tag.props
         }
-        tag = super()._render(props).add_props(**defaults, **self._from_content)
+        tag = tag.add_props(**defaults, **self._from_content)
         if self._on_open_change is None:
             return tag
         return tag.add_props(onOpenChange=self._on_open_change)

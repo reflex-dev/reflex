@@ -9,30 +9,23 @@ from __future__ import annotations
 
 from typing import Any, ClassVar, Literal
 
-from reflex_base.components.component import Component, ComponentNamespace, field
-from reflex_base.components.tags import CommonTag
+from reflex_base.components.component import ComponentNamespace, field
 from reflex_base.event import EventHandler, no_args_event_spec, passthrough_event_spec
 from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 
-from reflex_components_ui.base import Part
-from reflex_components_ui.components._group import descendants, literal
-from reflex_components_ui.components._sdk import (
-    PlacedContent,
-    PopupRootPart,
-    SDKPart,
-    entry,
+from reflex_components_ui.components._menu import (
+    LIBRARY,
+    MenuContent,
+    MenuItem,
+    MenuRoot,
+    MenuSeparator,
+    MenuSubContent,
+    MenuSubTrigger,
 )
-from reflex_components_ui.components.select import (
-    _icon,  # pyright: ignore[reportAttributeAccessIssue]
-)
+from reflex_components_ui.components._sdk import COLLISION_PADDING, SDKPart
 from reflex_components_ui.style import ComponentStyles
-from reflex_components_ui.styles.menu import (
-    MENU_SEPARATOR,
-    SDK_DROPDOWN_MENU_CONTENT,
-    SDK_MENU_ITEM,
-    SDK_MENU_SUB_CONTENT,
-)
+from reflex_components_ui.styles.menu import MENU_CONTENT
 from reflex_components_ui.themes import LiteralAccentColor
 
 LiteralDirType = Literal["ltr", "rtl"]
@@ -50,32 +43,8 @@ LiteralStickyType = Literal[
     "always",
 ]
 
-_LIBRARY = entry("menu")
 
-# The chevron of an item that opens a sub-menu, as Radix Themes draws it.
-_CHEVRON = (
-    "M3.23826 0.201711C3.54108 -0.0809141 4.01567 -0.0645489 4.29829 0.238264"
-    "L7.79829 3.98826C8.06724 4.27642 8.06724 4.72359 7.79829 5.01174"
-    "L4.29829 8.76174C4.01567 9.06455 3.54108 9.08092 3.23826 8.79829"
-    "C2.93545 8.51567 2.91909 8.04108 3.20171 7.73826L6.22409 4.5"
-    "L3.20171 1.26174C2.91909 0.958928 2.93545 0.484337 3.23826 0.201711Z"
-)
-
-# What Radix Themes gives the content of a menu and of a sub-menu: the room
-# beside what opens it and the room it keeps from the edges of the viewport.
-_COLLISION_PADDING = 10
-
-
-class MenuRootPart(PopupRootPart):
-    """A menu or a sub-menu: no element, the root of its parts."""
-
-    library = _LIBRARY
-
-    # The arrow keys stop at the ends, as in Radix: UI SDK goes round.
-    _defaults: ClassVar[dict[str, Any]] = {"loop": False}
-
-
-class DropdownMenuRoot(MenuRootPart):
+class DropdownMenuRoot(MenuRoot):
     """The Dropdown Menu Root Component."""
 
     tag = "Menu"
@@ -100,20 +69,11 @@ class DropdownMenuRoot(MenuRootPart):
         doc="Fired when the open state changes."
     )
 
-    def _exclude_props(self) -> list[str]:
-        """Keep the direction off the menu, which is no element.
-
-        Returns:
-            The props read as styles, and ``dir``: UI SDK reads the direction
-            of the page around the menu.
-        """
-        return [*super()._exclude_props(), "dir"]
-
 
 class DropdownMenuTrigger(SDKPart):
     """The button that toggles the dropdown menu."""
 
-    library = _LIBRARY
+    library = LIBRARY
 
     tag = "MenuTrigger"
 
@@ -124,83 +84,7 @@ class DropdownMenuTrigger(SDKPart):
     )
 
 
-class MenuContentPart(PlacedContent):
-    """The content of a menu or a sub-menu, its items inside what scrolls them."""
-
-    library = _LIBRARY
-
-    _sdk_names: ClassVar[dict[str, str]] = {"forceMount": "keepMounted"}
-
-    # Whether the arrow keys go round: a prop of the menu in UI SDK.
-    _root_props: ClassVar[tuple[str, ...]] = ("loop",)
-
-    @classmethod
-    def create(cls, *children: Any, **props: Any) -> Component:
-        """Create the content, its items inside the element that scrolls them.
-
-        Args:
-            *children: The items.
-            **props: The properties of the content.
-
-        Returns:
-            The content.
-        """
-        return super().create(
-            Part.create(
-                Part.create(*children, part="viewport", tag="div"),
-                part="scroll",
-                tag="div",
-            ),
-            **props,
-        )
-
-    def _post_init(self, *args, **kwargs):
-        """Initialize the content, and give its items its look.
-
-        Args:
-            *args: Args to initialize the component.
-            **kwargs: Kwargs to initialize the component.
-        """
-        # Whether the menu has checkbox items, which leave room for a check.
-        self._indented: Any = None
-        super()._post_init(*args, **kwargs)
-        self._look: tuple[Any, Any] = (
-            getattr(self, "variant", None),
-            getattr(self, "high_contrast", None),
-        )
-        self._join_items()
-
-    def _join_items(self) -> None:
-        """Give the items of the menu its look, those of its sub-menus too."""
-        for member in descendants(
-            self,
-            (MenuItemPart, MenuContentPart),  # pyright: ignore[reportArgumentType]
-            MenuContentPart,
-        ):
-            if isinstance(member, DropdownMenuSubContent):
-                member._inherit(self)
-            else:
-                member._join(self)
-        self._indented = False
-        self._merge_styles()  # pyright: ignore[reportAttributeAccessIssue]
-
-    def _exclude_props(self) -> list[str]:
-        """Keep the props UI SDK has no use for off the content.
-
-        Returns:
-            The props read as styles, and those of the placement of Radix that
-            UI SDK does not have: it always keeps a menu in the viewport.
-        """
-        return [
-            *super()._exclude_props(),
-            "as_child",
-            "avoid_collisions",
-            "sticky",
-            "hide_when_detached",
-        ]
-
-
-class DropdownMenuContent(MenuContentPart):
+class DropdownMenuContent(MenuContent):
     """The Dropdown Menu Content component that pops out when the dropdown menu is open."""
 
     tag = "MenuContent"
@@ -210,10 +94,10 @@ class DropdownMenuContent(MenuContentPart):
         "side": "bottom",
         "align": "start",
         "sideOffset": 4,
-        "collisionPadding": _COLLISION_PADDING,
+        "collisionPadding": COLLISION_PADDING,
     }
 
-    styles: ClassVar[ComponentStyles] = SDK_DROPDOWN_MENU_CONTENT
+    styles: ClassVar[ComponentStyles] = MENU_CONTENT
 
     size: Var[Responsive[LiteralSizeType]] = field(
         doc='Dropdown Menu Content size "1" - "2"'
@@ -296,39 +180,8 @@ class DropdownMenuContent(MenuContentPart):
     )
 
 
-class MenuItemPart(SDKPart):
-    """An item of a menu, which its menu gives its look."""
-
-    library = _LIBRARY
-
-    styles: ClassVar[ComponentStyles] = SDK_MENU_ITEM
-
-    def _post_init(self, *args, **kwargs):
-        """Initialize the item, as one outside a menu.
-
-        Args:
-            *args: Args to initialize the component.
-            **kwargs: Kwargs to initialize the component.
-        """
-        # The look of the menu the item is in, which Radix hands down.
-        self._variant: Any = None
-        self._contrast: Any = None
-        super()._post_init(*args, **kwargs)
-
-    def _join(self, menu: MenuContentPart) -> None:
-        """Take the look of the menu the item is in.
-
-        Args:
-            menu: The content of the menu.
-        """
-        self._variant, self._contrast = menu._look
-        self._merge_styles()  # pyright: ignore[reportAttributeAccessIssue]
-
-
-class DropdownMenuSubTrigger(MenuItemPart):
+class DropdownMenuSubTrigger(MenuSubTrigger):
     """An item that opens a submenu."""
-
-    tag = "MenuSubTrigger"
 
     as_child: Var[bool] = field(
         doc="Change the default rendered element for the one passed as a child, merging their props and behavior. Defaults to False."
@@ -342,33 +195,8 @@ class DropdownMenuSubTrigger(MenuItemPart):
         doc="Optional text used for typeahead purposes. By default the typeahead behavior will use the .textContent of the item. Use this when the content is complex, or you have non-textual content inside."
     )
 
-    @classmethod
-    def create(cls, *children: Any, **props: Any) -> Component:
-        """Create the item, with the chevron that says it opens a sub-menu.
 
-        Args:
-            *children: What the item shows.
-            **props: The properties of the item.
-
-        Returns:
-            The item.
-        """
-        return super().create(
-            *children,
-            Part.create(_icon("chevron", _CHEVRON), part="shortcut", tag="div"),
-            **props,
-        )
-
-    def _exclude_props(self) -> list[str]:
-        """Keep the props UI SDK has no use for off the item.
-
-        Returns:
-            The props read as styles, ``as_child`` and ``text_value``.
-        """
-        return [*super()._exclude_props(), "as_child", "text_value"]
-
-
-class DropdownMenuSub(MenuRootPart):
+class DropdownMenuSub(MenuRoot):
     """Contains all the parts of a submenu."""
 
     tag = "MenuSub"
@@ -386,18 +214,8 @@ class DropdownMenuSub(MenuRootPart):
     )
 
 
-class DropdownMenuSubContent(MenuContentPart):
+class DropdownMenuSubContent(MenuSubContent):
     """The component that pops out when a submenu is open. Must be rendered inside DropdownMenuSub."""
-
-    tag = "MenuSubContent"
-
-    # Where Radix Themes places a sub-menu.
-    _placement: ClassVar[dict[str, Any]] = {
-        "sideOffset": 1,
-        "collisionPadding": _COLLISION_PADDING,
-    }
-
-    styles: ClassVar[ComponentStyles] = SDK_MENU_SUB_CONTENT
 
     as_child: Var[bool] = field(
         doc="Change the default rendered element for the one passed as a child, merging their props and behavior. Defaults to False."
@@ -451,40 +269,9 @@ class DropdownMenuSubContent(MenuContentPart):
         doc="Fired when the pointer interacts outside the dialog."
     )
 
-    def _inherit(self, menu: MenuContentPart) -> None:
-        """Take the look of the menu the sub-menu opens from, as in Radix.
 
-        Args:
-            menu: The content of that menu.
-        """
-        self._look = menu._look
-        self.size = getattr(menu, "size", None)
-        self._join_items()
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the content, placed as Radix Themes places a sub-menu.
-
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag: as far up as the padding of the menu, where it is given
-            no offset along its trigger, so that the text of its first item
-            is level with the item it opens from.
-        """
-        tag = super()._render(props)
-        if self.align_offset is not None:
-            return tag
-        size = literal(getattr(self, "size", None))
-        return tag.add_props(alignOffset=-4 * int(size if size in ("1", "2") else 2))
-
-
-class DropdownMenuItem(MenuItemPart):
+class DropdownMenuItem(MenuItem):
     """The Dropdown Menu Item Component."""
-
-    tag = "MenuItem"
-
-    _sdk_names: ClassVar[dict[str, str]] = {"textValue": "label"}
 
     color_scheme: Var[LiteralAccentColor] = field(
         doc="Override theme color for Dropdown Menu Item"
@@ -508,43 +295,9 @@ class DropdownMenuItem(MenuItemPart):
         doc="Fired when the item is selected."
     )
 
-    @classmethod
-    def create(cls, *children: Any, **props: Any) -> Component:
-        """Create an item, with its shortcut after what it shows.
 
-        Args:
-            *children: What the item shows.
-            **props: The properties of the item.
-
-        Returns:
-            The item.
-        """
-        shortcut = props.get("shortcut")
-        after = (
-            []
-            if shortcut is None
-            else [Part.create(shortcut, part="shortcut", tag="div")]
-        )
-        return super().create(*children, *after, **props)
-
-    def _exclude_props(self) -> list[str]:
-        """Keep the props UI SDK has no use for off the item.
-
-        Returns:
-            The props read as styles, ``as_child`` and the shortcut, which is
-            shown: a shortcut of UI SDK is a key it binds.
-        """
-        return [*super()._exclude_props(), "as_child", "shortcut"]
-
-
-class DropdownMenuSeparator(SDKPart):
+class DropdownMenuSeparator(MenuSeparator):
     """Dropdown Menu Separator Component. Used to visually separate items in the dropdown menu."""
-
-    library = _LIBRARY
-
-    tag = "MenuSeparator"
-
-    styles: ClassVar[ComponentStyles] = MENU_SEPARATOR
 
 
 class DropdownMenu(ComponentNamespace):

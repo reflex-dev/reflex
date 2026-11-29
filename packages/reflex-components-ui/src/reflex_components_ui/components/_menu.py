@@ -1,24 +1,29 @@
-"""What the menus share: a popover of items, its sub-menus, and its script."""
+"""What the menus share: the parts of ``@ui-sdk/react/menu``, in the look of Radix Themes.
+
+UI SDK opens a menu in the top layer, beside its trigger or at the pointer,
+moves through its items with the keys and by typing, opens its sub-menus,
+checks its checkbox items and closes it on Escape, on a press outside and
+on a choice. The content hands its look to its items and its sub-menus,
+as Radix does through a context.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from typing import Any, ClassVar
 
 from reflex_base.components.component import Component
 from reflex_base.components.tags import CommonTag
-from reflex_base.vars.base import LiteralVar, Var
-from reflex_components_core.base.fragment import Fragment
+from reflex_base.vars.base import get_unique_variable_name
 
-from reflex_components_ui.base import Part, UIComponent
-from reflex_components_ui.components._group import descendants
-from reflex_components_ui.components._popup import (
-    PopupContent,
-    PopupPart,
-    PopupRoot,
-    PopupTrigger,
+from reflex_components_ui.base import Part
+from reflex_components_ui.components._group import descendants, literal
+from reflex_components_ui.components._sdk import (
+    COLLISION_PADDING,
+    PlacedContent,
+    PopupRootPart,
+    SDKPart,
+    entry,
 )
-from reflex_components_ui.components._script import listen, script
 from reflex_components_ui.components.select import (
     _CHECK,
     _icon,  # pyright: ignore[reportAttributeAccessIssue]
@@ -32,6 +37,8 @@ from reflex_components_ui.styles.menu import (
     MENU_SUB_CONTENT,
 )
 
+LIBRARY = entry("menu")
+
 # The chevron of an item that opens a sub-menu, as Radix Themes draws it.
 _CHEVRON = (
     "M3.23826 0.201711C3.54108 -0.0809141 4.01567 -0.0645489 4.29829 0.238264"
@@ -42,148 +49,165 @@ _CHEVRON = (
 )
 
 
-class MenuTrigger(PopupTrigger):
-    """What opens a menu: its child, a button the browser opens the menu from."""
+def raised(size: Any) -> int:
+    """Get how far up a menu goes for the text of its first item to be level.
 
-    _haspopup: ClassVar[str] = "menu"
+    A sub-menu, and a context menu, are as far up as the padding of the menu,
+    so that the text of their first item is level with what opens them.
 
-    def _exclude_props(self) -> list[str]:
-        """Keep ``as_child`` off the element: the trigger is always its child.
+    Args:
+        size: The size of the menu.
 
-        Returns:
-            The props read as styles, and ``as_child``.
-        """
-        return [*super()._exclude_props(), "as_child"]
-
-    def _get_vars(
-        self, include_children: bool = False, ignore_ids: set[int] | None = None
-    ) -> Iterator[Var]:
-        """Walk all Vars used in the trigger, its script included.
-
-        Args:
-            include_children: Whether to include Vars from children.
-            ignore_ids: The ids to ignore.
-
-        Yields:
-            Each var referenced by the component.
-        """
-        yield from super()._get_vars(include_children, ignore_ids)
-        yield script("menu", "menuTrigger")
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the trigger.
-
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag: its child, which opens its menu with a press, and with
-            Enter, Space and the down arrow on the first item.
-        """
-        return listen(
-            super()._render(props), script("menu", "menuTrigger"), "onKeyDown"
-        )
+    Returns:
+        The offset along what opens the menu, in pixels.
+    """
+    size = literal(size)
+    return -4 * int(size if size in ("1", "2") else 2)
 
 
-class MenuArea(PopupTrigger):
-    """What a context menu opens on: its child, where the pointer asks for it."""
+class MenuRoot(PopupRootPart):
+    """A menu or a sub-menu: no element, the root of its parts."""
 
-    def _join(self, root: Any, name: Any, on_open_change: Any) -> None:
-        """Take the id of the menu the element opens.
+    library = LIBRARY
 
-        Args:
-            root: The context menu.
-            name: The id of the menu.
-            on_open_change: What the menu does when it opens or closes.
-        """
-        self._popup = {"data-rx-opens": name}
+    # The arrow keys stop at the ends, as in Radix: UI SDK goes round.
+    _defaults: ClassVar[dict[str, Any]] = {"loop": False}
 
     def _exclude_props(self) -> list[str]:
-        """Keep ``disabled`` off the element, which says it otherwise.
+        """Keep the direction off the menu, which is no element.
 
         Returns:
-            The props read as styles, and ``disabled``.
+            The props read as styles, and ``dir``: UI SDK reads the direction
+            of the page around the menu.
         """
-        return [*super()._exclude_props(), "disabled"]
-
-    def _get_vars(
-        self, include_children: bool = False, ignore_ids: set[int] | None = None
-    ) -> Iterator[Var]:
-        """Walk all Vars used in the element, its script included.
-
-        Args:
-            include_children: Whether to include Vars from children.
-            ignore_ids: The ids to ignore.
-
-        Yields:
-            Each var referenced by the component.
-        """
-        yield from super()._get_vars(include_children, ignore_ids)
-        yield script("menu", "menuContext")
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the element.
-
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag: its child, which opens its menu where the pointer or
-            the keyboard asks for one, unless it is disabled.
-        """
-        tag = UIComponent._render(self, props).add_props(**{
-            "data-state": "closed",
-            **self._popup,
-        })
-        disabled = getattr(self, "disabled", None)
-        if disabled is not None:
-            disabled = LiteralVar.create(disabled)
-            tag = tag.add_props(**{
-                "data-disabled": Var(
-                    f'({disabled!s} ? "" : undefined)',
-                    _var_data=disabled._get_all_var_data(),
-                )
-            })
-        return listen(tag, script("menu", "menuContext"), "onContextMenu")
+        return [*super()._exclude_props(), "dir"]
 
 
-class MenuItem(UIComponent):
-    """An item of a menu, which its menu gives its look."""
+class MenuContent(PlacedContent):
+    """The content of a menu or a sub-menu, its items inside what scrolls them."""
 
-    tag = "div"
+    library = LIBRARY
 
-    styles: ClassVar[ComponentStyles] = MENU_ITEM
+    _sdk_names: ClassVar[dict[str, str]] = {"forceMount": "keepMounted"}
 
-    # What the item is to assistive technology.
-    _role: ClassVar[str] = "menuitem"
+    # Whether the arrow keys go round: a prop of the menu in UI SDK.
+    _root_props: ClassVar[tuple[str, ...]] = ("loop",)
 
     @classmethod
     def create(cls, *children: Any, **props: Any) -> Component:
-        """Create an item, with its shortcut after what it shows.
+        """Create the content, its items inside the element that scrolls them.
 
         Args:
-            *children: What the item shows.
-            **props: The properties of the item.
+            *children: The items.
+            **props: The properties of the content.
 
         Returns:
-            The item.
+            The content.
         """
-        shortcut = props.get("shortcut")
-        return super().create(*children, *cls._after(shortcut), **props)
+        return super().create(
+            Part.create(
+                Part.create(*children, part="viewport", tag="div"),
+                part="scroll",
+                tag="div",
+            ),
+            **props,
+        )
 
-    @classmethod
-    def _after(cls, shortcut: Any) -> list[Component]:
-        """Create what comes after what the item shows.
+    def _post_init(self, *args, **kwargs):
+        """Initialize the content, and give its items its look.
 
         Args:
-            shortcut: The shortcut the item names, or None.
+            *args: Args to initialize the component.
+            **kwargs: Kwargs to initialize the component.
+        """
+        # Whether the menu has checkbox items, which leave room for a check.
+        self._indented: Any = None
+        super()._post_init(*args, **kwargs)
+        self._look: tuple[Any, Any] = (
+            getattr(self, "variant", None),
+            getattr(self, "high_contrast", None),
+        )
+        self._join_items()
+
+    def _join_items(self) -> None:
+        """Give the items of the menu its look, those of its sub-menus too."""
+        indented = False
+        for member in descendants(
+            self,
+            (MenuItemPart, MenuContent),  # pyright: ignore[reportArgumentType]
+            MenuContent,
+        ):
+            if isinstance(member, MenuSubContent):
+                member._inherit(self)
+            else:
+                member._join(self)
+                indented = indented or isinstance(member, MenuCheckboxItem)
+        self._indented = indented
+        self._merge_styles()  # pyright: ignore[reportAttributeAccessIssue]
+
+    def _exclude_props(self) -> list[str]:
+        """Keep the props UI SDK has no use for off the content.
 
         Returns:
-            The shortcut, when it has one.
+            The props read as styles, and those of the placement of Radix that
+            UI SDK does not have: it always keeps a menu in the viewport.
         """
-        if shortcut is None:
-            return []
-        return [Part.create(shortcut, part="shortcut", tag="div")]
+        return [
+            *super()._exclude_props(),
+            "as_child",
+            "avoid_collisions",
+            "sticky",
+            "hide_when_detached",
+        ]
+
+
+class MenuSubContent(MenuContent):
+    """The content of a sub-menu, which takes the look of the menu it opens from."""
+
+    tag = "MenuSubContent"
+
+    styles: ClassVar[ComponentStyles] = MENU_SUB_CONTENT
+
+    # Where Radix Themes places a sub-menu.
+    _placement: ClassVar[dict[str, Any]] = {
+        "sideOffset": 1,
+        "collisionPadding": COLLISION_PADDING,
+    }
+
+    def _inherit(self, menu: MenuContent) -> None:
+        """Take the look of the menu the sub-menu opens from, as in Radix.
+
+        Args:
+            menu: The content of that menu.
+        """
+        self._look = menu._look
+        self.size = getattr(menu, "size", None)
+        self._join_items()
+
+    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
+        """Render the content, placed as Radix Themes places a sub-menu.
+
+        Args:
+            props: The props to render (if None, then use get_props).
+
+        Returns:
+            The tag, as far up as the padding of the menu where it is given no
+            offset along its trigger.
+        """
+        tag = super()._render(props)
+        if getattr(self, "align_offset", None) is not None:
+            return tag
+        return tag.add_props(alignOffset=raised(getattr(self, "size", None)))
+
+
+class MenuItemPart(SDKPart):
+    """An item of a menu, which its menu gives its look."""
+
+    library = LIBRARY
+
+    styles: ClassVar[ComponentStyles] = MENU_ITEM
+
+    _sdk_names: ClassVar[dict[str, str]] = {"textValue": "label"}
 
     def _post_init(self, *args, **kwargs):
         """Initialize the item, as one outside a menu.
@@ -207,187 +231,174 @@ class MenuItem(UIComponent):
         self._merge_styles()  # pyright: ignore[reportAttributeAccessIssue]
 
     def _exclude_props(self) -> list[str]:
-        """Keep the props that are no attributes off the element.
+        """Keep the props UI SDK has no use for off the item.
 
         Returns:
-            The props read as styles, and the ones the item renders itself.
+            The props read as styles, ``as_child`` and the shortcut, which is
+            shown: a shortcut of UI SDK is a key it binds.
         """
-        return [
-            *super()._exclude_props(),
-            "shortcut",
-            "text_value",
-            "disabled",
-            "as_child",
-        ]
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the item.
-
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag: an item its menu moves the focus to, which says when it
-            is disabled and what it is found by.
-        """
-        disabled = getattr(self, "disabled", None)
-        text = getattr(self, "text_value", None)
-        attributes: dict[str, Any] = {"role": self._role, "tabIndex": -1}
-        if disabled is not None:
-            attributes["aria-disabled"] = disabled
-        if text is not None:
-            attributes["data-text-value"] = text
-        tag = super()._render(props)
-        rendered = dict(tag.props)
-        # A choice is a press on the item, or Enter or Space on it.
-        if "onSelect" in rendered:
-            rendered["onClick"] = rendered.pop("onSelect")
-        return tag.set(props=rendered).add_props(**attributes)
+        return [*super()._exclude_props(), "as_child", "shortcut"]
 
 
-class MenuCheckboxItem(MenuItem):
-    """An item of a menu that is checked or not."""
+def _shortcut(shortcut: Any) -> list[Component]:
+    """Create the shortcut an item shows after what it shows.
 
-    _role: ClassVar[str] = "menuitemcheckbox"
+    Args:
+        shortcut: The shortcut the item names, or None.
+
+    Returns:
+        The shortcut, when it has one.
+    """
+    if shortcut is None:
+        return []
+    return [Part.create(shortcut, part="shortcut", tag="div")]
+
+
+class MenuItem(MenuItemPart):
+    """An item of a menu, which runs when it is chosen."""
+
+    tag = "MenuItem"
 
     @classmethod
-    def _after(cls, shortcut: Any) -> list[Component]:
-        """Create what comes after what the item shows.
+    def create(cls, *children: Any, **props: Any) -> Component:
+        """Create an item, with its shortcut after what it shows.
 
         Args:
-            shortcut: The shortcut the item names, or None.
+            *children: What the item shows.
+            **props: The properties of the item.
 
         Returns:
-            The check, shown while the item is checked, and the shortcut.
+            The item.
         """
-        return [
+        return super().create(*children, *_shortcut(props.get("shortcut")), **props)
+
+
+class MenuCheckboxItem(MenuItemPart):
+    """An item of a menu that is checked or not."""
+
+    tag = "MenuCheckboxItem"
+
+    _sdk_names: ClassVar[dict[str, str]] = {
+        "textValue": "label",
+        "onChange": "onCheckedChange",
+    }
+
+    @classmethod
+    def create(cls, *children: Any, **props: Any) -> Component:
+        """Create a checkbox item: the check, what it shows and its shortcut.
+
+        Args:
+            *children: What the item shows.
+            **props: The properties of the item.
+
+        Returns:
+            The item.
+        """
+        return super().create(
             Part.create(
                 _icon("check", _CHECK, fillRule="evenodd", clipRule="evenodd"),
                 part="indicator",
                 tag="span",
             ),
-            *super()._after(shortcut),
-        ]
+            *children,
+            *_shortcut(props.get("shortcut")),
+            **props,
+        )
 
-    def _exclude_props(self) -> list[str]:
-        """Keep the state of the item off the element, which says it otherwise.
+    def _post_init(self, *args, **kwargs):
+        """Initialize the item, with the value UI SDK keeps its state under.
+
+        Args:
+            *args: Args to initialize the component.
+            **kwargs: Kwargs to initialize the component.
+        """
+        super()._post_init(*args, **kwargs)
+        # UI SDK keeps whether an item is checked under its value: one of its
+        # own where it is given none, as each item of Radix is checked alone.
+        self._key = get_unique_variable_name()
+
+    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
+        """Render the item, which closes its menu when it is chosen, as in Radix.
+
+        Args:
+            props: The props to render (if None, then use get_props).
 
         Returns:
-            The props read as styles, and the ones the item renders itself.
+            The tag: UI SDK keeps a menu open on a checkbox item by default.
+        """
+        tag = super()._render(props).add_props(closeOnSelect=True)
+        if getattr(self, "value", None) is not None:
+            return tag
+        return tag.add_props(value=self._key)
+
+    def _exclude_props(self) -> list[str]:
+        """Keep the props of a checkbox that an item has no use for off it.
+
+        Returns:
+            The props read as styles, and those of a form control.
         """
         return [
             *super()._exclude_props(),
-            "checked",
-            "default_checked",
             "size",
             "variant",
             "high_contrast",
             "required",
             "name",
-            "value",
         ]
 
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the item.
 
-        Args:
-            props: The props to render (if None, then use get_props).
+class MenuSubTrigger(MenuItemPart):
+    """An item that opens a sub-menu, with the chevron that says so."""
 
-        Returns:
-            The tag: an item that says whether it is checked, and that its
-            script checks and unchecks.
-        """
-        checked = getattr(self, "checked", None)
-        if checked is None:
-            checked = getattr(self, "default_checked", None)
-        if checked is None:
-            checked = LiteralVar.create(False)
-        checked = LiteralVar.create(checked)
-        tag = super()._render(props)
-        rendered = dict(tag.props)
-        change = rendered.pop("onChange", None)
-        tag = tag.set(props=rendered).add_props(**{
-            "aria-checked": checked,
-            "data-state": Var(f'({checked!s} ? "checked" : "unchecked")'),
-        })
-        return listen(
-            tag,
-            script("menu", "menuCheck"),
-            "onClick",
-            arguments=(change, getattr(self, "checked", None) is not None),
-        )
-
-    def _get_vars(
-        self, include_children: bool = False, ignore_ids: set[int] | None = None
-    ) -> Iterator[Var]:
-        """Walk all Vars used in the item, its script included.
-
-        Args:
-            include_children: Whether to include Vars from children.
-            ignore_ids: The ids to ignore.
-
-        Yields:
-            Each var referenced by the component.
-        """
-        yield from super()._get_vars(include_children, ignore_ids)
-        yield script("menu", "menuCheck")
-
-
-class MenuSubTrigger(PopupPart, MenuItem):
-    """An item that opens a sub-menu."""
+    tag = "MenuSubTrigger"
 
     @classmethod
-    def _after(cls, shortcut: Any) -> list[Component]:
-        """Create what comes after what the item shows.
+    def create(cls, *children: Any, **props: Any) -> Component:
+        """Create the item, with the chevron that says it opens a sub-menu.
 
         Args:
-            shortcut: Nothing: the item has none.
+            *children: What the item shows.
+            **props: The properties of the item.
 
         Returns:
-            The chevron that says it opens a sub-menu.
+            The item.
         """
-        return [Part.create(_icon("chevron", _CHEVRON), part="shortcut", tag="div")]
+        return super().create(
+            *children,
+            Part.create(_icon("chevron", _CHEVRON), part="shortcut", tag="div"),
+            **props,
+        )
 
-    def _join(self, root: Any, name: Any = None, on_open_change: Any = None) -> None:
-        """Take the look of its menu, or the id of the sub-menu it opens.
-
-        Args:
-            root: The content of the menu the item is in, or its sub-menu.
-            name: The id of the sub-menu.
-            on_open_change: What the sub-menu does when it opens or closes.
-        """
-        if isinstance(root, MenuContent):
-            MenuItem._join(self, root)
-            return
-        self._popup = {
-            "data-rx-opens": name,
-            "aria-controls": name,
-            "aria-haspopup": "menu",
-            "aria-expanded": False,
-            "data-state": "closed",
-        }
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the item.
-
-        Args:
-            props: The props to render (if None, then use get_props).
+    def _exclude_props(self) -> list[str]:
+        """Keep ``text_value`` off the item: UI SDK finds it by its text.
 
         Returns:
-            The tag: an item that says which sub-menu it opens.
+            The props read as styles, and ``text_value``.
         """
-        return super()._render(props).add_props(**self._popup)
+        return [*super()._exclude_props(), "text_value"]
 
 
-class MenuLabel(UIComponent):
+class MenuSeparator(SDKPart):
+    """A line between items."""
+
+    library = LIBRARY
+
+    tag = "MenuSeparator"
+
+    styles: ClassVar[ComponentStyles] = MENU_SEPARATOR
+
+
+class MenuLabel(SDKPart):
     """A label of a group of items, which cannot be chosen."""
 
-    tag = "div"
+    library = LIBRARY
+
+    tag = "MenuGroupLabel"
 
     styles: ClassVar[ComponentStyles] = MENU_LABEL
 
     def _exclude_props(self) -> list[str]:
-        """Keep the props that are no attributes off the element.
+        """Keep ``as_child`` off the label.
 
         Returns:
             The props read as styles, and ``as_child``.
@@ -395,18 +406,20 @@ class MenuLabel(UIComponent):
         return [*super()._exclude_props(), "as_child"]
 
 
-class MenuGroup(UIComponent):
-    """A group of items."""
+class MenuGroup(SDKPart):
+    """A group of items, named by its label."""
 
-    tag = "div"
+    library = LIBRARY
+
+    tag = "MenuGroup"
 
     styles: ClassVar[ComponentStyles] = MENU_GROUP
 
     def _exclude_props(self) -> list[str]:
-        """Keep the props that are no attributes off the element.
+        """Keep ``as_child`` and a value off the group.
 
         Returns:
-            The props read as styles, ``as_child`` and a value.
+            The props read as styles, ``as_child`` and ``value``.
         """
         return [*super()._exclude_props(), "as_child", "value"]
 
@@ -417,184 +430,12 @@ class MenuGroup(UIComponent):
             props: The props to render (if None, then use get_props).
 
         Returns:
-            The tag: a group, to assistive technology. A value it changes is
-            the business of its items, so a change inside it says nothing.
+            The tag. A value it changes is the business of its items, so a
+            change inside it says nothing.
         """
         tag = super()._render(props)
-        rendered = {
-            name: value for name, value in tag.props.items() if name != "onChange"
-        }
-        return tag.set(props=rendered).add_props(role="group")
-
-
-class MenuSeparator(UIComponent):
-    """A line between items."""
-
-    tag = "div"
-
-    styles: ClassVar[ComponentStyles] = MENU_SEPARATOR
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the separator.
-
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag: a separator, to assistive technology.
-        """
-        return (
-            super()
-            ._render(props)
-            .add_props(role="separator", **{"aria-orientation": "horizontal"})
+        return tag.set(
+            props={
+                name: value for name, value in tag.props.items() if name != "onChange"
+            }
         )
-
-
-class MenuContent(PopupContent):
-    """A native popover of items, whose script moves through them."""
-
-    _role: ClassVar[str | None] = "menu"
-
-    _script: ClassVar[tuple[str, ...]] = (
-        "menu",
-        "menuSync",
-        "menuEvent",
-        "onBeforeToggle",
-        "onToggle",
-        "onKeyDown",
-        "onClick",
-        "onPointerMove",
-        "onPointerLeave",
-        "onBlur",
-    )
-
-    @classmethod
-    def create(cls, *children: Any, **props: Any) -> Component:
-        """Create a menu, its items inside the element that scrolls them.
-
-        Args:
-            *children: The items.
-            **props: The properties of the menu.
-
-        Returns:
-            The menu.
-        """
-        return super().create(
-            Part.create(
-                Part.create(*children, part="viewport", tag="div"),
-                part="scroll",
-                tag="div",
-            ),
-            **props,
-        )
-
-    def _post_init(self, *args, **kwargs):
-        """Initialize the menu, and give its items its look.
-
-        Args:
-            *args: Args to initialize the component.
-            **kwargs: Kwargs to initialize the component.
-        """
-        # Whether the menu has checkbox items, which leave room for a check.
-        self._indented: Any = None
-        super()._post_init(*args, **kwargs)
-        # The look the items of the menu take: its variant and its contrast.
-        self._look: tuple[Any, Any] = (
-            getattr(self, "variant", None),
-            getattr(self, "high_contrast", None),
-        )
-        self._join_items()
-
-    def _join_items(self) -> None:
-        """Give the items of the menu its look, those of its sub-menus too."""
-        indented = False
-        for member in descendants(self, (MenuItem, MenuContent), MenuContent):  # pyright: ignore[reportArgumentType]
-            if isinstance(member, MenuSubContent):
-                member._inherit(self)
-            elif isinstance(member, MenuItem):
-                member._join(self)
-                indented = indented or isinstance(member, MenuCheckboxItem)
-        self._indented = indented
-        self._merge_styles()  # pyright: ignore[reportAttributeAccessIssue]
-
-    def _exclude_props(self) -> list[str]:
-        """Keep the props that are no attributes off the element.
-
-        Returns:
-            The props read as styles, and the ones the menu renders itself.
-        """
-        return [*super()._exclude_props(), "loop", "as_child"]
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the menu.
-
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag: a popover with the role of a menu, which says whether
-            its arrows go round.
-        """
-        tag = super()._render(props)
-        loop = getattr(self, "loop", None)
-        return tag if loop is None else tag.add_props(**{"data-loop": loop})
-
-
-class MenuSub(PopupRoot):
-    """Contains all the parts of a submenu."""
-
-    _prefix: ClassVar[str] = "rx-menu-sub"
-
-
-class MenuSubContent(MenuContent):
-    """The component that pops out when a submenu is open."""
-
-    styles: ClassVar[ComponentStyles] = MENU_SUB_CONTENT
-
-    def _inherit(self, menu: MenuContent) -> None:
-        """Take the look of the menu the sub-menu opens from, as in Radix.
-
-        Args:
-            menu: The content of that menu.
-        """
-        self._look = menu._look
-        self.size = getattr(menu, "size", None)
-        self._join_items()
-
-
-class MenuPoint(UIComponent):
-    """Where a context menu opens: an element of no size its script moves to the pointer."""
-
-    tag = "span"
-
-    styles: ClassVar[ComponentStyles] = {
-        "base": {
-            "position": "fixed",
-            "width": "0",
-            "height": "0",
-            "pointer_events": "none",
-        }
-    }
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the point.
-
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag: nothing to assistive technology.
-        """
-        return super()._render(props).add_props(**{"aria-hidden": True})
-
-
-def at_point(content: Component) -> Component:
-    """Put a menu after the point it opens at.
-
-    Args:
-        content: The menu.
-
-    Returns:
-        The point, then the menu.
-    """
-    return Fragment.create(MenuPoint.create(), content)

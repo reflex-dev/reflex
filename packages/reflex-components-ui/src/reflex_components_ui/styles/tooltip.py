@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from reflex_components_ui import tokens
 from reflex_components_ui.style import ComponentStyles, unchecked
-from reflex_components_ui.styles.popup import OPEN, POPUP, placements
+from reflex_components_ui.styles.popup import ENDING, POPUP, placed
 from reflex_components_ui.styles.typography import SIZE
 
 _MOTION = "@media (prefers-reduced-motion: no-preference)"
@@ -15,10 +15,9 @@ _MOTION = "@media (prefers-reduced-motion: no-preference)"
 OFFSET_DEFAULT = 4
 ARROW = 5
 
-TOOLTIP: ComponentStyles = {
+TOOLTIP: ComponentStyles = placed({
     "base": unchecked({
         **POPUP,
-        # The text of the page around it, not the one of a native popover.
         "color": "inherit",
         "overflow": "visible",
         "box_sizing": "border-box",
@@ -29,15 +28,13 @@ TOOLTIP: ComponentStyles = {
         # It comes in, and is gone at once.
         "transition_duration": {
             "default": "0s",
-            _MOTION: {"default": "0s", OPEN: "140ms"},
+            _MOTION: {"default": "140ms", ENDING: "0s"},
         },
     }),
     "variants": {
         # A tooltip the pointer cannot rest on lets it through.
         "disable_hoverable_content": {"true": {"pointer_events": "none"}},
     },
-    "defaults": {"side": "top", "align": "center"},
-    "compound": placements(f"{OFFSET_DEFAULT + ARROW}px"),
     "parts": {
         "text": {
             "base": unchecked({
@@ -51,4 +48,4 @@ TOOLTIP: ComponentStyles = {
             }),
         },
     },
-}
+})

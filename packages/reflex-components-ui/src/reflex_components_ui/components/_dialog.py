@@ -24,10 +24,10 @@ from reflex_components_ui.components._sdk import (
 )
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.dialog import (
+    DIALOG_BACKDROP,
+    DIALOG_CONTENT,
     DIALOG_DESCRIPTION,
     DIALOG_TITLE,
-    SDK_DIALOG_BACKDROP,
-    SDK_DIALOG_CONTENT,
 )
 
 # The heading of the first level a title renders as, as in Radix Themes.
@@ -56,13 +56,13 @@ class DialogBackdropBase(SDKPart):
     A press on it is a press outside the dialog.
     """
 
-    styles: ClassVar[ComponentStyles] = SDK_DIALOG_BACKDROP
+    styles: ClassVar[ComponentStyles] = DIALOG_BACKDROP
 
 
 class DialogContentBase(PopupContentPart):
     """The content of a dialog: its panel, after what is drawn over the page."""
 
-    styles: ClassVar[ComponentStyles] = SDK_DIALOG_CONTENT
+    styles: ClassVar[ComponentStyles] = DIALOG_CONTENT
 
     # The part drawn over the page behind the panel, or None for none.
     _backdrop: ClassVar[type[SDKPart] | None] = None

@@ -17,7 +17,7 @@ SIDES = ["top", "right", "bottom", "left"]
 ALIGNS = ["start", "center", "end"]
 OPEN = "open"
 # A tooltip that is shown, in either system.
-SHOWN = ".rt-TooltipContent, [role=tooltip]:popover-open"
+SHOWN = ".rt-TooltipContent, [role=tooltip][data-open]"
 LONG = (
     "A tooltip with more to say than one line holds, which wraps where a "
     "tooltip is as wide as it may be."
@@ -108,14 +108,19 @@ MATRIX = Matrix(
     crop="stage",
     target="button",
     parts={
-        "content": (in_page(".rt-TooltipContent"), "[role=tooltip]:popover-open"),
-        "text": (in_page(".rt-TooltipText"), "[role=tooltip]:popover-open > p"),
+        "content": (in_page(".rt-TooltipContent"), "[role=tooltip][data-open]"),
+        "text": (in_page(".rt-TooltipText"), "[role=tooltip][data-open] > p"),
     },
     states={
         OPEN: State(
             enter=_show,
             leave=_hide,
-            matches=":is([data-state='delayed-open'], [data-state='instant-open'])",
+            # The trigger of UI SDK says nothing of its tooltip, which comes
+            # right after it.
+            matches=(
+                ":is([data-state='delayed-open'], [data-state='instant-open'],"
+                " :has(+ [role=tooltip][data-open]))"
+            ),
         )
     },
     # Held to a threshold of zero, and to the arrow: the tooltip of Radix has
@@ -222,7 +227,7 @@ CONTRACT = Contract(component="tooltip", render=_contract)
 
 # The text of each tooltip that is shown.
 SHOWING = (
-    "[...document.querySelectorAll('.rt-TooltipContent, [role=tooltip]:popover-open')]"
+    "[...document.querySelectorAll('.rt-TooltipContent, [role=tooltip][data-open]')]"
     ".map(tooltip => tooltip.querySelector('p').textContent)"
 )
 # What describes an element to assistive technology, by its id.

@@ -46,6 +46,9 @@ PANEL_STYLE = {
 def _walk(component: Any) -> Iterator[Any]:
     """Walk a tree of components, parents before children.
 
+    A part of UI SDK rendered as its child, such as the trigger of a
+    tooltip, holds that child apart from its children.
+
     Args:
         component: The root.
 
@@ -53,6 +56,9 @@ def _walk(component: Any) -> Iterator[Any]:
         Each component of the tree.
     """
     yield component
+    rendered_as = getattr(component, "_child", None)
+    if rendered_as is not None:
+        yield from _walk(rendered_as)
     for child in getattr(component, "children", ()):
         yield from _walk(child)
 

@@ -1,4 +1,9 @@
-"""A hover card: a native ``popover`` that opens under the pointer and with the focus."""
+"""A hover card: the parts of ``@ui-sdk/react/hover-card``, in the look of Radix Themes.
+
+UI SDK opens the card when the pointer rests on its trigger or the focus
+reaches it, keeps it open while the pointer is on its way to the card, and
+places it beside the trigger.
+"""
 
 from __future__ import annotations
 
@@ -10,7 +15,13 @@ from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.el import elements
 
-from reflex_components_ui.components._popup import HoverContent, HoverTrigger, PopupRoot
+from reflex_components_ui.components._sdk import (
+    COLLISION_PADDING,
+    PlacedContent,
+    PopupRootPart,
+    SDKPart,
+    entry,
+)
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.hover_card import HOVER_CARD_CONTENT
 
@@ -20,11 +31,22 @@ from reflex_components_ui.styles.hover_card import HOVER_CARD_CONTENT
 _OPEN_DELAY = 200
 _CLOSE_DELAY = 150
 
+_LIBRARY = entry("hover-card")
 
-class HoverCardRoot(PopupRoot):
+
+class HoverCardRoot(PopupRootPart):
     """For sighted users to preview content available behind a link."""
 
-    _prefix: ClassVar[str] = "rx-hover-card"
+    library = _LIBRARY
+
+    tag = "HoverCard"
+
+    _sdk_names: ClassVar[dict[str, str]] = {"openDelay": "delay"}
+
+    _defaults: ClassVar[dict[str, Any]] = {
+        "delay": _OPEN_DELAY,
+        "closeDelay": _CLOSE_DELAY,
+    }
 
     default_open: Var[bool] = field(
         doc="The open state of the hover card when it is initially rendered. Use when you do not need to control its open state."
@@ -47,14 +69,32 @@ class HoverCardRoot(PopupRoot):
     )
 
 
-class HoverCardTrigger(HoverTrigger):
-    """Wraps the link that will open the hover card."""
+class HoverCardTrigger(SDKPart):
+    """Wraps the link that will open the hover card: it is rendered as it."""
+
+    library = _LIBRARY
+
+    tag = "HoverCardTrigger"
+
+    _renders_child: ClassVar[bool] = True
 
 
-class HoverCardContent(HoverContent, elements.Div):
+class HoverCardContent(PlacedContent, elements.Div):
     """Contains the content of the open hover card."""
 
+    library = _LIBRARY
+
+    tag = "HoverCardContent"
+
     styles: ClassVar[ComponentStyles] = HOVER_CARD_CONTENT
+
+    # Where Radix Themes places a hover card.
+    _placement: ClassVar[dict[str, Any]] = {
+        "side": "bottom",
+        "align": "start",
+        "sideOffset": 8,
+        "collisionPadding": COLLISION_PADDING,
+    }
 
     side: Var[Responsive[Literal["top", "right", "bottom", "left"]]] = field(
         doc="The preferred side of the trigger to render against when open. Will be reversed when collisions occur and avoidCollisions is enabled."
@@ -90,21 +130,19 @@ class HoverCardContent(HoverContent, elements.Div):
         doc='Hovercard size "1" - "3"'
     )
 
-    def _join(self, root: PopupRoot, name: Any, on_open_change: Any) -> None:
-        """Take the name of the card, whether it is open, and its delays.
+    def _exclude_props(self) -> list[str]:
+        """Keep the props of the placement of Radix that UI SDK does not have off.
 
-        Args:
-            root: The hover card the content is in.
-            name: The id of the card.
-            on_open_change: What the card does when it opens or closes.
+        Returns:
+            The props read as styles, and those UI SDK does without: it always
+            keeps a card in the viewport.
         """
-        super()._join(root, name, on_open_change)  # pyright: ignore[reportAttributeAccessIssue]
-        for attribute, prop, default in (
-            ("data-open-delay", "open_delay", _OPEN_DELAY),
-            ("data-close-delay", "close_delay", _CLOSE_DELAY),
-        ):
-            delay = getattr(root, prop, None)
-            self._popup[attribute] = default if delay is None else delay  # pyright: ignore[reportAttributeAccessIssue]
+        return [
+            *super()._exclude_props(),
+            "avoid_collisions",
+            "sticky",
+            "hide_when_detached",
+        ]
 
 
 class HoverCard(ComponentNamespace):

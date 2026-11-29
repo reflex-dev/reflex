@@ -8,7 +8,7 @@ from reflex_components_ui import tokens
 from reflex_components_ui.style import ComponentStyles, unchecked
 from reflex_components_ui.styles.appearance import by_appearance
 from reflex_components_ui.styles.button import _CLASSIC_DISABLED_SHADOW
-from reflex_components_ui.styles.popup import OPENS, SDK_POPUP
+from reflex_components_ui.styles.popup import OPENS, POPUP
 from reflex_components_ui.tokens import Step9
 
 accent, gray, white, black = tokens.accent, tokens.gray, tokens.white, tokens.black
@@ -355,7 +355,7 @@ _ROW: dict[str, Any] = {
 
 SELECT_CONTENT: ComponentStyles = {
     "base": unchecked({
-        **SDK_POPUP,
+        **POPUP,
         "color": gray[12],
         "font_family": tokens.default.font_family,
         "font_weight": tokens.font_weight.regular,

@@ -1,31 +1,37 @@
-"""A context menu: a native ``popover`` of items, at the pointer that asks for it."""
+"""A context menu: the parts of ``@ui-sdk/react/menu``, at the pointer that asks for it.
+
+UI SDK opens the menu on a right click, a long press, Shift+F10 or the
+context-menu key over its area, beside the pointer, and does the rest of
+what a dropdown menu does.
+"""
 
 from __future__ import annotations
 
 from typing import Any, ClassVar, Literal
 
-from reflex_base.components.component import Component, ComponentNamespace, field
+from reflex_base.components.component import ComponentNamespace, field
+from reflex_base.components.tags import CommonTag
 from reflex_base.event import EventHandler, no_args_event_spec, passthrough_event_spec
 from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 
 from reflex_components_ui.components._menu import (
-    MenuArea,
+    LIBRARY,
     MenuCheckboxItem,
     MenuContent,
     MenuGroup,
     MenuItem,
     MenuLabel,
+    MenuRoot,
     MenuSeparator,
-    MenuSub,
     MenuSubContent,
     MenuSubTrigger,
-    at_point,
+    raised,
 )
-from reflex_components_ui.components._popup import PopupRoot
+from reflex_components_ui.components._sdk import COLLISION_PADDING, SDKPart
 from reflex_components_ui.components.radio_group import HighLevelRadioGroup
 from reflex_components_ui.style import ComponentStyles
-from reflex_components_ui.styles.menu import CONTEXT_MENU_CONTENT
+from reflex_components_ui.styles.menu import MENU_CONTENT
 from reflex_components_ui.themes import LiteralAccentColor
 
 LiteralDirType = Literal["ltr", "rtl"]
@@ -48,10 +54,10 @@ LiteralCheckboxSize = Literal["1", "2", "3"]
 LiteralCheckboxVariant = Literal["classic", "surface", "soft"]
 
 
-class ContextMenuRoot(PopupRoot):
+class ContextMenuRoot(MenuRoot):
     """Menu representing a set of actions, displayed at the origin of a pointer right-click or long-press."""
 
-    _prefix: ClassVar[str] = "rx-context-menu"
+    tag = "Menu"
 
     modal: Var[bool] = field(
         doc="The modality of the context menu. When set to true, interaction with outside elements will be disabled and only menu content will be visible to screen readers."
@@ -66,8 +72,14 @@ class ContextMenuRoot(PopupRoot):
     )
 
 
-class ContextMenuTrigger(MenuArea):
-    """Wraps the element that will open the context menu."""
+class ContextMenuTrigger(SDKPart):
+    """Wraps the element that will open the context menu: it is rendered as it."""
+
+    library = LIBRARY
+
+    tag = "MenuContextTrigger"
+
+    _renders_child: ClassVar[bool] = True
 
     disabled: Var[bool] = field(doc="Whether the trigger is disabled")
 
@@ -75,7 +87,17 @@ class ContextMenuTrigger(MenuArea):
 class ContextMenuContent(MenuContent):
     """The component that pops out when the context menu is open."""
 
-    styles: ClassVar[ComponentStyles] = CONTEXT_MENU_CONTENT
+    tag = "MenuContent"
+
+    styles: ClassVar[ComponentStyles] = MENU_CONTENT
+
+    # Where Radix Themes places a context menu: beside the pointer.
+    _placement: ClassVar[dict[str, Any]] = {
+        "side": "right",
+        "align": "start",
+        "sideOffset": 2,
+        "collisionPadding": COLLISION_PADDING,
+    }
 
     size: Var[Responsive[LiteralSizeType]] = field(
         doc='Dropdown Menu Content size "1" - "2"'
@@ -157,22 +179,27 @@ class ContextMenuContent(MenuContent):
         doc="Fired when the pointer interacts outside the context menu."
     )
 
-    @classmethod
-    def create(cls, *children: Any, **props: Any) -> Component:
-        """Create a context menu, after the point it opens at.
+    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
+        """Render the menu, placed as Radix Themes places a context menu.
 
         Args:
-            *children: The items.
-            **props: The properties of the menu.
+            props: The props to render (if None, then use get_props).
 
         Returns:
-            The point, then the menu.
+            The tag, as far up as the padding of the menu where it is given no
+            offset along the pointer, so that the text of its first item is at
+            the pointer.
         """
-        return at_point(super().create(*children, **props))
+        tag = super()._render(props)
+        if self.align_offset is not None:
+            return tag
+        return tag.add_props(alignOffset=raised(self.size))
 
 
-class ContextMenuSub(MenuSub):
+class ContextMenuSub(MenuRoot):
     """Contains all the parts of a submenu."""
+
+    tag = "MenuSub"
 
     open: Var[bool] = field(
         doc="The controlled open state of the submenu. Must be used in conjunction with `on_open_change`."

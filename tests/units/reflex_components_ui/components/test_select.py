@@ -94,7 +94,7 @@ def test_select(ui_plugin: UIPlugin):
         [
             (
                 "SelectTrigger",
-                ["className:sx_5ea0b69884_c"],
+                ["className:sx_590c531cfc_c"],
                 [
                     (
                         "SelectValue",
@@ -109,7 +109,7 @@ def test_select(ui_plugin: UIPlugin):
                 [
                     'align:"start"',
                     "alignItemWithTrigger:true",
-                    "className:sx_1a5dfc1f84_c",
+                    "className:sx_16a9d4ef9b_c",
                     "collisionPadding:10",
                     'side:"bottom"',
                     "sideOffset:4",
@@ -144,14 +144,14 @@ def test_select_of_a_list(ui_plugin: UIPlugin):
         [
             (
                 "SelectTrigger",
-                ["className:sx_d728ce29c0_c"],
+                ["className:sx_812cedac46_c"],
                 [("SelectValue", ["className:sx_94480a599d_c"], []), ("svg",)],
             ),
             (
                 "SelectContent",
                 [
                     'align:"start"',
-                    "className:sx_1f65a63af7_c",
+                    "className:sx_42734c738f_c",
                     "collisionPadding:10",
                     'side:"bottom"',
                     "sideOffset:4",

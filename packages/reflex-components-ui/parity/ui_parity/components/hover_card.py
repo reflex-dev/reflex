@@ -19,10 +19,10 @@ SIDES = ["top", "right", "bottom", "left"]
 ALIGNS = ["start", "center", "end"]
 OPEN = "open"
 # A hover card that is shown, in either system.
-SHOWN = ".rt-HoverCardContent, [data-rx-popup]:popover-open"
+SHOWN = ".rt-HoverCardContent, [data-slot=hover-card-content][data-open]"
 # The card that is open, in each system: Radix renders it at the end of the
 # page, rx.ui right after its trigger.
-CARD = (in_page(".rt-HoverCardContent"), "[data-rx-popup]:popover-open")
+CARD = (in_page(".rt-HoverCardContent"), "[data-slot=hover-card-content][data-open]")
 
 
 def _card(namespace: Any) -> list[Any]:
@@ -158,7 +158,9 @@ MATRIX = Matrix(
         "link": (f"{CARD[0]} a", f"{CARD[1]} a"),
     },
     states={
-        OPEN: State(enter=_show, leave=_hide, matches="[data-state='open']"),
+        OPEN: State(
+            enter=_show, leave=_hide, matches=":is([data-state='open'], [data-open])"
+        ),
         FOCUS_VISIBLE: State(
             enter=_focus_card, leave=_blur_card, matches=":focus-visible"
         ),

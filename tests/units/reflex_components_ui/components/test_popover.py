@@ -80,7 +80,7 @@ def test_popover(ui_plugin: UIPlugin):
                 "PopoverContent",
                 [
                     'align:"start"',
-                    "className:sx_cdfecf0b21_c",
+                    "className:sx_85c95c6603_c",
                     "collisionPadding:10",
                     'side:"top"',
                     "sideOffset:12",

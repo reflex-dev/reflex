@@ -6,13 +6,7 @@ from typing import Any
 
 from reflex_components_ui import tokens
 from reflex_components_ui.style import ComponentStyles, CompoundStyle, unchecked
-from reflex_components_ui.styles.popup import (
-    POPUP,
-    placed,
-    placement,
-    placements,
-    sdk_popup,
-)
+from reflex_components_ui.styles.popup import POPUP, placed
 from reflex_components_ui.tokens import Step9
 
 # What the content of a menu hands its items, as Radix Themes names them.
@@ -32,9 +26,6 @@ _SHORTCUT = "--rx-menu-shortcut-color"
 _CHEVRON = "--rx-menu-chevron-color"
 _CHECK = "--rx-menu-check"
 
-# An item the focus is on is the one Radix highlights: the pointer moves the
-# focus to the item under it.
-HIGHLIGHTED = ":focus"
 _DISABLED = "[aria-disabled='true']"
 # A label right after an item.
 _AFTER_ITEM = ":is(:is([role=menuitem], [role=menuitemcheckbox]) + *)"
@@ -132,13 +123,6 @@ _CONTENT_BASE: dict[str, Any] = {
     "outline_style": "none",
 }
 
-# As far up as the padding of an item, for its text to be at the pointer or
-# at the item it opens from.
-_RAISED = {
-    size: unchecked({**style, "--rx-popup-shift": f"-{4 * int(size)}px"})
-    for size, style in _SIZES.items()
-}
-
 
 def _content(
     base: dict[str, Any],
@@ -201,26 +185,10 @@ def _content(
     }
 
 
-DROPDOWN_MENU_CONTENT = _content(
-    _CONTENT_BASE, _SIZES, {"side": "bottom", "align": "start"}, placements("4px")
-)
+# A dropdown menu and a context menu, which UI SDK places, and a sub-menu.
+MENU_CONTENT = placed(_content(_CONTENT_BASE, _SIZES, {}, []))
 
-CONTEXT_MENU_CONTENT = _content(
-    _CONTENT_BASE, _RAISED, {"side": "right", "align": "start"}, placements("2px")
-)
-
-MENU_SUB_CONTENT = _content(
-    {**_CONTENT_BASE, **placement("right", "start", "1px")}, _RAISED, {}, []
-)
-
-
-# The content of a menu of UI SDK, which places it: no taller than the room
-# it measures, which it says in `--available-height`.
-_SDK_CONTENT_BASE = sdk_popup(_CONTENT_BASE)
-
-SDK_DROPDOWN_MENU_CONTENT = placed(_content(_SDK_CONTENT_BASE, _SIZES, {}, []))
-
-SDK_MENU_SUB_CONTENT = _content(_SDK_CONTENT_BASE, _RAISED, {}, [])
+MENU_SUB_CONTENT = _content(_CONTENT_BASE, _SIZES, {}, [])
 
 
 def _item(highlighted: str, open_: str) -> ComponentStyles:
@@ -372,10 +340,8 @@ def _item(highlighted: str, open_: str) -> ComponentStyles:
     }
 
 
-# The items of the menus whose script moves the focus, and those of UI SDK,
-# which highlights an item, the one the focus is on or under the pointer.
-MENU_ITEM = _item(HIGHLIGHTED, "[data-state='open']")
-SDK_MENU_ITEM = _item("[data-highlighted]", "[data-open]")
+# An item UI SDK highlights: the one the focus is on, or under the pointer.
+MENU_ITEM = _item("[data-highlighted]", "[data-open]")
 
 
 MENU_LABEL: ComponentStyles = {
