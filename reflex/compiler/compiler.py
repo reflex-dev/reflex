@@ -260,8 +260,9 @@ def _resolve_default_color_mode(theme: Component | None) -> str:
     """Resolve the app's compile-time default color mode.
 
     An explicit theme appearance ("light"/"dark") takes precedence over the
-    ``Config.default_color_mode`` option; "inherit", no appearance, or a
-    non-literal appearance Var falls back to the config value.
+    ``Config.default_color_mode`` option, the one of the Radix theme over the
+    one of the rx.ui theme of a configured ``UIPlugin``; "inherit", no
+    appearance, or a non-literal appearance Var falls back to the config value.
 
     Args:
         theme: The top-level app theme, if any.
@@ -269,6 +270,7 @@ def _resolve_default_color_mode(theme: Component | None) -> str:
     Returns:
         One of "system", "light", or "dark".
     """
+    config = get_config()
     appearance = getattr(theme, "appearance", None)
     if appearance is not None:
         appearance_var = LiteralVar.create(appearance)
@@ -277,7 +279,17 @@ def _resolve_default_color_mode(theme: Component | None) -> str:
             and appearance_var._var_value != "inherit"
         ):
             return appearance_var._var_value
-    return get_config().default_color_mode
+    # A configured UIPlugin has imported its module, which is an optional extra:
+    # without it in sys.modules no plugin of the config can be one.
+    ui_plugin_module = sys.modules.get("reflex_components_ui.plugin")
+    if ui_plugin_module is not None:
+        ui_plugin: type[UIPlugin] = ui_plugin_module.UIPlugin
+        for plugin in config.plugins:
+            if isinstance(plugin, ui_plugin):
+                if plugin.theme.appearance != "inherit":
+                    return plugin.theme.appearance
+                break
+    return config.default_color_mode
 
 
 def _compile_contexts(
@@ -929,6 +941,8 @@ def purge_web_pages_dir():
 
 
 if TYPE_CHECKING:
+    from reflex_components_ui.plugin import UIPlugin
+
     from reflex.app import App, ComponentCallable, UnevaluatedPage
 
 

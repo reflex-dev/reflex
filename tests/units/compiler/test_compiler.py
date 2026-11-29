@@ -5,8 +5,9 @@ import os
 import re
 import shutil
 import sys
+from collections.abc import Sequence
 from pathlib import Path, PureWindowsPath
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from pytest_mock import MockerFixture
@@ -22,7 +23,7 @@ from reflex_base.components.memo import MEMOS
 from reflex_base.constants.base import LiteralColorMode
 from reflex_base.constants.compiler import PageNames
 from reflex_base.environment import environment
-from reflex_base.plugins import CompileContext, CompilerHooks, PageContext
+from reflex_base.plugins import CompileContext, CompilerHooks, PageContext, Plugin
 from reflex_base.plugins.sitemap import SitemapPlugin
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import memo_paths
@@ -39,6 +40,7 @@ from reflex_components_core.base import Description, document
 from reflex_components_core.base.document import Links, Scripts
 from reflex_components_core.el.elements.metadata import Head, Link, Meta
 from reflex_components_core.el.elements.other import Html
+from reflex_components_ui.plugin import UIPlugin
 
 import reflex as rx
 from reflex.app import default_backend_exception_handler
@@ -1046,7 +1048,9 @@ def test_compile_detects_dynamic_components(
     assert compile_libraries.call_args == mocker.call(dynamic_components=dynamic)
 
 
-def _mock_config_color_mode(mocker: MockerFixture, mode: LiteralColorMode) -> None:
+def _mock_config_color_mode(
+    mocker: MockerFixture, mode: LiteralColorMode, plugins: Sequence[Plugin] = ()
+) -> None:
     """Point the compiler's get_config at a fresh config with the given mode.
 
     Builds a standalone Config rather than mutating the shared singleton so the
@@ -1055,10 +1059,12 @@ def _mock_config_color_mode(mocker: MockerFixture, mode: LiteralColorMode) -> No
     Args:
         mocker: Pytest mocker fixture.
         mode: The default color mode to configure.
+        plugins: The plugins of the config.
     """
     config = rx.Config(
         app_name="test_default_color_mode",
         default_color_mode=mode,
+        plugins=list(plugins),
         _skip_plugins_checks=True,
     )
     mocker.patch("reflex.compiler.compiler.get_config", return_value=config)
@@ -1138,6 +1144,36 @@ def test_resolve_default_color_mode(
 ):
     """The resolved default matches theme appearance, else the config default."""
     _mock_config_color_mode(mocker, config_mode)
+
+    assert compiler._resolve_default_color_mode(theme) == expected
+
+
+@pytest.mark.parametrize(
+    ("theme", "ui_appearance", "expected"),
+    [
+        # Without a Radix theme, the appearance of the rx.ui theme pins the mode.
+        (None, "dark", "dark"),
+        (None, "light", "light"),
+        (None, "inherit", "system"),
+        # A Radix theme that inherits leaves it to the rx.ui theme.
+        (rx.theme(appearance="inherit"), "dark", "dark"),
+        (rx.theme(), "light", "light"),
+        # An explicit Radix appearance wins.
+        (rx.theme(appearance="light"), "dark", "light"),
+    ],
+)
+def test_resolve_default_color_mode_reads_the_ui_theme(
+    theme: Component | None,
+    ui_appearance: Literal["inherit", "light", "dark"],
+    expected: str,
+    mocker: MockerFixture,
+):
+    """The appearance of the UIPlugin theme sets the default color mode."""
+    _mock_config_color_mode(
+        mocker,
+        "system",
+        [UIPlugin(theme=rx.ui.Theme(appearance=ui_appearance))],
+    )
 
     assert compiler._resolve_default_color_mode(theme) == expected
 

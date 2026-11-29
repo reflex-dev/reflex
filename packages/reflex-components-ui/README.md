@@ -775,8 +775,9 @@ rx.ui.theme(preview(), accent_color=Settings.accent)
   gzipped CSS and 0.5 kB of gzipped javascript more than a literal accent,
   where the theme of the app, one accent and one gray, is 4.6 kB of gzipped
   CSS. The theme of the app is compiled ahead of time and takes literals only.
-- The appearance of the theme of the app pins the page to it. It does not
-  change the color mode the app starts in, which `default_color_mode` sets.
+- The appearance of the theme of the app pins the page to it, and is the
+  color mode the app starts in, over `default_color_mode`, unless the theme
+  of Radix Themes names an appearance of its own.
 - A theme held in state is a compile error: its code never reaches StyleX.
 
 `rx.ui.tokens` names every design token. A token is the `var()` of a custom
