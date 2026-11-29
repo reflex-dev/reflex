@@ -161,15 +161,18 @@ class Result:
                 path.relative_to(root) if root and path.is_relative_to(root) else path
             )
             shown = name.as_posix().lstrip("/")
+            # Lines without their endings: the diff is printed with the
+            # newlines of the terminal, whatever the ones of the file.
             out.extend(
                 difflib.unified_diff(
-                    old.splitlines(keepends=True),
-                    new.splitlines(keepends=True),
+                    old.splitlines(),
+                    new.splitlines(),
                     f"a/{shown}",
                     f"b/{shown}",
+                    lineterm="",
                 )
             )
-        return "".join(out)
+        return "".join(f"{line}\n" for line in out)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -455,6 +458,10 @@ class _Source:
         self.path = path
         self.data = data
         self.lines = data.splitlines(keepends=True)
+        # The line ending the lines it writes take: the one of its first line.
+        self.newline = (
+            "\r\n" if self.lines[:1] and self.lines[0].endswith(b"\r\n") else "\n"
+        )
         self.starts = [0]
         for line in self.lines:
             self.starts.append(self.starts[-1] + len(line))
@@ -537,8 +544,11 @@ class _Source:
         Args:
             start: The offset of its first byte.
             end: The offset after its last byte.
-            text: What replaces it.
+            text: What replaces it, its lines ending as those of any file
+                do: they end as the lines of this one.
         """
+        if self.newline != "\n":
+            text = text.replace("\r\n", "\n").replace("\n", self.newline)
         self.edits.append(_Edit(start, end, text.encode()))
 
     def apply(self, start: int = 0, end: int | None = None) -> str:

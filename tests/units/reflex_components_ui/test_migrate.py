@@ -27,36 +27,42 @@ CASES = {
 }
 
 
-def _fixture(source: Path) -> dict[str, str]:
+# The line endings an app is written with: a checkout on Windows may turn the
+# ones of the fixtures into CRLF.
+NEWLINES = {"lf": "\n", "crlf": "\r\n"}
+
+
+def _fixture(source: Path, newline: str = "\n") -> dict[str, str]:
     """Read a tree of fixture files.
 
     Args:
         source: The fixture tree.
+        newline: The line ending to give every line.
 
     Returns:
         The text of every file, by its path relative to the tree without the
         ``.txt``.
     """
     return {
-        file
-        .relative_to(source)
-        .as_posix()
-        .removesuffix(".txt"): file.read_bytes().decode()
+        file.relative_to(source).as_posix().removesuffix(".txt"): (
+            file.read_bytes().decode().replace("\r\n", "\n").replace("\n", newline)
+        )
         for file in sorted(source.rglob("*.txt"))
     }
 
 
-def _copy(source: Path, target: Path) -> dict[str, str]:
+def _copy(source: Path, target: Path, newline: str = "\n") -> dict[str, str]:
     """Copy a tree of fixture files, dropping their ``.txt``.
 
     Args:
         source: The fixture tree.
         target: Where the files go.
+        newline: The line ending to give every line.
 
     Returns:
         The text of every file, by its path relative to the tree.
     """
-    files = _fixture(source)
+    files = _fixture(source, newline)
     for name, text in files.items():
         (target / name).parent.mkdir(parents=True, exist_ok=True)
         (target / name).write_bytes(text.encode())
@@ -89,16 +95,20 @@ def _write(result: migrate.Result) -> None:
         path.write_bytes(new.encode())
 
 
+@pytest.mark.parametrize("newline", sorted(NEWLINES))
 @pytest.mark.parametrize("case", sorted(CASES))
-def test_fixture_app(case: str, tmp_path: Path):
+def test_fixture_app(case: str, newline: str, tmp_path: Path):
     """An app migrates to its expected files and report, and only once.
+
+    The lines the migration writes end as the lines of the file do.
 
     Args:
         case: The fixture app.
+        newline: The line endings of the app.
         tmp_path: Where the app is copied.
     """
-    expected = _copy(FIXTURES / case / "before", tmp_path)
-    expected.update(_fixture(FIXTURES / case / "after"))
+    expected = _copy(FIXTURES / case / "before", tmp_path, NEWLINES[newline])
+    expected.update(_fixture(FIXTURES / case / "after", NEWLINES[newline]))
     result = migrate.migrate([tmp_path], **CASES[case])
     _write(result)
     assert _tree(tmp_path) == expected
@@ -134,17 +144,25 @@ def test_files_without_their_rxconfig(tmp_path: Path):
     assert result.items == []
 
 
+@pytest.mark.parametrize("newline", sorted(NEWLINES))
 def test_main_check_and_diff(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    newline: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
 ):
     """--check changes nothing and fails, --diff prints the diff, and a run writes.
 
+    The diff is printed with the newlines of the terminal, whatever the line
+    endings of the files.
+
     Args:
+        newline: The line endings of the app.
         tmp_path: Where the app is copied.
         monkeypatch: Changes the working directory.
         capsys: Captures the output.
     """
-    files = _copy(FIXTURES / "app_theme" / "before", tmp_path)
+    files = _copy(FIXTURES / "app_theme" / "before", tmp_path, NEWLINES[newline])
     monkeypatch.chdir(tmp_path)
     assert migrate.main([".", "--check", "--diff"]) == 1
     assert _tree(tmp_path) == files
