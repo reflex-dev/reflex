@@ -123,21 +123,20 @@ UNITLESS: frozenset[str] = frozenset((
     "zoom",
 ))
 
+# The properties that also take a plain number, as columns takes a count,
+# though StyleX gives px to a number of theirs: their numbers go to it as text.
+COUNTS: frozenset[str] = frozenset((
+    "borderImage",
+    "boxFlex",
+    "boxFlexGroup",
+    "boxOrdinalGroup",
+    "columns",
+    "voiceBalance",
+))
+
 # The properties whose numbers are lengths: a number written as a string,
 # such as "3", is no value of theirs to the browser, and one StyleX gives px.
-# Those that also take a plain number, as columns takes a count, are not.
-_LENGTHS: frozenset[str] = (
-    NUMERIC_PROPS
-    - UNITLESS
-    - {
-        "borderImage",
-        "boxFlex",
-        "boxFlexGroup",
-        "boxOrdinalGroup",
-        "columns",
-        "voiceBalance",
-    }
-)
+_LENGTHS: frozenset[str] = NUMERIC_PROPS - UNITLESS - COUNTS
 
 # A number written as a string, other than zero, which needs no unit.
 BARE_NUMBER = re.compile(r"-?(?:[1-9]\d*(?:\.\d+)?|0?\.\d*[1-9]\d*)")
@@ -972,6 +971,8 @@ def _leaf(
         # ones written before the shorthand go, in this style as in earlier ones.
         _drop_replaced(out, replaces)
         replaced.extend(replaces)
+    if camel in COUNTS and (value.__class__ is int or value.__class__ is float):
+        value = str(value)
     _put(out, camel, path, value)
 
 

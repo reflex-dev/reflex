@@ -324,7 +324,7 @@ def _bare_lengths(names: tuple[str, ...], args: Any, kwargs: Any) -> tuple[str, 
         such as ``"4"``, that are lengths: the browser drops such a value of
         rx, and StyleX compiles it to ``4px``.
     """
-    from reflex_components_ui.style.lower import BARE_NUMBER, UNITLESS
+    from reflex_components_ui.style.lower import BARE_NUMBER, COUNTS, UNITLESS
 
     def numbers(value: Any) -> bool:
         """Tell whether a lowered value holds a number written as a string.
@@ -350,6 +350,7 @@ def _bare_lengths(names: tuple[str, ...], args: Any, kwargs: Any) -> tuple[str, 
         prop
         for prop, value in style.items()
         if prop not in UNITLESS
+        and prop not in COUNTS
         and not prop.startswith("--")
         and base.get(prop) != value
         and numbers(value)
@@ -651,6 +652,55 @@ def _insert_item(
     source.edit(end, end, separator + text)
 
 
+_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
+
+
+def _scope_names(
+    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda,
+) -> tuple[set[str], set[str]]:
+    """Find the names a function binds in its own scope, and those it reads.
+
+    The bodies of the functions and classes it holds are scopes of their own;
+    only their names are bound in it.
+
+    Args:
+        node: The function.
+
+    Returns:
+        The names it binds, and the names it reads.
+    """
+    arguments = node.args
+    bound = {
+        arg.arg
+        for arg in (
+            *arguments.posonlyargs,
+            *arguments.args,
+            arguments.vararg,
+            *arguments.kwonlyargs,
+            arguments.kwarg,
+        )
+        if arg is not None
+    }
+    used: set[str] = set()
+    stack: list[ast.AST] = (
+        list(node.body) if isinstance(node.body, list) else [node.body]
+    )
+    while stack:
+        child = stack.pop()
+        if isinstance(child, _SCOPES):
+            if not isinstance(child, ast.Lambda):
+                bound.add(child.name)
+            continue
+        if isinstance(child, ast.Name):
+            (used if isinstance(child.ctx, ast.Load) else bound).add(child.id)
+        elif isinstance(child, (ast.Import, ast.ImportFrom)):
+            bound.update(
+                alias.asname or alias.name.partition(".")[0] for alias in child.names
+            )
+        stack.extend(ast.iter_child_nodes(child))
+    return bound, used
+
+
 class _Analysis:
     """What the migration found in one Python file."""
 
@@ -785,12 +835,7 @@ class _Analysis:
         Args:
             node: The function.
         """
-        bound = {arg.arg for arg in ast.walk(node.args) if isinstance(arg, ast.arg)}
-        bound.update(
-            child.id
-            for child in ast.walk(node)
-            if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store)
-        )
+        bound, used = _scope_names(node)
         hidden_modules = self.modules & bound
         hidden_imports = {
             name: self.imported.pop(name) for name in bound & self.imported.keys()
@@ -804,6 +849,12 @@ class _Analysis:
                 f"{name} binds {', '.join(hidden)} itself: its uses of "
                 f"{'it' if len(hidden) == 1 else 'them'} are not migrated. "
                 "Check them by hand.",
+            )
+            # What it reaches through them may be Radix: keep its plugin.
+            self.radix.extend(
+                (node, f"{name} uses {hidden_name} of its own")
+                for hidden_name in hidden
+                if hidden_name in used
             )
         self.modules -= hidden_modules
         try:
