@@ -70,8 +70,9 @@ without it appearing in its arguments. What there is, and where it is pinned:
   the events the browser handles by itself. The compiled context module of
   such an app does not import `utils/state.js` at all: its event loop is
   `useLocalEventLoop` from `utils/event_loop.js`, which queues events through
-  the `runtime` registry `utils/state.js` fills when it loads, as a page with
-  an event handler makes it do, and loads it first otherwise.
+  the `runtime` registry `utils/state.js` fills when it loads: a page with an
+  event handler imports it, since `ReflexEvent` makes every event. It is not
+  imported lazily, which would add Vite's preload helper to every app.
   `tests/state_without_backend.test.js` covers that side.
 - **Script scope**: event code sent by the backend (`rx.call_script`, event
   callbacks) runs through `runScript` in `utils/state.js`, which compiles it

@@ -91,9 +91,10 @@ export const useEventRoute = () => {
  * are the ones the browser handles by itself (a redirect, a script, a
  * download), and nothing is ever sent.
  *
- * The events are queued by utils/state.js, which a page imports with its
- * event handlers, so it has registered `runtime.addLocalEvents` by the time
- * one fires. An event from anywhere else loads it first.
+ * The events are queued by utils/state.js: an event is made by its
+ * `ReflexEvent`, so the module has loaded, and registered
+ * `runtime.addLocalEvents`, by the time one is added. It is not imported
+ * lazily here: Vite would add its preload helper to every app.
  * @returns [addEvents, connectErrors], as useEventLoop does. connectErrors stays empty.
  */
 export const useLocalEventLoop = () => {
@@ -110,13 +111,8 @@ export const useLocalEventLoop = () => {
      * @param {any} event_actions The event actions of the trigger.
      * @returns {any} What the queue returns.
      */
-    (events, args, event_actions) => {
-      const add = () =>
-        runtime.addLocalEvents(events, args, event_actions, navigate, params);
-      return runtime.addLocalEvents
-        ? add()
-        : import("$/utils/state").then(add);
-    },
+    (events, args, event_actions) =>
+      runtime.addLocalEvents(events, args, event_actions, navigate, params),
     [],
   );
 

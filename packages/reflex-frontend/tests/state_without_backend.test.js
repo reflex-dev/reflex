@@ -228,8 +228,9 @@ test("with utils/socket.js loaded, the same names reach the connection", async (
   sessionStorage.clear();
 });
 
-test("the event loop of a root without utils/state.js loads it for its first event", async () => {
-  // The root of an app without state imports utils/event_loop.js alone.
+test("the event loop of a root without utils/state.js queues through what it registers", async () => {
+  // The root of an app without state imports utils/event_loop.js alone; a
+  // page imports utils/state.js with its first event handler.
   vi.resetModules();
   const eventLoop = await import("$/utils/event_loop");
   const registry = await import("$/utils/context-registry");
@@ -253,13 +254,17 @@ test("the event loop of a root without utils/state.js loads it for its first eve
   await act(async () => {
     root.render(createElement(MemoryRouter, null, createElement(Probe)));
   });
+  expect(() =>
+    mounted.addEvents([{ name: "_redirect", payload: { path: "/early" } }]),
+  ).toThrow(TypeError);
 
+  const page = await import("$/utils/state");
+  expect(Object.keys(eventLoop.runtime)).toEqual(["addLocalEvents"]);
   await act(async () =>
-    mounted.addEvents([{ name: "_redirect", payload: { path: "/later" } }]),
+    mounted.addEvents([page.ReflexEvent("_redirect", { path: "/later" })]),
   );
 
   expect(mounted.location.pathname).toBe("/later");
-  expect(Object.keys(eventLoop.runtime)).toEqual(["addLocalEvents"]);
   expect(mounted.connectErrors).toEqual([]);
   expect(loaded).toEqual([]);
   await act(async () => root.unmount());

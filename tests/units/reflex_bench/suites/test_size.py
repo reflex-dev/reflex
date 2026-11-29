@@ -33,8 +33,40 @@ INDEX = (
     '<script type="module" src="/assets/entry.client-BspSxdqQ.js"></script>'
     "</body></html>"
 )
+# The React Router manifest: what the browser loads for `/` besides the tags.
+MANIFEST = (
+    "window.__reactRouterManifest="
+    + json.dumps({
+        "entry": {
+            "module": "/assets/entry.client-BspSxdqQ.js",
+            "imports": ["/assets/chunk-5KNZJZUH-q9CrfzJj.js"],
+        },
+        "routes": {
+            "root": {
+                "id": "root",
+                "module": "/assets/root-Dn4kQ1aZ.js",
+                "imports": ["/assets/chunk-5KNZJZUH-q9CrfzJj.js"],
+            },
+            "routes/_index": {
+                "id": "routes/_index",
+                "parentId": "root",
+                "index": True,
+                "module": "/assets/_index-B_quYKgB.js",
+                "imports": [],
+            },
+            "routes/[counter]._index": {
+                "id": "routes/[counter]._index",
+                "parentId": "root",
+                "path": "counter",
+                "module": "/assets/_counter_._index-C9rBuGsa.js",
+                "imports": [],
+            },
+        },
+    })
+    + ";"
+).encode()
 INITIAL = {
-    "assets/manifest-7ec94961.js": b"window.__manifest={};" * 20,
+    "assets/manifest-7ec94961.js": MANIFEST,
     "assets/entry.client-BspSxdqQ.js": b"import{a}from'./chunk.js';a();" * 200,
     "assets/chunk-5KNZJZUH-q9CrfzJj.js": b"export const a=()=>1;" * 500,
     "assets/__reflex_global_styles-NccINl-w.css": b".rt-Button{color:red}" * 300,
@@ -44,6 +76,8 @@ OTHER = {
     "__spa-fallback.html": b"<!DOCTYPE html><html></html>",
     "logo.svg": b"<svg></svg>",
     "assets/_counter_._index-C9rBuGsa.js": b"export default 1;" * 40,
+    "assets/root-Dn4kQ1aZ.js": b"export const Layout=()=>null;" * 30,
+    "assets/_index-B_quYKgB.js": b"export default ()=>null;" * 25,
 }
 SIDECARS = {
     "index.html.gz": b"\x1f\x8b" * 30,
@@ -123,6 +157,40 @@ def test_initial_files_follow_the_page_order_once_each(tmp_path: Path):
     assert initial == set(extra["initial_files"])
 
 
+def test_the_first_page_scripts_are_the_manifest_and_its_modules_for_slash(
+    tmp_path: Path,
+):
+    values, extra = _measure(tmp_path)
+    # The entry, the root and the index route, each with its imports, once each;
+    # the route of /counter is not loaded for /.
+    assert extra["first_page_files"] == [
+        "assets/manifest-HASH.js",
+        "assets/entry.client-HASH.js",
+        "assets/chunk-5KNZJZUH-HASH.js",
+        "assets/root-HASH.js",
+        "assets/_index-HASH.js",
+    ]
+    loaded = (
+        "assets/manifest-7ec94961.js",
+        "assets/entry.client-BspSxdqQ.js",
+        "assets/chunk-5KNZJZUH-q9CrfzJj.js",
+        "assets/root-Dn4kQ1aZ.js",
+        "assets/_index-B_quYKgB.js",
+    )
+    assert values["first_page_js_gzip"] == sum(
+        _gzip_size({**INITIAL, **OTHER}[name]) for name in loaded
+    )
+
+
+def test_a_manifest_without_an_index_route_fails_clearly(tmp_path: Path):
+    app = _export(tmp_path)
+    manifest = app / ".web" / "build" / "client" / "assets" / "manifest-7ec94961.js"
+    manifest.write_bytes(MANIFEST.replace(b'"index": true, ', b""))
+    with pytest.raises(FileNotFoundError) as error:
+        size.measure_export(app, reflex_version="0.9.12")
+    assert str(error.value) == f"{manifest} lists no index route of the root"
+
+
 def test_sidecars_are_excluded_and_summed(tmp_path: Path):
     values, extra = _measure(tmp_path)
     assert extra["sidecar_bytes"] == sum(map(len, SIDECARS.values()))
@@ -132,7 +200,7 @@ def test_sidecars_are_excluded_and_summed(tmp_path: Path):
 
 def test_chunks_count_the_javascript_assets(tmp_path: Path):
     values, _ = _measure(tmp_path)
-    assert values["chunks"] == 4
+    assert values["chunks"] == 6
 
 
 def test_page_weight_sums_every_script_and_stylesheet(tmp_path: Path):
@@ -158,8 +226,8 @@ def test_page_weight_sums_every_script_and_stylesheet(tmp_path: Path):
     ) == (
         sum(map(_gzip_size, scripts)),
         sum(map(_gzip_size, sheets)),
-        7,
-        6,
+        9,
+        8,
         2,
     )
 
@@ -183,6 +251,8 @@ def test_the_breakdown_strips_hashes(tmp_path: Path):
         "assets/chunk-5KNZJZUH-HASH.js",
         "assets/__reflex_global_styles-HASH.css",
         "assets/_counter_._index-HASH.js",
+        "assets/root-HASH.js",
+        "assets/_index-HASH.js",
     }
     chunk = INITIAL["assets/chunk-5KNZJZUH-q9CrfzJj.js"]
     assert extra["files"]["assets/chunk-5KNZJZUH-HASH.js"] == {
@@ -313,7 +383,7 @@ def test_the_benchmark_declares_what_sample_returns(tmp_path: Path):
     export = size.ExportSize()
     export.build_time = 12.5
     result = bench.normalize(export.sample(ctx))
-    assert (result.values["chunks"], result.values["build_time"]) == (4, 12.5)
+    assert (result.values["chunks"], result.values["build_time"]) == (6, 12.5)
     assert result.extra is not None
     assert result.extra["reflex_version"] == ctx.subject.reflex_version
 
