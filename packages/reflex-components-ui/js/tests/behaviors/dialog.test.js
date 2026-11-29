@@ -320,8 +320,8 @@ test("a panel that does not slide out says it has, as one that slides out does",
   /** @type {{ transitionProperty: string, playState: string }[]} */
   let running = [];
   Object.assign(pad, { getAnimations: () => running });
-  /** @type {string[]} */
-  const ended = [];
+  const { on, seen: ended } = handlers();
+  dialogSync(dialog, null, on);
   dialog.addEventListener("transitionend", (event) =>
     ended.push(
       `${/** @type {HTMLElement} */ (event.target).id}:${
@@ -332,17 +332,26 @@ test("a panel that does not slide out says it has, as one that slides out does",
   press("open");
   press("close");
   // An engine that takes the dialog out of the top layer at once runs no
-  // transition as it closes: the panel is said to have slid out.
-  expect(ended).toEqual(["pad:transform"]);
+  // transition as it closes: the panel is said to have slid out, after the
+  // dialog has said it closed, as a transition that runs ends after it.
+  const once = [
+    "open:true",
+    "openAutoFocus",
+    "open:false",
+    "closeAutoFocus",
+    "pad:transform",
+  ];
+  expect(ended).toEqual(once);
   // Where the panel slides out, the browser says so when it has.
   running = [{ transitionProperty: "transform", playState: "running" }];
   press("open");
   press("close");
-  expect(ended).toEqual(["pad:transform"]);
+  const unsaid = ["open:true", "openAutoFocus", "open:false", "closeAutoFocus"];
+  expect(ended).toEqual([...once, ...unsaid]);
   // A panel without a transition of its transform says nothing.
   running = [];
   pad.style.transitionProperty = "opacity";
   press("open");
   press("close");
-  expect(ended).toEqual(["pad:transform"]);
+  expect(ended).toEqual([...once, ...unsaid, ...unsaid]);
 });

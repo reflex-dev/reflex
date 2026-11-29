@@ -150,9 +150,9 @@ export function dialogEvent(event) {
   }
   const { on, bound } = dialogs.get(dialog) ?? {};
   mark(dialog, false);
-  slidOut(dialog);
   if (!bound) on?.open?.(false);
   on?.closeAutoFocus?.();
+  slidOut(dialog);
 }
 
 /**

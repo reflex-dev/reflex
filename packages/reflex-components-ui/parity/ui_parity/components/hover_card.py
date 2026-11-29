@@ -102,6 +102,36 @@ def _hide(page: Page, target: Locator, point: Point) -> None:
     page.locator(SHOWN).first.wait_for(state="detached")
 
 
+def _focus_card(page: Page, target: Locator, point: Point) -> None:
+    """Focus the trigger of a card as the keyboard does, and wait for the card.
+
+    Radix opens the card a task after the focus, rx.ui at once: the capture
+    waits for either, as it does for the pointer.
+
+    Args:
+        page: The page.
+        target: The link.
+        point: The middle of the link.
+    """
+    # A key press makes the keyboard the page's input, so the focus that
+    # follows shows its ring.
+    page.keyboard.press("Tab")
+    target.focus()
+    page.locator(SHOWN).first.wait_for()
+
+
+def _blur_card(page: Page, target: Locator, point: Point) -> None:
+    """Take the focus off the trigger, and wait until the card is gone.
+
+    Args:
+        page: The page.
+        target: The link.
+        point: The middle of the link.
+    """
+    target.blur()
+    page.locator(SHOWN).first.wait_for(state="detached")
+
+
 MATRIX = Matrix(
     component="hover_card",
     render=_hover_card,
@@ -129,6 +159,9 @@ MATRIX = Matrix(
     },
     states={
         OPEN: State(enter=_show, leave=_hide, matches="[data-state='open']"),
+        FOCUS_VISIBLE: State(
+            enter=_focus_card, leave=_blur_card, matches=":focus-visible"
+        ),
     },
     # Held to a threshold of zero, and to the long card: the card of rx.ui
     # is no taller than the viewport and scrolls, and the browser draws the
