@@ -152,15 +152,16 @@ STYLED_MEMO_DECLARATIONS = [
 # each value, and the other is a plain solid button.
 ACTIONS_MEMO_DECLARATIONS = [
     (
-        'const sx_8d448f3b8d = stylex.create({ s: {"marginTop": "0", "marginRight'
+        'const sx_e93db4cb5c = stylex.create({ s: {"marginTop": "0", "marginRight'
         '": "0", "marginBottom": "0", "marginLeft": "0", "paddingTop": "0", "padd'
         'ingRight": "var(--space-3)", "paddingBottom": "0", "paddingLeft": "var(-'
         '-space-3)", "borderTopWidth": "0", "borderRightWidth": "0", "borderBotto'
         'mWidth": "0", "borderLeftWidth": "0", "borderTopStyle": "none", "borderR'
         'ightStyle": "none", "borderBottomStyle": "none", "borderLeftStyle": "non'
         'e", "backgroundColor": {"default": "var(--accent-9)", "@media (hover: ho'
-        'ver)": {":hover:not(:active)": "var(--accent-10)"}, ":active:not([data-s'
-        'tate=\'open\'])": "var(--accent-10)", "[data-disabled]": "var(--gray-a3)"}'
+        'ver)": {":hover:not(:active)": "var(--accent-10)"}, "[data-state=\'open\']'
+        '": "var(--accent-10)", ":active:not([data-state=\'open\'])": "var(--accent'
+        '-10)", "[data-disabled]": "var(--gray-a3)"}'
         ', "backgroundImage": "none", "appearance": "none", "boxSizing": "border-'
         'box", "fontSize": "var(--font-size-2)", "lineHeight": "var(--line-height'
         '-2)", "letterSpacing": "var(--letter-spacing-2)", "fontWeight": "var(--f'
@@ -195,21 +196,22 @@ ACTIONS_MEMO_DECLARATIONS = [
         'se-button-height)", "--rx-icon-opacity": "0.9"}, a0_0: {"position": "rel'
         'ative"} });'
     ),
-    ("const sx_8d448f3b8d_c = stylex.props(sx_8d448f3b8d.s).className;"),
+    ("const sx_e93db4cb5c_c = stylex.props(sx_e93db4cb5c.s).className;"),
     (
-        'const sx_8d448f3b8d_0 = { __proto__: null, "true": stylex.props(sx_8d448'
-        "f3b8d.a0_0).className };"
+        'const sx_e93db4cb5c_0 = { __proto__: null, "true": stylex.props(sx_e93db'
+        "4cb5c.a0_0).className };"
     ),
     (
-        'const sx_6fb0976665 = stylex.create({ s: {"marginTop": "0", "marginRight'
+        'const sx_f2580dfc68 = stylex.create({ s: {"marginTop": "0", "marginRight'
         '": "0", "marginBottom": "0", "marginLeft": "0", "paddingTop": "0", "padd'
         'ingRight": "var(--space-3)", "paddingBottom": "0", "paddingLeft": "var(-'
         '-space-3)", "borderTopWidth": "0", "borderRightWidth": "0", "borderBotto'
         'mWidth": "0", "borderLeftWidth": "0", "borderTopStyle": "none", "borderR'
         'ightStyle": "none", "borderBottomStyle": "none", "borderLeftStyle": "non'
         'e", "backgroundColor": {"default": "var(--accent-9)", "@media (hover: ho'
-        'ver)": {":hover:not(:active)": "var(--accent-10)"}, ":active:not([data-s'
-        'tate=\'open\'])": "var(--accent-10)", "[data-disabled]": "var(--gray-a3)"}'
+        'ver)": {":hover:not(:active)": "var(--accent-10)"}, "[data-state=\'open\']'
+        '": "var(--accent-10)", ":active:not([data-state=\'open\'])": "var(--accent'
+        '-10)", "[data-disabled]": "var(--gray-a3)"}'
         ', "backgroundImage": "none", "appearance": "none", "boxSizing": "border-'
         'box", "fontSize": "var(--font-size-2)", "lineHeight": "var(--line-height'
         '-2)", "letterSpacing": "var(--letter-spacing-2)", "fontWeight": "var(--f'
@@ -240,7 +242,7 @@ ACTIONS_MEMO_DECLARATIONS = [
         'isible)": "0"}, ":focus-visible:not([data-disabled])": "2px"}, "height":'
         ' "var(--base-button-height)", "--rx-icon-opacity": "0.9"} });'
     ),
-    ("const sx_6fb0976665_c = stylex.props(sx_6fb0976665.s).className;"),
+    ("const sx_f2580dfc68_c = stylex.props(sx_f2580dfc68.s).className;"),
     (
         'const sx_21e3781dc3 = stylex.create({ s: {"boxSizing": "border-box", "fo'
         'ntFamily": "var(--default-font-family)", "fontWeight": "var(--font-weigh'
@@ -850,6 +852,94 @@ def UIComponentsApp(radix: bool = False):
             rx.el.span(ControlState.submitted.to_string(), id="submitted"),
         )
 
+    def overlays():
+        tabs = rx.ui.tabs
+        return rx.el.main(
+            # Panels an app lays out: the one that is not selected stays hidden.
+            tabs.root(
+                tabs.list(
+                    tabs.trigger("First", value="first"),
+                    tabs.trigger("Second", value="second"),
+                ),
+                tabs.content("One", value="first", display="flex", id="first-panel"),
+                tabs.content("Two", value="second", display="flex", id="second-panel"),
+                default_value="first",
+            ),
+            # An accordion left to the browser, and one whose open item stays.
+            rx.ui.accordion.root(
+                rx.ui.accordion.item(header="Shipping", content="Two days."),
+                rx.ui.accordion.item(header="Returns", content="Thirty days."),
+                type="multiple",
+                id="faq",
+            ),
+            rx.ui.accordion.root(
+                rx.ui.accordion.item(header="Plan", content="Free.", value="plan"),
+                rx.ui.accordion.item(header="Seats", content="Five.", value="seats"),
+                default_value="plan",
+                id="account",
+            ),
+            # A dialog that starts open, and one for each row of a list.
+            rx.ui.dialog.root(
+                rx.ui.dialog.content(
+                    rx.ui.dialog.title("Welcome"),
+                    rx.ui.dialog.close(rx.ui.button("Start", id="start")),
+                    id="welcome",
+                ),
+                default_open=True,
+            ),
+            rx.foreach(
+                ["ada", "bob"],
+                lambda name: rx.ui.dialog.root(
+                    rx.ui.dialog.trigger(rx.ui.button(name)),
+                    rx.ui.dialog.content(
+                        rx.ui.dialog.title("Edit ", name),
+                        rx.ui.dialog.close(rx.ui.button("Done")),
+                    ),
+                ),
+            ),
+            # A popover for each row of a list: each trigger opens its own.
+            rx.foreach(
+                ["cut", "dye"],
+                lambda name: rx.ui.popover.root(
+                    rx.ui.popover.trigger(rx.ui.button("About ", name)),
+                    rx.ui.popover.content(
+                        "All about ",
+                        name,
+                        rx.ui.popover.close(rx.ui.button("Got it")),
+                    ),
+                ),
+            ),
+            # A menu for each row of a list, each with a sub-menu: each trigger
+            # opens its own menu, and each item its own sub-menu.
+            rx.foreach(
+                ["ink", "jet"],
+                lambda name: rx.ui.dropdown_menu.root(
+                    rx.ui.dropdown_menu.trigger(rx.ui.button("Menu ", name)),
+                    rx.ui.dropdown_menu.content(
+                        rx.ui.dropdown_menu.item("Open ", name),
+                        rx.ui.dropdown_menu.sub(
+                            rx.ui.dropdown_menu.sub_trigger("Share ", name),
+                            rx.ui.dropdown_menu.sub_content(
+                                rx.ui.dropdown_menu.item("Mail ", name)
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            rx.ui.context_menu.root(
+                rx.ui.context_menu.trigger(rx.el.div("Canvas", id="canvas")),
+                rx.ui.context_menu.content(
+                    rx.ui.context_menu.checkbox("Snap", default_checked=True)
+                ),
+            ),
+            rx.ui.hover_card.root(
+                rx.ui.hover_card.trigger(rx.ui.link("Author", href="#author")),
+                rx.ui.hover_card.content("Writes things"),
+                open_delay=0,
+            ),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
     # The style of the app for a component of the wave, as an app writes it.
     app = rx.App(
         stylesheets=["unlayered.css"],
@@ -859,6 +949,7 @@ def UIComponentsApp(radix: bool = False):
     app.add_page(wave, route="/wave")
     app.add_page(actions, route="/actions")
     app.add_page(controls, route="/controls")
+    app.add_page(overlays, route="/overlays")
     app.add_page(literal, route="/literal")
     app.add_page(styled, route="/styled")
     app.add_page(theme, route="/theme")
@@ -1861,3 +1952,81 @@ def test_form_controls_work_in_an_app(ui_app: AppHarness, page: Page):
         '{"name":"Ada L","plan":"Pro","notes":"None","agree":true,"alerts":true,'
         '"letter":"b","toppings":"egg","size":"s","extras":"gift","volume":"31"}'
     )
+
+
+def test_overlays_and_disclosure_work_in_an_app(ui_app: AppHarness, page: Page):
+    """The overlays, the tabs and the accordion work in a real app, in dev and prod."""
+    assert ui_app.frontend_url is not None
+    page.goto(ui_app.frontend_url.rstrip("/") + "/overlays")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+    # A dialog that starts open is over the page once the page is hydrated,
+    # and each dialog of a list is opened by its own trigger.
+    expect(page.get_by_role("dialog", name="Welcome")).to_be_visible()
+    page.locator("#start").click()
+    expect(page.locator("#welcome")).to_be_hidden()
+    page.get_by_role("button", name="bob").click()
+    expect(page.get_by_role("dialog")).to_have_text("Edit bobDone")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(page.get_by_role("button", name="bob")).to_be_focused()
+
+    # The popovers of a list share the id they are rendered with: the script
+    # of a popup tells them apart, and each close button closes its own.
+    page.get_by_role("button", name="About dye").click()
+    shown = page.locator(":popover-open")
+    expect(shown).to_have_text("All about dyeGot it")
+    shown.get_by_role("button", name="Got it").click()
+    expect(page.locator(":popover-open")).to_have_count(0)
+
+    # The panel of the selected tab alone is shown, whatever display an app
+    # gives the panels.
+    first, second = page.locator("#first-panel"), page.locator("#second-panel")
+    expect(first).to_have_css("display", "flex")
+    expect(second).to_have_css("display", "none")
+    page.get_by_role("tab", name="Second").click()
+    expect(first).to_have_css("display", "none")
+    expect(second).to_have_css("display", "flex")
+    page.keyboard.press("ArrowLeft")
+    expect(first).to_be_visible()
+    expect(page.get_by_role("tab", name="First")).to_be_focused()
+
+    # Items are native: the browser opens them, and the script of an
+    # accordion that does not collapse keeps its open item open.
+    faq, account = page.locator("#faq"), page.locator("#account")
+    faq.get_by_text("Shipping").click()
+    faq.get_by_text("Returns").click()
+    expect(faq.locator("details[open]")).to_have_count(2)
+    expect(faq.get_by_text("Two days.")).to_be_visible()
+    account.get_by_text("Plan").click()
+    expect(account.get_by_text("Free.")).to_be_visible()
+    account.get_by_text("Seats").click()
+    expect(account.get_by_text("Five.")).to_be_visible()
+    expect(account.locator("details[open]")).to_have_count(1)
+
+    # The menus of a list share the ids they are rendered with: the script of
+    # a menu tells them apart, and places each sub-menu beside its item.
+    page.get_by_role("button", name="Menu jet").click()
+    menu = page.get_by_role("menu")
+    expect(menu).to_have_count(1)
+    expect(menu.get_by_role("menuitem").first).to_have_text("Open jet")
+    page.get_by_role("menuitem", name="Share jet").hover()
+    expect(page.get_by_role("menu")).to_have_count(2)
+    expect(page.get_by_role("menuitem", name="Mail jet")).to_be_visible()
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+
+    # A context menu opens at the pointer, and its checkbox item is checked.
+    page.locator("#canvas").click(button="right")
+    snap = page.get_by_role("menuitemcheckbox", name="Snap")
+    expect(snap).to_have_attribute("aria-checked", "true")
+    snap.click()
+    expect(page.get_by_role("menu")).to_have_count(0)
+    page.locator("#canvas").click(button="right")
+    expect(snap).to_have_attribute("aria-checked", "false")
+    page.keyboard.press("Escape")
+
+    # A hover card opens under the pointer.
+    page.get_by_role("link", name="Author").hover()
+    expect(page.locator(":popover-open")).to_have_text("Writes things")

@@ -23,7 +23,16 @@ from playwright.sync_api import Browser, Locator, Page
 from ui_parity.allowlist import Allowlist, LookEntry
 from ui_parity.diff import diff_images
 from ui_parity.hydration import IS_HYDRATED, NOT_RENDERED
-from ui_parity.matrix import ACTIVE, FOCUS_VISIBLE, HOVER, REST, Cell, Matrix, Selector
+from ui_parity.matrix import (
+    ACTIVE,
+    FOCUS_VISIBLE,
+    HOVER,
+    IN_PAGE,
+    REST,
+    Cell,
+    Matrix,
+    Selector,
+)
 from ui_parity.systems import CANDIDATE, REFERENCE, SYSTEMS, System
 
 # The height of the viewport, which no cell depends on: screenshots are of the
@@ -120,7 +129,7 @@ SHAPE = "(shape)"
 
 # Reads the geometry and the computed style of the frames: all of them, or the
 # one of a system and props id.
-READ_SCRIPT = """({properties, targets, parts, only, matches, first, notRendered, shapeKey}) => {
+READ_SCRIPT = """({properties, targets, parts, only, matches, first, notRendered, shapeKey, inPagePrefix}) => {
     const read = (element, pseudo) => {
         const style = getComputedStyle(element, pseudo);
         return Object.fromEntries(
@@ -149,8 +158,14 @@ READ_SCRIPT = """({properties, targets, parts, only, matches, first, notRendered
             // A part may be a pseudo-element, "input::after": one system
             // draws with one what the other has an element for. It is
             // there when it has content.
-            const [query, pseudo] = selectors[system].split(/(?=::)/);
-            const part = stage.querySelector(query);
+            // And it may be in the page outside the frame: a popup Radix
+            // portals to the body, read while it is the one open.
+            const selector = selectors[system];
+            const inPage = selector.startsWith(inPagePrefix);
+            const [query, pseudo] = selector
+                .slice(inPage ? inPagePrefix.length : 0)
+                .split(/(?=::)/);
+            const part = (inPage ? document : stage).querySelector(query);
             const drawn = part !== null && (
                 !pseudo || getComputedStyle(part, pseudo).content !== "none"
             );
@@ -775,6 +790,7 @@ class _Pass:
                 "first": _FIRST_RENDERED,
                 "notRendered": ",".join(NOT_RENDERED),
                 "shapeKey": SHAPE,
+                "inPagePrefix": IN_PAGE,
             },
         )
         for frame in frames:

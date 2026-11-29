@@ -335,3 +335,288 @@ component = "checkbox_cards"
 check = "style"
 properties = ["background-color", "vertical-align", "overflow-x", "overflow-y"]
 reason = "The check of rx.checkbox_cards is an icon, an svg element drawn in its color. The check of rx.ui.checkbox_cards is drawn by the checkbox itself: a box of the size and the color of the icon, cut to its shape by a mask. It paints the same."
+
+[[contract]]
+component = "tabs"
+step = "a trigger and a panel given ids of their own name each other"
+system = "rx"
+reason = "A trigger of rx.tabs names its panel, and the panel its trigger, by an id rx.tabs makes up, so giving either an `id` breaks the link and a screen reader no longer says which tab a panel belongs to. rx.ui.tabs names each by the id it was given."
+
+[[look]]
+component = "accordion"
+check = "a11y"
+reason = "An item of rx.ui.accordion is a native `details`: its header is the `summary`, which holds the heading and says by itself whether the item is open, where the header of rx.accordion is a heading that holds a button with `aria-expanded`. A screen reader announces both as a heading that expands and collapses."
+
+[[look]]
+component = "accordion"
+check = "style"
+cells = "*@focus-visible"
+properties = ["outline-style", "outline-width", "outline-color"]
+reason = "The ring of the keyboard's focus is drawn by the browser around the `summary` of the item, which is what takes the focus in rx.ui.accordion, and around the button inside the heading in rx.accordion. It is the same ring in the same place."
+
+[[look]]
+component = "accordion"
+check = "style"
+cells = "disabled-true*"
+properties = ["pointer-events"]
+reason = "The header of a disabled item of rx.ui.accordion lets the pointer through, so the item cannot be opened with or without JavaScript. rx.accordion disables the button of the header."
+
+[[contract]]
+component = "accordion"
+step = "opens and closes an item with JavaScript disabled"
+system = "rx"
+reason = "rx.accordion is opened by JavaScript: until it has run, a press on a header does nothing. An item of rx.ui.accordion is a native `details`, which the browser opens and closes with or without JavaScript, one at a time when the accordion is `type=\"single\"`; only an open item of an accordion that is not `collapsible` needs JavaScript to stay open when it is pressed."
+
+[[contract]]
+component = "accordion"
+step = "the arrow keys, Home and End move between the headers"
+reason = "The headers of rx.ui.accordion are native `summary` elements: Tab and Shift+Tab move between them, as between the headers of any `details`, and Enter and Space open and close an item. rx.accordion also moves between its headers with the arrow keys, Home and End, and `orientation` says which arrow keys do."
+
+[[contract]]
+component = "accordion"
+step = "hands over the open items in the order they were opened in"
+reason = "`on_value_change` of an rx.ui.accordion of `type=\"multiple\"` hands over the values of the open items in the order of the items, whatever the order they were opened in: the accordion keeps no state of its own and reads its items. rx.accordion appends each value as it is opened."
+
+[[look]]
+component = "dialog"
+check = "style"
+cells = "*@open"
+properties = ["pointer-events"]
+reason = "While it is open rx.dialog takes the pointer off the rest of the page with a style on the body. rx.ui.dialog is a native modal dialog: the browser makes the page behind it inert, which takes the pointer, the keyboard and assistive technology off it without a style."
+
+[[contract]]
+component = "dialog"
+step = "what it holds is in the server render"
+system = "rx"
+reason = "rx.dialog renders what it holds when it opens: the page the server sends has only its trigger. What rx.ui.dialog holds is in the page from the start, in a dialog that is closed, so it is there for a search engine and for the browser's find in page once the dialog is open, and it keeps its state between two openings."
+
+[[contract]]
+component = "dialog"
+step = "opens and closes with JavaScript disabled"
+system = "rx"
+reason = "rx.dialog is opened by JavaScript: until it has run, a press on its trigger does nothing. The trigger and the close button of rx.ui.dialog are buttons that command a native dialog, which a browser with invoker commands opens and closes with or without JavaScript."
+
+[[contract]]
+component = "dialog"
+step = "Tab stays inside an open dialog"
+reason = "rx.ui.dialog is a native modal dialog: the page behind it is inert, and Tab goes from its last element to the browser's own controls and back to its first, as in every native dialog. rx.dialog keeps the focus from leaving the dialog at all."
+
+[[contract]]
+component = "dialog"
+step = "the dark appearance of a theme around a dialog reaches its panel"
+system = "rx"
+reason = "rx.theme around part of a page does not take an appearance of its own: what is inside follows the color mode of the app, a dialog included. rx.ui.theme does, and a dialog declared inside a dark rx.ui.theme is dark: its panel, what it holds and what is drawn over the page behind it."
+
+[[look]]
+component = "alert_dialog"
+check = "style"
+cells = "*@open"
+properties = ["pointer-events"]
+reason = "While it is open rx.alert_dialog takes the pointer off the rest of the page with a style on the body. rx.ui.alert_dialog is a native modal dialog: the browser makes the page behind it inert, which takes the pointer, the keyboard and assistive technology off it without a style."
+
+[[contract]]
+component = "alert_dialog"
+step = "what it holds is in the server render"
+system = "rx"
+reason = "rx.alert_dialog renders what it holds when it opens: the page the server sends has only its trigger. What rx.ui.alert_dialog holds is in the page from the start, in a dialog that is closed, and it keeps its state between two openings."
+
+[[contract]]
+component = "alert_dialog"
+step = "opens and closes with JavaScript disabled"
+system = "rx"
+reason = "rx.alert_dialog is opened by JavaScript: until it has run, a press on its trigger does nothing. The trigger, the action and the cancel button of rx.ui.alert_dialog are buttons that command a native dialog, which a browser with invoker commands opens and closes with or without JavaScript."
+
+[[contract]]
+component = "alert_dialog"
+step = "Tab stays inside an open alert dialog"
+reason = "rx.ui.alert_dialog is a native modal dialog: the page behind it is inert, and Tab goes from its last element to the browser's own controls and back to its first, as in every native dialog. rx.alert_dialog keeps the focus from leaving the dialog at all."
+
+[[look]]
+component = "drawer"
+check = "style"
+cells = "*@open"
+properties = ["pointer-events"]
+reason = "While it is open rx.drawer takes the pointer off the rest of the page with a style on the body. rx.ui.drawer is a native modal dialog: the browser makes the page behind it inert, which takes the pointer, the keyboard and assistive technology off it without a style."
+
+[[contract]]
+component = "drawer"
+step = "what it holds is in the server render"
+system = "rx"
+reason = "rx.drawer renders what it holds when it opens: the page the server sends has only its trigger. What rx.ui.drawer holds is in the page from the start, in a dialog that is closed, and it keeps its state between two openings."
+
+[[contract]]
+component = "drawer"
+step = "opens and closes with JavaScript disabled"
+system = "rx"
+reason = "rx.drawer is opened by JavaScript: until it has run, a press on its trigger does nothing. The trigger and the close button of rx.ui.drawer are buttons that command a native dialog, which a browser with invoker commands opens and closes with or without JavaScript."
+
+[[contract]]
+component = "drawer"
+step = "the focus moves into the drawer, and back to its trigger"
+system = "rx"
+reason = "rx.drawer leaves the focus on its trigger while the drawer is open, so the keyboard and a screen reader start behind it. rx.ui.drawer is a native modal dialog: the focus moves to the first control inside it, and back to the trigger when it closes."
+
+[[contract]]
+component = "drawer"
+step = "Tab does not reach the page behind an open drawer"
+system = "rx"
+reason = "With rx.drawer open, Tab goes on through the page behind it. rx.ui.drawer is a native modal dialog: the page behind it is inert, and Tab moves through the drawer and the browser's own controls."
+
+[[contract]]
+component = "drawer"
+step = "is dragged out of the page by its panel"
+reason = "rx.ui.drawer is not dragged: it is closed by Escape, by a press beside its panel and by its close button, and `snap_points`, `fade_from_index`, `handle_only`, `close_threshold`, `scroll_lock_timeout`, `prevent_scroll_restoration` and `should_scale_background`, which all describe the drag of rx.drawer, have nothing to say. The handle is drawn and does nothing."
+
+[[contract]]
+component = "popover"
+step = "what it holds is in the server render"
+system = "rx"
+reason = "rx.popover renders what it holds when it opens: the page the server sends has only its trigger. What rx.ui.popover holds is in the page from the start, in a popover that is closed, and it keeps its state between two openings."
+
+[[contract]]
+component = "popover"
+step = "opens and closes with JavaScript disabled"
+system = "rx"
+reason = "rx.popover is opened by JavaScript: until it has run, a press on its trigger does nothing. rx.ui.popover is a native popover of its trigger, which the browser opens, places and closes, from its close button, on Escape and on a press outside, with or without JavaScript."
+
+[[contract]]
+component = "popover"
+step = "its trigger names the popover it opens by the id it is given"
+system = "rx"
+reason = "The trigger of rx.popover names its popover by an id rx.popover makes up, so giving the content an `id` breaks the link, and it has none while the popover is closed. The trigger of rx.ui.popover names the popover by the id it was given."
+
+[[contract]]
+component = "popover"
+step = "Tab stays inside an open popover"
+reason = "rx.ui.popover is a native popover, which is not modal: it comes right after its trigger in the order of the page, Tab moves through what it holds and on to what follows the trigger, and the popover closes when the focus leaves it. rx.popover keeps Tab going round inside it until Escape. `modal` has nothing to say: the page beside a native popover stays as it is."
+
+[[contract]]
+component = "popover"
+step = "the dark appearance of a theme around a popover reaches it"
+system = "rx"
+reason = "rx.theme around part of a page does not take an appearance of its own: what is inside follows the color mode of the app, a popover included. rx.ui.theme does, and a popover declared inside a dark rx.ui.theme is dark."
+
+[[contract]]
+component = "tooltip"
+step = "describes its button with JavaScript disabled"
+system = "rx"
+reason = "rx.tooltip renders its text when it opens, and names it as the description of its child only then. The text of rx.ui.tooltip is in the page from the start and always describes its child, so a screen reader reads it whether the tooltip is shown or not, with or without JavaScript; showing it under the pointer waits for JavaScript."
+
+[[contract]]
+component = "tooltip"
+step = "points at its button with an arrow"
+reason = "rx.ui.tooltip has no arrow. It is where the tooltip of rx.tooltip is, the room of the arrow included, and is placed by the browser, which turns it over where it would leave the page: an arrow drawn by its styles could not follow it. `arrow_padding` has nothing to say."
+
+[[contract]]
+component = "tooltip"
+step = "the dark appearance of a theme around a tooltip reaches it"
+system = "rx"
+reason = "rx.theme around part of a page does not take an appearance of its own: what is inside follows the color mode of the app, a tooltip included. rx.ui.theme does, and a tooltip declared inside a dark rx.ui.theme has the colors of the dark appearance."
+
+[[look]]
+component = "popover"
+check = "style"
+cells = "*@open"
+properties = ["position", "margin-top", "margin-right", "margin-bottom", "margin-left", "max-height", "max-width"]
+reason = "Radix places a popover with a wrapper element it moves by a transform, and the popover inside it is positioned relatively, with no margins and no bounds of its own. rx.ui.popover is placed itself, a native popover in the top layer: fixed, at a margin from its trigger by CSS anchor positioning, and no larger than the room the viewport leaves. It is drawn on the same pixels."
+
+[[look]]
+component = "popover"
+check = "style"
+cells = "long-true@open"
+properties = ["height"]
+reason = "A popover taller than the page grows past the bottom of the page in rx.popover. rx.ui.popover is no taller than the room the viewport leaves, and scrolls what it holds."
+
+[[look]]
+component = "tooltip"
+check = "style"
+properties = ["position", "margin-top", "margin-right", "margin-bottom", "margin-left", "max-height", "max-width"]
+reason = "Radix places a tooltip with a wrapper element it moves by a transform, and the tooltip inside it has no position, margins or bounds of its own. rx.ui.tooltip is placed itself, a native popover in the top layer: fixed, at a margin from what it describes by CSS anchor positioning, and no larger than the room the viewport leaves. It is drawn on the same pixels."
+
+[[look]]
+component = "hover_card"
+check = "style"
+properties = ["position", "margin-top", "margin-right", "margin-bottom", "margin-left", "max-height", "max-width"]
+reason = "Radix places a hover card with a wrapper element it moves by a transform, and the card inside it is positioned relatively, with no margins and no bounds of its own. rx.ui.hover_card is placed itself, a native popover in the top layer: fixed, at a margin from its trigger by CSS anchor positioning, and no larger than the room the viewport leaves. It is drawn on the same pixels."
+
+[[look]]
+component = "hover_card"
+check = "style"
+cells = "long-true@open"
+properties = ["height"]
+reason = "A hover card taller than the page grows past the bottom of the page in rx.hover_card. rx.ui.hover_card is no taller than the room the viewport leaves, and scrolls what it holds."
+
+[[look]]
+component = "drawer"
+check = "style"
+cells = "inside-true@open"
+properties = ["color", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color", "outline-color"]
+reason = "The overlay of rx.drawer declared inside its portal is rendered at the end of the page, outside the theme, and takes the text color of the page there; the one of rx.ui.drawer stays inside the theme. An overlay holds no text, so nothing is drawn in either color."
+
+[[contract]]
+component = "hover_card"
+step = "Tab does not reach the links inside it"
+system = "rx.ui"
+reason = "rx.hover_card takes what is inside the card out of the order of Tab: a keyboard user sees the card and cannot reach its links. The card of rx.ui.hover_card comes right after its trigger, so Tab moves into it and through its links, and the card stays open while the focus is inside it."
+
+[[contract]]
+component = "hover_card"
+step = "the dark appearance of a theme around a hover card reaches it"
+system = "rx"
+reason = "rx.theme around part of a page does not take an appearance of its own: what is inside follows the color mode of the app, a hover card included. rx.ui.theme does, and a hover card declared inside a dark rx.ui.theme is dark."
+
+[[look]]
+component = "dropdown_menu"
+check = "style"
+properties = ["position", "margin-top", "margin-right", "margin-bottom", "margin-left", "max-height", "max-width"]
+reason = "Radix places a menu with a wrapper element it moves by a transform, and the menu inside it has no position, margins or bounds of its own; it is as tall as the room Radix measures. rx.ui.dropdown_menu is placed itself, a native popover in the top layer: fixed, at a margin from what opens it by CSS anchor positioning, and no larger than the room the viewport leaves. It is drawn on the same pixels."
+
+[[look]]
+component = "dropdown_menu"
+check = "style"
+properties = ["pointer-events"]
+reason = "While it is open rx.dropdown_menu takes the pointer off the rest of the page with a style on the body, which what opens it inherits. rx.ui.dropdown_menu is not modal: the page beside it keeps the pointer, and a press outside the menu closes it. And a disabled item of rx.ui.dropdown_menu lets the pointer through, so a press on it chooses nothing without a script, where rx.dropdown_menu hears the press and ignores it."
+
+[[look]]
+component = "context_menu"
+check = "style"
+properties = ["position", "margin-top", "margin-right", "margin-bottom", "margin-left", "max-height", "max-width"]
+reason = "Radix places a menu with a wrapper element it moves by a transform, and the menu inside it has no position, margins or bounds of its own; it is as tall as the room Radix measures. rx.ui.context_menu is placed itself, a native popover in the top layer: fixed, at a margin from what opens it by CSS anchor positioning, and no larger than the room the viewport leaves. It is drawn on the same pixels."
+
+[[look]]
+component = "context_menu"
+check = "style"
+properties = ["pointer-events"]
+reason = "While it is open rx.context_menu takes the pointer off the rest of the page with a style on the body, which what opens it inherits. rx.ui.context_menu is not modal: the page beside it keeps the pointer, and a press outside the menu closes it. And a disabled item of rx.ui.context_menu lets the pointer through, so a press on it chooses nothing without a script, where rx.context_menu hears the press and ignores it."
+
+[[contract]]
+component = "dropdown_menu"
+step = "opens with JavaScript disabled"
+system = "rx"
+reason = "rx.dropdown_menu is opened by JavaScript: until it has run, a press on its trigger does nothing. The menu of rx.ui.dropdown_menu is a native popover of its trigger, which the browser opens, places and closes, on Escape and on a press outside, with or without JavaScript; moving through its items and choosing one wait for JavaScript."
+
+[[contract]]
+component = "dropdown_menu"
+step = "the dark appearance of a theme around a menu reaches it"
+system = "rx"
+reason = "rx.theme around part of a page does not take an appearance of its own: what is inside follows the color mode of the app, a menu included. rx.ui.theme does, and a menu declared inside a dark rx.ui.theme is dark."
+
+[[look]]
+component = "dropdown_menu"
+check = "pixels"
+cells = "long-true@open"
+reason = "A menu taller than the room the viewport leaves scrolls. rx.dropdown_menu draws a scrollbar of its own over the items, always shown, and widens the menu by the room it takes. The menu of rx.ui.dropdown_menu scrolls natively: the browser draws the scrollbar, in the colors of Radix, and decides its shape and when it shows."
+
+[[look]]
+component = "dropdown_menu"
+check = "style"
+cells = "long-true@open"
+properties = ["padding-right", "width"]
+reason = "rx.dropdown_menu widens a menu that scrolls by the room its own scrollbar takes. The scrollbar of rx.ui.dropdown_menu is the browser's, which takes the room it needs itself."
+
+[[contract]]
+component = "dropdown_menu"
+step = "Escape closes only the sub-menu, and a choice in it closes both"
+system = "rx"
+reason = "Escape in a sub-menu of rx.dropdown_menu closes the whole menu. A sub-menu of rx.ui.dropdown_menu is a popover nested in its menu, and Escape closes only the topmost one, giving the focus back to the item that opened it, as the WAI-ARIA menu pattern describes; a second Escape closes the menu."
+

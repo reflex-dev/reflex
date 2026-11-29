@@ -65,12 +65,15 @@ class GroupRoot(UIComponent):
         """Work out what the items of the group are given, before they join."""
 
 
-def descendants(component: BaseComponent, kind: type[T]) -> Iterator[T]:
+def descendants(
+    component: BaseComponent, kind: type[T], root: type = GroupRoot
+) -> Iterator[T]:
     """Find the items of a group below its root, at any depth.
 
     Args:
         component: The root of the group, or what is searched below it.
         kind: The class of the items.
+        root: The class of the roots.
 
     Yields:
         Each item, in the order of the tree. What is below the root of
@@ -79,8 +82,8 @@ def descendants(component: BaseComponent, kind: type[T]) -> Iterator[T]:
     for child in component.children:
         if isinstance(child, kind):
             yield child
-        if not isinstance(child, GroupRoot):
-            yield from descendants(child, kind)
+        if not isinstance(child, root):
+            yield from descendants(child, kind, root)
 
 
 class GroupMember:
@@ -299,6 +302,25 @@ def is_value(selected: Var, value: Var | None) -> Var | bool:
         _var_data=VarData.merge(
             selected._get_all_var_data(), value._get_all_var_data()
         ),
+    )
+
+
+def choose(condition: Var | bool, on: Any, off: Any) -> Any:
+    """Choose between two values by a condition.
+
+    Args:
+        condition: The condition: a bool when it is known while compiling.
+        on: The value when it holds.
+        off: The value when it does not.
+
+    Returns:
+        One of the values, or the expression that chooses in the browser.
+    """
+    if not isinstance(condition, Var):
+        return on if condition else off
+    return Var(
+        f"({condition!s} ? {LiteralVar.create(on)!s} : {LiteralVar.create(off)!s})",
+        _var_data=condition._get_all_var_data(),
     )
 
 

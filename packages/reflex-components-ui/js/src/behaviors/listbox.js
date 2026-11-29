@@ -6,14 +6,11 @@
 // select holds its form back, and React hears of a change as it does of
 // any input. Without this the select opens and closes, and chooses nothing.
 
+import { find, forget, move, typing } from "./keys.js";
 import { opener, pair, popupToggle } from "./popup.js";
 
 const OPTION = "[role=option]";
 const ENABLED = `${OPTION}:not([aria-disabled=true])`;
-
-/** What was typed to find an option, and when it is forgotten. */
-let typed = "";
-let forgetting = 0;
 
 /**
  * Find the parts of a select.
@@ -135,36 +132,6 @@ function choose(select, option) {
 }
 
 /**
- * Find the option that what was typed leads to.
- *
- * Typing one letter again goes through the options that start with it.
- *
- * @param {HTMLElement[]} options The options that can be chosen.
- * @param {string} key The letter typed.
- * @param {Element | null} from The option to start after.
- * @returns {HTMLElement | undefined} The option found.
- */
-function find(options, key, from) {
-  clearTimeout(forgetting);
-  typed += key.toLowerCase();
-  forgetting = Number(setTimeout(() => (typed = ""), 1000));
-  const repeated = [...typed].every((letter) => letter === typed[0]);
-  const search = repeated ? typed[0] : typed;
-  const start = options.indexOf(/** @type {HTMLElement} */ (from));
-  const order = [...options.slice(start + 1), ...options.slice(0, start + 1)];
-  if (
-    !repeated &&
-    from &&
-    textOf(from).trim().toLowerCase().startsWith(search)
-  ) {
-    return /** @type {HTMLElement} */ (from);
-  }
-  return order.find((option) =>
-    textOf(option).trim().toLowerCase().startsWith(search),
-  );
-}
-
-/**
  * The keys of a select: the `onKeyDown` of the element around it.
  *
  * On the trigger the arrow keys open the list, and a letter chooses the
@@ -191,12 +158,12 @@ export function selectKeyDown(event) {
     if (key === "ArrowDown" || key === "ArrowUp") {
       event.preventDefault();
       trigger.click();
-    } else if (letter && (key !== " " || typed)) {
+    } else if (letter && (key !== " " || typing())) {
       event.preventDefault();
       const current = options.find(
         (option) => option.dataset.value === holder.value,
       );
-      const found = find(options, key, current ?? null);
+      const found = find(options, key, current ?? null, textOf);
       if (found) choose(select, found);
     }
     return;
@@ -206,21 +173,18 @@ export function selectKeyDown(event) {
   const at = options.indexOf(
     /** @type {HTMLElement} */ (document.activeElement),
   );
-  /** @type {HTMLElement | undefined} */
-  let next;
-  if (key === "ArrowDown") next = options[Math.min(at + 1, options.length - 1)];
-  else if (key === "ArrowUp") next = options[Math.max(at - 1, 0)];
-  else if (key === "Home") next = options[0];
-  else if (key === "End") next = options[options.length - 1];
-  else if (key === "Enter" || (key === " " && !typed)) {
+  let next = move(options, key, at);
+  if (key === "Enter" || (key === " " && !typing())) {
     event.preventDefault();
     if (at >= 0) choose(select, options[at]);
     return;
   } else if (key === "Tab") {
     event.preventDefault();
     return;
-  } else if (letter) next = find(options, key, options[at] ?? null);
-  else return;
+  } else if (next === null) {
+    if (!letter) return;
+    next = find(options, key, options[at] ?? null, textOf);
+  }
   event.preventDefault();
   next?.focus();
 }
@@ -274,7 +238,7 @@ export function selectToggle(event, on) {
   const open = popupToggle(event);
   const by = popup.dataset.rxClosedBy;
   delete popup.dataset.rxClosedBy;
-  typed = "";
+  forget();
   on?.open?.(open);
   if (open) {
     const options = /** @type {HTMLElement[]} */ ([

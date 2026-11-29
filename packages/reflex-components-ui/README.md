@@ -530,14 +530,29 @@ reuse: placed by CSS anchor positioning, turned over by
 
 | script | minified and gzipped | what it does |
 | --- | --- | --- |
-| `image-status.js` | 232 B | shows the fallback of an avatar whose image fails |
-| `text-field.js` | 243 B | a press on the box of a text field focuses its input |
-| `form-validity.js` | 684 B | shows the messages of a form that match the validity the browser computed |
-| `roving-focus.js` | 411 B | the arrow keys of a segmented control |
-| `slider.js` | 660 B | the filled part of the track, the order of several thumbs, a press on the track |
-| `popup.js` | 762 B | says on a trigger that its popover is open, puts the popover on whole pixels before it is first drawn, and gives the popups of a loop their own ids |
-| `popup-position.js` | 407 B | places a popover in a browser without anchor positioning; loaded only there |
-| `listbox.js` | 1,536 B | the value of a select, the keys of its list, typing to find an option |
+| `image-status.js` | 230 B | shows the fallback of an avatar whose image fails |
+| `text-field.js` | 240 B | a press on the box of a text field focuses its input |
+| `form-validity.js` | 698 B | shows the messages of a form that match the validity the browser computed |
+| `roving-focus.js` | 500 B | the arrow keys of a segmented control and of the triggers of tabs |
+| `slider.js` | 661 B | the filled part of the track, the order of several thumbs, a press on the track |
+| `popup.js` | 1,218 B | says on a trigger that its popover is open, puts the popover on whole pixels before it is first drawn, gives the popups of a loop their own ids, follows a popup bound to state, moves the focus in and says what dismissed it |
+| `popup-position.js` | 406 B | places a popover in a browser without anchor positioning; loaded only there |
+| `keys.js` | 355 B | the arrow keys, Home, End and typing to find an item, for a select and a menu |
+| `listbox.js` | 1,403 B | the value of a select and the keys of its list |
+| `tabs.js` | 419 B | selects a tab on a press and on the focus |
+| `accordion.js` | 323 B | keeps open the item of an accordion that does not collapse, says which items are open, follows the state |
+| `dialog.js` | 741 B | opens a modal dialog from its trigger, closes it from a button or beside its panel, its events and its state |
+| `hover.js` | 945 B | opens a tooltip and a hover card under the pointer and with the focus, after their delays |
+| `menu.js` | 1,632 B | the keys, the pointer and the choices of a menu, its sub-menus, its checkbox items, a context menu at the pointer |
+
+Together they are 9.8 kB, 9.4 kB without `popup-position.js`, over the 6 kB
+the scripts were budgeted. A page loads only the ones of its components: one
+with the ten components of the overlays wave loads `popup.js`, `keys.js`,
+`dialog.js`, `hover.js`, `menu.js`, `tabs.js`, `roving-focus.js` and
+`accordion.js`, 6.1 kB apart. What could go, each at a cost to the
+behaviour of Radix: typing to find an item of a menu (most of `keys.js`),
+the rest of the pointer on a sub-menu before it opens, and the events a
+popup raises when it is dismissed and how (`popupEvent`).
 
 What the form controls wave settled:
 
@@ -577,6 +592,53 @@ What the form controls wave settled:
   it: a popup that meets the edge of the viewport is moved by Radix and
   turned over by CSS, which is the browser's business, not a cell's.
 
+What the overlays wave settled:
+
+- **A popup is the browser's.** A dialog, an alert dialog and a drawer are
+  a native modal `dialog` (`components/_dialog.py`, `behaviors/dialog.js`):
+  the browser puts it in the top layer, makes the page behind it inert,
+  moves the focus in and gives it back. A popover, a tooltip, a hover card
+  and a menu are a native `popover` (`components/_popup.py`): the browser
+  closes the topmost one on Escape and on a press outside it, and a popup
+  opened from inside another is nested in it. What opens a popup commands
+  it (`popovertarget`, `commandfor`), so a dialog, a popover and the menu of
+  a dropdown open and close with JavaScript off.
+- **The parts of a popup find each other while compiling.** A root renders
+  nothing: it finds its parts below it (`PopupRoot`, as `GroupRoot` does
+  for a group) and gives each the id of its popup, whether it is bound to
+  state and its events. The popups a loop renders share that id; the first
+  sync of each gives it one of its own (`pair` in `popup.js`). What a popup
+  holds is in the server render and keeps its state between two openings,
+  where Radix renders it when it opens.
+- **A popup is placed by CSS**, `placement()` in `styles/popup.py`: its
+  anchor, a margin on the side that faces it, and on the side away from it
+  the 10 pixels Radix keeps from the edge of the viewport, so that it turns
+  over where Radix turns over. It is fixed, in the top layer, and no larger
+  than the room the viewport leaves, where Radix moves a wrapper by a
+  transform and lets a long popup grow past the page: the allowlist says so
+  of `position`, the margins and the bounds of each popup.
+- **What Radix renders in a portal is compared in the page.** A part of a
+  matrix may be `in_page(selector)`, looked up in the whole page rather
+  than in the frame: a cell that opens a popup is driven alone, one system
+  at a time. Every popup of the wave names its parts so (overlay, panel,
+  title, description, close button, items, separator, sub-menu): that
+  found a modal dialog selecting its text, a popover without the outline
+  of Radix, and the text color of a tooltip.
+- **A menu hands its items its look while compiling.** The content finds
+  its items, its sub-menus' included, and gives them its variant and its
+  contrast as private variants, and itself whether it has checkbox items;
+  the sizes reach the items as the custom properties Radix Themes names
+  (`--base-menu-item-height`...). An item is highlighted while it has the
+  focus, which the script moves with the pointer and the keys, as Radix
+  does. A sub-menu is a popover nested in its menu: Escape closes the
+  topmost one alone, as the WAI-ARIA menu pattern says, where Radix closes
+  the whole menu. A context menu opens at an element of no size that its
+  script moves to the pointer, and that the menu is anchored to.
+- **A script is shared rather than repeated.** `keys.js` holds the arrow
+  keys, Home, End and typing to find an item, for the select and the menus;
+  `popup.js` what every popup does when it opens and closes; `hover.js`
+  the delays of a tooltip and a hover card.
+
 ### What a wave adds to a page
 
 Gzipped (`gzip -9` of each file under `.web/build/client`), for an app whose
@@ -589,6 +651,7 @@ only plugin is `UIPlugin()`, against the same page without the components:
 | a button with a `radius` | +621 B | +1,031 B | one shared chunk of 287 B |
 | the 12 components of wave 2, one accent | +3,374 B | +5,295 B | Lucide's icon chunk (783 B), as `rx.icon` alone adds |
 | the 13 form controls of wave 3, one accent | +11,326 B | +10,639 B | one chunk of 404 B, `popup-position.js`, that a browser with anchor positioning never loads |
+| the 10 overlays of wave 4, one accent | +10,758 B | +5,991 B | none: the scripts are in the page's own chunk (9,998 B), and the shared chunks gain 1,003 B |
 
 The page without components is 146,124 B of JavaScript and 6,109 B of CSS,
 4.6 kB of it the theme. The script of an avatar is 231 B of the page's own
@@ -612,6 +675,19 @@ after an option has the focus):
 
 The page of that `rx.select` loads 192,201 B of JavaScript and 88,099 B of
 CSS, the one of `rx.ui.select` 151,165 B and 8,581 B.
+
+The overlays were measured against a page that is 146,038 B of JavaScript
+and 6,621 B of CSS; the same ten components of Radix add 42,701 B of
+JavaScript to a page that already loads 176,596 B of it and 82,431 B of
+CSS. Opening a dialog with Enter on its trigger, and a dropdown menu of 20
+items with Enter, to two frames after it is shown with the focus inside:
+
+| | main thread | of it script | at a CPU four times slower |
+| --- | --- | --- | --- |
+| `rx.dialog` | 42.8 ms | 13.0 ms | 163.5 ms |
+| `rx.ui.dialog` | 27.7 ms | 2.5 ms | 107.2 ms |
+| `rx.dropdown_menu` | 57.6 ms | 23.8 ms | 278.0 ms |
+| `rx.ui.dropdown_menu` | 33.1 ms | 2.7 ms | 137.4 ms |
 
 ## Themes and tokens
 
@@ -872,7 +948,9 @@ registers it.
    `base@dark@hover`. `target` and `parts` name the elements whose computed
    style is read when it is not the first element (a part is one selector,
    or one for each system, and may end in `::before` or `::after` where one
-   system draws with a pseudo-element what the other has an element for), `stage` sizes the frame,
+   system draws with a pseudo-element what the other has an element for, or
+   be `in_page(...)`, looked up in the whole page, for a popup Radix renders
+   in a portal), `stage` sizes the frame,
    `crop="stage"` compares the whole frame for what is drawn outside the
    element, and `states` adds a driver for a state the runner does not know,
    such as `open`. `ready` is a JavaScript expression a page must meet before
@@ -952,6 +1030,12 @@ appearance) about 0.3 s. Keep interactive states to a sweep or a small group.
 | 1: layout and typography | 19, and `text.kbd` | 1011, 44 of them interactive | 27 s + 61 s |
 | 2: display and actions | 12 | 1379, 181 of them interactive | 56 s + 178 s for both waves, 115 s of it this one |
 | 3: form controls | 13 | 1514, 318 of them interactive | 115 s + 403 s for the three waves, 177 s of it this one |
+| 4: overlays | 10 | 458, 283 of them interactive | 135 s + 834 s for the four waves, 182 s of it this one |
+
+The fourth row was measured on a slower container than the three before it:
+the matrices of the first three waves take 652 s there, against 403 s, and
+the whole run, 969 s, is over the budget of 900 s. Firefox and WebKit could
+not be run there.
 
 ## Rules the tooling enforces
 
