@@ -611,7 +611,7 @@ def test_text_field_unknown_variant(ui_plugin: UIPlugin):
         rx.ui.input(variant="solid")  # pyright: ignore[reportArgumentType]
     assert (
         str(error.value)
-        == 'rx.ui.text_field_root: unknown variant "solid". The values are "classic", "surface", "soft".'
+        == 'rx.ui.input: unknown variant "solid". The values are "classic", "surface", "soft".'
     )
 
 
@@ -633,3 +633,36 @@ def test_text_field_script_is_only_for_slots(ui_plugin: UIPlugin):
         ImportVar(tag="focusField")
     ]
     assert "react-debounce-input@3.3.0" not in rx.ui.input()._get_all_imports()
+
+
+def test_text_field_bound_to_state_takes_the_props_of_its_wrapper(
+    ui_plugin: UIPlugin,
+):
+    """The debounce props reach the wrapper, as rx.input passes them on."""
+    component = rx.ui.input(
+        value=FieldState.text,
+        on_change=FieldState.set_text,
+        debounce_timeout=1000,
+        force_notify_by_enter=True,
+        force_notify_on_blur=False,
+    )
+    wrapper = component.render()["children"][0]
+    assert (wrapper["name"], wrapper["props"]) == (
+        "DebounceInput",
+        [
+            "className:sx_345c25de08_c",
+            '"data-rx-text-field-input":""',
+            "debounceTimeout:1000",
+            'element:"input"',
+            "forceNotifyByEnter:true",
+            "forceNotifyOnBlur:false",
+            'onChange:((_e) => (addEvents([(ReflexEvent("reflex___state____state.tests___units___reflex_components_ui___components___test_text_field____field_state.set_text", ({ ["text"] : _e?.["target"]?.["value"] }), ({  })))], [_e], ({  }))))',
+            "spellCheck:false",
+            'value:(isNotNullOrUndefined(reflex___state____state__tests___units___reflex_components_ui___components___test_text_field____field_state.text_rx_state_) ? reflex___state____state__tests___units___reflex_components_ui___components___test_text_field____field_state.text_rx_state_ : "")',
+        ],
+    )
+
+
+def test_text_field_not_bound_drops_the_props_of_a_wrapper(ui_plugin: UIPlugin):
+    """Without a wrapper, the debounce props go nowhere, as in rx."""
+    assert rx.ui.input(debounce_timeout=1000).render() == rx.ui.input().render()

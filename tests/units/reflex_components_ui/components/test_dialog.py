@@ -559,20 +559,20 @@ def test_dialog_imports_its_script(ui_plugin: UIPlugin):
         (
             lambda: rx.ui.dialog.trigger("Open"),
             (
-                "rx.ui.dialog_trigger: it is rendered as its child, so it needs exactly "
+                "rx.ui.dialog.trigger: it is rendered as its child, so it needs exactly "
                 "one child that is an element, such as a button."
             ),
         ),
         (
             lambda: rx.ui.dialog.close(rx.el.button("a"), rx.el.button("b")),
             (
-                "rx.ui.dialog_close: it is rendered as its child, so it needs exactly "
+                "rx.ui.dialog.close: it is rendered as its child, so it needs exactly "
                 "one child that is an element, such as a button."
             ),
         ),
         (
             lambda: rx.ui.dialog.content(size="9"),  # pyright: ignore[reportArgumentType]
-            'rx.ui.dialog_content: unknown size "9". The values are "1", "2", "3", "4".',
+            'rx.ui.dialog.content: unknown size "9". The values are "1", "2", "3", "4".',
         ),
     ],
 )

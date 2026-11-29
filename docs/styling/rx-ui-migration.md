@@ -1,0 +1,325 @@
+# Migrating to rx.ui
+
+`rx.ui` has the components of `rx` that are built on Radix Themes, with the
+same props, compiled to plain HTML elements and a static stylesheet. No
+component library ships to the browser, and most controls work before
+JavaScript has run. Moving an app is one command, plus the short list of items
+the command reports.
+
+## What changes
+
+- `rx.text(...)` becomes `rx.ui.text(...)`, and the same for every component
+  `rx.ui` has, namespace members such as `rx.select.root` and aliases such as
+  `rx.input` included. `rx.el`, `rx.icon`, `rx.foreach`, `rx.cond` and the
+  other components that are not Radix's stay as they are.
+- The theme moves from `RadixThemesPlugin(theme=rx.theme(...))` (or the older
+  `rx.App(theme=rx.theme(...))`) to `rx.plugins.UIPlugin(theme=rx.ui.Theme(...))`
+  in `rxconfig.py`. `rx.ui` components need `UIPlugin`, which compiles their
+  styles with [StyleX](https://stylexjs.com) in the app's own build.
+- `RadixThemesPlugin` goes once no Radix component is left, and the Radix
+  Themes stylesheet goes with it.
+- Styles are compiled ahead of time. A style `rx.ui` cannot compile, such as a
+  nested selector, is an error where the component is created, with the
+  style to use instead.
+
+`rx.ui` comes with the `ui` extra:
+
+```bash
+pip install 'reflex[ui]'
+```
+
+## The command
+
+Run it from the root of the app, the directory that holds `rxconfig.py`:
+
+```bash
+python -m reflex_components_ui.migrate .
+# or, in a uv project
+uv run python -m reflex_components_ui.migrate .
+```
+
+| Option | What it does |
+| --- | --- |
+| `--check` | Changes nothing: reports, and exits with 1 when a file would change. |
+| `--diff` | Prints the changes as a unified diff. |
+| `--fix-spacing` | Also rewrites the margin and padding props of Radix (see `spacing` below). |
+
+The files are parsed and edited where a change is needed; the rest of a file,
+comments and formatting included, is kept as it is. An edit that adds code,
+such as the plugin in `rxconfig.py`, is not formatted, so run your formatter
+afterwards. Run it on a directory without `rxconfig.py`, or on single files, to
+migrate part of an app: `rxconfig.py` is then left alone.
+
+Each item of the report is a line `path:line:column: [kind] message`. A style
+is checked by building the `rx.ui` component from the values written in the
+call, so the message of a `style` or `spacing` item is the error `rx.ui` itself
+raises.
+
+## The reported items
+
+| Kind | What it is | What to do |
+| --- | --- | --- |
+| `spacing` | A margin or padding prop of Radix (`m`, `mx`, `my`, `mt`, `mr`, `mb`, `ml`, `p`, `px`, `py`, `pt`, `pr`, `pb`, `pl`) given to a component that does not declare it, as a keyword or a style key. `rx` passes it on as a CSS key, which the browser ignores, so the page has no such spacing today. `rx.ui` refuses it. | Remove it to keep the page as it is, or write the style the message names, such as `padding_top="var(--space-2)"` for `pt="2"` and `margin_x="calc(-1 * var(--space-3))"` for `mx="-3"`. `--fix-spacing` writes it for string values. Either way, the page gains spacing it never had. `rx.ui.inset`, `rx.ui.table.cell` and `rx.ui.table.row_header_cell` declare these props and keep them. |
+| `style` | A style `rx.ui` cannot compile: a nested selector such as `"& > div"`, a `background` or `border` that is more than one color, image or set of parts, the `animation` shorthand, a property that does not exist (rx passes those on), `rx.container(stack_children_full_width=True)`, or a `background` bound to state. | Do what the message says: style the child component itself, set the longhands (`background_color`, `background_image`, `animation_name` with `keyframes(...)`, ...), fix the name, give the stacks `width="100%"`. A `background=State.color` becomes `background_color=State.color` when it holds a color. |
+| `state` | A component built in a state (a field or a computed var holding a component) whose styles have conditions, such as the hover of a button. A component held in state is rendered in the browser, where no compiled style applies, so `rx.ui` refuses it. The call is left on `rx`. | Render the component in the page and show it with `rx.cond`, or keep it on `rx`. |
+| `unit` | A length written as a number without a unit, such as `padding="4"` or `gap="3"` on a component that does not take a step of the spacing scale there. It is not valid CSS, so the browser drops it from `rx`; `rx.ui` compiles it to pixels. | Remove it to keep the page as it is, or give it a unit. `spacing="3"` on a stack or a flex is a step of the scale in both. |
+| `important` | A style value with `!important`, there to beat the styles of Radix Themes. | Remove it: `rx.ui` merges the style of an element over the component's own. |
+| `radix-class` | A class name of Radix Themes (`rt-...`) in a Python string or in a stylesheet. No `rx.ui` component carries those classes. | Style the component through its props and `style`, or give it a `class_name` of your own. |
+| `prop` | A prop whose effect changes: `html_for` and `form` on `rx.text` and `rx.text.span` now render (a label names its control); `type` and `scroll_hide_delay` of `rx.scroll_area` and `orientation` and `loop` of `rx.checkbox_group` and `rx.checkbox_cards` have no effect; `position="item-aligned"` of a select is placed as `"popper"`. | Nothing, unless the page relied on the old behaviour. |
+| `theme` | An option of `rx.theme` that `rx.ui.Theme` does not take (children, `style`, ...), left out of the theme of `UIPlugin`; an `appearance`, which colors the components but does not set the color mode of the app; or a theme that is not an `rx.theme(...)` call. | Render the child in a page, or wrap the page in `rx.ui.theme(...)`. Set the color mode of the app as before. |
+| `config` | What `rxconfig.py` could not take: no `rx.Config(...)` call, `plugins` that is not a list, or `RadixThemesPlugin` kept because Radix components remain, with where each of them is. | Add `rx.plugins.UIPlugin()` yourself, or migrate the components listed and run the command again. |
+| `kept` | A Radix component the command does not migrate: imported from `reflex_components_radix`, reached as `rx.radix...`, a member `rx.ui` lacks, or an import of a component that a state keeps on `rx`. Each keeps `RadixThemesPlugin`. | Use the `rx.ui` component, or keep both systems (see below). |
+| `unresolved` | Code the command cannot follow: the `reflex` module passed on as a value (`page(rx)`), `from reflex import *`, props passed with `**`, or a `style` named by a variable that is not a dict assigned once at the top of a module of the app. | Check those calls for the items above by hand. |
+| `skipped` | A file that does not parse. | Fix it and run the command again. |
+
+## Keeping both systems on one page
+
+Nothing forces a whole app to move at once:
+
+- The two systems render side by side on a page. The theme of `UIPlugin` is
+  applied inside the one of Radix Themes, so an `rx.ui` component inside an
+  `rx` one, or the reverse, takes the theme of `UIPlugin`. The rules of the
+  Radix stylesheet that style components select its `rt-*` classes, which
+  `rx.ui` components do not carry.
+- Keep `RadixThemesPlugin` in `plugins` beside `UIPlugin` while any `rx`
+  component remains: the command does that, and lists what keeps it. Give
+  both plugins the same theme so the two systems look alike.
+- Migrate a page at a time by running the command on its files, then on the
+  root once the last page is done, which removes `RadixThemesPlugin`.
+- The two stylesheets differ in the cascade: the styles of `rx.ui` are in the
+  cascade layer `reflex-ui`, which unlayered CSS beats, Radix Themes and an
+  app stylesheet included.
+
+## What it gains
+
+Measured on the kitchen sink of the Reflex benchmarks, a settings page with 44
+of the components (`examples/pages`, `uv run reflex-bench run --suite pages`).
+Written on `rx` and migrated by the command, it is the same app as the one
+written on `rx.ui`: the compiled page differs in nothing but the names of the
+app and of its state.
+
+| | `rx` | `rx.ui` |
+| --- | --- | --- |
+| JavaScript, gzipped | 240.7 kB | 171.1 kB |
+| CSS, gzipped | 82.4 kB | 24.1 kB |
+| Everything the page loads, gzipped | 335.6 kB | 216.7 kB |
+| Scripts that contain Emotion | 4 | 0 |
+| Lighthouse mobile score, simulated throttling | 0.97 | 1.00 |
+| Largest contentful paint, simulated | 1.21 s | 0.91 s |
+| Total blocking time, simulated | 182 ms | 13 ms |
+| Lighthouse mobile score, DevTools throttling | 0.86 | 1.00 |
+| Largest contentful paint, DevTools | 1.80 s | 1.47 s |
+| Total blocking time, DevTools | 487 ms | 64 ms |
+| Layout shift | 0 | 0 |
+
+The sizes are of one production build each, the Lighthouse figures the median
+of five audits on a shared 4-core virtual machine.
+
+The page looks the same except where the `rx` page does not do what its code
+asks, which `rx.ui` does:
+
+- `rx.flex(gap="3")`, `rx.grid(gap="6")` and `rx.center(padding="4")` give
+  lengths without a unit, which the browser drops from `rx`; `rx.ui` makes
+  them pixels. The command reports each as a `unit` item.
+- `rx.scroll_area(..., style={"height": "160px"})` grows with its content in
+  `rx`, which squeezes the card above it in the same stack and cuts its text;
+  `rx.ui.scroll_area` is 160px tall and scrolls.
+- `rx.center` leaves its children at the start here; `rx.ui.center` centers
+  them.
+
+## Known differences in behaviour
+
+Everything that intentionally differs between an `rx` component and its `rx.ui`
+counterpart, kept in sync with the parity checks of `rx.ui`:
+
+<!-- differences: generated by `uv run python scripts/ui_parity.py differences` -->
+### every component
+
+- style `m`, `mx`, `my`, `mt`, `mr`, `mb`, `ml`, `p`, `px`, `py`, `pt`, `pr`, `pb`, `pl`: Where Radix does not declare them, the rx components pass the margin and padding props of Radix Themes on as CSS keys, which the browser ignores: rx.box(pt="2") has no padding. rx.ui refuses them and names the style that sets the spacing Radix means, such as padding_top="var(--space-2)". The components that declare them, rx.ui.inset and the cells of rx.ui.table, take them as Radix does.
+- style `length without a unit`: rx passes a length written as a number without a unit, such as gap="3", on to CSS, where the browser drops it: rx.flex(gap="3") has no gap. rx.ui refuses it and names the spellings that work, gap="3px" or the step of the spacing scale gap="var(--space-3)". Zero, the properties that take a plain number (line_height, opacity, z_index, flex) and the props Radix declares, such as spacing, take one as before.
+
+### accordion
+
+- behaviour, `rx`, "opens and closes an item with JavaScript disabled": rx.accordion is opened by JavaScript: until it has run, a press on a header does nothing. An item of rx.ui.accordion is a native `details`, which the browser opens and closes with or without JavaScript, one at a time when the accordion is `type="single"`; only an open item of an accordion that is not `collapsible` needs JavaScript to stay open when it is pressed.
+- behaviour, `rx.ui`, "the arrow keys, Home and End move between the headers": The headers of rx.ui.accordion are native `summary` elements: Tab and Shift+Tab move between them, as between the headers of any `details`, and Enter and Space open and close an item. rx.accordion also moves between its headers with the arrow keys, Home and End, and `orientation` says which arrow keys do.
+- behaviour, `rx.ui`, "hands over the open items in the order they were opened in": `on_value_change` of an rx.ui.accordion of `type="multiple"` hands over the values of the open items in the order of the items, whatever the order they were opened in: the accordion keeps no state of its own and reads its items. rx.accordion appends each value as it is opened.
+- a11y, *: An item of rx.ui.accordion is a native `details`: its header is the `summary`, which holds the heading and says by itself whether the item is open, where the header of rx.accordion is a heading that holds a button with `aria-expanded`. A screen reader announces both as a heading that expands and collapses.
+- style, `outline-style`, `outline-width`, `outline-color`: The ring of the keyboard's focus is drawn by the browser around the `summary` of the item, which is what takes the focus in rx.ui.accordion, and around the button inside the heading in rx.accordion. It is the same ring in the same place.
+- style, `pointer-events`: The header of a disabled item of rx.ui.accordion lets the pointer through, so the item cannot be opened with or without JavaScript. rx.accordion disables the button of the header.
+
+### alert_dialog
+
+- behaviour, `rx`, "what it holds is in the server render": rx.alert_dialog renders what it holds when it opens: the page the server sends has only its trigger. What rx.ui.alert_dialog holds is in the page from the start, in a dialog that is closed, and it keeps its state between two openings.
+- behaviour, `rx`, "opens and closes with JavaScript disabled": rx.alert_dialog is opened by JavaScript: until it has run, a press on its trigger does nothing. The trigger, the action and the cancel button of rx.ui.alert_dialog are buttons that command a native dialog, which a browser with invoker commands opens and closes with or without JavaScript.
+- behaviour, `rx.ui`, "Tab stays inside an open alert dialog": rx.ui.alert_dialog is a native modal dialog: the page behind it is inert, and Tab goes from its last element to the browser's own controls and back to its first, as in every native dialog. rx.alert_dialog keeps the focus from leaving the dialog at all.
+- style, `pointer-events`: While it is open rx.alert_dialog takes the pointer off the rest of the page with a style on the body. rx.ui.alert_dialog is a native modal dialog: the browser makes the page behind it inert, which takes the pointer, the keyboard and assistive technology off it without a style.
+
+### avatar
+
+- behaviour, `rx`, "the fallback is in the server render": rx.avatar renders its fallback and its image once JavaScript has run: the server sends an empty placeholder. rx.ui.avatar sends both, so the page shows the avatar before it is hydrated.
+- behaviour, `rx`, "shows a loaded image and the fallback without JavaScript": rx.avatar shows neither its image nor its fallback with JavaScript disabled. rx.ui.avatar shows the fallback, and the image over it once it has loaded; only an image that fails needs JavaScript to give way to the fallback.
+- pixels, size-responsive-large@800: When the size of rx.avatar grows at a breakpoint from one of the four small sizes to a larger one, Radix Themes keeps the smaller letters the small size has for a fallback of two letters. rx.ui.avatar gives the two letters the size they have in an avatar of the larger size alone.
+- style, `font-size`, `line-height`: When the size of rx.avatar grows at a breakpoint from one of the four small sizes to a larger one, Radix Themes keeps the smaller letters the small size has for a fallback of two letters. rx.ui.avatar gives the two letters the size they have in an avatar of the larger size alone.
+
+### checkbox
+
+- behaviour, `rx`, "is checked by a click with JavaScript disabled": rx.checkbox is a button that JavaScript turns into a checkbox: until it has run, a click does nothing. rx.ui.checkbox is a native input, which is checked by a click on it or on its label with or without JavaScript.
+- behaviour, `rx.ui`, "Enter on a checkbox does not submit its form": rx.ui.checkbox is a native input, and the browser submits a form when Enter is pressed in one of its inputs, a checkbox included. rx.checkbox swallows the key. Space toggles both, and Enter toggles neither.
+- a11y, *: A checked rx.checkbox holds its check as an image without a name, which a screen reader may announce inside the checkbox. rx.ui.checkbox is one native input: its check is drawn by its styles and is nothing to the accessibility tree, which has the role, the name and the state of the checkbox alone.
+- style, `background-color`, `vertical-align`, `overflow-x`, `overflow-y`: The check of rx.checkbox is an icon, an svg element drawn in its color. The check of rx.ui.checkbox is drawn by the checkbox itself: a box of the size and the color of the icon, cut to its shape by a mask. It paints the same.
+
+### checkbox_cards
+
+- behaviour, `rx`, "checks its cards with JavaScript disabled": The checkboxes of rx.checkbox_cards are buttons that JavaScript turns into checkboxes: until it has run, a click does nothing. The checkbox of a card of rx.ui.checkbox_cards is a native input, which a click on the card checks with or without JavaScript.
+- behaviour, `rx.ui`, "Tab stops once in each group": The cards of rx.ui.checkbox_cards hold native checkboxes, and Tab stops on each of them, as it does on every checkbox of a page. rx.checkbox_cards takes one stop for the whole group and moves through it with the arrow keys.
+- behaviour, `rx.ui`, "the arrow keys move through a group": The browser does not move between checkboxes with the arrow keys: in rx.ui.checkbox_cards Tab and Shift+Tab do, and `orientation`, `loop` and the direction of `dir` for the arrow keys have nothing to say. rx.checkbox_cards moves the focus with the arrow keys.
+- behaviour, `rx`, "Tab reaches every card that is not disabled": rx.checkbox_cards takes one Tab stop for the whole group. In rx.ui.checkbox_cards every card is a stop, as native checkboxes are.
+- behaviour, `rx.ui`, "hands over the checked values in the order they were checked in": `on_value_change` of rx.ui.checkbox_cards hands over the values of the checked cards in the order of the cards, whatever the order they were checked in: the group keeps no state of its own and reads its checkboxes. rx.checkbox_cards appends each value as it is checked.
+- a11y, *: The checkbox of a checked card of rx.checkbox_cards holds its check as an image without a name. The checkbox of a card of rx.ui.checkbox_cards is one native input: its check is drawn by its styles and is nothing to the accessibility tree.
+- style, `background-color`, `vertical-align`, `overflow-x`, `overflow-y`: The check of rx.checkbox_cards is an icon, an svg element drawn in its color. The check of rx.ui.checkbox_cards is drawn by the checkbox itself: a box of the size and the color of the icon, cut to its shape by a mask. It paints the same.
+
+### checkbox_group
+
+- behaviour, `rx`, "checks its items with JavaScript disabled": The items of rx.checkbox_group are buttons that JavaScript turns into checkboxes: until it has run, a click does nothing. The items of rx.ui.checkbox_group are native checkboxes, which a click checks with or without JavaScript.
+- behaviour, `rx.ui`, "Tab stops once in each group": The items of rx.ui.checkbox_group are native checkboxes, and Tab stops on each of them, as it does on every checkbox of a page. rx.checkbox_group takes one stop for the whole group and moves through it with the arrow keys.
+- behaviour, `rx.ui`, "the arrow keys move through a group": The browser does not move between checkboxes with the arrow keys: in rx.ui.checkbox_group Tab and Shift+Tab do, and `orientation`, `loop` and the direction of `dir` for the arrow keys have nothing to say. rx.checkbox_group moves the focus with the arrow keys.
+- behaviour, `rx`, "Tab reaches every checkbox that is not disabled": rx.checkbox_group takes one Tab stop for the whole group. In rx.ui.checkbox_group every checkbox is a stop, as native checkboxes are.
+- behaviour, `rx.ui`, "hands over the checked values in the order they were checked in": `on_value_change` of rx.ui.checkbox_group hands over the values of the checked items in the order of the items, whatever the order they were checked in: the group keeps no state of its own and reads its checkboxes. rx.checkbox_group appends each value as it is checked.
+- a11y, *: A checked item of rx.checkbox_group holds its check as an image without a name. An item of rx.ui.checkbox_group is one native input: its check is drawn by its styles and is nothing to the accessibility tree.
+- style, `background-color`, `vertical-align`, `overflow-x`, `overflow-y`: The check of rx.checkbox_group is an icon, an svg element drawn in its color. The check of rx.ui.checkbox_group is drawn by the checkbox itself: a box of the size and the color of the icon, cut to its shape by a mask. It paints the same.
+
+### context_menu
+
+- style, `position`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `max-height`, `max-width`: Radix places a menu with a wrapper element it moves by a transform, and the menu inside it has no position, margins or bounds of its own; it is as tall as the room Radix measures. rx.ui.context_menu is placed itself, a native popover in the top layer: fixed, at a margin from what opens it by CSS anchor positioning, and no larger than the room the viewport leaves. It is drawn on the same pixels.
+- style, `pointer-events`: While it is open rx.context_menu takes the pointer off the rest of the page with a style on the body, which what opens it inherits. rx.ui.context_menu is not modal: the page beside it keeps the pointer, and a press outside the menu closes it. And a disabled item of rx.ui.context_menu lets the pointer through, so a press on it chooses nothing without a script, where rx.context_menu hears the press and ignores it.
+
+### data_list
+
+- style, `flex-direction`, `align-items`, `grid-template-columns`, `grid-column-start`, `width`: When the orientation of rx.data_list changes at a breakpoint, Radix Themes keeps what the orientation before it declared and the new one does not: the direction of a column on the grid of a horizontal list, and the columns and the baseline alignment of a grid on the items of a vertical one, whose labels and values are then as wide as their text. rx.ui.data_list gives each breakpoint the styles of its orientation alone, so a list that turns vertical is the vertical list: labels and values are as wide as the list. Nothing is drawn differently.
+
+### dialog
+
+- behaviour, `rx`, "what it holds is in the server render": rx.dialog renders what it holds when it opens: the page the server sends has only its trigger. What rx.ui.dialog holds is in the page from the start, in a dialog that is closed, so it is there for a search engine and for the browser's find in page once the dialog is open, and it keeps its state between two openings.
+- behaviour, `rx`, "opens and closes with JavaScript disabled": rx.dialog is opened by JavaScript: until it has run, a press on its trigger does nothing. The trigger and the close button of rx.ui.dialog are buttons that command a native dialog, which a browser with invoker commands opens and closes with or without JavaScript.
+- behaviour, `rx.ui`, "Tab stays inside an open dialog": rx.ui.dialog is a native modal dialog: the page behind it is inert, and Tab goes from its last element to the browser's own controls and back to its first, as in every native dialog. rx.dialog keeps the focus from leaving the dialog at all.
+- behaviour, `rx`, "the dark appearance of a theme around a dialog reaches its panel": rx.theme around part of a page does not take an appearance of its own: what is inside follows the color mode of the app, a dialog included. rx.ui.theme does, and a dialog declared inside a dark rx.ui.theme is dark: its panel, what it holds and what is drawn over the page behind it.
+- style, `pointer-events`: While it is open rx.dialog takes the pointer off the rest of the page with a style on the body. rx.ui.dialog is a native modal dialog: the browser makes the page behind it inert, which takes the pointer, the keyboard and assistive technology off it without a style.
+
+### drawer
+
+- behaviour, `rx`, "what it holds is in the server render": rx.drawer renders what it holds when it opens: the page the server sends has only its trigger. What rx.ui.drawer holds is in the page from the start, in a dialog that is closed, and it keeps its state between two openings.
+- behaviour, `rx`, "opens and closes with JavaScript disabled": rx.drawer is opened by JavaScript: until it has run, a press on its trigger does nothing. The trigger and the close button of rx.ui.drawer are buttons that command a native dialog, which a browser with invoker commands opens and closes with or without JavaScript.
+- behaviour, `rx`, "the focus moves into the drawer, and back to its trigger": rx.drawer leaves the focus on its trigger while the drawer is open, so the keyboard and a screen reader start behind it. rx.ui.drawer is a native modal dialog: the focus moves to the first control inside it, and back to the trigger when it closes.
+- behaviour, `rx`, "Tab does not reach the page behind an open drawer": With rx.drawer open, Tab goes on through the page behind it. rx.ui.drawer is a native modal dialog: the page behind it is inert, and Tab moves through the drawer and the browser's own controls.
+- behaviour, `rx.ui`, "is dragged out of the page by its panel": rx.ui.drawer is not dragged: it is closed by Escape, by a press beside its panel and by its close button, and `snap_points`, `fade_from_index`, `handle_only`, `close_threshold`, `scroll_lock_timeout`, `prevent_scroll_restoration` and `should_scale_background`, which all describe the drag of rx.drawer, have nothing to say. The handle is drawn and does nothing.
+- style, `pointer-events`: While it is open rx.drawer takes the pointer off the rest of the page with a style on the body. rx.ui.drawer is a native modal dialog: the browser makes the page behind it inert, which takes the pointer, the keyboard and assistive technology off it without a style.
+- style, `color`, `border-top-color`, `border-right-color`, `border-bottom-color`, `border-left-color`, `outline-color`: The overlay of rx.drawer declared inside its portal is rendered at the end of the page, outside the theme, and takes the text color of the page there; the one of rx.ui.drawer stays inside the theme. An overlay holds no text, so nothing is drawn in either color.
+
+### dropdown_menu
+
+- behaviour, `rx`, "opens with JavaScript disabled": rx.dropdown_menu is opened by JavaScript: until it has run, a press on its trigger does nothing. The menu of rx.ui.dropdown_menu is a native popover of its trigger, which the browser opens, places and closes, on Escape and on a press outside, with or without JavaScript; moving through its items and choosing one wait for JavaScript.
+- behaviour, `rx`, "the dark appearance of a theme around a menu reaches it": rx.theme around part of a page does not take an appearance of its own: what is inside follows the color mode of the app, a menu included. rx.ui.theme does, and a menu declared inside a dark rx.ui.theme is dark.
+- behaviour, `rx`, "Escape closes only the sub-menu, and a choice in it closes both": Escape in a sub-menu of rx.dropdown_menu closes the whole menu. A sub-menu of rx.ui.dropdown_menu is a popover nested in its menu, and Escape closes only the topmost one, giving the focus back to the item that opened it, as the WAI-ARIA menu pattern describes; a second Escape closes the menu.
+- style, `position`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `max-height`, `max-width`: Radix places a menu with a wrapper element it moves by a transform, and the menu inside it has no position, margins or bounds of its own; it is as tall as the room Radix measures. rx.ui.dropdown_menu is placed itself, a native popover in the top layer: fixed, at a margin from what opens it by CSS anchor positioning, and no larger than the room the viewport leaves. It is drawn on the same pixels.
+- style, `pointer-events`: While it is open rx.dropdown_menu takes the pointer off the rest of the page with a style on the body, which what opens it inherits. rx.ui.dropdown_menu is not modal: the page beside it keeps the pointer, and a press outside the menu closes it. And a disabled item of rx.ui.dropdown_menu lets the pointer through, so a press on it chooses nothing without a script, where rx.dropdown_menu hears the press and ignores it.
+- pixels, long-true@open: A menu taller than the room the viewport leaves scrolls. rx.dropdown_menu draws a scrollbar of its own over the items, always shown, and widens the menu by the room it takes. The menu of rx.ui.dropdown_menu scrolls natively: the browser draws the scrollbar, in the colors of Radix, and decides its shape and when it shows.
+- style, `padding-right`, `width`: rx.dropdown_menu widens a menu that scrolls by the room its own scrollbar takes. The scrollbar of rx.ui.dropdown_menu is the browser's, which takes the room it needs itself.
+
+### hover_card
+
+- behaviour, `rx.ui`, "Tab does not reach the links inside it": rx.hover_card takes what is inside the card out of the order of Tab: a keyboard user sees the card and cannot reach its links. The card of rx.ui.hover_card comes right after its trigger, so Tab moves into it and through its links, and the card stays open while the focus is inside it.
+- behaviour, `rx`, "the dark appearance of a theme around a hover card reaches it": rx.theme around part of a page does not take an appearance of its own: what is inside follows the color mode of the app, a hover card included. rx.ui.theme does, and a hover card declared inside a dark rx.ui.theme is dark.
+- style, `position`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `max-height`, `max-width`: Radix places a hover card with a wrapper element it moves by a transform, and the card inside it is positioned relatively, with no margins and no bounds of its own. rx.ui.hover_card is placed itself, a native popover in the top layer: fixed, at a margin from its trigger by CSS anchor positioning, and no larger than the room the viewport leaves. It is drawn on the same pixels.
+- style, `height`: A hover card taller than the page grows past the bottom of the page in rx.hover_card. rx.ui.hover_card is no taller than the room the viewport leaves, and scrolls what it holds.
+
+### popover
+
+- behaviour, `rx`, "what it holds is in the server render": rx.popover renders what it holds when it opens: the page the server sends has only its trigger. What rx.ui.popover holds is in the page from the start, in a popover that is closed, and it keeps its state between two openings.
+- behaviour, `rx`, "opens and closes with JavaScript disabled": rx.popover is opened by JavaScript: until it has run, a press on its trigger does nothing. rx.ui.popover is a native popover of its trigger, which the browser opens, places and closes, from its close button, on Escape and on a press outside, with or without JavaScript.
+- behaviour, `rx`, "its trigger names the popover it opens by the id it is given": The trigger of rx.popover names its popover by an id rx.popover makes up, so giving the content an `id` breaks the link, and it has none while the popover is closed. The trigger of rx.ui.popover names the popover by the id it was given.
+- behaviour, `rx.ui`, "Tab stays inside an open popover": rx.ui.popover is a native popover, which is not modal: it comes right after its trigger in the order of the page, Tab moves through what it holds and on to what follows the trigger, and the popover closes when the focus leaves it. rx.popover keeps Tab going round inside it until Escape. `modal` has nothing to say: the page beside a native popover stays as it is.
+- behaviour, `rx`, "the dark appearance of a theme around a popover reaches it": rx.theme around part of a page does not take an appearance of its own: what is inside follows the color mode of the app, a popover included. rx.ui.theme does, and a popover declared inside a dark rx.ui.theme is dark.
+- style, `position`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `max-height`, `max-width`: Radix places a popover with a wrapper element it moves by a transform, and the popover inside it is positioned relatively, with no margins and no bounds of its own. rx.ui.popover is placed itself, a native popover in the top layer: fixed, at a margin from its trigger by CSS anchor positioning, and no larger than the room the viewport leaves. It is drawn on the same pixels.
+- style, `height`: A popover taller than the page grows past the bottom of the page in rx.popover. rx.ui.popover is no taller than the room the viewport leaves, and scrolls what it holds.
+
+### radio_cards
+
+- behaviour, `rx`, "checks one card of a group with JavaScript disabled": The cards of rx.radio_cards are buttons that JavaScript turns into radio buttons: until it has run, a click does nothing. A card of rx.ui.radio_cards is a label around a native radio button, which the browser checks with or without JavaScript.
+- behaviour, `rx.ui` in webkit, "the arrow keys go round at the ends of a group": The cards of rx.ui.radio_cards hold native radio buttons, which the arrow keys move through as the browser does it. Safari stops at the first and at the last card of a group, where the other browsers and rx.radio_cards go round to the other end. Every card is reached with the arrow keys in both.
+- behaviour, `rx.ui`, "Enter on a card does not submit its form": The cards of rx.ui.radio_cards hold native inputs, and the browser submits a form when Enter is pressed in one of its inputs, a radio button included. rx.radio_cards swallows the key. Space and the arrow keys check a card in both.
+- a11y, *: A card of rx.ui.radio_cards is a label around a native radio button: what the card holds names the radio button, as in rx.radio_cards, and is also text of the page, as the text of any label is. A card of rx.radio_cards is one button that holds its text.
+
+### radio_group
+
+- behaviour, `rx`, "checks one item of a group with JavaScript disabled": The items of rx.radio_group are buttons that JavaScript turns into radio buttons: until it has run, a click does nothing. The items of rx.ui.radio_group are native radio buttons that share a name, which the browser checks one at a time with or without JavaScript.
+- behaviour, `rx.ui` in webkit, "Shift+Tab into a group with nothing checked stops on its first item": The items of rx.ui.radio_group are native radio buttons, and the browser decides where the focus enters a group in which none is checked. Safari enters it at the button nearest to where the focus comes from: the last one for Shift+Tab, where the other browsers and rx.radio_group enter at the first. The group is one stop either way, and the arrow keys reach every item.
+- behaviour, `rx` in firefox, "Shift+Tab into a group with nothing checked stops on its first item": In Firefox, Shift+Tab from the checked item of rx.radio_group does not leave the group: the focus comes back to that item. The items of rx.ui.radio_group are native radio buttons, which Shift+Tab leaves in every browser.
+- behaviour, `rx` in firefox, "Shift+Tab stops once in a group with nothing checked": In Firefox, Shift+Tab from the checked item of rx.radio_group does not leave the group: the focus comes back to that item. The items of rx.ui.radio_group are native radio buttons, which Shift+Tab leaves in every browser.
+- behaviour, `rx.ui` in webkit, "the arrow keys go round at the ends of a group": The items of rx.ui.radio_group are native radio buttons, which the arrow keys move through as the browser does it. Safari stops at the first and at the last button of a group, where the other browsers and rx.radio_group go round to the other end. Every item is reached with the arrow keys in both.
+- behaviour, `rx.ui`, "Enter on a radio button does not submit its form": The items of rx.ui.radio_group are native inputs, and the browser submits a form when Enter is pressed in one of its inputs, a radio button included. rx.radio_group swallows the key. Space and the arrow keys check an item in both.
+
+### scroll_area
+
+- behaviour, `rx`, "scrolls to its last line with JavaScript disabled": rx.scroll_area scrolls once JavaScript has run: until then its content is clipped. rx.ui.scroll_area scrolls natively, with or without JavaScript.
+- behaviour, `rx` in webkit, "Tab reaches it and the keyboard scrolls it": Safari focuses no scrolling box of its own accord, so Tab passes rx.scroll_area by and the keyboard cannot scroll it there. rx.ui.scroll_area is a tab stop in every browser.
+- style, `overflow-x`, `overflow-y`: rx.ui.scroll_area is itself the element that scrolls. rx.scroll_area is a clipped box around a viewport that scrolls and the scrollbars it draws.
+- pixels, *type-always*: rx.ui.scroll_area scrolls natively and has the scrollbars of the browser, thin and in the grays of the theme, where rx.scroll_area draws scrollbars of its own with JavaScript. Their shape and where they show follow the browser and the system: they may take room beside the content or lie over it, and `type` "hover" and "scroll" and `scroll_hide_delay` are left to them.
+
+### segmented_control
+
+- behaviour, `rx`, "chooses an item with JavaScript disabled": The items of rx.segmented_control are buttons that JavaScript turns into radio buttons: until it has run, a click does nothing. An item of rx.ui.segmented_control is a label around a native radio button, which the browser checks with or without JavaScript.
+- a11y, *: An item of rx.ui.segmented_control is a label around a native radio button: what the item holds names the radio button, as in rx.segmented_control, and is also text of the page, as the text of any label is. An item of rx.segmented_control is one button that holds its text.
+
+### select
+
+- behaviour, `rx`, "shows the chosen option in the server render": The trigger of rx.select is empty until JavaScript has found the text of the chosen option. rx.ui.select works the text out while compiling, where the options are known or show their values, so the page the server sends shows it.
+- behaviour, `rx`, "opens and closes its list with JavaScript disabled": rx.select is opened by JavaScript: until it has run, a click on its trigger does nothing. The list of rx.ui.select is a native popover of its trigger, which the browser opens and closes with or without JavaScript; choosing an option waits for it.
+- behaviour, `rx.ui`, "the page behind an open list takes no click": While its list is open rx.select takes the pointer off the rest of the page: a click outside closes the list and does nothing else. The list of rx.ui.select is a native popover: a click outside closes it and also reaches what is under the pointer, as with a native select, and the page behind it scrolls.
+- style, `pointer-events`: While its list is open rx.select takes the pointer off the rest of the page: nothing else can be clicked or scrolled until the list closes. The list of rx.ui.select is a native popover, which leaves the page as it is: a click outside closes the list, and the page scrolls.
+- pixels, long-true*: A list of rx.ui.select too long for the room it has scrolls natively, with the scrollbar of the browser, which may lie over the options and show only while they scroll. rx.select draws a scrollbar of its own with JavaScript, and leaves room for it beside the options.
+- style, `width`, `height`: When the size of rx.select goes from "3" at one breakpoint to a smaller one at the next, Radix Themes keeps the larger icon size "3" has. The icon of rx.ui.select has the size of the select at each breakpoint, so the trigger is two pixels narrower there.
+- pixels, size-responsive: When the size of rx.select goes from "3" at one breakpoint to a smaller one at the next, Radix Themes keeps the larger icon size "3" has. The icon of rx.ui.select has the size of the select at each breakpoint, so the trigger is two pixels narrower there.
+
+### slider
+
+- behaviour, `rx`, "moves with the keyboard with JavaScript disabled": rx.slider is drawn and moved by JavaScript: until it has run, its thumb takes no focus and no key. The thumbs of rx.ui.slider are native range inputs, which the keyboard and the pointer move with or without JavaScript; only the filled part of the track waits for it.
+- behaviour, `rx`, "the thumb of a slider has the name the slider is given": An `aria_label` of rx.slider names the element around its thumb, so the thumb, which is what a screen reader lands on, has no name. rx.ui.slider gives the label to the thumb.
+- behaviour, `rx.ui`, "Shift and an arrow key move a thumb by ten steps": The thumbs of rx.ui.slider are native range inputs: the browser moves one by one step for an arrow key, with or without Shift, and by ten for Page Up and Page Down, as rx.slider does for those.
+- behaviour, `rx.ui`, "a thumb can be moved past the one after it": A thumb of rx.ui.slider stops at the thumbs beside it, where a thumb of rx.slider passes them and the two change places. Home and End move the thumb that has the focus, where rx.slider moves the first and the last whichever has it.
+- a11y, *: A thumb of rx.ui.slider is a native range input, which says its value to the accessibility tree as every such input does. A thumb of rx.slider has its value in `aria-valuenow` alone.
+
+### switch
+
+- behaviour, `rx`, "is turned on by a click with JavaScript disabled": rx.switch is a button that JavaScript turns into a switch: until it has run, a click does nothing. rx.ui.switch is a native checkbox with the role of a switch, which a click on it or on its label turns on and off with or without JavaScript.
+- behaviour, `rx.ui`, "Enter toggles it": rx.ui.switch is a native checkbox, which the browser toggles on Space and not on Enter. rx.switch is a button, which both keys press.
+- behaviour, `rx.ui`, "Enter on a switch does not submit its form": rx.ui.switch is a native input, and the browser submits a form when Enter is pressed in one of its inputs. rx.switch toggles on that key instead.
+
+### tabs
+
+- behaviour, `rx`, "a trigger and a panel given ids of their own name each other": A trigger of rx.tabs names its panel, and the panel its trigger, by an id rx.tabs makes up, so giving either an `id` breaks the link and a screen reader no longer says which tab a panel belongs to. rx.ui.tabs names each by the id it was given.
+
+### text
+
+- prop `form`, `html_for`: rx.text passes html_for and form on as CSS keys, which the browser ignores, so rx.text(as_="label", html_for=...) names no control. rx.ui.text renders them as the attributes of the label, which names its control: clicking it focuses the control.
+- behaviour, `rx`, "as a label, html_for names its field": rx.text passes html_for on as a CSS key, which the browser ignores, so the label names no field: a click on it moves the focus nowhere. rx.ui.text renders it as the htmlFor attribute of the label.
+
+### text.span
+
+- prop `form`, `html_for`: As for rx.ui.text: rx.text.span passes html_for and form on as CSS keys, which the browser ignores; rx.ui.text.span renders them as attributes when it is a label.
+
+### theme_panel
+
+- behaviour, `rx`, "copies the theme as the code of an rx.ui.Theme": rx.theme_panel copies the theme as the JSX of a Radix Themes Theme, such as <Theme accentColor="red" radius="large">, which a Reflex app cannot use as it is. rx.ui.theme_panel copies the Python of the rx.ui.Theme it shows, such as rx.ui.Theme(accent_color="red", radius="large"), leaving out what is the default of rx.ui.Theme.
+- style, `overflow-x`, `overflow-y`: The content of rx.ui.theme_panel scrolls in an rx.ui.scroll_area, itself the element that scrolls, with the scrollbars of the browser. rx.theme_panel scrolls in a clipped box around a viewport, with scrollbars it draws itself.
+- pixels, theme-pure-gray*: An rx.theme(gray_color="gray") inside another theme keeps the gray of the theme around it, a slate for instance, because the stylesheet of Radix Themes has no rule for the plain gray: the panel inside it is drawn in that gray. rx.ui.theme(gray_color="gray") applies the plain gray, and the panel inside it is drawn in the plain gray.
+- style, `background-color`, `border-bottom-color`, `border-left-color`, `border-right-color`, `border-top-color`, `box-shadow`, `color`, `outline-color`: An rx.theme(gray_color="gray") inside another theme keeps the gray of the theme around it, a slate for instance, because the stylesheet of Radix Themes has no rule for the plain gray: the panel inside it is drawn in that gray. rx.ui.theme(gray_color="gray") applies the plain gray, and the panel inside it is drawn in the plain gray.
+- a11y, base: Both panels name the radio buttons of the radius by labels that point at the fixed ids Radix Themes gives them, theme-panel-radius-none and so on. A page with several panels has those ids several times, and every label names the first radio button of the page with its id, so only the panel that comes first has names for them, whichever system it is of. In a page with one panel each radio button of the radius is named by its label in both.
+
+### tooltip
+
+- behaviour, `rx`, "describes its button with JavaScript disabled": rx.tooltip renders its text when it opens, and names it as the description of its child only then. The text of rx.ui.tooltip is in the page from the start and always describes its child, so a screen reader reads it whether the tooltip is shown or not, with or without JavaScript; showing it under the pointer waits for JavaScript.
+- behaviour, `rx.ui`, "points at its button with an arrow": rx.ui.tooltip has no arrow. It is where the tooltip of rx.tooltip is, the room of the arrow included, and is placed by the browser, which turns it over where it would leave the page: an arrow drawn by its styles could not follow it. `arrow_padding` has nothing to say.
+- behaviour, `rx`, "the dark appearance of a theme around a tooltip reaches it": rx.theme around part of a page does not take an appearance of its own: what is inside follows the color mode of the app, a tooltip included. rx.ui.theme does, and a tooltip declared inside a dark rx.ui.theme has the colors of the dark appearance.
+- style, `position`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `max-height`, `max-width`: Radix places a tooltip with a wrapper element it moves by a transform, and the tooltip inside it has no position, margins or bounds of its own. rx.ui.tooltip is placed itself, a native popover in the top layer: fixed, at a margin from what it describes by CSS anchor positioning, and no larger than the room the viewport leaves. It is drawn on the same pixels.
+
+<!-- end of differences -->

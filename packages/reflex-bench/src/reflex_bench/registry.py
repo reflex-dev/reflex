@@ -419,8 +419,9 @@ class Benchmark:
 
         Args:
             overrides: Parameter values that replace a parameter's declared values
-                (restricting the grid to one value) or a hidden parameter's default.
-                Keys this benchmark does not declare are ignored.
+                (restricting the grid to the values given: one, or a tuple of
+                them) or a hidden parameter's default. Keys this benchmark does
+                not declare are ignored.
             suite: The selected suite, whose ``suite_params`` replace the
                 declared values; overrides still win.
 
@@ -428,20 +429,29 @@ class Benchmark:
             One parameter set per point of the cartesian product, in declaration
             order.
         """
-        overrides = overrides or {}
+        given = {
+            name: value if isinstance(value, tuple) else (value,)
+            for name, value in (overrides or {}).items()
+        }
         narrowed = self.suite_params.get(suite, {}) if suite is not None else {}
         axes = [
-            (coerce_param(overrides[name], values),)
-            if name in overrides
+            tuple(coerce_param(value, values) for value in given[name])
+            if name in given
             else narrowed.get(name, values)
             for name, values in self.params.items()
         ]
-        hidden = {
-            name: coerce_param(overrides[name], (default,))
-            if name in overrides
-            else default
-            for name, default in self.hidden_params.items()
-        }
+        hidden = {}
+        for name, default in self.hidden_params.items():
+            if name not in given:
+                hidden[name] = default
+                continue
+            if len(given[name]) != 1:
+                msg = (
+                    f"{self.id}: --param {name} is a setting, which takes one "
+                    f"value, not {', '.join(map(str, given[name]))}"
+                )
+                raise ValueError(msg)
+            hidden[name] = coerce_param(given[name][0], (default,))
         return [
             ParamSet(dict(zip(self.params, point, strict=True)), dict(hidden))
             for point in itertools.product(*axes)
@@ -735,23 +745,24 @@ def select(
     return chosen
 
 
-def parse_overrides(pairs: Sequence[str]) -> dict[str, str]:
+def parse_overrides(pairs: Sequence[str]) -> dict[str, tuple[str, ...]]:
     """Parse ``--param KEY=VALUE`` options.
 
     Args:
         pairs: The raw options.
 
     Returns:
-        Parameter name to raw value; later options win.
+        Parameter name to its raw values, each once, in the order given: a
+        repeated key runs each of its values.
 
     Raises:
         ValueError: On an option without ``=`` or a key.
     """
-    overrides: dict[str, str] = {}
+    overrides: dict[str, dict[str, None]] = {}
     for pair in pairs:
         key, sep, value = pair.partition("=")
         if not sep or not key.strip():
             msg = f"--param expects KEY=VALUE, got {pair!r}"
             raise ValueError(msg)
-        overrides[key.strip()] = value
-    return overrides
+        overrides.setdefault(key.strip(), {})[value] = None
+    return {key: tuple(values) for key, values in overrides.items()}

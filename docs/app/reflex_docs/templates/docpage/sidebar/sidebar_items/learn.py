@@ -94,6 +94,7 @@ def get_sidebar_items_frontend():
                 styling.layout,
                 styling.common_props,
                 styling.tailwind,
+                styling.rx_ui_migration,
             ],
         ),
         create_item(

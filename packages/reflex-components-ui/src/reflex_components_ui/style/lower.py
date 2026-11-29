@@ -46,6 +46,7 @@ from reflex_components_ui._radix_tokens import VAR_GROUPS
 from reflex_components_ui.constants import WEB_DIR
 from reflex_components_ui.style._css_props import (
     CSS_PROPS,
+    NUMERIC_PROPS,
     PSEUDO_CLASSES,
     PSEUDO_ELEMENTS,
 )
@@ -67,6 +68,67 @@ Layer = tuple[dict[str, LoweredValue], tuple[str, ...]]
 # that splits the value itself. A condition has no property and its text in the
 # second place.
 _Entry = tuple[Any, Any, Any, Any]
+
+
+# The properties whose numbers are not lengths, as StyleX lists them: it
+# appends "px" to a literal number of any other property, and so does the
+# value of a custom property that stands for one.
+UNITLESS: frozenset[str] = frozenset((
+    "WebkitLineClamp",
+    "animationIterationCount",
+    "aspectRatio",
+    "borderImageOutset",
+    "borderImageSlice",
+    "borderImageWidth",
+    "columnCount",
+    "counterReset",
+    "counterSet",
+    "fillOpacity",
+    "flex",
+    "flexGrow",
+    "flexOrder",
+    "flexShrink",
+    "floodOpacity",
+    "fontSizeAdjust",
+    "fontWeight",
+    "gridArea",
+    "gridColumn",
+    "gridColumnEnd",
+    "gridColumnStart",
+    "gridRow",
+    "gridRowEnd",
+    "gridRowStart",
+    "hyphenateLimitChars",
+    "lineClamp",
+    "lineHeight",
+    "maskBorderOutset",
+    "maskBorderSlice",
+    "maskBorderWidth",
+    "mathDepth",
+    "opacity",
+    "order",
+    "orphans",
+    "rotate",
+    "scale",
+    "shapeImageThreshold",
+    "stopOpacity",
+    "strokeDasharray",
+    "strokeDashoffset",
+    "strokeMiterlimit",
+    "strokeOpacity",
+    "strokeWidth",
+    "tabSize",
+    "widows",
+    "zIndex",
+    "zoom",
+))
+
+# The properties whose numbers are lengths: a number written as a string,
+# such as "3", is no value of theirs to the browser, and one StyleX gives px.
+_LENGTHS: frozenset[str] = NUMERIC_PROPS - UNITLESS
+
+# A number written as a string, other than zero, which needs no unit.
+BARE_NUMBER = re.compile(r"-?(?:[1-9]\d*(?:\.\d+)?|0?\.\d*[1-9]\d*)")
 
 
 class StyleError(ReflexError, ValueError):
@@ -1045,6 +1107,8 @@ def _block(
             if key in _SPACING_SHORTHANDS:
                 raise _spacing_shorthand(name, key, value)
             entry = _resolve(name, key)
+        if _is_length(entry) and (number := _bare_number(value)) is not None:
+            raise _unitless_length(name, key, number)
         if entry[0] is not None:
             _value(name, key, entry, value, path, out, replaced)
         elif isinstance(value, Var):
@@ -1229,6 +1293,77 @@ _SPACING_SHORTHANDS: frozenset[str] = frozenset((
     "pb",
     "pl",
 ))
+
+
+def _is_length(entry: _Entry) -> bool:
+    """Tell whether a style key sets lengths only.
+
+    Args:
+        entry: How the key is lowered.
+
+    Returns:
+        Whether it is a length property, or a key that stands for some.
+    """
+    camel, targets = entry[0], entry[1]
+    if camel in _LENGTHS:
+        return True
+    return (
+        camel is not None
+        and camel not in NUMERIC_PROPS
+        and bool(targets)
+        and all(target in _LENGTHS for target in targets)
+    )
+
+
+def _bare_number(value: Any) -> str | None:
+    """Find a number written as a string, without a unit, in a style value.
+
+    Args:
+        value: The value, or a dict or a list of them by condition.
+
+    Returns:
+        The first such number, or None.
+    """
+    if value.__class__ is str:
+        return value if BARE_NUMBER.fullmatch(value) else None
+    if isinstance(value, Mapping):
+        items = value.values()
+    elif isinstance(value, (list, tuple)):
+        items = value
+    else:
+        return None
+    for item in items:
+        if (number := _bare_number(item)) is not None:
+            return number
+    return None
+
+
+def _unitless_length(name: str, key: str, number: str) -> StyleError:
+    """Make the error of a length given as a number without a unit.
+
+    rx passes it on as written, and the browser drops it; StyleX would give
+    it px, and so a style the page never had.
+
+    Args:
+        name: The display name of the component.
+        key: The style key.
+        number: The number, as written.
+
+    Returns:
+        The error, with the length in pixels and, for a step of the spacing
+        scale, the step.
+    """
+    step = (
+        f', or {key}="var(--space-{number})" (rx.ui.tokens.space[{number}]) for '
+        f"step {number} of the spacing scale"
+        if len(number) == 1
+        else ""
+    )
+    return StyleError(
+        f'{name}: {key}="{number}" is a number without a unit, which the browser '
+        f"drops: {name.replace('rx.ui.', 'rx.', 1)} ignores it too. Use "
+        f'{key}="{number}px" for pixels{step}.'
+    )
 
 
 def _spacing_shorthand(name: str, key: str, value: Any) -> StyleError:

@@ -281,12 +281,12 @@ def test_data_list_unknown_values(ui_plugin: UIPlugin):
     with pytest.raises(StyleError) as error:
         rx.ui.data_list.root(orientation="diagonal")  # pyright: ignore[reportArgumentType]
     assert str(error.value) == (
-        'rx.ui.data_list_root: unknown orientation "diagonal". '
+        'rx.ui.data_list.root: unknown orientation "diagonal". '
         'The values are "horizontal", "vertical".'
     )
     with pytest.raises(StyleError) as error:
         rx.ui.data_list.item(align="middle")  # pyright: ignore[reportArgumentType]
     assert str(error.value) == (
-        'rx.ui.data_list_item: unknown align "middle". '
+        'rx.ui.data_list.item: unknown align "middle". '
         'The values are "start", "center", "end", "baseline", "stretch".'
     )

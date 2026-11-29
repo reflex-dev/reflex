@@ -1,0 +1,31 @@
+app/app.py:5:16: [style] rx.ui.box: style "animation" is a shorthand that rx.ui styles do not support. Set animation_name, animation_duration and its other longhands instead.
+app/app.py:14:36: [unresolved] the props passed to rx.flex with ** are not checked: check the calls that pass them for the props and styles this report lists.
+app/app.py:18:27: [unresolved] the style theme_style is not a dict assigned once at the top of a module of the app: it is not checked. Check it for the styles this report lists.
+app/app.py:23:27: [spacing] rx.ui.box: "pt" is not a CSS property, and rx.box ignores it too. Use padding_top="var(--space-2)" (or rx.ui.tokens.space[2]) for the spacing Radix's pt="2" means. --fix-spacing rewrites it.
+app/app.py:23:35: [spacing] rx.ui.box: "mx" is not a CSS property, and rx.box ignores it too. Use margin_x="calc(-1 * var(--space-3))" for the spacing Radix's mx="-3" means. --fix-spacing rewrites it.
+app/app.py:23:51: [spacing] rx.ui.box: "pb" is not a CSS property, and rx.box ignores it too. Use padding_bottom="var(--space-4)" (or rx.ui.tokens.space[4]) for the spacing Radix's pb="4" means. --fix-spacing rewrites it.
+app/app.py:23:62: [spacing] rx.ui.box: "m" is not a CSS property, and rx.box ignores it too. Use margin="auto" for the spacing Radix's m="auto" means. --fix-spacing rewrites it.
+app/app.py:24:38: [spacing] rx.ui.box: "p" is not a CSS property, and rx.box ignores it too. Use padding, which takes any CSS value: step N of the spacing scale of Radix is "var(--space-N)", or rx.ui.tokens.space[N].
+app/app.py:34:33: [style] rx.ui.box: style key "& > div" is a nested selector, which rx.ui styles do not support. Style the child component directly, or keep rx.box for this element.
+app/app.py:35:31: [style] rx.ui.box: style "background" has the value "red url(dots.png)", which rx.ui styles cannot split into longhands. Set background_color, background_image and its other longhands instead.
+app/app.py:35:63: [style] rx.ui.box: style "bg" has the value "linear-gradient(red, blue), red", which rx.ui styles cannot split into longhands. Set background_color, background_image and its other longhands instead.
+app/app.py:37:30: [style] if State.bg is bound to state: rx.ui.box: style "background" is bound to state, but rx.ui styles split this shorthand into longhands at compile time. Bind background_color, background_image and its other longhands instead. When it holds a color, write background_color=State.bg.
+app/app.py:38:28: [style] rx.ui.box: style "animation" is a shorthand that rx.ui styles do not support. Set animation_name, animation_duration and its other longhands instead.
+app/app.py:39:30: [important] "red !important": rx.ui merges a style over the component's own, so it needs no !important to win; remove it.
+app/app.py:39:61: [important] "bold !important": rx.ui merges a style over the component's own, so it needs no !important to win; remove it.
+app/app.py:40:45: [radix-class] targets the Radix Themes class "rt-reset", which no rx.ui component carries: style the component through its props and style, or give it a class_name of your own.
+app/app.py:41:35: [style] rx.ui.container: stack_children_full_width styles the stacks inside the container through nested selectors, which rx.ui styles do not support. Give those stacks width="100%", or keep rx.container for this element.
+app/app.py:42:24: [style] rx.ui.box: unknown CSS property "paddng". Did you mean "padding"?
+app/app.py:44:39: [prop] rx.text passes html_for on as a CSS key, which the browser ignores; rx.ui.text renders it as an attribute, so a label now names its control.
+app/app.py:45:41: [prop] rx.ui.scroll_area scrolls natively with the scrollbars of the browser, which take no type: it has no effect.
+app/app.py:45:56: [prop] rx.ui.scroll_area scrolls natively with the scrollbars of the browser, which take no scroll_hide_delay: it has no effect.
+app/app.py:46:31: [prop] rx.ui.select places its list as position="popper" does: below the trigger, not over it.
+app/app.py:47:38: [style] rx.ui.flex: gap="3" is a number without a unit, which the browser drops: rx.flex ignores it too. Use gap="3px" for pixels, or gap="var(--space-3)" (rx.ui.tokens.space[3]) for step 3 of the spacing scale.
+app/app.py:48:28: [style] rx.ui.box: padding="4" is a number without a unit, which the browser drops: rx.box ignores it too. Use padding="4px" for pixels, or padding="var(--space-4)" (rx.ui.tokens.space[4]) for step 4 of the spacing scale.
+app/app.py:48:72: [style] rx.ui.box: margin="1.5" is a number without a unit, which the browser drops: rx.box ignores it too. Use margin="1.5px" for pixels.
+app/app.py:51:67: [prop] Tab moves between the native checkboxes of rx.ui.checkbox_group, and the arrow keys do not: orientation has no effect.
+app/assets/custom.css:2:1: [radix-class] targets the Radix Themes class "rt-Button", which no rx.ui component carries: style the component through its props and style, or give it a class_name of your own.
+app/assets/custom.css:3:7: [radix-class] targets the Radix Themes class "rt-Text", which no rx.ui component carries: style the component through its props and style, or give it a class_name of your own.
+app/assets/custom.css:3:17: [radix-class] targets the Radix Themes class "rt-Heading", which no rx.ui component carries: style the component through its props and style, or give it a class_name of your own.
+app/style.py:3:15: [spacing] rx.ui.card: "pt" is not a CSS property, and rx.card ignores it too. Use padding_top="var(--space-2)" (or rx.ui.tokens.space[2]) for the spacing Radix's pt="2" means. --fix-spacing rewrites it.
+app/style.py:3:26: [style] rx.ui.card: style key "& > div" is a nested selector, which rx.ui styles do not support. Style the child component directly, or keep rx.card for this element.
