@@ -940,6 +940,22 @@ def UIComponentsApp(radix: bool = False):
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
+    def panel():
+        return rx.el.main(
+            rx.ui.theme_panel(),
+            rx.ui.box(
+                id="panel-probe",
+                background_color=tokens.accent[9],
+                color=tokens.gray[11],
+                border_top_left_radius=tokens.radius[3],
+                width=tokens.space[5],
+                height=tokens.space[5],
+            ),
+            rx.ui.color_mode.button(id="mode-button", position="bottom-left"),
+            rx.ui.color_mode.switch(id="mode-switch"),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
     # The style of the app for a component of the wave, as an app writes it.
     app = rx.App(
         stylesheets=["unlayered.css"],
@@ -950,6 +966,7 @@ def UIComponentsApp(radix: bool = False):
     app.add_page(actions, route="/actions")
     app.add_page(controls, route="/controls")
     app.add_page(overlays, route="/overlays")
+    app.add_page(panel, route="/panel")
     app.add_page(literal, route="/literal")
     app.add_page(styled, route="/styled")
     app.add_page(theme, route="/theme")
@@ -2030,3 +2047,73 @@ def test_overlays_and_disclosure_work_in_an_app(ui_app: AppHarness, page: Page):
     # A hover card opens under the pointer.
     page.get_by_role("link", name="Author").hover()
     expect(page.locator(":popover-open")).to_have_text("Writes things")
+
+
+def _panel_probe(page: Page) -> list[str]:
+    """Read what the probe of the panel page takes from the theme of the app.
+
+    Args:
+        page: A page showing the panel page.
+
+    Returns:
+        The accent, the gray, the radius and the scaling, as computed values.
+    """
+    return page.locator("#panel-probe").evaluate(
+        """(probe) => {
+            const style = getComputedStyle(probe);
+            return [style.backgroundColor, style.color, style.borderTopLeftRadius,
+                    style.width];
+        }"""
+    )
+
+
+def test_theme_panel_and_color_mode_controls_work_in_an_app(
+    ui_app: AppHarness, page: Page
+):
+    """The color mode controls drive the app, and the panel its theme, in dev and prod."""
+    assert ui_app.frontend_url is not None
+    page.goto(ui_app.frontend_url.rstrip("/") + "/panel")
+    expect(page.locator("#ready")).to_have_text("ready")
+    html = page.locator("html")
+
+    # The button toggles the color mode, the switch follows it, and the mode
+    # outlives a reload.
+    expect(html).to_have_class("light")
+    expect(page.locator("#mode-switch")).not_to_be_checked()
+    page.locator("#mode-button").click()
+    expect(html).to_have_class("dark")
+    expect(page.locator("#mode-switch")).to_be_checked()
+    page.reload()
+    expect(page.locator("#ready")).to_have_text("ready")
+    expect(html).to_have_class("dark")
+    page.locator("#mode-switch").click()
+    expect(html).to_have_class("light")
+
+    # The panel shows the theme of the app, and changes it.
+    panel = page.locator("[data-rx-theme-panel=panel]")
+    expect(panel.locator("input[name=accentColor][value=indigo]")).to_be_checked()
+    expect(panel.locator("input[name=radius][value=large]")).to_be_checked()
+    assert _panel_probe(page) == [
+        "rgb(62, 99, 221)",
+        "rgb(96, 100, 108)",
+        "9px",
+        "24px",
+    ]
+    panel.locator("input[name=accentColor][value=red]").click()
+    panel.locator("input[name=radius][value=none]").click()
+    panel.locator("input[name=scaling][value='90%']").click()
+    assert _panel_probe(page) == [
+        "rgb(229, 72, 77)",
+        "rgb(101, 99, 109)",
+        "0px",
+        "21.5938px",
+    ]
+    panel.locator("input[name=appearance][value=dark]").click()
+    expect(html).to_have_class("dark")
+    assert _panel_probe(page)[:2] == ["rgb(229, 72, 77)", "rgb(181, 178, 188)"]
+
+    # T shows and hides the panel.
+    page.keyboard.press("t")
+    expect(panel).to_have_attribute("inert", "")
+    page.keyboard.press("t")
+    expect(panel).not_to_have_attribute("inert", "")
