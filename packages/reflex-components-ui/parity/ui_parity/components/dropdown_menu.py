@@ -203,8 +203,62 @@ def close_menu(page: Page, target: Locator, point: Point) -> None:
     page.evaluate("document.activeElement.blur()")
 
 
+# Where the page, the trigger and the first menu shown are, which a failing
+# cell reports: what moves a menu, or the page, shows in the log.
+_WHERE = f"""trigger => {{
+    const rect = element => {{
+        if (!element) return null;
+        const box = element.getBoundingClientRect();
+        return [box.x, box.y, box.width, box.height];
+    }};
+    const inline = element => element && {{
+        position: element.style.position, inset: element.style.inset,
+        top: element.style.top, left: element.style.left,
+        transform: element.style.transform,
+    }};
+    const root = element => {{
+        const style = getComputedStyle(element);
+        return {{
+            overflow: style.overflow, paddingRight: style.paddingRight,
+            marginRight: style.marginRight, scrollbarGutter: style.scrollbarGutter,
+            style: element.getAttribute('style'),
+        }};
+    }};
+    const menu = document.querySelector("{SHOWN}");
+    return JSON.stringify({{
+        scroll: [window.scrollX, window.scrollY],
+        inner: [window.innerWidth, window.innerHeight],
+        scrollHeight: document.scrollingElement.scrollHeight,
+        devicePixelRatio: window.devicePixelRatio,
+        trigger: rect(trigger),
+        menu: rect(menu),
+        side: menu?.dataset.side ?? null,
+        align: menu?.dataset.align ?? null,
+        menuStyle: inline(menu),
+        wrapperStyle: inline(menu?.parentElement),
+        html: root(document.documentElement),
+        body: root(document.body),
+    }});
+}}"""
+
+
+def _where(page: Page, target: Locator) -> str:
+    """Say where the page, the trigger and the menu are.
+
+    Args:
+        page: The page.
+        target: The trigger.
+
+    Returns:
+        The positions and the styles that move them, as JSON.
+    """
+    return target.evaluate(_WHERE)
+
+
+_OPEN_MATCHES = ":is([data-state='open'], [data-open])"
+
 OPENED = State(
-    enter=open_menu, leave=close_menu, matches=":is([data-state='open'], [data-open])"
+    enter=open_menu, leave=close_menu, matches=_OPEN_MATCHES, describe=_where
 )
 
 MATRIX = Matrix(
@@ -234,14 +288,10 @@ MATRIX = Matrix(
     states={
         OPEN: OPENED,
         KEYS: State(
-            enter=_open_keys,
-            leave=close_menu,
-            matches=":is([data-state='open'], [data-open])",
+            enter=_open_keys, leave=close_menu, matches=_OPEN_MATCHES, describe=_where
         ),
         SUB: State(
-            enter=_open_sub,
-            leave=close_menu,
-            matches=":is([data-state='open'], [data-open])",
+            enter=_open_sub, leave=close_menu, matches=_OPEN_MATCHES, describe=_where
         ),
     },
     # Not held to a threshold of zero. At zero 49 of the 61 cells are equal

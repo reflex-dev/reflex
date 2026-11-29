@@ -200,7 +200,7 @@ def test_problems_say_which_check_failed_and_by_how_much():
     ]
 
 
-def test_failures_name_the_cell_and_where_its_images_are():
+def test_failures_name_the_cell_what_its_state_says_and_where_its_images_are():
     stale = LookEntry(
         component="button",
         check="pixels",
@@ -213,11 +213,12 @@ def test_failures_name_the_cell_and_where_its_images_are():
         component="button",
         engine="chromium",
         cells=[
-            result("base", 0),
+            result("base", 0, notes=["rx: {}", "rx.ui: {}"]),
             result(
                 "size-1@hover",
                 400,
                 styles=[StyleDifference("", "height", "32px", "30px")],
+                notes=['rx: {"scroll": [0, 120]}', 'rx.ui: {"scroll": [0, 20]}'],
             ),
         ],
         seconds=1.5,
@@ -233,6 +234,8 @@ def test_failures_name_the_cell_and_where_its_images_are():
             "button [chromium] cell size-1@hover:\n"
             "  - 400 of 5000 pixels differ (8.00%, 0.50% allowed)\n"
             "  - height: rx '32px', rx.ui '30px'\n"
+            '  rx: {"scroll": [0, 120]}\n'
+            '  rx.ui: {"scroll": [0, 20]}\n'
             f"  images: {images}"
         ),
         (

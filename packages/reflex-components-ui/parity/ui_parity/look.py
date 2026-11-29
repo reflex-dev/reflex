@@ -244,11 +244,14 @@ class State:
         leave: Undoes it. Without one the page is loaded again.
         matches: A selector the element must match once in the state, which
             fails the run rather than comparing two elements at rest.
+        describe: Says where the page and the element are once in the state,
+            which a failing cell reports for each system.
     """
 
     enter: Callable[[Page, Locator, Point], None]
     leave: Callable[[Page, Locator, Point], None] | None = None
     matches: str | None = None
+    describe: Callable[[Page, Locator], str] | None = None
 
 
 def _hover(page: Page, target: Locator, point: Point) -> None:
@@ -420,6 +423,8 @@ class CellResult:
         pixels_allowed: Whether the allowlist excuses the pixels.
         skipped: The elements whose insides were not compared, because the
             two systems build them differently, and how.
+        notes: What the state of the cell says of each system, which a
+            failure reports.
     """
 
     cell: str
@@ -434,6 +439,7 @@ class CellResult:
     images: dict[str, str]
     pixels_allowed: bool = False
     skipped: list[str] = dataclasses.field(default_factory=list)
+    notes: list[str] = dataclasses.field(default_factory=list)
 
     @property
     def ratio(self) -> float:
@@ -511,6 +517,7 @@ class MatrixResult:
                 failures.append(
                     f"{self.component} [{self.engine}] cell {result.cell}:\n"
                     + "".join(f"  - {problem}\n" for problem in problems)
+                    + "".join(f"  {note}\n" for note in result.notes)
                     + f"  images: {images}"
                 )
         failures.extend(
@@ -1012,7 +1019,7 @@ def _drive(
     state: State,
     frames: dict[tuple[str, str], dict[str, Any]],
     clips: dict[str, Clip],
-) -> tuple[dict[str, Image.Image], dict[str, dict[str, dict[str, str]]]]:
+) -> tuple[dict[str, Image.Image], dict[str, dict[str, dict[str, str]]], list[str]]:
     """Put the element of each system in a state, and read it there.
 
     Args:
@@ -1025,12 +1032,13 @@ def _drive(
             role.
 
     Returns:
-        The screenshot and the computed properties of each system, by role.
+        The screenshot and the computed properties of each system, by role,
+        and what the state says of each.
 
     Raises:
         CaptureError: If an element does not enter the state.
     """
-    images, styles = {}, {}
+    images, styles, notes = {}, {}, []
     for system in SYSTEMS:
         frame = frames[cell.props_id, system.role]
         # Scrolled to before it is driven, so the page is still afterwards and
@@ -1066,11 +1074,13 @@ def _drive(
             )
         else:
             images[system.role] = current.shoot(clips[system.role])
+        if state.describe is not None:
+            notes.append(f"{system.name}: {state.describe(current.page, target)}")
         if state.leave is None:
             current.load()
         else:
             state.leave(current.page, target, point)
-    return images, styles
+    return images, styles, notes
 
 
 def run_matrix(
@@ -1144,9 +1154,9 @@ def run_matrix(
                     )
                     for system in SYSTEMS
                 }
-                a11y = None
+                a11y, notes = None, []
                 if cell.state != REST:
-                    images, styles = _drive(
+                    images, styles, notes = _drive(
                         current, cell, states[cell.state], frames, clips
                     )
                 else:
@@ -1165,6 +1175,7 @@ def run_matrix(
                 results[cell.id] = _compare(
                     matrix, cell, images, styles, a11y, report, directory, excuses
                 )
+                results[cell.id].notes = notes
         finally:
             current.close()
 
