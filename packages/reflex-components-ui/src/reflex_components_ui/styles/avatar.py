@@ -1,4 +1,4 @@
-"""The look of an avatar: an image over what stands in for it."""
+"""The look of an avatar: an image, or what stands in for it."""
 
 from __future__ import annotations
 
@@ -133,11 +133,6 @@ def _fallback(font_size: str | dict[str, str] | None) -> ComponentStyles:
         "line_height": 1,
         "border_radius": "inherit",
         "text_transform": "uppercase",
-        # Under the image, which is as large: neither gives way to the
-        # other. Alone it is the fallback of Radix Themes, which may shrink.
-        "flex_shrink": {":not(:only-child)": 0},
-        # An image that loaded is all there is to see, see-through or not.
-        "visibility": {"[data-status='loaded']": "hidden"},
     }
     if font_size is not None:
         base["font_size"] = font_size
@@ -196,15 +191,12 @@ AVATAR: ComponentStyles = {
         "image": {
             "base": unchecked({
                 "box_sizing": "border-box",
-                "display": {"default": "block", "[data-status='error']": "none"},
+                "display": "block",
                 "max_width": "100%",
                 "width": "100%",
                 "height": "100%",
                 "object_fit": "cover",
                 "border_radius": "inherit",
-                # Over what stands in for it, which comes first.
-                "flex_shrink": 0,
-                "margin_left": "-100%",
             }),
         },
     },

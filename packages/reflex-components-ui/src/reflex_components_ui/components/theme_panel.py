@@ -8,6 +8,7 @@ every theme an option could name, which a page without it does not.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from typing import Any, ClassVar, get_args
 
@@ -22,7 +23,6 @@ from reflex_components_core.el import elements
 from reflex_components_ui import _radix_tokens, tokens
 from reflex_components_ui.base import UIComponent
 from reflex_components_ui.components._script import listen, script
-from reflex_components_ui.components._slot import become_child
 from reflex_components_ui.components.button import button
 from reflex_components_ui.components.icon_button import IconButton
 from reflex_components_ui.components.popover import popover
@@ -344,14 +344,19 @@ class _Shortcut(Kbd):
     """The key that shows and hides the panel, rendered as the button inside it."""
 
     def _post_init(self, *args, **kwargs):
-        """Initialize the key, rendered as its only child.
+        """Initialize the key, rendered as its only child, the button.
 
         Args:
             *args: Args to initialize the component.
             **kwargs: Kwargs to initialize the component.
         """
         super()._post_init(*args, **kwargs)
-        become_child(self)
+        self._as_child = True
+        # The button has to stay the child: a compile would otherwise move
+        # one bound to state into a component of its own.
+        self._memoization_mode = dataclasses.replace(
+            self._memoization_mode, recursive=False
+        )
 
 
 class _InfoButton(IconButton):

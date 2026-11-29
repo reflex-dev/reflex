@@ -94,9 +94,12 @@ def _broken(run: Run) -> None:
     box = fallback.bounding_box()
     assert box is not None
     assert (box["width"], box["height"]) == (40, 40)
+    # The image is not seen: Radix leaves it out, UI SDK keeps it in the page
+    # with no opacity.
     run.page.wait_for_function(
         "!document.querySelector('#broken img')"
-        " || getComputedStyle(document.querySelector('#broken img')).display === 'none'"
+        " || !document.querySelector('#broken img')"
+        ".checkVisibility({opacityProperty: true})"
     )
 
 

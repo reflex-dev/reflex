@@ -303,20 +303,19 @@ ACTIONS_MEMO_DECLARATIONS = [
     ),
     "const sx_16addd9092_c = stylex.props(sx_16addd9092.s).className;",
     (
-        'const sx_21e3781dc3 = stylex.create({ s: {"boxSizing": "border-box", "fo'
+        'const sx_cc3b8d15e3 = stylex.create({ s: {"boxSizing": "border-box", "fo'
         'ntFamily": "var(--default-font-family)", "fontWeight": "var(--font-weigh'
         't-medium)", "fontStyle": "normal", "zIndex": 0, "width": "100%", "height'
         '": "100%", "display": "flex", "alignItems": "center", "justifyContent": '
         '"center", "lineHeight": 1, "borderTopLeftRadius": "inherit", "borderTopR'
         'ightRadius": "inherit", "borderBottomRightRadius": "inherit", "borderBot'
-        'tomLeftRadius": "inherit", "textTransform": "uppercase", "flexShrink": {'
-        '":not(:only-child)": 0}, "visibility": {"[data-status=\'loaded\']": "hidde'
-        'n"}, "fontSize": {"[data-letters=\'1\']": "var(--avatar-fallback-one-lette'
-        'r-font-size)", "[data-letters=\'2\']": "var(--avatar-fallback-two-letters-'
-        'font-size, var(--avatar-fallback-one-letter-font-size))"}, "backgroundCo'
-        'lor": "var(--accent-a3)", "color": "var(--accent-a11)"} });'
+        'tomLeftRadius": "inherit", "textTransform": "uppercase", "fontSize": {"['
+        'data-letters=\'1\']": "var(--avatar-fallback-one-letter-font-size)", "[dat'
+        "a-letters='2']\": \"var(--avatar-fallback-two-letters-font-size, var(--ava"
+        'tar-fallback-one-letter-font-size))"}, "backgroundColor": "var(--accent-'
+        'a3)", "color": "var(--accent-a11)"} });'
     ),
-    ("const sx_21e3781dc3_c = stylex.props(sx_21e3781dc3.s).className;"),
+    ("const sx_cc3b8d15e3_c = stylex.props(sx_cc3b8d15e3.s).className;"),
     (
         'const sx_8df01e863a = stylex.create({ s: {"boxSizing": "border-box", "di'
         'splay": "inline-flex", "alignItems": "center", "justifyContent": "center'
@@ -1905,8 +1904,8 @@ def test_display_and_action_components_work_in_an_app(ui_app: AppHarness, page: 
         })"""
     ) == [["running", 800], ["running", 1000]]
 
-    # The one script of the wave: a broken image gives way to its fallback.
-    expect(page.locator("#broken img")).to_have_css("display", "none")
+    # A broken image gives way to its fallback: UI SDK keeps it unseen.
+    expect(page.locator("#broken img")).to_have_css("opacity", "0")
     expect(page.locator("#broken").get_by_text("CD")).to_be_visible()
 
     # Loading follows the state: the button is disabled under a spinner.

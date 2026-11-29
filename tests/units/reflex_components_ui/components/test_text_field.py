@@ -267,7 +267,7 @@ def test_text_field_with_slots(
     ui_plugin: UIPlugin,
     declared_styles: Callable[[Any], list[dict[str, Any]]],
 ):
-    """A slot is on the side it names; the first without one is on the left and the next on the right, and a pointer on either gives the input the focus."""
+    """A slot is on the side it names; the first without one is on the left and the next on the right, and the box is UI SDK's input group, which gives the input the focus from them."""
     component = rx.ui.input(
         rx.ui.input.slot("a"),
         rx.ui.input.slot("b"),
@@ -279,10 +279,9 @@ def test_text_field_with_slots(
         type="date",
     )
     assert component.render() == {
-        "name": '"div"',
+        "name": "InputGroup",
         "props": [
             'className:sx_59632c79fd_c + " " + reflexUIClasses_e201574881 + " " + reflexUIClasses_4c7cd6a7ce',
-            "onPointerDown:focusField",
         ],
         "children": [
             {
@@ -625,13 +624,21 @@ def test_text_field_unknown_slot_side(ui_plugin: UIPlugin):
     )
 
 
-def test_text_field_script_is_only_for_slots(ui_plugin: UIPlugin):
-    """The one script of a text field gives its input the focus from a slot."""
-    script = "$/reflex-ui/behaviors/text-field.js"
-    assert script not in rx.ui.input(placeholder="a")._get_all_imports()
-    assert rx.ui.input(rx.ui.input.slot("a"))._get_all_imports()[script] == [
-        ImportVar(tag="focusField")
-    ]
+def test_text_field_imports_ui_sdk_only_for_slots(ui_plugin: UIPlugin):
+    """A text field with slots imports the input group of UI SDK, pinned; one without has no JavaScript of its own."""
+
+    def ui_sdk(component: Any) -> dict[str, Any]:
+        return {
+            module: names
+            for module, names in component._get_all_imports().items()
+            if "ui-sdk" in module or "behaviors" in module
+        }
+
+    assert ui_sdk(rx.ui.input(placeholder="a")) == {}
+    assert ui_sdk(rx.ui.input(rx.ui.input.slot("a"))) == {
+        "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
+        "@ui-sdk/react@0.1.0-beta.17/input": [ImportVar(tag="InputGroup")],
+    }
     assert "react-debounce-input@3.3.0" not in rx.ui.input()._get_all_imports()
 
 

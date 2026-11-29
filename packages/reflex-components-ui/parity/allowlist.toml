@@ -72,13 +72,13 @@ reason = "When the orientation of rx.data_list changes at a breakpoint, Radix Th
 component = "avatar"
 step = "the fallback is in the server render"
 system = "rx"
-reason = "rx.avatar renders its fallback and its image once JavaScript has run: the server sends an empty placeholder. rx.ui.avatar sends both, so the page shows the avatar before it is hydrated."
+reason = "rx.avatar renders its fallback and its image once JavaScript has run: the server sends an empty placeholder. rx.ui.avatar sends its fallback, so the page shows the avatar before it is hydrated."
 
 [[contract]]
 component = "avatar"
 step = "shows a loaded image and the fallback without JavaScript"
 system = "rx"
-reason = "rx.avatar shows neither its image nor its fallback with JavaScript disabled. rx.ui.avatar shows the fallback, and the image over it once it has loaded; only an image that fails needs JavaScript to give way to the fallback."
+reason = "rx.avatar shows neither its image nor its fallback with JavaScript disabled. rx.ui.avatar shows its fallback; UI SDK shows the image in its place once the page has hydrated."
 
 [[look]]
 component = "avatar"
@@ -906,3 +906,23 @@ component = "slider"
 check = "pixels"
 cells = "size-responsive*"
 reason = "UI SDK centers a thumb of rx.ui.slider on its value with margins, where rx.slider moves its thumb by half its width. The responsive slider is of size 1 or 3 at these widths, whose thumbs are an odd number of pixels wide, and the two land half a pixel apart: the edge of the thumb is anti-aliased otherwise."
+
+[[contract]]
+component = "avatar"
+step = "shows a loaded image and the fallback without JavaScript"
+reason = "UI SDK keeps the image of rx.ui.avatar hidden until it has loaded, which it learns once the page has hydrated: with JavaScript disabled the avatar shows its fallback. rx.avatar shows neither."
+
+[[contract]]
+component = "form"
+step = "a message outside its field shows for the field it names"
+reason = "A message of rx.ui.form is an error of the field it is in, as UI SDK has it: one given a `name` outside the fields shows only when it is forced, with `force_match`. rx.form shows it with the reasons of the field it names."
+
+[[contract]]
+component = "form"
+step = "a change forgets the reason, and leaving the control reads it again"
+reason = "Once a submit finds a control of rx.ui.form invalid, UI SDK reads its validity again as its value changes, so its messages follow what is typed: typing into an empty email field says at once that it is not an email. rx.form hides the messages while the value changes, and reads the reason again when the control is left."
+
+[[contract]]
+component = "text_field"
+step = "a pointer on a slot gives the input the focus, at that end of its text"
+reason = "UI SDK gives the input of rx.ui.text_field the focus from a press on a slot, and leaves the caret where the browser puts it when an input takes the focus. rx.text_field puts the caret at the end of the text the slot is on."

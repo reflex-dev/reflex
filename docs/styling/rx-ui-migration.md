@@ -157,8 +157,9 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 
 ### avatar
 
-- behaviour, `rx`, "the fallback is in the server render": rx.avatar renders its fallback and its image once JavaScript has run: the server sends an empty placeholder. rx.ui.avatar sends both, so the page shows the avatar before it is hydrated.
-- behaviour, `rx`, "shows a loaded image and the fallback without JavaScript": rx.avatar shows neither its image nor its fallback with JavaScript disabled. rx.ui.avatar shows the fallback, and the image over it once it has loaded; only an image that fails needs JavaScript to give way to the fallback.
+- behaviour, `rx`, "the fallback is in the server render": rx.avatar renders its fallback and its image once JavaScript has run: the server sends an empty placeholder. rx.ui.avatar sends its fallback, so the page shows the avatar before it is hydrated.
+- behaviour, `rx`, "shows a loaded image and the fallback without JavaScript": rx.avatar shows neither its image nor its fallback with JavaScript disabled. rx.ui.avatar shows its fallback; UI SDK shows the image in its place once the page has hydrated.
+- behaviour, `rx.ui`, "shows a loaded image and the fallback without JavaScript": UI SDK keeps the image of rx.ui.avatar hidden until it has loaded, which it learns once the page has hydrated: with JavaScript disabled the avatar shows its fallback. rx.avatar shows neither.
 - pixels, size-responsive-large@800: When the size of rx.avatar grows at a breakpoint from one of the four small sizes to a larger one, Radix Themes keeps the smaller letters the small size has for a fallback of two letters. rx.ui.avatar gives the two letters the size they have in an avatar of the larger size alone.
 - style, `font-size`, `line-height`: When the size of rx.avatar grows at a breakpoint from one of the four small sizes to a larger one, Radix Themes keeps the smaller letters the small size has for a fallback of two letters. rx.ui.avatar gives the two letters the size they have in an avatar of the larger size alone.
 
@@ -245,6 +246,11 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - pixels, long-true@open: A menu taller than the room the viewport leaves scrolls. rx.dropdown_menu draws a scrollbar of its own over the items, always shown, and widens the menu by the room it takes. The menu of rx.ui.dropdown_menu scrolls natively: the browser draws the scrollbar, in the colors of Radix, and decides its shape and when it shows.
 - style, `padding-right`, `width`: rx.dropdown_menu widens a menu that scrolls by the room its own scrollbar takes. The scrollbar of rx.ui.dropdown_menu is the browser's, which takes the room it needs itself.
 - pixels in chromium, *side-left*: A menu of rx.ui.dropdown_menu on the left of its trigger is placed by its right edge on a whole pixel, so its text may fall between pixels, and is smoothed differently; rx.dropdown_menu places it by its left edge. The menu is in the same place, on the same pixels.
+
+### form
+
+- behaviour, `rx.ui`, "a message outside its field shows for the field it names": A message of rx.ui.form is an error of the field it is in, as UI SDK has it: one given a `name` outside the fields shows only when it is forced, with `force_match`. rx.form shows it with the reasons of the field it names.
+- behaviour, `rx.ui`, "a change forgets the reason, and leaving the control reads it again": Once a submit finds a control of rx.ui.form invalid, UI SDK reads its validity again as its value changes, so its messages follow what is typed: typing into an empty email field says at once that it is not an email. rx.form hides the messages while the value changes, and reads the reason again when the control is left.
 
 ### hover_card
 
@@ -347,6 +353,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 ### text.span
 
 - prop `form`, `html_for`: As for rx.ui.text: rx.text.span passes html_for and form on as CSS keys, which the browser ignores; rx.ui.text.span renders them as attributes when it is a label.
+
+### text_field
+
+- behaviour, `rx.ui`, "a pointer on a slot gives the input the focus, at that end of its text": UI SDK gives the input of rx.ui.text_field the focus from a press on a slot, and leaves the caret where the browser puts it when an input takes the focus. rx.text_field puts the caret at the end of the text the slot is on.
 
 ### theme_panel
 

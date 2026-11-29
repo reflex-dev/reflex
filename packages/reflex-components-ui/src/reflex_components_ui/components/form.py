@@ -1,4 +1,9 @@
-"""A form: the native element, its fields, and messages for what is not valid."""
+"""A form: the native element, and its fields: the parts of ``@ui-sdk/react/field``.
+
+UI SDK links a field's label and messages to its control, and shows the
+messages of what is not valid once a submit finds the control invalid,
+as Radix does.
+"""
 
 from __future__ import annotations
 
@@ -15,15 +20,14 @@ from reflex_base.components.component import (
 from reflex_base.components.tags import CommonTag
 from reflex_base.event import EventHandler, no_args_event_spec
 from reflex_base.utils.form import FormData as _FormData
-from reflex_base.utils.imports import ImportVar
-from reflex_base.vars.base import LiteralVar, Var, VarData
+from reflex_base.vars.base import LiteralVar, Var
 from reflex_components_core.core.debounce import DebounceInput
 from reflex_components_core.el.elements.forms import BaseInput, Select, Textarea
 from reflex_components_core.el.elements.forms import Form as HTMLForm
 
 from reflex_components_ui.base import UIComponent
 from reflex_components_ui.components._group import literal
-from reflex_components_ui.constants import WEB_DIR
+from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.form import FORM, FORM_FIELD, FORM_LABEL, FORM_MESSAGE
 
@@ -31,31 +35,20 @@ from reflex_components_ui.styles.form import FORM, FORM_FIELD, FORM_LABEL, FORM_
 # or textarea, or a component rendering one.
 _FORM_CONTROL_CHILD_TYPES = (BaseInput, Select, Textarea, DebounceInput)
 
-_SCRIPT = f"$/{WEB_DIR}/behaviors/form-validity.js"
-
-
-def _handler(name: str) -> Var:
-    """Get one of the functions that show the validity of a form's controls.
-
-    Args:
-        name: The name of the function.
-
-    Returns:
-        The function, with its import.
-    """
-    return Var(name, _var_data=VarData(imports={_SCRIPT: [ImportVar(tag=name)]}))
-
-
-# What reads the validity of the controls of a form, all the JavaScript of
-# one: a form without a message has none.
-_INVALID = _handler("invalid")
-_CHANGED = _handler("changed")
-_LEFT = _handler("left")
-_CLEARED = _handler("cleared")
-_FOCUS_INVALID = _handler("focusInvalid")
+_LIBRARY = entry("field")
 
 # Numbers the fields whose control is given no id of its own.
 _ids = itertools.count(1)
+
+# The ref of a field the server finds invalid: the first control of the form
+# that is not valid takes the focus, as in Radix.
+_FOCUS_INVALID = (
+    "((field) => { const form = field?.closest('form'); if (!form) return;"
+    " const control = [...form.elements].find((element) =>"
+    " element.matches?.('input, select, textarea') &&"
+    " (element.ariaInvalid === 'true' || !element.validity.valid));"
+    " control?.focus(); })"
+)
 
 
 def _find(component: BaseComponent, kind: type | tuple[type, ...]) -> Iterator[Any]:
@@ -83,7 +76,7 @@ def _native(control: Component) -> Component:
     Returns:
         The component that renders the input, the select or the textarea.
     """
-    if isinstance(control, UIComponent) and control.tag == "div":
+    if isinstance(control, UIComponent) and control.tag in ("div", "InputGroup"):
         return control.children[0]  # pyright: ignore[reportReturnType]
     return control
 
@@ -130,72 +123,32 @@ class FormRoot(HTMLForm, UIComponent):
     def _set_slot(self) -> None:
         """Render the form itself: it is the element that submits."""
 
-    def _post_init(self, *args, **kwargs):
-        """Initialize the form, and see whether it has validity to show.
-
-        Args:
-            *args: Args to initialize the component.
-            **kwargs: Kwargs to initialize the component.
-        """
-        super()._post_init(*args, **kwargs)
-        self._has_messages = next(_find(self, FormMessage), None) is not None
-
-    def _get_vars(
-        self, include_children: bool = False, ignore_ids: set[int] | None = None
-    ) -> Iterator[Var]:
-        """Walk all Vars used in the form, its script included.
-
-        Args:
-            include_children: Whether to include Vars from children.
-            ignore_ids: The ids to ignore.
-
-        Yields:
-            Each var referenced by the component.
-        """
-        yield from super()._get_vars(include_children, ignore_ids)
-        if self._has_messages:
-            yield _INVALID
-            yield _CHANGED
-            yield _LEFT
-            yield _CLEARED
-
     def _render(self) -> CommonTag:
         """Render the form.
 
         Returns:
-            The tag. A form with messages reads the validity of its controls
-            where it changes, and server errors are cleared where Radix
-            clears them: on a submit and on a reset.
+            The tag. Server errors are cleared where Radix clears them: on a
+            submit and on a reset.
         """
         tag = super()._render()
         clear = tag.props.get("onClearServerErrors")
         tag = tag.remove_props("onClearServerErrors")
-        handlers: dict[str, list[str]] = {}
-        if self._has_messages:
-            handlers = {
-                "onInvalid": [str(_INVALID)],
-                "onChangeCapture": [str(_CHANGED)],
-                "onBlurCapture": [str(_LEFT)],
-                "onReset": [str(_CLEARED)],
-            }
-        var_data = None
-        if clear is not None:
-            clear = LiteralVar.create(clear)
-            var_data = clear._get_all_var_data()
-            for prop in ("onReset", "onSubmitCapture"):
-                handlers.setdefault(prop, []).append(f"({clear!s})")
-        for prop, functions in handlers.items():
-            calls = "; ".join(f"{function}(event)" for function in functions)
-            tag = tag.add_props(**{
-                prop: Var(f"((event) => {{ {calls}; }})", _var_data=var_data)
-            })
-        return tag
+        if clear is None:
+            return tag
+        clear = LiteralVar.create(clear)
+        handler = Var(
+            f"((event) => {{ ({clear!s})(event); }})",
+            _var_data=clear._get_all_var_data(),
+        )
+        return tag.add_props(onReset=handler, onSubmitCapture=handler)
 
 
-class FormField(UIComponent):
+class FormField(SDKPart):
     """A form field component."""
 
-    tag = "div"
+    library = _LIBRARY
+
+    tag = "Field"
 
     styles: ClassVar[ComponentStyles] = FORM_FIELD
 
@@ -211,15 +164,11 @@ class FormField(UIComponent):
         doc="Flag to mark the form field as invalid, for server side validation."
     )
 
-    def _set_slot(self) -> None:
-        """Render the field itself."""
-
     def _post_init(self, *args, **kwargs):
         """Initialize the field: name its control, and point its labels at it.
 
-        Radix hands the name and an id through a context. Here the field
-        finds its control and its labels while compiling, below it at any
-        depth.
+        The link is in the page the server sends, so that a label gives its
+        control the focus without JavaScript, as in Radix.
 
         Args:
             *args: Args to initialize the component.
@@ -251,31 +200,12 @@ class FormField(UIComponent):
                 label.custom_attrs.setdefault("htmlFor", control_id)
 
     def _exclude_props(self) -> list[str]:
-        """Keep the props that are not attributes off the element.
+        """Keep what UI SDK is given otherwise off the field.
 
         Returns:
-            The props read as styles, and the ones the field hands down.
+            The props read as styles, ``as_child`` and ``server_invalid``.
         """
-        return [*super()._exclude_props(), "name", "server_invalid"]
-
-    def _get_vars(
-        self, include_children: bool = False, ignore_ids: set[int] | None = None
-    ) -> Iterator[Var]:
-        """Walk all Vars used in the field, its script included.
-
-        Args:
-            include_children: Whether to include Vars from children.
-            ignore_ids: The ids to ignore.
-
-        Yields:
-            Each var referenced by the component.
-        """
-        yield from super()._get_vars(include_children, ignore_ids)
-        if (
-            self.server_invalid is not None
-            and literal(self.server_invalid) is not False
-        ):
-            yield _FOCUS_INVALID
+        return [*super()._exclude_props(), "as_child", "server_invalid"]
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
         """Render the field.
@@ -284,40 +214,34 @@ class FormField(UIComponent):
             props: The props to render (if None, then use get_props).
 
         Returns:
-            The tag, marked as the field of the messages inside it, and as
-            invalid when the server says so.
+            The tag: invalid while the server says so, and the browser's
+            validity otherwise. The control takes the focus when the server
+            finds the field invalid, as in Radix.
         """
-        tag = super()._render(props).add_props(**{"data-rx-form-field": ""})
+        tag = super()._render(props)
         invalid = self.server_invalid
         if invalid is None or literal(invalid) is False:
             return tag
-        flag = (
-            ""
-            if literal(invalid) is True
-            else Var(
-                f'({invalid!s} ? "" : undefined)',
-                _var_data=invalid._get_all_var_data(),
-            )
-        )
-        # A ref that is new when the server finds the field invalid, so that
-        # React calls it then: the control takes the focus, as in Radix.
-        focus = (
-            _FOCUS_INVALID
-            if literal(invalid) is True
-            else Var(
-                f"({invalid!s} ? {_FOCUS_INVALID!s} : undefined)",
-                _var_data=VarData.merge(
-                    invalid._get_all_var_data(), _FOCUS_INVALID._get_all_var_data()
-                ),
-            )
-        )
+        if literal(invalid) is True:
+            return tag.add_props(invalid=True, ref=Var(_FOCUS_INVALID))
+        var_data = invalid._get_all_var_data()
         return tag.add_props(
-            ref=focus, **{"data-invalid": flag, "data-server-invalid": flag}
+            invalid=Var(f"({invalid!s} || undefined)", _var_data=var_data),
+            # A ref that is new when the server finds the field invalid, so
+            # that React calls it then.
+            ref=Var(
+                f"({invalid!s} ? {_FOCUS_INVALID} : undefined)", _var_data=var_data
+            ),
         )
 
 
 class FormLabel(UIComponent):
-    """A form label component."""
+    """A form label component.
+
+    A native label, which the field points at its control in the page the
+    server sends: UI SDK's label points at an id of its own until the page
+    hydrates.
+    """
 
     tag = "label"
 
@@ -331,10 +255,12 @@ class FormLabel(UIComponent):
         """Render the label itself."""
 
 
-class FormControl(UIComponent):
+class FormControl(SDKPart):
     """A form control component."""
 
-    tag = "input"
+    library = _LIBRARY
+
+    tag = "FieldControl"
 
     as_child: Var[bool] = field(
         doc="Change the default rendered element for the one passed as a child."
@@ -390,8 +316,13 @@ class FormControl(UIComponent):
             return child
         return super().create(**props)
 
-    def _set_slot(self) -> None:
-        """Render the input itself: a child is returned in its place."""
+    def _exclude_props(self) -> list[str]:
+        """Keep ``as_child`` off the input.
+
+        Returns:
+            The props read as styles, and ``as_child``.
+        """
+        return [*super()._exclude_props(), "as_child"]
 
 
 LiteralMatcher = Literal[
@@ -431,42 +362,62 @@ class FormMessage(UIComponent):
         doc="Forces the message to be shown. This is useful when using server-side validation."
     )
 
+    @classmethod
+    def create(cls, *children, **props) -> Component:
+        """Create a message: one shown always, or the error of a condition.
+
+        Args:
+            *children: What the message says.
+            **props: The properties of the message.
+
+        Returns:
+            The message. One with a condition is an error of UI SDK, which
+            shows it when the condition holds, or when it is forced to.
+        """
+        if cls is FormMessage and props.get("match") is not None:
+            return _FormError.create(*children, **props)
+        return super().create(*children, **props)
+
     def _set_slot(self) -> None:
         """Render the message itself."""
 
     def _exclude_props(self) -> list[str]:
-        """Keep the props that are rendered as data off the element.
+        """Keep the props of the condition off the element.
 
         Returns:
             The props read as styles, and the ones of the message.
         """
-        return [*super()._exclude_props(), "name", "match", "force_match"]
+        return [*super()._exclude_props(), "name", "match", "force_match", "as_child"]
+
+
+class _FormError(SDKPart, FormMessage):
+    """A message that shows when a condition holds: an error of UI SDK."""
+
+    library = _LIBRARY
+
+    tag = "FieldError"
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the message.
+        """Render the error, which shows when its condition holds or is forced.
 
         Args:
             props: The props to render (if None, then use get_props).
 
         Returns:
-            The tag. A message with a condition is hidden until its script
-            finds that the condition holds, or it is forced to show.
+            The tag, with what UI SDK matches: the condition, or true while
+            the message is forced to show.
         """
-        tag = super()._render(props).add_props(**{"data-rx-form-message": ""})
-        if self.name is not None:
-            tag = tag.add_props(**{"data-name": self.name})
-        if self.match is None:
-            return tag
-        tag = tag.add_props(**{"data-match": self.match})
-        force = self.force_match
+        tag = super()._render(props)
+        match, force = self.match, self.force_match
         if force is None or literal(force) is False:
-            return tag.add_props(hidden=True)
+            return tag.add_props(match=match)
         if literal(force) is True:
-            return tag.add_props(**{"data-force": ""})
-        var_data = force._get_all_var_data()
+            return tag.add_props(match=True)
         return tag.add_props(
-            hidden=Var(f"!({force!s})", _var_type=bool, _var_data=var_data),
-            **{"data-force": Var(f'({force!s} ? "" : undefined)', _var_data=var_data)},
+            match=Var(
+                f"({force!s} ? true : {match!s})",
+                _var_data=force._get_all_var_data(),
+            )
         )
 
 
@@ -506,6 +457,10 @@ class FormSubmit(UIComponent):
 
 
 # This class is created mainly for reflex-web docs.
+# Its errors name what an app calls: a prop of the message it created.
+_FormError.__name__ = _FormError.__qualname__ = "FormMessage"
+
+
 class Form(FormRoot):
     """The Form component."""
 

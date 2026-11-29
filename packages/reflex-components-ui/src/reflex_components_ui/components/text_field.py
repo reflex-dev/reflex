@@ -1,4 +1,8 @@
-"""A text field: a box around a native input, with slots for icons and buttons."""
+"""A text field: a box around a native input, with slots for icons and buttons.
+
+A box with slots is the input group of ``@ui-sdk/react/input``: a press on
+a slot, or on the edge of the box, gives the input the focus.
+"""
 
 from __future__ import annotations
 
@@ -7,9 +11,8 @@ from typing import Any, ClassVar, Literal
 from reflex_base.components.component import Component, ComponentNamespace, field
 from reflex_base.components.tags import CommonTag
 from reflex_base.event import EventHandler, input_event, key_event
-from reflex_base.utils.imports import ImportVar
 from reflex_base.utils.types import is_optional, safe_issubclass, value_inside_optional
-from reflex_base.vars.base import Var, VarData
+from reflex_base.vars.base import Var
 from reflex_base.vars.number import ternary_operation
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.debounce import DebounceInput
@@ -17,7 +20,7 @@ from reflex_components_core.el import elements
 
 from reflex_components_ui.base import UIComponent
 from reflex_components_ui.components._group import literal
-from reflex_components_ui.constants import WEB_DIR
+from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.text_field import (
     TEXT_FIELD,
@@ -28,16 +31,6 @@ from reflex_components_ui.themes import LiteralAccentColor, LiteralRadius
 
 LiteralTextFieldSize = Literal["1", "2", "3"]
 LiteralTextFieldVariant = Literal["classic", "surface", "soft"]
-
-# The `onPointerDown` of a box with slots: a pointer on a slot or on the edge
-# of the box gives the input the focus, which is all the JavaScript of a text
-# field.
-_FOCUS_FIELD = Var(
-    "focusField",
-    _var_data=VarData(
-        imports={f"$/{WEB_DIR}/behaviors/text-field.js": [ImportVar(tag="focusField")]}
-    ),
-)
 
 # The props of the box of a text field or a text area. Every other one is a
 # prop of the control inside it.
@@ -278,10 +271,18 @@ class TextFieldRoot(UIComponent, elements.Input):
         if own.get("value") is not None and own.get("on_change") is not None:
             # create a debounced input if the user requests full control to avoid typing jank
             control = DebouncedControl.create(control, **wrapper)  # pyright: ignore[reportArgumentType]
-        if children:
-            _place_slots(children)
-            props.setdefault("custom_attrs", {})["onPointerDown"] = _FOCUS_FIELD
-        return super().create(control, *children, **props)
+        if not children:
+            return super().create(control, **props)
+        _place_slots(children)
+        return super(TextFieldRoot, _TextFieldGroup).create(control, *children, **props)
+
+
+class _TextFieldGroup(SDKPart, TextFieldRoot):
+    """A text field with slots: UI SDK gives its input the focus from them."""
+
+    library = entry("input")
+
+    tag = "InputGroup"
 
 
 def _place_slots(children: tuple[Any, ...]) -> None:

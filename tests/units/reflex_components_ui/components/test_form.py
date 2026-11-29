@@ -10,6 +10,20 @@ from reflex_components_ui.components import form as form_module
 from reflex_components_ui.plugin import UIPlugin
 
 import reflex as rx
+from tests.units.reflex_components_ui.render import tree
+
+# The class of a message.
+MESSAGE = "className:sx_71d77c9098_c"
+
+# The ref of a field the server finds invalid: the first control of the form
+# that is not valid takes the focus.
+FOCUS_INVALID = (
+    "((field) => { const form = field?.closest('form'); if (!form) return;"
+    " const control = [...form.elements].find((element) =>"
+    " element.matches?.('input, select, textarea') &&"
+    " (element.ariaInvalid === 'true' || !element.validity.valid));"
+    " control?.focus(); })"
+)
 
 
 class FormState(rx.State):
@@ -35,7 +49,7 @@ def test_form_parts(
     ui_plugin: UIPlugin,
     declared_styles: Callable[[Any], list[dict[str, Any]]],
 ):
-    """A field names its control and points its label at it; a message with a condition is hidden until it holds, and the form reads the validity of its controls."""
+    """A field is UI SDK's, which names its control and points its label at it; a message with a condition is an error of UI SDK, shown when it holds, and one without is always shown."""
     component = rx.ui.form(
         rx.ui.form.field(
             rx.ui.form.label("Email"),
@@ -49,35 +63,31 @@ def test_form_parts(
         rx.ui.form.submit("Send"),
         id="signup",
     )
-    assert component.render() == {
-        "name": '"form"',
-        "props": [
+    assert tree(component.render()) == (
+        '"form"',
+        [
             "className:sx_5073704993_c",
             'id:"signup"',
-            "onBlurCapture:((event) => { left(event); })",
-            "onChangeCapture:((event) => { changed(event); })",
-            "onInvalid:((event) => { invalid(event); })",
-            "onReset:((event) => { cleared(event); })",
             "onSubmit:handleSubmit_ff7a0ed8ca0437fd853c637504ba1398",
             "ref:ref_signup",
         ],
-        "children": [
-            {
-                "name": '"div"',
-                "props": ["className:sx_7fb5ccb001_c", '"data-rx-form-field":""'],
-                "children": [
-                    {
-                        "name": '"label"',
-                        "props": ["className:sx_3f1c4be050_c", 'htmlFor:"email"'],
-                        "children": [{"contents": '"Email"'}],
-                    },
-                    {
-                        "name": '"div"',
-                        "props": ["className:sx_ff3fb9d45c_c"],
-                        "children": [
-                            {
-                                "name": '"input"',
-                                "props": [
+        [
+            (
+                "Field",
+                ["className:sx_7fb5ccb001_c", 'name:"email"'],
+                [
+                    (
+                        '"label"',
+                        ["className:sx_3f1c4be050_c", 'htmlFor:"email"'],
+                        ['"Email"'],
+                    ),
+                    (
+                        '"div"',
+                        ["className:sx_ff3fb9d45c_c"],
+                        [
+                            (
+                                '"input"',
+                                [
                                     "className:sx_345c25de08_c",
                                     '"data-rx-text-field-input":""',
                                     'id:"email"',
@@ -87,58 +97,24 @@ def test_form_parts(
                                     "spellCheck:false",
                                     'type:"email"',
                                 ],
-                                "children": [],
-                            }
+                                [],
+                            )
                         ],
-                    },
-                    {
-                        "name": '"span"',
-                        "props": [
-                            "className:sx_71d77c9098_c",
-                            '"data-match":"valueMissing"',
-                            '"data-rx-form-message":""',
-                            "hidden:true",
-                        ],
-                        "children": [{"contents": '"Needed"'}],
-                    },
-                    {
-                        "name": '"span"',
-                        "props": [
-                            "className:sx_71d77c9098_c",
-                            '"data-rx-form-message":""',
-                        ],
-                        "children": [{"contents": '"Always"'}],
-                    },
-                    {
-                        "name": '"span"',
-                        "props": [
-                            "className:sx_71d77c9098_c",
-                            '"data-force":""',
-                            '"data-match":"typeMismatch"',
-                            '"data-rx-form-message":""',
-                        ],
-                        "children": [{"contents": '"Forced"'}],
-                    },
+                    ),
+                    (
+                        "FieldError",
+                        [MESSAGE, 'match:"valueMissing"'],
+                        ['"Needed"'],
+                    ),
+                    ('"span"', [MESSAGE], ['"Always"']),
+                    ("FieldError", [MESSAGE, "match:true"], ['"Forced"']),
                 ],
-            },
-            {
-                "name": '"span"',
-                "props": [
-                    "className:sx_71d77c9098_c",
-                    '"data-match":"valueMissing"',
-                    '"data-name":"email"',
-                    '"data-rx-form-message":""',
-                    "hidden:true",
-                ],
-                "children": [{"contents": '"Outside"'}],
-            },
-            {
-                "name": '"button"',
-                "props": ['type:"submit"'],
-                "children": [{"contents": '"Send"'}],
-            },
+            ),
+            # UI SDK shows an error outside a field only when it is forced.
+            ("FieldError", [MESSAGE, 'match:"valueMissing"'], ['"Outside"']),
+            ('"button"', ['type:"submit"'], ['"Send"']),
         ],
-    }
+    )
     assert declared_styles(component) == [
         {"width": "100%"},
         {"display": "grid", "marginBottom": "10px"},
@@ -341,7 +317,7 @@ def test_form_parts(
 def test_form_server_errors(
     ui_plugin: UIPlugin,
 ):
-    """A field the server finds invalid says so on itself and on its control, shows the messages it forces, and its errors are cleared on a submit and on a reset."""
+    """A field the server finds invalid says so to UI SDK and on its control, gives the focus to it, shows the messages it forces, and its errors are cleared on a submit and on a reset."""
     component = rx.ui.form.root(
         rx.ui.form.field(
             rx.ui.form.control(rx.el.input(name="mine", id="code")),
@@ -352,59 +328,55 @@ def test_form_server_errors(
         on_submit=FormState.submit,
         on_clear_server_errors=FormState.clear,
     )
-    assert component.render() == {
-        "name": '"form"',
-        "props": [
+    name = FormState.get_full_name()
+    taken = f"{FormState.taken!s}"
+    clear = (
+        "((event) => { (((...args) => (addEvents([(ReflexEvent("
+        f'"{name}.clear", ({{  }}), ({{  }})))], args, ({{  }})))))(event); }})'
+    )
+    assert tree(component.render()) == (
+        '"form"',
+        [
             "className:sx_5073704993_c",
-            "onBlurCapture:((event) => { left(event); })",
-            "onChangeCapture:((event) => { changed(event); })",
-            "onInvalid:((event) => { invalid(event); })",
-            'onReset:((event) => { cleared(event); (((...args) => (addEvents([(ReflexEvent("reflex___state____state.tests___units___reflex_components_ui___components___test_form____form_state.clear", ({  }), ({  })))], args, ({  })))))(event); })',
-            "onSubmit:handleSubmit_21b393bf90a9dc94271acff60be1dacc",
-            'onSubmitCapture:((event) => { (((...args) => (addEvents([(ReflexEvent("reflex___state____state.tests___units___reflex_components_ui___components___test_form____form_state.clear", ({  }), ({  })))], args, ({  })))))(event); })',
+            f"onReset:{clear}",
+            "onSubmit:handleSubmit_d0cc17a26357c93f98ce435bb75ef574",
+            f"onSubmitCapture:{clear}",
         ],
-        "children": [
-            {
-                "name": '"div"',
-                "props": [
+        [
+            (
+                "Field",
+                [
                     "className:sx_7fb5ccb001_c",
-                    '"data-invalid":(reflex___state____state__tests___units___reflex_components_ui___components___test_form____form_state.taken_rx_state_ ? "" : undefined)',
-                    '"data-rx-form-field":""',
-                    '"data-server-invalid":(reflex___state____state__tests___units___reflex_components_ui___components___test_form____form_state.taken_rx_state_ ? "" : undefined)',
-                    "ref:(reflex___state____state__tests___units___reflex_components_ui___components___test_form____form_state.taken_rx_state_ ? focusInvalid : undefined)",
+                    f"invalid:({taken} || undefined)",
+                    'name:"code"',
+                    f"ref:({taken} ? {FOCUS_INVALID} : undefined)",
                 ],
-                "children": [
-                    {
-                        "name": '"input"',
-                        "props": [
-                            '"aria-invalid":(reflex___state____state__tests___units___reflex_components_ui___components___test_form____form_state.taken_rx_state_ || undefined)',
+                [
+                    (
+                        '"input"',
+                        [
+                            f'"aria-invalid":({taken} || undefined)',
                             'id:"code"',
                             'name:"mine"',
                             "ref:ref_code",
                         ],
-                        "children": [],
-                    },
-                    {
-                        "name": '"span"',
-                        "props": [
-                            "className:sx_71d77c9098_c",
-                            '"data-force":(reflex___state____state__tests___units___reflex_components_ui___components___test_form____form_state.taken_rx_state_ ? "" : undefined)',
-                            '"data-match":"valid"',
-                            '"data-rx-form-message":""',
-                            "hidden:!(reflex___state____state__tests___units___reflex_components_ui___components___test_form____form_state.taken_rx_state_)",
-                        ],
-                        "children": [{"contents": '"Taken"'}],
-                    },
+                        [],
+                    ),
+                    (
+                        "FieldError",
+                        [MESSAGE, f'match:({taken} ? true : "valid")'],
+                        ['"Taken"'],
+                    ),
                 ],
-            }
+            )
         ],
-    }
+    )
 
 
 def test_form_without_messages(
     ui_plugin: UIPlugin,
 ):
-    """A form without a message is the form element of Reflex, with no script of its own."""
+    """A form is the form element of Reflex, and its fields UI SDK's."""
     component = rx.ui.form(
         rx.ui.form.field(
             rx.ui.form.label("Notes"),
@@ -422,8 +394,8 @@ def test_form_without_messages(
         ],
         "children": [
             {
-                "name": '"div"',
-                "props": ["className:sx_7fb5ccb001_c", '"data-rx-form-field":""'],
+                "name": "Field",
+                "props": ["className:sx_7fb5ccb001_c", 'name:"notes"'],
                 "children": [
                     {
                         "name": '"label"',
@@ -489,39 +461,63 @@ def test_form_message_unknown_match(ui_plugin: UIPlugin):
     )
 
 
-def test_form_field_gives_its_control_an_id(
+def test_form_field_names_its_control(
     ui_plugin: UIPlugin, monkeypatch: pytest.MonkeyPatch
 ):
-    """A control without an id is given one for the label of its field."""
+    """A field names its control unless the control has a name, gives it an id its label points at in the page the server sends, and a field the server finds invalid is invalid to UI SDK."""
     monkeypatch.setattr(form_module, "_ids", itertools.count(4))
     field = rx.ui.form.field(
-        rx.ui.form.label("Age"), rx.ui.form.control(name="years"), name="age"
+        rx.ui.form.label("Age"),
+        rx.ui.form.control(name="years"),
+        name="age",
+        server_invalid=True,
     )
-    assert field.render()["children"] == [
-        {
-            "name": '"label"',
-            "props": ["className:sx_3f1c4be050_c", 'htmlFor:"rx-form-field-4"'],
-            "children": [{"contents": '"Age"'}],
-        },
-        {
-            "name": '"input"',
-            "props": ['id:"rx-form-field-4"', 'name:"years"'],
-            "children": [],
-        },
-    ]
+    assert tree(field.render()) == (
+        "Field",
+        [
+            "className:sx_7fb5ccb001_c",
+            "invalid:true",
+            'name:"age"',
+            f"ref:{FOCUS_INVALID}",
+        ],
+        [
+            (
+                '"label"',
+                ["className:sx_3f1c4be050_c", 'htmlFor:"rx-form-field-4"'],
+                ['"Age"'],
+            ),
+            (
+                "FieldControl",
+                [
+                    '"aria-invalid":(true || undefined)',
+                    'id:"rx-form-field-4"',
+                    'name:"years"',
+                ],
+                [],
+            ),
+        ],
+    )
 
 
-def test_form_script_is_only_for_messages(ui_plugin: UIPlugin):
-    """The script of a form reads validity for its messages, and nothing else."""
-    script = "$/reflex-ui/behaviors/form-validity.js"
-    plain = rx.ui.form(rx.ui.form.field(rx.ui.form.control(), name="a"))
-    assert script not in plain._get_all_imports()
-    with_message = rx.ui.form(rx.ui.form.message("x", match="valueMissing"))
-    assert with_message._get_all_imports()[script] == [
-        ImportVar(tag="invalid"),
-        ImportVar(tag="changed"),
-        ImportVar(tag="left"),
-        ImportVar(tag="cleared"),
-    ]
-    invalid = rx.ui.form.field(rx.ui.form.control(), server_invalid=True)
-    assert invalid._get_all_imports()[script] == [ImportVar(tag="focusInvalid")]
+def test_form_imports_ui_sdk(ui_plugin: UIPlugin):
+    """A form with fields imports their parts from UI SDK, pinned, and no script."""
+    form = rx.ui.form(
+        rx.ui.form.field(
+            rx.ui.form.label("A"),
+            rx.ui.form.control(),
+            rx.ui.form.message("x", match="valueMissing"),
+            name="a",
+        )
+    )
+    assert {
+        module: names
+        for module, names in form._get_all_imports().items()
+        if "ui-sdk" in module or "behaviors" in module
+    } == {
+        "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
+        "@ui-sdk/react@0.1.0-beta.17/field": [
+            ImportVar(tag="Field"),
+            ImportVar(tag="FieldControl"),
+            ImportVar(tag="FieldError"),
+        ],
+    }

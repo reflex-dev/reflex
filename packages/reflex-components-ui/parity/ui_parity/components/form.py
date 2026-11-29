@@ -60,7 +60,11 @@ MATRIX = Matrix(
         "label": "label",
         "control": "form > div > :is(input, textarea)",
         "message": "form > div > span",
-        "forced": "form > div > span:nth-of-type(2)",
+        # A message of Radix is a span, an error of UI SDK a div.
+        "forced": (
+            "form > div > span:nth-of-type(2)",
+            "form > div > [data-slot=field-error]",
+        ),
         "submit": "form > button",
     },
     # A field the server finds invalid gives its control the focus, which
@@ -149,13 +153,17 @@ def _contract_form(namespace: Any) -> Any:
 
 CONTRACT = Contract(component="form", render=_contract_form)
 
-# The messages that show, in the order of the page.
+# The messages that show, in the order of the page: a message of Radix is a
+# span, an error of UI SDK a div.
 SHOWN = (
-    "[...document.querySelectorAll('#form span')]"
+    "[...document.querySelectorAll('#form :is(span, [data-slot=field-error])')]"
     ".filter(message => message.checkVisibility()).map(message => message.textContent)"
 )
 # The name of the control that has the focus.
 FOCUSED = "document.activeElement.name"
+# The message outside the fields, which names the field of the email: rx.ui
+# shows it never, which a step of its own holds it to.
+OUTSIDE = {"rx": ["Outside"], "rx.ui": []}
 
 
 def _wait_for_messages(run: Run, messages: list[str]) -> None:
@@ -221,7 +229,7 @@ def _invalid(run: Run) -> None:
     page = run.page
     _control(run, "age").focus()
     page.locator("#send").click()
-    _wait_for_messages(run, ["Email is needed", "Outside"])
+    _wait_for_messages(run, ["Email is needed", *OUTSIDE[run.system.name]])
     assert page.evaluate(FOCUSED) == "email"
     assert page.locator("#submissions").text_content() == "0"
     assert page.locator("#email-field").get_attribute("data-invalid") is not None
@@ -230,15 +238,22 @@ def _invalid(run: Run) -> None:
         "expected => (document.querySelector(\"#form [name='email']\")"
         ".getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)"
         ".map(id => document.getElementById(id)?.textContent).join('|') === expected",
-        arg="Email is needed|Outside",
+        arg="|".join(["Email is needed", *OUTSIDE[run.system.name]]),
     )
+
+
+@CONTRACT.step("a message outside its field shows for the field it names")
+def _outside(run: Run) -> None:
+    page = run.page
+    page.locator("#send").click()
+    _wait_for_messages(run, ["Email is needed", "Outside"])
 
 
 @CONTRACT.step("a change forgets the reason, and leaving the control reads it again")
 def _change(run: Run) -> None:
     page = run.page
     page.locator("#send").click()
-    _wait_for_messages(run, ["Email is needed", "Outside"])
+    _wait_for_messages(run, ["Email is needed", *OUTSIDE[run.system.name]])
     page.keyboard.type("ada")
     _wait_for_messages(run, [])
     assert page.locator("#email-field").get_attribute("data-invalid") is None
@@ -265,7 +280,7 @@ def _pattern(run: Run) -> None:
 def _reset(run: Run) -> None:
     page = run.page
     page.locator("#send").click()
-    _wait_for_messages(run, ["Email is needed", "Outside"])
+    _wait_for_messages(run, ["Email is needed", *OUTSIDE[run.system.name]])
     page.locator("#reset").click()
     _wait_for_messages(run, [])
     assert page.locator("#email-field").get_attribute("data-invalid") is None
