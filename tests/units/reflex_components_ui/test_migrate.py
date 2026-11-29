@@ -85,6 +85,19 @@ def _tree(root: Path) -> dict[str, str]:
     }
 
 
+def _app(root: Path, app: str, config: str) -> None:
+    """Write an app of one page, byte for byte, as text mode on Windows would not.
+
+    Args:
+        root: Where the app is written.
+        app: The source of app/app.py.
+        config: The source of rxconfig.py.
+    """
+    (root / "app").mkdir()
+    (root / "app" / "app.py").write_bytes(app.encode())
+    (root / "rxconfig.py").write_bytes(config.encode())
+
+
 def _write(result: migrate.Result) -> None:
     """Write the changes of a migration.
 
@@ -229,9 +242,7 @@ def test_app_theme_with_names_stays(tmp_path: Path):
         "app = rx.App(theme=rx.theme(accent_color=ACCENT))\n"
     )
     config = 'import reflex as rx\n\nconfig = rx.Config(app_name="app")\n'
-    (tmp_path / "app").mkdir()
-    (tmp_path / "app" / "app.py").write_text(app)
-    (tmp_path / "rxconfig.py").write_text(config)
+    _app(tmp_path, app, config)
     result = migrate.migrate([tmp_path])
     _write(result)
     assert _tree(tmp_path) == {
@@ -272,11 +283,7 @@ def test_unchecked_state_component_stays(tmp_path: Path):
         "    def like(self) -> rx.Component:\n"
         '        return rx.icon_button(rx.icon("heart"))\n'
     )
-    (tmp_path / "app").mkdir()
-    (tmp_path / "app" / "app.py").write_text(app)
-    (tmp_path / "rxconfig.py").write_text(
-        'import reflex as rx\n\nconfig = rx.Config(app_name="app")\n'
-    )
+    _app(tmp_path, app, 'import reflex as rx\n\nconfig = rx.Config(app_name="app")\n')
     result = migrate.migrate([tmp_path])
     _write(result)
     assert _tree(tmp_path)["app/app.py"] == app
@@ -312,11 +319,7 @@ def test_local_names_are_not_the_module(tmp_path: Path):
         "def index():\n"
         '    return page(rx.ui), rx.box("World")\n'
     )
-    (tmp_path / "app").mkdir()
-    (tmp_path / "app" / "app.py").write_text(app)
-    (tmp_path / "rxconfig.py").write_text(
-        'import reflex as rx\n\nconfig = rx.Config(app_name="app")\n'
-    )
+    _app(tmp_path, app, 'import reflex as rx\n\nconfig = rx.Config(app_name="app")\n')
     result = migrate.migrate([tmp_path])
     _write(result)
     assert _tree(tmp_path)["app/app.py"] == (
