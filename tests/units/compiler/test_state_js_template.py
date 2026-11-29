@@ -130,21 +130,21 @@ def test_state_js_reconnect_helper_respects_fatal_mismatch() -> None:
     """
     content = STATE_JS_TEMPLATE.read_text()
 
-    reconnect_helper = content.split("socket.current.reconnect = () => {", 1)[-1].split(
-        "\n  };", 1
-    )[0]
+    reconnect_helper = content.split("socket.current.reconnect = async () => {", 1)[
+        -1
+    ].split("\n  };", 1)[0]
     assert "if (backend_scheme_mismatch)" in reconnect_helper, (
         "the reconnect helper must not reconnect after a fatal mismatch."
     )
     # Counting every spelling, `socket.current?.connect()` included, so a
     # direct call cannot slip past the guard by writing itself differently.
-    # The only other call is the first connect of a new socket, made at the end
+    # The first connect of a new socket goes through the helper too, at the end
     # of `connect` once its handlers are installed.
-    first_connect = "\n  socket.current.connect();\n};"
+    first_connect = "\n  await socket.current.reconnect();\n};"
     assert reconnect_helper.count(".connect(") == 1, (
         "socket reconnection should only happen inside the reconnect helper."
     )
-    assert content.count(".connect(") == 2
+    assert content.count(".connect(") == 1
     assert first_connect in content
 
 
