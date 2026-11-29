@@ -1,5 +1,9 @@
 import reflex as rx
 
+from .style import card_style
+
+local_style = {"animation": "spin 1s"}
+
 
 class State(rx.State):
     bg: str = "red"
@@ -8,6 +12,10 @@ class State(rx.State):
 
 def row(**props) -> rx.Component:
     return rx.ui.flex(rx.ui.text("Row"), **props)
+
+
+def tile(theme_style: dict) -> rx.Component:
+    return rx.ui.box("Tile", style=theme_style)
 
 
 def index() -> rx.Component:
@@ -36,6 +44,8 @@ def index() -> rx.Component:
         rx.ui.text("Label", as_="label", html_for="name"),
         rx.ui.scroll_area(rx.ui.text("Long"), type="always", scroll_hide_delay=600),
         rx.ui.select(["a", "b"], position="item-aligned"),
+        rx.ui.card("Shared", style=card_style),
+        rx.ui.box("Local", style=local_style),
         rx.ui.checkbox_group.root(rx.ui.checkbox_group.item(value="a"), orientation="horizontal"),
     )
 

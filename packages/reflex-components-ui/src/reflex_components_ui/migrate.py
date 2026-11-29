@@ -319,6 +319,14 @@ def _thaw(frozen: Any) -> Any:
         The value.
     """
     tag, value = frozen
+    if value is _STATE:
+        from reflex_base.vars.base import Var
+
+        return Var(_js_expr="value")
+    if value.__class__ is _Color:
+        import reflex
+
+        return reflex.color(*value.args)
     if tag == "dict":
         return {key: _thaw(item) for key, item in value}
     if tag == "list":
@@ -599,13 +607,46 @@ class _Analysis:
         self.in_state = 0
         # The theme of an App(theme=...) call, and the call.
         self.app_theme: tuple[ast.Call, ast.keyword] | None = None
+        # The dicts assigned once at the top of the module, by name.
+        self.constants: dict[str, ast.Dict] = {}
+        # The names imported from other files of the app: the file and the name.
+        self.style_imports: dict[str, tuple[Path, str]] = {}
+        # The analysis of every Python file of the app, by path.
+        self.project: dict[Path, _Analysis] = {}
 
-    def collect(self, tree: ast.Module) -> None:
-        """Read what the imports of the file bind.
+    def collect(self, tree: ast.Module, roots: Sequence[Path]) -> None:
+        """Read what the imports of the file bind, and its dicts.
 
         Args:
             tree: Its syntax tree.
+            roots: The directories an absolute import of the app starts from.
         """
+        assigned: dict[str, int] = {}
+        for statement in tree.body:
+            targets = (
+                statement.targets
+                if isinstance(statement, ast.Assign)
+                else [statement.target]
+                if isinstance(statement, ast.AnnAssign)
+                else []
+            )
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    assigned[target.id] = assigned.get(target.id, 0) + 1
+                    if isinstance(statement.value, ast.Dict):  # pyright: ignore[reportAttributeAccessIssue]
+                        self.constants[target.id] = statement.value  # pyright: ignore[reportAttributeAccessIssue]
+        for name, count in assigned.items():
+            if count > 1:
+                self.constants.pop(name, None)
+        for statement in tree.body:
+            if isinstance(statement, ast.ImportFrom):
+                origin = _module_file(self.source.path, statement, roots)
+                if origin is not None:
+                    for alias in statement.names:
+                        self.style_imports[alias.asname or alias.name] = (
+                            origin,
+                            alias.name,
+                        )
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
@@ -931,11 +972,24 @@ class _Analysis:
         """
         prop = keyword.arg
         assert prop is not None
+        if prop == "style" and isinstance(keyword.value, ast.Name):
+            found = self._style_by_name(keyword.value.id)
+            if found is None:
+                self.source.report(
+                    keyword,
+                    "unresolved",
+                    f"the style {keyword.value.id} is not a dict assigned once at "
+                    "the top of a module of the app: it is not checked. Check it "
+                    "for the styles this report lists.",
+                )
+            else:
+                self._style(names, args, found[1], given, found[0])
+            return
         value, exact = _value(keyword.value, self.modules, prop)
         if value is _UNKNOWN:
             return
         if prop == "style" and isinstance(keyword.value, ast.Dict):
-            self._style(names, args, keyword.value, given)
+            self._style(names, args, keyword.value, given, self)
             return
         self._check(names, args, keyword, prop, keyword.value, value, exact, given)
 
@@ -945,6 +999,7 @@ class _Analysis:
         args: Any,
         style: ast.Dict,
         given: set[str | None],
+        owner: _Analysis,
     ) -> None:
         """Check every key of a literal style dict.
 
@@ -952,18 +1007,49 @@ class _Analysis:
             names: The component.
             args: Its literal children, frozen.
             style: The dict.
-            given: The keys the dict names besides the props of the call.
+            given: The props of the call.
+            owner: The analysis of the file the dict is written in.
         """
         keys = {key.value for key in style.keys if isinstance(key, ast.Constant)}
         for key, node in zip(style.keys, style.values, strict=True):
             if not (isinstance(key, ast.Constant) and key.value.__class__ is str):
                 continue
-            value, exact = _value(node, self.modules, key.value)
+            value, exact = _value(node, owner.modules, key.value)
             if value is _UNKNOWN:
                 continue
             self._check(
-                names, args, key, key.value, node, value, exact, keys, style=True
+                names,
+                args,
+                key,
+                key.value,
+                node,
+                value,
+                exact,
+                keys,
+                style=True,
+                source=owner.source,
             )
+
+    def _style_by_name(self, name: str) -> tuple[_Analysis, ast.Dict] | None:
+        """Find the dict a style named by a variable is.
+
+        Args:
+            name: The variable.
+
+        Returns:
+            The analysis of the file that assigns the dict and the dict, when
+            the variable is a dict assigned once at the top of this module or
+            imported from another module of the app.
+        """
+        if name in self.constants:
+            return self, self.constants[name]
+        origin = self.style_imports.get(name)
+        if origin is None:
+            return None
+        owner = self.project.get(origin[0])
+        if owner is None or origin[1] not in owner.constants:
+            return None
+        return owner, owner.constants[origin[1]]
 
     def _check(
         self,
@@ -976,6 +1062,7 @@ class _Analysis:
         exact: bool,
         given: set[Any],
         style: bool = False,
+        source: _Source | None = None,
     ) -> None:
         """Build the component with one style and report what it raises.
 
@@ -989,7 +1076,9 @@ class _Analysis:
             exact: Whether the value is the one written.
             given: The other props or keys beside it, for a rewrite.
             style: Whether the key is one of a style dict.
+            source: The file the style is written in, this one when left out.
         """
+        source = source or self.source
         from reflex_components_ui.style.lower import (
             _LAYOUT,
             _SPACING_SHORTHANDS,
@@ -999,43 +1088,43 @@ class _Analysis:
         kwargs = {"style": {key: value}} if style else {key: value}
         message = _probe(names, args, _freeze(kwargs), in_state=False)
         if exact:
-            self._important(at, value)
+            self._important(source, at, value)
         if message is None:
             return
         spacing = key in _SPACING_SHORTHANDS and not _declares(names, key)
         if not spacing:
             if not exact and "bound to state" in message:
-                prefix = f"if {self.source.text(node)} is bound to state: "
+                prefix = f"if {source.text(node)} is bound to state: "
                 if key in {"background", "bg"}:
                     message += (
                         f" When it holds a color, write background_color="
-                        f"{self.source.text(node)}."
+                        f"{source.text(node)}."
                     )
                 message = prefix + message
-            self.source.report(at, "style", message)
+            source.report(at, "style", message)
             return
         replacement = _LAYOUT[key][0]
         rewritable = (
             exact
             and value.__class__ is str
             and replacement not in given
-            and self._quoted(node)
-            and (not style or self._quoted(at))
+            and _quoted(source, node)
+            and (not style or _quoted(source, at))
         )
         if self.fix_spacing and rewritable:
-            quote = self.source.data[self.source.start(node)]
+            quote = source.data[source.start(node)]
             new = _space(value)
-            start = self.source.start(at)
+            start = source.start(at)
             if style:
-                key_quote = chr(self.source.data[start])
-                self.source.edit(
-                    start, self.source.end(at), f"{key_quote}{replacement}{key_quote}"
+                key_quote = chr(source.data[start])
+                source.edit(
+                    start, source.end(at), f"{key_quote}{replacement}{key_quote}"
                 )
             else:
-                self.source.edit(start, start + len(key), replacement)
-            self.source.edit(
-                self.source.start(node),
-                self.source.end(node),
+                source.edit(start, start + len(key), replacement)
+            source.edit(
+                source.start(node),
+                source.end(node),
                 f"{chr(quote)}{new}{chr(quote)}",
             )
             return
@@ -1048,34 +1137,21 @@ class _Analysis:
             message += f" Not rewritten: {reason}."
         elif rewritable:
             message += " --fix-spacing rewrites it."
-        self.source.report(at, "spacing", message)
+        source.report(at, "spacing", message)
 
-    def _quoted(self, node: Any) -> bool:
-        """Tell whether a node is a plain quoted string, without a prefix.
-
-        Args:
-            node: A node.
-
-        Returns:
-            Whether its source starts with a quote.
-        """
-        start = self.source.start(node)
-        return isinstance(node, ast.Constant) and self.source.data[
-            start : start + 1
-        ] in (b'"', b"'")
-
-    def _important(self, at: Any, value: Any) -> None:
+    def _important(self, source: _Source, at: Any, value: Any) -> None:
         """Report the !important a literal style holds.
 
         Args:
+            source: The file the style is written in.
             at: Where the style is.
             value: Its literal value.
         """
         if value.__class__ is dict:
             for item in value.values():
-                self._important(at, item)
+                self._important(source, at, item)
         elif value.__class__ is str and "!important" in value:
-            self.source.report(
+            source.report(
                 at,
                 "important",
                 f'"{value}": rx.ui merges a style over the component\'s own, so it '
@@ -1150,6 +1226,46 @@ class _Analysis:
             self.source.edit(close, close, f"\n{self.source.indent(node)}{line}")
 
 
+def _quoted(source: _Source, node: Any) -> bool:
+    """Tell whether a node is a plain quoted string, without a prefix.
+
+    Args:
+        source: The file of the node.
+        node: A node.
+
+    Returns:
+        Whether its source starts with a quote.
+    """
+    start = source.start(node)
+    return isinstance(node, ast.Constant) and source.data[start : start + 1] in (
+        b'"',
+        b"'",
+    )
+
+
+def _module_file(
+    path: Path, node: ast.ImportFrom, roots: Sequence[Path]
+) -> Path | None:
+    """Find the file of the app a from-import reads.
+
+    Args:
+        path: The file the import is in.
+        node: The import.
+        roots: The directories an absolute import starts from.
+
+    Returns:
+        The module's file, when it is one of the app.
+    """
+    parts = (node.module or "").split(".") if node.module else []
+    bases = [path.parents[node.level - 1]] if node.level else list(roots)
+    for base in bases:
+        module = base.joinpath(*parts)
+        for file in (module.with_suffix(".py"), module / "__init__.py"):
+            if parts and file.is_file():
+                return file
+    return None
+
+
 def _radix_class_message(name: str) -> str:
     """Word the report of a class name of Radix Themes.
 
@@ -1195,6 +1311,19 @@ def _callee(node: ast.expr) -> ast.expr | None:
 
 
 _UNKNOWN = object()
+# A value read from state, which a probe is given as a Var.
+_STATE = object()
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Color:
+    """An rx.color(...) call with literal arguments, which a probe evaluates.
+
+    Attributes:
+        args: Its arguments.
+    """
+
+    args: tuple[Any, ...]
 
 
 def _literal_args(node: ast.Call) -> Any:
@@ -1227,13 +1356,11 @@ def _value(node: ast.expr, modules: set[str], key: str = "") -> tuple[Any, bool]
         that cannot be read is ``_UNKNOWN``, except for a margin or padding
         prop of Radix, which rx.ui refuses whatever its value: a placeholder.
     """
-    from reflex_base.vars.base import Var
-
     from reflex_components_ui.style.lower import _SPACING_SHORTHANDS
 
     value, exact = _read(node, modules)
     if value is _UNKNOWN and key in _SPACING_SHORTHANDS:
-        return Var(_js_expr="value"), False
+        return _STATE, False
     return value, exact
 
 
@@ -1247,8 +1374,6 @@ def _read(node: ast.expr, modules: set[str]) -> tuple[Any, bool]:
     Returns:
         As for :func:`_value`.
     """
-    from reflex_base.vars.base import Var
-
     try:
         return ast.literal_eval(node), True
     except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
@@ -1273,15 +1398,19 @@ def _read(node: ast.expr, modules: set[str]) -> tuple[Any, bool]:
             and func.value.id in modules
         ):
             if func.attr in _VAR_CALLS:
-                return Var(_js_expr="value"), False
+                return _STATE, False
             if func.attr == "color" and not node.keywords:
-                import reflex
-
                 try:
-                    args = [ast.literal_eval(arg) for arg in node.args]
-                    return reflex.color(*args), True
-                except Exception:
+                    args = tuple(ast.literal_eval(arg) for arg in node.args)
+                except (
+                    ValueError,
+                    TypeError,
+                    SyntaxError,
+                    MemoryError,
+                    RecursionError,
+                ):
                     return _UNKNOWN, False
+                return _Color(args), True
         func_base = func.value if isinstance(func, ast.Attribute) else None
         return (_state_like(func_base, modules), False)
     return _state_like(node, modules), False
@@ -1299,15 +1428,13 @@ def _state_like(node: ast.expr | None, modules: set[str]) -> Any:
         something other than the reflex module, as ``State.color`` does, and
         ``_UNKNOWN`` otherwise.
     """
-    from reflex_base.vars.base import Var
-
     if not isinstance(node, (ast.Attribute, ast.Subscript)):
         return _UNKNOWN
     base: ast.expr = node
     while isinstance(base, (ast.Attribute, ast.Subscript, ast.Call)):
         base = base.func if isinstance(base, ast.Call) else base.value
     if isinstance(base, ast.Name) and base.id not in modules:
-        return Var(_js_expr="value")
+        return _STATE
     return _UNKNOWN
 
 
@@ -1618,6 +1745,8 @@ def migrate(paths: Sequence[Path], *, fix_spacing: bool = False) -> Result:
     rxconfig = _find_rxconfig(paths)
     analyses: list[_Analysis] = []
     sources: list[_Source] = []
+    project: dict[Path, _Analysis] = {}
+    trees: list[tuple[_Analysis, ast.Module]] = []
     config = None
     for file in _source_files(paths):
         source = _Source(file, file.read_bytes())
@@ -1640,8 +1769,12 @@ def migrate(paths: Sequence[Path], *, fix_spacing: bool = False) -> Result:
             )
             continue
         analysis = _Analysis(source, fix_spacing)
-        analysis.collect(tree)
-        if file == rxconfig:
+        analysis.collect(tree, [path for path in paths if path.is_dir()])
+        analysis.project = project
+        project[file] = analysis
+        trees.append((analysis, tree))
+    for analysis, tree in trees:
+        if analysis.source.path == rxconfig:
             config = _Config(analysis, tree)
         analysis.run(tree)
         analyses.append(analysis)
@@ -1656,8 +1789,8 @@ def migrate(paths: Sequence[Path], *, fix_spacing: bool = False) -> Result:
             new = source.apply()
             if new != old:
                 changes[source.path] = (old, new)
-    items.sort()
-    return Result(changes, items)
+    # A dict of styles shared by several components is reported once.
+    return Result(changes, sorted(set(items)))
 
 
 def _migrate_config(config: _Config, analyses: Sequence[_Analysis]) -> None:
