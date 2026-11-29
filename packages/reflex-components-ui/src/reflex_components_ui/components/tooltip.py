@@ -47,6 +47,9 @@ _CLOSE_DELAY = 100
 class TooltipTrigger(HoverTrigger):
     """What a tooltip describes: the child of the tooltip."""
 
+    # Created by rx.ui.tooltip from its child, which its errors are about.
+    _named_as: ClassVar[str | None] = "tooltip"
+
     # A press on what a tooltip is on closes the tooltip.
     _heard: ClassVar[tuple[str, ...]] = (*HoverTrigger._heard, "onPointerDown")  # pyright: ignore[reportAttributeAccessIssue]
 
