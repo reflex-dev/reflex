@@ -45,10 +45,14 @@ async function createConnection(
     getItem: (key) => session.get(key) ?? null,
     setItem: (key, value) => session.set(key, String(value)),
   };
+  const localStorage = {
+    getItem: (key) => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, value),
+  };
   const body = element("body");
   let authPayload;
   const socket = {
-    connected: true,
+    connected: false,
     io: {
       opts: {},
       encoder: { encode: (packet) => [JSON.stringify(packet)] },
@@ -88,6 +92,8 @@ async function createConnection(
             reload: () => reloads.push(true),
           },
           sessionStorage,
+          localStorage,
+          clearTimeout() {},
           addEventListener() {},
           removeEventListener() {},
           dispatchEvent: (event) => windowEvents.dispatchEvent(event),
@@ -99,7 +105,7 @@ async function createConnection(
           getElementById: (id) =>
             body.children.find((node) => node.id === id) ?? null,
         },
-        localStorage: { setItem: (key, value) => saved.set(key, value) },
+        localStorage,
         sessionStorage,
       },
       "socket.io-client": { default: () => socket },
@@ -196,16 +202,20 @@ test("decoders decode each update before it is applied", async (t) => {
   assert.deepEqual(decoded, ["second", "first"]);
   assert.deepEqual(applied, [{ value: "k" }]);
   assert.deepEqual([...c.saved], [["known.value", "k"]]);
-  assert.deepEqual(c.sent, [
-    {
-      name: "event",
-      value: {
-        name: "test.callback",
-        payload: {},
-        router_data: { pathname: "/", asPath: "/" },
+  // The connection also asks for its browser session.
+  assert.deepEqual(
+    c.sent.filter((event) => event.name === "event"),
+    [
+      {
+        name: "event",
+        value: {
+          name: "test.callback",
+          payload: {},
+          router_data: { pathname: "/", asPath: "/" },
+        },
       },
-    },
-  ]);
+    ],
+  );
 });
 
 test("an update a decoder fails on is reported and not applied", async (t) => {
