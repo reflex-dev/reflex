@@ -7,6 +7,10 @@ from types import SimpleNamespace
 
 import reflex as rx
 from reflex_components_core.core.cond import Cond
+from reflex_components_ui.components.color_mode import (
+    ColorModeIconButton,
+    ColorModeSwitch,
+)
 from reflex_docgen.markdown import FrontMatter, parse_document
 
 # External Components
@@ -23,7 +27,11 @@ from reflex_docs.docgen_pipeline import (
     render_docgen_document,
     render_markdown_with_toc,
 )
-from reflex_docs.pages.docs.component import multi_docs
+from reflex_docs.pages.docs.component import (
+    LIBRARY_VARIANTS,
+    library_variant_path,
+    multi_docs,
+)
 from reflex_docs.pages.docs.metadata import truncate_meta_description
 from reflex_docs.pages.library_previews import components_previews_pages
 from reflex_docs.templates.docpage import docpage
@@ -38,6 +46,9 @@ from .recipes_overview import overview
 
 SPECIAL_COMPONENT_DOCS = {
     "rx.cond": Cond,
+    # Static methods of the color mode Var, which name no class of their own.
+    "rx.ui.color_mode.button": ColorModeIconButton,
+    "rx.ui.color_mode.switch": ColorModeSwitch,
 }
 
 
@@ -175,6 +186,13 @@ docs_ns = SimpleNamespace()
 # URL from the filename key, so titles read correctly without breaking links.
 library_display_titles: dict[str, str] = {}
 
+# The file suffix of the page that documents a library doc's rx.ui components.
+UI_VARIANT = "-ui"
+
+# The rx.ui page of each library doc that has one, by the doc's filename-based
+# key: its route, the doc's display title and the components it documents.
+ui_library_pages: dict[str, tuple[str, str, list]] = {}
+
 doc_markdown_sources: dict[str, str] = {}
 
 
@@ -225,6 +243,7 @@ manual_titles = {
 # the sidebar and the previous/next links, not the page title.
 nav_titles = {
     FAN_OUT_DOC: "Fan-Out",
+    "docs/rx_ui/theming.md": "Theming and Tokens",
 }
 
 
@@ -253,12 +272,30 @@ def doc_route_from_path(doc: str) -> str:
     return route
 
 
+def library_variant_suffix(doc: str) -> str | None:
+    """Tell whether a doc is a variant page of a library doc, and which.
+
+    Args:
+        doc: The doc's virtual path, such as ``docs/library/forms/button-ui.md``.
+
+    Returns:
+        The variant's file suffix, such as ``"-ui"``, or None for any other doc,
+        such as the changelog of ``reflex-components-ui``.
+    """
+    if not doc.startswith("docs/library/"):
+        return None
+    return next(
+        (suffix for suffix, *_ in LIBRARY_VARIANTS if doc.endswith(f"{suffix}.md")),
+        None,
+    )
+
+
 def resolve_doc_route(doc: str, title: str) -> ResolvedDoc | None:
     """Compute route, display title, and category for a doc path.
 
     Returns None if the doc should be skipped (suffix or whitelist).
     """
-    if doc.endswith("-style.md") or doc.endswith("-ll.md"):
+    if doc.endswith("-style.md") or library_variant_suffix(doc) is not None:
         return None
     doc = doc.replace("\\", "/")
     route = doc_route_from_path(doc)
@@ -427,10 +464,23 @@ def handle_library_doc(
     clist = [title, *get_components_from_frontmatter(actual_path)]
     previews = get_previews_from_frontmatter(actual_path)
     image = get_image_from_frontmatter(actual_path)
-    ll_actual_path = actual_path.replace(".md", "-ll.md")
-    ll_clist: list | None = None
-    if os.path.exists(ll_actual_path):
-        ll_clist = [title, *get_components_from_frontmatter(ll_actual_path)]
+    variant_component_lists: dict[str, list] = {}
+    variant_descriptions: dict[str, str | None] = {}
+    for suffix, *_ in LIBRARY_VARIANTS:
+        variant_path = library_variant_path(actual_path, suffix)
+        if not os.path.exists(variant_path):
+            continue
+        variant_component_lists[suffix] = [
+            title,
+            *get_components_from_frontmatter(variant_path),
+        ]
+        if suffix == UI_VARIANT:
+            # An rx.ui page has prose of its own; a Low Level page shares the
+            # main page's description. The description reads its frontmatter
+            # itself, so the page is not parsed twice.
+            variant_descriptions[suffix] = extract_doc_description(
+                Path(variant_path).read_text(encoding="utf-8")
+            )
     if doc.startswith("docs/library/graphing"):
         graphing_components[resolved.category].append(clist)
     else:
@@ -457,6 +507,12 @@ def handle_library_doc(
         # clist[0] is the filename-based key the sidebar links from; record the
         # frontmatter title so the sidebar can show it as the label instead.
         library_display_titles[clist[0]] = display_title
+    if UI_VARIANT in variant_component_lists:
+        ui_library_pages[clist[0]] = (
+            resolved.route.rstrip("/") + "/ui/",
+            display_title,
+            variant_component_lists[UI_VARIANT][1:],
+        )
     return multi_docs(
         path=resolved.route,
         virtual_path=doc,
@@ -464,7 +520,8 @@ def handle_library_doc(
         previews=previews,
         component_list=clist,
         title=display_title,
-        ll_component_list=ll_clist,
+        variant_component_lists=variant_component_lists,
+        variant_descriptions=variant_descriptions,
         description=description,
         image=image,
         source=source,
@@ -543,15 +600,13 @@ for _package, _changelog_path in discover_changelogs(_docs_dir.parent).items():
 for _virtual, _actual in all_docs.items():
     if _virtual.endswith("-style.md"):
         continue
-    if _virtual.endswith("-ll.md"):
-        # Register low-level docs at /<path>-ll.md so the copy button can
-        # fetch them from the served URL.
-        _hl_virtual = _virtual.replace("-ll.md", ".md")
-        _hl_route = doc_route_from_path(_hl_virtual)
+    if (_variant := library_variant_suffix(_virtual)) is not None:
+        # Register variant docs at /<path>-ll.md and /<path>-ui.md so the copy
+        # button can fetch them from the served URL.
+        _hl_route = doc_route_from_path(_virtual.removesuffix(f"{_variant}.md") + ".md")
         if not _check_whitelisted_path(_hl_route):
             continue
-        _ll_route = _hl_route.rstrip("/") + "-ll"
-        doc_markdown_sources[_ll_route] = _actual
+        doc_markdown_sources[_hl_route.rstrip("/") + _variant] = _actual
         continue
     _route = doc_route_from_path(_virtual)
     if not _check_whitelisted_path(_route):

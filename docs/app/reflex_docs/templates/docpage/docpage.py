@@ -227,7 +227,7 @@ def breadcrumb_data(path: str, title: str) -> dict:
 
 
 # Route segments whose section goes by another name in the navbar and sidebar.
-_SECTION_LABELS = {"hosting": "Cloud", "library": "Components"}
+_SECTION_LABELS = {"hosting": "Cloud", "library": "Components", "rx-ui": "rx.ui"}
 
 
 def _breadcrumb_label(segment: str) -> str:
@@ -285,7 +285,10 @@ def _breadcrumb_items(
             _breadcrumb_label(segment),
             _resolve_breadcrumb_href(current_path),
         ))
-    if items:
+    if len(segments) > 1 and segments[0] == "library" and segments[-1] == "ui":
+        # The rx.ui page of a library doc.
+        items[-1] = ("rx.ui", items[-1][1])
+    elif items:
         for name in names:
             label = uppercase_acronyms(name)
             if _same_letters(label, segments[-1]):
