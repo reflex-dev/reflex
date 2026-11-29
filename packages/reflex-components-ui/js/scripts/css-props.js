@@ -291,7 +291,9 @@ ${block("CSS_PROPS: dict[str, str] = {", [...properties.map(({ key, name }) => `
 # but for the ones it lists as unitless.
 ${block(
   "NUMERIC_PROPS: frozenset[str] = frozenset({",
-  properties.filter(({ open }) => open === "_Size").map(({ name }) => `"${name}"`),
+  properties
+    .filter(({ open }) => open === "_Size")
+    .map(({ name }) => `"${name}"`),
   "})",
 )}
 ${block(
