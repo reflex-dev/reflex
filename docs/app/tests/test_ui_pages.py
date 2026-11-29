@@ -118,6 +118,19 @@ def test_every_allowlisted_component_has_an_rx_ui_page():
     } == set()
 
 
+# Names of rx.ui that are another name of a documented component, and the
+# page's name for it, which the page's lead says.
+UI_ALIASES = {
+    "divider": "separator",
+    "list_item": "list",
+    "menu": "dropdown_menu",
+    "ordered_list": "list",
+    "radio": "radio_group",
+    "text_field": "input",
+    "unordered_list": "list",
+}
+
+
 def test_every_rx_ui_component_has_a_page():
     """Each name of the rx.ui namespace is documented on a library page."""
     import reflex_components_ui
@@ -129,9 +142,13 @@ def test_every_rx_ui_component_has_a_page():
         for _, _, components in ui_library_pages.values()
         for _, name in components
     }
+    assert set(UI_ALIASES.values()) <= documented
     # Not components: the theme of the plugin and the design tokens, which the
     # theming guide documents.
-    assert set(reflex_components_ui.__all__) - documented == {"Theme", "tokens"}
+    assert set(reflex_components_ui.__all__) - documented - set(UI_ALIASES) == {
+        "Theme",
+        "tokens",
+    }
 
 
 def test_rx_ui_pages_resolve_their_components():
