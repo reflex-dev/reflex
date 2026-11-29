@@ -236,7 +236,7 @@ def _danger(ns: Any) -> rx.Component:
                     ns.flex(
                         ns.alert_dialog.cancel(ns.button("Cancel", variant="soft")),
                         ns.alert_dialog.action(ns.button("Delete")),
-                        gap="3",
+                        spacing="3",
                         justify="end",
                     ),
                 ),
@@ -376,12 +376,12 @@ def page(ns: Any) -> rx.Component:
                 ),
                 _sidebar(ns),
                 columns=rx.breakpoints(initial="1", md="2"),
-                gap="6",
+                spacing="6",
             ),
             ns.center(
                 ns.blockquote("Settings are saved per project."),
                 ns.code("acme.reflex.run"),
-                padding="4",
+                padding="16px",
             ),
             size="2",
         ),
