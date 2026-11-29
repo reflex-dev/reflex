@@ -97,6 +97,23 @@ def _place(props: dict[str, Any], position: str | Var | None) -> None:
         props["position"] = position
 
 
+class _Button(IconButton):
+    """The icon button a color mode button renders.
+
+    It has none of the props of the color mode button, which its ``position``
+    would otherwise take from the CSS property of that name.
+    """
+
+    @classmethod
+    def _display_name(cls) -> str:
+        """Get the name an app refers to the component by.
+
+        Returns:
+            ``rx.ui.color_mode.button``.
+        """
+        return "rx.ui.color_mode.button"
+
+
 class ColorModeIconButton(IconButton):
     """Icon Button for toggling light / dark mode via toggle_color_mode."""
 
@@ -142,18 +159,27 @@ class ColorModeIconButton(IconButton):
 
             # On the button: Radix merges the props of its trigger into it.
             return dropdown_menu.root(
-                dropdown_menu.trigger(super().create(ColorModeIcon.create(), **props)),
+                dropdown_menu.trigger(_Button.create(ColorModeIcon.create(), **props)),
                 dropdown_menu.content(
                     color_mode_item("light"),
                     color_mode_item("dark"),
                     color_mode_item("system"),
                 ),
             )
-        return IconButton.create(
+        return _Button.create(
             ColorModeIcon.create(),
             on_click=toggle_color_mode,
             **props,
         )
+
+    @classmethod
+    def _display_name(cls) -> str:
+        """Get the name an app refers to the component by.
+
+        Returns:
+            ``rx.ui.color_mode.button``.
+        """
+        return "rx.ui.color_mode.button"
 
 
 class ColorModeSwitch(Switch):
@@ -170,12 +196,21 @@ class ColorModeSwitch(Switch):
         Returns:
             The switch component.
         """
-        return Switch.create(
+        return super().create(
             *children,
             checked=resolved_color_mode != LIGHT_COLOR_MODE,
             on_change=toggle_color_mode,
             **props,
         )
+
+    @classmethod
+    def _display_name(cls) -> str:
+        """Get the name an app refers to the component by.
+
+        Returns:
+            ``rx.ui.color_mode.switch``.
+        """
+        return "rx.ui.color_mode.switch"
 
 
 class ColorModeNamespace(Var):

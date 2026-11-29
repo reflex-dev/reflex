@@ -402,6 +402,10 @@ STYLED = {
 # they are given on, or drop it, as their rx counterparts do.
 NOT_STYLED = ("accordion.icon", "drawer.portal")
 
+# The components that take no props at all, in either namespace: the icon of
+# the color mode is a condition between two components.
+NO_PROPS = ("color_mode.icon",)
+
 
 @pytest.mark.parametrize("component", COMPONENTS)
 def test_spacing_props_are_props_or_name_the_style_to_use(ui_plugin, component: str):
@@ -415,6 +419,11 @@ def test_spacing_props_are_props_or_name_the_style_to_use(ui_plugin, component: 
     candidate = component_class(resolve(reflex_components_ui, component))
     create = resolve(reflex_components_ui, component)
     arguments = ARGUMENTS.get(component, ())
+    if component in NO_PROPS:
+        for namespace in (rx, reflex_components_ui):
+            with pytest.raises(TypeError):
+                resolve(namespace, component)(*arguments, m="2")
+        return
     for shorthand, style in SPACING_SHORTHANDS.items():
         if shorthand in reference:
             assert shorthand in candidate.get_fields()

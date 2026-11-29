@@ -136,7 +136,7 @@
   "packages/reflex-components-ui/src/reflex_components_ui/components/checkbox.pyi": "950ecf12cfe68270c03f57dee11ce1c4",
   "packages/reflex-components-ui/src/reflex_components_ui/components/checkbox_cards.pyi": "55446eddd45d81355eea0ada7370a6c3",
   "packages/reflex-components-ui/src/reflex_components_ui/components/checkbox_group.pyi": "63dc6c987c53e017e217e60f4686c4b9",
-  "packages/reflex-components-ui/src/reflex_components_ui/components/color_mode.pyi": "386a088b36e3761d3257b985bd138286",
+  "packages/reflex-components-ui/src/reflex_components_ui/components/color_mode.pyi": "b914252f1bc53816d7c5384faea6d2b5",
   "packages/reflex-components-ui/src/reflex_components_ui/components/context_menu.pyi": "79193f172cbb6feb749a296f82af9814",
   "packages/reflex-components-ui/src/reflex_components_ui/components/data_list.pyi": "73ebbb9dcbe8630ef177e7a7de2565be",
   "packages/reflex-components-ui/src/reflex_components_ui/components/dialog.pyi": "28f5633fbda932ee598108e9d5a52e58",
