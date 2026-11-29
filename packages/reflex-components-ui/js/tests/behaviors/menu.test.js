@@ -66,6 +66,7 @@ function $(id) {
 function listen(id, handlers = null) {
   const menu = $(id);
   for (const type of [
+    "beforetoggle",
     "toggle",
     "keydown",
     "click",
@@ -423,4 +424,47 @@ test("a context menu opens at the pointer, or on its first item from the keyboar
   expect(ask(2)).toBe(false);
   expect(ask(2, "elsewhere")).toBe(false);
   expect($("ctx").matches(":popover-open")).toBe(false);
+});
+
+test("a menu says it opened, and its trigger says so at once, though the browser sends its toggle later or never", () => {
+  installPopover({ deferred: true });
+  api.menuSync($("opts"));
+  $("opts").showPopover();
+  expect([
+    $("trigger").getAttribute("aria-expanded"),
+    $("trigger").dataset.state,
+    seen,
+  ]).toEqual(["true", "open", ["open:true"]]);
+  // Closed by a press outside before the toggle of the opening was sent:
+  // the browser sends one toggle, which says closed.
+  $("opts").hidePopover();
+  expect([$("trigger").getAttribute("aria-expanded"), seen]).toEqual([
+    "false",
+    ["open:true", "outside", "interact", "open:false", "close-focus"],
+  ]);
+  vi.runAllTimers();
+  expect(seen).toEqual([
+    "open:true",
+    "outside",
+    "interact",
+    "open:false",
+    "close-focus",
+  ]);
+  // Opened by the keyboard, the menu takes the focus once it is shown.
+  $("opts").dataset.rxKeyboard = "true";
+  $("opts").showPopover();
+  expect(focused()).toBe("");
+  vi.runAllTimers();
+  expect(focused()).toBe("edit");
+});
+
+test("a menu the browser opened before the page was hydrated says so on its trigger", () => {
+  $("opts").showPopover();
+  $("trigger").setAttribute("aria-expanded", "false");
+  $("trigger").dataset.state = "closed";
+  api.menuSync($("opts"));
+  expect([
+    $("trigger").getAttribute("aria-expanded"),
+    $("trigger").dataset.state,
+  ]).toEqual(["true", "open"]);
 });

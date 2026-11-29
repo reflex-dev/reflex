@@ -7,7 +7,7 @@
 // any input. Without this the select opens and closes, and chooses nothing.
 
 import { find, forget, move, typing } from "./keys.js";
-import { opener, pair, popupToggle } from "./popup.js";
+import { opener, pair, popupPlace, popupToggle } from "./popup.js";
 
 const OPTION = "[role=option]";
 const ENABLED = `${OPTION}:not([aria-disabled=true])`;
@@ -221,13 +221,15 @@ export function selectPointerMove(event) {
 }
 
 /**
- * Follow the list of a select that opens or closes: the `onToggle` of its
- * popover.
+ * Follow the list of a select that opens or closes: the `onBeforeToggle` and
+ * the `onToggle` of its popover.
  *
- * The chosen option takes the focus when the list opens, or the first one,
- * and the trigger has it back when the list closes.
+ * The select says it opens or closes as soon as it is about to. The chosen
+ * option takes the focus once the list is shown, or the first one, and the
+ * trigger has it back when the list closes.
  *
- * @param {{ currentTarget: HTMLElement, newState?: string }} event The toggle.
+ * @param {{ type?: string, currentTarget: HTMLElement, newState?: string }} event
+ *   The toggle to come or done.
  * @param {{ open?: (open: boolean) => void, close?: () => void, escape?: () => void, outside?: () => void }} [on]
  *   What the select does when its list opens or closes, when it has closed,
  *   and when Escape or a pointer outside the list closed it.
@@ -235,12 +237,9 @@ export function selectPointerMove(event) {
  */
 export function selectToggle(event, on) {
   const popup = event.currentTarget;
-  const open = popupToggle(event);
-  const by = popup.dataset.rxClosedBy;
-  delete popup.dataset.rxClosedBy;
-  forget();
-  on?.open?.(open);
-  if (open) {
+  if (event.type === "toggle") {
+    popupPlace(popup);
+    if (!popup.matches(":popover-open")) return;
     const options = /** @type {HTMLElement[]} */ ([
       ...popup.querySelectorAll(ENABLED),
     ]);
@@ -253,6 +252,12 @@ export function selectToggle(event, on) {
     ).focus();
     return;
   }
+  const open = popupToggle(event);
+  const by = popup.dataset.rxClosedBy;
+  delete popup.dataset.rxClosedBy;
+  forget();
+  on?.open?.(open);
+  if (open) return;
   if (popup.contains(document.activeElement))
     /** @type {HTMLElement | null} */ (opener(popup))?.focus();
   if (by === "escape") on?.escape?.();

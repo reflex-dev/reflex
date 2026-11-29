@@ -9,7 +9,7 @@
 // this a dropdown menu opens and closes, and its items do nothing.
 
 import { find, forget, move, typing } from "./keys.js";
-import { opener, popupSync, popupToggle } from "./popup.js";
+import { opener, popupPlace, popupSync, popupToggle } from "./popup.js";
 
 const MENU = "[role=menu]";
 const ITEM = "[role^=menuitem]";
@@ -234,8 +234,9 @@ export function menuCheck(event, change, bound) {
 }
 
 /**
- * Follow what happens in a menu: the `onToggle`, `onKeyDown`, `onClick`,
- * `onPointerMove`, `onPointerLeave` and `onBlur` of its popover.
+ * Follow what happens in a menu: the `onBeforeToggle`, `onToggle`,
+ * `onKeyDown`, `onClick`, `onPointerMove`, `onPointerLeave` and `onBlur` of
+ * its popover.
  *
  * The arrow keys, Home and End move through the items, a letter goes to
  * one, Enter and Space choose, and Tab stays. A choice closes every menu
@@ -255,17 +256,24 @@ export function menuEvent(event, on) {
   const target = event.target instanceof Element ? event.target : null;
   const data = menu.dataset;
   if (type === "toggle") {
+    // The menu takes the focus once it is shown.
+    if (target !== menu) return;
+    const keyboard = data.rxKeyboard;
+    delete data.rxKeyboard;
+    popupPlace(menu);
+    if (!menu.matches(":popover-open")) return;
+    if (keyboard) (itemsOf(menu)[0] ?? menu).focus();
+    else if (rootOf(menu) === menu) menu.focus();
+    return;
+  }
+  if (type === "beforetoggle") {
     if (target !== menu) return;
     const open = popupToggle(event);
     const by = data.rxClosedBy;
-    const keyboard = data.rxKeyboard;
     delete data.rxClosedBy;
-    delete data.rxKeyboard;
     forget();
     if (open) {
       if (by !== "state") on?.open?.(true);
-      if (keyboard) (itemsOf(menu)[0] ?? menu).focus();
-      else if (rootOf(menu) === menu) menu.focus();
       return;
     }
     if (by === "escape" || by === "choice" || by === "left")

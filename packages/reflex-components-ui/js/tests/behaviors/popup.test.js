@@ -219,7 +219,8 @@ test("the popups a loop renders with one id are told apart", async () => {
 });
 
 test("a browser without anchor positioning has the popup placed by a script", async () => {
-  const { popupToggle } = await import("$/reflex-ui/behaviors/popup.js");
+  installPopover();
+  const { popupPlace } = await import("$/reflex-ui/behaviors/popup.js");
   const { trigger, popup } = build();
   vi.stubGlobal("innerWidth", 800);
   vi.stubGlobal("innerHeight", 600);
@@ -229,7 +230,8 @@ test("a browser without anchor positioning has the popup placed by a script", as
   Object.defineProperty(popup, "offsetWidth", { value: 160 });
   popup.style.marginTop = "4px";
 
-  toggle(popupToggle, popup, "open");
+  popup.showPopover();
+  popupPlace(popup);
   await vi.waitFor(() => expect(popup.style.top).toBe("132px"));
   expect(popup.getAttribute("style")).toBe(
     "margin-top: 4px; position: fixed; inset: auto; min-width: 120px; max-height: 454px; left: 40px; top: 132px;",
@@ -275,14 +277,15 @@ async function popover(attributes = "") {
         seen.push(open === undefined ? name : `${name}:${open}`),
     ]),
   );
-  popup.addEventListener("toggle", (event) =>
-    api.popupEvent(
-      /** @type {{ type: string, target: EventTarget | null, currentTarget: HTMLElement }} */ (
-        /** @type {unknown} */ (event)
+  for (const type of ["beforetoggle", "toggle"])
+    popup.addEventListener(type, (event) =>
+      api.popupEvent(
+        /** @type {{ type: string, target: EventTarget | null, currentTarget: HTMLElement }} */ (
+          /** @type {unknown} */ (event)
+        ),
+        on,
       ),
-      on,
-    ),
-  );
+    );
   return {
     api,
     trigger: /** @type {HTMLElement} */ (document.getElementById("open")),
@@ -407,6 +410,13 @@ test("a popover without handlers, and the toggle of a popup inside it, change no
   api.popupSync(popup);
   expect(popup.id).toBe("mine");
   api.popupEvent({
+    type: "beforetoggle",
+    target: popup,
+    currentTarget: popup,
+    newState: "open",
+  });
+  popup.showPopover();
+  api.popupEvent({
     type: "toggle",
     target: popup,
     currentTarget: popup,
@@ -423,7 +433,7 @@ test("a popover without handlers, and the toggle of a popup inside it, change no
     said(/** @type {HTMLElement} */ (document.getElementById("open"))),
   ).toEqual(["true", "open"]);
   api.popupEvent({
-    type: "toggle",
+    type: "beforetoggle",
     target: popup,
     currentTarget: popup,
     newState: "closed",
