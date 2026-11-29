@@ -54,6 +54,7 @@ def get_sidebar_items_frontend():
         components,
         library_,
         pages,
+        rx_ui,
         styling,
         ui,
         wrapping_react,
@@ -93,6 +94,14 @@ def get_sidebar_items_frontend():
                 styling.layout,
                 styling.common_props,
                 styling.tailwind,
+            ],
+        ),
+        create_item(
+            "rx.ui",
+            children=[
+                rx_ui.overview,
+                rx_ui.styling,
+                rx_ui.theming,
             ],
         ),
         create_item(

@@ -1,0 +1,215 @@
+"""The rx.ui pages of the component library and the differences they list."""
+
+import importlib
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from reflex_docs.pages.docs.component import library_variant_path
+from reflex_docs.pages.docs.metadata import component_title_name
+from reflex_docs.pages.docs.ui_differences import (
+    ALLOWLIST,
+    differences_markdown,
+    shared_differences_markdown,
+)
+from reflex_docs.templates.docpage.sidebar.sidebar import normalize_url
+
+ALLOWLIST_TEXT = """
+[[api]]
+component = "*"
+kind = "style"
+names = ["p", "m"]
+reason = "Shared."
+
+[[api]]
+component = "text"
+kind = "prop"
+names = ["form", "html_for"]
+reason = "Labels."
+
+[[api]]
+component = "text.span"
+kind = "event"
+names = ["on_click"]
+reason = "Span."
+
+[[contract]]
+component = "select"
+step = "opens with Enter"
+reason = "Native."
+
+[[contract]]
+component = "select"
+step = "the list is in the server render"
+system = "rx"
+engines = ["webkit"]
+reason = "Portal."
+
+[[look]]
+component = "checkbox_cards"
+check = "style"
+properties = ["outline-color"]
+engines = ["firefox"]
+reason = "Focus ring."
+
+[[look]]
+component = "avatar"
+check = "pixels"
+cells = "size-*@800"
+reason = "Letters."
+"""
+
+
+@pytest.fixture
+def allowlist(tmp_path) -> Path:
+    path = tmp_path / "allowlist.toml"
+    path.write_text(ALLOWLIST_TEXT, encoding="utf-8")
+    return path
+
+
+def test_differences_of_a_page_cover_its_namespaces(allowlist):
+    assert differences_markdown(["rx.ui.text", "rx.ui.text.span"], allowlist) == (
+        "- **Props** `form`, `html_for`: Labels.\n- **Events** `on_click`: Span."
+    )
+    assert differences_markdown(
+        ["rx.ui.select.root", "rx.ui.select.item"], allowlist
+    ) == (
+        "- **Behaviour**, *opens with Enter*: `rx.ui` does not. Native.\n"
+        "- **Behaviour**, *the list is in the server render*: `rx` does not in "
+        "webkit. Portal."
+    )
+    assert differences_markdown(["rx.ui.avatar"], allowlist) == (
+        "- **Pixels** (cells `size-*@800`): Letters."
+    )
+
+
+def test_differences_do_not_match_a_longer_name(allowlist):
+    """``checkbox`` is not ``checkbox_cards``, and the shared entry is listed apart."""
+    assert differences_markdown(["rx.ui.checkbox"], allowlist) == ""
+    assert differences_markdown(["rx.ui.checkbox_cards.root"], allowlist) == (
+        "- **Computed style** (`outline-color` in firefox): Focus ring."
+    )
+    assert shared_differences_markdown(allowlist) == (
+        "- **Style keywords** `p`, `m`: Shared."
+    )
+
+
+def test_every_allowlisted_component_has_an_rx_ui_page():
+    """A difference the harness records reaches a page that documents it."""
+    from reflex_docs.pages.docs import ui_library_pages
+
+    documented = {
+        name.removeprefix("rx.ui.")
+        for _, _, components in ui_library_pages.values()
+        for _, name in components
+    }
+    components = {
+        entry["component"]
+        for table in tomllib.loads(ALLOWLIST.read_text(encoding="utf-8")).values()
+        for entry in table
+    } - {"*"}
+    assert {
+        component
+        for component in components
+        if not any(
+            name == component or name.startswith(component + ".") for name in documented
+        )
+    } == set()
+
+
+def test_every_rx_ui_component_has_a_page():
+    """Each name of the rx.ui namespace is documented on a library page."""
+    import reflex_components_ui
+
+    from reflex_docs.pages.docs import ui_library_pages
+
+    documented = {
+        name.removeprefix("rx.ui.").split(".")[0]
+        for _, _, components in ui_library_pages.values()
+        for _, name in components
+    }
+    # Not components: the theme of the plugin and the design tokens, which the
+    # theming guide documents.
+    assert set(reflex_components_ui.__all__) - documented == {"Theme", "tokens"}
+
+
+def test_rx_ui_pages_resolve_their_components():
+    """Every component an rx.ui page lists is an rx.ui component."""
+    from reflex_components_ui.base import UIComponent
+
+    from reflex_docs.pages.docs import ui_library_pages
+
+    unresolved = [
+        name
+        for _, _, components in ui_library_pages.values()
+        for component, name in components
+        if not name.startswith("rx.ui.") or not issubclass(component, UIComponent)
+    ]
+    assert unresolved == []
+
+
+def test_library_variant_path():
+    assert library_variant_path("/docs/library/forms/button.md", "-ui") == (
+        "/docs/library/forms/button-ui.md"
+    )
+
+
+def test_rx_ui_page_titles_name_the_component():
+    assert component_title_name(["rx.ui.button", "rx.ui.icon_button"]) == "rx.ui.button"
+    assert component_title_name(["rx.ui.dialog.root", "rx.ui.dialog.content"]) == (
+        "rx.ui.dialog"
+    )
+
+
+def test_rx_ui_breadcrumbs(monkeypatch):
+    docpage_module = importlib.import_module("reflex_docs.templates.docpage.docpage")
+    monkeypatch.setattr(
+        docpage_module,
+        "_REGISTERED_DOC_ROUTES",
+        {"/library/", "/library/forms/button/", "/library/forms/button/ui/"},
+        raising=False,
+    )
+    assert [
+        label
+        for label, _ in docpage_module._breadcrumb_items("/library/forms/button/ui/")
+    ] == [
+        "Components",
+        "Forms",
+        "Button",
+        "rx.ui",
+    ]
+    assert [
+        label for label, _ in docpage_module._breadcrumb_items("/rx-ui/styling/")
+    ] == [
+        "rx.ui",
+        "Styling",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("/docs/library/forms/button/ui/", "/library/forms/button/"),
+        ("/library/forms/select/low/", "/library/forms/select/"),
+        ("/ui/overview/", "/ui/overview/"),
+    ],
+)
+def test_variant_pages_select_their_sidebar_entry(url, expected):
+    assert normalize_url(url) == expected
+
+
+@pytest.mark.parametrize(
+    ("doc", "expected"),
+    [
+        ("docs/library/forms/button-ui.md", "-ui"),
+        ("docs/library/forms/select-ll.md", "-ll"),
+        ("docs/library/forms/button.md", None),
+        # A package named like a variant is a changelog, not an rx.ui page.
+        ("docs/changelog/reflex-components-ui.md", None),
+    ],
+)
+def test_library_variant_suffix(doc, expected):
+    from reflex_docs.pages.docs import library_variant_suffix
+
+    assert library_variant_suffix(doc) == expected

@@ -1,0 +1,204 @@
+---
+title: "rx.ui Theming and Tokens"
+meta_description: "Set the theme of rx.ui components with UIPlugin and rx.ui.Theme, theme part of a page with rx.ui.theme, and use the design tokens of rx.ui.tokens in styles."
+---
+
+```python exec
+import reflex as rx
+```
+
+# Theming and Tokens
+
+The theme of `rx.ui` components is the theme of Radix Themes: the same options,
+the same values, and the same custom properties, generated from the installed
+`@radix-ui/themes`. It is compiled into CSS classes ahead of time.
+
+## The Theme of the App
+
+`UIPlugin` takes the theme of the app as an `rx.ui.Theme`:
+
+```python
+# rxconfig.py
+import reflex as rx
+
+config = rx.Config(
+    app_name="shop",
+    plugins=[
+        rx.plugins.UIPlugin(
+            theme=rx.ui.Theme(accent_color="indigo", radius="large"),
+        ),
+    ],
+)
+```
+
+| Option | Values | Default |
+| --- | --- | --- |
+| `accent_color` | the 26 accents, `"gray"` among them | `"blue"`, as `rx.theme` has in Reflex (Radix Themes has `"indigo"`) |
+| `gray_color` | `"auto"`, `"gray"`, `"mauve"`, `"slate"`, `"sage"`, `"olive"`, `"sand"` | `"auto"`: the gray that matches the accent |
+| `radius` | `"none"`, `"small"`, `"medium"`, `"large"`, `"full"` | `"medium"` |
+| `scaling` | `"90%"`, `"95%"`, `"100%"`, `"105%"`, `"110%"` | `"100%"` |
+| `appearance` | `"inherit"`, `"light"`, `"dark"` | `"inherit"`: the color mode of the app |
+| `panel_background` | `"solid"`, `"translucent"` | `"translucent"` |
+| `has_background` | `True`, `False` | `True` |
+
+The options are typed as `Literal`s, so a type checker catches a value an
+option does not take. At runtime the app stops where `rxconfig.py` is loaded:
+
+```text
+ThemeError: rx.ui.Theme: unknown accent_color "indgo". Did you mean "indigo"? The values are "tomato", "red", ...
+```
+
+The theme of the app is compiled ahead of time, so its options take literals
+only. An `appearance` other than `"inherit"` pins every page to that appearance,
+and is the color mode the app starts in, over `default_color_mode`, unless the
+theme of Radix Themes names an appearance of its own.
+
+`UIPlugin(theme=...)` takes an `rx.ui.Theme`. The theme of Radix Themes,
+`rx.theme(...)`, goes to `App(theme=...)` or `rx.plugins.RadixThemesPlugin`, and
+themes the `rx` components only.
+
+## Theming Part of a Page
+
+`rx.ui.theme` applies a theme to what it wraps. It takes the same options, each
+one optional: what it leaves out is inherited from the theme around it.
+
+```python demo
+rx.ui.flex(
+    rx.ui.theme(
+        rx.ui.button("Ruby, full radius"),
+        accent_color="ruby",
+        radius="full",
+    ),
+    rx.ui.theme(
+        rx.ui.card(rx.ui.text("A dark card"), style={"padding": "12px"}),
+        appearance="dark",
+    ),
+    gap="3",
+    align="center",
+)
+```
+
+- An accent keeps the gray around it, and `gray_color="auto"` with an accent
+  is the gray that matches it.
+- A nested theme takes the theme of the app to be what is around it: inside
+  another nested theme, give both `accent_color` and `gray_color`.
+- A theme with an `appearance` paints its own background, unless
+  `has_background=False`. Tailwind and Radix Themes components inside it
+  follow the appearance too. Beside Radix Themes, give such a theme its
+  `gray_color` as well.
+- An option bound to state imports every theme it could name and picks one in
+  the browser. For `accent_color` that is all 26 scales: about 21 kB of gzipped
+  CSS, where the theme of the app is 4.6 kB.
+- A theme held in state is a compile error: its code never reaches StyleX.
+
+```python demo exec
+class UIThemeState(rx.State):
+    accent: str = "violet"
+
+    @rx.event
+    def set_accent(self, accent: str):
+        self.accent = accent
+
+
+def ui_theme_switcher():
+    return rx.ui.theme(
+        rx.ui.flex(
+            *[
+                rx.ui.button(color, variant="soft", on_click=UIThemeState.set_accent(color))
+                for color in ["violet", "jade", "amber", "crimson"]
+            ],
+            rx.ui.badge(UIThemeState.accent, variant="solid"),
+            gap="2",
+            align="center",
+            wrap="wrap",
+        ),
+        accent_color=UIThemeState.accent,
+    )
+```
+
+### `color_scheme`
+
+A component with a `color_scheme` prop applies that accent to itself, as in
+`rx`. A literal color imports one accent; one bound to state imports all 26.
+
+```python demo
+rx.ui.flex(
+    rx.ui.badge("Indigo", color_scheme="indigo"),
+    rx.ui.badge("Cyan", color_scheme="cyan"),
+    rx.ui.badge("Orange", color_scheme="orange"),
+    rx.ui.badge("Gray", color_scheme="gray"),
+    gap="2",
+)
+```
+
+## Color Mode
+
+The color mode is the app's own, as for `rx` components. `rx.ui.color_mode`
+has the controls of `rx.color_mode`: `rx.ui.color_mode.icon`,
+`rx.ui.color_mode.button` and `rx.ui.color_mode.switch`. They are documented on
+the [Theme](/library/other/theme/ui/) page with `rx.ui.theme_panel`, a panel
+that edits the theme of the page while you design it.
+
+## Tokens
+
+`rx.ui.tokens` names every design token. A token is the `var()` of a custom
+property, as a plain `str`, so it goes wherever a CSS value does: in the
+`style` of any component, in a keyword style, or in an f-string.
+
+```python
+tokens = rx.ui.tokens
+
+tokens.space[4]  # "var(--space-4)", steps 1 to 9
+tokens.radius[3]  # steps 1 to 6, and .full, .thumb, .factor
+tokens.shadow[3]  # steps 1 to 6
+tokens.font_size[2]  # steps 1 to 9, as line_height and letter_spacing
+tokens.font_weight.bold  # light, regular, medium, bold
+tokens.accent[9]  # steps 1 to 12 of the accent of the theme
+tokens.accent.a[3]  # its translucent steps
+tokens.accent.contrast  # and .surface, .indicator, .track
+tokens.gray[11]  # the gray of the theme, like the accent
+tokens.focus[8]  # the focus ring, and tokens.focus.a
+tokens.color.panel  # background, overlay, surface, panel_solid, ...
+tokens.cursor.button  # checkbox, disabled, link, menu_item, radio, ...
+tokens.scale("ruby")[9]  # a scale by name, whatever the theme
+tokens.black.a[6]  # and tokens.white.a
+tokens.default.font_family  # and heading, code, strong, em, quote, tab
+tokens.scaling  # "var(--scaling)"
+```
+
+A step or a name that does not exist is an error to a type checker, and a
+`TokenError` that lists what exists:
+
+```text
+TokenError: rx.ui.tokens.space has no step 10. Its steps are 1 to 9.
+```
+
+The space, radius, typography, shadow and `--color-*` tokens, the accent, the
+gray and the focus colors are defined wherever a theme is, which in an app with
+`UIPlugin` is everywhere. A cursor, a white, and a scale named with
+`tokens.scale` or `rx.color` are defined by a module that the page imports only
+when a style uses them.
+
+```python demo
+rx.ui.grid(
+    *[
+        rx.ui.box(
+            f"accent {step}",
+            style={
+                "padding": rx.ui.tokens.space[2],
+                "font_size": rx.ui.tokens.font_size[1],
+                "border_radius": rx.ui.tokens.radius[2],
+                "background_color": rx.ui.tokens.accent[step],
+                "color": rx.ui.tokens.gray[12] if step < 9 else rx.ui.tokens.accent.contrast,
+            },
+        )
+        for step in range(1, 13)
+    ],
+    columns="6",
+    gap="2",
+)
+```
+
+A color token is one `light-dark()` value, so it follows the appearance without
+a second rule. In the browser, `getPropertyValue("--accent-9")` returns the
+pair, and the computed `color` of an element the one in use.
