@@ -326,6 +326,14 @@ def _bare_lengths(names: tuple[str, ...], args: Any, kwargs: Any) -> tuple[str, 
     from reflex_components_ui.style.emit import UNITLESS
 
     def numbers(value: Any) -> bool:
+        """Tell whether a lowered value holds a number written as a string.
+
+        Args:
+            value: A literal, or a dict of them by condition.
+
+        Returns:
+            Whether it, or one of its conditions, is such a number.
+        """
         if value.__class__ is dict:
             return any(numbers(item) for item in value.values())
         return value.__class__ is str and _BARE_NUMBER.fullmatch(value) is not None
@@ -1500,7 +1508,8 @@ def _state_like(node: ast.expr | None, modules: set[str]) -> Any:
     base: ast.expr = node
     while isinstance(base, (ast.Attribute, ast.Subscript, ast.Call)):
         base = base.func if isinstance(base, ast.Call) else base.value
-    if isinstance(base, ast.Name) and base.id not in modules:
+    # In a method of a state, self holds Python values, not Vars.
+    if isinstance(base, ast.Name) and base.id not in modules and base.id != "self":
         return _STATE
     return _UNKNOWN
 
