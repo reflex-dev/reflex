@@ -8,6 +8,7 @@ content is translated server-side with :func:`gettext` / :func:`ngettext` /
 
 from typing import TYPE_CHECKING, Any
 
+from .component import memo_per_locale
 from .config import (
     LOCALE_COOKIE_NAME,
     I18nConfig,
@@ -30,11 +31,13 @@ from .nav import (
     language_switcher,
     locale_url,
     localized_url,
+    page_alternates,
     path_redirects,
 )
 from .plugin import PAGE_PATHS_KEY, I18nPlugin
 from .routing import PathPrefixRouting
 from .runtime import (
+    current_locale,
     fallback_chain,
     format_currency,
     format_date,
@@ -88,6 +91,7 @@ __all__ = [
     "configured_locales",
     "content_locale",
     "currency",
+    "current_locale",
     "fallback_chain",
     "format_currency",
     "format_date",
@@ -106,9 +110,11 @@ __all__ = [
     "locale_url",
     "localized_url",
     "match_locale",
+    "memo_per_locale",
     "ngettext",
     "normalize_locale",
     "number",
+    "page_alternates",
     "path_redirects",
     "percent",
     "pgettext",

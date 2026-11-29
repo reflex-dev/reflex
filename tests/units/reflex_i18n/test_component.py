@@ -5,9 +5,18 @@ from pathlib import Path
 
 import pytest
 from pytest_mock import MockerFixture
+from reflex_base.components.memo import MemoComponent, MemoComponentDefinition
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.format import format_event_handler
-from reflex_i18n import I18nPlugin, PathPrefixRouting, language_switcher, t
+from reflex_i18n import (
+    I18nPlugin,
+    PathPrefixRouting,
+    gettext,
+    language_switcher,
+    memo_per_locale,
+    t,
+    use_locale,
+)
 from reflex_i18n.component import I18nProvider, _provider
 from reflex_i18n.config import set_active_i18n_config
 from reflex_i18n.plugin import _reset_provider
@@ -125,3 +134,56 @@ def test_cookie_mode_provider_follows_the_server_locale(mocker: MockerFixture):
 
 def test_url_routing_provider_ignores_the_server_locale(mocker: MockerFixture):
     assert _provider_for(mocker, PathPrefixRouting()).server_locale is None
+
+
+def _memo_definition(component: rx.Component) -> MemoComponentDefinition:
+    """The definition of the memo a component renders.
+
+    Args:
+        component: A memo's component.
+
+    Returns:
+        The memo's definition.
+    """
+    assert isinstance(component, MemoComponent)
+    assert component._memo_definition is not None
+    return component._memo_definition
+
+
+@pytest.mark.usefixtures("preserve_memo_registries")
+def test_memo_per_locale_builds_one_memo_in_each_locale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "locales").mkdir()
+    (tmp_path / "locales" / "en.po").write_text(
+        'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset=UTF-8\\n"\n\n'
+        'msgid "Impressum"\nmsgstr "Imprint"\n',
+        encoding="utf-8",
+    )
+    I18nPlugin(locales=["en", "de"], default_locale="de")
+
+    @memo_per_locale
+    def _site_footer() -> rx.Component:
+        return rx.text(gettext("Impressum"))
+
+    # outside a page it is the source locale's
+    assert _memo_definition(_site_footer()).python_name == "site_footer_de"
+    with use_locale("en"):
+        footer = _site_footer()
+    definition = _memo_definition(footer)
+    assert definition.python_name == "site_footer_en"
+    assert definition.source_module == __name__
+    assert '"Imprint"' in str(definition.component.render())
+
+
+@pytest.mark.usefixtures("preserve_memo_registries")
+def test_memo_per_locale_builds_a_locale_configured_after_it():
+    @memo_per_locale
+    def _late_footer() -> rx.Component:
+        return rx.text("Impressum")
+
+    I18nPlugin(locales=["en", "de"], default_locale="de")
+    with use_locale("en"):
+        footer = _late_footer()
+    assert _memo_definition(footer).python_name == "late_footer_en"

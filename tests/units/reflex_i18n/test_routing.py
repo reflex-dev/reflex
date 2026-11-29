@@ -584,6 +584,23 @@ def test_expand_routes_serves_a_translated_path():
     assert plugin._page_paths == {"/blog/neuigkeiten": {"en": "/blog/news"}}
 
 
+def test_expand_routes_records_every_page_in_each_locale():
+    plugin, _ = _translated_news_plugin()
+    expected = {
+        "/blog/neuigkeiten": {
+            "de": "/blog/neuigkeiten",
+            "en": "/en/blog/news",
+            "fr": "/fr/blog/neuigkeiten",
+        },
+        "/": {"de": "/", "en": "/en", "fr": "/fr"},
+    }
+    assert plugin._page_alternates() == expected
+    # a second compile starts over
+    ctx = _fake_context([])
+    plugin.expand_routes(add_page=ctx["add_page"], pages=ctx["pages"])  # pyright: ignore[reportCallIssue]
+    assert plugin._page_alternates() == {}
+
+
 def test_translated_paths_redirect_to_each_locales_own():
     plugin, _ = _translated_news_plugin()
     assert plugin._path_redirects() == {

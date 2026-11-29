@@ -94,6 +94,18 @@ def get_locale() -> str | None:
     return _active_locale.get()
 
 
+def current_locale() -> str:
+    """The locale ``gettext`` translates into: the active one, else the source locale.
+
+    A page is built in its route's locale; outside any, e.g. in an ``rx.memo``
+    body, this is the source locale.
+
+    Returns:
+        The active locale, or the source locale if none is set.
+    """
+    return get_locale() or source_locale()
+
+
 class _CatalogTranslations(_gettext_module.GNUTranslations):
     """A catalog's translator, picking plurals by the rule the client compiles."""
 

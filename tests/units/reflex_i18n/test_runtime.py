@@ -9,6 +9,7 @@ from reflex_base.vars.dep_tracking import _implicit_dependency_providers
 from reflex_i18n.config import I18nConfig, set_active_i18n_config
 from reflex_i18n.runtime import (
     clear_translations_cache,
+    current_locale,
     fallback_chain,
     format_currency,
     format_date,
@@ -97,6 +98,13 @@ def test_get_locale_reports_use_locale():
     with use_locale("de"):
         assert get_locale() == "de"
     assert get_locale() is None
+
+
+def test_current_locale_falls_back_to_the_source_locale():
+    set_active_i18n_config(I18nConfig(locales=["en", "de"], default_locale="de"))
+    assert current_locale() == "de"
+    with use_locale("en"):
+        assert current_locale() == "en"
 
 
 def test_gettext_noop_leaves_message_untranslated(tmp_path: Path, monkeypatch):

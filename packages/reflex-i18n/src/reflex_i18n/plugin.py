@@ -345,6 +345,10 @@ class I18nPlugin(Plugin):
     catalog_width: int = 76
     catalog_locations: CatalogLocations = "line"
     content_locale: str | None = None
+    # The base path of every app page, in the order the app added them.
+    _page_base_paths: list[str] = dataclasses.field(
+        default_factory=list, init=False, repr=False, compare=False
+    )
     # The translated paths of the app's pages: base path -> {locale: path}.
     _page_paths: dict[str, dict[str, str]] = dataclasses.field(
         default_factory=dict, init=False, repr=False, compare=False
@@ -443,6 +447,7 @@ class I18nPlugin(Plugin):
         if self.routing is None:
             return
         add_page = context["add_page"]
+        self._page_base_paths = []
         self._page_paths = {}
         self._paths_by_base = {}
         self._base_paths = {}
@@ -460,6 +465,7 @@ class I18nPlugin(Plugin):
                     f"I18nPlugin routing. Rename the route or drop the locale."
                 )
                 raise RouteValueError(msg)
+            self._page_base_paths.append(base_path)
             if paths := self._translated_paths(base_path, page.context or {}):
                 self._add_page_paths(base_path, paths)
             sitemap = (page.context or {}).get("sitemap")
@@ -605,9 +611,31 @@ class I18nPlugin(Plugin):
         locale = self.routing.locale_of(path, self.locales, self.default_locale)
         rest = self.routing.delocalize(path, self.locales)
         base_path = self._base_paths.get((locale, rest.lower()), rest)
-        alternates = {loc: self._localize(base_path, loc) for loc in self.locales}
+        alternates = self._locale_paths(base_path)
         alternates["x-default"] = alternates[self.default_locale]
         return alternates
+
+    def _locale_paths(self, base_path: str) -> dict[str, str]:
+        """The URL path of a page in each locale.
+
+        Args:
+            base_path: The page's base path.
+
+        Returns:
+            Each locale's path for the page, in the configured order.
+        """
+        return {locale: self._localize(base_path, locale) for locale in self.locales}
+
+    def _page_alternates(self) -> dict[str, dict[str, str]]:
+        """The URL path of every app page in each locale.
+
+        Returns:
+            Base path -> {locale: path}, relative to ``frontend_path``.
+        """
+        return {
+            base_path: self._locale_paths(base_path)
+            for base_path in self._page_base_paths
+        }
 
     def _add_sitemap_alternates(self, sitemap: str) -> str:
         """Name each sitemap URL's page in every locale, as its hreflang links do.

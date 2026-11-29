@@ -203,7 +203,9 @@ def monthly_report_title(user_locale: str, month: datetime.date) -> str:
 ```
 
 `use_locale` raises a `ValueError` for a locale the plugin does not list.
-`rx.i18n.get_locale()` returns the locale in effect, or `None` outside any.
+`rx.i18n.get_locale()` returns the locale in effect, or `None` outside any;
+`rx.i18n.current_locale()` returns the default locale there instead, the
+locale `gettext` translates into.
 
 ## Translated data
 
@@ -455,8 +457,11 @@ A visitor or crawler may still ask for a page's path in another locale, e.g. an
 old link to `/de/news`. `rx.i18n.path_redirects()` lists such paths with the
 address each should redirect to, for your web server's permanent redirects
 (`/de/news` to `/de/neuigkeiten`, `/neuigkeiten` to `/news`). A path that is
-another page's own URL is not redirected. It is filled once the app's routes
-are registered, e.g. in a plugin's `post_build`.
+another page's own URL is not redirected. `rx.i18n.page_alternates()` lists
+every page's path in each locale by its default-locale path, as its `hreflang`
+links name them, e.g. for a server that sends a visitor to the page in their
+language. Both are filled once the app's routes are registered, e.g. in a
+plugin's `post_build`.
 
 ### Translating while a page is built
 
@@ -476,7 +481,15 @@ def pricing():
 
 A `@rx.memo` component is compiled once for all locales, outside any page:
 use `rx.t` inside it, or pass the translated text and `localized_url` links in
-as props.
+as props. A part every page of a locale shows the same way, such as a footer,
+can be `@rx.i18n.memo_per_locale` instead: one memo per locale, whose body is
+built in that locale, and each page renders its own locale's:
+
+```python
+@rx.i18n.memo_per_locale
+def footer() -> rx.Component:
+    return rx.el.footer(rx.link(_("Imprint"), href=rx.i18n.localized_url("/imprint")))
+```
 
 A page's head is translated the same way: a plain string `title`,
 `description` and meta tag `content` is a message, translated into each

@@ -9,13 +9,15 @@ from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import LiteralVar, Var, VarData
 
 from .component import LanguageSwitcher
-from .config import check_configured_locale, get_active_i18n_config, source_locale
-from .runtime import get_locale
+from .config import check_configured_locale, get_active_i18n_config
+from .runtime import current_locale
 
 if TYPE_CHECKING:
     from reflex_base.components.component import Component
     from reflex_base.vars.object import ObjectVar
     from reflex_base.vars.sequence import StringVar
+
+    from .plugin import I18nPlugin
 
 
 def _base_path(route: str) -> str:
@@ -45,15 +47,38 @@ def locale_url(locale: str, route: str) -> str:
     Returns:
         The localized URL path (unchanged if URL routing is off).
     """
+    path = _base_path(route)
+    if (plugin := _routing_plugin()) is None:
+        return path
+    return plugin._localize(path, locale)
+
+
+def _routing_plugin() -> I18nPlugin | None:
+    """The configured I18nPlugin, if it routes by URL.
+
+    Returns:
+        The plugin, or None without one or without URL routing.
+    """
     from reflex_base.plugins.base import get_plugin
 
     from .plugin import I18nPlugin
 
-    path = _base_path(route)
     plugin = get_plugin(I18nPlugin)
     if plugin is None or plugin.routing is None:
-        return path
-    return plugin._localize(path, locale)
+        return None
+    return plugin
+
+
+def _frontend_prefix() -> str:
+    """The ``frontend_path`` as a URL path prefix.
+
+    Returns:
+        ``/<frontend_path>``, or ``""`` without one.
+    """
+    from reflex_base.config import get_config
+
+    frontend_path = get_config().frontend_path.strip("/")
+    return f"/{frontend_path}" if frontend_path else ""
 
 
 def path_redirects() -> dict[str, str]:
@@ -68,19 +93,34 @@ def path_redirects() -> dict[str, str]:
     Returns:
         Source path -> target path, both including ``frontend_path``.
     """
-    from reflex_base.config import get_config
-    from reflex_base.plugins.base import get_plugin
-
-    from .plugin import I18nPlugin
-
-    plugin = get_plugin(I18nPlugin)
-    if plugin is None or plugin.routing is None:
+    if (plugin := _routing_plugin()) is None:
         return {}
-    frontend_path = get_config().frontend_path.strip("/")
-    prefix = f"/{frontend_path}" if frontend_path else ""
+    prefix = _frontend_prefix()
     return {
         prefix + source: prefix + target
         for source, target in plugin._path_redirects().items()
+    }
+
+
+def page_alternates() -> dict[str, dict[str, str]]:
+    """The address of every page in each locale, e.g. for the web server.
+
+    The paths a page's ``hreflang`` links name, by the path its default locale
+    serves: ``{"/neuigkeiten": {"de": "/neuigkeiten", "en": "/en/news"}}``, for
+    a server that sends a visitor to the page in their language. A dynamic
+    route keeps its ``[param]`` segments. Known once the app's routes are
+    registered, e.g. in a plugin's ``post_build``.
+
+    Returns:
+        Default-locale path -> {locale: path}, all including ``frontend_path``;
+        empty without URL routing, where a page has one address.
+    """
+    if (plugin := _routing_plugin()) is None:
+        return {}
+    prefix = _frontend_prefix()
+    return {
+        prefix + base_path: {locale: prefix + path for locale, path in paths.items()}
+        for base_path, paths in plugin._page_alternates().items()
     }
 
 
@@ -97,7 +137,7 @@ def localized_url(route: str) -> str:
     Returns:
         The localized URL path (unchanged if URL routing is off).
     """
-    return locale_url(get_locale() or source_locale(), route)
+    return locale_url(current_locale(), route)
 
 
 @functools.cache

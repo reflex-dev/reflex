@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import functools
+import re
+from collections.abc import Callable
 from typing import Any
 
 from reflex_base.components.component import Component
+from reflex_base.components.memo import memo
 from reflex_base.constants import CompileVars
 from reflex_base.constants.compiler import MemoizationDisposition, MemoizationMode
 from reflex_base.event import EventHandler, passthrough_event_spec
@@ -13,6 +16,9 @@ from reflex_base.plugins.base import get_plugin
 from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.number import ternary_operation
 from reflex_components_core.base.fragment import Fragment
+
+from .config import configured_locales
+from .runtime import current_locale, use_locale
 
 # Outside the ErrorBoundary (55) so error fallback UI can translate too.
 _PROVIDER_PRIORITY = 58
@@ -132,3 +138,63 @@ class LanguageSwitcher(Component):
         # A page may use the switcher without any rx.t or rx.i18n formatting
         # var, neither of which would then drag the provider in.
         return {(_PROVIDER_PRIORITY, "I18nProvider"): _provider()}
+
+
+def _memo_in_locale(
+    component_fn: Callable[[], Component], locale: str
+) -> Callable[[], Component]:
+    """An ``rx.memo`` of a component built in a locale.
+
+    Args:
+        component_fn: The function building the component.
+        locale: The locale to build it in.
+
+    Returns:
+        The memo, named after the function and the locale.
+    """
+
+    def body() -> Component:
+        with use_locale(locale):
+            return component_fn()
+
+    suffix = re.sub(r"\W", "_", locale)
+    body.__name__ = body.__qualname__ = f"{component_fn.__name__.strip('_')}_{suffix}"
+    # The memo is compiled next to the function's own module.
+    body.__module__ = component_fn.__module__
+    return memo(body)
+
+
+def memo_per_locale(
+    component_fn: Callable[[], Component],
+) -> Callable[[], Component]:
+    """Compile a component once per locale instead of into every page.
+
+    Each configured locale gets an ``rx.memo`` whose body is built in it, so
+    ``gettext`` and ``localized_url`` in it translate and localize as on a page
+    of that locale, which the body of a plain ``rx.memo``, built once outside
+    any page, cannot. For a part every page of a locale shows the same way,
+    such as a footer; it must not depend on the page it is shown on.
+
+    Args:
+        component_fn: The function building the component, without parameters.
+
+    Returns:
+        A function rendering the memo of the current locale.
+    """
+    memos = {
+        locale: _memo_in_locale(component_fn, locale) for locale in configured_locales()
+    }
+
+    def component() -> Component:
+        """Render the memo of the locale the page is built in.
+
+        Returns:
+            The memo's component.
+        """
+        locale = current_locale()
+        if (locale_memo := memos.get(locale)) is None:
+            # Decorated before the I18nPlugin was configured.
+            locale_memo = memos[locale] = _memo_in_locale(component_fn, locale)
+        return locale_memo()
+
+    return component

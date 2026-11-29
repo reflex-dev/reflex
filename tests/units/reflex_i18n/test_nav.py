@@ -10,6 +10,7 @@ from reflex_i18n import (
     alternate_url,
     locale_url,
     localized_url,
+    page_alternates,
     path_redirects,
 )
 from reflex_i18n.config import set_active_i18n_config
@@ -106,6 +107,7 @@ def translated_news(monkeypatch: pytest.MonkeyPatch):
     plugin = I18nPlugin(
         locales=["de", "en"], default_locale="de", routing=PathPrefixRouting()
     )
+    plugin._page_base_paths = ["/", "/neuigkeiten"]
     plugin._add_page_paths("/neuigkeiten", {"en": "/news"})
     monkeypatch.setattr(get_config(), "plugins", [plugin])
 
@@ -134,3 +136,24 @@ def test_path_redirects_are_empty_without_routing(monkeypatch: pytest.MonkeyPatc
     plugin = I18nPlugin(locales=["de", "en"], default_locale="de")
     monkeypatch.setattr(get_config(), "plugins", [plugin])
     assert path_redirects() == {}
+
+
+@pytest.mark.usefixtures("translated_news")
+@pytest.mark.parametrize(("frontend_path", "prefix"), [("", ""), ("/app/", "/app")])
+def test_page_alternates_name_every_page_in_each_locale(
+    monkeypatch: pytest.MonkeyPatch, frontend_path: str, prefix: str
+):
+    monkeypatch.setattr(get_config(), "frontend_path", frontend_path)
+    assert page_alternates() == {
+        f"{prefix}/": {"de": f"{prefix}/", "en": f"{prefix}/en"},
+        f"{prefix}/neuigkeiten": {
+            "de": f"{prefix}/neuigkeiten",
+            "en": f"{prefix}/en/news",
+        },
+    }
+
+
+def test_page_alternates_are_empty_without_routing(monkeypatch: pytest.MonkeyPatch):
+    plugin = I18nPlugin(locales=["de", "en"], default_locale="de")
+    monkeypatch.setattr(get_config(), "plugins", [plugin])
+    assert page_alternates() == {}
