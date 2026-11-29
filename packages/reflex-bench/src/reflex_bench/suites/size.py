@@ -15,8 +15,18 @@ disk.
   next to the build's files and 0.8.23 writes none, so sidecars (``.gz``,
   ``.br``, ``.zst``) are never measured, only summed into ``sidecar_bytes``.
 - ``chunks``: the JavaScript files in the build's ``assets`` directory.
+- ``js_gzip``, ``css_gzip`` and ``js_files``: every ``.js`` and every ``.css``
+  file of the client build, gzipped as above, and the number of ``.js`` files:
+  the page weight every step of the ``rx.ui`` plan measured.
+- ``emotion_files``: the ``.js`` files whose name or code mentions Emotion
+  (case-insensitive), the CSS-in-JS runtime a page of ``rx.ui`` never needs.
+- ``build_time``: the wall time of the export, the one metric that is not exact.
 - ``web_dir`` and ``node_modules``: the regular files under ``.web`` outside and
   inside ``.web/node_modules``; symlinks are neither followed nor counted.
+
+The ``app`` parameter names the playground or one of the apps of
+``examples/pages``, which share one directory and pick their app with
+``PAGES_APP`` (:data:`APPS`).
 """
 
 from __future__ import annotations
@@ -41,6 +51,17 @@ from reflex_bench.drivers.app_process import cache_env, run_cli
 from reflex_bench.fixtures import HASH_FILE
 from reflex_bench.registry import Metric, SampleResult, benchmark
 
+# The page-weight apps: their example directory and the app it selects.
+PAGES = "pages"
+PAGE_APPS = (
+    "blank",
+    "el_stateless",
+    "el_stateful",
+    "ui_button",
+    "kitchen_sink_rx",
+    "kitchen_sink_ui",
+)
+
 EXPORT_ARGS = ("export", "--frontend-only", "--no-zip", "--env", "prod")
 # 10 minutes: a cold export also installs the frontend packages.
 EXPORT_TIMEOUT_S = 600.0
@@ -50,6 +71,8 @@ SIDECARS = frozenset({".gz", ".br", ".zst"})
 _LOADED = frozenset({"modulepreload", "stylesheet"})
 # Vite's `<name>-<hash><ext>`: the greedy stem leaves the last `-<hash>` only.
 _HASHED = re.compile(r"(?P<stem>.+)-[A-Za-z0-9_-]{8}(?P<ext>(?:\.[A-Za-z0-9]+)+)")
+# What test_ui_components.py looks for in a script that ships Emotion.
+_EMOTION = re.compile(rb"emotion", re.IGNORECASE)
 
 
 def _exact(description: str, unit: str = "B") -> Metric:
@@ -73,6 +96,13 @@ METRICS = {
     "total_gzip": _exact("total_raw, each file gzipped at level 9"),
     "total_brotli": _exact("total_raw, each file brotli-compressed at quality 11"),
     "chunks": _exact("JavaScript files in the client build's assets", unit="1"),
+    "js_gzip": _exact("Every .js file of the client build, each gzipped at level 9"),
+    "css_gzip": _exact("Every .css file of the client build, each gzipped at level 9"),
+    "js_files": _exact(".js files in the client build", unit="1"),
+    "emotion_files": _exact(".js files that mention Emotion", unit="1"),
+    "build_time": Metric(
+        unit="s", direction="lower", description="Wall time of the production export"
+    ),
     "web_dir": _exact("Bytes under .web, node_modules excluded"),
     "node_modules": _exact("Bytes under .web/node_modules"),
 }
@@ -177,7 +207,7 @@ def measure_export(app: Path, *, reflex_version: str | None) -> SampleResult:
         reflex_version: The version of the reflex that exported it.
 
     Returns:
-        Every metric of ``size.export``. The extra data holds ``files``, the size
+        Every metric of ``size.export`` but ``build_time``. The extra data holds ``files``, the size
         of each file of the client build keyed by its path with the content hash
         replaced (``#2``, ``#3``, ... tell apart names that differ only in their
         hash), ``initial_files`` (the first page's files in page order), ``html``
@@ -201,7 +231,7 @@ def measure_export(app: Path, *, reflex_version: str | None) -> SampleResult:
         raise FileNotFoundError(msg)
     files: dict[str, dict[str, Any]] = {}
     keys: dict[str, str] = {}
-    sidecar_bytes = chunks = 0
+    sidecar_bytes = chunks = js_gzip = css_gzip = js_files = emotion_files = 0
     for rel in sorted(
         path.relative_to(client).as_posix()
         for path in client.rglob("*")
@@ -224,8 +254,13 @@ def measure_export(app: Path, *, reflex_version: str | None) -> SampleResult:
             "brotli": len(brotli.compress(data, quality=11)),
             "initial": False,
         }
-        if rel.rpartition("/")[0] == ASSETS and rel.endswith(".js"):
-            chunks += 1
+        if path.suffix == ".js":
+            js_files += 1
+            js_gzip += files[key]["gzip"]
+            emotion_files += bool(_EMOTION.search(rel.encode() + data))
+            chunks += rel.rpartition("/")[0] == ASSETS
+        elif path.suffix == ".css":
+            css_gzip += files[key]["gzip"]
     initial: dict[str, None] = {}
     for ref in initial_assets(page.read_text(encoding="utf-8")):
         url = urllib.parse.urlsplit(ref)
@@ -241,6 +276,10 @@ def measure_export(app: Path, *, reflex_version: str | None) -> SampleResult:
         files[key]["initial"] = True
     values: dict[str, float] = {
         "chunks": chunks,
+        "js_gzip": js_gzip,
+        "css_gzip": css_gzip,
+        "js_files": js_files,
+        "emotion_files": emotion_files,
         "web_dir": tree_bytes(web, exclude=web / "node_modules"),
         "node_modules": tree_bytes(web / "node_modules"),
     }
@@ -300,12 +339,37 @@ def copy_example(name: str, dest: Path) -> None:
             shutil.copyfile(source, target)
 
 
+def stage_app(app: str, dest: Path) -> tuple[str, dict[str, str]]:
+    """Copy the example an app lives in, and say how to select the app.
+
+    Args:
+        app: ``playground`` or one of :data:`PAGE_APPS`.
+        dest: Where to copy the example.
+
+    Returns:
+        The example's committed content hash and the environment that selects
+        the app: ``PAGES_APP`` for the apps of ``examples/pages``.
+    """
+    if app in PAGE_APPS:
+        copy_example(PAGES, dest)
+        env = {"PAGES_APP": app}
+    else:
+        copy_example(app, dest)
+        env = {}
+    return (dest / HASH_FILE).read_text().strip(), env
+
+
 @benchmark(
     id="size.export",
-    suites=("pr", "daily"),
+    suites=("pr", "daily", "pages"),
     kind="track",
-    params={"app": ["playground"]},
+    params={"app": ["playground", *PAGE_APPS]},
+    # The page apps need rx.ui, which the releases `daily` backfills lack; the
+    # macro runner measures the playground alone.
+    suite_params={"pr": {"app": ["playground"]}, "daily": {"app": ["playground"]}},
     metrics=METRICS,
+    # One run: the sizes are exact and the build time is reported, not compared.
+    runs=1,
     # The export's 10 minutes plus 1 minute to copy the app.
     setup_timeout=EXPORT_TIMEOUT_S + 60,
     # One sample; the export in setup takes most of the time.
@@ -313,6 +377,8 @@ def copy_example(name: str, dest: Path) -> None:
 )
 class ExportSize:
     """Export an example app for production and measure its bundle and footprint."""
+
+    build_time: float = 0.0
 
     def setup(self, ctx: Context) -> None:
         """Record the fixture, copy the app into the work directory and export it.
@@ -322,22 +388,26 @@ class ExportSize:
         directory.
 
         Args:
-            ctx: The benchmark context; ``app`` names the example.
+            ctx: The benchmark context; ``app`` names the app.
         """
         name, app = ctx.params["app"], ctx.workdir / "app"
-        copy_example(name, app)
-        ctx.fixture = {
-            "name": name,
-            "content_hash": (app / HASH_FILE).read_text().strip(),
-            "params": {},
-        }
-        run_cli(
-            ctx.subject.python,
-            EXPORT_ARGS,
-            cwd=app,
-            env={**ctx.env, **cache_env(reflex_dir=ctx.cache_dir / "reflex")},
-            timeout=EXPORT_TIMEOUT_S,
-        ).check()
+        content_hash, env = stage_app(name, app)
+        ctx.fixture = {"name": name, "content_hash": content_hash, "params": {}}
+        self.build_time = (
+            run_cli(
+                ctx.subject.python,
+                EXPORT_ARGS,
+                cwd=app,
+                env={
+                    **ctx.env,
+                    **env,
+                    **cache_env(reflex_dir=ctx.cache_dir / "reflex"),
+                },
+                timeout=EXPORT_TIMEOUT_S,
+            )
+            .check()
+            .wall_s
+        )
 
     def sample(self, ctx: Context) -> SampleResult:
         """Measure the export on disk.
@@ -348,6 +418,9 @@ class ExportSize:
         Returns:
             Every metric, with the per-file breakdown as extra data.
         """
-        return measure_export(
+        result = measure_export(
             ctx.workdir / "app", reflex_version=ctx.subject.reflex_version
+        )
+        return SampleResult(
+            {**result.values, "build_time": self.build_time}, result.extra
         )

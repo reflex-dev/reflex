@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import pytest
 from ui_parity import report
 from ui_parity.look import CellResult, MatrixResult, StyleDifference
 
@@ -147,3 +148,48 @@ def test_write_adds_a_matrix_and_replaces_its_earlier_run(tmp_path: Path):
     ]
     assert results[1] == ENTRY
     assert index.read_text(encoding="utf-8") == report.render(results)
+
+
+def test_merge_assembles_the_shards_reports(tmp_path: Path):
+    shards = []
+    for index, (component, differing) in enumerate(
+        [("button", 400), ("badge", 0)], start=1
+    ):
+        shard = tmp_path / f"ui-parity-report-{index}"
+        image = shard / "chromium" / component / "size-1@hover.diff.png"
+        image.parent.mkdir(parents=True)
+        image.write_bytes(component.encode())
+        report.write(shard, matrix(component, "chromium", differing))
+        (shard / report.TIMINGS).write_text(json.dumps({"shard": f"{index}/2"}))
+        shards.append(shard)
+    out = tmp_path / "report"
+
+    index = report.merge(shards, out)
+
+    results = [
+        report.entry(matrix("badge", "chromium", 0)),
+        report.entry(matrix("button", "chromium", 400)),
+    ]
+    assert index == out / report.INDEX
+    assert json.loads((out / report.RESULTS).read_text()) == results
+    assert index.read_text(encoding="utf-8") == report.render(results)
+    assert json.loads((out / report.TIMINGS).read_text()) == {
+        "shards": [{"shard": "1/2"}, {"shard": "2/2"}]
+    }
+    assert sorted(path.relative_to(out).as_posix() for path in out.rglob("*.png")) == [
+        "chromium/badge/size-1@hover.diff.png",
+        "chromium/button/size-1@hover.diff.png",
+    ]
+    assert (out / "chromium/badge/size-1@hover.diff.png").read_bytes() == b"badge"
+
+
+def test_merge_refuses_a_matrix_two_shards_report(tmp_path: Path):
+    shards = []
+    for index in (1, 2):
+        shard = tmp_path / f"shard-{index}"
+        shard.mkdir()
+        report.write(shard, matrix("button", "chromium", 0))
+        shards.append(shard)
+    with pytest.raises(ValueError) as error:
+        report.merge(shards, tmp_path / "report")
+    assert str(error.value) == "more than one shard reports [('chromium', 'button')]"

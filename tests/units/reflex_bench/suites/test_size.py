@@ -135,6 +135,35 @@ def test_chunks_count_the_javascript_assets(tmp_path: Path):
     assert values["chunks"] == 4
 
 
+def test_page_weight_sums_every_script_and_stylesheet(tmp_path: Path):
+    app = _export(tmp_path)
+    client = app / ".web" / "build" / "client"
+    extra_files = {
+        # Outside assets: a script, but not a chunk.
+        "public/widget.js": b"console.log('widget');" * 10,
+        "assets/emotion-react.browser.esm-Ab12Cd34.js": b"export const jsx=1;" * 30,
+        "assets/styled-Xy12Zw34.js": b"/* @EMOTION/cache */ export {};" * 5,
+    }
+    _write(client, extra_files)
+    values = size.measure_export(app, reflex_version="0.9.12").values
+    files = {**INITIAL, **OTHER, **extra_files}
+    scripts = [data for name, data in files.items() if name.endswith(".js")]
+    sheets = [data for name, data in files.items() if name.endswith(".css")]
+    assert (
+        values["js_gzip"],
+        values["css_gzip"],
+        values["js_files"],
+        values["chunks"],
+        values["emotion_files"],
+    ) == (
+        sum(map(_gzip_size, scripts)),
+        sum(map(_gzip_size, sheets)),
+        7,
+        6,
+        2,
+    )
+
+
 def test_web_dir_and_node_modules_are_disjoint(tmp_path: Path):
     values, _ = _measure(tmp_path)
     client = {**INITIAL, **OTHER, **SIDECARS}
@@ -266,15 +295,25 @@ def test_real_first_pages(fixture: str, count: int, first: str, last: str):
 
 def test_the_benchmark_declares_what_sample_returns(tmp_path: Path):
     bench = registry.discover()["size.export"]
-    assert bench.exact
+    # Every metric but the build time is exact, and one run measures them all.
+    assert [
+        name for name, metric in bench.metrics.items() if metric.assume != "exact"
+    ] == ["build_time"]
+    assert bench.default_runs == 1
     assert bench.kind == "track"
-    assert bench.suites == ("pr", "daily")
-    assert bench.params == {"app": ("playground",)}
+    assert bench.suites == ("pr", "daily", "pages")
+    assert bench.params == {"app": ("playground", *size.PAGE_APPS)}
+    assert bench.suite_params == {
+        "pr": {"app": ("playground",)},
+        "daily": {"app": ("playground",)},
+    }
     assert {metric.direction for metric in bench.metrics.values()} == {"lower"}
     _export(tmp_path)
     ctx = make_context(tmp_path, {"app": "playground"})
-    result = bench.normalize(size.ExportSize().sample(ctx))
-    assert result.values["chunks"] == 4
+    export = size.ExportSize()
+    export.build_time = 12.5
+    result = bench.normalize(export.sample(ctx))
+    assert (result.values["chunks"], result.values["build_time"]) == (4, 12.5)
     assert result.extra is not None
     assert result.extra["reflex_version"] == ctx.subject.reflex_version
 
@@ -320,7 +359,8 @@ def _fake_export(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Path, Any, Any]]
     def fake_run_cli(python: Path, args: Any, **kwargs: Any) -> SimpleNamespace:
         calls.append((python, args, kwargs))
         _write(kwargs["cwd"] / ".web" / "build" / "client", {"index.html": b""})
-        return SimpleNamespace(check=lambda: None)
+        done = SimpleNamespace(wall_s=7.25)
+        return SimpleNamespace(check=lambda: done)
 
     monkeypatch.setattr(size, "run_cli", fake_run_cli)
     return calls
@@ -332,12 +372,15 @@ def test_setup_exports_into_the_work_directory(
     calls = _fake_export(monkeypatch)
     work, cache = tmp_path / "work", tmp_path / "cache"
     ctx = make_context(work, {"app": "demo"}, cache_dir=cache)
-    size.ExportSize().setup(ctx)
+    export = size.ExportSize()
+    export.setup(ctx)
+    assert export.build_time == pytest.approx(7.25)
     ((python, args, kwargs),) = calls
     assert python == ctx.subject.python
     assert list(args) == ["export", "--frontend-only", "--no-zip", "--env", "prod"]
     assert kwargs["cwd"] == work / "app"
     assert kwargs["env"]["REFLEX_DIR"] == str(cache / "reflex")
+    assert "PAGES_APP" not in kwargs["env"]
     assert (work / "app" / "rxconfig.py").read_text() == "config = 1\n"
     assert not (cache / "app").exists()
     assert ctx.fixture == {
@@ -362,3 +405,22 @@ def test_each_session_exports_its_own_copy(
         tmp_path / "B" / "app",
     ]
     assert all((ctx.workdir / "app" / ".web" / "build").is_dir() for ctx in arms)
+
+
+def test_a_page_app_is_the_pages_example_with_its_name(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    pages = repo / "examples" / "pages"
+    _write(pages, {"rxconfig.py": b"config = 2\n", ".content-hash": b"sha256:def456\n"})
+    _git(repo, "add", ".")
+    calls = _fake_export(monkeypatch)
+    ctx = make_context(tmp_path / "work", {"app": "kitchen_sink_ui"})
+    size.ExportSize().setup(ctx)
+    ((_, _, kwargs),) = calls
+    assert kwargs["env"]["PAGES_APP"] == "kitchen_sink_ui"
+    assert (tmp_path / "work" / "app" / "rxconfig.py").read_text() == "config = 2\n"
+    assert ctx.fixture == {
+        "name": "kitchen_sink_ui",
+        "content_hash": "sha256:def456",
+        "params": {},
+    }

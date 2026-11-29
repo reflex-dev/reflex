@@ -121,6 +121,16 @@ def test_run_count_rule_applies_after_the_first_timed_sample(
     assert entry["metrics"]["wall"]["summary"]["A"]["n"] == 4
 
 
+def test_declared_runs_replace_the_rule_and_yield_to_the_policy(
+    tmp_path: Path, fixed_timer
+):
+    declared: list[str] = []
+    _run(_recorder(declared, runs=3), tmp_path, min_runs=10, max_runs=30)
+    fixed: list[str] = []
+    _run(_recorder(fixed, runs=3), tmp_path, runs=2)
+    assert (declared.count("sample"), fixed.count("sample")) == (3, 2)
+
+
 def test_exact_benchmarks_default_to_one_run(tmp_path: Path):
     exact = {"bytes": Metric(unit="B", direction="lower", assume="exact")}
     planned = _recorder([], sample=lambda ctx: {"bytes": 5}, metrics=exact)

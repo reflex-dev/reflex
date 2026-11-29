@@ -5,6 +5,10 @@ compares the pixels, computed styles and accessibility tree of a component with
 its Radix counterpart, and a contract test runs one step of a behaviour
 contract against one of the two systems. Both run in whichever engines
 ``--browser`` names; ``scripts/ui_parity.py`` builds the command.
+
+``UI_PARITY_SHARD=<index>/<count>`` checks one shard of the components
+(``ui_parity.shards``): the app has their pages alone, and the run time budget
+holds for what the shard runs.
 """
 
 import json
@@ -21,7 +25,7 @@ from reflex.testing import AppHarness, AppHarnessProd
 # The steps of a contract are plain asserts: have them explain themselves.
 pytest.register_assert_rewrite("ui_parity")
 
-from ui_parity import allowlist, report  # noqa: E402
+from ui_parity import allowlist, report, shards  # noqa: E402
 from ui_parity.app import contract_route, parity_route  # noqa: E402
 from ui_parity.components import CONTRACTS, MATRICES  # noqa: E402
 from ui_parity.contract import HYDRATED, ContractError, Step, run_step  # noqa: E402
@@ -42,7 +46,11 @@ DEFAULT_REPORT = Path(allowlist.ALLOWLIST).parent / "report"
 BUDGET = float(os.environ.get("UI_PARITY_BUDGET_SECONDS", "900"))
 # The fonts the matrices render in instead of the theme's, as "text|code".
 FONTS = os.environ.get("UI_PARITY_FONTS")
-TIMINGS = "timings.json"
+TIMINGS = report.TIMINGS
+# Every component with a matrix or a contract, and those this run checks.
+COMPONENTS = list(dict.fromkeys([*MATRICES, *CONTRACTS]))
+SELECTED = shards.selected(COMPONENTS)
+SHARD = os.environ.get(shards.ENV) or None
 
 # What the runs of this module took: the build, then each matrix by engine and
 # component.
@@ -50,12 +58,15 @@ _seconds: dict[str, float] = {}
 
 
 def UIParityApp():
-    """The generated app: a page per matrix and two per contract."""
+    """The generated app: a page per matrix and two per contract, of the shard."""
+    from ui_parity import shards
     from ui_parity.app import create_app
+    from ui_parity.components import CONTRACTS, MATRICES
 
     import reflex as rx
 
-    app = create_app()  # noqa: F841
+    every = list(dict.fromkeys([*MATRICES, *CONTRACTS]))
+    app = create_app(shards.built(shards.selected(every), every))  # noqa: F841
 
     config = rx.config.get_config()
     config.plugins = [rx.plugins.UIPlugin(), rx.plugins.TailwindV4Plugin()]
@@ -117,7 +128,9 @@ def _url(harness: AppHarness, route: str) -> str:
     return harness.frontend_url.rstrip("/") + route + "/"
 
 
-@pytest.mark.parametrize("component", MATRICES)
+@pytest.mark.parametrize(
+    "component", [component for component in MATRICES if component in SELECTED]
+)
 def test_matrix(
     parity_app: AppHarness, browser: Browser, report_dir: Path, component: str
 ):
@@ -421,6 +434,7 @@ def test_read_takes_a_pseudo_element_for_a_part(page: Page):
 CONTRACT_STEPS = [
     pytest.param(component, system, step, id=f"{component}-{system.name}-{step.name}")
     for component, contract in CONTRACTS.items()
+    if component in SELECTED
     for system in SYSTEMS
     for step in contract.steps
 ]
@@ -504,11 +518,12 @@ def test_contract_failure_names_what_failed(parity_app: AppHarness, browser: Bro
 
 
 def test_run_time_is_within_budget(report_dir: Path):
-    """The build and the matrices of the run fit the budget, and are recorded."""
+    """The build and the matrices of the run, or of its shard, fit the budget."""
     total = sum(_seconds.values())
     (report_dir / TIMINGS).write_text(
         json.dumps(
             {
+                "shard": SHARD,
                 "budget": BUDGET,
                 "total": round(total, 3),
                 "seconds": {name: round(value, 3) for name, value in _seconds.items()},
@@ -517,7 +532,9 @@ def test_run_time_is_within_budget(report_dir: Path):
         )
         + "\n"
     )
+    run = f"Shard {SHARD} of the parity run" if SHARD else "The parity run"
     assert total <= BUDGET, (
-        f"The parity run took {total:.0f} s, over its budget of {BUDGET:.0f} s: "
-        f"{_seconds}. Cross fewer dimensions and sweep the rest."
+        f"{run} took {total:.0f} s, over its budget of {BUDGET:.0f} s: "
+        f"{_seconds}. Cross fewer dimensions and sweep the rest, or record the "
+        "times with `scripts/ui_parity.py --save-seconds` to rebalance the shards."
     )
