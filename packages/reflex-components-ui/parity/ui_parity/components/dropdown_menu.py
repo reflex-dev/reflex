@@ -184,9 +184,10 @@ def close_menu(page: Page, target: Locator, point: Point) -> None:
         point: The middle of the trigger.
     """
     page.mouse.move(1, 1)
-    while page.evaluate(f"document.querySelectorAll('{SHOWN}').length"):
+    # Radix closes every menu on Escape, rx.ui the topmost one.
+    for _ in range(page.evaluate(f"document.querySelectorAll('{SHOWN}').length")):
         page.keyboard.press("Escape")
-        page.wait_for_timeout(50)
+    _wait(page, 0)
     page.evaluate("document.activeElement.blur()")
 
 

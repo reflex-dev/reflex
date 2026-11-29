@@ -113,9 +113,7 @@ export function hoverSync(popup, open, on) {
     popups.set(popup, (state = {}));
     const trigger = triggerOf(popup);
     if (trigger) {
-      const id = popup.id.startsWith("rx-")
-        ? `${popup.id}-${++ids}`
-        : popup.id;
+      const id = popup.id.startsWith("rx-") ? `${popup.id}-${++ids}` : popup.id;
       if (trigger.getAttribute("aria-describedby") === popup.id)
         trigger.setAttribute("aria-describedby", id);
       trigger.dataset.rxHover = popup.id = id;

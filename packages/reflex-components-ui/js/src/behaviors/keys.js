@@ -38,7 +38,8 @@ export function find(items, key, from, textOf) {
   const search = repeated ? typed[0] : typed;
   const starts = (/** @type {Element} */ item) =>
     textOf(item).trim().toLowerCase().startsWith(search);
-  if (!repeated && from && starts(from)) return /** @type {HTMLElement} */ (from);
+  if (!repeated && from && starts(from))
+    return /** @type {HTMLElement} */ (from);
   const start = items.indexOf(/** @type {HTMLElement} */ (from));
   return [...items.slice(start + 1), ...items.slice(0, start + 1)].find(starts);
 }
@@ -57,8 +58,8 @@ export function move(items, key, at, loop = false) {
   const last = items.length - 1;
   if (key === "Home") return items[0];
   if (key === "End") return items[last];
-  if (key === "ArrowDown")
-    return items[at < last ? at + 1 : loop ? 0 : last];
-  if (key === "ArrowUp") return items[at > 0 ? at - 1 : loop || at < 0 ? last : 0];
+  if (key === "ArrowDown") return items[at < last ? at + 1 : loop ? 0 : last];
+  if (key === "ArrowUp")
+    return items[at > 0 ? at - 1 : loop || at < 0 ? last : 0];
   return null;
 }

@@ -72,9 +72,9 @@ function rootOf(menu) {
  * @returns {HTMLElement[]} Each open sub-menu, outermost first.
  */
 function openSubs(menu) {
-  return /** @type {HTMLElement[]} */ ([
-    ...menu.querySelectorAll(MENU),
-  ]).filter((sub) => sub.matches(":popover-open"));
+  return /** @type {HTMLElement[]} */ ([...menu.querySelectorAll(MENU)]).filter(
+    (sub) => sub.matches(":popover-open"),
+  );
 }
 
 /**
@@ -177,7 +177,8 @@ export function menuTrigger(event) {
   menu.dataset.rxKeyboard = "true";
   if (key === "ArrowDown") {
     event.preventDefault();
-    if (!menu.matches(":popover-open")) /** @type {HTMLElement} */ (trigger).click();
+    if (!menu.matches(":popover-open"))
+      /** @type {HTMLElement} */ (trigger).click();
   }
 }
 
@@ -319,7 +320,9 @@ export function menuEvent(event, on) {
       (openSubs(menu).pop() ?? menu).dataset.rxClosedBy = "escape";
       return;
     }
-    const at = items.indexOf(/** @type {HTMLElement} */ (document.activeElement));
+    const at = items.indexOf(
+      /** @type {HTMLElement} */ (document.activeElement),
+    );
     const focused = items[at];
     const letter =
       key.length === 1 && !event.altKey && !event.ctrlKey && !event.metaKey;

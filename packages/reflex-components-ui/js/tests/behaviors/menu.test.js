@@ -313,10 +313,10 @@ test("the right arrow and Enter open a sub-menu on its first item, and the left 
   expect(focused()).toBe("move");
   // Escape is for the topmost menu.
   press("Escape");
-  expect([
-    $("sub").dataset.rxClosedBy,
-    $("opts").dataset.rxClosedBy,
-  ]).toEqual(["escape", undefined]);
+  expect([$("sub").dataset.rxClosedBy, $("opts").dataset.rxClosedBy]).toEqual([
+    "escape",
+    undefined,
+  ]);
   $("sub").hidePopover();
   expect(focused()).toBe("more");
   press("ArrowLeft");

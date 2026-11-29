@@ -93,13 +93,7 @@ test("the first sync names each pair of a loop apart, for the browser to place t
     trigger.getAttribute("aria-describedby"),
     trigger.style.getPropertyValue("anchor-name"),
     popup.style.getPropertyValue("position-anchor"),
-  ]).toEqual([
-    "rx-tip-1",
-    "rx-tip-1",
-    "rx-tip-1",
-    "--rx-tip-1",
-    "--rx-tip-1",
-  ]);
+  ]).toEqual(["rx-tip-1", "rx-tip-1", "rx-tip-1", "--rx-tip-1", "--rx-tip-1"]);
   expect([
     second.id,
     document.getElementById("copy")?.dataset.rxHover,
@@ -268,6 +262,8 @@ test("a browser without anchor positioning has the popup placed by a script", as
   api.hoverSync(popup);
   send("pointerenter");
   vi.advanceTimersByTime(200);
-  await vi.waitFor(() => expect(place.mock.calls).toEqual([[popup, trigger, true]]));
+  await vi.waitFor(() =>
+    expect(place.mock.calls).toEqual([[popup, trigger, true]]),
+  );
   vi.doUnmock("$/reflex-ui/behaviors/popup-position.js");
 });

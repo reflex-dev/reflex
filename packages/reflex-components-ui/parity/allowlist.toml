@@ -535,13 +535,6 @@ reason = "A hover card taller than the page grows past the bottom of the page in
 [[look]]
 component = "drawer"
 check = "style"
-cells = "*@open"
-properties = ["user-select"]
-reason = "The panel of rx.drawer cannot have its text selected, as it is dragged by any point of it. rx.ui.drawer is not dragged, and the text of its panel is selected as any other."
-
-[[look]]
-component = "drawer"
-check = "style"
 cells = "inside-true@open"
 properties = ["color", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color", "outline-color"]
 reason = "The overlay of rx.drawer declared inside its portal is rendered at the end of the page, outside the theme, and takes the text color of the page there; the one of rx.ui.drawer stays inside the theme. An overlay holds no text, so nothing is drawn in either color."
