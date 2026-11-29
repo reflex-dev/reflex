@@ -125,7 +125,19 @@ UNITLESS: frozenset[str] = frozenset((
 
 # The properties whose numbers are lengths: a number written as a string,
 # such as "3", is no value of theirs to the browser, and one StyleX gives px.
-_LENGTHS: frozenset[str] = NUMERIC_PROPS - UNITLESS
+# Those that also take a plain number, as columns takes a count, are not.
+_LENGTHS: frozenset[str] = (
+    NUMERIC_PROPS
+    - UNITLESS
+    - {
+        "borderImage",
+        "boxFlex",
+        "boxFlexGroup",
+        "boxOrdinalGroup",
+        "columns",
+        "voiceBalance",
+    }
+)
 
 # A number written as a string, other than zero, which needs no unit.
 BARE_NUMBER = re.compile(r"-?(?:[1-9]\d*(?:\.\d+)?|0?\.\d*[1-9]\d*)")

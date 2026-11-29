@@ -1543,11 +1543,16 @@ def test_errors(name: str, style: Any, layout: Any, message: str):
 
 
 def test_numbers_that_need_no_unit_pass_as_written():
-    """Zero, unitless and non-length properties, and real numbers, are kept."""
+    """Zero, unitless and non-length properties, and real numbers, are kept.
+
+    A property that takes a number besides a length, as ``columns`` takes a
+    count of columns, is no length property here.
+    """
     assert lower(
         "rx.ui.box",
         {
             "gap": "0",
+            "columns": "2",
             "line_height": "1.5",
             "opacity": "0.5",
             "z_index": "3",
@@ -1560,6 +1565,7 @@ def test_numbers_that_need_no_unit_pass_as_written():
         {
             "rowGap": "0",
             "columnGap": "0",
+            "columns": "2",
             "lineHeight": "1.5",
             "opacity": "0.5",
             "zIndex": "3",
