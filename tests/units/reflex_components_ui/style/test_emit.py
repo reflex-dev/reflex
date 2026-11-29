@@ -69,6 +69,14 @@ SIZED: ComponentStyles = {
 
 NO_STYLES: ComponentStyles = {}
 
+# A variant of one prop, and a compound style of it with a prop that has no
+# variant of its own: a value of either the table does not list.
+TONED: ComponentStyles = {
+    "base": {"color": "black"},
+    "variants": {"kind": {"red": {"color": "red"}}},
+    "compound": [{"props": {"kind": "blue", "size": "2"}, "style": {"cursor": "wait"}}],
+}
+
 
 def js(source: str) -> str:
     """Write the expression of each Var into expected source.
@@ -258,6 +266,33 @@ CASES: dict[str, tuple[dict[str, Any], tuple[Any, ...]]] = {
             classes="sx_04509bd21b_c",
             variables=('"--v0": (<count>) ?? "initial"',),
             vars=("<count>",),
+        ),
+    ),
+    # A value of one prop of a group that the table does not list keeps what
+    # the other prop picks: kind="red" stays red whatever the size.
+    "grouped_unlisted": (
+        {"styles": TONED, "props": {"kind": S.kind, "size": S.size}},
+        emitted(
+            declaration=(
+                'const sx_54cdbeca5f = stylex.create({ a0_0: {"color": "red"}, '
+                'a0_1: {"color": "red"}, a0_2: {"color": "black", "cursor": '
+                '"wait"}, a0_3: {"color": "black"}, a0_4: {"color": "black"}, '
+                'a0_5: {"color": "black"} });\n'
+                'const sx_54cdbeca5f_0 = { __proto__: null, "red": { __proto__: '
+                'null, "2": stylex.props(sx_54cdbeca5f.a0_0).className, null: '
+                'stylex.props(sx_54cdbeca5f.a0_1).className }, "blue": { '
+                '__proto__: null, "2": stylex.props(sx_54cdbeca5f.a0_2).className, '
+                "null: stylex.props(sx_54cdbeca5f.a0_3).className }, null: { "
+                '__proto__: null, "2": stylex.props(sx_54cdbeca5f.a0_4).className, '
+                "null: stylex.props(sx_54cdbeca5f.a0_5).className } };"
+            ),
+            lookups=(
+                (
+                    "((sx_54cdbeca5f_0[<kind>] ?? sx_54cdbeca5f_0[null])[<size>] ?? "
+                    "(sx_54cdbeca5f_0[<kind>] ?? sx_54cdbeca5f_0[null])[null])"
+                ),
+            ),
+            vars=("<kind>", "<size>"),
         ),
     ),
     "var_untyped": (
