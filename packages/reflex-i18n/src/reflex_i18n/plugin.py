@@ -338,13 +338,13 @@ class I18nPlugin(Plugin):
     locales: Sequence[str]
     default_locale: str = "en"
     fallback_locale: str | None = None
-    content_locale: str | None = None
     catalog_dir: str | os.PathLike[str] = "locales"
     catalog_packages: Sequence[str] = ()
     routing: PathPrefixRouting | None = None
     # The width ``reflex i18n`` wraps catalog lines at; 0 keeps each on one line.
     catalog_width: int = 76
     catalog_locations: CatalogLocations = "line"
+    content_locale: str | None = None
     # The translated paths of the app's pages: base path -> {locale: path}.
     _page_paths: dict[str, dict[str, str]] = dataclasses.field(
         default_factory=dict, init=False, repr=False, compare=False
