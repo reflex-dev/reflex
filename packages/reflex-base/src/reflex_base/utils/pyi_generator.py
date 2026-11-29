@@ -109,6 +109,7 @@ DEFAULT_TYPING_IMPORTS = {
 DEFAULT_IMPORTS = {
     "collections.abc": ["Callable", "Mapping", "Sequence"],
     "typing": sorted(DEFAULT_TYPING_IMPORTS),
+    "reflex_base.constants.colors": ["Color"],
     "reflex_components_core.core.breakpoints": ["Breakpoints"],
     "reflex_base.event": [
         "EventChain",
