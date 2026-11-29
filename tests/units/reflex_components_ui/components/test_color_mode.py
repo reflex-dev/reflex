@@ -3,9 +3,11 @@
 from collections.abc import Callable
 from typing import Any
 
+import pytest
 from reflex_base.components.component import Component
 from reflex_components_ui.components.color_mode import LiteralPosition
 from reflex_components_ui.plugin import UIPlugin
+from reflex_components_ui.style import StyleError
 
 import reflex as rx
 
@@ -211,3 +213,26 @@ def test_switch_is_on_in_dark_mode(
 def test_namespace_is_the_color_mode():
     assert str(rx.ui.color_mode) == str(rx.color_mode) == "rawColorMode"
     assert rx.ui.color_mode._get_all_var_data() == rx.color_mode._get_all_var_data()
+
+
+def test_button_that_allows_the_system_mode_keeps_its_corner(
+    ui_plugin: UIPlugin,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+    compiled: Callable[[Component], Component],
+):
+    """The position of the button is the CSS property, not a prop it takes."""
+    component = compiled(
+        rx.ui.color_mode.button(allow_system=True, position="top-right")
+    )
+    assert declared_styles(component)[2] == _icon_button_style(
+        declared_styles, compiled, position="fixed", top="2rem", right="2rem"
+    )
+
+
+def test_controls_name_themselves_in_errors(ui_plugin: UIPlugin):
+    with pytest.raises(StyleError) as error:
+        rx.ui.color_mode.switch(paddng="1px")
+    assert str(error.value) == (
+        'rx.ui.color_mode.switch: unknown CSS property "paddng". '
+        'Did you mean "padding"?'
+    )

@@ -16,6 +16,7 @@
     "checkbox_cards": 20.6,
     "checkbox_group": 7.3,
     "code": 12.4,
+    "color_mode": 7.1,
     "container": 4.3,
     "context_menu": 15.1,
     "data_list": 60.4,
@@ -54,6 +55,7 @@
     "text": 12.8,
     "text_area": 21.4,
     "text_field": 29.4,
+    "theme_panel": 34.8,
     "tooltip": 12.9,
     "vstack": 12.3
   }

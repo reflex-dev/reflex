@@ -113,9 +113,7 @@ export const useLocalEventLoop = () => {
     (events, args, event_actions) => {
       const add = () =>
         runtime.addLocalEvents(events, args, event_actions, navigate, params);
-      return runtime.addLocalEvents
-        ? add()
-        : import("$/utils/state").then(add);
+      return runtime.addLocalEvents ? add() : import("$/utils/state").then(add);
     },
     [],
   );
