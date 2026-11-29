@@ -44,10 +44,10 @@ def _item(text: str, *props: str) -> tuple[str, list[str], list[Any]]:
         The projection.
     """
     return (
-        "SelectItem",
+        "UISDKSelectItem",
         ["className:sx_354c170aac_c", *props],
         [
-            ("SelectItemIndicator", ["className:sx_9209c0ff85_c"], [("svg",)]),
+            ("UISDKSelectItemIndicator", ["className:sx_9209c0ff85_c"], [("svg",)]),
             ('"span"', [], [text]),
         ],
     )
@@ -79,7 +79,7 @@ def test_select(ui_plugin: UIPlugin):
         on_change=SelectState.set_fruit,
     )
     assert tree(component.render()) == (
-        "Select",
+        "UISDKSelect",
         [
             "loop:false",
             'name:"fruit"',
@@ -93,11 +93,11 @@ def test_select(ui_plugin: UIPlugin):
         ],
         [
             (
-                "SelectTrigger",
+                "UISDKSelectTrigger",
                 ["className:sx_590c531cfc_c"],
                 [
                     (
-                        "SelectValue",
+                        "UISDKSelectValue",
                         ["className:sx_94480a599d_c", 'placeholder:"Pick"'],
                         [],
                     ),
@@ -105,7 +105,7 @@ def test_select(ui_plugin: UIPlugin):
                 ],
             ),
             (
-                "SelectContent",
+                "UISDKSelectContent",
                 [
                     'align:"start"',
                     "alignItemWithTrigger:true",
@@ -116,11 +116,11 @@ def test_select(ui_plugin: UIPlugin):
                 ],
                 [
                     (
-                        "SelectGroup",
+                        "UISDKSelectGroup",
                         [],
                         [
                             (
-                                "SelectGroupLabel",
+                                "UISDKSelectGroupLabel",
                                 ["className:sx_4c825b9931_c"],
                                 ['"Fruit"'],
                             ),
@@ -128,7 +128,7 @@ def test_select(ui_plugin: UIPlugin):
                             _item('"Banana"', "disabled:true", 'value:"b"'),
                         ],
                     ),
-                    ("SelectSeparator", ["className:sx_2d671c061b_c"], []),
+                    ("UISDKSelectSeparator", ["className:sx_2d671c061b_c"], []),
                 ],
             ),
         ],
@@ -139,16 +139,16 @@ def test_select_of_a_list(ui_plugin: UIPlugin):
     """The select of a list of words is a group of an option for each, under its label."""
     component = rx.ui.select(["a", "b"], label="Letters", position="popper")
     assert tree(component.render()) == (
-        "Select",
+        "UISDKSelect",
         ["loop:false"],
         [
             (
-                "SelectTrigger",
+                "UISDKSelectTrigger",
                 ["className:sx_812cedac46_c"],
-                [("SelectValue", ["className:sx_94480a599d_c"], []), ("svg",)],
+                [("UISDKSelectValue", ["className:sx_94480a599d_c"], []), ("svg",)],
             ),
             (
-                "SelectContent",
+                "UISDKSelectContent",
                 [
                     'align:"start"',
                     "className:sx_42734c738f_c",
@@ -158,11 +158,11 @@ def test_select_of_a_list(ui_plugin: UIPlugin):
                 ],
                 [
                     (
-                        "SelectGroup",
+                        "UISDKSelectGroup",
                         [],
                         [
                             (
-                                "SelectGroupLabel",
+                                "UISDKSelectGroupLabel",
                                 ["className:sx_4c825b9931_c"],
                                 ['"Letters"'],
                             ),
@@ -217,13 +217,13 @@ def test_select_imports_ui_sdk(ui_plugin: UIPlugin):
     } == {
         "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
         "@ui-sdk/react@0.1.0-beta.17/select": [
-            ImportVar(tag="Select"),
-            ImportVar(tag="SelectTrigger"),
-            ImportVar(tag="SelectValue"),
-            ImportVar(tag="SelectContent"),
-            ImportVar(tag="SelectGroup"),
-            ImportVar(tag="SelectItem"),
-            ImportVar(tag="SelectItemIndicator"),
+            ImportVar(tag="Select", alias="UISDKSelect"),
+            ImportVar(tag="SelectTrigger", alias="UISDKSelectTrigger"),
+            ImportVar(tag="SelectValue", alias="UISDKSelectValue"),
+            ImportVar(tag="SelectContent", alias="UISDKSelectContent"),
+            ImportVar(tag="SelectGroup", alias="UISDKSelectGroup"),
+            ImportVar(tag="SelectItem", alias="UISDKSelectItem"),
+            ImportVar(tag="SelectItemIndicator", alias="UISDKSelectItemIndicator"),
         ],
     }
 

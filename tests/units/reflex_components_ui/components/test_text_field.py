@@ -279,7 +279,7 @@ def test_text_field_with_slots(
         type="date",
     )
     assert component.render() == {
-        "name": "InputGroup",
+        "name": "UISDKInputGroup",
         "props": [
             'className:sx_59632c79fd_c + " " + reflexUIClasses_e201574881 + " " + reflexUIClasses_4c7cd6a7ce',
         ],
@@ -637,7 +637,9 @@ def test_text_field_imports_ui_sdk_only_for_slots(ui_plugin: UIPlugin):
     assert ui_sdk(rx.ui.input(placeholder="a")) == {}
     assert ui_sdk(rx.ui.input(rx.ui.input.slot("a"))) == {
         "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
-        "@ui-sdk/react@0.1.0-beta.17/input": [ImportVar(tag="InputGroup")],
+        "@ui-sdk/react@0.1.0-beta.17/input": [
+            ImportVar(tag="InputGroup", alias="UISDKInputGroup")
+        ],
     }
     assert "react-debounce-input@3.3.0" not in rx.ui.input()._get_all_imports()
 

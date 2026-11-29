@@ -45,11 +45,11 @@ def test_dialog(ui_plugin: UIPlugin):
         default_open=True,
     )
     assert component.render() == {
-        "name": "Dialog",
+        "name": "UISDKDialog",
         "props": ["defaultOpen:true"],
         "children": [
             {
-                "name": "DialogTrigger",
+                "name": "UISDKDialogTrigger",
                 "props": ['render:(jsx("button", ({}), "Open"))'],
                 "children": [],
             },
@@ -58,16 +58,16 @@ def test_dialog(ui_plugin: UIPlugin):
                 "props": [],
                 "children": [
                     {
-                        "name": "DialogBackdrop",
+                        "name": "UISDKDialogBackdrop",
                         "props": ["className:sx_dd9768c199_c"],
                         "children": [],
                     },
                     {
-                        "name": "DialogContent",
+                        "name": "UISDKDialogContent",
                         "props": ["className:sx_b7708e6de5_c"],
                         "children": [
                             {
-                                "name": "DialogTitle",
+                                "name": "UISDKDialogTitle",
                                 "props": [
                                     "className:sx_29271ef72f_c",
                                     'render:(jsx("h1", ({})))',
@@ -75,12 +75,12 @@ def test_dialog(ui_plugin: UIPlugin):
                                 "children": [{"contents": '"Title"'}],
                             },
                             {
-                                "name": "DialogDescription",
+                                "name": "UISDKDialogDescription",
                                 "props": ["className:sx_9b5373509f_c"],
                                 "children": [{"contents": '"Text"'}],
                             },
                             {
-                                "name": "DialogClose",
+                                "name": "UISDKDialogClose",
                                 "props": ['render:(jsx("button", ({}), "Close"))'],
                                 "children": [],
                             },
@@ -159,10 +159,10 @@ def test_dialog_imports_ui_sdk(ui_plugin: UIPlugin):
     } == {
         "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
         DIALOG: [
-            ImportVar(tag="Dialog"),
-            ImportVar(tag="DialogTrigger"),
-            ImportVar(tag="DialogBackdrop"),
-            ImportVar(tag="DialogContent"),
+            ImportVar(tag="Dialog", alias="UISDKDialog"),
+            ImportVar(tag="DialogTrigger", alias="UISDKDialogTrigger"),
+            ImportVar(tag="DialogBackdrop", alias="UISDKDialogBackdrop"),
+            ImportVar(tag="DialogContent", alias="UISDKDialogContent"),
         ],
     }
 

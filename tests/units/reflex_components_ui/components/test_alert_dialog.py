@@ -25,17 +25,17 @@ def test_alert_dialog(ui_plugin: UIPlugin):
         default_open=True,
     )
     assert tree(component.render()) == (
-        "AlertDialog",
+        "UISDKAlertDialog",
         ["defaultOpen:true"],
         [
-            ("AlertDialogTrigger", ['render:(jsx("button", ({}), "Delete"))'], []),
+            ("UISDKAlertDialogTrigger", ['render:(jsx("button", ({}), "Delete"))'], []),
             (
                 "Fragment",
                 [],
                 [
-                    ("AlertDialogBackdrop", ["className:sx_dd9768c199_c"], []),
+                    ("UISDKAlertDialogBackdrop", ["className:sx_dd9768c199_c"], []),
                     (
-                        "AlertDialogContent",
+                        "UISDKAlertDialogContent",
                         [
                             "className:sx_b7708e6de5_c",
                             'initialFocus:"[data-rx-cancel]"',
@@ -43,7 +43,7 @@ def test_alert_dialog(ui_plugin: UIPlugin):
                         ],
                         [
                             (
-                                "AlertDialogTitle",
+                                "UISDKAlertDialogTitle",
                                 [
                                     "className:sx_29271ef72f_c",
                                     'render:(jsx("h1", ({})))',
@@ -51,12 +51,12 @@ def test_alert_dialog(ui_plugin: UIPlugin):
                                 ['"Sure?"'],
                             ),
                             (
-                                "AlertDialogDescription",
+                                "UISDKAlertDialogDescription",
                                 ["className:sx_9b5373509f_c"],
                                 ['"It goes."'],
                             ),
                             (
-                                "AlertDialogClose",
+                                "UISDKAlertDialogClose",
                                 [
                                     '"data-rx-cancel":""',
                                     'render:(jsx("button", ({}), "Keep"))',
@@ -64,7 +64,7 @@ def test_alert_dialog(ui_plugin: UIPlugin):
                                 [],
                             ),
                             (
-                                "AlertDialogClose",
+                                "UISDKAlertDialogClose",
                                 [
                                     'render:(jsx("button", ({}), "Delete"))',
                                     'value:"confirm"',

@@ -1,7 +1,6 @@
 """The rx.ui pages of the component library and the differences they list."""
 
 import importlib
-import tomllib
 from pathlib import Path
 from typing import Literal
 
@@ -10,7 +9,8 @@ import pytest
 from reflex_docs.pages.docs.component import library_variant_path
 from reflex_docs.pages.docs.metadata import component_title_name
 from reflex_docs.pages.docs.ui_differences import (
-    ALLOWLIST,
+    EVERY_COMPONENT,
+    differences_by_component,
     differences_markdown,
     shared_differences_markdown,
 )
@@ -65,6 +65,11 @@ component = "avatar"
 check = "pixels"
 cells = "size-*@800"
 reason = "Letters."
+
+[[contract]]
+component = "text_field"
+step = "focuses from a slot"
+reason = "Caret."
 """
 
 
@@ -91,6 +96,13 @@ def test_differences_of_a_page_cover_its_namespaces(allowlist):
     )
 
 
+def test_differences_of_a_component_reach_the_page_of_its_other_name(allowlist):
+    """The harness's ``text_field`` is documented on the page of ``rx.ui.input``."""
+    assert differences_markdown(["rx.ui.input", "rx.ui.input.slot"], allowlist) == (
+        "- **Behaviour**, *focuses from a slot*: `rx.ui` does not. Caret."
+    )
+
+
 def test_differences_do_not_match_a_longer_name(allowlist):
     """``checkbox`` is not ``checkbox_cards``, and the shared entry is listed apart."""
     assert differences_markdown(["rx.ui.checkbox"], allowlist) == ""
@@ -112,11 +124,7 @@ def test_every_allowlisted_component_has_an_rx_ui_page():
         for _, _, components in ui_library_pages.values()
         for _, name in components
     }
-    components = {
-        entry["component"]
-        for table in tomllib.loads(ALLOWLIST.read_text(encoding="utf-8")).values()
-        for entry in table
-    } - {"*"}
+    components = set(differences_by_component()) - {EVERY_COMPONENT}
     assert {
         component
         for component in components

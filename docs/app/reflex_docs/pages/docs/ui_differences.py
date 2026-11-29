@@ -21,6 +21,9 @@ ALLOWLIST = (
 # The allowlist's name for a difference every component shares.
 EVERY_COMPONENT = "*"
 
+# The harness's names of components that a page documents under another name.
+DOCUMENTED_AS = {"text_field": "input"}
+
 
 def _engines(entry: dict) -> str:
     """Name the browser engines an entry is limited to.
@@ -109,7 +112,8 @@ def differences_by_component(path: Path = ALLOWLIST) -> dict[str, tuple[str, ...
 
     Returns:
         The items of each component, by its name in the allowlist: ``"text"``,
-        ``"text.span"``, or ``"*"`` for every component.
+        ``"text.span"``, or ``"*"`` for every component. A component a page
+        documents under another name is filed under that name.
     """
     document = tomllib.loads(path.read_text(encoding="utf-8"))
     items: defaultdict[str, list[str]] = defaultdict(list)
@@ -119,7 +123,8 @@ def differences_by_component(path: Path = ALLOWLIST) -> dict[str, tuple[str, ...
         ("look", _look_item),
     ):
         for entry in document.get(table, ()):
-            items[entry["component"]].append(render(entry))
+            component = entry["component"]
+            items[DOCUMENTED_AS.get(component, component)].append(render(entry))
     return {component: tuple(lines) for component, lines in items.items()}
 
 

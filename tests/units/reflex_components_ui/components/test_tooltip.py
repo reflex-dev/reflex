@@ -30,12 +30,12 @@ def test_tooltip(ui_plugin: UIPlugin):
         force_mount=True,
     )
     assert tree(component.render()) == (
-        "Tooltip",
+        "UISDKTooltip",
         ["closeDelay:100", "delay:500", 'type:"description"'],
         [
-            ("TooltipTrigger", ['render:(jsx("button", ({}), "Save"))'], []),
+            ("UISDKTooltipTrigger", ['render:(jsx("button", ({}), "Save"))'], []),
             (
-                "TooltipContent",
+                "UISDKTooltipContent",
                 [
                     'align:"start"',
                     '"aria-label":"Save it"',
@@ -145,9 +145,9 @@ def test_tooltip_imports_ui_sdk(ui_plugin: UIPlugin):
     } == {
         "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
         "@ui-sdk/react@0.1.0-beta.17/tooltip": [
-            ImportVar(tag="Tooltip"),
-            ImportVar(tag="TooltipTrigger"),
-            ImportVar(tag="TooltipContent"),
+            ImportVar(tag="Tooltip", alias="UISDKTooltip"),
+            ImportVar(tag="TooltipTrigger", alias="UISDKTooltipTrigger"),
+            ImportVar(tag="TooltipContent", alias="UISDKTooltipContent"),
         ],
     }
 

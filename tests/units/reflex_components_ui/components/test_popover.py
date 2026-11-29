@@ -5,11 +5,13 @@ from typing import Any, get_args
 
 import pytest
 from reflex_base.utils.imports import ImportVar
+from reflex_components_internal.components.base.popover import PopoverRoot
 from reflex_components_ui.components.popover import PopoverContent
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import StyleError
 
 import reflex as rx
+from reflex.compiler.utils import compile_imports
 from tests.units.reflex_components_ui.render import tree
 
 STATE = (
@@ -56,7 +58,7 @@ def test_popover(ui_plugin: UIPlugin):
     )
     handler = f'"reflex___state____state.{STATE}.set_shown"'
     assert tree(component.render()) == (
-        "Popover",
+        "UISDKPopover",
         [
             "modal:true",
             (
@@ -75,9 +77,9 @@ def test_popover(ui_plugin: UIPlugin):
             f"open:reflex___state____state__{STATE}.shown_rx_state_",
         ],
         [
-            ("PopoverTrigger", ['render:(jsx("button", ({}), "Open"))'], []),
+            ("UISDKPopoverTrigger", ['render:(jsx("button", ({}), "Open"))'], []),
             (
-                "PopoverContent",
+                "UISDKPopoverContent",
                 [
                     'align:"start"',
                     "className:sx_85c95c6603_c",
@@ -87,7 +89,11 @@ def test_popover(ui_plugin: UIPlugin):
                 ],
                 [
                     '"Hi"',
-                    ("PopoverClose", ['render:(jsx("button", ({}), "Close"))'], []),
+                    (
+                        "UISDKPopoverClose",
+                        ['render:(jsx("button", ({}), "Close"))'],
+                        [],
+                    ),
                 ],
             ),
         ],
@@ -107,11 +113,37 @@ def test_popover_imports_ui_sdk(ui_plugin: UIPlugin):
     } == {
         "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
         "@ui-sdk/react@0.1.0-beta.17/popover": [
-            ImportVar(tag="Popover"),
-            ImportVar(tag="PopoverTrigger"),
-            ImportVar(tag="PopoverContent"),
+            ImportVar(tag="Popover", alias="UISDKPopover"),
+            ImportVar(tag="PopoverTrigger", alias="UISDKPopoverTrigger"),
+            ImportVar(tag="PopoverContent", alias="UISDKPopoverContent"),
         ],
     }
+
+
+def test_popover_beside_a_base_ui_popover_compiles(ui_plugin: UIPlugin):
+    """A page with a popover of Base UI and rx.ui.popover imports both: UI SDK's parts under names of their own."""
+    component = rx.fragment(
+        PopoverRoot.create(),
+        rx.ui.popover.root(
+            rx.ui.popover.trigger(rx.el.button("B")), rx.ui.popover.content("b")
+        ),
+    )
+    assert [
+        imports
+        for imports in compile_imports(component._get_all_imports())
+        if imports["lib"].endswith("popover")
+    ] == [
+        {"lib": "@base-ui/react/popover", "default": "", "rest": ["Popover"]},
+        {
+            "lib": "@ui-sdk/react/popover",
+            "default": "",
+            "rest": [
+                "Popover as UISDKPopover",
+                "PopoverContent as UISDKPopoverContent",
+                "PopoverTrigger as UISDKPopoverTrigger",
+            ],
+        },
+    ]
 
 
 # The sides of a popover, in the order of the Literal its field holds: Var

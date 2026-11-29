@@ -30,6 +30,10 @@ HYDRATED = "hydrated"
 HYDRATION_STEP = "hydrates with no warnings"
 
 VIEWPORT = {"width": 1280, "height": 720}
+# How long an action or a wait of a step waits by default, and loading its
+# page, in milliseconds.
+STEP_TIMEOUT = 10_000
+NAVIGATION_TIMEOUT = 30_000
 
 # Elements that have no end tag, so they never hold another.
 _VOID = frozenset({
@@ -294,6 +298,11 @@ def _check(
     )
     try:
         page = run._page = context.new_page()
+        # A step that fails by design, as the allowlist says, ends at the first
+        # wait that fails: not at Playwright's 30 seconds, but at a wait long
+        # enough for a page under load. Loading the page keeps those 30.
+        page.set_default_timeout(STEP_TIMEOUT)
+        page.set_default_navigation_timeout(NAVIGATION_TIMEOUT)
         page.on("console", lambda message: _record(run.problems, message))
         page.on("pageerror", lambda error: run.problems.append(f"error: {error}"))
         page.goto(url)

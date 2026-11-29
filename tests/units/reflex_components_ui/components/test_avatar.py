@@ -20,9 +20,9 @@ def test_avatar_fallback_alone(ui_plugin: UIPlugin):
     """An avatar without an image is the parts of UI SDK, and its fallback alone."""
     component = rx.ui.avatar(fallback="R", size="5", variant="solid")
     assert tree(component.render()) == (
-        "Avatar",
+        "UISDKAvatar",
         ["className:sx_119fa60175_c"],
-        [("AvatarFallback", ["className:sx_9cf1bef94d_c"], ['"R"'])],
+        [("UISDKAvatarFallback", ["className:sx_9cf1bef94d_c"], ['"R"'])],
     )
 
 
@@ -32,12 +32,12 @@ def test_avatar_image_and_its_fallback(
     """An avatar with an image has its fallback, which UI SDK shows until the image has loaded, then the image, which is all there is once it has."""
     component = rx.ui.avatar(src="/me.png", fallback="RX", alt="Me", radius="full")
     assert tree(component.render()) == (
-        "Avatar",
+        "UISDKAvatar",
         ['className:sx_eecdbf58c4_c + " " + reflexUIClasses_4c7cd6a7ce'],
         [
-            ("AvatarFallback", ["className:sx_46859d4f4b_c"], ['"RX"']),
+            ("UISDKAvatarFallback", ["className:sx_46859d4f4b_c"], ['"RX"']),
             (
-                "AvatarImage",
+                "UISDKAvatarImage",
                 ['alt:"Me"', "className:sx_9b569d2d23_c", 'src:"/me.png"'],
                 [],
             ),
@@ -63,11 +63,11 @@ def test_avatar_fallback_bound_to_state(ui_plugin: UIPlugin):
     component = rx.ui.avatar(fallback=AvatarState.initials)
     initials = f"{AvatarState.initials!s}"
     assert tree(component.render()) == (
-        "Avatar",
+        "UISDKAvatar",
         ["className:sx_eecdbf58c4_c"],
         [
             (
-                "AvatarFallback",
+                "UISDKAvatarFallback",
                 [
                     "className:sx_cc3b8d15e3_c",
                     f'"data-letters":pyStrLength({initials})',
@@ -88,8 +88,8 @@ def test_avatar_imports_ui_sdk(ui_plugin: UIPlugin):
     } == {
         "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
         "@ui-sdk/react@0.1.0-beta.17/avatar": [
-            ImportVar(tag="Avatar"),
-            ImportVar(tag="AvatarFallback"),
-            ImportVar(tag="AvatarImage"),
+            ImportVar(tag="Avatar", alias="UISDKAvatar"),
+            ImportVar(tag="AvatarFallback", alias="UISDKAvatarFallback"),
+            ImportVar(tag="AvatarImage", alias="UISDKAvatarImage"),
         ],
     }

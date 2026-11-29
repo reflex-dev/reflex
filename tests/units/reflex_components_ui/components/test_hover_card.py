@@ -26,18 +26,18 @@ def test_hover_card(ui_plugin: UIPlugin):
         close_delay=50,
     )
     assert tree(component.render()) == (
-        "HoverCard",
+        "UISDKHoverCard",
         ["closeDelay:50", "defaultOpen:true", "delay:200"],
         [
             (
-                "HoverCardTrigger",
+                "UISDKHoverCardTrigger",
                 [
                     'render:(jsx(ReactRouterLink, ({to:"https://radix-ui.com"}), "Radix"))'
                 ],
                 [],
             ),
             (
-                "HoverCardContent",
+                "UISDKHoverCardContent",
                 [
                     'align:"start"',
                     "className:sx_b74f469818_c",
@@ -109,9 +109,9 @@ def test_hover_card_imports_ui_sdk(ui_plugin: UIPlugin):
     } == {
         "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
         "@ui-sdk/react@0.1.0-beta.17/hover-card": [
-            ImportVar(tag="HoverCard"),
-            ImportVar(tag="HoverCardTrigger"),
-            ImportVar(tag="HoverCardContent"),
+            ImportVar(tag="HoverCard", alias="UISDKHoverCard"),
+            ImportVar(tag="HoverCardTrigger", alias="UISDKHoverCardTrigger"),
+            ImportVar(tag="HoverCardContent", alias="UISDKHoverCardContent"),
         ],
     }
 

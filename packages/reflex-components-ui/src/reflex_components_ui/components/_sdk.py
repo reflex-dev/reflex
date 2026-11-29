@@ -85,6 +85,10 @@ class SDKPart(UIComponent):
         # The element the part renders as, through the `render` prop.
         self._child: Component | None = None
         super()._post_init(*args, **kwargs)
+        # Imported under a name of its own: Radix Themes and Base UI export
+        # parts named as UI SDK's, such as `Popover`, and a page may hold both.
+        if self.library:
+            self.alias = f"UISDK{self.tag}"
 
     def _set_slot(self) -> None:
         """Leave ``as_child`` to UI SDK, which renders a part as its child through ``render``."""

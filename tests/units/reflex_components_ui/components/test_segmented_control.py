@@ -80,7 +80,7 @@ def test_segmented_control(ui_plugin: UIPlugin):
         id="views",
     )
     assert tree(component.render()) == (
-        "SegmentedControl",
+        "UISDKSegmentedControl",
         [
             (
                 'className:sx_bf2c61f2b5_c + " " + reflexUIClasses_e201574881 + " " + '
@@ -93,7 +93,7 @@ def test_segmented_control(ui_plugin: UIPlugin):
         ],
         [
             (
-                "SegmentedControlItem",
+                "UISDKSegmentedControlItem",
                 [
                     "className:sx_c3ab422107_c",
                     '"data-rx-segmented-item":""',
@@ -104,7 +104,7 @@ def test_segmented_control(ui_plugin: UIPlugin):
                 [SEPARATOR, _text("One")],
             ),
             (
-                "SegmentedControlItem",
+                "UISDKSegmentedControlItem",
                 [
                     "className:sx_f1f474e393_c",
                     '"data-rx-segmented-item":""',
@@ -231,7 +231,7 @@ def test_segmented_control_imports_ui_sdk(ui_plugin: UIPlugin):
     } == {
         "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
         "@ui-sdk/react@0.1.0-beta.17/segmented-control": [
-            ImportVar(tag="SegmentedControl"),
-            ImportVar(tag="SegmentedControlItem"),
+            ImportVar(tag="SegmentedControl", alias="UISDKSegmentedControl"),
+            ImportVar(tag="SegmentedControlItem", alias="UISDKSegmentedControlItem"),
         ],
     }

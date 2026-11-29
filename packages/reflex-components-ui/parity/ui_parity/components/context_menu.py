@@ -110,22 +110,35 @@ def _right_click(page: Page, target: Locator, point: Point) -> None:
 def open_from_keyboard(page: Page, area: Locator) -> None:
     """Ask for the context menu of a focused area from the keyboard.
 
-    Shift+F10 asks for it, and so does the context-menu key: an engine that
-    does not send a ``contextmenu`` for the one is given the other.
+    Shift+F10 asks for it, and so does the context-menu key. The keys
+    Playwright presses in Firefox and WebKit send no ``contextmenu``, so where
+    neither opens a menu the area is sent the ``contextmenu`` a browser sends
+    for them: of the main button, as from no pointer, at its middle.
 
     Args:
         page: The page.
         area: The area.
     """
     area.focus()
-    page.keyboard.press("Shift+F10")
-    shown = f"document.querySelectorAll('{SHOWN}').length"
-    try:
-        # Long enough for a page under load to open the menu: a second key
-        # would ask for another one.
-        page.wait_for_function(f"{shown} > 0", timeout=2000)
-    except PlaywrightTimeoutError:
-        page.keyboard.press("ContextMenu")
+    shown = f"document.querySelectorAll('{SHOWN}').length > 0"
+    for key in ("Shift+F10", "ContextMenu"):
+        page.keyboard.press(key)
+        try:
+            # Long enough for a page under load to open the menu: another
+            # key would ask for another one.
+            page.wait_for_function(shown, timeout=2000)
+        except PlaywrightTimeoutError:
+            continue
+        return
+    box = area.bounding_box()
+    assert box is not None
+    area.dispatch_event(
+        "contextmenu",
+        {
+            "clientX": box["x"] + box["width"] / 2,
+            "clientY": box["y"] + box["height"] / 2,
+        },
+    )
 
 
 def _keys(page: Page, target: Locator, point: Point) -> None:

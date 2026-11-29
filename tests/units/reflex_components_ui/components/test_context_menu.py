@@ -61,16 +61,16 @@ def test_context_menu(ui_plugin: UIPlugin):
     item = "className:sx_5c93cdaf19_c"
     value = component.children[1].children[0].children[0].children[1]._key  # pyright: ignore[reportAttributeAccessIssue]
     assert tree(component.render()) == (
-        "Menu",
+        "UISDKMenu",
         ["loop:false", "modal:false"],
         [
             (
-                "MenuContextTrigger",
+                "UISDKMenuContextTrigger",
                 ["disabled:true", 'render:(jsx("div", ({}), "Area"))'],
                 [],
             ),
             (
-                "MenuContent",
+                "UISDKMenuContent",
                 [
                     'align:"start"',
                     "alignOffset:-4",
@@ -81,9 +81,9 @@ def test_context_menu(ui_plugin: UIPlugin):
                 ],
                 [
                     _scrolled(
-                        ("MenuItem", [item], ['"Copy"']),
+                        ("UISDKMenuItem", [item], ['"Copy"']),
                         (
-                            "MenuCheckboxItem",
+                            "UISDKMenuCheckboxItem",
                             [
                                 item,
                                 "closeOnSelect:true",
@@ -101,14 +101,14 @@ def test_context_menu(ui_plugin: UIPlugin):
                             ],
                         ),
                         ('"div"', ["className:sx_b13742d240_c"], ['"View"']),
-                        ("MenuGroup", [], [("MenuItem", [item], ['"Zoom"'])]),
-                        ("MenuSeparator", ["className:sx_834f03d11d_c"], []),
+                        ("UISDKMenuGroup", [], [("UISDKMenuItem", [item], ['"Zoom"'])]),
+                        ("UISDKMenuSeparator", ["className:sx_834f03d11d_c"], []),
                         (
-                            "MenuSub",
+                            "UISDKMenuSub",
                             ["loop:false"],
                             [
                                 (
-                                    "MenuSubTrigger",
+                                    "UISDKMenuSubTrigger",
                                     [item],
                                     [
                                         '"Share"',
@@ -120,14 +120,14 @@ def test_context_menu(ui_plugin: UIPlugin):
                                     ],
                                 ),
                                 (
-                                    "MenuSubContent",
+                                    "UISDKMenuSubContent",
                                     [
                                         "alignOffset:-4",
                                         "className:sx_94fcdb63b8_c",
                                         "collisionPadding:10",
                                         "sideOffset:1",
                                     ],
-                                    [_scrolled(("MenuItem", [item], ['"Email"']))],
+                                    [_scrolled(("UISDKMenuItem", [item], ['"Email"']))],
                                 ),
                             ],
                         ),
@@ -237,7 +237,7 @@ def test_context_menu_radio_group_hears_no_change_of_its_own(ui_plugin: UIPlugin
     group = rx.ui.context_menu.radio_group(
         rx.el.input(type="checkbox"), value=GridState.unit, on_change=GridState.set_unit
     )
-    assert (group.render()["name"], group.render()["props"]) == ("MenuGroup", [])
+    assert (group.render()["name"], group.render()["props"]) == ("UISDKMenuGroup", [])
 
 
 def test_context_menu_imports_ui_sdk(ui_plugin: UIPlugin):
@@ -255,11 +255,11 @@ def test_context_menu_imports_ui_sdk(ui_plugin: UIPlugin):
     } == {
         "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
         MENU: [
-            ImportVar(tag="Menu"),
-            ImportVar(tag="MenuContextTrigger"),
-            ImportVar(tag="MenuContent"),
-            ImportVar(tag="MenuItem"),
-            ImportVar(tag="MenuCheckboxItem"),
+            ImportVar(tag="Menu", alias="UISDKMenu"),
+            ImportVar(tag="MenuContextTrigger", alias="UISDKMenuContextTrigger"),
+            ImportVar(tag="MenuContent", alias="UISDKMenuContent"),
+            ImportVar(tag="MenuItem", alias="UISDKMenuItem"),
+            ImportVar(tag="MenuCheckboxItem", alias="UISDKMenuCheckboxItem"),
         ],
     }
 

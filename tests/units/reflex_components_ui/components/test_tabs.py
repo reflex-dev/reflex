@@ -40,7 +40,7 @@ def _trigger(text: str, class_name: str, *props: str) -> dict[str, Any]:
         The render.
     """
     return {
-        "name": "TabsTab",
+        "name": "UISDKTabsTab",
         "props": [f"className:{class_name}", *props],
         "children": [
             {
@@ -82,7 +82,7 @@ def test_tabs(
         id="tabs",
     )
     assert component.render() == {
-        "name": "Tabs",
+        "name": "UISDKTabs",
         "props": [
             'activation:"manual"',
             "className:sx_293eff2a48_c",
@@ -95,7 +95,7 @@ def test_tabs(
         ],
         "children": [
             {
-                "name": "TabsList",
+                "name": "UISDKTabsList",
                 "props": ['"aria-orientation":"vertical"', "className:sx_52bb344f95_c"],
                 "children": [
                     _trigger(
@@ -114,12 +114,12 @@ def test_tabs(
                 ],
             },
             {
-                "name": "TabsPanel",
+                "name": "UISDKTabsPanel",
                 "props": ["className:sx_f078fdbeec_c", 'value:"one"'],
                 "children": [{"contents": '"First"'}],
             },
             {
-                "name": "TabsPanel",
+                "name": "UISDKTabsPanel",
                 "props": [
                     "className:sx_dd03223cd1_c",
                     'id:"panel"',
@@ -187,10 +187,10 @@ def test_tabs_import_ui_sdk(ui_plugin: UIPlugin):
     } == {
         "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
         TABS: [
-            ImportVar(tag="Tabs"),
-            ImportVar(tag="TabsList"),
-            ImportVar(tag="TabsTab"),
-            ImportVar(tag="TabsPanel"),
+            ImportVar(tag="Tabs", alias="UISDKTabs"),
+            ImportVar(tag="TabsList", alias="UISDKTabsList"),
+            ImportVar(tag="TabsTab", alias="UISDKTabsTab"),
+            ImportVar(tag="TabsPanel", alias="UISDKTabsPanel"),
         ],
     }
 

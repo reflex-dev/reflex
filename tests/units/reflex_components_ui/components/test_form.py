@@ -73,7 +73,7 @@ def test_form_parts(
         ],
         [
             (
-                "Field",
+                "UISDKField",
                 ["className:sx_7fb5ccb001_c", 'name:"email"'],
                 [
                     (
@@ -102,16 +102,16 @@ def test_form_parts(
                         ],
                     ),
                     (
-                        "FieldError",
+                        "UISDKFieldError",
                         [MESSAGE, 'match:"valueMissing"'],
                         ['"Needed"'],
                     ),
                     ('"span"', [MESSAGE], ['"Always"']),
-                    ("FieldError", [MESSAGE, "match:true"], ['"Forced"']),
+                    ("UISDKFieldError", [MESSAGE, "match:true"], ['"Forced"']),
                 ],
             ),
             # UI SDK shows an error outside a field only when it is forced.
-            ("FieldError", [MESSAGE, 'match:"valueMissing"'], ['"Outside"']),
+            ("UISDKFieldError", [MESSAGE, 'match:"valueMissing"'], ['"Outside"']),
             ('"button"', ['type:"submit"'], ['"Send"']),
         ],
     )
@@ -344,7 +344,7 @@ def test_form_server_errors(
         ],
         [
             (
-                "Field",
+                "UISDKField",
                 [
                     "className:sx_7fb5ccb001_c",
                     f"invalid:({taken} || undefined)",
@@ -363,7 +363,7 @@ def test_form_server_errors(
                         [],
                     ),
                     (
-                        "FieldError",
+                        "UISDKFieldError",
                         [MESSAGE, f'match:({taken} ? true : "valid")'],
                         ['"Taken"'],
                     ),
@@ -394,7 +394,7 @@ def test_form_without_messages(
         ],
         "children": [
             {
-                "name": "Field",
+                "name": "UISDKField",
                 "props": ["className:sx_7fb5ccb001_c", 'name:"notes"'],
                 "children": [
                     {
@@ -473,7 +473,7 @@ def test_form_field_names_its_control(
         server_invalid=True,
     )
     assert tree(field.render()) == (
-        "Field",
+        "UISDKField",
         [
             "className:sx_7fb5ccb001_c",
             "invalid:true",
@@ -487,7 +487,7 @@ def test_form_field_names_its_control(
                 ['"Age"'],
             ),
             (
-                "FieldControl",
+                "UISDKFieldControl",
                 [
                     '"aria-invalid":(true || undefined)',
                     'id:"rx-form-field-4"',
@@ -516,8 +516,8 @@ def test_form_imports_ui_sdk(ui_plugin: UIPlugin):
     } == {
         "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
         "@ui-sdk/react@0.1.0-beta.17/field": [
-            ImportVar(tag="Field"),
-            ImportVar(tag="FieldControl"),
-            ImportVar(tag="FieldError"),
+            ImportVar(tag="Field", alias="UISDKField"),
+            ImportVar(tag="FieldControl", alias="UISDKFieldControl"),
+            ImportVar(tag="FieldError", alias="UISDKFieldError"),
         ],
     }

@@ -163,7 +163,7 @@ def test_button_that_allows_the_system_mode_opens_a_menu(
     component = compiled(rx.ui.color_mode.button(allow_system=True))
     trigger, content = component.render()["children"]
     assert trigger == {
-        "name": "MenuTrigger",
+        "name": "UISDKMenuTrigger",
         "props": [
             (
                 'render:(jsx("button", ({className:sx_7c9bd25a71_c}), (jsx(Fragment, '

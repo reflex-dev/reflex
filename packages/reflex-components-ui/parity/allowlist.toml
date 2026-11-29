@@ -612,13 +612,6 @@ check = "pixels"
 cells = "long-true@open"
 reason = "A menu taller than the room the viewport leaves scrolls. rx.dropdown_menu draws a scrollbar of its own over the items, always shown, and widens the menu by the room it takes. The menu of rx.ui.dropdown_menu scrolls natively: the browser draws the scrollbar, in the colors of Radix, and decides its shape and when it shows."
 
-[[look]]
-component = "dropdown_menu"
-check = "style"
-cells = "long-true@open"
-properties = ["padding-right", "width"]
-reason = "rx.dropdown_menu widens a menu that scrolls by the room its own scrollbar takes. The scrollbar of rx.ui.dropdown_menu is the browser's, which takes the room it needs itself."
-
 [[contract]]
 component = "dropdown_menu"
 step = "Escape closes only the sub-menu, and a choice in it closes both"
@@ -941,3 +934,10 @@ reason = "Space and a click choose an item of rx.ui.segmented_control, a radio b
 component = "accordion"
 step = "Tab stops on every header, and not on a disabled one"
 reason = "UI SDK keeps the header of a disabled item of rx.ui.accordion focusable, and says it is disabled with `aria-disabled`, so that a screen reader finds it: Tab stops on it, and pressing it opens nothing. rx.accordion disables the button of the header, which Tab passes."
+
+[[contract]]
+component = "tabs"
+step = "Tab stops on the selected trigger, then on its panel"
+system = "rx"
+engines = ["firefox"]
+reason = "In Firefox, Shift+Tab from the selected tab of rx.tabs leaves the focus on that tab, where the roving focus of Radix gives it back; in Chromium and WebKit it goes back to the panel before. rx.ui.tabs goes back to the panel before in every engine."

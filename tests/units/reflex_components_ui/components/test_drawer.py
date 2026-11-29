@@ -51,7 +51,7 @@ def test_drawer(ui_plugin: UIPlugin):
         on_animation_end=DrawerState.set_settled,
     )
     assert tree(component.render()) == (
-        "Drawer",
+        "UISDKDrawer",
         [
             "dismissible:false",
             "modal:false",
@@ -64,18 +64,18 @@ def test_drawer(ui_plugin: UIPlugin):
             "snapPoints:[0.5, 1]",
         ],
         [
-            ("DrawerTrigger", ['render:(jsx("button", ({}), "Open"))'], []),
+            ("UISDKDrawerTrigger", ['render:(jsx("button", ({}), "Open"))'], []),
             (
                 "Fragment",
                 [],
                 [
-                    ("DrawerBackdrop", ["className:sx_165a6b083a_c"], []),
+                    ("UISDKDrawerBackdrop", ["className:sx_165a6b083a_c"], []),
                     (
-                        "DrawerContent",
+                        "UISDKDrawerContent",
                         ["className:sx_e2d63de2b0_c"],
                         [
                             (
-                                "DrawerHandle",
+                                "UISDKDrawerHandle",
                                 ["className:sx_c352e99684_c"],
                                 [
                                     (
@@ -88,13 +88,17 @@ def test_drawer(ui_plugin: UIPlugin):
                                     )
                                 ],
                             ),
-                            ("DrawerTitle", ["className:sx_0590ef4057_c"], ['"Files"']),
                             (
-                                "DrawerDescription",
+                                "UISDKDrawerTitle",
+                                ["className:sx_0590ef4057_c"],
+                                ['"Files"'],
+                            ),
+                            (
+                                "UISDKDrawerDescription",
                                 ["className:sx_faadb9eee6_c"],
                                 ['"Yours."'],
                             ),
-                            ("DrawerClose", [], ['"Done"']),
+                            ("UISDKDrawerClose", [], ['"Done"']),
                         ],
                     ),
                 ],

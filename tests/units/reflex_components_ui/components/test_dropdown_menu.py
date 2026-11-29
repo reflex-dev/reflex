@@ -95,12 +95,12 @@ def test_dropdown_menu(ui_plugin: UIPlugin):
     )
     item = "className:sx_5c93cdaf19_c"
     assert _tree(component.render()) == (
-        "Menu",
+        "UISDKMenu",
         ["loop:true", "modal:false"],
         [
-            ("MenuTrigger", ['render:(jsx("button", ({}), "Options"))'], []),
+            ("UISDKMenuTrigger", ['render:(jsx("button", ({}), "Options"))'], []),
             (
-                "MenuContent",
+                "UISDKMenuContent",
                 [
                     'align:"start"',
                     "className:sx_94fcdb63b8_c",
@@ -111,7 +111,7 @@ def test_dropdown_menu(ui_plugin: UIPlugin):
                 [
                     _scrolled(
                         (
-                            "MenuItem",
+                            "UISDKMenuItem",
                             [item, 'label:"edit"'],
                             [
                                 '"Edit"',
@@ -122,13 +122,13 @@ def test_dropdown_menu(ui_plugin: UIPlugin):
                                 ),
                             ],
                         ),
-                        ("MenuSeparator", ["className:sx_834f03d11d_c"], []),
+                        ("UISDKMenuSeparator", ["className:sx_834f03d11d_c"], []),
                         (
-                            "MenuSub",
+                            "UISDKMenuSub",
                             ["loop:false"],
                             [
                                 (
-                                    "MenuSubTrigger",
+                                    "UISDKMenuSubTrigger",
                                     [item],
                                     [
                                         '"More"',
@@ -140,7 +140,7 @@ def test_dropdown_menu(ui_plugin: UIPlugin):
                                     ],
                                 ),
                                 (
-                                    "MenuSubContent",
+                                    "UISDKMenuSubContent",
                                     [
                                         "alignOffset:-4",
                                         "className:sx_94fcdb63b8_c",
@@ -149,7 +149,7 @@ def test_dropdown_menu(ui_plugin: UIPlugin):
                                     ],
                                     [
                                         _scrolled((
-                                            "MenuItem",
+                                            "UISDKMenuItem",
                                             [item, "disabled:true"],
                                             ['"Archive"'],
                                         ))
@@ -255,7 +255,7 @@ def test_dropdown_menu_bound_to_state(ui_plugin: UIPlugin):
         'components___test_dropdown_menu____menu_state.set_shown"'
     )
     assert _tree(component.render()) == (
-        "Menu",
+        "UISDKMenu",
         [
             "loop:false",
             (
@@ -280,7 +280,7 @@ def test_dropdown_menu_bound_to_state(ui_plugin: UIPlugin):
         ],
         [
             (
-                "MenuContent",
+                "UISDKMenuContent",
                 [
                     'align:"start"',
                     "className:sx_cf3c9fe7e2_c",
@@ -290,7 +290,7 @@ def test_dropdown_menu_bound_to_state(ui_plugin: UIPlugin):
                 ],
                 [
                     _scrolled((
-                        "MenuItem",
+                        "UISDKMenuItem",
                         [
                             "className:sx_b9894c01e4_c",
                             (
@@ -321,10 +321,10 @@ def test_dropdown_menu_imports_ui_sdk(ui_plugin: UIPlugin):
     } == {
         "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
         MENU: [
-            ImportVar(tag="Menu"),
-            ImportVar(tag="MenuTrigger"),
-            ImportVar(tag="MenuContent"),
-            ImportVar(tag="MenuItem"),
+            ImportVar(tag="Menu", alias="UISDKMenu"),
+            ImportVar(tag="MenuTrigger", alias="UISDKMenuTrigger"),
+            ImportVar(tag="MenuContent", alias="UISDKMenuContent"),
+            ImportVar(tag="MenuItem", alias="UISDKMenuItem"),
         ],
     }
 

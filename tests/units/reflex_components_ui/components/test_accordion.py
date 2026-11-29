@@ -57,31 +57,31 @@ def test_accordion(ui_plugin: UIPlugin):
     trigger = 'className:"AccordionTrigger " + sx_670a53a6b1_c'
     panel = 'className:"AccordionContent " + sx_b87df07e92_c'
     assert tree(component.render()) == (
-        "Accordion",
+        "UISDKAccordion",
         ["className:sx_07523392e3_c", "collapsible:false", 'defaultValue:["a"]'],
         [
             (
-                "AccordionItem",
+                "UISDKAccordionItem",
                 [item, '"data-rx-accordion-item":""', 'value:"a"'],
                 [
                     (
-                        "AccordionHeader",
+                        "UISDKAccordionHeader",
                         [header],
-                        [("AccordionTrigger", [trigger], ['"One"', _chevron()])],
+                        [("UISDKAccordionTrigger", [trigger], ['"One"', _chevron()])],
                     ),
-                    ("AccordionPanel", [panel], ['"1"']),
+                    ("UISDKAccordionPanel", [panel], ['"1"']),
                 ],
             ),
             (
-                "AccordionItem",
+                "UISDKAccordionItem",
                 [item, '"data-rx-accordion-item":""', "disabled:true", 'value:"b"'],
                 [
                     (
-                        "AccordionHeader",
+                        "UISDKAccordionHeader",
                         [header],
-                        [("AccordionTrigger", [trigger], ['"Two"'])],
+                        [("UISDKAccordionTrigger", [trigger], ['"Two"'])],
                     ),
-                    ("AccordionPanel", [panel], ['"2"']),
+                    ("UISDKAccordionPanel", [panel], ['"2"']),
                 ],
             ),
         ],
@@ -213,11 +213,11 @@ def test_accordion_imports_ui_sdk(ui_plugin: UIPlugin):
     } == {
         "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
         "@ui-sdk/react@0.1.0-beta.17/accordion": [
-            ImportVar(tag="Accordion"),
-            ImportVar(tag="AccordionItem"),
-            ImportVar(tag="AccordionHeader"),
-            ImportVar(tag="AccordionTrigger"),
-            ImportVar(tag="AccordionPanel"),
+            ImportVar(tag="Accordion", alias="UISDKAccordion"),
+            ImportVar(tag="AccordionItem", alias="UISDKAccordionItem"),
+            ImportVar(tag="AccordionHeader", alias="UISDKAccordionHeader"),
+            ImportVar(tag="AccordionTrigger", alias="UISDKAccordionTrigger"),
+            ImportVar(tag="AccordionPanel", alias="UISDKAccordionPanel"),
         ],
     }
 

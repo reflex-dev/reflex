@@ -27,13 +27,13 @@ def _parts(control: str, track: str, fill: str, area: str, *thumbs: Any) -> Any:
     """
     return [
         (
-            "SliderControl",
+            "UISDKSliderControl",
             [f"className:{control}"],
             [
                 (
-                    "SliderTrack",
+                    "UISDKSliderTrack",
                     [f"className:{track}"],
-                    [("SliderIndicator", [f"className:{fill}"], [])],
+                    [("UISDKSliderIndicator", [f"className:{fill}"], [])],
                 ),
                 ('"span"', [f"className:{area}"], list(thumbs)),
             ],
@@ -55,7 +55,7 @@ def test_slider(ui_plugin: UIPlugin):
         step=5,
     )
     assert tree(slider.render()) == (
-        "Slider",
+        "UISDKSlider",
         [
             "className:sx_cf9e3f467c_c",
             "defaultValue:[40]",
@@ -72,7 +72,7 @@ def test_slider(ui_plugin: UIPlugin):
             "sx_cb84de2a22_c",
             "sx_303e2c1e35_c",
             (
-                "SliderThumb",
+                "UISDKSliderThumb",
                 ['"aria-label":"Volume"', "className:sx_3ebcf889ae_c", "index:0"],
                 [],
             ),
@@ -87,7 +87,7 @@ def test_slider_with_several_thumbs(ui_plugin: UIPlugin):
     )
     thumb = "className:sx_fb79566a6a_c"
     assert tree(slider.render()) == (
-        "Slider",
+        "UISDKSlider",
         [
             '"aria-label":"Span"',
             "className:sx_7a1da8ae44_c",
@@ -100,8 +100,8 @@ def test_slider_with_several_thumbs(ui_plugin: UIPlugin):
             "sx_1b5891cf0a_c",
             "sx_71e44b49d0_c",
             "sx_ec96b33674_c",
-            ("SliderThumb", ['"aria-label":"Minimum"', thumb, "index:0"], []),
-            ("SliderThumb", ['"aria-label":"Maximum"', thumb, "index:1"], []),
+            ("UISDKSliderThumb", ['"aria-label":"Minimum"', thumb, "index:0"], []),
+            ("UISDKSliderThumb", ['"aria-label":"Maximum"', thumb, "index:1"], []),
         ),
     )
     three = rx.ui.slider(default_value=[1, 2, 3])
@@ -215,10 +215,10 @@ def test_slider_imports_ui_sdk(ui_plugin: UIPlugin):
     } == {
         "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
         "@ui-sdk/react@0.1.0-beta.17/slider": [
-            ImportVar(tag="Slider"),
-            ImportVar(tag="SliderControl"),
-            ImportVar(tag="SliderTrack"),
-            ImportVar(tag="SliderIndicator"),
-            ImportVar(tag="SliderThumb"),
+            ImportVar(tag="Slider", alias="UISDKSlider"),
+            ImportVar(tag="SliderControl", alias="UISDKSliderControl"),
+            ImportVar(tag="SliderTrack", alias="UISDKSliderTrack"),
+            ImportVar(tag="SliderIndicator", alias="UISDKSliderIndicator"),
+            ImportVar(tag="SliderThumb", alias="UISDKSliderThumb"),
         ],
     }

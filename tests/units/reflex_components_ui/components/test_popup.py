@@ -14,12 +14,12 @@ KEY = 'key:"a"'
 @pytest.mark.parametrize(
     ("root", "name", "props"),
     [
-        (rx.ui.popover.root, "Popover", [KEY]),
-        (rx.ui.dropdown_menu.root, "Menu", [KEY, "loop:false"]),
-        (rx.ui.dropdown_menu.sub, "MenuSub", [KEY, "loop:false"]),
-        (rx.ui.context_menu.root, "Menu", [KEY, "loop:false"]),
-        (rx.ui.context_menu.sub, "MenuSub", [KEY, "loop:false"]),
-        (rx.ui.hover_card.root, "HoverCard", ["closeDelay:150", "delay:200", KEY]),
+        (rx.ui.popover.root, "UISDKPopover", [KEY]),
+        (rx.ui.dropdown_menu.root, "UISDKMenu", [KEY, "loop:false"]),
+        (rx.ui.dropdown_menu.sub, "UISDKMenuSub", [KEY, "loop:false"]),
+        (rx.ui.context_menu.root, "UISDKMenu", [KEY, "loop:false"]),
+        (rx.ui.context_menu.sub, "UISDKMenuSub", [KEY, "loop:false"]),
+        (rx.ui.hover_card.root, "UISDKHoverCard", ["closeDelay:150", "delay:200", KEY]),
     ],
 )
 def test_a_popup_in_a_list_keeps_its_key(
