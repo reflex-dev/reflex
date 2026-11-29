@@ -490,17 +490,22 @@ def _difference(
 
 
 def _merge_dynamic(
+    name: str,
     table: _Table,
     keys: tuple[str | None, ...],
     bound: dict[int, Var],
+    responsive: dict[int, Mapping[str, Any]] | None,
     layers: list[Layer],
 ) -> tuple[dict[str, LoweredValue], tuple[Alternatives, ...]]:
     """Merge the styles of an element some of whose props are bound to state.
 
     Args:
+        name: The display name of the component, for error messages.
         table: The lowered style table.
         keys: The value of each consulted prop, None for the bound ones.
         bound: The Var of each bound prop, by its position in ``keys``.
+        responsive: The value per breakpoint of each responsive prop, by its
+            position in ``keys``, which meets each value of the bound props.
         layers: The lowered layout props and user style.
 
     Returns:
@@ -520,7 +525,10 @@ def _merge_dynamic(
         chosen = list(keys)
         for position, value in assigned.items():
             chosen[position] = value
-        props = dict(table.resolve(tuple(chosen)))
+        choice = tuple(chosen)
+        props = dict(table.resolve(choice))
+        if responsive is not None:
+            apply_layer(props, _responsive_layer(name, table, choice, responsive))
         for layer in layers:
             apply_layer(props, layer)
         return props
@@ -664,9 +672,7 @@ def _merge(
             part: _merge(name, inner, props, None, None) for part, inner in table.parts
         }
 
-    layers = (
-        [] if responsive is None else [_responsive_layer(name, table, keys, responsive)]
-    )
+    layers = []
     if layout:
         layers.append(lower_layer(name, None, layout))
     inline = None
@@ -684,10 +690,12 @@ def _merge(
 
     if bound is None:
         merged_props = dict(table.resolve(keys))
+        if responsive is not None:
+            apply_layer(merged_props, _responsive_layer(name, table, keys, responsive))
         for layer in layers:
             apply_layer(merged_props, layer)
         return Merged(finish(merged_props, inline), (), parts)
-    merged_props, dynamic = _merge_dynamic(table, keys, bound, layers)
+    merged_props, dynamic = _merge_dynamic(name, table, keys, bound, responsive, layers)
     return Merged(finish(merged_props, inline), dynamic, parts)
 
 

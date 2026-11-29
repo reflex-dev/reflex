@@ -703,6 +703,35 @@ def test_default_of_the_table_is_what_a_state_bound_prop_falls_back_to():
     }
 
 
+def test_compound_style_of_a_state_bound_prop_applies_at_each_breakpoint():
+    """A value per breakpoint meets each value of a prop bound to state."""
+    merged = merge(
+        "rx.ui.card",
+        RESPONSIVE_TABLE,
+        {"size": rx.breakpoints(initial="1", md="3"), "tone": LOADING},
+    )
+    assert merged == Merged(
+        Lowered({
+            "display": "block",
+            "color": {"default": "red", PROP_MD: HOVERED},
+            "height": {"default": "1px", PROP_MD: "3px"},
+        }),
+        (
+            Alternatives(
+                ("tone",),
+                (LOADING,),
+                {
+                    ("true",): Lowered({
+                        "opacity": "0.5",
+                        "width": {PROP_MD: "9px"},
+                    })
+                },
+            ),
+        ),
+        {"icon": Merged(Lowered({"width": {"default": "1em", PROP_MD: "3em"}}))},
+    )
+
+
 @pytest.mark.parametrize(
     ("props", "message"),
     [
