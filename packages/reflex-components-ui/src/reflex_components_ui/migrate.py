@@ -53,6 +53,8 @@ _THEME_OPTIONS = frozenset((
 _RADIX_MODULES = ("reflex_components_radix", "reflex.components.radix")
 # A class name of Radix Themes in a string or a stylesheet.
 _RADIX_CLASS = re.compile(r"(?<![\w-])\.?(rt-[A-Za-z][\w-]*)")
+# A number written as a string, other than zero.
+_BARE_NUMBER = re.compile(r"-?(?:[1-9]\d*(?:\.\d+)?|0?\.\d*[1-9]\d*)")
 # The calls of rx whose value is a Var, whatever their arguments.
 _VAR_CALLS = frozenset(("cond", "match"))
 
@@ -305,6 +307,44 @@ def _probe(
     except Exception:
         return None
     return None
+
+
+@cache
+def _bare_lengths(names: tuple[str, ...], args: Any, kwargs: Any) -> tuple[str, ...]:
+    """Find the lengths a prop gives without a unit, which StyleX makes pixels.
+
+    Args:
+        names: The component.
+        args: Its literal children, frozen.
+        kwargs: The prop, a frozen dict.
+
+    Returns:
+        The camelCase properties the prop gives a number written as a string,
+        such as ``"4"``, that are lengths: the browser drops such a value of
+        rx, and StyleX compiles it to ``4px``.
+    """
+    from reflex_components_ui.style.emit import UNITLESS
+
+    def numbers(value: Any) -> bool:
+        if value.__class__ is dict:
+            return any(numbers(item) for item in value.values())
+        return value.__class__ is str and _BARE_NUMBER.fullmatch(value) is not None
+
+    try:
+        with _quiet():
+            create = _resolve("reflex_components_ui", names)
+            style = create(*_thaw(args), **_thaw(kwargs))._element_styles().style.style
+            base = create(*_thaw(args))._element_styles().style.style
+    except Exception:
+        return ()
+    return tuple(
+        prop
+        for prop, value in style.items()
+        if prop not in UNITLESS
+        and not prop.startswith("--")
+        and base.get(prop) != value
+        and numbers(value)
+    )
 
 
 def _freeze(value: Any) -> Any:
@@ -1106,6 +1146,16 @@ class _Analysis:
         if exact:
             self._important(source, at, value)
         if message is None:
+            if exact and _bare_lengths(names, args, _freeze(kwargs)):
+                written = source.text(node)
+                source.report(
+                    at,
+                    "unit",
+                    f"{key}={written} gives a length without a unit, which is not "
+                    "valid CSS: the browser drops it from rx, and rx.ui compiles it "
+                    "to pixels. Remove it to keep the page as it is, or give it a "
+                    "unit.",
+                )
             return
         spacing = key in _SPACING_SHORTHANDS and not _declares(names, key)
         if not spacing:
