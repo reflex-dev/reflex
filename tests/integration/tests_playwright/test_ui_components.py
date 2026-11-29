@@ -127,8 +127,47 @@ WAVE_MEMO_DECLARATIONS = [
 # What the color mode button and switch of the panel page declare in the
 # module of the components the compile memoizes.
 PANEL_MEMO_DECLARATIONS = [
-    'const sx_27b6901346 = stylex.create({ s: {"marginTop": "0", "marginRight": "0", "marginBottom": "0", "marginLeft": "0", "paddingTop": "6px", "paddingRight": "6px", "paddingBottom": "6px", "paddingLeft": "6px", "borderTopWidth": "0", "borderRightWidth": "0", "borderBottomWidth": "0", "borderLeftWidth": "0", "borderTopStyle": "none", "borderRightStyle": "none", "borderBottomStyle": "none", "borderLeftStyle": "none", "backgroundColor": "transparent", "backgroundImage": "none", "appearance": "none", "boxSizing": "border-box", "fontSize": "inherit", "lineHeight": "inherit", "letterSpacing": "inherit", "fontWeight": "normal", "textTransform": "inherit", "textIndent": "initial", "textShadow": "inherit", "wordSpacing": "inherit", "cursor": {"default": "inherit", ":where(button)": "var(--cursor-button)", ":any-link": "var(--cursor-link)", "[data-disabled]": "var(--cursor-disabled)", ":hover": "pointer"}, "outlineStyle": {"default": "none", "@media (pointer: coarse)": {":active:not([data-state=\'open\'], [data-disabled], :focus-visible)": "solid"}, ":focus-visible:not([data-disabled])": "solid"}, "WebkitTapHighlightColor": "transparent", "display": "inline-flex", "alignItems": "center", "justifyContent": "center", "flexShrink": 0, "userSelect": "none", "verticalAlign": "top", "fontFamily": "var(--default-font-family)", "fontStyle": "normal", "textAlign": "center", "--spinner-opacity": {"[data-disabled]": "1"}, "--base-button-classic-active-padding-top": "2px", "--base-button-height": "var(--space-6)", "borderRadius": "max(var(--radius-2), var(--radius-full))", "color": "inherit", "filter": {":active:not([data-state=\'open\'])": "var(--rx-if-light, brightness(0.92) saturate(1.1)) var(--rx-if-dark, brightness(1.08))", "[data-disabled]": "none"}, "outlineWidth": {"@media (pointer: coarse)": {":active:not([data-state=\'open\'], [data-disabled], :focus-visible)": "0.5em"}, ":focus-visible:not([data-disabled])": "2px"}, "outlineColor": {"@media (pointer: coarse)": {":active:not([data-state=\'open\'], [data-disabled], :focus-visible)": "var(--accent-a4)"}, ":focus-visible:not([data-disabled])": "var(--focus-8)"}, "outlineOffset": {"@media (pointer: coarse)": {":active:not([data-state=\'open\'], [data-disabled], :focus-visible)": "0"}, ":focus-visible:not([data-disabled])": "2px"}, "height": "var(--base-button-height)", "width": "var(--base-button-height)", "position": "fixed", "bottom": "2rem", "left": "2rem", "zIndex": "20"} });',
-    "const sx_27b6901346_c = stylex.props(sx_27b6901346.s).className;",
+    (
+        'const sx_ae10f35bc3 = stylex.create({ s: {"marginTop": "0", "marginR'
+        'ight": "0", "marginBottom": "0", "marginLeft": "0", "paddingTop": "6'
+        'px", "paddingRight": "6px", "paddingBottom": "6px", "paddingLeft": "'
+        '6px", "borderTopWidth": "0", "borderRightWidth": "0", "borderBottomW'
+        'idth": "0", "borderLeftWidth": "0", "borderTopStyle": "none", "borde'
+        'rRightStyle": "none", "borderBottomStyle": "none", "borderLeftStyle"'
+        ': "none", "backgroundColor": "transparent", "backgroundImage": "none'
+        '", "appearance": "none", "boxSizing": "border-box", "fontSize": "inh'
+        'erit", "lineHeight": "inherit", "letterSpacing": "inherit", "fontWei'
+        'ght": "normal", "textTransform": "inherit", "textIndent": "initial",'
+        ' "textShadow": "inherit", "wordSpacing": "inherit", "cursor": {"defa'
+        'ult": "inherit", ":where(button)": "var(--cursor-button)", ":any-lin'
+        'k": "var(--cursor-link)", "[data-disabled]": "var(--cursor-disabled)'
+        '", ":hover": "pointer"}, "outlineStyle": {"default": "none", "@media'
+        " (pointer: coarse)\": {\":active:not(:is([data-state='open'], [data-op"
+        'en]), [data-disabled], :focus-visible)": "solid"}, ":focus-visible:n'
+        'ot([data-disabled])": "solid"}, "WebkitTapHighlightColor": "transpar'
+        'ent", "display": "inline-flex", "alignItems": "center", "justifyCont'
+        'ent": "center", "flexShrink": 0, "userSelect": "none", "verticalAlig'
+        'n": "top", "fontFamily": "var(--default-font-family)", "fontStyle": '
+        '"normal", "textAlign": "center", "--spinner-opacity": {"[data-disabl'
+        'ed]": "1"}, "--base-button-classic-active-padding-top": "2px", "--ba'
+        'se-button-height": "var(--space-6)", "borderRadius": "max(var(--radi'
+        'us-2), var(--radius-full))", "color": "inherit", "filter": {":active'
+        ":not(:is([data-state='open'], [data-open]))\": \"var(--rx-if-light, br"
+        'ightness(0.92) saturate(1.1)) var(--rx-if-dark, brightness(1.08))", '
+        '"[data-disabled]": "none"}, "outlineWidth": {"@media (pointer: coars'
+        "e)\": {\":active:not(:is([data-state='open'], [data-open]), [data-disa"
+        'bled], :focus-visible)": "0.5em"}, ":focus-visible:not([data-disable'
+        'd])": "2px"}, "outlineColor": {"@media (pointer: coarse)": {":active'
+        ":not(:is([data-state='open'], [data-open]), [data-disabled], :focus-"
+        'visible)": "var(--accent-a4)"}, ":focus-visible:not([data-disabled])'
+        '": "var(--focus-8)"}, "outlineOffset": {"@media (pointer: coarse)": '
+        "{\":active:not(:is([data-state='open'], [data-open]), [data-disabled]"
+        ', :focus-visible)": "0"}, ":focus-visible:not([data-disabled])": "2p'
+        'x"}, "height": "var(--base-button-height)", "width": "var(--base-but'
+        'ton-height)", "position": "fixed", "bottom": "2rem", "left": "2rem",'
+        ' "zIndex": "20"} });'
+    ),
+    "const sx_ae10f35bc3_c = stylex.props(sx_ae10f35bc3.s).className;",
     'const sx_fd86994bd3 = stylex.create({ s: {"appearance": "none", "marginTop": "0", "marginRight": "0", "marginBottom": "0", "marginLeft": "0", "paddingTop": "0", "paddingRight": "0", "paddingBottom": "0", "paddingLeft": "0", "borderTopWidth": "0", "borderRightWidth": "0", "borderBottomWidth": "0", "borderLeftWidth": "0", "borderTopStyle": "none", "borderRightStyle": "none", "borderBottomStyle": "none", "borderLeftStyle": "none", "backgroundColor": {"default": "transparent", "::before": {"default": "var(--gray-a3)", ":active:not(:disabled)": "var(--gray-a4)"}, "::after": {"default": "white", ":disabled": "var(--gray-2)"}}, "backgroundImage": {"default": "none", "::before": {"default": "linear-gradient(to right, var(--accent-track) 40%, transparent 60%)", ":disabled": "none"}}, "boxSizing": "border-box", "color": "inherit", "fontSize": "inherit", "lineHeight": "inherit", "letterSpacing": "inherit", "fontWeight": "normal", "fontStyle": "normal", "textIndent": "initial", "outlineStyle": {"default": "none", "::before": {":focus-visible": "solid"}}, "outlineWidth": {"default": "medium", "::before": {":focus-visible": "2px"}}, "outlineColor": {"default": "currentcolor", "::before": {":focus-visible": "var(--focus-8)"}}, "outlineOffset": {"default": "0", "::before": {":focus-visible": "2px"}}, "WebkitTapHighlightColor": "transparent", "position": {"default": "relative", "::after": "absolute"}, "display": {"default": "inline-flex", "::before": "block"}, "alignItems": "center", "verticalAlign": "top", "flexShrink": 0, "height": {"default": "var(--line-height, var(--switch-height))", "::before": "var(--switch-height)", "::after": "var(--switch-thumb-size)"}, "--switch-width": "calc(var(--switch-height) * 1.75)", "--switch-thumb-inset": "1px", "--switch-thumb-size": "calc(var(--switch-height) - var(--switch-thumb-inset) * 2)", "--switch-thumb-translate-x": "calc(var(--switch-width) - var(--switch-height))", "cursor": {":disabled": "var(--cursor-disabled)", "::before": {"default": "var(--cursor-switch)", ":disabled": "var(--cursor-disabled)"}}, "mixBlendMode": {":disabled": "var(--rx-if-light, multiply) var(--rx-if-dark, screen)"}, "content": {"::before": "\'\'", "::after": "\'\'"}, "width": {"::before": "var(--switch-width)", "::after": "var(--switch-thumb-size)"}, "borderRadius": {"::before": "var(--switch-border-radius)", "::after": "calc(var(--switch-border-radius) - var(--switch-thumb-inset))"}, "transitionProperty": {"::before": "background-position, background-color, box-shadow, filter", "::after": {"default": "transform, box-shadow", ":disabled": "none"}}, "transitionTimingFunction": {"::before": "linear, ease-in-out, ease-in-out, ease-in-out", "::after": "cubic-bezier(0.45, 0.05, 0.55, 0.95), ease-in-out"}, "transitionDuration": {"::before": {"default": "120ms, 140ms, 140ms, 140ms", ":checked": "160ms, 140ms, 140ms, 140ms", ":active": "30ms"}, "::after": "140ms"}, "backgroundRepeat": {"::before": "no-repeat"}, "backgroundSize": {"::before": "calc(var(--switch-width) * 2 + var(--switch-height)) 100%"}, "backgroundPositionX": {"::before": {"default": "100%", ":checked": "0%"}}, "backgroundPositionY": {"::before": "50%"}, "left": {"::after": "var(--switch-thumb-inset)"}, "transform": {"::after": {":checked": "translateX(var(--switch-thumb-translate-x))"}}, "--switch-height": "calc(var(--space-5) * 5 / 6)", "--switch-border-radius": "max(var(--radius-2), var(--radius-thumb))", "boxShadow": {"::before": {"default": "inset 0 0 0 1px var(--gray-a5)", ":disabled": "inset 0 0 0 1px var(--gray-a3)"}, "::after": {"default": "0 0 1px 1px var(--black-a2), 0 1px 1px var(--black-a1), 0 2px 4px -1px var(--black-a1)", ":checked:not(:disabled)": "0 1px 3px var(--black-a2), 0 2px 4px -1px var(--black-a1), 0 0 0 1px var(--black-a1), 0 0 0 1px var(--accent-a4), -1px 0 1px var(--black-a2)", ":disabled": "0 0 0 1px var(--gray-a2), 0 1px 3px var(--black-a1)"}}, "filter": {"::before": {"default": "none", ":checked:active:not(:disabled)": "var(--rx-if-light, brightness(0.92) saturate(1.1)) var(--rx-if-dark, brightness(1.08))"}}} });',
     "const sx_fd86994bd3_c = stylex.props(sx_fd86994bd3.s).className;",
 ]
@@ -164,97 +203,105 @@ STYLED_MEMO_DECLARATIONS = [
 # each value, and the other is a plain solid button.
 ACTIONS_MEMO_DECLARATIONS = [
     (
-        'const sx_e93db4cb5c = stylex.create({ s: {"marginTop": "0", "marginRight'
-        '": "0", "marginBottom": "0", "marginLeft": "0", "paddingTop": "0", "padd'
-        'ingRight": "var(--space-3)", "paddingBottom": "0", "paddingLeft": "var(-'
-        '-space-3)", "borderTopWidth": "0", "borderRightWidth": "0", "borderBotto'
-        'mWidth": "0", "borderLeftWidth": "0", "borderTopStyle": "none", "borderR'
-        'ightStyle": "none", "borderBottomStyle": "none", "borderLeftStyle": "non'
-        'e", "backgroundColor": {"default": "var(--accent-9)", "@media (hover: ho'
-        'ver)": {":hover:not(:active)": "var(--accent-10)"}, "[data-state=\'open\']'
-        '": "var(--accent-10)", ":active:not([data-state=\'open\'])": "var(--accent'
-        '-10)", "[data-disabled]": "var(--gray-a3)"}'
-        ', "backgroundImage": "none", "appearance": "none", "boxSizing": "border-'
-        'box", "fontSize": "var(--font-size-2)", "lineHeight": "var(--line-height'
-        '-2)", "letterSpacing": "var(--letter-spacing-2)", "fontWeight": "var(--f'
-        'ont-weight-medium)", "textTransform": "inherit", "textIndent": "initial"'
-        ', "textShadow": "inherit", "wordSpacing": "inherit", "cursor": {"default'
-        '": "inherit", ":where(button)": "var(--cursor-button)", ":any-link": "va'
-        'r(--cursor-link)", "[data-disabled]": "var(--cursor-disabled)"}, "outlin'
-        'eStyle": {"default": "none", "@media (pointer: coarse)": {":active:not(['
-        'data-state=\'open\'], [data-disabled], :focus-visible)": "solid"}, ":focus'
-        '-visible:not([data-disabled])": "solid"}, "WebkitTapHighlightColor": "tr'
-        'ansparent", "display": "inline-flex", "alignItems": "center", "justifyCo'
-        'ntent": "center", "flexShrink": 0, "userSelect": "none", "verticalAlign"'
-        ': "top", "fontFamily": "var(--default-font-family)", "fontStyle": "norma'
-        'l", "textAlign": "center", "--spinner-opacity": {"[data-disabled]": "1"}'
-        ', "--base-button-classic-active-padding-top": "2px", "--base-button-heig'
-        'ht": "var(--space-6)", "borderRadius": "max(var(--radius-2), var(--radiu'
-        's-full))", "rowGap": "var(--space-2)", "columnGap": "var(--space-2)", "c'
-        'olor": {"default": "var(--accent-contrast)", "[data-disabled]": "var(--g'
-        'ray-a8)"}, "filter": {":active:not([data-state=\'open\'])": "var(--rx-if-l'
-        "ight, brightness(0.92) saturate(1.1)) var(--rx-if-dark, brightness(1.08)"
-        ')", "[data-disabled]": "none"}, "outlineWidth": {"@media (pointer: coars'
-        "e)\": {\":active:not([data-state='open'], [data-disabled], :focus-visible)"
-        '": "0.5em"}, ":focus-visible:not([data-disabled])": "2px"}, "outlineColo'
-        'r": {"@media (pointer: coarse)": {":active:not([data-state=\'open\'], [dat'
-        'a-disabled], :focus-visible)": "var(--accent-a4)"}, ":focus-visible:not('
-        '[data-disabled])": "var(--focus-8)"}, "outlineOffset": {"@media (pointer'
-        ": coarse)\": {\":active:not([data-state='open'], [data-disabled], :focus-v"
-        'isible)": "0"}, ":focus-visible:not([data-disabled])": "2px"}, "--rx-acc'
-        'ent-text": "var(--accent-12)", "--rx-accent-link": "var(--accent-12)", "'
-        '--rx-accent-link-line": "underline", "--rx-accent-link-line-color": "col'
-        'or-mix(in oklab, var(--accent-a6), var(--gray-a6))", "height": "var(--ba'
-        'se-button-height)", "--rx-icon-opacity": "0.9"}, a0_0: {"position": "rel'
-        'ative"} });'
+        'const sx_046b512a21 = stylex.create({ s: {"marginTop": "0", "marginR'
+        'ight": "0", "marginBottom": "0", "marginLeft": "0", "paddingTop": "0'
+        '", "paddingRight": "var(--space-3)", "paddingBottom": "0", "paddingL'
+        'eft": "var(--space-3)", "borderTopWidth": "0", "borderRightWidth": "'
+        '0", "borderBottomWidth": "0", "borderLeftWidth": "0", "borderTopStyl'
+        'e": "none", "borderRightStyle": "none", "borderBottomStyle": "none",'
+        ' "borderLeftStyle": "none", "backgroundColor": {"default": "var(--ac'
+        'cent-9)", "@media (hover: hover)": {":hover:not(:active)": "var(--ac'
+        'cent-10)"}, ":is([data-state=\'open\'], [data-open])": "var(--accent-1'
+        '0)", ":active:not(:is([data-state=\'open\'], [data-open]))": "var(--ac'
+        'cent-10)", "[data-disabled]": "var(--gray-a3)"}, "backgroundImage": '
+        '"none", "appearance": "none", "boxSizing": "border-box", "fontSize":'
+        ' "var(--font-size-2)", "lineHeight": "var(--line-height-2)", "letter'
+        'Spacing": "var(--letter-spacing-2)", "fontWeight": "var(--font-weigh'
+        't-medium)", "textTransform": "inherit", "textIndent": "initial", "te'
+        'xtShadow": "inherit", "wordSpacing": "inherit", "cursor": {"default"'
+        ': "inherit", ":where(button)": "var(--cursor-button)", ":any-link": '
+        '"var(--cursor-link)", "[data-disabled]": "var(--cursor-disabled)"}, '
+        '"outlineStyle": {"default": "none", "@media (pointer: coarse)": {":a'
+        "ctive:not(:is([data-state='open'], [data-open]), [data-disabled], :f"
+        'ocus-visible)": "solid"}, ":focus-visible:not([data-disabled])": "so'
+        'lid"}, "WebkitTapHighlightColor": "transparent", "display": "inline-'
+        'flex", "alignItems": "center", "justifyContent": "center", "flexShri'
+        'nk": 0, "userSelect": "none", "verticalAlign": "top", "fontFamily": '
+        '"var(--default-font-family)", "fontStyle": "normal", "textAlign": "c'
+        'enter", "--spinner-opacity": {"[data-disabled]": "1"}, "--base-butto'
+        'n-classic-active-padding-top": "2px", "--base-button-height": "var(-'
+        '-space-6)", "borderRadius": "max(var(--radius-2), var(--radius-full)'
+        ')", "rowGap": "var(--space-2)", "columnGap": "var(--space-2)", "colo'
+        'r": {"default": "var(--accent-contrast)", "[data-disabled]": "var(--'
+        'gray-a8)"}, "filter": {":active:not(:is([data-state=\'open\'], [data-o'
+        'pen]))": "var(--rx-if-light, brightness(0.92) saturate(1.1)) var(--r'
+        'x-if-dark, brightness(1.08))", "[data-disabled]": "none"}, "outlineW'
+        'idth": {"@media (pointer: coarse)": {":active:not(:is([data-state=\'o'
+        'pen\'], [data-open]), [data-disabled], :focus-visible)": "0.5em"}, ":'
+        'focus-visible:not([data-disabled])": "2px"}, "outlineColor": {"@medi'
+        "a (pointer: coarse)\": {\":active:not(:is([data-state='open'], [data-o"
+        'pen]), [data-disabled], :focus-visible)": "var(--accent-a4)"}, ":foc'
+        'us-visible:not([data-disabled])": "var(--focus-8)"}, "outlineOffset"'
+        ': {"@media (pointer: coarse)": {":active:not(:is([data-state=\'open\']'
+        ', [data-open]), [data-disabled], :focus-visible)": "0"}, ":focus-vis'
+        'ible:not([data-disabled])": "2px"}, "--rx-accent-text": "var(--accen'
+        't-12)", "--rx-accent-link": "var(--accent-12)", "--rx-accent-link-li'
+        'ne": "underline", "--rx-accent-link-line-color": "color-mix(in oklab'
+        ', var(--accent-a6), var(--gray-a6))", "height": "var(--base-button-h'
+        'eight)", "--rx-icon-opacity": "0.9"}, a0_0: {"position": "relative"}'
+        " });"
     ),
-    ("const sx_e93db4cb5c_c = stylex.props(sx_e93db4cb5c.s).className;"),
+    "const sx_046b512a21_c = stylex.props(sx_046b512a21.s).className;",
     (
-        'const sx_e93db4cb5c_0 = { __proto__: null, "true": stylex.props(sx_e93db'
-        "4cb5c.a0_0).className };"
+        'const sx_046b512a21_0 = { __proto__: null, "true": stylex.props(sx_0'
+        "46b512a21.a0_0).className };"
     ),
     (
-        'const sx_f2580dfc68 = stylex.create({ s: {"marginTop": "0", "marginRight'
-        '": "0", "marginBottom": "0", "marginLeft": "0", "paddingTop": "0", "padd'
-        'ingRight": "var(--space-3)", "paddingBottom": "0", "paddingLeft": "var(-'
-        '-space-3)", "borderTopWidth": "0", "borderRightWidth": "0", "borderBotto'
-        'mWidth": "0", "borderLeftWidth": "0", "borderTopStyle": "none", "borderR'
-        'ightStyle": "none", "borderBottomStyle": "none", "borderLeftStyle": "non'
-        'e", "backgroundColor": {"default": "var(--accent-9)", "@media (hover: ho'
-        'ver)": {":hover:not(:active)": "var(--accent-10)"}, "[data-state=\'open\']'
-        '": "var(--accent-10)", ":active:not([data-state=\'open\'])": "var(--accent'
-        '-10)", "[data-disabled]": "var(--gray-a3)"}'
-        ', "backgroundImage": "none", "appearance": "none", "boxSizing": "border-'
-        'box", "fontSize": "var(--font-size-2)", "lineHeight": "var(--line-height'
-        '-2)", "letterSpacing": "var(--letter-spacing-2)", "fontWeight": "var(--f'
-        'ont-weight-medium)", "textTransform": "inherit", "textIndent": "initial"'
-        ', "textShadow": "inherit", "wordSpacing": "inherit", "cursor": {"default'
-        '": "inherit", ":where(button)": "var(--cursor-button)", ":any-link": "va'
-        'r(--cursor-link)", "[data-disabled]": "var(--cursor-disabled)"}, "outlin'
-        'eStyle": {"default": "none", "@media (pointer: coarse)": {":active:not(['
-        'data-state=\'open\'], [data-disabled], :focus-visible)": "solid"}, ":focus'
-        '-visible:not([data-disabled])": "solid"}, "WebkitTapHighlightColor": "tr'
-        'ansparent", "display": "inline-flex", "alignItems": "center", "justifyCo'
-        'ntent": "center", "flexShrink": 0, "userSelect": "none", "verticalAlign"'
-        ': "top", "fontFamily": "var(--default-font-family)", "fontStyle": "norma'
-        'l", "textAlign": "center", "--spinner-opacity": {"[data-disabled]": "1"}'
-        ', "--base-button-classic-active-padding-top": "2px", "--base-button-heig'
-        'ht": "var(--space-6)", "borderRadius": "max(var(--radius-2), var(--radiu'
-        's-full))", "rowGap": "var(--space-2)", "columnGap": "var(--space-2)", "c'
-        'olor": {"default": "var(--accent-contrast)", "[data-disabled]": "var(--g'
-        'ray-a8)"}, "filter": {":active:not([data-state=\'open\'])": "var(--rx-if-l'
-        "ight, brightness(0.92) saturate(1.1)) var(--rx-if-dark, brightness(1.08)"
-        ')", "[data-disabled]": "none"}, "outlineWidth": {"@media (pointer: coars'
-        "e)\": {\":active:not([data-state='open'], [data-disabled], :focus-visible)"
-        '": "0.5em"}, ":focus-visible:not([data-disabled])": "2px"}, "outlineColo'
-        'r": {"@media (pointer: coarse)": {":active:not([data-state=\'open\'], [dat'
-        'a-disabled], :focus-visible)": "var(--accent-a4)"}, ":focus-visible:not('
-        '[data-disabled])": "var(--focus-8)"}, "outlineOffset": {"@media (pointer'
-        ": coarse)\": {\":active:not([data-state='open'], [data-disabled], :focus-v"
-        'isible)": "0"}, ":focus-visible:not([data-disabled])": "2px"}, "height":'
-        ' "var(--base-button-height)", "--rx-icon-opacity": "0.9"} });'
+        'const sx_16addd9092 = stylex.create({ s: {"marginTop": "0", "marginR'
+        'ight": "0", "marginBottom": "0", "marginLeft": "0", "paddingTop": "0'
+        '", "paddingRight": "var(--space-3)", "paddingBottom": "0", "paddingL'
+        'eft": "var(--space-3)", "borderTopWidth": "0", "borderRightWidth": "'
+        '0", "borderBottomWidth": "0", "borderLeftWidth": "0", "borderTopStyl'
+        'e": "none", "borderRightStyle": "none", "borderBottomStyle": "none",'
+        ' "borderLeftStyle": "none", "backgroundColor": {"default": "var(--ac'
+        'cent-9)", "@media (hover: hover)": {":hover:not(:active)": "var(--ac'
+        'cent-10)"}, ":is([data-state=\'open\'], [data-open])": "var(--accent-1'
+        '0)", ":active:not(:is([data-state=\'open\'], [data-open]))": "var(--ac'
+        'cent-10)", "[data-disabled]": "var(--gray-a3)"}, "backgroundImage": '
+        '"none", "appearance": "none", "boxSizing": "border-box", "fontSize":'
+        ' "var(--font-size-2)", "lineHeight": "var(--line-height-2)", "letter'
+        'Spacing": "var(--letter-spacing-2)", "fontWeight": "var(--font-weigh'
+        't-medium)", "textTransform": "inherit", "textIndent": "initial", "te'
+        'xtShadow": "inherit", "wordSpacing": "inherit", "cursor": {"default"'
+        ': "inherit", ":where(button)": "var(--cursor-button)", ":any-link": '
+        '"var(--cursor-link)", "[data-disabled]": "var(--cursor-disabled)"}, '
+        '"outlineStyle": {"default": "none", "@media (pointer: coarse)": {":a'
+        "ctive:not(:is([data-state='open'], [data-open]), [data-disabled], :f"
+        'ocus-visible)": "solid"}, ":focus-visible:not([data-disabled])": "so'
+        'lid"}, "WebkitTapHighlightColor": "transparent", "display": "inline-'
+        'flex", "alignItems": "center", "justifyContent": "center", "flexShri'
+        'nk": 0, "userSelect": "none", "verticalAlign": "top", "fontFamily": '
+        '"var(--default-font-family)", "fontStyle": "normal", "textAlign": "c'
+        'enter", "--spinner-opacity": {"[data-disabled]": "1"}, "--base-butto'
+        'n-classic-active-padding-top": "2px", "--base-button-height": "var(-'
+        '-space-6)", "borderRadius": "max(var(--radius-2), var(--radius-full)'
+        ')", "rowGap": "var(--space-2)", "columnGap": "var(--space-2)", "colo'
+        'r": {"default": "var(--accent-contrast)", "[data-disabled]": "var(--'
+        'gray-a8)"}, "filter": {":active:not(:is([data-state=\'open\'], [data-o'
+        'pen]))": "var(--rx-if-light, brightness(0.92) saturate(1.1)) var(--r'
+        'x-if-dark, brightness(1.08))", "[data-disabled]": "none"}, "outlineW'
+        'idth": {"@media (pointer: coarse)": {":active:not(:is([data-state=\'o'
+        'pen\'], [data-open]), [data-disabled], :focus-visible)": "0.5em"}, ":'
+        'focus-visible:not([data-disabled])": "2px"}, "outlineColor": {"@medi'
+        "a (pointer: coarse)\": {\":active:not(:is([data-state='open'], [data-o"
+        'pen]), [data-disabled], :focus-visible)": "var(--accent-a4)"}, ":foc'
+        'us-visible:not([data-disabled])": "var(--focus-8)"}, "outlineOffset"'
+        ': {"@media (pointer: coarse)": {":active:not(:is([data-state=\'open\']'
+        ', [data-open]), [data-disabled], :focus-visible)": "0"}, ":focus-vis'
+        'ible:not([data-disabled])": "2px"}, "height": "var(--base-button-hei'
+        'ght)", "--rx-icon-opacity": "0.9"} });'
     ),
-    ("const sx_f2580dfc68_c = stylex.props(sx_f2580dfc68.s).className;"),
+    "const sx_16addd9092_c = stylex.props(sx_16addd9092.s).className;",
     (
         'const sx_21e3781dc3 = stylex.create({ s: {"boxSizing": "border-box", "fo'
         'ntFamily": "var(--default-font-family)", "fontWeight": "var(--font-weigh'
@@ -2016,13 +2063,13 @@ def test_overlays_and_disclosure_work_in_an_app(ui_app: AppHarness, page: Page):
     shown.get_by_role("button", name="Got it").click()
     expect(page.locator(":popover-open")).to_have_count(0)
 
-    # The panel of the selected tab alone is shown, whatever display an app
-    # gives the panels.
+    # The panel of the selected tab alone is in the page, with the display an
+    # app gives it: UI SDK unmounts the others, as Radix does.
     first, second = page.locator("#first-panel"), page.locator("#second-panel")
     expect(first).to_have_css("display", "flex")
-    expect(second).to_have_css("display", "none")
+    expect(second).to_have_count(0)
     page.get_by_role("tab", name="Second").click()
-    expect(first).to_have_css("display", "none")
+    expect(first).to_have_count(0)
     expect(second).to_have_css("display", "flex")
     page.keyboard.press("ArrowLeft")
     expect(first).to_be_visible()
