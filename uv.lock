@@ -38,6 +38,7 @@ reflex-components-code = false
 reflex-components-recharts = false
 reflex-components-core = false
 reflex-components-dataeditor = false
+reflex-components-ui-sdk = false
 reflex-base = false
 reflex-components-markdown = false
 virtualenv = "2026-10-23T00:00:00Z"
@@ -69,6 +70,7 @@ members = [
     "reflex-components-recharts",
     "reflex-components-sonner",
     "reflex-components-ui",
+    "reflex-components-ui-sdk",
     "reflex-docgen",
     "reflex-docs-app",
     "reflex-docs-bundle",
@@ -4091,6 +4093,9 @@ testing = [
 ui = [
     { name = "reflex-components-ui" },
 ]
+ui-sdk = [
+    { name = "reflex-components-ui-sdk" },
+]
 
 [package.dev-dependencies]
 bench = [
@@ -4134,6 +4139,7 @@ dev = [
     { name = "reflex-bench" },
     { name = "reflex-build-sdk", extra = ["aiohttp", "httpx", "httpx2", "triggers"] },
     { name = "reflex-components-ui" },
+    { name = "reflex-components-ui-sdk" },
     { name = "reflex-docgen" },
     { name = "reflex-otel" },
     { name = "reflex-release" },
@@ -4181,6 +4187,7 @@ requires-dist = [
     { name = "reflex-components-recharts", editable = "packages/reflex-components-recharts" },
     { name = "reflex-components-sonner", editable = "packages/reflex-components-sonner" },
     { name = "reflex-components-ui", marker = "extra == 'ui'", editable = "packages/reflex-components-ui" },
+    { name = "reflex-components-ui-sdk", marker = "extra == 'ui-sdk'", editable = "packages/reflex-components-ui-sdk" },
     { name = "reflex-hosting-cli", editable = "packages/reflex-hosting-cli" },
     { name = "rich", specifier = ">=13,<16" },
     { name = "selenium", marker = "extra == 'testing'", specifier = ">=4.0.0,<5.0" },
@@ -4190,7 +4197,7 @@ requires-dist = [
     { name = "uvicorn", marker = "extra == 'testing'", specifier = ">=0.34.0,<1.0" },
     { name = "wrapt", specifier = ">=1.17.0,<2.6" },
 ]
-provides-extras = ["db", "pydantic", "testing", "ui"]
+provides-extras = ["db", "pydantic", "testing", "ui", "ui-sdk"]
 
 [package.metadata.requires-dev]
 bench = [
@@ -4233,6 +4240,7 @@ dev = [
     { name = "reflex-bench", editable = "packages/reflex-bench" },
     { name = "reflex-build-sdk", extras = ["aiohttp", "httpx", "httpx2", "triggers"], editable = "packages/reflex-build-sdk" },
     { name = "reflex-components-ui", editable = "packages/reflex-components-ui" },
+    { name = "reflex-components-ui-sdk", editable = "packages/reflex-components-ui-sdk" },
     { name = "reflex-docgen", editable = "packages/reflex-docgen" },
     { name = "reflex-otel", editable = "packages/reflex-otel" },
     { name = "reflex-release", editable = "packages/reflex-release" },
@@ -4523,6 +4531,22 @@ requires-dist = [
     { name = "reflex-base", editable = "packages/reflex-base" },
     { name = "reflex-components-core", editable = "packages/reflex-components-core" },
     { name = "reflex-components-lucide", editable = "packages/reflex-components-lucide" },
+]
+
+[[package]]
+name = "reflex-components-ui-sdk"
+source = { editable = "packages/reflex-components-ui-sdk" }
+dependencies = [
+    { name = "reflex-base" },
+    { name = "reflex-components-core" },
+    { name = "reflex-components-ui" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "reflex-base", editable = "packages/reflex-base" },
+    { name = "reflex-components-core", editable = "packages/reflex-components-core" },
+    { name = "reflex-components-ui", editable = "packages/reflex-components-ui" },
 ]
 
 [[package]]

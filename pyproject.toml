@@ -82,6 +82,8 @@ testing = [
 # `rx.ui`: components compiled to plain HTML and static CSS. Optional while
 # the package is pre-release.
 ui = ["reflex-components-ui"]
+# Experimental: UI SDK's primitives beside `rx.ui`.
+ui-sdk = ["reflex-components-ui-sdk"]
 
 [project.urls]
 homepage = "https://reflex.dev"
@@ -125,6 +127,7 @@ dev = [
   "pyyaml",
   "reflex-bench",
   "reflex-components-ui",
+  "reflex-components-ui-sdk",
   "reflex-docgen",
   "reflex-otel",
   "reflex-release",
@@ -191,6 +194,7 @@ extraPaths = [
   "packages/reflex-recharts/src",
   "packages/reflex-sonner/src",
   "packages/reflex-components-ui/src",
+  "packages/reflex-components-ui-sdk/src",
   # The parity harness is read from the repository rather than installed.
   "packages/reflex-components-ui/parity",
   "packages/reflex-components-internal/src",
@@ -570,6 +574,7 @@ reflex-components-react-player = false
 reflex-components-recharts = false
 reflex-components-sonner = false
 reflex-components-ui = false
+reflex-components-ui-sdk = false
 reflex-enterprise = false
 reflex-hosting-cli = false
 pillow = "2026-10-21T00:00:00Z"
@@ -593,6 +598,7 @@ reflex-components-react-player.workspace = true
 reflex-components-recharts.workspace = true
 reflex-components-sonner.workspace = true
 reflex-components-ui.workspace = true
+reflex-components-ui-sdk.workspace = true
 reflex-docgen.workspace = true
 reflex-release.workspace = true
 reflex-hosting-cli.workspace = true

@@ -1,0 +1,32 @@
+[project]
+name = "reflex-components-ui-sdk"
+dynamic = ["version"]
+description = "Experimental: UI SDK primitives for Reflex, styled with rx.ui."
+license.text = "Apache-2.0"
+readme = "README.md"
+requires-python = ">=3.11"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+]
+dependencies = [
+    "reflex-base >= 0.11.1.dev0",
+    "reflex-components-core >= 0.11.1.dev0",
+    "reflex-components-ui >= 0.0.1.dev0",
+]
+
+[tool.hatch.version]
+source = "uv-dynamic-versioning"
+
+[tool.uv-dynamic-versioning]
+pattern-prefix = "reflex-components-ui-sdk-"
+fallback-version = "0.0.0dev0"
+bump = true
+
+[build-system]
+requires = ["hatchling", "uv-dynamic-versioning"]
+build-backend = "hatchling.build"
