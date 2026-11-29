@@ -1,4 +1,9 @@
-"""A slider: native range inputs over a track that Radix Themes draws."""
+"""A slider: the parts of ``@ui-sdk/react/slider``, drawn as Radix Themes draws a slider.
+
+UI SDK moves a thumb with the pointer and the keys, a native range input
+inside each thumb taking the focus, keeps several thumbs in order, and
+places the thumbs and the filled part of the track.
+"""
 
 from __future__ import annotations
 
@@ -8,111 +13,50 @@ from typing import Any, ClassVar, Literal
 
 from reflex_base.components.component import Component, field
 from reflex_base.components.tags import CommonTag
-from reflex_base.event import EventHandler, JavascriptInputEvent
-from reflex_base.utils.imports import ImportVar
+from reflex_base.event import EventHandler
 from reflex_base.utils.types import typehint_issubclass
-from reflex_base.vars.base import LiteralVar, Var, VarData
-from reflex_base.vars.object import ObjectVar
+from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.foreach import foreach
-from reflex_components_core.el import elements
 
-from reflex_components_ui.base import Part, UIComponent
-from reflex_components_ui.components._group import literal
-from reflex_components_ui.constants import WEB_DIR
+from reflex_components_ui.base import Part
+from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.props import style_before
 from reflex_components_ui.style import ComponentStyles
-from reflex_components_ui.styles.slider import END, SLIDER, START
+from reflex_components_ui.styles.slider import SLIDER
 from reflex_components_ui.themes import LiteralAccentColor
 
-_SCRIPT = f"$/{WEB_DIR}/behaviors/slider.js"
-
-# What follows the thumbs of a slider: its `onInputCapture` draws the filled
-# part of the track and keeps several thumbs in order, and the
-# `onMouseDown` of a slider with several moves the nearest one.
-_SLIDE = Var("slide", _var_data=VarData(imports={_SCRIPT: [ImportVar(tag="slide")]}))
-_PRESS = Var("press", _var_data=VarData(imports={_SCRIPT: [ImportVar(tag="press")]}))
-
-# The keys that move a thumb: a thumb is released when one of them is.
-_KEYS = (
-    '["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", '
-    '"Home", "End", "PageUp", "PageDown"]'
-)
+_LIBRARY = entry("slider")
 
 
-def _values(event: Var, kind: type) -> Var:
-    """Read the values of the thumbs of a slider from an event inside it.
-
-    Args:
-        event: The event, as it reaches the slider.
-        kind: The type of the list of values.
-
-    Returns:
-        The value of each thumb, in the order of the thumbs.
-    """
-    return Var(
-        f'Array.from({event!s}.currentTarget.querySelectorAll("input"), '
-        "(input) => input.valueAsNumber)",
-        _var_type=kind,
-    )
-
-
-def float_values_event(
-    e: ObjectVar[JavascriptInputEvent],
-) -> tuple[Var[list[float]]]:
+def float_values_event(value: Var[list[float]]) -> tuple[Var[list[float]]]:
     """Get the values of a slider from a change of one of its thumbs.
 
     Args:
-        e: The change, as it reaches the slider.
+        value: The value of each thumb, as UI SDK says it.
 
     Returns:
         The value of each thumb.
     """
-    return (_values(e, list[float]),)
+    return (value,)
 
 
-def int_values_event(e: ObjectVar[JavascriptInputEvent]) -> tuple[Var[list[int]]]:
+def int_values_event(value: Var[list[int]]) -> tuple[Var[list[int]]]:
     """Get the whole values of a slider from a change of one of its thumbs.
 
     Args:
-        e: The change, as it reaches the slider.
+        value: The value of each thumb, as UI SDK says it.
 
     Returns:
         The value of each thumb.
     """
-    return (_values(e, list[int]),)
+    return (value,)
 
 
 on_value_event_spec = (float_values_event, int_values_event)
 
 
-def _share(value: Any, low: Any, high: Any) -> Any:
-    """Say how far along the track of a slider a value is.
-
-    Args:
-        value: The value.
-        low: The minimum of the slider, or None for 0.
-        high: Its maximum, or None for 100.
-
-    Returns:
-        The share of the track as a percentage: a string when everything is
-        known while compiling.
-    """
-    low = 0 if low is None else literal(low)
-    high = 100 if high is None else literal(high)
-    value = literal(value)
-    if not any(isinstance(item, Var) for item in (value, low, high)):
-        return f"{(value - low) / (high - low) * 100:g}%" if high > low else "0%"
-    parts = [LiteralVar.create(item) for item in (value, low, high)]
-    amount, start, end = (str(part) for part in parts)
-    return Var(
-        f'(((({amount}) - ({start})) / (({end}) - ({start})) * 100) + "%")',
-        _var_type=str,
-        _var_data=VarData.merge(*(part._get_all_var_data() for part in parts)),
-    )
-
-
-def _label(index: int, count: int) -> dict[str, str]:
+def _label(index: int, count: int) -> dict[str, Any]:
     """Name a thumb of a slider with several, as Radix does.
 
     Args:
@@ -130,29 +74,32 @@ def _label(index: int, count: int) -> dict[str, str]:
     return {"aria_label": f"Value {index + 1} of {count}"}
 
 
-class SliderThumb(Part, elements.Input):
-    """A thumb of a slider: a native range input."""
+class SliderThumb(SDKPart, Part):
+    """A thumb of a slider, around the range input that takes the focus."""
 
-    tag = "input"
+    library = _LIBRARY
 
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the input.
+    tag = "SliderThumb"
 
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag, with the type of a range.
-        """
-        return super()._render(props).add_props(type="range")
+    index: Var[int] = field(doc="Which thumb it is, from 0.")
 
 
-class Slider(UIComponent):
+class _SliderPart(SDKPart, Part):
+    """A part of a slider that UI SDK places: the control, the track, its fill."""
+
+    library = _LIBRARY
+
+
+class Slider(SDKPart):
     """Provides user selection from a range of values."""
 
-    tag = "span"
+    library = _LIBRARY
+
+    tag = "Slider"
 
     styles: ClassVar[ComponentStyles] = SLIDER
+
+    _sdk_names: ClassVar[dict[str, str]] = {"onChange": "onValueChange"}
 
     as_child: Var[bool] = field(
         doc="Change the default rendered element for the one passed as a child, merging their props and behavior."
@@ -230,8 +177,7 @@ class Slider(UIComponent):
     ) -> Component:
         """Create a Slider component.
 
-        A slider has a thumb for each of its values: a native range input,
-        which takes the ``id`` and the name of the slider. The ``aria_*``
+        A slider has a thumb for each of its values. The ``aria_*``
         attributes of a slider with one thumb are the ones of its thumb;
         with several, they are the ones of the group the thumbs are.
 
@@ -249,135 +195,84 @@ class Slider(UIComponent):
                 default_value = [default_value]
         elif isinstance(default_value, (int, float)):
             default_value = [default_value]
-
         value = props.get("value")
         values = default_value if value is None else value
-        low, high = props.get("min"), props.get("max")
-        shared = {
-            key: props[key]
-            for key in ("min", "max", "step", "disabled")
-            if props.get(key) is not None
-        }
-        named = {key: props[key] for key in props if key.startswith("aria_")}
-        attribute = "default_value" if value is None else "value"
-        name = props.get("name")
+        if value is None:
+            props["default_value"] = default_value
         thumbs: list[Any]
-        if isinstance(values, Var) or len(values) > 1:
-            # Several thumbs are a group with the name of the slider, each
-            # with a name of its own.
-            if named:
-                props.setdefault("custom_attrs", {}).setdefault("role", "group")
-        else:
-            # The only thumb has the name of the slider.
-            shared.update({key: props.pop(key) for key in named})
         if isinstance(values, Var):
             # The thumbs of a list in state are counted in the browser.
-            several: Any = True
             thumbs = [
                 foreach(
                     values,
-                    lambda item: SliderThumb.create(
-                        part="thumb", **shared, **{attribute: item}
-                    ),
+                    lambda _, index: SliderThumb.create(part="thumb", index=index),
                 )
             ]
-            first = values[0]  # pyright: ignore[reportIndexIssue]
-            start, end = _share(first, low, high), _share(values[-1], low, high)  # pyright: ignore[reportIndexIssue]
         else:
             several = len(values) > 1
-            if name is not None and several:
-                # As Radix names the inputs of a slider with several values.
-                name = Var.create(name) + "[]"  # pyright: ignore[reportOperatorIssue]
-            if name is not None:
-                shared["name"] = name
+            named: dict[str, Any] = {
+                key: props.pop(key) for key in list(props) if key.startswith("aria_")
+            }
+            if several and named:
+                props.setdefault("custom_attrs", {}).update({
+                    key.replace("_", "-"): value for key, value in named.items()
+                })
             thumbs = [
                 SliderThumb.create(
                     part="thumb",
-                    **{**_label(index, len(values)), **shared, attribute: item},
+                    index=index,
+                    **(_label(index, len(values)) if several else named),
                 )
-                for index, item in enumerate(values)
+                for index in range(len(values))
             ]
-            if thumbs and "id" in props:
-                thumbs[0].id = Var.create(props.pop("id"))
-            start = _share(values[0], low, high) if several else "0%"
-            end = _share(values[-1], low, high) if values else "0%"
-        handlers = props.setdefault("custom_attrs", {})
-        handlers.setdefault("onInputCapture", _SLIDE)
-        if several:
-            handlers.setdefault("onMouseDown", _PRESS)
-        placement = {"width": width, START: start, END: end}
-        style_before(props, placement)
+        style_before(props, {"width": width})
         return super().create(
-            Part.create(
-                Part.create(part="range", tag="span"), part="track", tag="span"
+            _SliderPart.create(
+                _SliderPart.create(
+                    _SliderPart.create(part="range", tag="SliderIndicator"),
+                    part="track",
+                    tag="SliderTrack",
+                ),
+                # Where the thumbs travel: as far as the ones of Radix Themes,
+                # which stay on the track at either end.
+                Part.create(*thumbs, part="thumbs", tag="span"),
+                part="control",
+                tag="SliderControl",
             ),
-            *thumbs,
             *children,
-            _several=several,
             **props,
         )
-
-    def _post_init(self, *args, **kwargs):
-        """Initialize the slider.
-
-        Args:
-            *args: Args to initialize the component.
-            **kwargs: Kwargs to initialize the component. ``_several`` says
-                whether the slider has more than one thumb.
-        """
-        # What the style table reads as a variant.
-        self._several = kwargs.pop("_several", False)
-        super()._post_init(*args, **kwargs)
 
     def _set_slot(self) -> None:
         """Render the slider itself: it has no child to be rendered as."""
 
-    def _exclude_props(self) -> list[str]:
-        """Keep the props that are the ones of the thumbs off the element.
-
-        Returns:
-            The props read as styles, and what the slider hands its inputs.
-        """
-        return [
-            *super()._exclude_props(),
-            "disabled",
-            "default_value",
-            "value",
-            "name",
-            "min",
-            "max",
-            "step",
-            "width",
-        ]
-
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the slider.
+        """Render the slider, which hands UI SDK what also selects its styles.
 
         Args:
             props: The props to render (if None, then use get_props).
 
         Returns:
-            The tag. A thumb is released when the pointer or a key that
-            moves it is: Radix says so with ``on_value_commit``.
+            The tag, with whether it is disabled and its orientation, which
+            are variants of its style table and so not rendered by it.
         """
-        tag = super()._render(props)
-        orientation = self.orientation
-        tag = tag.add_props(**{
-            "data-orientation": "horizontal" if orientation is None else orientation
-        })
-        commit = tag.props.get("onValueCommit")
-        if commit is None:
-            return tag
-        commit = LiteralVar.create(commit)
-        var_data = commit._get_all_var_data()
-        return tag.remove_props("onValueCommit").add_props(
-            on_pointer_up=commit,
-            on_key_up=Var(
-                f"((event) => {{ if ({_KEYS}.includes(event.key)) "
-                f"({commit!s})(event); }})",
-                _var_data=var_data,
-            ),
-        )
+        given = {
+            name: value
+            for name, value in (
+                ("disabled", self.disabled),
+                ("orientation", self.orientation),
+            )
+            if value is not None
+        }
+        return super()._render(props).add_props(**given)
+
+    def _exclude_props(self) -> list[str]:
+        """Keep the props that are styles off the slider.
+
+        Returns:
+            The props read as styles, ``as_child`` and the width.
+        """
+        return [*super()._exclude_props(), "as_child", "width"]
 
 
 slider = Slider.create

@@ -74,11 +74,11 @@ def _focus(page: Page, target: Locator, point: Point) -> None:
 
     Args:
         page: The page.
-        target: The trigger: a button of Radix, the heading in a summary here.
+        target: The trigger: a button in either system.
         point: The middle of the trigger.
     """
     page.keyboard.press("Tab")
-    target.evaluate("element => (element.closest('summary') ?? element).focus()")
+    target.focus()
 
 
 def _blur(page: Page, target: Locator, point: Point) -> None:
@@ -136,15 +136,8 @@ MATRIX = Matrix(
         "second": ".AccordionItem:nth-of-type(2) .AccordionTrigger",
         "third": ".AccordionItem:nth-of-type(3) .AccordionTrigger",
     },
-    # The focus is on the button of Radix, and on the summary around the
-    # heading here.
-    states={
-        FOCUS_VISIBLE: State(
-            enter=_focus,
-            leave=_blur,
-            matches=":is(:focus-visible, summary:focus-visible *)",
-        )
-    },
+    # The focus is on the button of the trigger in either system.
+    states={FOCUS_VISIBLE: State(enter=_focus, leave=_blur, matches=":focus-visible")},
     # Not held to zero. At a threshold of zero 87 of the 106 cells are equal
     # pixel for pixel, and the others differ by at most 5 pixels of 108000
     # on a rounded corner, which the browser anti-aliases by where the
@@ -267,11 +260,11 @@ OPEN = (
 )
 # How long a panel takes to open or close, and some more, in milliseconds.
 STILL = 400
-# What takes the focus in a header: the button of Radix, the summary here.
-HEADER = "button.AccordionTrigger, summary"
+# What takes the focus in a header: its button, in either system.
+HEADER = "button.AccordionTrigger"
 # The text of the header that has the focus, or the id of anything else.
 FOCUSED = (
-    "document.activeElement.matches('button.AccordionTrigger, summary')"
+    "document.activeElement.matches('button.AccordionTrigger')"
     " ? document.activeElement.textContent : document.activeElement.id"
 )
 
@@ -345,8 +338,8 @@ def _role(run: Run) -> None:
         "Header b",
         "Header c",
     ]
-    # An open item says so on its button in Radix, and as a `details` here.
-    said = plain.locator("button[aria-expanded=true], details[open] > summary")
+    # An open item says so on its button.
+    said = plain.locator("button[aria-expanded=true]")
     assert said.all_text_contents() == ["Header a"]
     assert plain.get_by_role("region", name="Header a").text_content() == "Panel a"
 

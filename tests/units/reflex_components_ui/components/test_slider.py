@@ -1,6 +1,5 @@
 """Tests for reflex_components_ui.components.slider."""
 
-import re
 from collections.abc import Callable
 from typing import Any
 
@@ -10,932 +9,149 @@ from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import StyleError
 
 import reflex as rx
+from tests.units.reflex_components_ui.render import tree
 
 
-class SliderState(rx.State):
-    """What a slider is bound to."""
+def _parts(control: str, track: str, fill: str, area: str, *thumbs: Any) -> Any:
+    """The parts of a slider inside its root.
 
-    span: list[float] = [20, 60]
-    low: int = 10
+    Args:
+        control: The class of the control.
+        track: The class of the track.
+        fill: The class of the filled part of the track.
+        area: The class of where the thumbs travel.
+        *thumbs: The projection of each thumb.
 
-    @rx.event
-    def set_span(self, span: list[float]):
-        """Follow the slider.
+    Returns:
+        The projection of the control.
+    """
+    return [
+        (
+            "SliderControl",
+            [f"className:{control}"],
+            [
+                (
+                    "SliderTrack",
+                    [f"className:{track}"],
+                    [("SliderIndicator", [f"className:{fill}"], [])],
+                ),
+                ('"span"', [f"className:{area}"], list(thumbs)),
+            ],
+        )
+    ]
 
-        Args:
-            span: Its values.
-        """
-        self.span = span
 
-
-def test_slider(
-    ui_plugin: UIPlugin,
-    declared_styles: Callable[[Any], list[dict[str, Any]]],
-):
-    """A slider is a track, its filled part and a native range input for its thumb, which has the id, the name and the label of the slider."""
-    component = rx.ui.slider(
-        default_value=30,
-        id="volume",
-        name="volume",
+def test_slider(ui_plugin: UIPlugin):
+    """A slider is the parts of UI SDK, with a thumb for its value: the ``aria_*`` of a slider with one thumb are its thumb's."""
+    slider = rx.ui.slider(
+        default_value=40,
+        aria_label="Volume",
+        name="vol",
+        id="vol",
+        size="1",
+        variant="classic",
         min=0,
         max=200,
         step=5,
-        aria_label="Volume",
-        width="50%",
-        margin="1px",
     )
-    assert component.render() == {
-        "name": '"span"',
-        "props": [
-            "className:sx_2e50c10c69_c",
-            '"data-orientation":"horizontal"',
-            "onInputCapture:slide",
+    assert tree(slider.render()) == (
+        "Slider",
+        [
+            "className:sx_cf9e3f467c_c",
+            "defaultValue:[40]",
+            'id:"vol"',
+            "max:200",
+            "min:0",
+            'name:"vol"',
+            "ref:ref_vol",
+            "step:5",
         ],
-        "children": [
-            {
-                "name": '"span"',
-                "props": ["className:sx_9a52612950_c"],
-                "children": [
-                    {
-                        "name": '"span"',
-                        "props": ["className:sx_3462dcdb83_c"],
-                        "children": [],
-                    }
-                ],
-            },
-            {
-                "name": '"input"',
-                "props": [
-                    '"aria-label":"Volume"',
-                    "className:sx_2ed6fd010a_c",
-                    "defaultValue:30",
-                    'id:"volume"',
-                    "max:200",
-                    "min:0",
-                    'name:"volume"',
-                    "step:5",
-                    'type:"range"',
-                ],
-                "children": [],
-            },
-        ],
-    }
-    assert declared_styles(component) == [
-        {
-            "boxSizing": "border-box",
-            "--slider-thumb-size": "calc(var(--slider-track-size) + var(--space-1))",
-            "position": "relative",
-            "display": "flex",
-            "alignItems": "center",
-            "flexGrow": 1,
-            "borderRadius": "max(calc(var(--radius-factor) * var(--slider-track-size) / 3), calc(var(--radius-factor) * var(--radius-thumb)))",
-            "userSelect": "none",
-            "touchAction": "none",
-            "cursor": {":has(:disabled)": "var(--cursor-disabled)"},
-            "mixBlendMode": {
-                ":has(:disabled)": "var(--rx-if-light, multiply) var(--rx-if-dark, screen)"
-            },
-            "--slider-track-size": "var(--space-2)",
-            "width": "50%",
-            "height": "var(--slider-track-size)",
-            "--rx-slider-start": "0%",
-            "--rx-slider-end": "15%",
-            "marginTop": "1px",
-            "marginRight": "1px",
-            "marginBottom": "1px",
-            "marginLeft": "1px",
-        },
-        {
-            "overflowX": "hidden",
-            "overflowY": "hidden",
-            "position": "relative",
-            "flexGrow": 1,
-            "borderTopLeftRadius": "inherit",
-            "borderTopRightRadius": "inherit",
-            "borderBottomRightRadius": "inherit",
-            "borderBottomLeftRadius": "inherit",
-            "height": "var(--slider-track-size)",
-            "backgroundColor": "var(--gray-a3)",
-            "boxShadow": "inset 0 0 0 1px var(--gray-a5)",
-        },
-        {
-            "position": "absolute",
-            "borderTopLeftRadius": "inherit",
-            "borderTopRightRadius": "inherit",
-            "borderBottomRightRadius": "inherit",
-            "borderBottomLeftRadius": "inherit",
-            "height": "100%",
-            "left": "var(--rx-slider-start)",
-            "right": "calc(100% - var(--rx-slider-end))",
-            "backgroundColor": "var(--accent-track)",
-            "backgroundImage": "none",
-            "boxShadow": "inset 0 0 0 1px var(--gray-a5)",
-        },
-        {
-            "appearance": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "position": "absolute",
-            "marginTop": "0",
-            "marginRight": "0",
-            "marginBottom": "0",
-            "marginLeft": "0",
-            "paddingTop": "0",
-            "paddingRight": "0",
-            "paddingBottom": "0",
-            "paddingLeft": "0",
-            "borderTopWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderRightWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderBottomWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderLeftWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderTopStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "borderRightStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "borderBottomStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "borderLeftStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "backgroundColor": {
-                "default": "transparent",
-                "::-webkit-slider-runnable-track": "transparent",
-                "::-webkit-slider-thumb": {
-                    "default": "white",
-                    ":disabled": "var(--gray-1)",
-                },
-                "::-moz-range-track": "transparent",
-                "::-moz-range-thumb": {
-                    "default": "white",
-                    ":disabled": "var(--gray-1)",
-                },
-            },
-            "outlineStyle": "none",
-            "cursor": {
-                "default": "inherit",
-                "::-webkit-slider-thumb": {
-                    "default": "var(--cursor-slider-thumb)",
-                    ":active": "var(--cursor-slider-thumb-active)",
-                    ":disabled": "var(--cursor-disabled)",
-                },
-                "::-moz-range-thumb": {
-                    "default": "var(--cursor-slider-thumb)",
-                    ":active": "var(--cursor-slider-thumb-active)",
-                    ":disabled": "var(--cursor-disabled)",
-                },
-            },
-            "width": {
-                "default": "calc(100% + var(--slider-track-size) * 0.5)",
-                "::-webkit-slider-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-                "::-moz-range-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-            },
-            "height": {
-                "default": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-                "::-webkit-slider-runnable-track": "100%",
-                "::-webkit-slider-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-                "::-moz-range-track": "100%",
-                "::-moz-range-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-            },
-            "left": "calc(var(--slider-track-size) * -0.25)",
-            "top": "calc(50% - calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5) / 2)",
-            "boxSizing": {
-                "::-webkit-slider-thumb": "border-box",
-                "::-moz-range-thumb": "border-box",
-            },
-            "pointerEvents": {
-                "::-webkit-slider-thumb": "auto",
-                "::-moz-range-thumb": "auto",
-            },
-            "borderRadius": {
-                "::-webkit-slider-thumb": "max(var(--radius-1), var(--radius-thumb))",
-                "::-moz-range-thumb": "max(var(--radius-1), var(--radius-thumb))",
-            },
-            "boxShadow": {
-                "::-webkit-slider-thumb": {
-                    "default": "0 0 0 1px var(--black-a4)",
-                    ":focus-visible": "0 0 0 1px var(--black-a4), 0 0 0 3px var(--accent-3), 0 0 0 5px var(--focus-8)",
-                    ":disabled": "0 0 0 1px var(--gray-6)",
-                },
-                "::-moz-range-thumb": {
-                    "default": "0 0 0 1px var(--black-a4)",
-                    ":focus-visible": "0 0 0 1px var(--black-a4), 0 0 0 3px var(--accent-3), 0 0 0 5px var(--focus-8)",
-                    ":disabled": "0 0 0 1px var(--gray-6)",
-                },
-            },
-        },
-    ]
+        _parts(
+            "sx_9d6c9b96ec_c",
+            "sx_ba51ac2911_c",
+            "sx_cb84de2a22_c",
+            "sx_303e2c1e35_c",
+            (
+                "SliderThumb",
+                ['"aria-label":"Volume"', "className:sx_3ebcf889ae_c", "index:0"],
+                [],
+            ),
+        ),
+    )
 
 
-def test_slider_with_several_thumbs(
-    ui_plugin: UIPlugin,
-    declared_styles: Callable[[Any], list[dict[str, Any]]],
-):
-    """A slider with several values has a thumb for each, named as Radix names them in a group with the name of the slider, and its script moves the nearest."""
-    component = rx.ui.slider(
-        default_value=[20, 60, 90],
-        name="span",
-        aria_label="Span",
-        disabled=True,
-        size="3",
-        variant="classic",
-        high_contrast=True,
-        color_scheme="ruby",
-        radius="small",
-        orientation="vertical",
-        as_child=True,
+def test_slider_with_several_thumbs(ui_plugin: UIPlugin):
+    """The thumbs of a slider with several are named as Radix names them, and the ``aria_*`` are the group's; disabled and vertical reach UI SDK."""
+    slider = rx.ui.slider(
+        default_value=[20, 60], aria_label="Span", disabled=True, orientation="vertical"
     )
-    assert component.render() == {
-        "name": '"span"',
-        "props": [
+    thumb = "className:sx_fb79566a6a_c"
+    assert tree(slider.render()) == (
+        "Slider",
+        [
             '"aria-label":"Span"',
-            'className:sx_2a31e8da62_c + " " + reflexUIClasses_e201574881 + " " + reflexUIClasses_6d1e87c3d8',
-            '"data-orientation":"vertical"',
-            "onInputCapture:slide",
-            "onMouseDown:press",
-            'role:"group"',
+            "className:sx_7a1da8ae44_c",
+            "defaultValue:[20, 60]",
+            "disabled:true",
+            'orientation:"vertical"',
         ],
-        "children": [
-            {
-                "name": '"span"',
-                "props": ["className:sx_c5bed6bb3f_c"],
-                "children": [
-                    {
-                        "name": '"span"',
-                        "props": ["className:sx_fff88394c2_c"],
-                        "children": [],
-                    }
-                ],
-            },
-            {
-                "name": '"input"',
-                "props": [
-                    '"aria-label":"Value 1 of 3"',
-                    "className:sx_1c26558511_c",
-                    "defaultValue:20",
-                    "disabled:true",
-                    'name:"span[]"',
-                    'type:"range"',
-                ],
-                "children": [],
-            },
-            {
-                "name": '"input"',
-                "props": [
-                    '"aria-label":"Value 2 of 3"',
-                    "className:sx_1c26558511_c",
-                    "defaultValue:60",
-                    "disabled:true",
-                    'name:"span[]"',
-                    'type:"range"',
-                ],
-                "children": [],
-            },
-            {
-                "name": '"input"',
-                "props": [
-                    '"aria-label":"Value 3 of 3"',
-                    "className:sx_1c26558511_c",
-                    "defaultValue:90",
-                    "disabled:true",
-                    'name:"span[]"',
-                    'type:"range"',
-                ],
-                "children": [],
-            },
-        ],
-    }
-    assert declared_styles(component) == [
-        {
-            "boxSizing": "border-box",
-            "--slider-thumb-size": "calc(var(--slider-track-size) + var(--space-1))",
-            "position": "relative",
-            "display": "flex",
-            "alignItems": "center",
-            "flexGrow": 1,
-            "borderRadius": "max(calc(var(--radius-factor) * var(--slider-track-size) / 3), calc(var(--radius-factor) * var(--radius-thumb)))",
-            "userSelect": "none",
-            "touchAction": "none",
-            "cursor": {":has(:disabled)": "var(--cursor-disabled)"},
-            "mixBlendMode": {
-                ":has(:disabled)": "var(--rx-if-light, multiply) var(--rx-if-dark, screen)"
-            },
-            "--slider-track-size": "calc(var(--space-2) * 1.25)",
-            "height": "stretch",
-            "flexDirection": "column",
-            "width": "100%",
-            "--rx-slider-start": "20%",
-            "--rx-slider-end": "90%",
-        },
-        {
-            "overflowX": "hidden",
-            "overflowY": "hidden",
-            "position": {"default": "relative", "::before": "absolute"},
-            "flexGrow": 1,
-            "borderTopLeftRadius": {"default": "inherit", "::before": "inherit"},
-            "borderTopRightRadius": {"default": "inherit", "::before": "inherit"},
-            "borderBottomRightRadius": {"default": "inherit", "::before": "inherit"},
-            "borderBottomLeftRadius": {"default": "inherit", "::before": "inherit"},
-            "width": "var(--slider-track-size)",
-            "backgroundColor": "var(--gray-a3)",
-            "content": {"::before": "''"},
-            "top": {"::before": "0"},
-            "right": {"::before": "0"},
-            "bottom": {"::before": "0"},
-            "left": {"::before": "0"},
-            "boxShadow": {"::before": "var(--shadow-1)"},
-            "opacity": {"::before": 0.5},
-        },
-        {
-            "position": "absolute",
-            "borderTopLeftRadius": "inherit",
-            "borderTopRightRadius": "inherit",
-            "borderBottomRightRadius": "inherit",
-            "borderBottomLeftRadius": "inherit",
-            "width": "100%",
-            "bottom": "var(--rx-slider-start)",
-            "top": "calc(100% - var(--rx-slider-end))",
-            "backgroundColor": "transparent",
-            "backgroundImage": "none",
-            "boxShadow": "none",
-        },
-        {
-            "appearance": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "position": "absolute",
-            "marginTop": "0",
-            "marginRight": "0",
-            "marginBottom": "0",
-            "marginLeft": "0",
-            "paddingTop": "0",
-            "paddingRight": "0",
-            "paddingBottom": "0",
-            "paddingLeft": "0",
-            "borderTopWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderRightWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderBottomWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderLeftWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderTopStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "borderRightStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "borderBottomStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "borderLeftStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "backgroundColor": {
-                "default": "transparent",
-                "::-webkit-slider-runnable-track": "transparent",
-                "::-webkit-slider-thumb": {
-                    "default": "white",
-                    ":disabled": "var(--gray-1)",
-                },
-                "::-moz-range-track": "transparent",
-                "::-moz-range-thumb": {
-                    "default": "white",
-                    ":disabled": "var(--gray-1)",
-                },
-            },
-            "outlineStyle": "none",
-            "cursor": {
-                "default": "inherit",
-                "::-webkit-slider-thumb": {
-                    "default": "var(--cursor-slider-thumb)",
-                    ":active": "var(--cursor-slider-thumb-active)",
-                    ":disabled": "var(--cursor-disabled)",
-                },
-                "::-moz-range-thumb": {
-                    "default": "var(--cursor-slider-thumb)",
-                    ":active": "var(--cursor-slider-thumb-active)",
-                    ":disabled": "var(--cursor-disabled)",
-                },
-            },
-            "height": {
-                "default": "calc(100% + var(--slider-track-size) * 0.5)",
-                "::-webkit-slider-runnable-track": "100%",
-                "::-webkit-slider-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-                "::-moz-range-track": "100%",
-                "::-moz-range-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-            },
-            "width": {
-                "default": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-                "::-webkit-slider-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-                "::-moz-range-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-            },
-            "top": "calc(var(--slider-track-size) * -0.25)",
-            "left": "calc(50% - calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5) / 2)",
-            "writingMode": "vertical-lr",
-            "direction": "rtl",
-            "boxSizing": {
-                "::-webkit-slider-thumb": "border-box",
-                "::-moz-range-thumb": "border-box",
-            },
-            "pointerEvents": {
-                "default": "none",
-                "::-webkit-slider-thumb": "auto",
-                "::-moz-range-thumb": "auto",
-            },
-            "borderRadius": {
-                "::-webkit-slider-thumb": "max(var(--radius-1), var(--radius-thumb))",
-                "::-moz-range-thumb": "max(var(--radius-1), var(--radius-thumb))",
-            },
-            "boxShadow": {
-                "::-webkit-slider-thumb": {
-                    "default": "0 0 0 1px var(--black-a3), 0 1px 3px var(--black-a1), 0 2px 4px -1px var(--black-a1)",
-                    ":focus-visible": "0 0 0 1px var(--black-a3), 0 1px 3px var(--black-a1), 0 2px 4px -1px var(--black-a1), 0 0 0 3px var(--accent-3), 0 0 0 5px var(--focus-8)",
-                    ":disabled": "0 0 0 1px var(--gray-6)",
-                },
-                "::-moz-range-thumb": {
-                    "default": "0 0 0 1px var(--black-a3), 0 1px 3px var(--black-a1), 0 2px 4px -1px var(--black-a1)",
-                    ":focus-visible": "0 0 0 1px var(--black-a3), 0 1px 3px var(--black-a1), 0 2px 4px -1px var(--black-a1), 0 0 0 3px var(--accent-3), 0 0 0 5px var(--focus-8)",
-                    ":disabled": "0 0 0 1px var(--gray-6)",
-                },
-            },
-        },
-        {
-            "appearance": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "position": "absolute",
-            "marginTop": "0",
-            "marginRight": "0",
-            "marginBottom": "0",
-            "marginLeft": "0",
-            "paddingTop": "0",
-            "paddingRight": "0",
-            "paddingBottom": "0",
-            "paddingLeft": "0",
-            "borderTopWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderRightWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderBottomWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderLeftWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderTopStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "borderRightStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "borderBottomStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "borderLeftStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "backgroundColor": {
-                "default": "transparent",
-                "::-webkit-slider-runnable-track": "transparent",
-                "::-webkit-slider-thumb": {
-                    "default": "white",
-                    ":disabled": "var(--gray-1)",
-                },
-                "::-moz-range-track": "transparent",
-                "::-moz-range-thumb": {
-                    "default": "white",
-                    ":disabled": "var(--gray-1)",
-                },
-            },
-            "outlineStyle": "none",
-            "cursor": {
-                "default": "inherit",
-                "::-webkit-slider-thumb": {
-                    "default": "var(--cursor-slider-thumb)",
-                    ":active": "var(--cursor-slider-thumb-active)",
-                    ":disabled": "var(--cursor-disabled)",
-                },
-                "::-moz-range-thumb": {
-                    "default": "var(--cursor-slider-thumb)",
-                    ":active": "var(--cursor-slider-thumb-active)",
-                    ":disabled": "var(--cursor-disabled)",
-                },
-            },
-            "height": {
-                "default": "calc(100% + var(--slider-track-size) * 0.5)",
-                "::-webkit-slider-runnable-track": "100%",
-                "::-webkit-slider-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-                "::-moz-range-track": "100%",
-                "::-moz-range-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-            },
-            "width": {
-                "default": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-                "::-webkit-slider-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-                "::-moz-range-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-            },
-            "top": "calc(var(--slider-track-size) * -0.25)",
-            "left": "calc(50% - calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5) / 2)",
-            "writingMode": "vertical-lr",
-            "direction": "rtl",
-            "boxSizing": {
-                "::-webkit-slider-thumb": "border-box",
-                "::-moz-range-thumb": "border-box",
-            },
-            "pointerEvents": {
-                "default": "none",
-                "::-webkit-slider-thumb": "auto",
-                "::-moz-range-thumb": "auto",
-            },
-            "borderRadius": {
-                "::-webkit-slider-thumb": "max(var(--radius-1), var(--radius-thumb))",
-                "::-moz-range-thumb": "max(var(--radius-1), var(--radius-thumb))",
-            },
-            "boxShadow": {
-                "::-webkit-slider-thumb": {
-                    "default": "0 0 0 1px var(--black-a3), 0 1px 3px var(--black-a1), 0 2px 4px -1px var(--black-a1)",
-                    ":focus-visible": "0 0 0 1px var(--black-a3), 0 1px 3px var(--black-a1), 0 2px 4px -1px var(--black-a1), 0 0 0 3px var(--accent-3), 0 0 0 5px var(--focus-8)",
-                    ":disabled": "0 0 0 1px var(--gray-6)",
-                },
-                "::-moz-range-thumb": {
-                    "default": "0 0 0 1px var(--black-a3), 0 1px 3px var(--black-a1), 0 2px 4px -1px var(--black-a1)",
-                    ":focus-visible": "0 0 0 1px var(--black-a3), 0 1px 3px var(--black-a1), 0 2px 4px -1px var(--black-a1), 0 0 0 3px var(--accent-3), 0 0 0 5px var(--focus-8)",
-                    ":disabled": "0 0 0 1px var(--gray-6)",
-                },
-            },
-        },
-        {
-            "appearance": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "position": "absolute",
-            "marginTop": "0",
-            "marginRight": "0",
-            "marginBottom": "0",
-            "marginLeft": "0",
-            "paddingTop": "0",
-            "paddingRight": "0",
-            "paddingBottom": "0",
-            "paddingLeft": "0",
-            "borderTopWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderRightWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderBottomWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderLeftWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderTopStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "borderRightStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "borderBottomStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "borderLeftStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "backgroundColor": {
-                "default": "transparent",
-                "::-webkit-slider-runnable-track": "transparent",
-                "::-webkit-slider-thumb": {
-                    "default": "white",
-                    ":disabled": "var(--gray-1)",
-                },
-                "::-moz-range-track": "transparent",
-                "::-moz-range-thumb": {
-                    "default": "white",
-                    ":disabled": "var(--gray-1)",
-                },
-            },
-            "outlineStyle": "none",
-            "cursor": {
-                "default": "inherit",
-                "::-webkit-slider-thumb": {
-                    "default": "var(--cursor-slider-thumb)",
-                    ":active": "var(--cursor-slider-thumb-active)",
-                    ":disabled": "var(--cursor-disabled)",
-                },
-                "::-moz-range-thumb": {
-                    "default": "var(--cursor-slider-thumb)",
-                    ":active": "var(--cursor-slider-thumb-active)",
-                    ":disabled": "var(--cursor-disabled)",
-                },
-            },
-            "height": {
-                "default": "calc(100% + var(--slider-track-size) * 0.5)",
-                "::-webkit-slider-runnable-track": "100%",
-                "::-webkit-slider-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-                "::-moz-range-track": "100%",
-                "::-moz-range-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-            },
-            "width": {
-                "default": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-                "::-webkit-slider-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-                "::-moz-range-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-            },
-            "top": "calc(var(--slider-track-size) * -0.25)",
-            "left": "calc(50% - calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5) / 2)",
-            "writingMode": "vertical-lr",
-            "direction": "rtl",
-            "boxSizing": {
-                "::-webkit-slider-thumb": "border-box",
-                "::-moz-range-thumb": "border-box",
-            },
-            "pointerEvents": {
-                "default": "none",
-                "::-webkit-slider-thumb": "auto",
-                "::-moz-range-thumb": "auto",
-            },
-            "borderRadius": {
-                "::-webkit-slider-thumb": "max(var(--radius-1), var(--radius-thumb))",
-                "::-moz-range-thumb": "max(var(--radius-1), var(--radius-thumb))",
-            },
-            "boxShadow": {
-                "::-webkit-slider-thumb": {
-                    "default": "0 0 0 1px var(--black-a3), 0 1px 3px var(--black-a1), 0 2px 4px -1px var(--black-a1)",
-                    ":focus-visible": "0 0 0 1px var(--black-a3), 0 1px 3px var(--black-a1), 0 2px 4px -1px var(--black-a1), 0 0 0 3px var(--accent-3), 0 0 0 5px var(--focus-8)",
-                    ":disabled": "0 0 0 1px var(--gray-6)",
-                },
-                "::-moz-range-thumb": {
-                    "default": "0 0 0 1px var(--black-a3), 0 1px 3px var(--black-a1), 0 2px 4px -1px var(--black-a1)",
-                    ":focus-visible": "0 0 0 1px var(--black-a3), 0 1px 3px var(--black-a1), 0 2px 4px -1px var(--black-a1), 0 0 0 3px var(--accent-3), 0 0 0 5px var(--focus-8)",
-                    ":disabled": "0 0 0 1px var(--gray-6)",
-                },
-            },
-        },
+        _parts(
+            "sx_c3c3faff51_c",
+            "sx_1b5891cf0a_c",
+            "sx_71e44b49d0_c",
+            "sx_ec96b33674_c",
+            ("SliderThumb", ['"aria-label":"Minimum"', thumb, "index:0"], []),
+            ("SliderThumb", ['"aria-label":"Maximum"', thumb, "index:1"], []),
+        ),
+    )
+    three = rx.ui.slider(default_value=[1, 2, 3])
+    assert [
+        thumb.render()["props"][0] for thumb in three.children[0].children[1].children
+    ] == [
+        '"aria-label":"Value 1 of 3"',
+        '"aria-label":"Value 2 of 3"',
+        '"aria-label":"Value 3 of 3"',
     ]
 
 
-def test_slider_soft(
-    ui_plugin: UIPlugin,
-    declared_styles: Callable[[Any], list[dict[str, Any]]],
+def test_slider_styles(
+    ui_plugin: UIPlugin, declared_styles: Callable[[Any], list[dict[str, Any]]]
 ):
-    """The soft variant, and the default value of a slider."""
-    component = rx.ui.slider(variant="soft")
-    assert declared_styles(component) == [
-        {
-            "boxSizing": "border-box",
-            "--slider-thumb-size": "calc(var(--slider-track-size) + var(--space-1))",
-            "position": "relative",
-            "display": "flex",
-            "alignItems": "center",
-            "flexGrow": 1,
-            "borderRadius": "max(calc(var(--radius-factor) * var(--slider-track-size) / 3), calc(var(--radius-factor) * var(--radius-thumb)))",
-            "userSelect": "none",
-            "touchAction": "none",
-            "cursor": {":has(:disabled)": "var(--cursor-disabled)"},
-            "mixBlendMode": {
-                ":has(:disabled)": "var(--rx-if-light, multiply) var(--rx-if-dark, screen)"
-            },
-            "--slider-track-size": "var(--space-2)",
-            "width": "100%",
-            "height": "var(--slider-track-size)",
-            "--rx-slider-start": "0%",
-            "--rx-slider-end": "50%",
+    """The thumbs travel half a thumb in from either end of the track, as in Radix Themes, and a thumb is drawn by UI SDK's state."""
+    _, _, _, _, area, thumb = declared_styles(rx.ui.slider(variant="soft"))
+    assert area == {
+        "position": "absolute",
+        "pointerEvents": "none",
+        "top": "0",
+        "bottom": "0",
+        "left": "calc(var(--slider-thumb-size) / 2)",
+        "right": "calc(var(--slider-thumb-size) / 2)",
+    }
+    assert {
+        key: thumb[key] for key in ("width", "backgroundColor", "cursor", "boxShadow")
+    } == {
+        "width": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
+        "backgroundColor": {"default": "white", "[data-disabled]": "var(--gray-1)"},
+        "cursor": {
+            "default": "var(--cursor-slider-thumb)",
+            ":active": "var(--cursor-slider-thumb-active)",
+            "[data-disabled]": "var(--cursor-disabled)",
         },
-        {
-            "overflowX": "hidden",
-            "overflowY": "hidden",
-            "position": "relative",
-            "flexGrow": 1,
-            "borderTopLeftRadius": "inherit",
-            "borderTopRightRadius": "inherit",
-            "borderBottomRightRadius": "inherit",
-            "borderBottomLeftRadius": "inherit",
-            "height": "var(--slider-track-size)",
-            "backgroundColor": "var(--gray-a4)",
-            "backgroundImage": "linear-gradient(var(--white-a1), var(--white-a1))",
+        "boxShadow": {
+            "default": (
+                "0 0 0 1px var(--black-a3), 0 0 0 1px var(--gray-a2), "
+                "0 0 0 1px var(--accent-a2), 0 1px 2px var(--gray-a4), "
+                "0 1px 3px -0.5px var(--gray-a3)"
+            ),
+            ":has(:focus-visible)": (
+                "0 0 0 1px var(--black-a3), 0 0 0 1px var(--gray-a2), "
+                "0 0 0 1px var(--accent-a2), 0 1px 2px var(--gray-a4), "
+                "0 1px 3px -0.5px var(--gray-a3), 0 0 0 3px var(--accent-3), "
+                "0 0 0 5px var(--focus-8)"
+            ),
+            "[data-disabled]": "0 0 0 1px var(--gray-5)",
         },
-        {
-            "position": "absolute",
-            "borderTopLeftRadius": "inherit",
-            "borderTopRightRadius": "inherit",
-            "borderBottomRightRadius": "inherit",
-            "borderBottomLeftRadius": "inherit",
-            "height": "100%",
-            "left": "var(--rx-slider-start)",
-            "right": "calc(100% - var(--rx-slider-end))",
-            "backgroundColor": "var(--accent-6)",
-            "backgroundImage": "linear-gradient(var(--accent-a5), var(--accent-a5)), none",
-        },
-        {
-            "appearance": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "position": "absolute",
-            "marginTop": "0",
-            "marginRight": "0",
-            "marginBottom": "0",
-            "marginLeft": "0",
-            "paddingTop": "0",
-            "paddingRight": "0",
-            "paddingBottom": "0",
-            "paddingLeft": "0",
-            "borderTopWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderRightWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderBottomWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderLeftWidth": {
-                "default": "0",
-                "::-webkit-slider-thumb": "0",
-                "::-moz-range-thumb": "0",
-            },
-            "borderTopStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "borderRightStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "borderBottomStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "borderLeftStyle": {
-                "default": "none",
-                "::-webkit-slider-thumb": "none",
-                "::-moz-range-thumb": "none",
-            },
-            "backgroundColor": {
-                "default": "transparent",
-                "::-webkit-slider-runnable-track": "transparent",
-                "::-webkit-slider-thumb": {
-                    "default": "white",
-                    ":disabled": "var(--gray-1)",
-                },
-                "::-moz-range-track": "transparent",
-                "::-moz-range-thumb": {
-                    "default": "white",
-                    ":disabled": "var(--gray-1)",
-                },
-            },
-            "outlineStyle": "none",
-            "cursor": {
-                "default": "inherit",
-                "::-webkit-slider-thumb": {
-                    "default": "var(--cursor-slider-thumb)",
-                    ":active": "var(--cursor-slider-thumb-active)",
-                    ":disabled": "var(--cursor-disabled)",
-                },
-                "::-moz-range-thumb": {
-                    "default": "var(--cursor-slider-thumb)",
-                    ":active": "var(--cursor-slider-thumb-active)",
-                    ":disabled": "var(--cursor-disabled)",
-                },
-            },
-            "width": {
-                "default": "calc(100% + var(--slider-track-size) * 0.5)",
-                "::-webkit-slider-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-                "::-moz-range-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-            },
-            "height": {
-                "default": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-                "::-webkit-slider-runnable-track": "100%",
-                "::-webkit-slider-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-                "::-moz-range-track": "100%",
-                "::-moz-range-thumb": "calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5)",
-            },
-            "left": "calc(var(--slider-track-size) * -0.25)",
-            "top": "calc(50% - calc(var(--slider-thumb-size) + var(--slider-track-size) * 0.5) / 2)",
-            "boxSizing": {
-                "::-webkit-slider-thumb": "border-box",
-                "::-moz-range-thumb": "border-box",
-            },
-            "pointerEvents": {
-                "::-webkit-slider-thumb": "auto",
-                "::-moz-range-thumb": "auto",
-            },
-            "borderRadius": {
-                "::-webkit-slider-thumb": "max(var(--radius-1), var(--radius-thumb))",
-                "::-moz-range-thumb": "max(var(--radius-1), var(--radius-thumb))",
-            },
-            "boxShadow": {
-                "::-webkit-slider-thumb": {
-                    "default": "0 0 0 1px var(--black-a3), 0 0 0 1px var(--gray-a2), 0 0 0 1px var(--accent-a2), 0 1px 2px var(--gray-a4), 0 1px 3px -0.5px var(--gray-a3)",
-                    ":focus-visible": "0 0 0 1px var(--black-a3), 0 0 0 1px var(--gray-a2), 0 0 0 1px var(--accent-a2), 0 1px 2px var(--gray-a4), 0 1px 3px -0.5px var(--gray-a3), 0 0 0 3px var(--accent-3), 0 0 0 5px var(--focus-8)",
-                    ":disabled": "0 0 0 1px var(--gray-5)",
-                },
-                "::-moz-range-thumb": {
-                    "default": "0 0 0 1px var(--black-a3), 0 0 0 1px var(--gray-a2), 0 0 0 1px var(--accent-a2), 0 1px 2px var(--gray-a4), 0 1px 3px -0.5px var(--gray-a3)",
-                    ":focus-visible": "0 0 0 1px var(--black-a3), 0 0 0 1px var(--gray-a2), 0 0 0 1px var(--accent-a2), 0 1px 2px var(--gray-a4), 0 1px 3px -0.5px var(--gray-a3), 0 0 0 3px var(--accent-3), 0 0 0 5px var(--focus-8)",
-                    ":disabled": "0 0 0 1px var(--gray-5)",
-                },
-            },
-        },
-    ]
+    }
 
 
 def test_slider_unknown_radius(ui_plugin: UIPlugin):
@@ -948,66 +164,61 @@ def test_slider_unknown_radius(ui_plugin: UIPlugin):
     )
 
 
+class SliderState(rx.State):
+    """What a slider is bound to."""
+
+    span: list[float] = [20, 60]
+
+    @rx.event
+    def set_span(self, span: list[float]):
+        """Follow the slider.
+
+        Args:
+            span: Its values.
+        """
+        self.span = span
+
+
 def test_slider_bound_to_state(ui_plugin: UIPlugin):
-    """A slider bound to a list has a thumb for each value, counted in the browser, and hands the values over."""
+    """A slider bound to a list has a thumb for each value, counted in the browser, and hands over the values UI SDK says."""
+    name = SliderState.get_full_name()
     slider = rx.ui.slider(
         value=SliderState.span,
-        min=SliderState.low,
         on_change=SliderState.set_span,
         on_value_commit=SliderState.set_span,
     )
-    state = (
-        "tests___units___reflex_components_ui___components___test_slider"
-        "____slider_state"
-    )
-    span = f"reflex___state____state__{state}.span_rx_state_"
-    low = f"reflex___state____state__{state}.low_rx_state_"
-    values = (
-        'Array.from(_e.currentTarget.querySelectorAll("input"), '
-        "(input) => input.valueAsNumber)"
-    )
     handler = (
-        '((_e) => (addEvents([(ReflexEvent("reflex___state____state.'
-        f'{state}.set_span", ({{ ["span"] : {values} }}), ({{  }})))], [_e], '
-        "({  }))))"
-    )
-    keys = (
-        '["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", '
-        '"PageUp", "PageDown"]'
+        f'((_value) => (addEvents([(ReflexEvent("{name}.set_span", '
+        '({ ["span"] : _value }), ({  })))], [_value], ({  }))))'
     )
     assert slider.render()["props"] == [
-        "className:sx_d6dc3ba3e7_c",
-        '"data-orientation":"horizontal"',
-        f"onChange:{handler}",
-        "onInputCapture:slide",
-        f"onKeyUp:((event) => {{ if ({keys}.includes(event.key)) ({handler})(event); }})",
-        "onMouseDown:press",
-        f"onPointerUp:{handler}",
-        (
-            f'style:({{ "--v0": ((((({span}?.at?.(0)) - ({low})) / ((100) - ({low})) '
-            f'* 100) + "%")) ?? "initial", "--v1": ((((({span}?.at?.(-1)) - ({low})) '
-            f'/ ((100) - ({low})) * 100) + "%")) ?? "initial" }})'
-        ),
+        "className:sx_9d165cc942_c",
+        f"onValueChange:{handler}",
+        f"onValueCommit:{handler}",
+        f"value:{SliderState.span!s}",
     ]
-    thumb = slider.children[1].children[0]
-    # Named after the bytecode of the function that renders a thumb, which
-    # differs from one Python version to the next.
-    index = slider.children[1].render()["index_var_name"]
-    assert re.fullmatch(r"index_[0-9a-f]{32}", index)
-    assert thumb.render()["props"] == [
-        "className:sx_04c810abee_c",
-        f"key:{index}",
-        f"min:{low}",
-        'type:"range"',
-        'value:(isNotNullOrUndefined(item_rx_state_) ? item_rx_state_ : "")',
+    thumbs = slider.children[0].children[1].children[0]
+    assert thumbs.render()["index_var_name"] == "index_rx_state_"
+    assert thumbs.children[0].render()["props"] == [
+        "className:sx_fb79566a6a_c",
+        "index:index_rx_state_",
+        "key:index_rx_state_",
     ]
 
 
-def test_slider_script(ui_plugin: UIPlugin):
-    """The script of a slider follows its thumbs, and moves the nearest of several."""
-    script = "$/reflex-ui/behaviors/slider.js"
-    assert rx.ui.slider()._get_all_imports()[script] == [ImportVar(tag="slide")]
-    assert rx.ui.slider(default_value=[1, 2])._get_all_imports()[script] == [
-        ImportVar(tag="slide"),
-        ImportVar(tag="press"),
-    ]
+def test_slider_imports_ui_sdk(ui_plugin: UIPlugin):
+    """A page with a slider imports its parts from UI SDK, pinned, and no script."""
+    assert {
+        module: names
+        for module, names in rx.ui.slider()._get_all_imports().items()
+        if "ui-sdk" in module or "behaviors" in module
+    } == {
+        "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
+        "@ui-sdk/react@0.1.0-beta.17/slider": [
+            ImportVar(tag="Slider"),
+            ImportVar(tag="SliderControl"),
+            ImportVar(tag="SliderTrack"),
+            ImportVar(tag="SliderIndicator"),
+            ImportVar(tag="SliderThumb"),
+        ],
+    }

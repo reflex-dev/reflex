@@ -17,7 +17,7 @@ SIZES = ["1", "2", "3"]
 RADII = ["none", "small", "medium", "large", "full"]
 STATES = ["rest", HOVER, FOCUS_VISIBLE, ACTIVE]
 # The second item: a button of Radix, a label around a radio button here.
-TARGET = ("button:nth-child(2)", "label:nth-child(2)")
+TARGET = "button:nth-of-type(2)"
 MANY = [str(number) for number in range(1, 13)]
 # Three items of a whole number of pixels each.
 WIDTH = "240px"
@@ -89,30 +89,17 @@ MATRIX = Matrix(
     stage=(420, 80),
     crop="stage",
     target=TARGET,
-    # What is inside an item, which has a radio button before it here.
+    # What is inside an item.
     parts={
         "root": "[role=radiogroup]",
         "indicator": "[role=radiogroup] > div",
         "pill": "[role=radiogroup] > div::before",
-        "separator": (
-            f"{TARGET[0]} > span:nth-of-type(1)",
-            f"{TARGET[1]} > span:nth-of-type(1)",
-        ),
-        "label": (
-            f"{TARGET[0]} > span:nth-of-type(2)",
-            f"{TARGET[1]} > span:nth-of-type(2)",
-        ),
-        "active": (
-            f"{TARGET[0]} > span > span:nth-of-type(1)",
-            f"{TARGET[1]} > span > span:nth-of-type(1)",
-        ),
-        "inactive": (
-            f"{TARGET[0]} > span > span:nth-of-type(2)",
-            f"{TARGET[1]} > span > span:nth-of-type(2)",
-        ),
+        "separator": f"{TARGET} > span:nth-of-type(1)",
+        "label": f"{TARGET} > span:nth-of-type(2)",
+        "active": f"{TARGET} > span > span:nth-of-type(1)",
+        "inactive": f"{TARGET} > span > span:nth-of-type(2)",
     },
-    # The focus is on the item of Radix and on the radio button in the item
-    # here.
+    # The focus is on the item, in either system.
     states={FOCUS_VISIBLE: FOCUS_WITHIN},
     # Not held to zero. At a threshold of zero most cells are equal pixel
     # for pixel, and the others differ by where they are on the page: the
@@ -223,12 +210,12 @@ CONTRACT = Contract(
     ),
 )
 
-# An item is a button of Radix and a label around a radio button here.
-ITEMS = "button[role=radio], label"
+# An item is a button with the role of a radio button, in either system.
+ITEMS = "button[role=radio]"
 # The text of the chosen items of a control, by the id of its frame.
 CHOSEN = (
     f"id => [...document.getElementById(id).querySelectorAll('{ITEMS}')]"
-    ".filter(item => item.matches('[aria-checked=true], :has(:checked)'))"
+    ".filter(item => item.matches('[aria-checked=true]'))"
     ".map(item => item.querySelector('span > span').textContent)"
 )
 # The text of the item that has the focus.

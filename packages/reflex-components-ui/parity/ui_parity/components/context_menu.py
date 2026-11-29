@@ -121,7 +121,9 @@ def open_from_keyboard(page: Page, area: Locator) -> None:
     page.keyboard.press("Shift+F10")
     shown = f"document.querySelectorAll('{SHOWN}').length"
     try:
-        page.wait_for_function(f"{shown} > 0", timeout=1000)
+        # Long enough for a page under load to open the menu: a second key
+        # would ask for another one.
+        page.wait_for_function(f"{shown} > 0", timeout=2000)
     except PlaywrightTimeoutError:
         page.keyboard.press("ContextMenu")
 
@@ -134,6 +136,8 @@ def _keys(page: Page, target: Locator, point: Point) -> None:
         target: The area.
         point: The middle of the area.
     """
+    # Nothing of the menu is under the pointer the cell before left.
+    page.mouse.move(1, 1)
     open_from_keyboard(page, target)
     _wait(page, 1)
     wait_for_value(page, "document.activeElement.textContent.startsWith('Copy')", True)

@@ -140,12 +140,9 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 
 ### accordion
 
-- behaviour, `rx`, "opens and closes an item with JavaScript disabled": rx.accordion is opened by JavaScript: until it has run, a press on a header does nothing. An item of rx.ui.accordion is a native `details`, which the browser opens and closes with or without JavaScript, one at a time when the accordion is `type="single"`; only an open item of an accordion that is not `collapsible` needs JavaScript to stay open when it is pressed.
+- behaviour, `rx.ui`, "opens and closes an item with JavaScript disabled": rx.accordion and rx.ui.accordion are opened by JavaScript: until the page has hydrated, a press on a header does nothing.
 - behaviour, `rx.ui`, "the arrow keys, Home and End move between the headers": The headers of rx.ui.accordion are native `summary` elements: Tab and Shift+Tab move between them, as between the headers of any `details`, and Enter and Space open and close an item. rx.accordion also moves between its headers with the arrow keys, Home and End, and `orientation` says which arrow keys do.
-- behaviour, `rx.ui`, "hands over the open items in the order they were opened in": `on_value_change` of an rx.ui.accordion of `type="multiple"` hands over the values of the open items in the order of the items, whatever the order they were opened in: the accordion keeps no state of its own and reads its items. rx.accordion appends each value as it is opened.
-- a11y, *: An item of rx.ui.accordion is a native `details`: its header is the `summary`, which holds the heading and says by itself whether the item is open, where the header of rx.accordion is a heading that holds a button with `aria-expanded`. A screen reader announces both as a heading that expands and collapses.
-- style, `outline-style`, `outline-width`, `outline-color`: The ring of the keyboard's focus is drawn by the browser around the `summary` of the item, which is what takes the focus in rx.ui.accordion, and around the button inside the heading in rx.accordion. It is the same ring in the same place.
-- style, `pointer-events`: The header of a disabled item of rx.ui.accordion lets the pointer through, so the item cannot be opened with or without JavaScript. rx.accordion disables the button of the header.
+- behaviour, `rx`, "opens and closes an item with JavaScript disabled": rx.accordion and rx.ui.accordion are opened by JavaScript: until the page has hydrated, a press on a header does nothing.
 
 ### alert_dialog
 
@@ -295,8 +292,8 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 
 ### segmented_control
 
-- behaviour, `rx`, "chooses an item with JavaScript disabled": The items of rx.segmented_control are buttons that JavaScript turns into radio buttons: until it has run, a click does nothing. An item of rx.ui.segmented_control is a label around a native radio button, which the browser checks with or without JavaScript.
-- a11y, *: An item of rx.ui.segmented_control is a label around a native radio button: what the item holds names the radio button, as in rx.segmented_control, and is also text of the page, as the text of any label is. An item of rx.segmented_control is one button that holds its text.
+- behaviour, `rx.ui`, "chooses an item with JavaScript disabled": The items of rx.segmented_control and rx.ui.segmented_control are buttons that JavaScript makes radio buttons: until the page has hydrated, a click does nothing.
+- behaviour, `rx`, "chooses an item with JavaScript disabled": The items of rx.segmented_control and rx.ui.segmented_control are buttons that JavaScript makes radio buttons: until the page has hydrated, a click does nothing.
 
 ### select
 
@@ -313,9 +310,12 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 
 - behaviour, `rx`, "moves with the keyboard with JavaScript disabled": rx.slider is drawn and moved by JavaScript: until it has run, its thumb takes no focus and no key. The thumbs of rx.ui.slider are native range inputs, which the keyboard and the pointer move with or without JavaScript; only the filled part of the track waits for it.
 - behaviour, `rx`, "the thumb of a slider has the name the slider is given": An `aria_label` of rx.slider names the element around its thumb, so the thumb, which is what a screen reader lands on, has no name. rx.ui.slider gives the label to the thumb.
-- behaviour, `rx.ui`, "Shift and an arrow key move a thumb by ten steps": The thumbs of rx.ui.slider are native range inputs: the browser moves one by one step for an arrow key, with or without Shift, and by ten for Page Up and Page Down, as rx.slider does for those.
 - behaviour, `rx.ui`, "a thumb can be moved past the one after it": A thumb of rx.ui.slider stops at the thumbs beside it, where a thumb of rx.slider passes them and the two change places. Home and End move the thumb that has the focus, where rx.slider moves the first and the last whichever has it.
 - a11y, *: A thumb of rx.ui.slider is a native range input, which says its value to the accessibility tree as every such input does. A thumb of rx.slider has its value in `aria-valuenow` alone.
+- style, `width`: UI SDK gives the filled part of the track of rx.ui.slider a width, a share of the track, where rx.slider sets where it ends; the browser rounds the two to a 64th of a pixel apart, so the fill of rx.ui.slider may end a 64th of a pixel sooner.
+- pixels, *size-1*: UI SDK centers a thumb of rx.ui.slider on its value with margins, where rx.slider moves its thumb by half its width. A thumb of size 1 is drawn 13 pixels wide, an odd number, and the two land half a pixel apart: the edge of the thumb is anti-aliased otherwise.
+- pixels, *size-3*: UI SDK centers a thumb of rx.ui.slider on its value with margins, where rx.slider moves its thumb by half its width. A thumb of size 3 is drawn 19 pixels wide, an odd number, and the two land half a pixel apart: the edge of the thumb is anti-aliased otherwise.
+- pixels, size-responsive*: UI SDK centers a thumb of rx.ui.slider on its value with margins, where rx.slider moves its thumb by half its width. The responsive slider is of size 1 or 3 at these widths, whose thumbs are an odd number of pixels wide, and the two land half a pixel apart: the edge of the thumb is anti-aliased otherwise.
 
 ### switch
 

@@ -16,6 +16,8 @@ EASING = "--animation-easing"
 # turns it over.
 _TURN = "--rx-accordion-turn"
 
+_MOTION = "@media (prefers-reduced-motion: no-preference)"
+
 _RADIUS = tokens.radius[4]
 _LINE = gray.a[6]
 _FIRST = ":first-of-type"
@@ -60,7 +62,7 @@ ACCORDION_ITEM: ComponentStyles = {
         "width": "100%",
         "margin_top": {"default": "1px", _FIRST: "0"},
         ":focus-within": {"position": "relative", "z_index": 1},
-        _TURN: {"default": "none", "[open]": "rotate(180deg)"},
+        _TURN: {"default": "none", "[data-open]": "rotate(180deg)"},
     }),
     "variants": {
         "_ghost": {
@@ -108,17 +110,9 @@ ACCORDION_ITEM: ComponentStyles = {
     "defaults": {"_ghost": "false", "_divided": "false"},
 }
 
-# The summary of the item: what opens it, with nothing of the look the
-# browser gives one.
+# The heading of the item, around what opens it.
 ACCORDION_HEADER: ComponentStyles = {
-    "base": unchecked({
-        "display": "flex",
-        "margin": "0",
-        "list_style_type": "none",
-        "::-webkit-details-marker": {"display": "none"},
-        # A disabled item does not open: the pointer goes through its header.
-        "pointer_events": {"[aria-disabled='true']": "none"},
-    }),
+    "base": {"display": "flex", "margin": "0"},
 }
 
 ACCORDION_TRIGGER: ComponentStyles = {
@@ -143,7 +137,8 @@ ACCORDION_TRIGGER: ComponentStyles = {
         "padding_left": tokens.space[4],
         "padding_right": tokens.space[4],
         "width": "100%",
-        "background_color": {":hover": accent[4]},
+        # A button, with none of the background the browser gives one.
+        "background_color": {"default": "transparent", ":hover": accent[4]},
     },
     "variants": {
         "_classic": {
@@ -165,14 +160,28 @@ _PAD: StyleProps = {
 }
 
 ACCORDION_CONTENT: ComponentStyles = {
-    "base": {
+    "base": unchecked({
         "overflow": "hidden",
+        # As tall as UI SDK measures what it holds, from nothing as it opens
+        # and to nothing as it closes, for whoever has not asked for less
+        # motion. The accordion says how long it takes.
+        "height": {
+            "default": "var(--accordion-panel-height, auto)",
+            "[data-starting-style]": "0",
+            "[data-ending-style]": "0",
+        },
+        "transition_property": "height",
+        "transition_duration": {
+            "default": "0s",
+            _MOTION: f"var({DURATION})",
+        },
+        "transition_timing_function": f"var({EASING})",
         "color": accent[11],
         "padding_left": tokens.space[4],
         "padding_right": tokens.space[4],
         # Room above and below what the panel holds, which opens with it.
         "_before": _PAD,
         "_after": _PAD,
-    },
+    }),
     "variants": {"_classic": {"true": {"color": accent.contrast}}},
 }

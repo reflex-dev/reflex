@@ -12,16 +12,14 @@ accent, gray, white, black = tokens.accent, tokens.gray, tokens.white, tokens.bl
 
 _TRACK = "--slider-track-size"
 _THUMB = "--slider-thumb-size"
-# Where the filled part of the track starts and ends, which the slider sets
-# from its values and its script moves with its thumbs.
-START = "--rx-slider-start"
-END = "--rx-slider-end"
-
-_DISABLED = ":has(:disabled)"
+# What UI SDK sets on a disabled slider and each of its parts.
+_DISABLED = "[data-disabled]"
 # The side of the thumb that is drawn: larger than the one that says how far
 # a thumb travels, so that it reaches a little past the filled part.
 _DRAWN = f"calc(var({_THUMB}) + var({_TRACK}) * 0.5)"
-_PAST = f"calc(var({_TRACK}) * -0.25)"
+# Where the middle of a thumb travels: half a thumb in from either end of the
+# track, as in Radix Themes.
+_TRAVEL = f"calc(var({_THUMB}) / 2)"
 
 _THUMB_SHADOWS = {
     "surface": f"0 0 0 1px {black.a[4]}",
@@ -40,55 +38,23 @@ _HIGH_CONTRAST = by_appearance(f"linear-gradient({black.a[8]}, {black.a[8]})", "
 
 
 def _thumb(variant: str) -> dict[str, Any]:
-    """Make the thumb the browser draws for a range input, in one variant.
+    """Make the shadow of a thumb, in one variant.
 
     Args:
         variant: The variant.
 
     Returns:
-        The styles of the thumb, for every state of the input.
+        The shadow of the thumb, for every state of its range input.
     """
     shadow = _THUMB_SHADOWS[variant]
     return {
-        "appearance": "none",
-        "box_sizing": "border-box",
-        "width": _DRAWN,
-        "height": _DRAWN,
-        "border_width": "0",
-        "border_style": "none",
-        "pointer_events": "auto",
-        "background_color": {"default": "white", ":disabled": gray[1]},
-        "border_radius": f"max({tokens.radius[1]}, {tokens.radius.thumb})",
         "box_shadow": {
             "default": shadow,
-            ":focus-visible": (
+            ":has(:focus-visible)": (
                 f"{shadow}, 0 0 0 3px {accent[3]}, 0 0 0 5px {tokens.focus[8]}"
             ),
-            ":disabled": f"0 0 0 1px {_THUMB_DISABLED[variant]}",
+            _DISABLED: f"0 0 0 1px {_THUMB_DISABLED[variant]}",
         },
-        "cursor": {
-            "default": tokens.cursor.slider_thumb,
-            ":active": tokens.cursor.slider_thumb_active,
-            ":disabled": tokens.cursor.disabled,
-        },
-    }
-
-
-def _input(variant: str) -> dict[str, Any]:
-    """Make the range input of a thumb, in one variant.
-
-    Args:
-        variant: The variant.
-
-    Returns:
-        The styles of the input: only its thumb is drawn, in each engine.
-    """
-    clear = {"background_color": "transparent", "height": "100%"}
-    return {
-        "::-webkit-slider-runnable-track": clear,
-        "::-webkit-slider-thumb": _thumb(variant),
-        "::-moz-range-track": clear,
-        "::-moz-range-thumb": _thumb(variant),
     }
 
 
@@ -211,6 +177,20 @@ SLIDER: ComponentStyles = {
     },
     "defaults": {"size": "2", "variant": "surface", "orientation": "horizontal"},
     "parts": {
+        # What UI SDK hears the pointer on: the track, and the thumbs over it.
+        "control": {
+            "base": {
+                "position": "relative",
+                "display": "flex",
+                "align_items": "center",
+                "flex_grow": 1,
+                "align_self": "stretch",
+                "border_radius": "inherit",
+            },
+            "variants": {
+                "orientation": {"vertical": {"flex_direction": "column"}},
+            },
+        },
         "track": {
             "base": {
                 "overflow": "hidden",
@@ -239,20 +219,8 @@ SLIDER: ComponentStyles = {
         # The filled part: between the first thumb and the last, or from the
         # start of the track to the only one.
         "range": {
-            "base": {"position": "absolute", "border_radius": "inherit"},
+            "base": {"border_radius": "inherit"},
             "variants": {
-                "orientation": {
-                    "horizontal": unchecked({
-                        "height": "100%",
-                        "left": f"var({START})",
-                        "right": f"calc(100% - var({END}))",
-                    }),
-                    "vertical": unchecked({
-                        "width": "100%",
-                        "bottom": f"var({START})",
-                        "top": f"calc(100% - var({END}))",
-                    }),
-                },
                 "variant": {
                     variant: unchecked(_fill(variant, False)) for variant in _VARIANTS
                 },
@@ -272,47 +240,49 @@ SLIDER: ComponentStyles = {
                 },
             ],
         },
-        # A thumb: a range input of which only the thumb is drawn. It is
-        # wider than the track by what the drawn thumb reaches past it, so
-        # that the thumb travels as far as the one of Radix Themes.
-        "thumb": {
-            "base": unchecked({
-                "appearance": "none",
-                "position": "absolute",
-                "margin": "0",
-                "padding": "0",
-                "border_width": "0",
-                "border_style": "none",
-                "background_color": "transparent",
-                "outline_style": "none",
-                "cursor": "inherit",
-            }),
+        # Where the thumbs travel, which the pointer goes through.
+        "thumbs": {
+            "base": {"position": "absolute", "pointer_events": "none"},
             "variants": {
                 "orientation": {
-                    "horizontal": {
-                        "width": f"calc(100% + var({_TRACK}) * 0.5)",
-                        "height": _DRAWN,
-                        "left": _PAST,
-                        "top": f"calc(50% - {_DRAWN} / 2)",
-                    },
-                    "vertical": {
-                        "height": f"calc(100% + var({_TRACK}) * 0.5)",
-                        "width": _DRAWN,
-                        "top": _PAST,
-                        "left": f"calc(50% - {_DRAWN} / 2)",
-                        # From the bottom up.
-                        "writing_mode": "vertical-lr",
-                        "direction": "rtl",
-                    },
+                    "horizontal": unchecked({
+                        "top": "0",
+                        "bottom": "0",
+                        "left": _TRAVEL,
+                        "right": _TRAVEL,
+                    }),
+                    "vertical": unchecked({
+                        "left": "0",
+                        "right": "0",
+                        "top": _TRAVEL,
+                        "bottom": _TRAVEL,
+                    }),
                 },
-                "variant": {
-                    variant: unchecked(_input(variant)) for variant in _VARIANTS
-                },
-                # With several thumbs a pointer goes through an input to the
-                # ones below it, but for its thumb.
-                "_several": {"true": {"pointer_events": "none"}},
             },
-            "defaults": {"variant": "surface", "orientation": "horizontal"},
+            "defaults": {"orientation": "horizontal"},
+        },
+        # A thumb, which UI SDK places, around the range input that takes the
+        # focus.
+        "thumb": {
+            "base": unchecked({
+                "box_sizing": "border-box",
+                "width": _DRAWN,
+                "height": _DRAWN,
+                "pointer_events": "auto",
+                "background_color": {"default": "white", _DISABLED: gray[1]},
+                "border_radius": f"max({tokens.radius[1]}, {tokens.radius.thumb})",
+                "cursor": {
+                    "default": tokens.cursor.slider_thumb,
+                    ":active": tokens.cursor.slider_thumb_active,
+                    _DISABLED: tokens.cursor.disabled,
+                },
+            }),
+            "variants": {
+                "variant": {
+                    variant: unchecked(_thumb(variant)) for variant in _VARIANTS
+                },
+            },
+            "defaults": {"variant": "surface"},
         },
     },
 }

@@ -66,10 +66,11 @@ MATRIX = Matrix(
     stage=(240, 140),
     crop="stage",
     parts={
-        "track": "span > span",
-        "range": "span > span > span",
+        "track": ("span > span", "[data-slot=slider-track]"),
+        "range": ("span > span > span", "[data-slot=slider-indicator]"),
     },
-    # The focus is on the first thumb: an element of Radix, an input here.
+    # The focus is on the first thumb: an element of Radix, the range input
+    # inside the thumb here.
     states={FOCUS_VISIBLE: FOCUS_WITHIN},
     # Not held to zero. At a threshold of zero 102 of the 147 cells are
     # equal pixel for pixel, and the others differ by where they are on the
@@ -199,9 +200,11 @@ VALUES_OF = (
     ".map(thumb => Number(thumb.getAttribute('aria-valuenow') ?? thumb.value))"
 )
 # The slider whose thumb has the focus, and which of its thumbs it is.
+# The frame is the element with an id around the slider, not a part of the
+# slider of UI SDK, which has ids of its own.
 FOCUSED_THUMB = (
-    "(thumb => thumb.closest('div[id]')?.id + ':' + "
-    f"[...thumb.closest('div[id]')?.querySelectorAll('{THUMBS}') ?? []].indexOf(thumb))"
+    "(thumb => thumb.closest('div[id]:not([data-slot])')?.id + ':' + "
+    f"[...thumb.closest('div[id]:not([data-slot])')?.querySelectorAll('{THUMBS}') ?? []].indexOf(thumb))"
     "(document.activeElement)"
 )
 
@@ -282,7 +285,9 @@ def _tab(run: Run) -> None:
     stops = []
     for _ in range(6):
         page.keyboard.press("Tab")
-        stops.append(focused(page) or page.evaluate(FOCUSED_THUMB))
+        # A thumb is named by its slider and its place, whatever id it has.
+        on_thumb = page.evaluate(f"document.activeElement.matches('{THUMBS}')")
+        stops.append(page.evaluate(FOCUSED_THUMB) if on_thumb else focused(page))
     assert stops == ["volume:0", "bound:0", "high", "span:0", "span:1", "steps:0"]
 
 

@@ -869,7 +869,7 @@ def UIComponentsApp(radix: bool = False):
                 tabs.content("Two", value="second", display="flex", id="second-panel"),
                 default_value="first",
             ),
-            # An accordion left to the browser, and one whose open item stays.
+            # An accordion of several open items, and one whose open item stays.
             rx.ui.accordion.root(
                 rx.ui.accordion.item(header="Shipping", content="Two days."),
                 rx.ui.accordion.item(header="Returns", content="Thirty days."),
@@ -1967,7 +1967,7 @@ def test_form_controls_work_in_an_app(ui_app: AppHarness, page: Page):
     page.get_by_text("Gift").click()
     # An item draws its text twice, one over the other.
     page.locator("#view").get_by_text("List").first.click(force=True)
-    page.locator("#volume").press("ArrowRight")
+    page.locator("#volume").get_by_role("slider").press("ArrowRight")
 
     # The form hands over the value of every control that has a name.
     page.locator("#send").click()
@@ -2014,18 +2014,19 @@ def test_overlays_and_disclosure_work_in_an_app(ui_app: AppHarness, page: Page):
     expect(first).to_be_visible()
     expect(page.get_by_role("tab", name="First")).to_be_focused()
 
-    # Items are native: the browser opens them, and the script of an
-    # accordion that does not collapse keeps its open item open.
+    # UI SDK opens the items, and keeps the open item of an accordion that
+    # does not collapse open.
     faq, account = page.locator("#faq"), page.locator("#account")
     faq.get_by_text("Shipping").click()
     faq.get_by_text("Returns").click()
-    expect(faq.locator("details[open]")).to_have_count(2)
+    expect(faq.locator("[aria-expanded=true]")).to_have_count(2)
     expect(faq.get_by_text("Two days.")).to_be_visible()
-    account.get_by_text("Plan").click()
+    # The open item says it cannot be pressed, as in Radix: pressed, it stays.
+    account.get_by_text("Plan").click(force=True)
     expect(account.get_by_text("Free.")).to_be_visible()
     account.get_by_text("Seats").click()
     expect(account.get_by_text("Five.")).to_be_visible()
-    expect(account.locator("details[open]")).to_have_count(1)
+    expect(account.locator("[aria-expanded=true]")).to_have_count(1)
 
     # The menus of a list share the ids they are rendered with: UI SDK tells
     # them apart, and places each sub-menu beside its item.

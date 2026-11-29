@@ -2,7 +2,7 @@
 
 import itertools
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Any
 
 import pytest
 from reflex_base.utils.imports import ImportVar
@@ -11,756 +11,220 @@ from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import StyleError
 
 import reflex as rx
+from tests.units.reflex_components_ui.render import tree
 
 
 @pytest.fixture(autouse=True)
 def ids(monkeypatch: pytest.MonkeyPatch):
-    """Number the accordions and the items of each test from one."""
+    """Number the items of each test that are given no value from one."""
     monkeypatch.setattr(accordion_module, "_ids", itertools.count(1))
 
 
-def test_accordion(
-    ui_plugin: UIPlugin, declared_styles: Callable[[Any], list[dict[str, Any]]]
-):
-    """An item is a native details: its header is the summary around a heading, and its panel a region the heading names. The root says how the panels move and gives the items their name and their look."""
-    component = rx.ui.accordion.root(
-        rx.ui.accordion.item(header="One", content="First", value="one"),
-        rx.ui.accordion.item(header="Two", content="Second", disabled=True),
-        default_value="one",
-        variant="outline",
-        color_scheme="ruby",
-        radius="full",
-        duration=100,
-        easing="linear",
-        dir="rtl",
-        id="faq",
+def _chevron() -> tuple[str, list[str], list[Any]]:
+    """The icon of the header of an item made from its ``header``.
+
+    Returns:
+        The projection.
+    """
+    return (
+        "LucideChevronDown",
+        ['className:"AccordionChevron"', '"data-rx-accordion-icon":""'],
+        [],
     )
-    assert component.render() == {
-        "name": '"div"',
-        "props": [
-            'className:sx_6a0d053193_c + " " + reflexUIClasses_e201574881 + " " + reflexUIClasses_4c7cd6a7ce',
-            '"data-rx-accordion":"single"',
-            'dir:"rtl"',
-            'id:"faq"',
-            "onClick:accordionClick",
-            "ref:ref_faq",
-        ],
-        "children": [
-            {
-                "name": '"details"',
-                "props": [
-                    'className:"AccordionItem " + sx_563dab9fe8_c',
-                    '"data-rx-accordion-item":""',
-                    '"data-value":"one"',
-                    'name:"rx-accordion-2"',
-                    "open:true",
-                ],
-                "children": [
-                    {
-                        "name": '"summary"',
-                        "props": ['className:"AccordionHeader " + sx_00d40261d7_c'],
-                        "children": [
-                            {
-                                "name": '"h3"',
-                                "props": [
-                                    'className:"AccordionTrigger " + sx_90f62bd3b2_c',
-                                    'id:"rx-accordion-2-trigger-one"',
-                                ],
-                                "children": [
-                                    {"contents": '"One"'},
-                                    {
-                                        "name": "LucideChevronDown",
-                                        "props": [
-                                            'className:"AccordionChevron"',
-                                            '"data-rx-accordion-icon":""',
-                                        ],
-                                        "children": [],
-                                    },
-                                ],
-                            }
-                        ],
-                    },
-                    {
-                        "name": '"div"',
-                        "props": [
-                            '"aria-labelledby":"rx-accordion-2-trigger-one"',
-                            'className:"AccordionContent " + sx_b8a96ba61b_c',
-                            'role:"region"',
-                        ],
-                        "children": [{"contents": '"First"'}],
-                    },
-                ],
-            },
-            {
-                "name": '"details"',
-                "props": [
-                    'className:"AccordionItem " + sx_563dab9fe8_c',
-                    '"data-rx-accordion-item":""',
-                    '"data-value":"rx-accordion-item-1"',
-                    'name:"rx-accordion-2"',
-                    "open:false",
-                ],
-                "children": [
-                    {
-                        "name": '"summary"',
-                        "props": [
-                            '"aria-disabled":true',
-                            'className:"AccordionHeader " + sx_00d40261d7_c',
-                            "tabIndex:-1",
-                        ],
-                        "children": [
-                            {
-                                "name": '"h3"',
-                                "props": [
-                                    'className:"AccordionTrigger " + sx_90f62bd3b2_c',
-                                    'id:"rx-accordion-2-trigger-rx-accordion-item-1"',
-                                ],
-                                "children": [
-                                    {"contents": '"Two"'},
-                                    {
-                                        "name": "LucideChevronDown",
-                                        "props": [
-                                            'className:"AccordionChevron"',
-                                            '"data-rx-accordion-icon":""',
-                                        ],
-                                        "children": [],
-                                    },
-                                ],
-                            }
-                        ],
-                    },
-                    {
-                        "name": '"div"',
-                        "props": [
-                            '"aria-labelledby":"rx-accordion-2-trigger-rx-accordion-item-1"',
-                            'className:"AccordionContent " + sx_b8a96ba61b_c',
-                            'role:"region"',
-                        ],
-                        "children": [{"contents": '"Second"'}],
-                    },
-                ],
-            },
-        ],
-    }
-    assert declared_styles(component) == [
-        {
-            "borderTopLeftRadius": "var(--radius-4)",
-            "borderTopRightRadius": "var(--radius-4)",
-            "borderBottomRightRadius": "var(--radius-4)",
-            "borderBottomLeftRadius": "var(--radius-4)",
-            "boxShadow": "0 2px 10px var(--black-a1)",
-            "borderTopWidth": "1px",
-            "borderRightWidth": "1px",
-            "borderBottomWidth": "1px",
-            "borderLeftWidth": "1px",
-            "borderTopStyle": "solid",
-            "borderRightStyle": "solid",
-            "borderBottomStyle": "solid",
-            "borderLeftStyle": "solid",
-            "borderTopColor": "var(--accent-6)",
-            "borderRightColor": "var(--accent-6)",
-            "borderBottomColor": "var(--accent-6)",
-            "borderLeftColor": "var(--accent-6)",
-            "--divider-px": "1px",
-            "--animation-duration": "100ms",
-            "--animation-easing": "linear",
-        },
-        {
-            "overflowX": "hidden",
-            "overflowY": "hidden",
-            "width": "100%",
-            "marginTop": {"default": "1px", ":first-of-type": "0"},
-            "position": {":focus-within": "relative"},
-            "zIndex": {":focus-within": 1},
-            "--rx-accordion-turn": {"default": "none", "[open]": "rotate(180deg)"},
-            "borderTopLeftRadius": {":first-of-type": "var(--radius-4)"},
-            "borderTopRightRadius": {":first-of-type": "var(--radius-4)"},
-            "borderBottomLeftRadius": {":last-child": "var(--radius-4)"},
-            "borderBottomRightRadius": {":last-child": "var(--radius-4)"},
-            "borderTopWidth": {"default": "var(--divider-px)", ":first-of-type": "0"},
-            "borderTopStyle": {"default": "solid", ":first-of-type": "none"},
-            "borderTopColor": {
-                "default": "var(--gray-a6)",
-                ":first-of-type": "currentcolor",
-            },
-        },
-        {
-            "display": {"default": "flex", "::-webkit-details-marker": "none"},
-            "marginTop": "0",
-            "marginRight": "0",
-            "marginBottom": "0",
-            "marginLeft": "0",
-            "listStyleType": "none",
-            "pointerEvents": {"[aria-disabled='true']": "none"},
-        },
-        {
-            "boxSizing": "border-box",
-            "marginTop": "0",
-            "marginRight": "0",
-            "marginBottom": "0",
-            "marginLeft": "0",
-            "borderTopStyle": "none",
-            "borderRightStyle": "none",
-            "borderBottomStyle": "none",
-            "borderLeftStyle": "none",
-            "cursor": "default",
-            "fontSize": "1.1em",
-            "fontWeight": "inherit",
-            "lineHeight": 1,
-            "textAlign": "center",
-            "color": "var(--accent-11)",
-            "display": "flex",
-            "justifyContent": "space-between",
-            "alignItems": "center",
-            "flexGrow": 1,
-            "flexShrink": 1,
-            "flexBasis": "0%",
-            "paddingTop": "var(--space-3)",
-            "paddingBottom": "var(--space-3)",
-            "paddingLeft": "var(--space-4)",
-            "paddingRight": "var(--space-4)",
-            "width": "100%",
-            "backgroundColor": {":hover": "var(--accent-4)"},
-            "boxShadow": "0 var(--divider-px) 0 var(--gray-a6)",
-        },
-        {
-            "overflowX": "hidden",
-            "overflowY": "hidden",
-            "color": "var(--accent-11)",
-            "paddingLeft": "var(--space-4)",
-            "paddingRight": "var(--space-4)",
-            "content": {"::before": "' '", "::after": "' '"},
-            "display": {"::before": "block", "::after": "block"},
-            "height": {"::before": "var(--space-3)", "::after": "var(--space-3)"},
-        },
-        {
-            "overflowX": "hidden",
-            "overflowY": "hidden",
-            "width": "100%",
-            "marginTop": {"default": "1px", ":first-of-type": "0"},
-            "position": {":focus-within": "relative"},
-            "zIndex": {":focus-within": 1},
-            "--rx-accordion-turn": {"default": "none", "[open]": "rotate(180deg)"},
-            "borderTopLeftRadius": {":first-of-type": "var(--radius-4)"},
-            "borderTopRightRadius": {":first-of-type": "var(--radius-4)"},
-            "borderBottomLeftRadius": {":last-child": "var(--radius-4)"},
-            "borderBottomRightRadius": {":last-child": "var(--radius-4)"},
-            "borderTopWidth": {"default": "var(--divider-px)", ":first-of-type": "0"},
-            "borderTopStyle": {"default": "solid", ":first-of-type": "none"},
-            "borderTopColor": {
-                "default": "var(--gray-a6)",
-                ":first-of-type": "currentcolor",
-            },
-        },
-        {
-            "display": {"default": "flex", "::-webkit-details-marker": "none"},
-            "marginTop": "0",
-            "marginRight": "0",
-            "marginBottom": "0",
-            "marginLeft": "0",
-            "listStyleType": "none",
-            "pointerEvents": {"[aria-disabled='true']": "none"},
-        },
-        {
-            "boxSizing": "border-box",
-            "marginTop": "0",
-            "marginRight": "0",
-            "marginBottom": "0",
-            "marginLeft": "0",
-            "borderTopStyle": "none",
-            "borderRightStyle": "none",
-            "borderBottomStyle": "none",
-            "borderLeftStyle": "none",
-            "cursor": "default",
-            "fontSize": "1.1em",
-            "fontWeight": "inherit",
-            "lineHeight": 1,
-            "textAlign": "center",
-            "color": "var(--accent-11)",
-            "display": "flex",
-            "justifyContent": "space-between",
-            "alignItems": "center",
-            "flexGrow": 1,
-            "flexShrink": 1,
-            "flexBasis": "0%",
-            "paddingTop": "var(--space-3)",
-            "paddingBottom": "var(--space-3)",
-            "paddingLeft": "var(--space-4)",
-            "paddingRight": "var(--space-4)",
-            "width": "100%",
-            "backgroundColor": {":hover": "var(--accent-4)"},
-            "boxShadow": "0 var(--divider-px) 0 var(--gray-a6)",
-        },
-        {
-            "overflowX": "hidden",
-            "overflowY": "hidden",
-            "color": "var(--accent-11)",
-            "paddingLeft": "var(--space-4)",
-            "paddingRight": "var(--space-4)",
-            "content": {"::before": "' '", "::after": "' '"},
-            "display": {"::before": "block", "::after": "block"},
-            "height": {"::before": "var(--space-3)", "::after": "var(--space-3)"},
-        },
-    ]
 
 
-def test_accordion_of_several_needs_no_script(
-    ui_plugin: UIPlugin, declared_styles: Callable[[Any], list[dict[str, Any]]]
-):
-    """An accordion of several items open at once is left to the browser: its items share no name, and nothing hears a press."""
-    component = rx.ui.accordion.root(
-        rx.ui.accordion.item(
-            rx.ui.accordion.trigger("One", id="one"),
-            rx.ui.accordion.content("First"),
-            value="one",
-            variant="ghost",
+def test_accordion(ui_plugin: UIPlugin):
+    """An accordion is the parts of UI SDK: an item, its heading, the button in it and its panel.
+
+    A single accordion hands UI SDK the value of its open item in a list,
+    and its open item stays open unless it is collapsible, as in Radix. A
+    trigger without a header is given one, and Tab passes the trigger of a
+    disabled item.
+    """
+    accordion = rx.ui.accordion
+    component = accordion.root(
+        accordion.item(header="One", content="1", value="a"),
+        accordion.item(
+            accordion.trigger("Two"), accordion.content("2"), value="b", disabled=True
         ),
-        rx.ui.accordion.item(header="Two", content="Second", value="two"),
-        type="multiple",
-        default_value=["two"],
+        type="single",
+        default_value="a",
         variant="soft",
         show_dividers=True,
-        disabled=True,
+        duration=300,
     )
-    assert component.render() == {
-        "name": '"div"',
-        "props": ["className:sx_9bef01ebc0_c"],
-        "children": [
-            {
-                "name": '"details"',
-                "props": [
-                    'className:"AccordionItem " + sx_efc06f4e34_c',
-                    '"data-rx-accordion-item":""',
-                    '"data-value":"one"',
-                    "open:false",
+    item = 'className:"AccordionItem " + sx_d4628081b9_c'
+    header = 'className:"AccordionHeader " + sx_31eb8acee3_c'
+    trigger = 'className:"AccordionTrigger " + sx_670a53a6b1_c'
+    panel = 'className:"AccordionContent " + sx_b87df07e92_c'
+    assert tree(component.render()) == (
+        "Accordion",
+        ["className:sx_07523392e3_c", "collapsible:false", 'defaultValue:["a"]'],
+        [
+            (
+                "AccordionItem",
+                [item, '"data-rx-accordion-item":""', 'value:"a"'],
+                [
+                    (
+                        "AccordionHeader",
+                        [header],
+                        [("AccordionTrigger", [trigger], ['"One"', _chevron()])],
+                    ),
+                    ("AccordionPanel", [panel], ['"1"']),
                 ],
-                "children": [
-                    {
-                        "name": '"summary"',
-                        "props": [
-                            '"aria-disabled":true',
-                            'className:"AccordionHeader " + sx_00d40261d7_c',
-                            "tabIndex:-1",
-                        ],
-                        "children": [
-                            {
-                                "name": '"h3"',
-                                "props": [
-                                    'className:"AccordionTrigger " + sx_90f62bd3b2_c',
-                                    'id:"one"',
-                                    "ref:ref_one",
-                                ],
-                                "children": [{"contents": '"One"'}],
-                            }
-                        ],
-                    },
-                    {
-                        "name": '"div"',
-                        "props": [
-                            '"aria-labelledby":"one"',
-                            'className:"AccordionContent " + sx_b8a96ba61b_c',
-                            'role:"region"',
-                        ],
-                        "children": [{"contents": '"First"'}],
-                    },
+            ),
+            (
+                "AccordionItem",
+                [item, '"data-rx-accordion-item":""', "disabled:true", 'value:"b"'],
+                [
+                    (
+                        "AccordionHeader",
+                        [header],
+                        [("AccordionTrigger", [trigger, "tabIndex:-1"], ['"Two"'])],
+                    ),
+                    ("AccordionPanel", [panel], ['"2"']),
                 ],
-            },
-            {
-                "name": '"details"',
-                "props": [
-                    'className:"AccordionItem " + sx_563dab9fe8_c',
-                    '"data-rx-accordion-item":""',
-                    '"data-value":"two"',
-                    "open:true",
-                ],
-                "children": [
-                    {
-                        "name": '"summary"',
-                        "props": [
-                            '"aria-disabled":true',
-                            'className:"AccordionHeader " + sx_00d40261d7_c',
-                            "tabIndex:-1",
-                        ],
-                        "children": [
-                            {
-                                "name": '"h3"',
-                                "props": [
-                                    'className:"AccordionTrigger " + sx_90f62bd3b2_c',
-                                    'id:"rx-accordion-1-trigger-two"',
-                                ],
-                                "children": [
-                                    {"contents": '"Two"'},
-                                    {
-                                        "name": "LucideChevronDown",
-                                        "props": [
-                                            'className:"AccordionChevron"',
-                                            '"data-rx-accordion-icon":""',
-                                        ],
-                                        "children": [],
-                                    },
-                                ],
-                            }
-                        ],
-                    },
-                    {
-                        "name": '"div"',
-                        "props": [
-                            '"aria-labelledby":"rx-accordion-1-trigger-two"',
-                            'className:"AccordionContent " + sx_b8a96ba61b_c',
-                            'role:"region"',
-                        ],
-                        "children": [{"contents": '"Second"'}],
-                    },
-                ],
-            },
+            ),
         ],
-    }
-    assert declared_styles(component) == [
-        {
-            "borderTopLeftRadius": "var(--radius-4)",
-            "borderTopRightRadius": "var(--radius-4)",
-            "borderBottomRightRadius": "var(--radius-4)",
-            "borderBottomLeftRadius": "var(--radius-4)",
-            "boxShadow": "0 2px 10px var(--black-a1)",
-            "backgroundColor": "var(--accent-3)",
-            "--animation-duration": "250ms",
-            "--animation-easing": "cubic-bezier(0.87, 0, 0.13, 1)",
-            "--divider-px": "1px",
-        },
-        {
-            "overflowX": "hidden",
-            "overflowY": "hidden",
-            "width": "100%",
-            "marginTop": {"default": "1px", ":first-of-type": "0"},
-            "position": {":focus-within": "relative"},
-            "zIndex": {":focus-within": 1},
-            "--rx-accordion-turn": {"default": "none", "[open]": "rotate(180deg)"},
-            "borderTopWidth": "var(--divider-px)",
-            "borderTopStyle": "solid",
-            "borderTopColor": "var(--gray-a6)",
-            "borderBottomWidth": {":last-child": "var(--divider-px)"},
-            "borderBottomStyle": {":last-child": "solid"},
-            "borderBottomColor": {":last-child": "var(--gray-a6)"},
-        },
-        {
-            "display": {"default": "flex", "::-webkit-details-marker": "none"},
-            "marginTop": "0",
-            "marginRight": "0",
-            "marginBottom": "0",
-            "marginLeft": "0",
-            "listStyleType": "none",
-            "pointerEvents": {"[aria-disabled='true']": "none"},
-        },
-        {
-            "boxSizing": "border-box",
-            "marginTop": "0",
-            "marginRight": "0",
-            "marginBottom": "0",
-            "marginLeft": "0",
-            "borderTopStyle": "none",
-            "borderRightStyle": "none",
-            "borderBottomStyle": "none",
-            "borderLeftStyle": "none",
-            "cursor": "default",
-            "fontSize": "1.1em",
-            "fontWeight": "inherit",
-            "lineHeight": 1,
-            "textAlign": "center",
-            "color": "var(--accent-11)",
-            "display": "flex",
-            "justifyContent": "space-between",
-            "alignItems": "center",
-            "flexGrow": 1,
-            "flexShrink": 1,
-            "flexBasis": "0%",
-            "paddingTop": "var(--space-3)",
-            "paddingBottom": "var(--space-3)",
-            "paddingLeft": "var(--space-4)",
-            "paddingRight": "var(--space-4)",
-            "width": "100%",
-            "backgroundColor": {":hover": "var(--accent-4)"},
-            "boxShadow": "0 var(--divider-px) 0 var(--gray-a6)",
-        },
-        {
-            "overflowX": "hidden",
-            "overflowY": "hidden",
-            "color": "var(--accent-11)",
-            "paddingLeft": "var(--space-4)",
-            "paddingRight": "var(--space-4)",
-            "content": {"::before": "' '", "::after": "' '"},
-            "display": {"::before": "block", "::after": "block"},
-            "height": {"::before": "var(--space-3)", "::after": "var(--space-3)"},
-        },
-        {
-            "overflowX": "hidden",
-            "overflowY": "hidden",
-            "width": "100%",
-            "marginTop": {"default": "1px", ":first-of-type": "0"},
-            "position": {":focus-within": "relative"},
-            "zIndex": {":focus-within": 1},
-            "--rx-accordion-turn": {"default": "none", "[open]": "rotate(180deg)"},
-            "borderTopLeftRadius": {":first-of-type": "var(--radius-4)"},
-            "borderTopRightRadius": {":first-of-type": "var(--radius-4)"},
-            "borderBottomLeftRadius": {":last-child": "var(--radius-4)"},
-            "borderBottomRightRadius": {":last-child": "var(--radius-4)"},
-            "borderTopWidth": {"default": "var(--divider-px)", ":first-of-type": "0"},
-            "borderTopStyle": {"default": "solid", ":first-of-type": "none"},
-            "borderTopColor": {
-                "default": "var(--gray-a6)",
-                ":first-of-type": "currentcolor",
-            },
-        },
-        {
-            "display": {"default": "flex", "::-webkit-details-marker": "none"},
-            "marginTop": "0",
-            "marginRight": "0",
-            "marginBottom": "0",
-            "marginLeft": "0",
-            "listStyleType": "none",
-            "pointerEvents": {"[aria-disabled='true']": "none"},
-        },
-        {
-            "boxSizing": "border-box",
-            "marginTop": "0",
-            "marginRight": "0",
-            "marginBottom": "0",
-            "marginLeft": "0",
-            "borderTopStyle": "none",
-            "borderRightStyle": "none",
-            "borderBottomStyle": "none",
-            "borderLeftStyle": "none",
-            "cursor": "default",
-            "fontSize": "1.1em",
-            "fontWeight": "inherit",
-            "lineHeight": 1,
-            "textAlign": "center",
-            "color": "var(--accent-11)",
-            "display": "flex",
-            "justifyContent": "space-between",
-            "alignItems": "center",
-            "flexGrow": 1,
-            "flexShrink": 1,
-            "flexBasis": "0%",
-            "paddingTop": "var(--space-3)",
-            "paddingBottom": "var(--space-3)",
-            "paddingLeft": "var(--space-4)",
-            "paddingRight": "var(--space-4)",
-            "width": "100%",
-            "backgroundColor": {":hover": "var(--accent-4)"},
-            "boxShadow": "0 var(--divider-px) 0 var(--gray-a6)",
-        },
-        {
-            "overflowX": "hidden",
-            "overflowY": "hidden",
-            "color": "var(--accent-11)",
-            "paddingLeft": "var(--space-4)",
-            "paddingRight": "var(--space-4)",
-            "content": {"::before": "' '", "::after": "' '"},
-            "display": {"::before": "block", "::after": "block"},
-            "height": {"::before": "var(--space-3)", "::after": "var(--space-3)"},
-        },
-    ]
+    )
 
 
-def test_accordion_item_alone(
+def test_accordion_styles(
     ui_plugin: UIPlugin, declared_styles: Callable[[Any], list[dict[str, Any]]]
 ):
-    """An item outside an accordion is one of an accordion without props."""
-    component = rx.ui.accordion.item(header="Alone", content="Panel")
-    assert component.render() == {
-        "name": '"details"',
-        "props": [
-            'className:"AccordionItem " + sx_aad5443040_c',
-            '"data-rx-accordion-item":""',
-            '"data-value":"rx-accordion-item-1"',
-        ],
-        "children": [
-            {
-                "name": '"summary"',
-                "props": ['className:"AccordionHeader " + sx_00d40261d7_c'],
-                "children": [
-                    {
-                        "name": '"h3"',
-                        "props": ['className:"AccordionTrigger " + sx_b2de2d1617_c'],
-                        "children": [
-                            {"contents": '"Alone"'},
-                            {
-                                "name": "LucideChevronDown",
-                                "props": [
-                                    'className:"AccordionChevron"',
-                                    '"data-rx-accordion-icon":""',
-                                ],
-                                "children": [],
-                            },
-                        ],
-                    }
-                ],
-            },
-            {
-                "name": '"div"',
-                "props": [
-                    'className:"AccordionContent " + sx_b8a96ba61b_c',
-                    'role:"region"',
-                ],
-                "children": [{"contents": '"Panel"'}],
-            },
-        ],
+    """An open item turns its icon over, the trigger is a button of no background but its hover, and a panel grows to the height UI SDK measures."""
+    accordion = rx.ui.accordion
+    component = accordion.root(accordion.item(header="One", content="1", value="a"))
+    _, item, _, trigger, panel = declared_styles(component)
+    assert item["--rx-accordion-turn"] == {
+        "default": "none",
+        "[data-open]": "rotate(180deg)",
     }
-    assert declared_styles(component) == [
-        {
-            "overflowX": "hidden",
-            "overflowY": "hidden",
-            "width": "100%",
-            "marginTop": {"default": "1px", ":first-of-type": "0"},
-            "position": {":focus-within": "relative"},
-            "zIndex": {":focus-within": 1},
-            "--rx-accordion-turn": {"default": "none", "[open]": "rotate(180deg)"},
-            "borderTopLeftRadius": {":first-of-type": "var(--radius-4)"},
-            "borderTopRightRadius": {":first-of-type": "var(--radius-4)"},
-            "borderBottomLeftRadius": {":last-child": "var(--radius-4)"},
-            "borderBottomRightRadius": {":last-child": "var(--radius-4)"},
-            "borderTopStyle": "none",
+    assert trigger["backgroundColor"] == {
+        "default": "transparent",
+        ":hover": "var(--accent-10)",
+    }
+    assert {
+        key: panel[key]
+        for key in (
+            "height",
+            "transitionProperty",
+            "transitionDuration",
+            "transitionTimingFunction",
+        )
+    } == {
+        # The room above and below what the panel holds is as tall as in Radix.
+        "height": {
+            "default": "var(--accordion-panel-height, auto)",
+            "[data-starting-style]": "0",
+            "[data-ending-style]": "0",
+            "::before": "var(--space-3)",
+            "::after": "var(--space-3)",
         },
-        {
-            "display": {"default": "flex", "::-webkit-details-marker": "none"},
-            "marginTop": "0",
-            "marginRight": "0",
-            "marginBottom": "0",
-            "marginLeft": "0",
-            "listStyleType": "none",
-            "pointerEvents": {"[aria-disabled='true']": "none"},
+        "transitionProperty": "height",
+        "transitionDuration": {
+            "default": "0s",
+            "@media (prefers-reduced-motion: no-preference)": "var(--animation-duration)",
         },
-        {
-            "boxSizing": "border-box",
-            "marginTop": "0",
-            "marginRight": "0",
-            "marginBottom": "0",
-            "marginLeft": "0",
-            "borderTopStyle": "none",
-            "borderRightStyle": "none",
-            "borderBottomStyle": "none",
-            "borderLeftStyle": "none",
-            "cursor": "default",
-            "fontSize": "1.1em",
-            "fontWeight": "inherit",
-            "lineHeight": 1,
-            "textAlign": "center",
-            "color": "var(--accent-11)",
-            "display": "flex",
-            "justifyContent": "space-between",
-            "alignItems": "center",
-            "flexGrow": 1,
-            "flexShrink": 1,
-            "flexBasis": "0%",
-            "paddingTop": "var(--space-3)",
-            "paddingBottom": "var(--space-3)",
-            "paddingLeft": "var(--space-4)",
-            "paddingRight": "var(--space-4)",
-            "width": "100%",
-            "backgroundColor": {":hover": "var(--accent-4)"},
-        },
-        {
-            "overflowX": "hidden",
-            "overflowY": "hidden",
-            "color": "var(--accent-11)",
-            "paddingLeft": "var(--space-4)",
-            "paddingRight": "var(--space-4)",
-            "content": {"::before": "' '", "::after": "' '"},
-            "display": {"::before": "block", "::after": "block"},
-            "height": {"::before": "var(--space-3)", "::after": "var(--space-3)"},
-        },
-    ]
+        "transitionTimingFunction": "var(--animation-easing)",
+    }
 
 
 class AccordionState(rx.State):
     """What an accordion is bound to."""
 
-    open_item: str = "b"
-    kind: Literal["classic", "soft", "surface", "outline", "ghost"] = "soft"
-    shown: bool = True
+    open: list[str] = ["a"]
+    off: bool = False
 
     @rx.event
     def set_open(self, value: str | list[str]):
         """Follow the accordion.
 
         Args:
-            value: The value of the open item.
+            value: The values of the open items.
         """
-        self.open_item = str(value)
+        self.open = value if isinstance(value, list) else [value]
 
 
 def test_accordion_bound_to_state(ui_plugin: UIPlugin):
-    """An accordion bound to state renders its state as expressions, and hands the script what it does on a change."""
-    open_item, kind, shown = (
-        str(AccordionState.open_item),
-        str(AccordionState.kind),
-        str(AccordionState.shown),
-    )
-    component = rx.ui.accordion.root(
-        rx.ui.accordion.item(header="A", content="x", value="a"),
-        value=AccordionState.open_item,
+    """A multiple accordion bound to state hands UI SDK its list, and hands over the list UI SDK says; a disabled one takes its triggers out of the order of Tab."""
+    name = AccordionState.get_full_name()
+    accordion = rx.ui.accordion
+    component = accordion.root(
+        accordion.item(header="One", content="1", value="a"),
+        type="multiple",
+        value=AccordionState.open,
         on_value_change=AccordionState.set_open,
-        variant=AccordionState.kind,
-        show_dividers=AccordionState.shown,
         collapsible=True,
+        disabled=AccordionState.off,
     )
-    rendered = component.render()
-    assert rendered["props"] == [
-        f'className:sx_c35f0e8dde_c + " " + (sx_c35f0e8dde_0[{kind}] ?? sx_c35f0e8dde_0d)',
-        '"data-bound":""',
-        '"data-collapsible":true',
-        '"data-rx-accordion":"single"',
+    open_ = f"{AccordionState.open!s}"
+    rendered = tree(component.render())
+    assert rendered[1] == [
+        "className:sx_5d094c6338_c",
+        "collapsible:true",
+        f"disabled:{AccordionState.off!s}",
+        "multiple:true",
         (
-            "onClick:((event) => accordionClick(event, ((_value) => (addEvents([(ReflexEvent("
-            f'"{AccordionState.get_full_name()}.set_open", ({{ ["value"] : _value }}), '
-            "({  })))], [_value], ({  }))))))"
+            "onValueChange:((_value) => (addEvents([(ReflexEvent("
+            f'"{name}.set_open", ({{ ["value"] : _value }}), ({{  }})))], [_value], '
+            "({  }))))"
         ),
-        f'style:({{ "--v0": (({shown} ? "1px" : "0")) ?? "initial" }})',
+        f"value:(Array.isArray({open_}) ? {open_} : ({open_} ? [{open_}] : []))",
     ]
-    item = rendered["children"][0]
-    assert item["props"] == [
-        (
-            'className:"AccordionItem " + sx_33774f392f_c + " " + (sx_33774f392f_0['
-            f'((["ghost"].includes({kind})) ? "true" : "false")] ?? sx_33774f392f_0d)'
-        ),
-        '"data-rx-accordion-item":""',
-        '"data-value":"a"',
-        'name:"rx-accordion-1"',
-        f'open:({open_item} === "a")',
-    ]
-    assert item["children"][0]["children"][0]["props"] == [
-        (
-            'className:"AccordionTrigger " + sx_631c017a79_c + " " + (sx_631c017a79_0['
-            f'((["classic"].includes({kind})) ? "true" : "false")] ?? sx_631c017a79_0d)'
-        ),
-        'id:"rx-accordion-1-trigger-a"',
+    assert rendered[2][0][2][0][2][0][1] == [
+        'className:"AccordionTrigger " + sx_4a120e8568_c',
+        f"tabIndex:({AccordionState.off!s} ? -1 : null)",
     ]
 
 
-@pytest.mark.parametrize(
-    ("props", "scripts"),
-    [
-        ({}, [ImportVar(tag="accordionClick")]),
-        ({"collapsible": True}, None),
-        ({"type": "multiple"}, None),
-        ({"type": "multiple", "value": ["a"]}, [ImportVar(tag="accordionClick")]),
+def test_accordion_single_hands_over_the_value_of_its_open_item(ui_plugin: UIPlugin):
+    """A single accordion hands over the value of its open item, or "", as Radix does."""
+    accordion = rx.ui.accordion
+    component = accordion.root(
+        accordion.item(header="One", content="1", value="a"),
+        on_value_change=rx.console_log("x"),
+    )
+    assert tree(component.render())[1] == [
+        "className:sx_5d094c6338_c",
+        "collapsible:false",
         (
-            {"type": "multiple", "on_value_change": rx.console_log},
-            [ImportVar(tag="accordionClick")],
+            'onValueChange:((value) => (((_value) => (addEvents([(ReflexEvent("_call_function", '
+            '({ ["function"] : (() => (console?.["log"]("x"))), ["callback"] : null }), '
+            '({  })))], [_value], ({  })))))(value[0] ?? ""))'
         ),
-    ],
-)
-def test_accordion_loads_its_script_only_for_what_the_browser_does_not_do(
-    ui_plugin: UIPlugin, props: dict[str, Any], scripts: list[ImportVar] | None
-):
-    """A page loads the script of an accordion whose open item stays open, that is bound to state or that says what is open."""
-    component = rx.ui.accordion.root(
-        rx.ui.accordion.item(header="A", content="x", value="a"), **props
+    ]
+
+
+def test_accordion_item_without_a_value_is_given_one(ui_plugin: UIPlugin):
+    """An item given no value has one no other item of the app has: UI SDK tells the items apart by it."""
+    first, second = (
+        rx.ui.accordion.item(header=text, content=text) for text in ("One", "Two")
     )
-    assert (
-        component._get_all_imports().get("$/reflex-ui/behaviors/accordion.js")
-        == scripts
-    )
+    assert [first.render()["props"][-1], second.render()["props"][-1]] == [
+        'value:"rx-accordion-item-1"',
+        'value:"rx-accordion-item-2"',
+    ]
+
+
+def test_accordion_imports_ui_sdk(ui_plugin: UIPlugin):
+    """A page with an accordion imports its parts from UI SDK, pinned, and no script."""
+    accordion = rx.ui.accordion
+    component = accordion.root(accordion.item(header="One", content="1", value="a"))
+    assert {
+        module: names
+        for module, names in component._get_all_imports().items()
+        if "ui-sdk" in module or "behaviors" in module
+    } == {
+        "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
+        "@ui-sdk/react@0.1.0-beta.17/accordion": [
+            ImportVar(tag="Accordion"),
+            ImportVar(tag="AccordionItem"),
+            ImportVar(tag="AccordionHeader"),
+            ImportVar(tag="AccordionTrigger"),
+            ImportVar(tag="AccordionPanel"),
+        ],
+    }
 
 
 def test_accordion_refuses_a_variant_it_does_not_have(ui_plugin: UIPlugin):

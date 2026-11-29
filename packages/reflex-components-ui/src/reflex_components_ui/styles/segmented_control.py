@@ -35,9 +35,9 @@ _ACTIVE_EASING = "--rx-segmented-active-easing"
 _INACTIVE_EASING = "--rx-segmented-inactive-easing"
 _HOVER = "--rx-segmented-hover"
 
-# The state of an item is the one of the radio button inside it.
-_ON = ":has(> input:checked)"
-_FOCUSED = ":has(> input:focus-visible)"
+# The state of an item, which UI SDK says.
+_ON = "[data-checked]"
+_FOCUSED = ":focus-visible"
 
 # How many items the table places the indicator for. A control with more
 # literal items is given the further conditions as its own style.
@@ -53,7 +53,7 @@ def chosen(position: int) -> str:
     Returns:
         The condition.
     """
-    return f":has(> :nth-child({position}) > input:checked)"
+    return f":has(> button:nth-of-type({position})[data-checked])"
 
 
 def _size(
@@ -100,7 +100,7 @@ SEGMENTED_CONTROL: ComponentStyles = {
         # A stacking context: the indicator is behind the items, inside it.
         "isolation": "isolate",
         "border_radius": f"var({_RADIUS})",
-        _SHOWN: {"default": "none", ":has(> label > input:checked)": "block"},
+        _SHOWN: {"default": "none", ":has(> [data-checked])": "block"},
         INDEX: {
             "default": f"var({INDEX_OF_VALUE}, 0)",
             **{chosen(position): position - 1 for position in range(1, PLACED + 1)},
@@ -177,7 +177,7 @@ SEGMENTED_CONTROL: ComponentStyles = {
     },
 }
 
-# An item: a label around its radio button, which is not seen.
+# An item: a button, of none of the look the browser gives one.
 SEGMENTED_CONTROL_ITEM: ComponentStyles = {
     "base": unchecked({
         "display": "flex",
@@ -188,25 +188,32 @@ SEGMENTED_CONTROL_ITEM: ComponentStyles = {
         # As the button an item of Radix Themes is has none.
         "border_width": "0",
         "border_style": "none",
+        "background_color": "transparent",
+        "color": "inherit",
+        "font_family": "inherit",
+        "font_size": "inherit",
+        "font_weight": "inherit",
+        "line_height": "inherit",
+        "letter_spacing": "inherit",
+        "text_align": "inherit",
+        "outline_style": {"default": "none", _FOCUSED: "solid"},
         "cursor": tokens.cursor.button,
         "WebkitTapHighlightColor": "transparent",
-        "border_top_left_radius": {":first-child": "inherit", _FOCUSED: "inherit"},
-        "border_bottom_left_radius": {":first-child": "inherit", _FOCUSED: "inherit"},
-        # The last item, before the indicator.
-        "border_top_right_radius": {
-            ":nth-last-child(2)": "inherit",
+        # The items are the buttons of the control: UI SDK puts the radio
+        # button of a form after each.
+        "border_top_left_radius": {":first-of-type": "inherit", _FOCUSED: "inherit"},
+        "border_bottom_left_radius": {
+            ":first-of-type": "inherit",
             _FOCUSED: "inherit",
         },
+        "border_top_right_radius": {":last-of-type": "inherit", _FOCUSED: "inherit"},
         "border_bottom_right_radius": {
-            ":nth-last-child(2)": "inherit",
+            ":last-of-type": "inherit",
             _FOCUSED: "inherit",
         },
-        _FOCUSED: {
-            "outline_width": "2px",
-            "outline_style": "solid",
-            "outline_color": focus[8],
-            "outline_offset": "-1px",
-        },
+        "outline_width": {_FOCUSED: "2px"},
+        "outline_color": {_FOCUSED: focus[8]},
+        "outline_offset": {_FOCUSED: "-1px"},
         _ACTIVE: {"default": 0, _ON: 1},
         _INACTIVE: {"default": 1, _ON: 0},
         _ACTIVE_EASING: {"default": "ease-in", _ON: "ease-out"},
@@ -216,16 +223,6 @@ SEGMENTED_CONTROL_ITEM: ComponentStyles = {
         },
     }),
     "parts": {
-        "input": {
-            "base": {
-                "appearance": "none",
-                "position": "absolute",
-                "inset": "0",
-                "margin": "0",
-                "opacity": 0,
-                "pointer_events": "none",
-            },
-        },
         # The line between two items, behind the indicator. A rule of
         # base.css hides it beside the chosen item.
         "separator": {
