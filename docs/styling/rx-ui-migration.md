@@ -70,7 +70,7 @@ raises.
 | `theme` | An option of `rx.theme` that `rx.ui.Theme` does not take (children, `style`, ...), left out of the theme of `UIPlugin`; or a theme that is not an `rx.theme(...)` call. | Render the child in a page, or wrap the page in `rx.ui.theme(...)`. |
 | `config` | What `rxconfig.py` could not take: no `rx.Config(...)` call, `plugins` that is not a list, or `RadixThemesPlugin` kept because Radix components remain, with where each of them is. | Add `rx.plugins.UIPlugin()` yourself, or migrate the components listed and run the command again. |
 | `kept` | A Radix component the command does not migrate: imported from `reflex_components_radix`, reached as `rx.radix...`, a member `rx.ui` lacks, or an import of a component that a state keeps on `rx`. Each keeps `RadixThemesPlugin`. | Use the `rx.ui` component, or keep both systems (see below). |
-| `unresolved` | Code the command cannot follow: the `reflex` module passed on as a value (`page(rx)`), `from reflex import *`, props passed with `**`, or a `style` named by a variable that is not a dict assigned once at the top of a module of the app. | Check those calls for the items above by hand. |
+| `unresolved` | Code the command cannot follow: the `reflex` module passed on as a value (`page(rx)`), a function whose parameter or local has the name of the `reflex` module or of a component imported from it, `from reflex import *`, props passed with `**`, or a `style` named by a variable that is not a dict assigned once at the top of a module of the app. | Check those calls for the items above by hand. |
 | `skipped` | A file that does not parse. | Fix it and run the command again. |
 
 ## Keeping both systems on one page

@@ -777,6 +777,42 @@ class _Analysis:
         if any(alias.name in covered for alias in node.names):
             self.import_nodes.append(node)
 
+    def _function(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
+    ) -> None:
+        """Visit a function, where its own bindings hide the names of reflex.
+
+        Args:
+            node: The function.
+        """
+        bound = {arg.arg for arg in ast.walk(node.args) if isinstance(arg, ast.arg)}
+        bound.update(
+            child.id
+            for child in ast.walk(node)
+            if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store)
+        )
+        hidden_modules = self.modules & bound
+        hidden_imports = {
+            name: self.imported.pop(name) for name in bound & self.imported.keys()
+        }
+        hidden = sorted(hidden_modules | hidden_imports.keys())
+        if hidden:
+            name = getattr(node, "name", "a lambda")
+            self.source.report(
+                node,
+                "unresolved",
+                f"{name} binds {', '.join(hidden)} itself: its uses of "
+                f"{'it' if len(hidden) == 1 else 'them'} are not migrated. "
+                "Check them by hand.",
+            )
+        self.modules -= hidden_modules
+        try:
+            for child in ast.iter_child_nodes(node):
+                self._visit(child)
+        finally:
+            self.modules |= hidden_modules
+            self.imported.update(hidden_imports)
+
     def _visit(self, node: ast.AST) -> None:
         """Visit a node and what it holds.
 
@@ -785,6 +821,9 @@ class _Analysis:
         """
         if isinstance(node, ast.ClassDef):
             self._class(node)
+            return
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            self._function(node)
             return
         if isinstance(node, ast.Call):
             self._call(node)

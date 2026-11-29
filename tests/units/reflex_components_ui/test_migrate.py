@@ -289,6 +289,65 @@ def test_unchecked_state_component_stays(tmp_path: Path):
     ]
 
 
+def test_local_names_are_not_the_module(tmp_path: Path):
+    """A parameter or local named as the reflex module or an import is left alone.
+
+    Args:
+        tmp_path: Where the app is written.
+    """
+    app = (
+        "import reflex as rx\n"
+        "from reflex import text\n"
+        "\n"
+        "\n"
+        "def page(rx):\n"
+        '    return rx.box("Hello")\n'
+        "\n"
+        "\n"
+        "def other():\n"
+        "    text = rx.heading\n"
+        '    return text("Hi")\n'
+        "\n"
+        "\n"
+        "def index():\n"
+        '    return page(rx.ui), rx.box("World")\n'
+    )
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "app.py").write_text(app)
+    (tmp_path / "rxconfig.py").write_text(
+        'import reflex as rx\n\nconfig = rx.Config(app_name="app")\n'
+    )
+    result = migrate.migrate([tmp_path])
+    _write(result)
+    assert _tree(tmp_path)["app/app.py"] == (
+        "import reflex as rx\n"
+        "from reflex_components_ui import text\n"
+        "\n"
+        "\n"
+        "def page(rx):\n"
+        '    return rx.box("Hello")\n'
+        "\n"
+        "\n"
+        "def other():\n"
+        "    text = rx.ui.heading\n"
+        '    return text("Hi")\n'
+        "\n"
+        "\n"
+        "def index():\n"
+        '    return page(rx.ui), rx.ui.box("World")\n'
+    )
+    assert [item.format(tmp_path) for item in result.items] == [
+        (
+            "app/app.py:5:1: [unresolved] page binds rx itself: its uses of it "
+            "are not migrated. Check them by hand."
+        ),
+        (
+            "app/app.py:9:1: [unresolved] other binds text itself: its uses of "
+            "it are not migrated. Check them by hand."
+        ),
+    ]
+
+
 def test_reports_follow_the_allowlist():
     """The codemod reports every prop difference the parity allowlist records."""
     entries = allowlist.load().api
