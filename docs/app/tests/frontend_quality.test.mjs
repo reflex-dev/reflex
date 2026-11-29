@@ -154,7 +154,7 @@ with RegistrationContext(), patch('reflex.compiler.compiler.get_config', return_
     bundle_library('constructor')
     print(json.dumps({'root': compile_app_root(rx.el.div('Quality'))[1], 'component': serializers.serialize(Quality.create())}))
 `], {cwd: root, encoding: "utf8"}).trim().split("\n").at(-1));
-  const setup = new Function("window", "React", "utils_context", "utils_context_registry", "utils_state", "loadFixture", "loadConstructor",
+  const setup = new Function("window", "React", "utils_context", "utils_context_registry", "utils_state", "utils_refs", "loadFixture", "loadConstructor",
     generated.root.replace(/^import .*$/gm, "")
       .replace(/^export default function/gm, "function")
       .replace(/^export /gm, "")
@@ -176,7 +176,7 @@ with RegistrationContext(), patch('reflex.compiler.compiler.get_config', return_
   try {
     let calls = 0;
     globalThis.window = {};
-    setup(window, react, {}, {}, {}, async () => {calls++; return {default: {Quality: () => 42}};});
+    setup(window, react, {}, {}, {}, {}, async () => {calls++; return {default: {Quality: () => 42}};});
     assert.equal(calls, 0);
     assert.equal(window.__reflex.react, react);
     assert.equal(window.__reflex["quality-lazy-fixture"], undefined);
@@ -190,7 +190,7 @@ with RegistrationContext(), patch('reflex.compiler.compiler.get_config', return_
 
     let attempts = 0;
     globalThis.window = {};
-    setup(window, react, {}, {}, {}, async () => {
+    setup(window, react, {}, {}, {}, {}, async () => {
       if (++attempts === 1) throw new Error("Temporary download failure");
       return {default: {Quality: () => 43}};
     });
@@ -204,7 +204,7 @@ with RegistrationContext(), patch('reflex.compiler.compiler.get_config', return_
     let constructorCalls = 0;
     globalThis.window = {};
     const constructorModule = {name: "constructor library"};
-    setup(window, react, {}, {}, {}, async () => ({default: {}}), async () => {constructorCalls++; return {default: constructorModule};});
+    setup(window, react, {}, {}, {}, {}, async () => ({default: {}}), async () => {constructorCalls++; return {default: constructorModule};});
     await window.__reflex_load(["constructor"]);
     assert.equal(constructorCalls, 1);
     assert.equal(window.__reflex.constructor, constructorModule);
