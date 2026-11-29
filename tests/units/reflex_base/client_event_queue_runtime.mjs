@@ -83,7 +83,8 @@ export async function createQueueRuntime(
     "$/utils/helpers/websocket": {
       HYDRATION_PAYLOAD_TOO_LARGE: "hydration_payload_too_large",
       ReflexWebSocket: websocket ?? unused,
-      disableChannels: unused,
+      // state.js turns channels off when it creates a socket.io client.
+      disableChannels: io ? () => {} : unused,
       getChannel: unused,
       hydrationTooLargeError: unused,
     },
