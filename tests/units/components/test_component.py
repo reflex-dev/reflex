@@ -2499,6 +2499,14 @@ def test_special_props(component_kwargs, exp_custom_attrs, exp_style):
             assert getattr(component, prop)._var_value == component_kwargs[prop]
 
 
+def test_custom_attrs_render_data_and_aria_names_verbatim():
+    """Test that data-* and aria-* names with an underscore render as they are."""
+    component = rx.el.a(custom_attrs={"data-url_code": "en", "aria-x_y": "z"})
+    props = component.render()["props"]
+    assert '"data-url_code":"en"' in props
+    assert '"aria-x_y":"z"' in props
+
+
 def test_ref():
     """Test that the ref prop is correctly added to the component."""
     custom_ref = Var("custom_ref")
