@@ -416,7 +416,7 @@ def test_uses_of_a_hidden_module_keep_radix(tmp_path: Path):
         ),
         (
             "rxconfig.py:3:45: [config] RadixThemesPlugin stays, for the Radix "
-            "components that remain: app/app.py:4:1 (page uses rx of its own)."
+            "components that remain: app/app.py:5:12 (rx.box)."
         ),
     ]
 
@@ -496,81 +496,149 @@ def test_import_with_skipped_uses_stays(tmp_path: Path):
     ]
 
 
-# Each local binding of a name the file binds to reflex, as the app
-# "import reflex as rx" then the page, what the page becomes (None when it
-# stays as written), and the report of the page, then whether
-# RadixThemesPlugin stays.
-_UNRESOLVED = (
-    "app/app.py:{at}: [unresolved] {scope} binds rx itself: its uses of it are "
-    "not migrated. Check them by hand."
-)
-_KEPT = (
-    "rxconfig.py:3:45: [config] RadixThemesPlugin stays, for the Radix components "
-    "that remain: app/app.py:{at} ({scope} uses rx of its own)."
-)
-SCOPES: dict[str, tuple[str, str | None, tuple[str, str] | None]] = {
+# Each binding or read of a name the file binds to reflex, in an app that
+# starts "import reflex as rx" and keeps RadixThemesPlugin: the page, what it
+# becomes (None when it stays as written), the whole report, and whether
+# RadixThemesPlugin stays beside UIPlugin.
+SCOPES: dict[str, tuple[str, str | None, list[str], bool]] = {
     "import_reflex_as_rx": (
         'def page():\n    import reflex as rx\n\n    return rx.box("Go")\n',
         'def page():\n    import reflex as rx\n\n    return rx.ui.box("Go")\n',
-        None,
+        [],
+        False,
     ),
     "from_reflex_import_button": (
         'def page():\n    from reflex import button\n\n    return button("Go")\n',
-        (
-            "def page():\n    from reflex_components_ui import button\n\n"
-            '    return button("Go")\n'
-        ),
-        None,
+        'def page():\n    from reflex_components_ui import button\n\n    return button("Go")\n',
+        [],
+        False,
     ),
     "from_reflex_import_button_as_b": (
         'def page():\n    from reflex import button as b\n\n    return b("Go")\n',
-        (
-            "def page():\n    from reflex_components_ui import button as b\n\n"
-            '    return b("Go")\n'
-        ),
-        None,
+        'def page():\n    from reflex_components_ui import button as b\n\n    return b("Go")\n',
+        [],
+        False,
     ),
     "from_reflex_import_el_as_rx": (
         'def page():\n    from reflex import el as rx\n\n    return rx.button("Go")\n',
         None,
-        ("4:1", "page"),
+        [
+            "app/app.py:4:1: [unresolved] page binds rx itself: its uses of it are not migrated. Check them by hand.",
+            "rxconfig.py:3:45: [config] RadixThemesPlugin stays, for the Radix components that remain: app/app.py:7:12 (rx.button).",
+        ],
+        True,
     ),
     "import_reflex_el_as_rx": (
         'def page():\n    import reflex.el as rx\n\n    return rx.button("Go")\n',
         None,
-        ("4:1", "page"),
+        [
+            "app/app.py:4:1: [unresolved] page binds rx itself: its uses of it are not migrated. Check them by hand.",
+            "rxconfig.py:3:45: [config] RadixThemesPlugin stays, for the Radix components that remain: app/app.py:7:12 (rx.button).",
+        ],
+        True,
     ),
-    "parameter": ('def page(rx):\n    return rx.box("Go")\n', None, ("4:1", "page")),
+    "parameter": (
+        'def page(rx):\n    return rx.box("Go")\n',
+        None,
+        [
+            "app/app.py:4:1: [unresolved] page binds rx itself: its uses of it are not migrated. Check them by hand.",
+            "rxconfig.py:3:45: [config] RadixThemesPlugin stays, for the Radix components that remain: app/app.py:5:12 (rx.box).",
+        ],
+        True,
+    ),
     "assignment": (
         'def page():\n    rx = make()\n    return rx.box("Go")\n',
         None,
-        ("4:1", "page"),
+        [
+            "app/app.py:4:1: [unresolved] page binds rx itself: its uses of it are not migrated. Check them by hand.",
+            "rxconfig.py:3:45: [config] RadixThemesPlugin stays, for the Radix components that remain: app/app.py:6:12 (rx.box).",
+        ],
+        True,
     ),
     "nested_helper": (
-        (
-            "def page():\n    def helper():\n        rx = None\n        return rx\n\n"
-            '    return rx.box("Go")\n'
-        ),
-        (
-            "def page():\n    def helper():\n        rx = None\n        return rx\n\n"
-            '    return rx.ui.box("Go")\n'
-        ),
-        ("5:5", "helper"),
+        'def page():\n    def helper():\n        rx = None\n        return rx\n\n    return rx.box("Go")\n',
+        'def page():\n    def helper():\n        rx = None\n        return rx\n\n    return rx.ui.box("Go")\n',
+        [
+            "app/app.py:5:5: [unresolved] helper binds rx itself: its uses of it are not migrated. Check them by hand.",
+            "rxconfig.py:3:45: [config] RadixThemesPlugin stays, for the Radix components that remain: app/app.py:7:16 (rx).",
+        ],
+        True,
     ),
     "comprehension": (
         'def page(items):\n    return [rx.box(rx) for rx in items], rx.text("Go")\n',
         'def page(items):\n    return [rx.box(rx) for rx in items], rx.ui.text("Go")\n',
-        ("5:12", "a comprehension"),
+        [
+            "app/app.py:5:12: [unresolved] a comprehension binds rx itself: its uses of it are not migrated. Check them by hand.",
+            "rxconfig.py:3:45: [config] RadixThemesPlugin stays, for the Radix components that remain: app/app.py:5:13 (rx.box), app/app.py:5:20 (rx).",
+        ],
+        True,
     ),
     "lambda": (
         'page = lambda rx: rx.box("Go")\nother = rx.text("Go")\n',
         'page = lambda rx: rx.box("Go")\nother = rx.ui.text("Go")\n',
-        ("4:8", "a lambda"),
+        [
+            "app/app.py:4:8: [unresolved] a lambda binds rx itself: its uses of it are not migrated. Check them by hand.",
+            "rxconfig.py:3:45: [config] RadixThemesPlugin stays, for the Radix components that remain: app/app.py:4:19 (rx.box).",
+        ],
+        True,
     ),
     "global": (
         'def page():\n    global rx\n    return rx.box("Go")\n',
         'def page():\n    global rx\n    return rx.ui.box("Go")\n',
+        [],
+        False,
+    ),
+    "greptile_default_comprehension": (
+        'def page(rx=rx):\n    return [rx.text(x) for x in ("Hello",)]\n',
         None,
+        [
+            "app/app.py:4:1: [unresolved] page binds rx itself: its uses of it are not migrated. Check them by hand.",
+            "app/app.py:4:13: [unresolved] the module rx is passed on as a value: the components reached through it are not migrated. Pass rx.ui, or name them.",
+            "rxconfig.py:3:45: [config] RadixThemesPlugin stays, for the Radix components that remain: app/app.py:4:13 (rx), app/app.py:5:13 (rx.text).",
+        ],
+        True,
+    ),
+    "nested_comprehension": (
+        'def page(rx):\n    return [[rx.text(x) for x in row] for row in (("a",),)]\n',
+        None,
+        [
+            "app/app.py:4:1: [unresolved] page binds rx itself: its uses of it are not migrated. Check them by hand.",
+            "rxconfig.py:3:45: [config] RadixThemesPlugin stays, for the Radix components that remain: app/app.py:5:14 (rx.text).",
+        ],
+        True,
+    ),
+    "generator": (
+        'def page(rx):\n    return list(rx.text(x) for x in ("a",))\n',
+        None,
+        [
+            "app/app.py:4:1: [unresolved] page binds rx itself: its uses of it are not migrated. Check them by hand.",
+            "rxconfig.py:3:45: [config] RadixThemesPlugin stays, for the Radix components that remain: app/app.py:5:17 (rx.text).",
+        ],
+        True,
+    ),
+    "lambda_in_function": (
+        'def page(rx):\n    make = lambda: rx.box("Go")\n    return make()\n',
+        None,
+        [
+            "app/app.py:4:1: [unresolved] page binds rx itself: its uses of it are not migrated. Check them by hand.",
+            "rxconfig.py:3:45: [config] RadixThemesPlugin stays, for the Radix components that remain: app/app.py:5:20 (rx.box).",
+        ],
+        True,
+    ),
+    "decorator": (
+        'def page(rx):\n    @rx.memo\n    def inner():\n        return rx.box("Go")\n\n    return inner\n',
+        None,
+        [
+            "app/app.py:4:1: [unresolved] page binds rx itself: its uses of it are not migrated. Check them by hand.",
+            "rxconfig.py:3:45: [config] RadixThemesPlugin stays, for the Radix components that remain: app/app.py:7:16 (rx.box).",
+        ],
+        True,
+    ),
+    "default_argument": (
+        'def page(ns, box=rx.box):\n    return box("Go")\n',
+        'def page(ns, box=rx.ui.box):\n    return box("Go")\n',
+        [],
+        False,
     ),
 }
 
@@ -581,41 +649,31 @@ def test_local_bindings_hide_reflex_unless_they_bind_it(case: str, tmp_path: Pat
 
     ``import reflex as rx`` and ``from reflex import button`` bind what the
     file binds those names to; anything else hides the name in that scope,
-    whose uses of it stay as written and keep RadixThemesPlugin.
+    whose uses of it stay as written. RadixThemesPlugin stays for every
+    reference that may still reach a Radix component, wherever it is read.
 
     Args:
         case: The binding.
         tmp_path: Where the app is written.
     """
-    page, migrated, hidden = SCOPES[case]
+    page, migrated, reports, kept = SCOPES[case]
     header = "import reflex as rx\n\n\n"
-    plugin = "rx.plugins.RadixThemesPlugin()"
+    radix = "rx.plugins.RadixThemesPlugin()"
     _app(
         tmp_path,
         header + page,
-        f'import reflex as rx\n\nconfig = rx.Config(app_name="app", plugins=[{plugin}])\n',
+        f'import reflex as rx\n\nconfig = rx.Config(app_name="app", plugins=[{radix}])\n',
     )
     result = migrate.migrate([tmp_path])
     _write(result)
-    plugins = (
-        "rx.plugins.UIPlugin()"
-        if hidden is None
-        else f"{plugin}, rx.plugins.UIPlugin()"
-    )
+    plugins = f"{radix}, rx.plugins.UIPlugin()" if kept else "rx.plugins.UIPlugin()"
     assert _tree(tmp_path) == {
         "app/app.py": header + (page if migrated is None else migrated),
         "rxconfig.py": (
             f'import reflex as rx\n\nconfig = rx.Config(app_name="app", plugins=[{plugins}])\n'
         ),
     }
-    assert [item.format(tmp_path) for item in result.items] == (
-        []
-        if hidden is None
-        else [
-            _UNRESOLVED.format(at=hidden[0], scope=hidden[1]),
-            _KEPT.format(at=hidden[0], scope=hidden[1]),
-        ]
-    )
+    assert [item.format(tmp_path) for item in result.items] == reports
 
 
 def test_reports_follow_the_allowlist():
