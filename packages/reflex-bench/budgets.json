@@ -37,10 +37,15 @@
       }
     },
     "size.export[app=el_stateless]": {
+      "first_page_js_gzip": {
+        "max": 130800,
+        "measured": 124502,
+        "note": "The JS a browser loads for /, under the 135,000 of PR #8037 since the app has enable_state=False and its root loads no event runtime. The measured value + 5 %."
+      },
       "js_gzip": {
-        "max": 162300,
-        "measured": 154542,
-        "note": "Missed the 135,000 of PR #8037 (step 3 measured 130.8 kB on an app with neither inline styles nor links): a style prop ships Emotion (about 20 kB) and rx.el.a imports $/utils/state (12 kB). Corrected to the measured value + 5 %."
+        "max": 131100,
+        "measured": 124780,
+        "note": "Every file of the build, the looser bound: an app without state bundles utils/state.js only for a page with an event handler. The measured value + 5 %."
       }
     },
     "size.export[app=el_stateful]": {

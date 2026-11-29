@@ -8,6 +8,11 @@ disk.
 - ``initial_*``: the JavaScript and CSS the first page loads, the files that the
   prerendered ``index.html`` references with ``<link rel="modulepreload">``,
   ``<link rel="stylesheet">`` or ``<script src>``.
+- ``first_page_js_gzip``: the JavaScript a browser loads for ``/``, which Reflex
+  loads from inline code after the first paint, so the page names none of it in
+  a tag: the React Router manifest, and the modules it lists for the entry, the
+  root route and the index route of the root, with their imports, each gzipped
+  as below.
 - ``total_*``: every file of the client build (``.web/build/client``) except
   compression sidecars.
 - ``*_gzip`` and ``*_brotli``: each file compressed on its own by the harness,
@@ -34,6 +39,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import itertools
+import json
 import os
 import re
 import shutil
@@ -97,6 +103,9 @@ METRICS = {
     "total_brotli": _exact("total_raw, each file brotli-compressed at quality 11"),
     "chunks": _exact("JavaScript files in the client build's assets", unit="1"),
     "js_gzip": _exact("Every .js file of the client build, each gzipped at level 9"),
+    "first_page_js_gzip": _exact(
+        "The .js files the browser loads for /, each gzipped at level 9"
+    ),
     "css_gzip": _exact("Every .css file of the client build, each gzipped at level 9"),
     "js_files": _exact(".js files in the client build", unit="1"),
     "emotion_files": _exact(".js files that mention Emotion", unit="1"),
@@ -172,6 +181,49 @@ def strip_hash(path: str) -> str:
     return path
 
 
+def first_page_scripts(client: Path) -> list[str]:
+    """List the scripts a browser loads for ``/`` of a client build.
+
+    They are the React Router manifest and, from it, the modules of the entry,
+    of the root route and of the index route of the root, each followed by its
+    imports.
+
+    Args:
+        client: The client build.
+
+    Returns:
+        Their paths relative to the build, each once, in that order.
+
+    Raises:
+        FileNotFoundError: When the build has no manifest, or its manifest no
+            index route.
+    """
+    found = sorted((client / ASSETS).glob("manifest-*.js"))
+    if len(found) != 1:
+        msg = f"{client / ASSETS} holds {len(found)} React Router manifests, not one"
+        raise FileNotFoundError(msg)
+    manifest = json.loads(
+        found[0].read_text(encoding="utf-8").partition("=")[2].strip().rstrip(";")
+    )
+    routes = manifest["routes"]
+    index = next(
+        (
+            route
+            for route in routes.values()
+            if route.get("parentId") == "root" and route.get("index")
+        ),
+        None,
+    )
+    if index is None:
+        msg = f"{found[0]} lists no index route of the root"
+        raise FileNotFoundError(msg)
+    scripts = {found[0].relative_to(client).as_posix(): None}
+    for part in (manifest["entry"], routes["root"], index):
+        for url in (part["module"], *part["imports"]):
+            scripts[url.lstrip("/")] = None
+    return list(scripts)
+
+
 def tree_bytes(root: Path, exclude: Path | None = None) -> int:
     """Add up the sizes of the regular files under a directory.
 
@@ -210,7 +262,8 @@ def measure_export(app: Path, *, reflex_version: str | None) -> SampleResult:
         Every metric of ``size.export`` but ``build_time``. The extra data holds ``files``, the size
         of each file of the client build keyed by its path with the content hash
         replaced (``#2``, ``#3``, ... tell apart names that differ only in their
-        hash), ``initial_files`` (the first page's files in page order), ``html``
+        hash), ``initial_files`` (the first page's files in page order),
+        ``first_page_files`` (the scripts the browser loads for ``/``), ``html``
         (the page parsed), ``sidecar_bytes``, ``reflex_version``,
         ``fixture_hash`` (the app's committed ``.content-hash``, the hash the
         result series are keyed on; a work-tree edit shows in the subject's
@@ -219,8 +272,8 @@ def measure_export(app: Path, *, reflex_version: str | None) -> SampleResult:
         ``compressors``' versions.
 
     Raises:
-        FileNotFoundError: When the build has no first page or lacks a file the
-            page references.
+        FileNotFoundError: When the build has no first page, lacks a file the
+            page references, or has no manifest of the scripts of ``/``.
     """
     web = app / ".web"
     # reflex's static output (constants.Dirs.STATIC) in 0.8.23 and 0.9.
@@ -274,9 +327,16 @@ def measure_export(app: Path, *, reflex_version: str | None) -> SampleResult:
         initial[keys[rel]] = None
     for key in initial:
         files[key]["initial"] = True
+    first_page = []
+    for rel in first_page_scripts(client):
+        if rel not in keys:
+            msg = f"The React Router manifest lists {rel}, which is not a file of {client}"
+            raise FileNotFoundError(msg)
+        first_page.append(keys[rel])
     values: dict[str, float] = {
         "chunks": chunks,
         "js_gzip": js_gzip,
+        "first_page_js_gzip": sum(files[key]["gzip"] for key in first_page),
         "css_gzip": css_gzip,
         "js_files": js_files,
         "emotion_files": emotion_files,
@@ -293,6 +353,7 @@ def measure_export(app: Path, *, reflex_version: str | None) -> SampleResult:
         extra={
             "files": files,
             "initial_files": list(initial),
+            "first_page_files": first_page,
             "html": FIRST_PAGE,
             "sidecar_bytes": sidecar_bytes,
             "reflex_version": reflex_version,
