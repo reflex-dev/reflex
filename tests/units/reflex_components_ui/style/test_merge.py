@@ -769,6 +769,31 @@ def test_over_keeps_the_whole_style_of_the_child_over_that_of_its_parent():
     assert over(plain, child).style.inline is other
 
 
+def test_over_lays_the_styles_of_a_child_on_the_state_bound_ones_of_its_parent():
+    """A property the child sets wins over every value a prop of the parent picks."""
+    parent = merge(
+        "rx.ui.heading",
+        {
+            "base": {"font_weight": "700"},
+            "variants": {
+                "size": {
+                    "1": {"font_weight": "300", "top": "1px"},
+                    "2": {"font_weight": "500"},
+                }
+            },
+        },
+        {"size": SIZE},
+    )
+    child = merge("rx.ui.text", {"base": {"font_weight": "400"}})
+    assert over(parent, child) == Merged(
+        Lowered({"fontWeight": "400"}),
+        (Alternatives(("size",), (SIZE,), {("1",): Lowered({"top": "1px"})}),),
+    )
+    # A group whose every value the child overrides goes away.
+    both = merge("rx.ui.text", {"base": {"font_weight": "400", "top": "0"}})
+    assert over(parent, both) == Merged(Lowered({"fontWeight": "400", "top": "0"}))
+
+
 def test_unchecked_passes_a_style_a_type_checker_cannot_read():
     """A style with a custom property is the same style, lowered like any other."""
     style = {"--line-height": "1.5", "margin_top": "0"}

@@ -724,6 +724,39 @@ def spread(under: Var | None, top: Var) -> Var:
     return under.to(ObjectVar).merge(top.to(ObjectVar))
 
 
+def _under(
+    alternatives: Alternatives,
+    static: Mapping[str, LoweredValue],
+    layer: Layer,
+    props: dict[str, LoweredValue],
+) -> Alternatives:
+    """Lay a style over each value of the state-bound props of an element.
+
+    Args:
+        alternatives: The styles the values of the props select.
+        static: The style of the element they apply over.
+        layer: The style laid over the element.
+        props: The style of the element with the layer over it.
+
+    Returns:
+        The alternatives, with what each changes in ``props`` once the layer
+        is over it too, and no value that changes nothing.
+    """
+    values = {}
+    for combo, change in alternatives.values.items():
+        full = dict(static)
+        for prop, value in change.style.items():
+            if value is None:
+                full.pop(prop, None)
+            else:
+                full[prop] = value
+        apply_layer(full, layer)
+        difference = _difference(props, full)
+        if difference:
+            values[combo] = finish(difference, unset=True)
+    return Alternatives(alternatives.props, alternatives.vars, values)
+
+
 def over(under: Merged, top: Merged) -> Merged:
     """Lay the styles of one element over those of another.
 
@@ -737,13 +770,21 @@ def over(under: Merged, top: Merged) -> Merged:
     Returns:
         The styles of the one element.
     """
+    layer = (top.style.style, ())
     props = dict(under.style.style)
-    apply_layer(props, (top.style.style, ()))
+    apply_layer(props, layer)
     # A whole style bound to state is a Var, which has no truth value.
     inline = top.style.inline if top.style.inline is not None else under.style.inline
+    dynamic = under.dynamic
+    if layer[0] and dynamic:
+        dynamic = tuple([
+            laid
+            for alternatives in dynamic
+            if (laid := _under(alternatives, under.style.style, layer, props)).values
+        ])
     return Merged(
         finish(props, inline),
-        (*under.dynamic, *top.dynamic),
+        (*dynamic, *top.dynamic),
         {**under.parts, **top.parts} if under.parts else top.parts,
     )
 

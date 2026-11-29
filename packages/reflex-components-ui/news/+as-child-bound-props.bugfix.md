@@ -1,0 +1,1 @@
+With `as_child`, a style the child sets now wins over every value a state-bound prop of the parent picks: `rx.ui.heading(rx.ui.text("hello", font_weight="400"), as_child=True, weight=State.weight)` keeps the child's weight.
