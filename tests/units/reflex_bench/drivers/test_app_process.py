@@ -317,6 +317,72 @@ def test_topology_rejects(mode: app_process.Mode, version: str | None, message: 
         app_process._topology(mode, version, backend_only=False)
 
 
+def _fake_reflex(root: Path, *, single_port: bool, preview: bool) -> None:
+    """Write the source of a reflex package with or without two features.
+
+    Args:
+        root: Where the package goes.
+        single_port: Whether its prod serves the frontend from the backend.
+        preview: Whether it has ``--env preview``.
+    """
+    package = root / "reflex"
+    (package / "utils").mkdir(parents=True)
+    (package / "__init__.py").write_text("raise RuntimeError('imported')\n")
+    (package / "utils" / "exec.py").write_text(
+        "def get_frontend_mount():\n    pass\n" if single_port else "x = 1\n"
+    )
+    (package / "reflex.py").write_text(
+        "def _run_preview():\n    pass\n" if preview else "x = 1\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("single_port", "preview"), [(False, False), (True, False), (True, True)]
+)
+def test_features_are_read_from_the_installed_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, single_port: bool, preview: bool
+):
+    _fake_reflex(tmp_path / "site", single_port=single_port, preview=preview)
+    # An interpreter without site-packages, so the workspace's reflex is not
+    # found before the fake one.
+    python = tmp_path / "python"
+    python.write_text(f'#!/bin/sh\nexec "{sys.executable}" -S "$@"\n')
+    python.chmod(0o755)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "site"))
+    # Located, not imported: the package raises when it is imported.
+    assert app_process._reflex_features(python) == (
+        app_process._Features(single_port_prod=single_port, preview=preview)
+    )
+
+
+def test_features_are_none_without_reflex(tmp_path: Path):
+    assert app_process._reflex_features(tmp_path / "no-python") is None
+
+
+def test_features_decide_the_topology_whatever_the_version():
+    # A checkout without tags reports 0.0.1.devN, older than any release.
+    features = app_process._Features(single_port_prod=True, preview=True)
+    assert _ready(
+        app_process._topology(
+            "prod", "0.0.1.dev173+g708d0c3", backend_only=False, features=features
+        )
+    ) == {"frontend": APP}
+    old = app_process._Features(single_port_prod=False, preview=False)
+    assert _ready(
+        app_process._topology("prod", HEAD, backend_only=False, features=old)
+    ) == {"frontend": APP, "backend": BACKEND}
+
+
+def test_a_version_without_tags_and_no_features_fails_clearly():
+    with pytest.raises(ValueError) as error:
+        app_process._topology("prod", "0.0.1.dev173+g708d0c3", backend_only=False)
+    assert str(error.value) == (
+        "reflex reports 0.0.1.dev173+g708d0c3, the version of a checkout without "
+        "tags, and its source was not found to tell what reflex run serves: fetch "
+        "the tags (git fetch --tags, or --unshallow in a shallow clone)"
+    )
+
+
 @pytest.mark.parametrize(
     ("log", "mode", "version", "backend_only", "urls"),
     [

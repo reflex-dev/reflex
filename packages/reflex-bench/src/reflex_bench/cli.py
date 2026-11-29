@@ -557,7 +557,7 @@ def _instance_options(command: Any) -> Any:
         "params",
         multiple=True,
         metavar="KEY=VALUE",
-        help="Restrict or override a parameter.",
+        help="Restrict or override a parameter; repeat a key to run several of its values.",
     )(command)
 
 
@@ -590,7 +590,7 @@ def _output_options(command: Any) -> Any:
 
 
 def _select(
-    filters: Sequence[str], suite: str | None, overrides: Mapping[str, str]
+    filters: Sequence[str], suite: str | None, overrides: Mapping[str, object]
 ) -> list[Benchmark]:
     """Select the benchmarks to run and check the ``--param`` overrides against them.
 
