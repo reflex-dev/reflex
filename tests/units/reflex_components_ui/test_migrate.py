@@ -214,6 +214,45 @@ def test_main_check_and_diff(
     assert capsys.readouterr().out == "0 files would change, 0 items to review.\n"
 
 
+def test_app_theme_with_names_stays(tmp_path: Path):
+    """A theme of App whose options use names of its file stays where it is.
+
+    Moved to rxconfig.py, the names would be undefined there.
+
+    Args:
+        tmp_path: Where the app is written.
+    """
+    app = (
+        "import reflex as rx\n"
+        "\n"
+        'ACCENT = "orange"\n'
+        "app = rx.App(theme=rx.theme(accent_color=ACCENT))\n"
+    )
+    config = 'import reflex as rx\n\nconfig = rx.Config(app_name="app")\n'
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "app.py").write_text(app)
+    (tmp_path / "rxconfig.py").write_text(config)
+    result = migrate.migrate([tmp_path])
+    _write(result)
+    assert _tree(tmp_path) == {
+        "app/app.py": app,
+        "rxconfig.py": (
+            "import reflex as rx\n"
+            "\n"
+            'config = rx.Config(app_name="app", '
+            "plugins=[rx.plugins.UIPlugin()])\n"
+        ),
+    }
+    assert [item.format(tmp_path) for item in result.items] == [
+        (
+            "app/app.py:4:14: [theme] the theme of App uses names of its file, "
+            "which are not defined in rxconfig.py: it stays, and UIPlugin has the "
+            "default theme. Give UIPlugin an rx.ui.Theme(...) with the same "
+            "options yourself."
+        )
+    ]
+
+
 def test_reports_follow_the_allowlist():
     """The codemod reports every prop difference the parity allowlist records."""
     entries = allowlist.load().api

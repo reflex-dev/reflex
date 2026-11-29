@@ -1566,6 +1566,27 @@ def _theme(source: _Source, call: ast.Call, module: str, *, keep: bool) -> str:
     return text
 
 
+def _literal_theme(call: ast.Call) -> bool:
+    """Tell whether the options an rx.ui.Theme keeps of an rx.theme are literals.
+
+    Only then does the theme mean the same in another file.
+
+    Args:
+        call: The rx.theme(...) call.
+
+    Returns:
+        Whether every kept option, and every mapping passed with ``**``, is a
+        literal.
+    """
+    for keyword in call.keywords:
+        if keyword.arg is None or keyword.arg in _THEME_OPTIONS:
+            try:
+                ast.literal_eval(keyword.value)
+            except ValueError:
+                return False
+    return True
+
+
 def _is_theme_call(node: ast.expr | None, modules: set[str]) -> bool:
     """Tell whether an expression is an rx.theme(...) call.
 
@@ -1774,7 +1795,17 @@ class _Config:
             analysis, _, keyword = app_theme
             value = keyword.value
             if isinstance(value, ast.Call) and _is_theme_call(value, analysis.modules):
-                return _theme(analysis.source, value, module, keep=False)
+                if _literal_theme(value):
+                    return _theme(analysis.source, value, module, keep=False)
+                analysis.source.report(
+                    keyword,
+                    "theme",
+                    "the theme of App uses names of its file, which are not "
+                    "defined in rxconfig.py: it stays, and UIPlugin has the "
+                    "default theme. Give UIPlugin an rx.ui.Theme(...) with the "
+                    "same options yourself.",
+                )
+                return None
             analysis.source.report(
                 keyword,
                 "theme",
@@ -1889,6 +1920,14 @@ def _migrate_config(config: _Config, analyses: Sequence[_Analysis]) -> None:
         return
     analysis, call, keyword = app_theme
     source = analysis.source
+    value = keyword.value
+    if (
+        isinstance(value, ast.Call)
+        and _is_theme_call(value, analysis.modules)
+        and not _literal_theme(value)
+    ):
+        # Reported where the theme of UIPlugin was looked for.
+        return
     if radix_gone:
         arguments = _arguments(call)
         source.remove(arguments, [arguments.index(keyword)], source.end(call) - 1)
