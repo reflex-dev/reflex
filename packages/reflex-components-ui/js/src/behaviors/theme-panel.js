@@ -33,8 +33,8 @@
  * @property {ThemeTables} tables The class names of every value.
  * @property {Record<string, string>} values The value of each option, the
  *   appearance resolved to light or dark.
- * @property {boolean} ownAppearance Whether the theme element has an
- *   appearance of its own, rather than the one of the page.
+ * @property {boolean} ownAppearance Whether the theme element, or a theme
+ *   around it, has an appearance of its own, rather than the one of the page.
  */
 
 // The options a radio button of the panel is named after, in the order the
@@ -260,7 +260,9 @@ function read(theme, tables, appGray) {
   // automatic one: its element carries the gray that gray resolves to.
   const root = !theme.parentElement?.closest(".reflex-ui-theme");
   if (root && appGray === "auto") values.grayColor = "auto";
-  const own = carried(theme, tables.appearance);
+  // A theme inside one with an appearance of its own follows that one, not
+  // the page, so a choice overrides it on the theme the panel edits.
+  const own = inherited(theme, tables.appearance);
   values.appearance = own ?? pageAppearance();
   return { theme, tables, values, ownAppearance: own !== undefined };
 }

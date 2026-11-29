@@ -453,3 +453,22 @@ test("a tooltip that is not there, or has no paragraph, is no trouble", () => {
   choose(panel, "accentColor", "gray");
   expect(gray.textContent).toBe("Gray (Slate)");
 });
+
+test("a theme inside one with an appearance of its own shows and changes that one", async () => {
+  vi.useFakeTimers();
+  const panel = render([APP, "ap-dark", "a-red g-accent"]);
+  const theme = /** @type {HTMLElement} */ (panel.parentElement);
+  stop = themePanel(panel, TABLES, "auto");
+  expect(checked(panel).appearance).toBe("dark");
+  // A choice overrides the appearance on the theme the panel edits, not on
+  // the page.
+  choose(panel, "appearance", "light");
+  expect([theme.className, document.documentElement.className]).toEqual([
+    "reflex-ui-theme a-red g-accent ap-light",
+    "light",
+  ]);
+  // The page changing under it does not change what the theme shows.
+  document.documentElement.className = "dark";
+  await Promise.resolve();
+  expect(checked(panel).appearance).toBe("light");
+});
