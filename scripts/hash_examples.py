@@ -22,6 +22,7 @@ from pathlib import Path, PurePosixPath
 EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples"
 # The examples benchmarks drive, each keyed on its content hash.
 FIXTURES = ("playground", "pages")
+PLAYGROUND_DIR = EXAMPLES_DIR / "playground"
 HASH_FILE_NAME = ".content-hash"
 EXCLUDED_DIRS = frozenset({".web", ".states", "__pycache__", "uploaded_files"})
 EXCLUDED_SUFFIXES = frozenset({".db", ".pyc"})

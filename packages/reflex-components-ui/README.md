@@ -1010,9 +1010,19 @@ dithers by position) and it is not on an anti-aliased edge; a cell fails above
 
 ### Run time
 
-The build and every matrix together must take under 15 minutes
-(`UI_PARITY_BUDGET_SECONDS`), or `test_run_time_is_within_budget` fails. The
-cells at rest of a page load are read from one screenshot and one script
+The matrices run in shards (`parity/ui_parity/shards.py`): a shard is a set of
+components, whose matrices and contracts it runs on a build of their pages
+alone, and every component is in exactly one. The split is balanced by the
+seconds each matrix took in Chromium, recorded in `parity/seconds.json`; the
+longest matrix goes first, each to the shard with the least so far, and a
+component not recorded yet counts as the mean. CI runs three shards, one job
+each (`UI_PARITY_SHARD=<index>/3`). The build and the matrices of one shard
+must take under 15 minutes (`UI_PARITY_BUDGET_SECONDS`), or
+`test_run_time_is_within_budget` fails; a unit test checks that the recorded
+seconds keep every shard under it. Locally, `scripts/ui_parity.py` runs every
+component, `--shard 2/3` one shard, and `--save-seconds` runs every component
+and records their seconds: do that when a wave adds components, and commit
+`seconds.json`. The cells at rest of a page load are read from one screenshot and one script
 call; an interactive cell is driven on its own. Measured in Chromium on the
 development container, with boxes:
 
@@ -1039,6 +1049,20 @@ The fourth row was measured on a slower container than the three before it:
 the matrices of the first three waves take 652 s there, against 403 s, and
 the whole run, 969 s, is over the budget of 900 s. Firefox and WebKit could
 not be run there.
+
+With the 54 components of the four waves, the whole run takes 1,004 s on the
+same container (a build of 157 s and 847 s of matrices), over the budget of
+one job. In three shards of about 282 s of matrices each:
+
+| shard | components | build | matrices | total |
+| --- | --- | --- | --- | --- |
+| 1/3 | 18 | 62 s | 260 s | 322 s |
+| 2/3 | 18 | 52 s | 255 s | 307 s |
+| 3/3 | 19 | 53 s | 259 s | 311 s |
+
+Each shard builds the pages of its own components (and the box's, which the
+harness's own tests drive), so the three builds together take about as long
+as the one build of every page.
 
 ## Rules the tooling enforces
 
