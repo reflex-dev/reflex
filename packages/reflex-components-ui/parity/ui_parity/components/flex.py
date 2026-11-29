@@ -35,6 +35,9 @@ MATRIX = Matrix(
         "align": ["start", "center", "end", "baseline", "stretch"],
         "justify": ["start", "center", "end", "between"],
         "spacing": ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"],
+        # Not props of the Radix flex: CSS, as rx passes them on, with a unit.
+        "gap": ["12px", "0.5rem"],
+        "padding": ["16px"],
         "style": {"sized": {"height": "80px", "padding": "4px"}},
         "appearance": [DARK],
     },

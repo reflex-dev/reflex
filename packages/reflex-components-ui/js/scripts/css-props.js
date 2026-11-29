@@ -287,6 +287,13 @@ else:
     StyleProps = dict
 
 ${block("CSS_PROPS: dict[str, str] = {", [...properties.map(({ key, name }) => `"${key}": "${name}"`)], "}")}
+# The properties StyleX types as taking a number, by camelCase name: lengths,
+# but for the ones it lists as unitless.
+${block(
+  "NUMERIC_PROPS: frozenset[str] = frozenset({",
+  properties.filter(({ open }) => open === "_Size").map(({ name }) => `"${name}"`),
+  "})",
+)}
 ${block(
   "PSEUDO_CLASSES: frozenset[str] = frozenset({",
   PSEUDO_CLASSES.map((name) => `"${name}"`),

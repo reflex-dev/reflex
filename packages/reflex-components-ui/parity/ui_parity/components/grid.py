@@ -40,6 +40,9 @@ MATRIX = Matrix(
         "spacing": ["1", "3", "4", "6", "7", "8", "9"],
         "spacing_x": ["1", "4", "9"],
         "spacing_y": ["1", "4", "9"],
+        # Not props of the Radix grid: CSS, as rx passes them on, with a unit.
+        "gap": ["12px", "0.5rem"],
+        "padding": ["16px"],
         "style": {"sized": {"height": "140px", "padding": "4px"}},
         "appearance": [DARK],
     },

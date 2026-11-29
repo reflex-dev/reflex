@@ -947,5 +947,5 @@ def test_tabs_refuse_a_size_they_do_not_have(ui_plugin: UIPlugin):
     with pytest.raises(StyleError) as error:
         rx.ui.tabs.list(size="3")  # pyright: ignore[reportArgumentType]
     assert str(error.value) == (
-        'rx.ui.tabs_list: unknown size "3". The values are "1", "2".'
+        'rx.ui.tabs.list: unknown size "3". The values are "1", "2".'
     )

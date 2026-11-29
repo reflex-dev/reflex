@@ -1370,7 +1370,7 @@ def test_select_unknown_variant(ui_plugin: UIPlugin):
         rx.ui.select.trigger(variant="solid")  # pyright: ignore[reportArgumentType]
     assert (
         str(error.value)
-        == 'rx.ui.select_trigger: unknown variant "solid". The values are "classic", "surface", "soft", "ghost".'
+        == 'rx.ui.select.trigger: unknown variant "solid". The values are "classic", "surface", "soft", "ghost".'
     )
 
 
@@ -1388,7 +1388,7 @@ def test_select_unknown_side(ui_plugin: UIPlugin):
     sides = ", ".join(f'"{side}"' for side in choices)
     assert (
         str(error.value)
-        == f'rx.ui.select_content: unknown side "above". The values are {sides}.'
+        == f'rx.ui.select.content: unknown side "above". The values are {sides}.'
     )
 
 
@@ -1398,7 +1398,7 @@ def test_select_of_a_list_unknown_variant(ui_plugin: UIPlugin):
         rx.ui.select(["a"], variant="outline")  # pyright: ignore[reportArgumentType]
     assert (
         str(error.value)
-        == 'rx.ui.select_trigger: unknown variant "outline". The values are "classic", "surface", "soft", "ghost".'
+        == 'rx.ui.select.trigger: unknown variant "outline". The values are "classic", "surface", "soft", "ghost".'
     )
 
 

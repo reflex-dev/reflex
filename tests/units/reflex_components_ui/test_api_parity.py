@@ -7,6 +7,7 @@ reason the migration guide gives for it.
 
 import functools
 import types
+from collections.abc import Callable
 from typing import Any, Literal
 
 import pytest
@@ -14,6 +15,7 @@ import reflex_components_ui
 from reflex_base.components.component import Component, ComponentNamespace
 from reflex_base.event import EventHandler, no_args_event_spec
 from reflex_base.vars.base import Var
+from reflex_components_core.core.debounce import DebounceInput
 from reflex_components_core.el import elements
 from reflex_components_core.el.elements.base import BaseHTML
 from reflex_components_ui.base import UIComponent
@@ -346,6 +348,9 @@ def test_every_component_has_the_api_of_its_radix_counterpart():
         ApiDifference("*", "style", shorthand, "a CSS key", None)
         for shorthand in SPACING_SHORTHANDS
     ]
+    found.append(
+        ApiDifference("*", "style", UNITLESS_LENGTH, "dropped by the browser", None)
+    )
     unlisted, stale = unexplained(found, allowlist.load())
     assert unlisted == [], (
         "rx.ui differs from rx: match the Radix component, or list the "
@@ -390,12 +395,12 @@ ARGUMENTS: dict[str, tuple[Any, ...]] = {
 # The element that takes the styles of a component that is not one element,
 # and that an error names, where it is not the one the component is named for.
 STYLED = {
-    "callout": "rx.ui.callout_root",
+    "callout": "rx.ui.callout.root",
     "checkbox": "rx.ui.checkbox",
-    "context_menu.radio": "rx.ui.radio_group_root",
-    "radio": "rx.ui.radio_group_root",
-    "radio_group": "rx.ui.radio_group_root",
-    "select": "rx.ui.select_root",
+    "context_menu.radio": "rx.ui.radio_group.root",
+    "radio": "rx.ui.radio_group.root",
+    "radio_group": "rx.ui.radio_group.root",
+    "select": "rx.ui.select.root",
 }
 
 # The components rx.ui does not style: an icon and a portal, which pass what
@@ -407,6 +412,54 @@ NOT_STYLED = ("accordion.icon", "drawer.portal")
 NO_PROPS = ("color_mode.icon",)
 
 
+# The element that takes a style key, where it is not the one STYLED names.
+STYLED_BY_KEY = {
+    ("checkbox", "gap"): "rx.ui.flex",
+}
+
+
+def _check_css_keywords(
+    component: str, keywords: dict[str, Any], message: Callable[[str, str], str]
+) -> None:
+    """Hold a component to what rx does with keywords it passes on to CSS.
+
+    Each is a prop where the Radix component declares it, and otherwise an
+    error of rx.ui, unless rx.ui does not style the component.
+
+    Args:
+        component: The name of the component.
+        keywords: The value to give each keyword.
+        message: The error of a keyword, from the name of the element that
+            takes it and the keyword.
+    """
+    reference = component_class(resolve(rx, component)).get_fields()
+    candidate = component_class(resolve(reflex_components_ui, component))
+    create = resolve(reflex_components_ui, component)
+    arguments = ARGUMENTS.get(component, ())
+    if component in NO_PROPS:
+        for namespace in (rx, reflex_components_ui):
+            for key, value in keywords.items():
+                with pytest.raises(TypeError):
+                    resolve(namespace, component)(*arguments, **{key: value})
+        return
+    for key, value in keywords.items():
+        if key in reference:
+            assert key in candidate.get_fields()
+            continue
+        if component in NOT_STYLED:
+            assert not isinstance(create(*arguments, **{key: value}), UIComponent)
+            continue
+        name = (
+            STYLED_BY_KEY.get((component, key))
+            or STYLED.get(component)
+            # The stub of the base class leaves its private members out.
+            or candidate._display_name()  # pyright: ignore[reportAttributeAccessIssue]
+        )
+        with pytest.raises(StyleError) as error:
+            create(*arguments, **{key: value})
+        assert str(error.value) == message(name, key)
+
+
 @pytest.mark.parametrize("component", COMPONENTS)
 def test_spacing_props_are_props_or_name_the_style_to_use(ui_plugin, component: str):
     """A margin or padding prop is one where Radix declares it, else an error.
@@ -415,32 +468,42 @@ def test_spacing_props_are_props_or_name_the_style_to_use(ui_plugin, component: 
         ui_plugin: The configured plugin.
         component: The name of the component.
     """
-    reference = component_class(resolve(rx, component)).get_fields()
-    candidate = component_class(resolve(reflex_components_ui, component))
-    create = resolve(reflex_components_ui, component)
-    arguments = ARGUMENTS.get(component, ())
-    if component in NO_PROPS:
-        for namespace in (rx, reflex_components_ui):
-            with pytest.raises(TypeError):
-                resolve(namespace, component)(*arguments, m="2")
-        return
-    for shorthand, style in SPACING_SHORTHANDS.items():
-        if shorthand in reference:
-            assert shorthand in candidate.get_fields()
-            continue
-        if component in NOT_STYLED:
-            assert not isinstance(create(*arguments, **{shorthand: "2"}), UIComponent)
-            continue
-        # The stub of the base class leaves its private members out.
-        name = STYLED.get(component) or candidate._display_name()  # pyright: ignore[reportAttributeAccessIssue]
-        with pytest.raises(StyleError) as error:
-            create(*arguments, **{shorthand: "2"})
-        assert str(error.value) == (
-            f'{name}: "{shorthand}" is not a CSS property, and '
+    _check_css_keywords(
+        component,
+        dict.fromkeys(SPACING_SHORTHANDS, "2"),
+        lambda name, key: (
+            f'{name}: "{key}" is not a CSS property, and '
             f"{name.replace('rx.ui.', 'rx.', 1)} ignores it too. Use "
-            f'{style}="var(--space-2)" (or rx.ui.tokens.space[2]) for the spacing '
-            f'Radix\'s {shorthand}="2" means.'
-        )
+            f'{SPACING_SHORTHANDS[key]}="var(--space-2)" (or rx.ui.tokens.space[2]) '
+            f'for the spacing Radix\'s {key}="2" means.'
+        ),
+    )
+
+
+# A length written as a number without a unit, as rx passes it on to CSS.
+UNITLESS_LENGTH = "length without a unit"
+# The length styles a layout is given most, each as such a number.
+LENGTHS = ("gap", "padding", "margin", "width")
+
+
+@pytest.mark.parametrize("component", COMPONENTS)
+def test_unitless_lengths_are_props_or_name_the_units_to_use(ui_plugin, component: str):
+    """A length without a unit is a prop where Radix declares it, else an error.
+
+    Args:
+        ui_plugin: The configured plugin.
+        component: The name of the component.
+    """
+    _check_css_keywords(
+        component,
+        dict.fromkeys(LENGTHS, "3"),
+        lambda name, key: (
+            f'{name}: {key}="3" is a number without a unit, which the browser '
+            f"drops: {name.replace('rx.ui.', 'rx.', 1)} ignores it too. Use "
+            f'{key}="3px" for pixels, or {key}="var(--space-3)" '
+            "(rx.ui.tokens.space[3]) for step 3 of the spacing scale."
+        ),
+    )
 
 
 @pytest.mark.parametrize("component", COMPONENTS)
@@ -465,6 +528,83 @@ def test_every_tag_as_can_select_has_its_attributes(component: str):
         for tag in sorted(candidate._as_tags)  # pyright: ignore[reportAttributeAccessIssue]
     }
     assert {tag: names for tag, names in missing.items() if names} == {}
+
+
+class ControlState(rx.State):
+    """What a control is bound to."""
+
+    text: str = ""
+
+    @rx.event
+    def set_text(self, text: str):
+        """Follow the control.
+
+        Args:
+            text: Its text.
+        """
+        self.text = text
+
+
+# The props of the wrapper rx puts around a control bound to state that are
+# its own, not the control's, and what each renders as.
+DEBOUNCE_PROPS = {
+    "debounce_timeout": (1000, "debounceTimeout:1000"),
+    "force_notify_by_enter": (True, "forceNotifyByEnter:true"),
+    "force_notify_on_blur": (True, "forceNotifyOnBlur:true"),
+}
+
+
+def _debounce_wrapper(rendered: dict[str, Any]) -> dict[str, Any] | None:
+    """Find the wrapper of a control in a rendered tree.
+
+    Args:
+        rendered: The render of a component.
+
+    Returns:
+        The render of the wrapper, or None.
+    """
+    if rendered.get("name") == "DebounceInput":
+        return rendered
+    for child in rendered.get("children", ()):
+        if (found := _debounce_wrapper(child)) is not None:
+            return found
+    return None
+
+
+def test_the_debounce_props_are_the_wrapper_s_own():
+    copied = {"value", "element", "input_ref", "min_length", "on_change"}
+    assert sorted(set(DebounceInput.get_props()) - copied) == sorted(DEBOUNCE_PROPS)
+
+
+def test_controls_take_the_props_of_the_wrapper_rx_puts_them_in(ui_plugin):
+    """Where rx wraps a control bound to state, rx.ui takes the wrapper's props.
+
+    They are no fields of the rx component: its create passes them on.
+
+    Args:
+        ui_plugin: The configured plugin.
+    """
+    bound = {"value": ControlState.text, "on_change": ControlState.set_text}
+    wrapped = []
+    for component in COMPONENTS:
+        try:
+            reference = resolve(rx, component)(**bound)
+        except Exception:  # A component that needs other arguments.
+            continue
+        if not isinstance(reference, DebounceInput):
+            continue
+        wrapped.append(component)
+        candidate = resolve(reflex_components_ui, component)(
+            **bound, **{prop: value for prop, (value, _) in DEBOUNCE_PROPS.items()}
+        )
+        wrapper = _debounce_wrapper(candidate.render())
+        assert wrapper is not None
+        rendered = {prop.partition(":")[0]: prop for prop in wrapper["props"]}
+        assert [
+            rendered.get(expected.partition(":")[0])
+            for _, expected in DEBOUNCE_PROPS.values()
+        ] == [expected for _, expected in DEBOUNCE_PROPS.values()]
+    assert wrapped == ["input", "text_area", "text_field"]
 
 
 def wrapper(without: str | None = None) -> type[Component]:
@@ -579,3 +719,23 @@ def test_type_shape_ignores_where_a_type_is_defined_and_its_order():
 def test_component_class_reads_a_factory_and_a_namespace():
     assert component_class(rx.ui.box) is Box
     assert component_class(rx.select).__name__ == "HighLevelSelect"
+
+
+@pytest.mark.parametrize("component", COMPONENTS)
+def test_errors_name_the_component_and_its_rx_counterpart_as_an_app_writes_them(
+    component: str,
+):
+    """The name of a component in its errors is a public name, in both namespaces.
+
+    Args:
+        component: The name of the component.
+    """
+    cls = component_class(resolve(reflex_components_ui, component))
+    if not issubclass(cls, UIComponent):
+        return
+    # The stub of the base class leaves its private members out.
+    shown = cls._display_name()  # pyright: ignore[reportAttributeAccessIssue]
+    assert shown.startswith("rx.ui.")
+    public = shown.removeprefix("rx.ui.")
+    assert component_class(resolve(reflex_components_ui, public)) is cls
+    resolve(rx, public)

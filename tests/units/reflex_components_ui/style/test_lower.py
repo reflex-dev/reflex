@@ -1272,6 +1272,67 @@ def test_layout_props_are_merged_under_the_style():
         ),
         (
             "rx.ui.flex",
+            {"gap": "3"},
+            None,
+            (
+                'rx.ui.flex: gap="3" is a number without a unit, which the browser '
+                'drops: rx.flex ignores it too. Use gap="3px" for pixels, or '
+                'gap="var(--space-3)" (rx.ui.tokens.space[3]) for step 3 of the '
+                "spacing scale."
+            ),
+        ),
+        (
+            "rx.ui.center",
+            {"padding": "12"},
+            None,
+            (
+                'rx.ui.center: padding="12" is a number without a unit, which the '
+                'browser drops: rx.center ignores it too. Use padding="12px" for '
+                "pixels."
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"width": "1.5"},
+            None,
+            (
+                'rx.ui.box: width="1.5" is a number without a unit, which the '
+                'browser drops: rx.box ignores it too. Use width="1.5px" for pixels.'
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"padding_x": "4"},
+            None,
+            (
+                'rx.ui.box: padding_x="4" is a number without a unit, which the '
+                'browser drops: rx.box ignores it too. Use padding_x="4px" for '
+                'pixels, or padding_x="var(--space-4)" (rx.ui.tokens.space[4]) for '
+                "step 4 of the spacing scale."
+            ),
+        ),
+        (
+            "rx.ui.grid",
+            {"_hover": {"gap": "2"}},
+            None,
+            (
+                'rx.ui.grid: gap="2" is a number without a unit, which the browser '
+                'drops: rx.grid ignores it too. Use gap="2px" for pixels, or '
+                'gap="var(--space-2)" (rx.ui.tokens.space[2]) for step 2 of the '
+                "spacing scale."
+            ),
+        ),
+        (
+            "rx.ui.grid",
+            {"gap": {"initial": "1rem", "md": "-6"}},
+            None,
+            (
+                'rx.ui.grid: gap="-6" is a number without a unit, which the browser '
+                'drops: rx.grid ignores it too. Use gap="-6px" for pixels.'
+            ),
+        ),
+        (
+            "rx.ui.flex",
             None,
             {"gapp": "2"},
             'rx.ui.flex: unknown layout prop "gapp". Did you mean "gap"?',
@@ -1479,6 +1540,39 @@ def test_errors(name: str, style: Any, layout: Any, message: str):
         lower(name, style, layout)
     assert str(error.value) == message
     assert isinstance(error.value, ValueError)
+
+
+def test_numbers_that_need_no_unit_pass_as_written():
+    """Zero, unitless and non-length properties, and real numbers, are kept."""
+    assert lower(
+        "rx.ui.box",
+        {
+            "gap": "0",
+            "line_height": "1.5",
+            "opacity": "0.5",
+            "z_index": "3",
+            "flex": "1",
+            "transition_duration": "300",
+            "padding": 4,
+        },
+        None,
+    ) == Lowered(
+        {
+            "rowGap": "0",
+            "columnGap": "0",
+            "lineHeight": "1.5",
+            "opacity": "0.5",
+            "zIndex": "3",
+            "flex": "1",
+            "transitionDuration": "300",
+            "paddingTop": 4,
+            "paddingRight": 4,
+            "paddingBottom": 4,
+            "paddingLeft": 4,
+        },
+        (),
+        None,
+    )
 
 
 def test_layers_merge_by_property_and_the_last_one_wins():

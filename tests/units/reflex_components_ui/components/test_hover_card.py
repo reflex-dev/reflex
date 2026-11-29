@@ -224,6 +224,6 @@ def test_hover_card_trigger_needs_an_element(ui_plugin: UIPlugin):
     with pytest.raises(StyleError) as error:
         rx.ui.hover_card.trigger("Radix")
     assert str(error.value) == (
-        "rx.ui.hover_card_trigger: it is rendered as its child, so it needs exactly "
+        "rx.ui.hover_card.trigger: it is rendered as its child, so it needs exactly "
         "one child that is an element, such as a button."
     )
