@@ -187,6 +187,17 @@ def _open_sub(page: Page, target: Locator, point: Point) -> None:
     _wait(page, 2)
 
 
+# Waits, at most a second, until the focus is back on the trigger: it is
+# there after Escape unless nothing in the menu had it.
+_FOCUS_RETURNED = """trigger => new Promise(resolve => {
+    const started = performance.now();
+    const check = () => document.activeElement === trigger
+        || performance.now() - started > 1000
+        ? resolve() : requestAnimationFrame(check);
+    check();
+})"""
+
+
 def close_menu(page: Page, target: Locator, point: Point) -> None:
     """Close every open menu, and take the focus off whatever has it.
 
@@ -200,6 +211,10 @@ def close_menu(page: Page, target: Locator, point: Point) -> None:
     for _ in range(page.evaluate(f"document.querySelectorAll('{SHOWN}').length")):
         page.keyboard.press("Escape")
     _wait(page, 0)
+    # Radix and UI SDK give the focus back to the trigger once the menu has
+    # closed, which may be a task after it is gone: blurring before would
+    # leave the focus to come back during the next cell.
+    target.evaluate(_FOCUS_RETURNED)
     page.evaluate("document.activeElement.blur()")
 
 
@@ -225,12 +240,22 @@ _WHERE = f"""trigger => {{
         }};
     }};
     const menu = document.querySelector("{SHOWN}");
+    const focused = document.activeElement;
     return JSON.stringify({{
+        focused: focused && [
+            focused.tagName, focused.id, focused.textContent.slice(0, 40),
+            focused === trigger,
+        ],
+        trigger: [
+            trigger.getAttribute('aria-expanded'), trigger.dataset.state ?? null,
+            trigger.hasAttribute('data-open'),
+        ],
+        shown: document.querySelectorAll("{SHOWN}").length,
         scroll: [window.scrollX, window.scrollY],
         inner: [window.innerWidth, window.innerHeight],
         scrollHeight: document.scrollingElement.scrollHeight,
         devicePixelRatio: window.devicePixelRatio,
-        trigger: rect(trigger),
+        triggerBox: rect(trigger),
         menu: rect(menu),
         side: menu?.dataset.side ?? null,
         align: menu?.dataset.align ?? null,

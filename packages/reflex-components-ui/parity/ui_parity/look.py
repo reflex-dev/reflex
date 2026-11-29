@@ -1013,6 +1013,23 @@ def _compare(
     )
 
 
+def _described(state: State, page: Page, target: Locator) -> str:
+    """Say where the page and the element are, as the state describes them.
+
+    Args:
+        state: The state the element did not enter.
+        page: The page.
+        target: The element.
+
+    Returns:
+        The description on a line of its own, or nothing for a state that
+        does not describe the page.
+    """
+    if state.describe is None:
+        return ""
+    return f"\n  {state.describe(page, target)}"
+
+
 def _drive(
     current: _Pass,
     cell: Cell,
@@ -1049,13 +1066,20 @@ def _drive(
         x, y, width, height = frame["target"]
         point = (x + width / 2 - scroll_x, y + height / 2 - scroll_y)
         target = current.target(cell.props_id, system)
-        state.enter(current.page, target, point)
+        where = f"{current.matrix.component} cell {cell.id}: the {system.name} element"
+        try:
+            state.enter(current.page, target, point)
+        except Exception as error:
+            msg = (
+                f"{where} did not enter {cell.state}: {type(error).__name__}: "
+                f"{error}{_described(state, current.page, target)}"
+            )
+            raise CaptureError(msg) from error
         (driven,) = current.read((cell.props_id, system), state.matches)
         if not driven["matched"]:
             msg = (
-                f"{current.matrix.component} cell {cell.id}: the {system.name} "
-                f"element did not enter {cell.state} (it does not match "
-                f"{state.matches})."
+                f"{where} did not enter {cell.state} (it does not match "
+                f"{state.matches}).{_described(state, current.page, target)}"
             )
             raise CaptureError(msg)
         styles[system.role] = driven["styles"]
