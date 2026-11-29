@@ -25,7 +25,7 @@ def ui_switch_example():
     return rx.ui.flex(
         rx.ui.switch(checked=UISwitchState.on, on_change=UISwitchState.set_on),
         rx.ui.badge(rx.cond(UISwitchState.on, "On", "Off")),
-        gap="3",
+        spacing="3",
         align="center",
     )
 ```
@@ -40,7 +40,7 @@ rx.ui.flex(
     rx.ui.switch(variant="soft", default_checked=True),
     rx.ui.switch(variant="surface", default_checked=True),
     rx.ui.switch(disabled=True),
-    gap="3",
+    spacing="3",
     align="center",
 )
 ```

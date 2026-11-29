@@ -18,7 +18,7 @@ import reflex as rx
 rx.ui.grid(
     *[rx.ui.card(f"Card {i}") for i in range(1, 7)],
     columns="3",
-    gap="3",
+    spacing="3",
 )
 ```
 
@@ -28,7 +28,7 @@ rx.ui.grid(
 rx.ui.grid(
     *[rx.ui.card(f"Card {i}") for i in range(1, 9)],
     columns=rx.breakpoints(initial="2", sm="4"),
-    gap="3",
+    spacing="3",
 )
 ```
 
@@ -39,6 +39,6 @@ rx.ui.grid(
     *[rx.ui.card(f"Card {i}") for i in range(1, 7)],
     rows="2",
     flow="column",
-    gap="3",
+    spacing="3",
 )
 ```

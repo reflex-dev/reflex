@@ -17,14 +17,16 @@ rx.ui.flex(
     rx.ui.card("Card 1"),
     rx.ui.card("Card 2"),
     rx.ui.card("Card 3"),
-    gap="2",
+    spacing="2",
 )
 ```
 
 ## Direction, Alignment and Wrapping
 
-`direction`, `align`, `justify`, `wrap` and `gap` take the values of Radix
-Themes, and each takes `rx.breakpoints(...)` for a value per breakpoint.
+`direction`, `align`, `justify`, `wrap` and `spacing` take the values of
+Radix Themes, and each takes `rx.breakpoints(...)` for a value per breakpoint.
+`spacing="3"` is a step of the space scale; a `gap` style needs a unit, such as
+`gap="12px"` or `gap=rx.ui.tokens.space[3]`.
 
 ```python demo
 rx.ui.flex(
@@ -33,7 +35,7 @@ rx.ui.flex(
     rx.ui.card("Card 3"),
     direction=rx.breakpoints(initial="column", sm="row"),
     justify="between",
-    gap="3",
+    spacing="3",
 )
 ```
 
@@ -41,7 +43,7 @@ rx.ui.flex(
 rx.ui.flex(
     *[rx.ui.badge(f"Item {i}") for i in range(1, 13)],
     wrap="wrap",
-    gap="2",
+    spacing="2",
     style={"max_width": "320px"},
 )
 ```

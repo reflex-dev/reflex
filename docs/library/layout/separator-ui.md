@@ -18,7 +18,7 @@ rx.ui.flex(
     rx.ui.separator(size="4"),
     rx.ui.text("Below"),
     direction="column",
-    gap="3",
+    spacing="3",
 )
 ```
 
@@ -31,7 +31,7 @@ rx.ui.flex(
     rx.ui.text("Docs"),
     rx.ui.separator(orientation="vertical"),
     rx.ui.text("Source"),
-    gap="3",
+    spacing="3",
     align="center",
 )
 ```

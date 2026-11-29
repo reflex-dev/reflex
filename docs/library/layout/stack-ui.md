@@ -22,7 +22,7 @@ rx.ui.flex(
     rx.ui.vstack(rx.ui.badge("One"), rx.ui.badge("Two"), rx.ui.badge("Three")),
     rx.ui.hstack(rx.ui.badge("One"), rx.ui.badge("Two"), rx.ui.badge("Three")),
     rx.ui.stack(rx.ui.badge("One"), rx.ui.badge("Two"), direction="row-reverse"),
-    gap="6",
+    spacing="6",
     align="start",
 )
 ```

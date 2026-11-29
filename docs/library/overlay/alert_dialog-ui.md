@@ -27,9 +27,13 @@ rx.ui.alert_dialog.root(
             "Are you sure? This application will no longer be accessible and any existing sessions will be expired.",
         ),
         rx.ui.flex(
-            rx.ui.alert_dialog.cancel(rx.ui.button("Cancel", variant="soft", color_scheme="gray")),
-            rx.ui.alert_dialog.action(rx.ui.button("Revoke access", color_scheme="red")),
-            gap="3",
+            rx.ui.alert_dialog.cancel(
+                rx.ui.button("Cancel", variant="soft", color_scheme="gray")
+            ),
+            rx.ui.alert_dialog.action(
+                rx.ui.button("Revoke access", color_scheme="red")
+            ),
+            spacing="3",
             justify="end",
             style={"margin_top": "16px"},
         ),

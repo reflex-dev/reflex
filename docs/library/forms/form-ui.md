@@ -68,7 +68,7 @@ rx.ui.form.root(
             rx.ui.form.message("Please enter a valid email.", match="typeMismatch"),
             rx.ui.form.submit(rx.ui.button("Submit"), as_child=True),
             direction="column",
-            gap="2",
+            spacing="2",
             align="stretch",
         ),
         name="email",

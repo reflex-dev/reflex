@@ -26,7 +26,7 @@ rx.ui.flex(
         rx.ui.list.item("Second"),
         rx.ui.list.item("Third"),
     ),
-    gap="6",
+    spacing="6",
 )
 ```
 

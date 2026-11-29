@@ -17,7 +17,7 @@ rx.ui.flex(
     rx.ui.spinner(size="1"),
     rx.ui.spinner(size="2"),
     rx.ui.spinner(size="3"),
-    gap="4",
+    spacing="4",
     align="center",
 )
 ```
@@ -31,7 +31,7 @@ shows while `loading=True`, and the children otherwise.
 rx.ui.flex(
     rx.ui.spinner(rx.ui.badge("Ready"), loading=False),
     rx.ui.spinner(rx.ui.badge("Ready"), loading=True),
-    gap="4",
+    spacing="4",
     align="center",
 )
 ```

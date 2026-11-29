@@ -24,6 +24,6 @@ rx.ui.flex(
     rx.ui.heading("Size 6", size="6", as_="h3"),
     rx.ui.heading("Size 8, light", size="8", weight="light", as_="h3"),
     direction="column",
-    gap="2",
+    spacing="2",
 )
 ```

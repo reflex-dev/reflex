@@ -29,7 +29,7 @@ rx.ui.flex(
     rx.ui.text("A div.", as_="div"),
     rx.ui.text("A label.", as_="label"),
     direction="column",
-    gap="2",
+    spacing="2",
 )
 ```
 
@@ -48,7 +48,7 @@ rx.ui.flex(
     rx.ui.text("Crimson", color_scheme="crimson"),
     rx.ui.text("Gray, high contrast", color_scheme="gray", high_contrast=True),
     direction="column",
-    gap="1",
+    spacing="1",
 )
 ```
 

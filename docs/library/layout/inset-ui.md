@@ -15,11 +15,18 @@ import reflex as rx
 ```python demo
 rx.ui.card(
     rx.ui.inset(
-        rx.image(src="https://web.reflex-assets.dev/other/reflex_banner.png", alt="Reflex banner image", width="100%", height="auto"),
+        rx.image(
+            src="https://web.reflex-assets.dev/other/reflex_banner.png",
+            alt="Reflex banner image",
+            width="100%",
+            height="auto",
+        ),
         side="top",
         pb="current",
     ),
-    rx.ui.text("Reflex is a web framework for building full-stack apps in Python.", size="2"),
+    rx.ui.text(
+        "Reflex is a web framework for building full-stack apps in Python.", size="2"
+    ),
     style={"max_width": "320px"},
 )
 ```

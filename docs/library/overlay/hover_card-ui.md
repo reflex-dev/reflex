@@ -18,7 +18,11 @@ import reflex as rx
 rx.ui.flex(
     rx.ui.text("Hover over the link to see the card:"),
     rx.ui.hover_card.root(
-        rx.ui.hover_card.trigger(rx.ui.link("@reflex_dev", href="https://github.com/reflex-dev", color_scheme="blue")),
+        rx.ui.hover_card.trigger(
+            rx.ui.link(
+                "@reflex_dev", href="https://github.com/reflex-dev", color_scheme="blue"
+            )
+        ),
         rx.ui.hover_card.content(
             rx.ui.flex(
                 rx.ui.avatar(fallback="RX", radius="full"),
@@ -26,11 +30,11 @@ rx.ui.flex(
                     rx.ui.text("Reflex", size="3", weight="bold", as_="div"),
                     rx.ui.text("Web apps in pure Python.", size="2"),
                 ),
-                gap="3",
+                spacing="3",
             ),
         ),
     ),
-    gap="2",
+    spacing="2",
     align="center",
 )
 ```

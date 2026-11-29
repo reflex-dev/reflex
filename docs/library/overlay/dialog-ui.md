@@ -22,9 +22,13 @@ rx.ui.dialog.root(
     rx.ui.dialog.trigger(rx.ui.button("Open Dialog")),
     rx.ui.dialog.content(
         rx.ui.dialog.title("Welcome to Reflex!"),
-        rx.ui.dialog.description("This is a dialog component. You can render anything you want in here."),
+        rx.ui.dialog.description(
+            "This is a dialog component. You can render anything you want in here."
+        ),
         rx.ui.flex(
-            rx.ui.dialog.close(rx.ui.button("Close", variant="soft", color_scheme="gray")),
+            rx.ui.dialog.close(
+                rx.ui.button("Close", variant="soft", color_scheme="gray")
+            ),
             justify="end",
             style={"margin_top": "16px"},
         ),
@@ -63,7 +67,7 @@ def ui_controlled_dialog():
             open=UIDialogState.open,
             on_open_change=UIDialogState.set_open,
         ),
-        gap="3",
+        spacing="3",
         align="center",
     )
 ```

@@ -26,7 +26,7 @@ rx.ui.popover.root(
                 justify="end",
             ),
             direction="column",
-            gap="3",
+            spacing="3",
         ),
         style={"width": "300px"},
     ),
@@ -44,6 +44,6 @@ rx.ui.flex(
         )
         for side in ["top", "right", "bottom", "left"]
     ],
-    gap="3",
+    spacing="3",
 )
 ```

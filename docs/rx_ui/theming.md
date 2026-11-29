@@ -73,7 +73,7 @@ rx.ui.flex(
         rx.ui.card(rx.ui.text("A dark card"), style={"padding": "12px"}),
         appearance="dark",
     ),
-    gap="3",
+    spacing="3",
     align="center",
 )
 ```
@@ -104,11 +104,13 @@ def ui_theme_switcher():
     return rx.ui.theme(
         rx.ui.flex(
             *[
-                rx.ui.button(color, variant="soft", on_click=UIThemeState.set_accent(color))
+                rx.ui.button(
+                    color, variant="soft", on_click=UIThemeState.set_accent(color)
+                )
                 for color in ["violet", "jade", "amber", "crimson"]
             ],
             rx.ui.badge(UIThemeState.accent, variant="solid"),
-            gap="2",
+            spacing="2",
             align="center",
             wrap="wrap",
         ),
@@ -127,7 +129,7 @@ rx.ui.flex(
     rx.ui.badge("Cyan", color_scheme="cyan"),
     rx.ui.badge("Orange", color_scheme="orange"),
     rx.ui.badge("Gray", color_scheme="gray"),
-    gap="2",
+    spacing="2",
 )
 ```
 
@@ -189,13 +191,15 @@ rx.ui.grid(
                 "font_size": rx.ui.tokens.font_size[1],
                 "border_radius": rx.ui.tokens.radius[2],
                 "background_color": rx.ui.tokens.accent[step],
-                "color": rx.ui.tokens.gray[12] if step < 9 else rx.ui.tokens.accent.contrast,
+                "color": rx.ui.tokens.gray[12]
+                if step < 9
+                else rx.ui.tokens.accent.contrast,
             },
         )
         for step in range(1, 13)
     ],
     columns="6",
-    gap="2",
+    spacing="2",
 )
 ```
 

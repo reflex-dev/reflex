@@ -27,7 +27,7 @@ def ui_input_example():
         rx.ui.heading(UIInputState.text, as_="h3", size="4"),
         rx.ui.input(value=UIInputState.text, on_change=UIInputState.set_text),
         direction="column",
-        gap="3",
+        spacing="3",
     )
 ```
 
@@ -50,6 +50,6 @@ rx.ui.flex(
     rx.ui.input(placeholder="Classic", variant="classic", size="2"),
     rx.ui.input(placeholder="Soft", variant="soft", size="3"),
     direction="column",
-    gap="3",
+    spacing="3",
 )
 ```

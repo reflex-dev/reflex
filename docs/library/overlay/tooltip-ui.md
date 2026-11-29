@@ -24,9 +24,11 @@ rx.ui.tooltip(
 ```python demo
 rx.ui.flex(
     *[
-        rx.ui.tooltip(rx.ui.button(side, variant="outline"), content=f"On the {side}", side=side)
+        rx.ui.tooltip(
+            rx.ui.button(side, variant="outline"), content=f"On the {side}", side=side
+        )
         for side in ["top", "right", "bottom", "left"]
     ],
-    gap="3",
+    spacing="3",
 )
 ```

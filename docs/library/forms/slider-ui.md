@@ -29,7 +29,7 @@ def ui_slider_example():
         rx.ui.heading(UISliderState.value, as_="h3", size="4"),
         rx.ui.slider(default_value=50, on_change=UISliderState.set_end.throttle(100)),
         direction="column",
-        gap="3",
+        spacing="3",
         style={"width": "100%"},
     )
 ```
@@ -51,7 +51,7 @@ rx.ui.flex(
     rx.ui.slider(default_value=50, size="2", variant="soft"),
     rx.ui.slider(default_value=75, size="3", color_scheme="orange"),
     direction="column",
-    gap="4",
+    spacing="4",
     style={"width": "100%"},
 )
 ```

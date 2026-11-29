@@ -26,7 +26,7 @@ rx.ui.flex(
     rx.ui.badge("Outline", variant="outline"),
     rx.ui.badge("Crimson", color_scheme="crimson"),
     rx.ui.badge("Cyan", color_scheme="cyan", high_contrast=True),
-    gap="2",
+    spacing="2",
     wrap="wrap",
 )
 ```

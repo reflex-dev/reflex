@@ -25,7 +25,7 @@ order, the last one winning a property:
 
 1. the component's base styles,
 2. the styles of its props (`variant`, `size`, `color_scheme`, ...),
-3. layout props such as `gap`, `p` and `direction`, where the component takes them,
+3. layout props such as `spacing`, `columns` and `direction`, where the component takes them,
 4. the keyword styles and `style` you pass.
 
 Your style is always last, so it wins over the component's own. The merged
@@ -193,9 +193,15 @@ class UIStyleState(rx.State):
 
 def ui_state_styles():
     return rx.ui.flex(
-        rx.ui.button("Grow", on_click=UIStyleState.grow, style={"width": UIStyleState.width}),
-        rx.ui.button(f"Variant: {UIStyleState.variant}", variant=UIStyleState.variant, on_click=UIStyleState.cycle),
-        gap="3",
+        rx.ui.button(
+            "Grow", on_click=UIStyleState.grow, style={"width": UIStyleState.width}
+        ),
+        rx.ui.button(
+            f"Variant: {UIStyleState.variant}",
+            variant=UIStyleState.variant,
+            on_click=UIStyleState.cycle,
+        ),
+        spacing="3",
         align="center",
     )
 ```
@@ -227,6 +233,13 @@ Set `animation_name` and the other longhands. The frames are declared with
 `background` is split into its longhands at compile time, so a value with
 several layers or positions, or one bound to state, must name the longhands:
 `background_color`, `background_image`, `background_position`, ...
+
+# Lengths without a unit
+`gap="3"` or `width="100"` as a style. `rx` passes the number on to CSS, where
+the browser drops it, so `rx.flex(gap="3")` has no gap. `rx.ui` refuses it: write
+`gap="3px"`, the step of the space scale `gap=rx.ui.tokens.space[3]`, or the
+prop Radix declares for it, `spacing="3"`. Zero, and the properties that take a
+plain number such as `line_height`, `opacity`, `z_index` and `flex`, are fine.
 
 # Spacing shorthands of Radix Themes as CSS keys
 `m`, `mx`, `my`, `mt`, `mr`, `mb`, `ml`, `p`, `px`, `py`, `pt`, `pr`, `pb` and

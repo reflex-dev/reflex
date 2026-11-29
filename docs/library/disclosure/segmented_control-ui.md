@@ -33,7 +33,7 @@ def ui_segmented_control():
         ),
         rx.ui.text("Selected: ", rx.ui.code(UISegmentedState.control)),
         direction="column",
-        gap="3",
+        spacing="3",
         align="start",
     )
 ```
@@ -57,7 +57,7 @@ rx.ui.flex(
         size="3",
     ),
     direction="column",
-    gap="3",
+    spacing="3",
     align="start",
 )
 ```

@@ -24,7 +24,7 @@ rx.ui.flex(
     rx.ui.progress(value=50, size="2", variant="soft"),
     rx.ui.progress(value=75, size="3", color_scheme="orange"),
     direction="column",
-    gap="4",
+    spacing="4",
     style={"width": "100%"},
 )
 ```
