@@ -281,7 +281,7 @@ def test_backend_var_event_arg_raises_format_error():
         BackendEventArgState.on_event(BackendEventArgState._secret)
     with pytest.raises(BackendVarFormatError) as add_args_info:
         cast(EventSpec, BackendEventArgState.on_event()).add_args(
-            BackendEventArgState._secret  # pyright: ignore[reportArgumentType]
+            BackendEventArgState._secret  # ty:ignore[invalid-argument-type]
         )
     assert str(call_info.value) == expected
     assert str(add_args_info.value) == expected
@@ -1786,8 +1786,8 @@ def test_rx_event_on_a_function_without_a_state_parameter_stays_a_function():
     before = set(RegistrationContext.get().event_handlers)
 
     with patch.object(console, "deprecate", wraps=console.deprecate) as mock_deprecate:
-        decorated_ping = event(ping)  # pyright: ignore [reportCallIssue, reportArgumentType]
-        decorated_summarize = event(stop_propagation=True)(summarize)  # pyright: ignore [reportCallIssue, reportArgumentType]
+        decorated_ping = event(ping)
+        decorated_summarize = event(stop_propagation=True)(summarize)
 
     assert [call.kwargs["feature_name"] for call in mock_deprecate.call_args_list] == [
         "@rx.event on a function without a state parameter"
@@ -2038,8 +2038,8 @@ def test_repeated_rx_event_on_a_decentralized_handler_in_main():
         s.field = "foo"
 
     handle.__module__ = "__main__"
-    once = event(handle)  # pyright: ignore [reportArgumentType]
-    assert once.fn.__name__.startswith("_main___")
+    once = event(handle)
+    assert once.fn.__name__.startswith("_main___")  # ty:ignore[missing-attribute]
     twice = event(stop_propagation=True)(once)
 
     assert isinstance(twice, EventHandler)

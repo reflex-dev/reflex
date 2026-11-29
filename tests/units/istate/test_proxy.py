@@ -630,11 +630,11 @@ async def test_background_handler_extends_its_base_through_super(
     async with state_manager.modify_state(state_token) as root:
         proxy = StateProxy(root.get_substate(state_cls.get_full_name().split(".")))
 
-    await state_cls.save.fn(proxy)  # pyright: ignore [reportAttributeAccessIssue]
+    await state_cls.save.fn(proxy)  # ty:ignore[missing-attribute]
 
     async with state_manager.modify_state(state_token) as root:
         owner = root.get_substate(steps_owner.get_full_name().split("."))
-        assert owner.steps == steps  # pyright: ignore [reportAttributeAccessIssue]
+        assert owner.steps == steps  # ty:ignore[missing-attribute]
 
 
 @pytest.mark.asyncio

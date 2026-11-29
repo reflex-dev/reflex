@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import functools
 import hashlib
 import hmac
 import json
@@ -467,6 +468,16 @@ def test_an_entry_point_name_is_declared_once():
     with pytest.raises(ValueError) as raised:
         entry_points.add(event=NewUser, start=WELCOME, name="same")(lambda e: None)
     assert str(raised.value) == "an entry point named 'same' is already declared"
+
+
+def test_an_entry_point_for_a_callable_without_a_name_needs_one():
+    entry_points = triggers.EntryPoints()
+    build = functools.partial(lambda event, plan: None, plan="pro")
+    with pytest.raises(ValueError) as raised:
+        entry_points.add(event=NewUser, start=WELCOME)(build)
+    assert str(raised.value) == (
+        "an entry point for a callable without a __name__ needs a name"
+    )
 
 
 def test_a_start_that_is_not_a_step_is_described_by_its_repr():

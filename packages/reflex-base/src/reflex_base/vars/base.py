@@ -1155,7 +1155,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
     ) -> VAR_SUBCLASS: ...
 
     @overload
-    def to(  # pyright: ignore[reportOverlappingOverload]
+    def to(
         self,
         output: type[OUTPUT] | types.GenericType,
         var_type: types.GenericType | None = None,

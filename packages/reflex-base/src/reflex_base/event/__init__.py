@@ -3962,7 +3962,7 @@ class EventNamespace:
 
         if func is not None:
             return wrapper(func)
-        return wrapper
+        return wrapper  # ty:ignore[invalid-explicit-return]
 
     get_event = staticmethod(get_event)
     get_hydrate_event = staticmethod(get_hydrate_event)

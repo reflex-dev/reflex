@@ -238,7 +238,7 @@ def test_a_handler_gets_the_trigger_arguments_by_its_named_parameters() -> None:
 class SelfInVarargsState(rx.State):
     """A state whose handler takes its state in ``*args``."""
 
-    def handle(*args, required: str):  # pyright: ignore[reportSelfClsParameterName]
+    def handle(*args, required: str):
         """Take the trigger's value by the name of the one named parameter.
 
         Args:

@@ -378,7 +378,7 @@ def test_add_page_backend_var_on_load_raises_format_error(
     """
     on_load = [BackendMetaState._meta] if as_list else BackendMetaState._meta
     with pytest.raises(exceptions.BackendVarFormatError) as exc_info:
-        app.add_page(index_page, route="/meta", on_load=on_load)  # pyright: ignore[reportArgumentType]
+        app.add_page(index_page, route="/meta", on_load=on_load)  # ty:ignore[invalid-argument-type]
     assert str(exc_info.value) == backend_var_error("BackendMetaState._meta")
 
 
@@ -4757,30 +4757,31 @@ async def test_modify_state_session_authorization(
         root,
         session_token=session if authorization == "inherited" else SessionToken.SYSTEM,
     )
-    kwargs = (
-        {}
+    # The default leaves the session to be inherited from the context.
+    session_token = (
+        dataclasses.MISSING
         if authorization == "inherited"
         else {
-            "session_token": {
-                "explicit": session,
-                "system": SessionToken.SYSTEM,
-                "anonymous": None,
-                "foreign": manager.create(),
-            }[authorization],
-        }
+            "explicit": session,
+            "system": SessionToken.SYSTEM,
+            "anonymous": None,
+            "foreign": manager.create(),
+        }[authorization]
     )
     modify = mocker.spy(app_with_processor.state_manager, "modify_state_with_links")
     with root:
         if authorization in {"anonymous", "foreign"}:
             with pytest.raises(exceptions.SessionAuthorizationError):
                 async with app_with_processor.modify_state(
-                    BaseStateToken(ident=token, cls=EmptyState), **kwargs
+                    BaseStateToken(ident=token, cls=EmptyState),
+                    session_token=session_token,
                 ):
                     pytest.fail("Unauthorized state access was permitted")
             modify.assert_not_called()
         else:
             async with app_with_processor.modify_state(
-                BaseStateToken(ident=token, cls=EmptyState), **kwargs
+                BaseStateToken(ident=token, cls=EmptyState),
+                session_token=session_token,
             ):
                 assert EventContext.get().session_token is (
                     SessionToken.SYSTEM if authorization == "system" else session
