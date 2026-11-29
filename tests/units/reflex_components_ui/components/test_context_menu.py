@@ -59,7 +59,7 @@ def test_context_menu(ui_plugin: UIPlugin):
         dir="rtl",
     )
     item = "className:sx_5c93cdaf19_c"
-    value = component.children[1].children[0].children[0].children[1]._key
+    value = component.children[1].children[0].children[0].children[1]._key  # pyright: ignore[reportAttributeAccessIssue]
     assert tree(component.render()) == (
         "Menu",
         ["loop:false", "modal:false"],

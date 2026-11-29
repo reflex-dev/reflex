@@ -902,3 +902,9 @@ reason = "rx.ui.tooltip closes when a press on its button ends, where UI SDK hea
 component = "tooltip"
 step = "a tooltip the pointer cannot rest on closes when it leaves the button"
 reason = "A tooltip of rx.ui.tooltip with `disable_hoverable_content` lets the pointer through, but UI SDK keeps it open while the pointer is over it, and closes it when the pointer leaves it. rx.tooltip closes it as soon as the pointer leaves the button."
+
+[[look]]
+component = "context_menu"
+check = "pixels"
+cells = "*@keys"
+reason = "A context menu asked for from the keyboard, with Shift+F10 or the context-menu key, opens where rx.context_menu takes the browser's point for the key to be, the middle of the area. UI SDK opens the menu of rx.ui.context_menu beside the area instead, at its end and level with its top: the same menu, in another place."

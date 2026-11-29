@@ -437,67 +437,6 @@ CONTROLS_MEMO_DECLARATIONS = [
         'ault": 1, ":is(:disabled, :read-only)": 0.5}}} });'
     ),
     "const sx_345c25de08_c = stylex.props(sx_345c25de08.s).className;",
-    (
-        'const sx_872142009a = stylex.create({ s: {"appearance": "none", "marginT'
-        'op": "0", "marginRight": "0", "marginBottom": "0", "marginLeft": "0", "p'
-        'addingTop": "0", "paddingRight": "var(--space-3)", "paddingBottom": "0",'
-        ' "paddingLeft": "var(--space-3)", "borderTopWidth": "0", "borderRightWid'
-        'th": "0", "borderBottomWidth": "0", "borderLeftWidth": "0", "borderTopSt'
-        'yle": "none", "borderRightStyle": "none", "borderBottomStyle": "none", "'
-        'borderLeftStyle": "none", "backgroundColor": {"default": "var(--color-su'
-        'rface)", ":disabled": "var(--gray-a2)"}, "backgroundImage": "none", "tex'
-        'tTransform": "inherit", "textIndent": "initial", "wordSpacing": "inherit'
-        '", "cursor": {"default": "var(--cursor-button)", ":disabled": "var(--cur'
-        'sor-disabled)"}, "WebkitTapHighlightColor": "transparent", "display": "i'
-        'nline-flex", "alignItems": "center", "justifyContent": "space-between", '
-        '"flexShrink": 0, "userSelect": "none", "verticalAlign": "top", "fontFami'
-        'ly": "var(--default-font-family)", "fontWeight": "var(--font-weight-regu'
-        'lar)", "fontStyle": "normal", "textAlign": "start", "outlineStyle": {"de'
-        'fault": "none", ":focus-visible": "solid"}, "outlineWidth": {"default": '
-        '"medium", ":focus-visible": "2px"}, "outlineColor": {"default": "current'
-        'color", ":focus-visible": "var(--focus-8)"}, "outlineOffset": {"default"'
-        ': "0", ":focus-visible": "-1px"}, "--rx-select-icon-color": {":disabled"'
-        ': "var(--gray-a9)"}, "--select-trigger-height": "var(--space-6)", "gap":'
-        ' "calc(var(--space-1) * 1.5)", "fontSize": "var(--font-size-2)", "lineHe'
-        'ight": "var(--line-height-2)", "letterSpacing": "var(--letter-spacing-2)'
-        '", "borderRadius": "max(var(--radius-2), var(--radius-full))", "boxSizin'
-        'g": "border-box", "height": "var(--select-trigger-height)", "--rx-select'
-        '-shown-color": {"[data-placeholder]": "var(--gray-a10)"}, "color": {"def'
-        'ault": "var(--gray-12)", ":disabled": "var(--gray-a11)"}, "boxShadow": {'
-        '"default": "inset 0 0 0 1px var(--gray-a7)", "@media (hover: hover)": {"'
-        ':hover:not(:disabled)": "inset 0 0 0 1px var(--gray-a8)"}, ":is([data-st'
-        "ate='open'], :has(+ :popover-open)):not(:disabled)\": \"inset 0 0 0 1px va"
-        'r(--gray-a8)", ":disabled": "inset 0 0 0 1px var(--gray-a6)"}} });'
-    ),
-    "const sx_872142009a_c = stylex.props(sx_872142009a.s).className;",
-    (
-        'const sx_afbb711e7e = stylex.create({ s: {"display": "flex", "alignItems'
-        '": "center", "height": "var(--select-item-height)", "paddingLeft": "var('
-        '--select-item-indicator-width)", "paddingRight": "var(--select-item-indi'
-        'cator-width)", "userSelect": "none", "fontSize": "var(--rx-select-font-s'
-        'ize)", "lineHeight": "var(--rx-select-line-height)", "letterSpacing": "v'
-        'ar(--rx-select-letter-spacing)", "position": "relative", "boxSizing": "b'
-        'order-box", "outlineStyle": "none", "scrollMarginTop": "var(--select-con'
-        'tent-padding)", "scrollMarginBottom": "var(--select-content-padding)", "'
-        'borderRadius": "var(--rx-select-item-radius)", "cursor": {"default": "va'
-        'r(--cursor-menu-item)", "[aria-disabled=\'true\']": "default"}, "color": {'
-        '"default": "inherit", ":focus": "var(--rx-select-highlight-color, inheri'
-        't)", "[aria-disabled=\'true\']": "var(--gray-a8)"}, "backgroundColor": {":'
-        'focus": "var(--rx-select-highlight)"}, "--rx-select-check": {"default": '
-        '"none", "[aria-selected=\'true\']": "inline-flex"}} });'
-    ),
-    "const sx_afbb711e7e_c = stylex.props(sx_afbb711e7e.s).className;",
-    (
-        'const sx_b72d7382fd = stylex.create({ s: {"position": "absolute", "width'
-        '": "1px", "height": "1px", "marginTop": "0", "marginRight": "0", "margin'
-        'Bottom": "0", "marginLeft": "0", "paddingTop": "0", "paddingRight": "0",'
-        ' "paddingBottom": "0", "paddingLeft": "0", "borderTopWidth": "0", "borde'
-        'rRightWidth": "0", "borderBottomWidth": "0", "borderLeftWidth": "0", "op'
-        'acity": 0, "pointerEvents": "none"} });'
-    ),
-    "const sx_b72d7382fd_c = stylex.props(sx_b72d7382fd.s).className;",
-    'const sx_71b84cd269 = stylex.create({ s: {"display": "contents"} });',
-    "const sx_71b84cd269_c = stylex.props(sx_71b84cd269.s).className;",
     'const sx_5073704993 = stylex.create({ s: {"width": "100%"} });',
     "const sx_5073704993_c = stylex.props(sx_5073704993.s).className;",
 ]
@@ -2055,8 +1994,8 @@ def test_overlays_and_disclosure_work_in_an_app(ui_app: AppHarness, page: Page):
     expect(page.get_by_role("dialog")).to_have_count(0)
     expect(page.get_by_role("button", name="bob")).to_be_focused()
 
-    # The popovers of a list share the id they are rendered with: the script
-    # of a popup tells them apart, and each close button closes its own.
+    # The popovers of a list share the id they are rendered with: UI SDK tells
+    # them apart, and each close button closes its own.
     page.get_by_role("button", name="About dye").click()
     shown = page.locator(":popover-open")
     expect(shown).to_have_text("All about dyeGot it")
@@ -2088,8 +2027,8 @@ def test_overlays_and_disclosure_work_in_an_app(ui_app: AppHarness, page: Page):
     expect(account.get_by_text("Five.")).to_be_visible()
     expect(account.locator("details[open]")).to_have_count(1)
 
-    # The menus of a list share the ids they are rendered with: the script of
-    # a menu tells them apart, and places each sub-menu beside its item.
+    # The menus of a list share the ids they are rendered with: UI SDK tells
+    # them apart, and places each sub-menu beside its item.
     page.get_by_role("button", name="Menu jet").click()
     menu = page.get_by_role("menu")
     expect(menu).to_have_count(1)
@@ -2101,7 +2040,8 @@ def test_overlays_and_disclosure_work_in_an_app(ui_app: AppHarness, page: Page):
     page.keyboard.press("Escape")
     expect(page.get_by_role("menu")).to_have_count(0)
 
-    # A context menu opens at the pointer, and its checkbox item is checked.
+    # A context menu opens at the pointer, and its checkbox item is checked;
+    # choosing it closes the menu, as in Radix.
     page.locator("#canvas").click(button="right")
     snap = page.get_by_role("menuitemcheckbox", name="Snap")
     expect(snap).to_have_attribute("aria-checked", "true")
@@ -2113,7 +2053,9 @@ def test_overlays_and_disclosure_work_in_an_app(ui_app: AppHarness, page: Page):
 
     # A hover card opens under the pointer.
     page.get_by_role("link", name="Author").hover()
-    expect(page.locator(":popover-open")).to_have_text("Writes things")
+    expect(page.locator("[data-slot=hover-card-content][data-open]")).to_have_text(
+        "Writes things"
+    )
 
 
 def _panel_probe(page: Page) -> list[str]:
