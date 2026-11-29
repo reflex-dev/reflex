@@ -588,3 +588,40 @@ def test_dynamic_component_codegen_wires_state_var_counter_events() -> None:
     assert '({ ["count"] : -1 }), ({  })' in code
     assert '({ ["count"] : 1 }), ({  })' in code
     assert 'jsx(RadixThemesText, ({as:"p",size:"9"}), 0)' in code
+
+
+def test_dynamic_component_reads_the_registry_of_refs_from_the_window(mocker) -> None:
+    """A dynamic element with an id registers its ref through a default library.
+
+    Every app root puts the default libraries in window.__reflex, so the
+    component lists nothing to load and its ref hook is always defined.
+    """
+    mocker.patch(
+        "reflex_base.config._get_config",
+        return_value=rx.Config(
+            app_name="dynamic_refs", frontend_lazy_bundled_libraries=True
+        ),
+    )
+    with RegistrationContext():
+        code = serializers.serialize(rx.el.section("Docs", id="docs"))
+        _, app_root_code = compiler.compile_app_root(rx.el.div())
+    assert code == (
+        "//__reflex_evaluate:[]\n"
+        "const React = window.__reflex.react;\n"
+        "\n"
+        "const {Fragment,createElement: jsx,useEffect} = window.__reflex['react']\n"
+        "const {useRegisteredRef} = window.__reflex['$/utils/refs']\n"
+        "\n"
+        "export default function MySSRComponent () {\n"
+        '  const ref_docs = useRegisteredRef("ref_docs");\n'
+        "  return (\n"
+        '    (jsx("section", ({id:"docs",ref:ref_docs}), "Docs"))\n'
+        "  )\n"
+        "}"
+    )
+    assert app_root_loaders(app_root_code) == [
+        loader("@emotion/react", "emotion_react")
+    ]
+    assert [
+        line.strip() for line in app_root_code.splitlines() if "utils_refs" in line
+    ] == ['import * as utils_refs from "$/utils/refs";', '"$/utils/refs": utils_refs,']

@@ -34,7 +34,7 @@ from reflex_base.utils.exceptions import (
     RouteValueError,
 )
 from reflex_base.utils.imports import ImportVar, ParsedImportDict
-from reflex_base.vars.base import Var
+from reflex_base.vars.base import Var, VarData
 from reflex_base.vars.sequence import LiteralStringVar
 from reflex_components_core.base import Description, document
 from reflex_components_core.base.document import Links, Scripts
@@ -789,6 +789,7 @@ import * as React from "react";
 import * as utils_context from "$/utils/context";
 import * as utils_context_registry from "$/utils/context-registry";
 import * as utils_state from "$/utils/state";
+import * as utils_refs from "$/utils/refs";
 """
 
 _APP_ROOT_TAIL = """
@@ -834,6 +835,7 @@ function ReflexProviders({children}) {
     "$/utils/context": utils_context,
     "$/utils/context-registry": utils_context_registry,
     "$/utils/state": utils_state,
+    "$/utils/refs": utils_refs,
     };
   }, []);
 """
@@ -859,6 +861,7 @@ if (typeof window !== "undefined") {
     "$/utils/context": utils_context,
     "$/utils/context-registry": utils_context_registry,
     "$/utils/state": utils_state,
+    "$/utils/refs": utils_refs,
   };
   const loaders = {
 """
@@ -3370,3 +3373,63 @@ def test_a_memo_module_imports_is_true_only_when_it_calls_it():
         ),
         {"$/utils/state": [ImportVar(tag="isTrue")], "react": [ImportVar(tag="memo")]},
     )
+
+
+class _LegacyRefs(rx.Fragment):
+    """A component published before refs moved, importing them from state.js."""
+
+    def add_imports(self) -> dict[str, list[str]]:
+        """Import the registry of refs from where it used to live.
+
+        Returns:
+            The imports.
+        """
+        return {f"$/{constants.Dirs.STATE_PATH}": ["refs", "useRegisteredRef"]}
+
+
+def _reads_refs() -> Component:
+    """Build a tree mixing refs imported from both modules.
+
+    Returns:
+        An element whose id registers a ref, the legacy component, and text
+        reading a ref through a Var, which imports refs from utils/refs.js.
+    """
+    ref = Var(
+        _js_expr='refs["ref_docs"]?.current?.id',
+        _var_type=str,
+        _var_data=VarData(imports={f"$/{constants.Dirs.REFS_PATH}": ["refs"]}),
+    )
+    return rx.fragment(
+        rx.el.section("Docs", id="docs"), _LegacyRefs.create(), rx.el.span(ref)
+    )
+
+
+def test_refs_imported_from_state_and_refs_compile_as_one_import(
+    compile_page, preserve_memo_registries: None
+):
+    """Code importing refs from state.js, as published packages do, mixes with refs.js.
+
+    Both spellings name the same export, so a page and a memo module import it
+    once, from utils/refs.js, and a page that reads only refs loads no state.js.
+    """
+
+    @rx.memo
+    def legacy_refs_memo() -> rx.Component:
+        return _reads_refs()
+
+    page = compile_page(lambda: rx.el.div(_reads_refs(), legacy_refs_memo()))
+    assert _module_imports(page.compiled_pages["/"].output_code) == [
+        'import {refs,useRegisteredRef} from "$/utils/refs"',
+        REACT_JSX,
+        (
+            "import {LegacyRefsMemo_<hash>} "
+            'from "$/app_components/tests/units/compiler/test_compiler"'
+        ),
+    ]
+    ((_, memo_module),) = compiler.compile_memo_components((
+        next(d for d in MEMOS.values() if d.python_name == "legacy_refs_memo"),
+    ))[0]
+    assert _module_imports(memo_module) == [
+        REACT_JSX_MEMO,
+        'import {refs,useRegisteredRef} from "$/utils/refs"',
+    ]

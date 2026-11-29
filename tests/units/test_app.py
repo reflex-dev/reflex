@@ -3385,6 +3385,7 @@ APP_ROOT_TEMPLATE_IMPORTS = [
     'import * as utils_context from "$/utils/context";',
     'import * as utils_context_registry from "$/utils/context-registry";',
     'import * as utils_state from "$/utils/state";',
+    'import * as utils_refs from "$/utils/refs";',
 ]
 
 

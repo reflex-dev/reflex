@@ -126,6 +126,40 @@ def validate_imports(import_dict: ParsedImportDict):
                 used_tags[import_name] = lib
 
 
+# Names state.js re-exports from refs.js, where they moved: code published
+# before the move imports them from state.js.
+_MOVED_TO_REFS = frozenset(("refs", "useRegisteredRef"))
+_STATE_LIB = f"$/{constants.Dirs.STATE_PATH}"
+_REFS_LIB = f"$/{constants.Dirs.REFS_PATH}"
+
+
+def _import_moved_names_from_refs(import_dict: ParsedImportDict) -> ParsedImportDict:
+    """Import the names that moved from state.js to refs.js from refs.js.
+
+    Either spelling names the same export, so a module imports it once, and one
+    that needs only refs loads no event runtime.
+
+    Args:
+        import_dict: The collapsed imports of a module.
+
+    Returns:
+        The imports, with the moved names of state.js imported from refs.js.
+    """
+    state = import_dict.get(_STATE_LIB)
+    if not state or not any(field.tag in _MOVED_TO_REFS for field in state):
+        return import_dict
+    moved = [field for field in state if field.tag in _MOVED_TO_REFS]
+    import_dict = dict(import_dict)
+    if kept := [field for field in state if field.tag not in _MOVED_TO_REFS]:
+        import_dict[_STATE_LIB] = kept
+    else:
+        del import_dict[_STATE_LIB]
+    import_dict[_REFS_LIB] = list(
+        dict.fromkeys((*import_dict.get(_REFS_LIB, ()), *moved))
+    )
+    return import_dict
+
+
 class _ImportDict(TypedDict):
     lib: str
     default: str
@@ -144,7 +178,9 @@ def compile_imports(import_dict: ParsedImportDict) -> list[_ImportDict]:
     Raises:
         ValueError: If an import in the dict is invalid.
     """
-    collapsed_import_dict: ParsedImportDict = imports.collapse_imports(import_dict)
+    collapsed_import_dict = _import_moved_names_from_refs(
+        imports.collapse_imports(import_dict)
+    )
     validate_imports(collapsed_import_dict)
     import_dicts: list[_ImportDict] = []
     for lib, fields in collapsed_import_dict.items():
