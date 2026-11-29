@@ -39,8 +39,10 @@ _PRESSED_PADDING = "--base-button-classic-active-padding-top"
 # selected by attribute, which wins over every pseudo-class.
 _POINTER = "@media (hover: hover)"
 _HOVER = ":hover:not(:active)"
-_ACTIVE = ":active:not([data-state='open'])"
-_OPEN = "[data-state='open']"
+# A trigger whose popup is open: Radix says so in `data-state`, UI SDK in
+# `data-open`.
+_OPEN = ":is([data-state='open'], [data-open])"
+_ACTIVE = f":active:not({_OPEN})"
 _DISABLED = "[data-disabled]"
 _FOCUS = ":focus-visible"
 _TOUCH = "@media (pointer: coarse)"
@@ -107,7 +109,7 @@ _CLASSIC_DISABLED_SHADOW = by_appearance(
     f"inset 0 1px 1px {gray.a[5]}, inset 0 -1px 1px {black.a[3]}, "
     f"inset 0 0 0 1px {gray.a[2]}",
 )
-_CLASSIC_ACTIVE = f":active:not([data-state='open'], {_DISABLED})"
+_CLASSIC_ACTIVE = f":active:not({_OPEN}, {_DISABLED})"
 
 
 def _classic(color: str) -> dict[str, Any]:

@@ -6,7 +6,7 @@ from typing import Any
 
 from reflex_components_ui import tokens
 from reflex_components_ui.style import ComponentStyles, CompoundStyle, unchecked
-from reflex_components_ui.styles.popup import POPUP, placement, placements
+from reflex_components_ui.styles.popup import POPUP, SDK_PLACED, placement, placements
 from reflex_components_ui.tokens import Step9
 
 # What the content of a menu hands its items, as Radix Themes names them.
@@ -29,8 +29,6 @@ _CHECK = "--rx-menu-check"
 # An item the focus is on is the one Radix highlights: the pointer moves the
 # focus to the item under it.
 HIGHLIGHTED = ":focus"
-# A sub-menu trigger whose sub-menu is open, and that is not highlighted.
-_OPEN = ":not(:focus)[data-state='open']"
 _DISABLED = "[aria-disabled='true']"
 # A label right after an item.
 _AFTER_ITEM = ":is(:is([role=menuitem], [role=menuitemcheckbox]) + *)"
@@ -209,129 +207,185 @@ MENU_SUB_CONTENT = _content(
     {**_CONTENT_BASE, **placement("right", "start", "1px")}, _RAISED, {}, []
 )
 
-MENU_ITEM: ComponentStyles = {
-    "base": unchecked({
-        "display": "flex",
-        "align_items": "center",
-        "gap": tokens.space[2],
-        "height": f"var({_HEIGHT})",
-        "padding_left": f"var({_INDENT})",
-        "padding_right": f"var({_END})",
-        "box_sizing": "border-box",
-        "position": "relative",
-        "outline_style": "none",
-        "outline_width": "medium",
-        "outline_color": "currentColor",
-        "scroll_margin_top": f"var({_PADDING})",
-        "scroll_margin_bottom": f"var({_PADDING})",
-        # Fixes sticky text highlighting after a choice in Firefox.
-        "user_select": "none",
-        "cursor": {"default": tokens.cursor.menu_item, _DISABLED: "default"},
-        # The pointer goes through a disabled item, which it cannot choose.
-        "pointer_events": {"default": "auto", _DISABLED: "none"},
-        "font_size": f"var({_FONT_SIZE})",
-        "line_height": f"var({_LINE_HEIGHT})",
-        "letter_spacing": f"var({_LETTER_SPACING})",
-        "border_radius": f"var({_ITEM_RADIUS})",
-        "color": {_DISABLED: tokens.gray.a[8]},
-        _SHORTCUT: {
-            "default": tokens.gray.a[11],
-            HIGHLIGHTED: "currentColor",
-            _DISABLED: "currentColor",
-            "[data-state='open']": "currentColor",
-        },
-        _CHEVRON: tokens.gray[12],
-        _CHECK: {"default": "none", "[aria-checked='true']": "inline-flex"},
-    }),
-    "variants": {
-        "color_scheme": {
-            "true": unchecked({
-                "color": {"default": tokens.accent.a[11], _DISABLED: tokens.gray.a[8]}
-            })
-        },
-        "_variant": {
-            "solid": unchecked({
-                "background_color": {
-                    HIGHLIGHTED: tokens.accent[9],
-                    _OPEN: tokens.gray.a[3],
-                },
-                "color": {HIGHLIGHTED: tokens.accent.contrast},
-                _CHEVRON: {
-                    "default": tokens.gray[12],
-                    HIGHLIGHTED: tokens.accent.contrast,
-                },
-            }),
-            "soft": unchecked({
-                "background_color": {
-                    HIGHLIGHTED: tokens.accent.a[4],
-                    _OPEN: tokens.accent.a[3],
-                },
-            }),
-        },
-        "_contrast": {"true": {}, "false": {}},
+
+# The content of a menu of UI SDK, which places it: no taller than the room
+# it measures, which it says in `--available-height`.
+_SDK_CONTENT_BASE: dict[str, Any] = {
+    **{
+        key: value
+        for key, value in _CONTENT_BASE.items()
+        if key != "position_try_fallbacks"
     },
-    "defaults": {"_variant": "solid", "_contrast": "false"},
-    "compound": [
-        {
-            "props": {"_variant": "solid", "_contrast": "true"},
-            "style": unchecked({
-                "background_color": {
-                    HIGHLIGHTED: tokens.accent[12],
-                    _OPEN: tokens.gray.a[3],
-                },
-                "color": {HIGHLIGHTED: tokens.accent[1]},
-                _CHEVRON: {"default": tokens.gray[12], HIGHLIGHTED: tokens.accent[1]},
-            }),
-        },
-        {
-            # An item of its own color keeps the highlight of a solid menu.
-            "props": {"_variant": "solid", "_contrast": "true", "color_scheme": "true"},
-            "style": unchecked({
-                "background_color": {
-                    HIGHLIGHTED: tokens.accent[9],
-                    _OPEN: tokens.gray.a[3],
-                },
-                "color": {HIGHLIGHTED: tokens.accent.contrast},
-                _CHEVRON: {
-                    "default": tokens.gray[12],
-                    HIGHLIGHTED: tokens.accent.contrast,
-                },
-            }),
-        },
-    ],
-    "parts": {
-        "shortcut": {
-            "base": unchecked({
-                "display": "flex",
-                "align_items": "center",
-                "margin_left": "auto",
-                "padding_left": tokens.space[4],
-                "color": f"var({_SHORTCUT})",
-            }),
-        },
-        "chevron": {
-            "base": unchecked({
-                "color": f"var({_CHEVRON})",
-                "margin_right": f"calc(-2px * {tokens.scaling})",
-                "width": f"var({_ICON})",
-                "height": f"var({_ICON})",
-            }),
-        },
-        "indicator": {
-            "base": unchecked({
-                "position": "absolute",
-                "left": "0",
-                "width": f"var({_INDENT})",
-                "display": f"var({_CHECK})",
-                "align_items": "center",
-                "justify_content": "center",
-            }),
-        },
-        "check": {
-            "base": unchecked({"width": f"var({_ICON})", "height": f"var({_ICON})"}),
-        },
-    },
+    **SDK_PLACED,
+    "max_height": "var(--available-height)",
 }
+
+SDK_DROPDOWN_MENU_CONTENT = _content(_SDK_CONTENT_BASE, _SIZES, {}, [])
+# Where UI SDK places the menu: props of the content, which no style reads.
+# They are variants, so that `align` is not the one of a flex container.
+SDK_DROPDOWN_MENU_CONTENT["variants"] = {
+    **SDK_DROPDOWN_MENU_CONTENT["variants"],
+    "side": {side: {} for side in ("top", "right", "bottom", "left")},
+    "align": {align: {} for align in ("start", "center", "end")},
+}
+
+SDK_MENU_SUB_CONTENT = _content(_SDK_CONTENT_BASE, _RAISED, {}, [])
+
+
+def _item(highlighted: str, open_: str) -> ComponentStyles:
+    """Make the look of an item, by what it has while highlighted or open.
+
+    Args:
+        highlighted: What an item has while it is highlighted.
+        open_: What an item that opens a sub-menu has while it is open.
+
+    Returns:
+        The look.
+    """
+    open_beside = f":not({highlighted}){open_}"
+    return {
+        "base": unchecked({
+            "display": "flex",
+            "align_items": "center",
+            "gap": tokens.space[2],
+            "height": f"var({_HEIGHT})",
+            "padding_left": f"var({_INDENT})",
+            "padding_right": f"var({_END})",
+            "box_sizing": "border-box",
+            "position": "relative",
+            "outline_style": "none",
+            "outline_width": "medium",
+            "outline_color": "currentColor",
+            "scroll_margin_top": f"var({_PADDING})",
+            "scroll_margin_bottom": f"var({_PADDING})",
+            # Fixes sticky text highlighting after a choice in Firefox.
+            "user_select": "none",
+            "cursor": {"default": tokens.cursor.menu_item, _DISABLED: "default"},
+            # The pointer goes through a disabled item, which it cannot choose.
+            "pointer_events": {"default": "auto", _DISABLED: "none"},
+            "font_size": f"var({_FONT_SIZE})",
+            "line_height": f"var({_LINE_HEIGHT})",
+            "letter_spacing": f"var({_LETTER_SPACING})",
+            "border_radius": f"var({_ITEM_RADIUS})",
+            "color": {_DISABLED: tokens.gray.a[8]},
+            _SHORTCUT: {
+                "default": tokens.gray.a[11],
+                highlighted: "currentColor",
+                _DISABLED: "currentColor",
+                open_: "currentColor",
+            },
+            _CHEVRON: tokens.gray[12],
+            _CHECK: {"default": "none", "[aria-checked='true']": "inline-flex"},
+        }),
+        "variants": {
+            "color_scheme": {
+                "true": unchecked({
+                    "color": {
+                        "default": tokens.accent.a[11],
+                        _DISABLED: tokens.gray.a[8],
+                    }
+                })
+            },
+            "_variant": {
+                "solid": unchecked({
+                    "background_color": {
+                        highlighted: tokens.accent[9],
+                        open_beside: tokens.gray.a[3],
+                    },
+                    "color": {highlighted: tokens.accent.contrast},
+                    _CHEVRON: {
+                        "default": tokens.gray[12],
+                        highlighted: tokens.accent.contrast,
+                    },
+                }),
+                "soft": unchecked({
+                    "background_color": {
+                        highlighted: tokens.accent.a[4],
+                        open_beside: tokens.accent.a[3],
+                    },
+                }),
+            },
+            "_contrast": {"true": {}, "false": {}},
+        },
+        "defaults": {"_variant": "solid", "_contrast": "false"},
+        "compound": [
+            {
+                "props": {"_variant": "solid", "_contrast": "true"},
+                "style": unchecked({
+                    "background_color": {
+                        highlighted: tokens.accent[12],
+                        open_beside: tokens.gray.a[3],
+                    },
+                    "color": {highlighted: tokens.accent[1]},
+                    _CHEVRON: {
+                        "default": tokens.gray[12],
+                        highlighted: tokens.accent[1],
+                    },
+                }),
+            },
+            {
+                # An item of its own color keeps the highlight of a solid menu.
+                "props": {
+                    "_variant": "solid",
+                    "_contrast": "true",
+                    "color_scheme": "true",
+                },
+                "style": unchecked({
+                    "background_color": {
+                        highlighted: tokens.accent[9],
+                        open_beside: tokens.gray.a[3],
+                    },
+                    "color": {highlighted: tokens.accent.contrast},
+                    _CHEVRON: {
+                        "default": tokens.gray[12],
+                        highlighted: tokens.accent.contrast,
+                    },
+                }),
+            },
+        ],
+        "parts": {
+            "shortcut": {
+                "base": unchecked({
+                    "display": "flex",
+                    "align_items": "center",
+                    "margin_left": "auto",
+                    "padding_left": tokens.space[4],
+                    "color": f"var({_SHORTCUT})",
+                }),
+            },
+            "chevron": {
+                "base": unchecked({
+                    "color": f"var({_CHEVRON})",
+                    "margin_right": f"calc(-2px * {tokens.scaling})",
+                    "width": f"var({_ICON})",
+                    "height": f"var({_ICON})",
+                }),
+            },
+            "indicator": {
+                "base": unchecked({
+                    "position": "absolute",
+                    "left": "0",
+                    "width": f"var({_INDENT})",
+                    "display": f"var({_CHECK})",
+                    "align_items": "center",
+                    "justify_content": "center",
+                }),
+            },
+            "check": {
+                "base": unchecked({
+                    "width": f"var({_ICON})",
+                    "height": f"var({_ICON})",
+                }),
+            },
+        },
+    }
+
+
+# The items of the menus whose script moves the focus, and those of UI SDK,
+# which highlights an item, the one the focus is on or under the pointer.
+MENU_ITEM = _item(HIGHLIGHTED, "[data-state='open']")
+SDK_MENU_ITEM = _item("[data-highlighted]", "[data-open]")
+
 
 MENU_LABEL: ComponentStyles = {
     "base": unchecked({

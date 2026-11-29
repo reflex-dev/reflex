@@ -35,3 +35,10 @@ STYLEX_VERSION = "0.19.2"
 # The CSS compiler behind StyleX and Vite. The Vite configuration imports it to
 # name the feature it must leave alone.
 LIGHTNINGCSS_VERSION = "1.33.0"
+
+# UI SDK, which gives the interactive components their behaviour, is a beta
+# whose api changes between releases: an app installs the exact version the
+# components are written against.
+UI_SDK_VERSION = "0.1.0-beta.17"
+UI_SDK_CORE = f"@ui-sdk/core@{UI_SDK_VERSION}"
+UI_SDK_REACT = f"@ui-sdk/react@{UI_SDK_VERSION}"

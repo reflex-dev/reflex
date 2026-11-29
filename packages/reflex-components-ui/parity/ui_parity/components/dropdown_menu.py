@@ -191,7 +191,9 @@ def close_menu(page: Page, target: Locator, point: Point) -> None:
     page.evaluate("document.activeElement.blur()")
 
 
-OPENED = State(enter=open_menu, leave=close_menu, matches="[data-state='open']")
+OPENED = State(
+    enter=open_menu, leave=close_menu, matches=":is([data-state='open'], [data-open])"
+)
 
 MATRIX = Matrix(
     component="dropdown_menu",
@@ -219,8 +221,16 @@ MATRIX = Matrix(
     parts=PARTS,
     states={
         OPEN: OPENED,
-        KEYS: State(enter=_open_keys, leave=close_menu, matches="[data-state='open']"),
-        SUB: State(enter=_open_sub, leave=close_menu, matches="[data-state='open']"),
+        KEYS: State(
+            enter=_open_keys,
+            leave=close_menu,
+            matches=":is([data-state='open'], [data-open])",
+        ),
+        SUB: State(
+            enter=_open_sub,
+            leave=close_menu,
+            matches=":is([data-state='open'], [data-open])",
+        ),
     },
     # Not held to a threshold of zero. At zero 49 of the 61 cells are equal
     # pixel for pixel. In the 11 with a sub-menu open, the shadows of the

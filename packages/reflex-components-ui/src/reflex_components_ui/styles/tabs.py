@@ -142,7 +142,7 @@ TABS_TRIGGER: ComponentStyles = {
         "font_style": "normal",
         "cursor": {
             "default": tokens.cursor.button,
-            ":disabled": tokens.cursor.disabled,
+            "[data-disabled]": tokens.cursor.disabled,
         },
         # The whole outline, as the browser has one of its own for the focus.
         "outline_style": "none",

@@ -147,3 +147,67 @@ DIALOG_TITLE: ComponentStyles = {
 }
 
 DIALOG_DESCRIPTION: ComponentStyles = {**TEXT, "defaults": {"size": "3"}}
+
+# What UI SDK's parts of a dialog have while they go out: UI SDK keeps them
+# in the page until their transitions end.
+_SDK_ENDING = "[data-ending-style]"
+
+# The room a dialog of UI SDK leaves around its panel, as the padding of the
+# overlay of Radix Themes around it.
+_ROOM_TOP = tokens.space[6]
+_ROOM_BOTTOM = f"max({tokens.space[6]}, 6vh)"
+_ROOM_SIDE = tokens.space[4]
+
+# What is drawn over the page behind a dialog of UI SDK.
+SDK_DIALOG_BACKDROP: ComponentStyles = {
+    "base": unchecked({
+        "position": "fixed",
+        "inset": "0",
+        "background_color": tokens.color.overlay,
+        "opacity": {"default": 1, "@starting-style": 0, _SDK_ENDING: 0},
+        "transition_property": "opacity",
+        "transition_duration": {
+            "default": "0s",
+            MOTION: {"default": "200ms", _SDK_ENDING: "160ms"},
+        },
+        "transition_timing_function": _EASING,
+    }),
+}
+
+# The panel of a dialog of UI SDK, its content: a popover in the top layer,
+# in the middle of the room the overlay of Radix Themes leaves. A panel
+# taller than that room scrolls.
+SDK_DIALOG_CONTENT: ComponentStyles = {
+    **DIALOG_CONTENT,
+    "base": unchecked({
+        **{
+            key: value
+            for key, value in DIALOG_CONTENT["base"].items()
+            if key not in ("width", "z_index", "position", "opacity", "transform")
+        },
+        "position": "fixed",
+        "top": _ROOM_TOP,
+        "bottom": _ROOM_BOTTOM,
+        "left": "0",
+        "right": "0",
+        "width": f"calc(100% - {_ROOM_SIDE} * 2)",
+        "height": "fit-content",
+        "max_height": f"calc(100% - {_ROOM_TOP} - {_ROOM_BOTTOM})",
+        # No border, of the style of the panel of Radix Themes.
+        "border_width": "0",
+        "border_style": "solid",
+        "color": "inherit",
+        "user_select": "auto",
+        "::backdrop": {"background_color": "transparent"},
+        "opacity": {"default": 1, "@starting-style": 0, _SDK_ENDING: 0},
+        "transform": {
+            "default": "none",
+            "@starting-style": "translateY(5px) scale(0.97)",
+            _SDK_ENDING: "translateY(5px) scale(0.99)",
+        },
+        "transition_duration": {
+            "default": "0s",
+            MOTION: {"default": "200ms", _SDK_ENDING: "100ms"},
+        },
+    }),
+}

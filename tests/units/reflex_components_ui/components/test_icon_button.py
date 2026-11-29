@@ -19,7 +19,7 @@ def test_icon_button_from_a_name(
     component = compiled(rx.ui.icon_button("plus"))
     assert component.render() == {
         "name": '"button"',
-        "props": ["className:sx_afda1d7c43_c"],
+        "props": ["className:sx_36db4f79fd_c"],
         "children": [{"name": "LucidePlus", "props": [], "children": []}],
     }
     assert declared_styles(component) == [
@@ -43,8 +43,8 @@ def test_icon_button_from_a_name(
             "backgroundColor": {
                 "default": "var(--accent-9)",
                 "@media (hover: hover)": {":hover:not(:active)": "var(--accent-10)"},
-                "[data-state='open']": "var(--accent-10)",
-                ":active:not([data-state='open'])": "var(--accent-10)",
+                ":is([data-state='open'], [data-open])": "var(--accent-10)",
+                ":active:not(:is([data-state='open'], [data-open]))": "var(--accent-10)",
                 "[data-disabled]": "var(--gray-a3)",
             },
             "backgroundImage": "none",
@@ -67,7 +67,7 @@ def test_icon_button_from_a_name(
             "outlineStyle": {
                 "default": "none",
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "solid"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "solid"
                 },
                 ":focus-visible:not([data-disabled])": "solid",
             },
@@ -90,26 +90,26 @@ def test_icon_button_from_a_name(
                 "[data-disabled]": "var(--gray-a8)",
             },
             "filter": {
-                ":active:not([data-state='open'])": "var(--rx-if-light, brightness(0.92) "
+                ":active:not(:is([data-state='open'], [data-open]))": "var(--rx-if-light, brightness(0.92) "
                 "saturate(1.1)) var(--rx-if-dark, "
                 "brightness(1.08))",
                 "[data-disabled]": "none",
             },
             "outlineWidth": {
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "0.5em"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "0.5em"
                 },
                 ":focus-visible:not([data-disabled])": "2px",
             },
             "outlineColor": {
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "var(--accent-a4)"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "var(--accent-a4)"
                 },
                 ":focus-visible:not([data-disabled])": "var(--focus-8)",
             },
             "outlineOffset": {
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "0"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "0"
                 },
                 ":focus-visible:not([data-disabled])": "2px",
             },
@@ -128,7 +128,7 @@ def test_icon_button_size_sizes_the_icon(
     component = compiled(rx.ui.icon_button(rx.icon("trash"), size="3", variant="soft"))
     assert component.render() == {
         "name": '"button"',
-        "props": ["className:sx_46971f9a00_c"],
+        "props": ["className:sx_f252cc983a_c"],
         "children": [{"name": "LucideTrash", "props": ["size:36"], "children": []}],
     }
     assert declared_styles(component) == [
@@ -152,8 +152,8 @@ def test_icon_button_size_sizes_the_icon(
             "backgroundColor": {
                 "default": "var(--accent-a3)",
                 "@media (hover: hover)": {":hover:not(:active)": "var(--accent-a4)"},
-                "[data-state='open']": "var(--accent-a4)",
-                ":active:not([data-state='open'])": "var(--accent-a5)",
+                ":is([data-state='open'], [data-open])": "var(--accent-a4)",
+                ":active:not(:is([data-state='open'], [data-open]))": "var(--accent-a5)",
                 "[data-disabled]": "var(--gray-a3)",
             },
             "backgroundImage": "none",
@@ -229,8 +229,8 @@ def test_icon_button_ghost(
             "backgroundColor": {
                 "default": "transparent",
                 "@media (hover: hover)": {":hover:not(:active)": "var(--accent-a3)"},
-                "[data-state='open']": "var(--accent-a3)",
-                ":active:not([data-state='open'])": "var(--accent-a4)",
+                ":is([data-state='open'], [data-open])": "var(--accent-a3)",
+                ":active:not(:is([data-state='open'], [data-open]))": "var(--accent-a4)",
                 "[data-disabled]": "transparent",
             },
             "backgroundImage": "none",

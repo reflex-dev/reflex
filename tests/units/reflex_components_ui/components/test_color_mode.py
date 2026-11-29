@@ -79,7 +79,7 @@ def test_button_toggles_the_color_mode(
     component = compiled(rx.ui.color_mode.button())
     assert component.render() == {
         "name": '"button"',
-        "props": ["className:sx_4aef8418fd_c", TOGGLE],
+        "props": ["className:sx_7c9bd25a71_c", TOGGLE],
         "children": [ICON],
     }
     assert declared_styles(component) == [_icon_button_style(declared_styles, compiled)]
@@ -155,21 +155,24 @@ def test_button_that_allows_the_system_mode_opens_a_menu(
     declared_styles: Callable[[Any], list[dict[str, Any]]],
     compiled: Callable[[Component], Component],
 ):
-    """The button opens a menu of the three modes, with the props on itself."""
+    """The button opens a menu of the three modes, with the props on itself.
+
+    The trigger of the menu renders as the button, which UI SDK gives the
+    attributes of a trigger.
+    """
     component = compiled(rx.ui.color_mode.button(allow_system=True))
     trigger, content = component.render()["children"]
     assert trigger == {
-        "name": '"button"',
+        "name": "MenuTrigger",
         "props": [
-            '"aria-controls":"rx-dropdown-menu-1"',
-            '"aria-expanded":false',
-            '"aria-haspopup":"menu"',
-            "className:sx_4aef8418fd_c",
-            '"data-state":"closed"',
-            "onKeyDown:menuTrigger",
-            'popoverTarget:"rx-dropdown-menu-1"',
+            (
+                'render:(jsx("button", ({className:sx_7c9bd25a71_c}), (jsx(Fragment, '
+                '({}), ((resolvedColorMode?.valueOf?.() === "light"?.valueOf?.()) ? '
+                "(jsx(Fragment, ({}), (jsx(LucideSun, ({}))))) : (jsx(Fragment, ({}), "
+                "(jsx(LucideMoon, ({}))))))))))"
+            )
         ],
-        "children": [ICON],
+        "children": [],
     }
     items = content["children"][0]["children"][0]["children"]
     assert [(item["children"][0]["contents"], item["props"][1]) for item in items] == [
@@ -183,9 +186,8 @@ def test_button_that_allows_the_system_mode_opens_a_menu(
         )
         for mode in ("light", "dark", "system")
     ]
-    assert declared_styles(component)[2] == _icon_button_style(
-        declared_styles, compiled
-    )
+    button = component.children[0]._child  # pyright: ignore[reportAttributeAccessIssue]
+    assert declared_styles(button) == [_icon_button_style(declared_styles, compiled)]
 
 
 def test_switch_is_on_in_dark_mode(
@@ -224,9 +226,12 @@ def test_button_that_allows_the_system_mode_keeps_its_corner(
     component = compiled(
         rx.ui.color_mode.button(allow_system=True, position="top-right")
     )
-    assert declared_styles(component)[2] == _icon_button_style(
-        declared_styles, compiled, position="fixed", top="2rem", right="2rem"
-    )
+    button = component.children[0]._child  # pyright: ignore[reportAttributeAccessIssue]
+    assert declared_styles(button) == [
+        _icon_button_style(
+            declared_styles, compiled, position="fixed", top="2rem", right="2rem"
+        )
+    ]
 
 
 def test_controls_name_themselves_in_errors(ui_plugin: UIPlugin):

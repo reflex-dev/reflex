@@ -3,12 +3,24 @@
  * not depend on which stylesheet loads first. Later layers win:
  *
  *   __reflex_base, theme, base   resets: Reflex's own, Tailwind's theme and preflight
+ *   ui-sdk                       what UI SDK's behaviours add, such as hiding closed content
  *   reflex-ui                    the components, then the `style` of an element
  *   components, utilities        Tailwind, so a `class_name` utility overrides a component
  *
  * Unlayered CSS (an app's stylesheets, Emotion, Radix Themes) beats every layer.
  */
-@layer __reflex_base, theme, base, reflex-ui, components, utilities;
+@layer __reflex_base, theme, base, ui-sdk, reflex-ui, components, utilities;
+
+/*
+ * What UI SDK adds once a component mounts, here for the page the server
+ * renders: closed content it keeps in the page carries `hidden`, which a
+ * class that sets `display` would otherwise show until hydration.
+ */
+@layer ui-sdk {
+  :where([data-slot][hidden]:not([hidden="until-found"])) {
+    display: none !important;
+  }
+}
 
 /*
  * Reflex's color mode provider sets one of these classes on the root element.

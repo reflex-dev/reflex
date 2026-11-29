@@ -69,7 +69,7 @@ def test_button_plain(
     component = rx.ui.button("Save")
     assert component.render() == {
         "name": '"button"',
-        "props": ["className:sx_f2580dfc68_c"],
+        "props": ["className:sx_16addd9092_c"],
         "children": [{"contents": '"Save"'}],
     }
     assert declared_styles(component) == [
@@ -93,8 +93,8 @@ def test_button_plain(
             "backgroundColor": {
                 "default": "var(--accent-9)",
                 "@media (hover: hover)": {":hover:not(:active)": "var(--accent-10)"},
-                "[data-state='open']": "var(--accent-10)",
-                ":active:not([data-state='open'])": "var(--accent-10)",
+                ":is([data-state='open'], [data-open])": "var(--accent-10)",
+                ":active:not(:is([data-state='open'], [data-open]))": "var(--accent-10)",
                 "[data-disabled]": "var(--gray-a3)",
             },
             "backgroundImage": "none",
@@ -117,7 +117,7 @@ def test_button_plain(
             "outlineStyle": {
                 "default": "none",
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "solid"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "solid"
                 },
                 ":focus-visible:not([data-disabled])": "solid",
             },
@@ -142,26 +142,26 @@ def test_button_plain(
                 "[data-disabled]": "var(--gray-a8)",
             },
             "filter": {
-                ":active:not([data-state='open'])": "var(--rx-if-light, brightness(0.92) "
+                ":active:not(:is([data-state='open'], [data-open]))": "var(--rx-if-light, brightness(0.92) "
                 "saturate(1.1)) var(--rx-if-dark, "
                 "brightness(1.08))",
                 "[data-disabled]": "none",
             },
             "outlineWidth": {
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "0.5em"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "0.5em"
                 },
                 ":focus-visible:not([data-disabled])": "2px",
             },
             "outlineColor": {
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "var(--accent-a4)"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "var(--accent-a4)"
                 },
                 ":focus-visible:not([data-disabled])": "var(--focus-8)",
             },
             "outlineOffset": {
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "0"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "0"
                 },
                 ":focus-visible:not([data-disabled])": "2px",
             },
@@ -188,7 +188,7 @@ def test_button_soft_with_a_color_and_a_radius(
         "name": '"button"',
         "props": [
             (
-                'className:sx_357e435970_c + " " + reflexUIClasses_e201574881 + " " + '
+                'className:sx_eb445af6ab_c + " " + reflexUIClasses_e201574881 + " " + '
                 "reflexUIClasses_4c7cd6a7ce"
             )
         ],
@@ -215,8 +215,8 @@ def test_button_soft_with_a_color_and_a_radius(
             "backgroundColor": {
                 "default": "var(--accent-a3)",
                 "@media (hover: hover)": {":hover:not(:active)": "var(--accent-a4)"},
-                "[data-state='open']": "var(--accent-a4)",
-                ":active:not([data-state='open'])": "var(--accent-a5)",
+                ":is([data-state='open'], [data-open])": "var(--accent-a4)",
+                ":active:not(:is([data-state='open'], [data-open]))": "var(--accent-a5)",
                 "[data-disabled]": "var(--gray-a3)",
             },
             "backgroundImage": "none",
@@ -279,7 +279,7 @@ def test_button_ghost(
     component = rx.ui.button("Save", variant="ghost", size="3")
     assert component.render() == {
         "name": '"button"',
-        "props": ["className:sx_8db288804d_c"],
+        "props": ["className:sx_d9250aa972_c"],
         "children": [{"contents": '"Save"'}],
     }
     assert declared_styles(component) == [
@@ -303,8 +303,8 @@ def test_button_ghost(
             "backgroundColor": {
                 "default": "transparent",
                 "@media (hover: hover)": {":hover:not(:active)": "var(--accent-a3)"},
-                "[data-state='open']": "var(--accent-a3)",
-                ":active:not([data-state='open'])": "var(--accent-a4)",
+                ":is([data-state='open'], [data-open])": "var(--accent-a3)",
+                ":active:not(:is([data-state='open'], [data-open]))": "var(--accent-a4)",
                 "[data-disabled]": "transparent",
             },
             "backgroundImage": "none",
@@ -367,7 +367,7 @@ def test_button_classic_high_contrast(
             "marginLeft": "0",
             "paddingTop": {
                 "default": "0",
-                ":active:not([data-state='open'], [data-disabled])": "var(--base-button-classic-active-padding-top)",
+                ":active:not(:is([data-state='open'], [data-open]), [data-disabled])": "var(--base-button-classic-active-padding-top)",
             },
             "paddingRight": "var(--space-3)",
             "paddingBottom": "0",
@@ -387,11 +387,11 @@ def test_button_classic_high_contrast(
                     "@media (hover: hover)": {
                         ":hover:not(:active)": "var(--accent-12)"
                     },
-                    "[data-state='open']": "var(--accent-12)",
-                    ":active:not([data-state='open'], [data-disabled])": "inherit",
+                    ":is([data-state='open'], [data-open])": "var(--accent-12)",
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled])": "inherit",
                     "[data-disabled]": "var(--gray-a2)",
                 },
-                ":active:not([data-state='open'], [data-disabled])": "var(--accent-12)",
+                ":active:not(:is([data-state='open'], [data-open]), [data-disabled])": "var(--accent-12)",
                 "[data-disabled]": "var(--gray-2)",
             },
             "backgroundImage": {
@@ -406,17 +406,17 @@ def test_button_classic_high_contrast(
                         "transparent, "
                         "var(--white-a2))"
                     },
-                    "[data-state='open']": "linear-gradient(var(--black-a5), "
+                    ":is([data-state='open'], [data-open])": "linear-gradient(var(--black-a5), "
                     "transparent, "
                     "var(--white-a2))",
-                    ":active:not([data-state='open'], [data-disabled])": "linear-gradient(var(--black-a5), "
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled])": "linear-gradient(var(--black-a5), "
                     "transparent, "
                     "var(--white-a3))",
                     "[data-disabled]": "linear-gradient(var(--black-a1) "
                     "-20%, transparent, "
                     "var(--white-a1))",
                 },
-                ":active:not([data-state='open'], [data-disabled])": "linear-gradient(var(--black-a1), "
+                ":active:not(:is([data-state='open'], [data-open]), [data-disabled])": "linear-gradient(var(--black-a1), "
                 "transparent)",
                 "[data-disabled]": "none",
             },
@@ -439,7 +439,7 @@ def test_button_classic_high_contrast(
             "outlineStyle": {
                 "default": "none",
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "solid"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "solid"
                 },
                 ":focus-visible:not([data-disabled])": "solid",
             },
@@ -470,10 +470,10 @@ def test_button_classic_high_contrast(
                 "0 transparent)",
                 "::after": {
                     "default": "inset 0 2px 3px -1px var(--white-a4)",
-                    ":active:not([data-state='open'], [data-disabled])": "none",
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled])": "none",
                     "[data-disabled]": "none",
                 },
-                ":active:not([data-state='open'], [data-disabled])": "none",
+                ":active:not(:is([data-state='open'], [data-open]), [data-disabled])": "none",
                 "[data-disabled]": "var(--rx-if-light, inset 0 0 0 1px var(--gray-a4), "
                 "inset 0 -2px 1px var(--gray-a3), inset 0 4px 2px "
                 "-2px var(--white-a9), inset 0 2px 1px -1px "
@@ -506,25 +506,25 @@ def test_button_classic_high_contrast(
             "backgroundClip": {"::after": "content-box"},
             "outlineWidth": {
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "0.5em"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "0.5em"
                 },
                 ":focus-visible:not([data-disabled])": "2px",
             },
             "outlineColor": {
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "var(--accent-a4)"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "var(--accent-a4)"
                 },
                 ":focus-visible:not([data-disabled])": "var(--focus-8)",
             },
             "outlineOffset": {
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "0"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "0"
                 },
                 ":focus-visible:not([data-disabled])": "2px",
             },
             "filter": {
                 "[data-disabled]": "none",
-                ":active:not([data-state='open'], [data-disabled])": "var(--rx-if-light, "
+                ":active:not(:is([data-state='open'], [data-open]), [data-disabled])": "var(--rx-if-light, "
                 "contrast(0.82) "
                 "saturate(1.2) "
                 "brightness(1.16)) "
@@ -541,7 +541,7 @@ def test_button_classic_high_contrast(
                     "saturate(1.3) "
                     "brightness(1.14))"
                 },
-                "[data-state='open']": "var(--rx-if-light, "
+                ":is([data-state='open'], [data-open])": "var(--rx-if-light, "
                 "contrast(0.88) "
                 "saturate(1.1) "
                 "brightness(1.1)) "
@@ -591,8 +591,8 @@ def test_button_responsive_size(
             "backgroundColor": {
                 "default": "transparent",
                 "@media (hover: hover)": {":hover:not(:active)": "var(--accent-a2)"},
-                "[data-state='open']": "var(--accent-a2)",
-                ":active:not([data-state='open'])": "var(--accent-a3)",
+                ":is([data-state='open'], [data-open])": "var(--accent-a2)",
+                ":active:not(:is([data-state='open'], [data-open]))": "var(--accent-a3)",
                 "[data-disabled]": "transparent",
             },
             "backgroundImage": "none",
@@ -679,7 +679,7 @@ def test_button_disabled(
     assert component.render() == {
         "name": '"button"',
         "props": [
-            "className:sx_f2580dfc68_c",
+            "className:sx_16addd9092_c",
             '"data-disabled":true',
             "disabled:true",
             'type:"submit"',
@@ -696,7 +696,7 @@ def test_button_loading(
     component = rx.ui.button("Save", loading=True, size="4")
     assert component.render() == {
         "name": '"button"',
-        "props": ["className:sx_33c6aced18_c", '"data-disabled":true', "disabled:true"],
+        "props": ["className:sx_b0c5b54627_c", '"data-disabled":true', "disabled:true"],
         "children": [
             {
                 "name": '"span"',
@@ -783,8 +783,8 @@ def test_button_loading(
             "backgroundColor": {
                 "default": "var(--accent-9)",
                 "@media (hover: hover)": {":hover:not(:active)": "var(--accent-10)"},
-                "[data-state='open']": "var(--accent-10)",
-                ":active:not([data-state='open'])": "var(--accent-10)",
+                ":is([data-state='open'], [data-open])": "var(--accent-10)",
+                ":active:not(:is([data-state='open'], [data-open]))": "var(--accent-10)",
                 "[data-disabled]": "var(--gray-a3)",
             },
             "backgroundImage": "none",
@@ -807,7 +807,7 @@ def test_button_loading(
             "outlineStyle": {
                 "default": "none",
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "solid"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "solid"
                 },
                 ":focus-visible:not([data-disabled])": "solid",
             },
@@ -832,26 +832,26 @@ def test_button_loading(
                 "[data-disabled]": "var(--gray-a8)",
             },
             "filter": {
-                ":active:not([data-state='open'])": "var(--rx-if-light, brightness(0.92) "
+                ":active:not(:is([data-state='open'], [data-open]))": "var(--rx-if-light, brightness(0.92) "
                 "saturate(1.1)) var(--rx-if-dark, "
                 "brightness(1.08))",
                 "[data-disabled]": "none",
             },
             "outlineWidth": {
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "0.5em"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "0.5em"
                 },
                 ":focus-visible:not([data-disabled])": "2px",
             },
             "outlineColor": {
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "var(--accent-a4)"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "var(--accent-a4)"
                 },
                 ":focus-visible:not([data-disabled])": "var(--focus-8)",
             },
             "outlineOffset": {
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "0"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "0"
                 },
                 ":focus-visible:not([data-disabled])": "2px",
             },
@@ -928,8 +928,8 @@ def test_button_bound_to_state(
         "name": '"button"',
         "props": [
             (
-                'className:sx_878a6e8128_c + " " + '
-                "(sx_878a6e8128_0[reflex___state____state__tests___units___reflex_components_ui___components___test_button____button_state.busy_rx_state_] "
+                'className:sx_ee694bd455_c + " " + '
+                "(sx_ee694bd455_0[reflex___state____state__tests___units___reflex_components_ui___components___test_button____button_state.busy_rx_state_] "
                 '?? "")'
             ),
             (
@@ -1060,7 +1060,7 @@ def test_button_as_child(
     assert component.render() == {
         "name": "ReactRouterLink",
         "props": [
-            "className:sx_f2580dfc68_c",
+            "className:sx_16addd9092_c",
             '"data-disabled":true',
             "disabled:true",
             'to:"/docs"',

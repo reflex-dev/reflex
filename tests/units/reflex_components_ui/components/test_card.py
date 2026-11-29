@@ -18,7 +18,7 @@ def test_card_plain(
     component = rx.ui.card("Invoice")
     assert component.render() == {
         "name": '"div"',
-        "props": ["className:sx_8966fad991_c"],
+        "props": ["className:sx_a3eabfe8d9_c"],
         "children": [{"contents": '"Invoice"'}],
     }
     assert declared_styles(component) == [
@@ -42,10 +42,10 @@ def test_card_plain(
             "backgroundImage": {
                 "default": "none",
                 "::before": {
-                    ":focus-visible:active:not([data-state='open'])": "linear-gradient(var(--focus-a2), "
+                    ":focus-visible:active:not(:is([data-state='open'], [data-open]))": "linear-gradient(var(--focus-a2), "
                     "var(--focus-a2))",
                     "@media (pointer: coarse)": {
-                        ":is(:any-link, button, label):active:not(:focus-visible, [data-state='open'])": "linear-gradient(var(--gray-a4), "
+                        ":is(:any-link, button, label):active:not(:focus-visible, :is([data-state='open'], [data-open]))": "linear-gradient(var(--gray-a4), "
                         "var(--gray-a4))"
                     },
                 },
@@ -142,14 +142,14 @@ def test_card_plain(
                         "var(--gray-7) "
                         "25%)"
                     },
-                    ":is(:any-link, button, label)[data-state='open']": "0 0 0 "
+                    ":is(:any-link, button, label):is([data-state='open'], [data-open])": "0 0 0 "
                     "1px "
                     "color-mix(in "
                     "oklab, "
                     "var(--gray-a7), "
                     "var(--gray-7) "
                     "25%)",
-                    ":is(:any-link, button, label):active:not([data-state='open'])": "0 "
+                    ":is(:any-link, button, label):active:not(:is([data-state='open'], [data-open]))": "0 "
                     "0 "
                     "0 "
                     "1px "
@@ -191,10 +191,10 @@ def test_card_classic(
             "backgroundImage": {
                 "default": "none",
                 "::before": {
-                    ":focus-visible:active:not([data-state='open'])": "linear-gradient(var(--focus-a2), "
+                    ":focus-visible:active:not(:is([data-state='open'], [data-open]))": "linear-gradient(var(--focus-a2), "
                     "var(--focus-a2))",
                     "@media (pointer: coarse)": {
-                        ":is(:any-link, button, label):active:not(:focus-visible, [data-state='open'])": "linear-gradient(var(--gray-a4), "
+                        ":is(:any-link, button, label):active:not(:focus-visible, :is([data-state='open'], [data-open]))": "linear-gradient(var(--gray-a4), "
                         "var(--gray-a4))"
                     },
                 },
@@ -263,8 +263,8 @@ def test_card_classic(
                 "@media (hover: hover)": {
                     ":is(:any-link, button, label):hover:not(:active)": "40ms"
                 },
-                ":is(:any-link, button, label)[data-state='open']": "40ms",
-                ":is(:any-link, button, label):active:not([data-state='open'])": "40ms",
+                ":is(:any-link, button, label):is([data-state='open'], [data-open])": "40ms",
+                ":is(:any-link, button, label):active:not(:is([data-state='open'], [data-open]))": "40ms",
                 "::before": "inherit",
                 "::after": "inherit",
             },
@@ -370,7 +370,7 @@ def test_card_classic(
                     "-9px "
                     "var(--gray-a7))"
                 },
-                ":is(:any-link, button, label)[data-state='open']": "var(--rx-if-light, "
+                ":is(:any-link, button, label):is([data-state='open'], [data-open])": "var(--rx-if-light, "
                 "0 0 0 0 "
                 "color-mix(in "
                 "oklab, "
@@ -402,7 +402,7 @@ def test_card_classic(
                 "var(--gray-a3), 0 "
                 "0 16px -9px "
                 "var(--gray-a7))",
-                ":is(:any-link, button, label):active:not([data-state='open'])": "var(--rx-if-light, "
+                ":is(:any-link, button, label):active:not(:is([data-state='open'], [data-open]))": "var(--rx-if-light, "
                 "0 0 "
                 "0 0 "
                 "color-mix(in "
@@ -545,7 +545,7 @@ def test_card_classic(
                         "-8px "
                         "var(--gray-a7))"
                     },
-                    ":is(:any-link, button, label)[data-state='open']": "var(--rx-if-light, "
+                    ":is(:any-link, button, label):is([data-state='open'], [data-open])": "var(--rx-if-light, "
                     "0 0 0 "
                     "1px "
                     "color-mix(in "
@@ -601,7 +601,7 @@ def test_card_classic(
                     "16px "
                     "-8px "
                     "var(--gray-a7))",
-                    ":is(:any-link, button, label):active:not([data-state='open'])": "var(--rx-if-light, "
+                    ":is(:any-link, button, label):active:not(:is([data-state='open'], [data-open]))": "var(--rx-if-light, "
                     "0 "
                     "0 "
                     "0 "
@@ -702,17 +702,17 @@ def test_card_ghost_responsive(
                     ":is(:any-link, button, label):hover:not(:active, :focus-visible)": "var(--gray-a3)",
                     ":is(:any-link, button, label):hover:focus-visible": "var(--focus-a2)",
                 },
-                ":is(:any-link, button, label)[data-state='open']:not(:focus-visible)": "var(--gray-a3)",
-                ":is(:any-link, button, label):active:not([data-state='open'], :focus-visible)": "var(--gray-a4)",
-                ":is(:any-link, button, label):focus-visible:is(:active, [data-state='open'])": "var(--focus-a2)",
+                ":is(:any-link, button, label):is([data-state='open'], [data-open]):not(:focus-visible)": "var(--gray-a3)",
+                ":is(:any-link, button, label):active:not(:is([data-state='open'], [data-open]), :focus-visible)": "var(--gray-a4)",
+                ":is(:any-link, button, label):focus-visible:is(:active, :is([data-state='open'], [data-open]))": "var(--focus-a2)",
             },
             "backgroundImage": {
                 "default": "none",
                 "::before": {
-                    ":focus-visible:active:not([data-state='open'])": "linear-gradient(var(--focus-a2), "
+                    ":focus-visible:active:not(:is([data-state='open'], [data-open]))": "linear-gradient(var(--focus-a2), "
                     "var(--focus-a2))",
                     "@media (pointer: coarse)": {
-                        ":is(:any-link, button, label):active:not(:focus-visible, [data-state='open'])": "linear-gradient(var(--gray-a4), "
+                        ":is(:any-link, button, label):active:not(:focus-visible, :is([data-state='open'], [data-open]))": "linear-gradient(var(--gray-a4), "
                         "var(--gray-a4))"
                     },
                 },
@@ -810,7 +810,7 @@ def test_card_as_child(
     component = rx.ui.card(rx.el.a("Invoice", href="/invoice"), as_child=True)
     assert component.render() == {
         "name": "ReactRouterLink",
-        "props": ["className:sx_8966fad991_c", 'to:"/invoice"'],
+        "props": ["className:sx_a3eabfe8d9_c", 'to:"/invoice"'],
         "children": [{"contents": '"Invoice"'}],
     }
 
@@ -842,10 +842,10 @@ def test_card_keeps_its_surface_under_a_background(
             "backgroundImage": {
                 "default": "none",
                 "::before": {
-                    ":focus-visible:active:not([data-state='open'])": "linear-gradient(var(--focus-a2), "
+                    ":focus-visible:active:not(:is([data-state='open'], [data-open]))": "linear-gradient(var(--focus-a2), "
                     "var(--focus-a2))",
                     "@media (pointer: coarse)": {
-                        ":is(:any-link, button, label):active:not(:focus-visible, [data-state='open'])": "linear-gradient(var(--gray-a4), "
+                        ":is(:any-link, button, label):active:not(:focus-visible, :is([data-state='open'], [data-open]))": "linear-gradient(var(--gray-a4), "
                         "var(--gray-a4))"
                     },
                 },
@@ -942,14 +942,14 @@ def test_card_keeps_its_surface_under_a_background(
                         "var(--gray-7) "
                         "25%)"
                     },
-                    ":is(:any-link, button, label)[data-state='open']": "0 0 0 "
+                    ":is(:any-link, button, label):is([data-state='open'], [data-open])": "0 0 0 "
                     "1px "
                     "color-mix(in "
                     "oklab, "
                     "var(--gray-a7), "
                     "var(--gray-7) "
                     "25%)",
-                    ":is(:any-link, button, label):active:not([data-state='open'])": "0 "
+                    ":is(:any-link, button, label):active:not(:is([data-state='open'], [data-open]))": "0 "
                     "0 "
                     "0 "
                     "1px "

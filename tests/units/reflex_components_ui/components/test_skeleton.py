@@ -152,7 +152,7 @@ def test_skeleton_as_its_child(
         "name": '"button"',
         "props": [
             '"aria-hidden":true',
-            'className:(sx_f2580dfc68_c) + " " + sx_596747f37d_c',
+            'className:(sx_16addd9092_c) + " " + sx_596747f37d_c',
             '"data-rx-skeleton":""',
             'id:"save"',
             "inert:true",
@@ -218,8 +218,8 @@ def test_skeleton_as_its_child(
             "backgroundColor": {
                 "default": "var(--accent-9)",
                 "@media (hover: hover)": {":hover:not(:active)": "var(--accent-10)"},
-                "[data-state='open']": "var(--accent-10)",
-                ":active:not([data-state='open'])": "var(--accent-10)",
+                ":is([data-state='open'], [data-open])": "var(--accent-10)",
+                ":active:not(:is([data-state='open'], [data-open]))": "var(--accent-10)",
                 "[data-disabled]": "var(--gray-a3)",
             },
             "backgroundImage": "none",
@@ -242,7 +242,7 @@ def test_skeleton_as_its_child(
             "outlineStyle": {
                 "default": "none",
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "solid"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "solid"
                 },
                 ":focus-visible:not([data-disabled])": "solid",
             },
@@ -267,26 +267,26 @@ def test_skeleton_as_its_child(
                 "[data-disabled]": "var(--gray-a8)",
             },
             "filter": {
-                ":active:not([data-state='open'])": "var(--rx-if-light, brightness(0.92) "
+                ":active:not(:is([data-state='open'], [data-open]))": "var(--rx-if-light, brightness(0.92) "
                 "saturate(1.1)) var(--rx-if-dark, "
                 "brightness(1.08))",
                 "[data-disabled]": "none",
             },
             "outlineWidth": {
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "0.5em"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "0.5em"
                 },
                 ":focus-visible:not([data-disabled])": "2px",
             },
             "outlineColor": {
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "var(--accent-a4)"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "var(--accent-a4)"
                 },
                 ":focus-visible:not([data-disabled])": "var(--focus-8)",
             },
             "outlineOffset": {
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "0"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "0"
                 },
                 ":focus-visible:not([data-disabled])": "2px",
             },
@@ -308,7 +308,7 @@ def test_skeleton_not_loading(
         "children": [
             {
                 "name": '"button"',
-                "props": ["className:sx_f2580dfc68_c"],
+                "props": ["className:sx_16addd9092_c"],
                 "children": [{"contents": '"Save"'}],
             }
         ],
@@ -334,8 +334,8 @@ def test_skeleton_not_loading(
             "backgroundColor": {
                 "default": "var(--accent-9)",
                 "@media (hover: hover)": {":hover:not(:active)": "var(--accent-10)"},
-                "[data-state='open']": "var(--accent-10)",
-                ":active:not([data-state='open'])": "var(--accent-10)",
+                ":is([data-state='open'], [data-open])": "var(--accent-10)",
+                ":active:not(:is([data-state='open'], [data-open]))": "var(--accent-10)",
                 "[data-disabled]": "var(--gray-a3)",
             },
             "backgroundImage": "none",
@@ -358,7 +358,7 @@ def test_skeleton_not_loading(
             "outlineStyle": {
                 "default": "none",
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "solid"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "solid"
                 },
                 ":focus-visible:not([data-disabled])": "solid",
             },
@@ -383,26 +383,26 @@ def test_skeleton_not_loading(
                 "[data-disabled]": "var(--gray-a8)",
             },
             "filter": {
-                ":active:not([data-state='open'])": "var(--rx-if-light, brightness(0.92) "
+                ":active:not(:is([data-state='open'], [data-open]))": "var(--rx-if-light, brightness(0.92) "
                 "saturate(1.1)) var(--rx-if-dark, "
                 "brightness(1.08))",
                 "[data-disabled]": "none",
             },
             "outlineWidth": {
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "0.5em"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "0.5em"
                 },
                 ":focus-visible:not([data-disabled])": "2px",
             },
             "outlineColor": {
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "var(--accent-a4)"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "var(--accent-a4)"
                 },
                 ":focus-visible:not([data-disabled])": "var(--focus-8)",
             },
             "outlineOffset": {
                 "@media (pointer: coarse)": {
-                    ":active:not([data-state='open'], [data-disabled], :focus-visible)": "0"
+                    ":active:not(:is([data-state='open'], [data-open]), [data-disabled], :focus-visible)": "0"
                 },
                 ":focus-visible:not([data-disabled])": "2px",
             },

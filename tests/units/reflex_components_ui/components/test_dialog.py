@@ -1,554 +1,166 @@
 """Tests for reflex_components_ui.components.dialog."""
 
-import itertools
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 from reflex_base.utils.imports import ImportVar
-from reflex_components_ui.components import _dialog
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import StyleError
 
 import reflex as rx
 
-
-@pytest.fixture(autouse=True)
-def ids(monkeypatch: pytest.MonkeyPatch):
-    """Number the dialogs of each test from one."""
-    monkeypatch.setattr(_dialog, "_ids", itertools.count(1))
-
-
-def test_dialog(
-    ui_plugin: UIPlugin, declared_styles: Callable[[Any], list[dict[str, Any]]]
-):
-    """A dialog is a native dialog over the page, around the panel an app styles; its trigger and its close button are their children, which command it; its title and its description name it."""
-    component = rx.ui.dialog.root(
-        rx.ui.dialog.trigger(rx.el.button("Open", id="open")),
-        rx.ui.dialog.content(
-            rx.ui.dialog.title("Title"),
-            rx.ui.dialog.description("What it is about.", id="about"),
-            rx.ui.dialog.close(rx.el.button("Close")),
-            size="2",
-            max_width="400px",
-            id="panel",
-        ),
-        default_open=True,
-    )
-    assert component.render() == {
-        "name": '"div"',
-        "props": [
-            "className:sx_71b84cd269_c",
-            '"data-rx-dialog-root":""',
-            "onClick:dialogClick",
-        ],
-        "children": [
-            {
-                "name": '"button"',
-                "props": [
-                    '"aria-controls":"rx-dialog-1"',
-                    '"aria-expanded":false',
-                    '"aria-haspopup":"dialog"',
-                    'command:"show-modal"',
-                    'commandfor:"rx-dialog-1"',
-                    '"data-rx-dialog-trigger":""',
-                    '"data-state":"closed"',
-                    'id:"open"',
-                    "ref:ref_open",
-                ],
-                "children": [{"contents": '"Open"'}],
-            },
-            {
-                "name": '"dialog"',
-                "props": [
-                    '"aria-describedby":"about"',
-                    '"aria-labelledby":"rx-dialog-1-labelledby"',
-                    "className:sx_826e1f6eca_c",
-                    '"data-default-open":true',
-                    '"data-rx-popup":""',
-                    'id:"rx-dialog-1"',
-                    "onCancel:dialogEvent",
-                    "onClose:dialogEvent",
-                    "ref:((dialog) => dialogSync(dialog, null, null))",
-                ],
-                "children": [
-                    {
-                        "name": '"div"',
-                        "props": [
-                            "className:sx_18e4ad36e3_c",
-                            '"data-rx-dialog-pad":""',
-                        ],
-                        "children": [
-                            {
-                                "name": '"div"',
-                                "props": [
-                                    "className:sx_02cf547cd4_c",
-                                    'id:"panel"',
-                                    "ref:ref_panel",
-                                ],
-                                "children": [
-                                    {
-                                        "name": '"h1"',
-                                        "props": [
-                                            "className:sx_29271ef72f_c",
-                                            'id:"rx-dialog-1-labelledby"',
-                                        ],
-                                        "children": [{"contents": '"Title"'}],
-                                    },
-                                    {
-                                        "name": '"p"',
-                                        "props": [
-                                            "className:sx_9b5373509f_c",
-                                            'id:"about"',
-                                            "ref:ref_about",
-                                        ],
-                                        "children": [
-                                            {"contents": '"What it is about."'}
-                                        ],
-                                    },
-                                    {
-                                        "name": '"button"',
-                                        "props": [
-                                            'command:"close"',
-                                            'commandfor:"rx-dialog-1"',
-                                            '"data-rx-dialog-close":""',
-                                        ],
-                                        "children": [{"contents": '"Close"'}],
-                                    },
-                                ],
-                            }
-                        ],
-                    }
-                ],
-            },
-        ],
-    }
-    assert declared_styles(component) == [
-        {"display": "contents"},
-        {},
-        {
-            "marginTop": "0",
-            "marginRight": "0",
-            "marginBottom": "0",
-            "marginLeft": "0",
-            "paddingTop": "0",
-            "paddingRight": "0",
-            "paddingBottom": "0",
-            "paddingLeft": "0",
-            "borderTopWidth": "0",
-            "borderRightWidth": "0",
-            "borderBottomWidth": "0",
-            "borderLeftWidth": "0",
-            "borderTopStyle": "none",
-            "borderRightStyle": "none",
-            "borderBottomStyle": "none",
-            "borderLeftStyle": "none",
-            "backgroundColor": {
-                "default": "transparent",
-                "::backdrop": "transparent",
-                "::before": "var(--color-overlay)",
-            },
-            "color": "inherit",
-            "maxWidth": "none",
-            "maxHeight": "none",
-            "outlineStyle": "none",
-            "userSelect": "auto",
-            "transitionProperty": {
-                "default": "display, overlay",
-                "::before": "opacity",
-            },
-            "transitionDuration": {
-                "default": "0s",
-                "@media (prefers-reduced-motion: no-preference)": "var(--rx-dialog-duration)",
-                "::before": {
-                    "default": "0s",
-                    "@media (prefers-reduced-motion: no-preference)": "var(--rx-dialog-duration)",
-                },
-            },
-            "--rx-dialog-shown": {"default": 0, "[open]": 1},
-            "position": {"default": "fixed", "::before": "fixed"},
-            "top": {"default": "0", "::before": "0"},
-            "right": {"default": "0", "::before": "0"},
-            "bottom": {"default": "0", "::before": "0"},
-            "left": {"default": "0", "::before": "0"},
-            "width": "100%",
-            "height": "100%",
-            "display": {"default": "none", "[open]": "flex"},
-            "overflowX": "auto",
-            "overflowY": "auto",
-            "--rx-dialog-gone": {
-                "default": "translateY(5px) scale(0.99)",
-                "[open]": "none",
-            },
-            "--rx-dialog-duration": {"default": "160ms", "[open]": "200ms"},
-            "content": {"::before": "''"},
-            "opacity": {
-                "::before": {
-                    "default": 0,
-                    "[open]": {"default": 1, "@starting-style": 0},
-                }
-            },
-            "transitionTimingFunction": {"::before": "cubic-bezier(0.16, 1, 0.3, 1)"},
-        },
-        {
-            "flexGrow": 1,
-            "marginTop": "auto",
-            "marginRight": "auto",
-            "marginBottom": "auto",
-            "marginLeft": "auto",
-            "paddingTop": "var(--space-6)",
-            "paddingBottom": "max(var(--space-6), 6vh)",
-            "paddingLeft": "var(--space-4)",
-            "paddingRight": "var(--space-4)",
-        },
-        {
-            "marginTop": "auto",
-            "marginRight": "auto",
-            "marginBottom": "auto",
-            "marginLeft": "auto",
-            "width": "100%",
-            "maxWidth": "400px",
-            "zIndex": 1,
-            "position": "relative",
-            "boxSizing": "border-box",
-            "overflowX": "auto",
-            "overflowY": "auto",
-            "--inset-padding-top": "var(--dialog-content-padding)",
-            "--inset-padding-right": "var(--dialog-content-padding)",
-            "--inset-padding-bottom": "var(--dialog-content-padding)",
-            "--inset-padding-left": "var(--dialog-content-padding)",
-            "padding": "var(--dialog-content-padding)",
-            "backgroundColor": "var(--color-panel-solid)",
-            "boxShadow": "var(--shadow-6)",
-            "outlineStyle": "none",
-            "opacity": {"default": "var(--rx-dialog-shown)", "@starting-style": 0},
-            "transform": {
-                "default": "var(--rx-dialog-gone)",
-                "@starting-style": "translateY(5px) scale(0.97)",
-            },
-            "transitionProperty": "opacity, transform",
-            "transitionDuration": {
-                "default": "0s",
-                "@media (prefers-reduced-motion: no-preference)": "calc(100ms + var(--rx-dialog-shown) * 100ms)",
-            },
-            "transitionTimingFunction": "cubic-bezier(0.16, 1, 0.3, 1)",
-            "--dialog-content-padding": "var(--space-4)",
-            "borderTopLeftRadius": "var(--radius-4)",
-            "borderTopRightRadius": "var(--radius-4)",
-            "borderBottomRightRadius": "var(--radius-4)",
-            "borderBottomLeftRadius": "var(--radius-4)",
-        },
-        {
-            "--leading-trim-start": "var(--heading-leading-trim-start)",
-            "--leading-trim-end": "var(--heading-leading-trim-end)",
-            "fontFamily": "var(--heading-font-family)",
-            "fontStyle": "var(--heading-font-style)",
-            "fontWeight": "var(--font-weight-bold)",
-            "lineHeight": "var(--line-height)",
-            "marginTop": "0",
-            "marginRight": "0",
-            "marginBottom": {
-                "default": "var(--space-3)",
-                "::before": "calc(var(--leading-trim-start, var(--default-leading-trim-start)) - var(--line-height, calc(1em * var(--default-line-height))) / 2)",
-            },
-            "marginLeft": "0",
-            "fontSize": "calc(var(--font-size-5) * var(--heading-font-size-adjust))",
-            "--line-height": "var(--heading-line-height-5)",
-            "letterSpacing": "calc(var(--letter-spacing-5) + var(--heading-letter-spacing))",
-            "content": {"::before": "''", "::after": "none"},
-            "display": {"::before": "table"},
-        },
-        {
-            "marginTop": "0",
-            "marginRight": "0",
-            "marginBottom": "0",
-            "marginLeft": "0",
-            "lineHeight": "var(--line-height, var(--default-line-height))",
-            "letterSpacing": "var(--letter-spacing, inherit)",
-            "fontSize": "var(--font-size-3)",
-            "--line-height": "var(--line-height-3)",
-            "--letter-spacing": "var(--letter-spacing-3)",
-        },
-        {},
-    ]
-
-
-def test_dialog_in_a_dialog(ui_plugin: UIPlugin):
-    """A dialog inside a dialog is its own: each trigger commands its dialog, and a child that hears a press itself is put in a flex container."""
-    component = rx.ui.dialog.root(
-        rx.ui.dialog.trigger(rx.el.button("Open", on_click=rx.console_log("pressed"))),
-        rx.ui.dialog.content(
-            rx.ui.dialog.root(
-                rx.ui.dialog.trigger(rx.el.button("Inner")),
-                rx.ui.dialog.content("Inside"),
-            ),
-        ),
-    )
-    assert component.render() == {
-        "name": '"div"',
-        "props": [
-            "className:sx_71b84cd269_c",
-            '"data-rx-dialog-root":""',
-            "onClick:dialogClick",
-        ],
-        "children": [
-            {
-                "name": '"div"',
-                "props": [
-                    '"aria-controls":"rx-dialog-2"',
-                    '"aria-expanded":false',
-                    '"aria-haspopup":"dialog"',
-                    "className:sx_78b49527aa_c",
-                    'command:"show-modal"',
-                    'commandfor:"rx-dialog-2"',
-                    '"data-rx-dialog-trigger":""',
-                    '"data-state":"closed"',
-                ],
-                "children": [
-                    {
-                        "name": '"button"',
-                        "props": [
-                            'onClick:((_e) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : (() => (console?.["log"]("pressed"))), ["callback"] : null }), ({  })))], [_e], ({  }))))'
-                        ],
-                        "children": [{"contents": '"Open"'}],
-                    }
-                ],
-            },
-            {
-                "name": '"dialog"',
-                "props": [
-                    "className:sx_826e1f6eca_c",
-                    '"data-rx-popup":""',
-                    'id:"rx-dialog-2"',
-                    "onCancel:dialogEvent",
-                    "onClose:dialogEvent",
-                    "ref:((dialog) => dialogSync(dialog, null, null))",
-                ],
-                "children": [
-                    {
-                        "name": '"div"',
-                        "props": [
-                            "className:sx_18e4ad36e3_c",
-                            '"data-rx-dialog-pad":""',
-                        ],
-                        "children": [
-                            {
-                                "name": '"div"',
-                                "props": ["className:sx_41c452192b_c"],
-                                "children": [
-                                    {
-                                        "name": '"div"',
-                                        "props": [
-                                            "className:sx_71b84cd269_c",
-                                            '"data-rx-dialog-root":""',
-                                            "onClick:dialogClick",
-                                        ],
-                                        "children": [
-                                            {
-                                                "name": '"button"',
-                                                "props": [
-                                                    '"aria-controls":"rx-dialog-1"',
-                                                    '"aria-expanded":false',
-                                                    '"aria-haspopup":"dialog"',
-                                                    'command:"show-modal"',
-                                                    'commandfor:"rx-dialog-1"',
-                                                    '"data-rx-dialog-trigger":""',
-                                                    '"data-state":"closed"',
-                                                ],
-                                                "children": [{"contents": '"Inner"'}],
-                                            },
-                                            {
-                                                "name": '"dialog"',
-                                                "props": [
-                                                    "className:sx_826e1f6eca_c",
-                                                    '"data-rx-popup":""',
-                                                    'id:"rx-dialog-1"',
-                                                    "onCancel:dialogEvent",
-                                                    "onClose:dialogEvent",
-                                                    "ref:((dialog) => dialogSync(dialog, null, null))",
-                                                ],
-                                                "children": [
-                                                    {
-                                                        "name": '"div"',
-                                                        "props": [
-                                                            "className:sx_18e4ad36e3_c",
-                                                            '"data-rx-dialog-pad":""',
-                                                        ],
-                                                        "children": [
-                                                            {
-                                                                "name": '"div"',
-                                                                "props": [
-                                                                    "className:sx_41c452192b_c"
-                                                                ],
-                                                                "children": [
-                                                                    {
-                                                                        "contents": '"Inside"'
-                                                                    }
-                                                                ],
-                                                            }
-                                                        ],
-                                                    }
-                                                ],
-                                            },
-                                        ],
-                                    }
-                                ],
-                            }
-                        ],
-                    }
-                ],
-            },
-        ],
-    }
-
-
-def test_dialog_parts_alone(ui_plugin: UIPlugin):
-    """The parts of a dialog outside one render without its name."""
-    component = rx.el.div(
-        rx.ui.dialog.trigger(rx.el.button("Open")),
-        rx.ui.dialog.content(
-            rx.ui.dialog.title("Title"), rx.ui.dialog.description("About")
-        ),
-        rx.ui.dialog.close(rx.el.button("Close")),
-    )
-    assert component.render() == {
-        "name": '"div"',
-        "props": [],
-        "children": [
-            {
-                "name": '"button"',
-                "props": [
-                    '"aria-expanded":false',
-                    '"aria-haspopup":"dialog"',
-                    '"data-rx-dialog-trigger":""',
-                    '"data-state":"closed"',
-                ],
-                "children": [{"contents": '"Open"'}],
-            },
-            {
-                "name": '"dialog"',
-                "props": [
-                    "className:sx_826e1f6eca_c",
-                    '"data-rx-popup":""',
-                    "onCancel:dialogEvent",
-                    "onClose:dialogEvent",
-                    "ref:((dialog) => dialogSync(dialog, null, null))",
-                ],
-                "children": [
-                    {
-                        "name": '"div"',
-                        "props": [
-                            "className:sx_18e4ad36e3_c",
-                            '"data-rx-dialog-pad":""',
-                        ],
-                        "children": [
-                            {
-                                "name": '"div"',
-                                "props": ["className:sx_41c452192b_c"],
-                                "children": [
-                                    {
-                                        "name": '"h1"',
-                                        "props": ["className:sx_29271ef72f_c"],
-                                        "children": [{"contents": '"Title"'}],
-                                    },
-                                    {
-                                        "name": '"p"',
-                                        "props": ["className:sx_9b5373509f_c"],
-                                        "children": [{"contents": '"About"'}],
-                                    },
-                                ],
-                            }
-                        ],
-                    }
-                ],
-            },
-            {
-                "name": '"button"',
-                "props": ['"data-rx-dialog-close":""'],
-                "children": [{"contents": '"Close"'}],
-            },
-        ],
-    }
+DIALOG = "@ui-sdk/react@0.1.0-beta.17/dialog"
 
 
 class DialogState(rx.State):
     """What a dialog is bound to."""
 
-    shown: bool = False
+    open: bool = False
 
     @rx.event
-    def set_shown(self, shown: bool):
+    def set_open(self, open: bool):
         """Follow the dialog.
 
         Args:
-            shown: Whether it is open.
+            open: Whether it is open.
         """
-        self.shown = shown
-
-    @rx.event
-    def note(self):
-        """Hear that something happened to the dialog."""
+        self.open = open
 
 
-def test_dialog_bound_to_state(ui_plugin: UIPlugin):
-    """A dialog bound to state hands its script its state and what it does when it is asked to open or close, and its trigger commands nothing."""
-    name = DialogState.get_full_name()
+def test_dialog(ui_plugin: UIPlugin):
+    """A dialog is the parts of UI SDK: a backdrop over the page, and its content, the panel.
+
+    The trigger and the close button render as their child, the title as a
+    heading of the first level, and the root renders no element.
+    """
     component = rx.ui.dialog.root(
         rx.ui.dialog.trigger(rx.el.button("Open")),
         rx.ui.dialog.content(
+            rx.ui.dialog.title("Title"),
+            rx.ui.dialog.description("Text"),
+            rx.ui.dialog.close(rx.el.button("Close")),
+            size="2",
+        ),
+        default_open=True,
+    )
+    assert component.render() == {
+        "name": "Dialog",
+        "props": ["defaultOpen:true"],
+        "children": [
+            {
+                "name": "DialogTrigger",
+                "props": ['render:(jsx("button", ({}), "Open"))'],
+                "children": [],
+            },
+            {
+                "name": "Fragment",
+                "props": [],
+                "children": [
+                    {
+                        "name": "DialogBackdrop",
+                        "props": ["className:sx_dd9768c199_c"],
+                        "children": [],
+                    },
+                    {
+                        "name": "DialogContent",
+                        "props": ["className:sx_b7708e6de5_c"],
+                        "children": [
+                            {
+                                "name": "DialogTitle",
+                                "props": [
+                                    "className:sx_29271ef72f_c",
+                                    'render:(jsx("h1", ({})))',
+                                ],
+                                "children": [{"contents": '"Title"'}],
+                            },
+                            {
+                                "name": "DialogDescription",
+                                "props": ["className:sx_9b5373509f_c"],
+                                "children": [{"contents": '"Text"'}],
+                            },
+                            {
+                                "name": "DialogClose",
+                                "props": ['render:(jsx("button", ({}), "Close"))'],
+                                "children": [],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    }
+
+
+def test_dialog_bound_to_state(ui_plugin: UIPlugin):
+    """A dialog bound to state takes whether it is open from it.
+
+    The events Radix fires on the content are called by the reason UI SDK
+    gives for a change of the dialog.
+    """
+    component = rx.ui.dialog.root(
+        rx.ui.dialog.content(
             "x",
-            on_escape_key_down=DialogState.note,
-            on_interact_outside=DialogState.note,
+            on_escape_key_down=DialogState.set_open(False),
+            on_open_auto_focus=rx.console_log("in"),
         ),
-        open=DialogState.shown,
-        on_open_change=DialogState.set_shown,
+        open=DialogState.open,
+        on_open_change=DialogState.set_open,
     )
-    rendered = component.render()
-    assert rendered["props"] == [
-        "className:sx_71b84cd269_c",
-        '"data-rx-dialog-root":""',
-        "onClick:dialogClick",
-    ]
-    trigger, dialog = rendered["children"]
-    assert trigger["props"] == [
-        '"aria-controls":"rx-dialog-1"',
-        '"aria-expanded":false',
-        '"aria-haspopup":"dialog"',
-        '"data-rx-dialog-trigger":""',
-        '"data-state":"closed"',
-    ]
-    note = (
-        f'((...args) => (addEvents([(ReflexEvent("{name}.note", ({{  }}), '
-        "({  })))], args, ({  }))))"
+    handler = (
+        '"reflex___state____state.tests___units___reflex_components_ui___'
+        'components___test_dialog____dialog_state.set_open"'
     )
-    assert dialog["props"] == [
-        "className:sx_826e1f6eca_c",
-        '"data-rx-popup":""',
-        'id:"rx-dialog-1"',
-        "onCancel:dialogEvent",
-        "onClose:dialogEvent",
+    assert component.render()["props"] == [
         (
-            f"ref:((dialog) => dialogSync(dialog, {DialogState.shown!s}, ({{ open: "
-            f'((_ev_0) => (addEvents([(ReflexEvent("{name}.set_shown", '
-            '({ ["shown"] : _ev_0 }), ({  })))], [_ev_0], ({  })))), '
-            f"escape: {note}, interact: {note} }})))"
+            "onOpenChange:((value, details) => { const change = ((_ev_0) => "
+            f'(addEvents([(ReflexEvent({handler}, ({{ ["open"] : _ev_0 }}), '
+            "({  })))], [_ev_0], ({  })))), openAutoFocus = ((...args) => "
+            '(addEvents([(ReflexEvent("_call_function", ({ ["function"] : '
+            '(() => (console?.["log"]("in"))), ["callback"] : null }), ({  })))], '
+            "args, ({  })))), closeAutoFocus = undefined, escape = ((...args) => "
+            f'(addEvents([(ReflexEvent({handler}, ({{ ["open"] : false }}), '
+            "({  })))], args, ({  })))), outside = undefined, interact = undefined; "
+            'if (details?.reason === "escape-key") escape?.(); '
+            'if (details?.reason === "outside-press") { outside?.(); interact?.(); } '
+            "change?.(value); if (value) openAutoFocus?.(); else closeAutoFocus?.(); })"
+        ),
+        (
+            "open:reflex___state____state__tests___units___reflex_components_ui___"
+            "components___test_dialog____dialog_state.open_rx_state_"
         ),
     ]
 
 
-def test_dialog_imports_its_script(ui_plugin: UIPlugin):
-    """A page with a dialog loads the script of a dialog, and no other."""
+def test_dialog_trigger_keeps_the_styles_of_its_child(
+    ui_plugin: UIPlugin, compiled: Callable[[Any], Any]
+):
+    """The element a trigger renders as is styled by the page, as a child is."""
+    trigger = compiled(rx.ui.dialog.trigger(rx.ui.button("Open")))
+    (button,) = trigger._get_components_in_props()
+    assert trigger.render()["props"] == [
+        f'render:(jsx("button", ({{className:{button._emit().classes}}}), "Open"))'
+    ]
+    assert trigger._get_all_custom_code() == button._get_all_custom_code()
+
+
+def test_dialog_imports_ui_sdk(ui_plugin: UIPlugin):
+    """A page with a dialog imports its parts from UI SDK, pinned, and no script."""
     component = rx.ui.dialog.root(
         rx.ui.dialog.trigger(rx.el.button("Open")), rx.ui.dialog.content("x")
     )
     imports = component._get_all_imports()
     assert {
-        module: names for module, names in imports.items() if "behaviors" in module
+        module: names
+        for module, names in imports.items()
+        if "ui-sdk" in module or "behaviors" in module
     } == {
-        "$/reflex-ui/behaviors/dialog.js": [
-            ImportVar(tag="dialogClick"),
-            ImportVar(tag="dialogSync"),
-            ImportVar(tag="dialogEvent"),
+        "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
+        DIALOG: [
+            ImportVar(tag="Dialog"),
+            ImportVar(tag="DialogTrigger"),
+            ImportVar(tag="DialogBackdrop"),
+            ImportVar(tag="DialogContent"),
         ],
     }
 

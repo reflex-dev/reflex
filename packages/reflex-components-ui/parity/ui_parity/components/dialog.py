@@ -107,15 +107,25 @@ def close_dialog(page: Page, target: Locator, point: Point) -> None:
 # the page, an overlay around a panel; rx.ui renders a native dialog, which
 # draws the overlay with its ::before, around a panel.
 _RADIX = ".rt-BaseDialogContent"
+# The parts of rx.ui.dialog are those of UI SDK: its content is the panel,
+# and its backdrop what is drawn over the page.
+_UI = "[data-slot=dialog-content][data-open]"
 PARTS = {
-    "overlay": (in_page(".rt-BaseDialogOverlay::before"), "dialog[open]::before"),
-    "content": (in_page(_RADIX), "dialog[open] > div > div"),
-    "title": (in_page(f"{_RADIX} h1"), "dialog[open] h1"),
-    "description": (in_page(f"{_RADIX} p"), "dialog[open] p"),
-    "close": (in_page(f"{_RADIX} button"), "dialog[open] button"),
+    "overlay": (
+        in_page(".rt-BaseDialogOverlay::before"),
+        "[data-slot=dialog-backdrop]",
+    ),
+    "content": (in_page(_RADIX), _UI),
+    "title": (in_page(f"{_RADIX} h1"), f"{_UI} h1"),
+    "description": (in_page(f"{_RADIX} p"), f"{_UI} p"),
+    "close": (in_page(f"{_RADIX} button"), f"{_UI} button"),
 }
 
-OPENED = State(enter=open_dialog, leave=close_dialog, matches="[data-state='open']")
+OPENED = State(
+    enter=open_dialog,
+    leave=close_dialog,
+    matches=":is([data-state='open'], [data-open])",
+)
 
 MATRIX = Matrix(
     component="dialog",

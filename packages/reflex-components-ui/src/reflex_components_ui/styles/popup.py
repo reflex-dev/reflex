@@ -158,3 +158,27 @@ def placements(default_offset: str = "0px") -> list[CompoundStyle]:
         }
         for side, align in _AREAS
     ]
+
+
+# What a popup of UI SDK has while it goes out: UI SDK keeps it open and in
+# the page until its transitions end.
+_ENDING = "[data-ending-style]"
+
+# A popup UI SDK places: it sets where, the side the popup ended up on and
+# the point of its anchor the popup opens from. The popup comes in from
+# that side, and goes out the way it came.
+SDK_PLACED: dict[str, Any] = {
+    "transform_origin": "var(--transform-origin)",
+    _FROM: {f"[data-side='{side}']": entry for side, entry in _ENTRY.items()},
+    "opacity": {"default": 1, "@starting-style": 0, _ENDING: 0},
+    "transform": {
+        "default": "none",
+        "@starting-style": f"var({_FROM})",
+        _ENDING: f"var({_FROM})",
+    },
+    "transition_property": "opacity, transform",
+    "transition_duration": {
+        "default": "0s",
+        _MOTION: {"default": "160ms", _ENDING: "100ms"},
+    },
+}
