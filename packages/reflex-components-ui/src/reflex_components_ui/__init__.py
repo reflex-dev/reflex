@@ -18,6 +18,7 @@ _SUBMOD_ATTRS: lazy_loader.SubmodAttrsType = {
     "components.checkbox": ["checkbox"],
     "components.checkbox_cards": ["checkbox_cards"],
     "components.checkbox_group": ["checkbox_group"],
+    "components.color_mode": ["color_mode"],
     "components.data_list": ["data_list"],
     "components.context_menu": ["context_menu"],
     "components.dialog": ["dialog"],
