@@ -765,6 +765,7 @@ one run:
 | `total_raw`, `total_gzip`, `total_brotli` | Every file of `.web/build/client` except compression sidecars. |
 | `chunks` | The `.js` files of `.web/build/client/assets`. |
 | `js_gzip`, `css_gzip` | Every `.js` and every `.css` file of the client build, each gzipped: the page weight every step of the `rx.ui` plan measured. |
+| `first_page_js_gzip` | The `.js` files a browser loads for `/`, each gzipped: the React Router manifest and the modules it lists for the entry, the root route and the index route, with their imports. Reflex loads them from inline code after the first paint, so `initial_*` does not see them. |
 | `js_files` | The `.js` files of the client build. |
 | `emotion_files` | The `.js` files whose name or code mentions Emotion (case-insensitive), the CSS-in-JS runtime a page of `rx.ui` needs none of. |
 | `build_time` | The wall time of the export, bun warm and the frontend packages installed into the fresh copy. Reported, not compared: one run. |
@@ -866,7 +867,7 @@ judged on, one directory whose app `PAGES_APP` selects:
 | App | What |
 | --- | --- |
 | `blank` | The blank template of `reflex init`, its plugins included (Radix Themes, Tailwind v4, the sitemap). |
-| `el_stateless` | A landing page of `rx.el` elements with inline styles, and no state. |
+| `el_stateless` | A landing page of `rx.el` elements with inline styles, and `enable_state=False`. |
 | `el_stateful` | The same with a sign-up form bound to a state, and no toast. |
 | `ui_button` | One `rx.ui.button`, with `UIPlugin` alone. |
 | `kitchen_sink_rx` | Every component `rx` and `rx.ui` both have (54), on one page, on Radix Themes in one accent. |

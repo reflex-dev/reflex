@@ -4,7 +4,7 @@ import reflex as rx
 
 import elements
 
-app = rx.App()
+app = rx.App(enable_state=False)
 app.add_page(
     lambda: elements.landing(rx.el.a("Get started", href="#docs")),
     route="/",
