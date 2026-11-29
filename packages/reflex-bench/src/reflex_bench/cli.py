@@ -207,7 +207,7 @@ def _estimate(bench: Benchmark, policy: Policy) -> float:
     Returns:
         Seconds, from the benchmark's ``estimate`` per sample.
     """
-    runs = policy.runs or (1 if bench.exact else policy.auto_runs(bench.estimate))
+    runs = policy.runs or bench.default_runs or policy.auto_runs(bench.estimate)
     return (bench.warmup + runs) * bench.estimate
 
 

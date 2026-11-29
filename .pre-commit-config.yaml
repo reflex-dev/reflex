@@ -36,10 +36,10 @@ repos:
   hooks:
   - id: hash-examples
     name: hash-examples
-    description: Update the examples/playground content hash as needed
+    description: Update the content hashes of the benchmarked examples as needed
     entry: uv run --no-sync python scripts/hash_examples.py
     language: system
-    files: ^(examples/playground/|scripts/hash_examples\.py$)
+    files: ^(examples/(playground|pages)/|scripts/hash_examples\.py$)
     pass_filenames: false
     require_serial: true
 - repo: local

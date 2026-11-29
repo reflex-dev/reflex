@@ -9,6 +9,8 @@ src = ["*"]
 [lint.extend-per-file-ignores]
 # rxconfig.py sits in the app root, which is not a package.
 "*/rxconfig.py" = ["INP001"]
+# A copy of the blank template of `reflex init`, kept as it is.
+"pages/blank/blank.py" = ["D103"]
 
 # Every package under packages/ whose import name is not `reflex`.
 [lint.flake8-tidy-imports.banned-api]
