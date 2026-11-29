@@ -1002,9 +1002,17 @@ class _Analysis:
                 kwargs[keyword.arg] = ast.literal_eval(keyword.value)
             except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
                 continue
-        message = _probe(names, _literal_args(node), _freeze(kwargs), in_state=True)
+        args = _literal_args(node)
+        message = _probe(names, args, _freeze(kwargs), in_state=True)
         if message is None:
-            return False
+            # A probe that failed for another reason tells nothing.
+            if _builds(names, args):
+                return False
+            message = (
+                f"rx.ui.{'.'.join(names)} does not build from the literal "
+                "children of the call, so whether it renders from state is "
+                "unknown."
+            )
         self.radix.append((node, f"rx.{'.'.join(names)}"))
         self.source.report(
             node,

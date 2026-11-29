@@ -253,6 +253,42 @@ def test_app_theme_with_names_stays(tmp_path: Path):
     ]
 
 
+def test_unchecked_state_component_stays(tmp_path: Path):
+    """A component built in a state that cannot be probed stays on rx.
+
+    The icon of the button is not a literal, so the probe builds the button
+    without a child, which rx.ui refuses: that tells nothing of whether it
+    renders from state, which it does not.
+
+    Args:
+        tmp_path: Where the app is written.
+    """
+    app = (
+        "import reflex as rx\n"
+        "\n"
+        "\n"
+        "class State(rx.State):\n"
+        "    @rx.var\n"
+        "    def like(self) -> rx.Component:\n"
+        '        return rx.icon_button(rx.icon("heart"))\n'
+    )
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "app.py").write_text(app)
+    (tmp_path / "rxconfig.py").write_text(
+        'import reflex as rx\n\nconfig = rx.Config(app_name="app")\n'
+    )
+    result = migrate.migrate([tmp_path])
+    _write(result)
+    assert _tree(tmp_path)["app/app.py"] == app
+    assert [item.format(tmp_path) for item in result.items] == [
+        (
+            "app/app.py:7:16: [state] rx.icon_button is built in a state, and "
+            "kept: rx.ui.icon_button does not build from the literal children "
+            "of the call, so whether it renders from state is unknown."
+        )
+    ]
+
+
 def test_reports_follow_the_allowlist():
     """The codemod reports every prop difference the parity allowlist records."""
     entries = allowlist.load().api
