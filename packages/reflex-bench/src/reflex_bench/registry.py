@@ -52,7 +52,7 @@ from reflex_bench.stats import unit_family
 if TYPE_CHECKING:
     from reflex_bench.context import Context
 
-SUITES = ("smoke", "pr", "daily", "macro", "all", "selftest")
+SUITES = ("smoke", "pr", "daily", "macro", "pages", "all", "selftest")
 SELFTEST_SUITE = "selftest"
 # ``all`` is implicit: every benchmark except the self-tests.
 _DECLARABLE_SUITES = tuple(suite for suite in SUITES if suite != "all")
@@ -223,6 +223,8 @@ class Benchmark:
             that suite is selected, e.g. one quick point for ``smoke``.
         metrics: The declared metrics.
         warmup: Untimed runs before the timed ones.
+        runs: The timed runs when ``--runs`` names none; ``None`` takes one run
+            of an exact benchmark and the automatic rule for the others.
         timeout: Seconds allowed for each prepare, sample and conclude call.
         setup_timeout: Seconds allowed for setup_cache, setup and cleanup.
         estimate: Rough seconds per sample, for ``list``.
@@ -241,6 +243,7 @@ class Benchmark:
     suite_params: dict[str, dict[str, tuple[Any, ...]]]
     metrics: dict[str, Metric]
     warmup: int
+    runs: int | None
     timeout: float
     setup_timeout: float
     estimate: float
@@ -261,6 +264,7 @@ class Benchmark:
         hidden_params: Mapping[str, Any] | None = None,
         suite_params: Mapping[str, Mapping[str, Sequence[Any]]] | None = None,
         warmup: int = 0,
+        runs: int | None = None,
         timeout: float = 60.0,
         setup_timeout: float = 600.0,
         estimate: float = 1.0,
@@ -279,6 +283,7 @@ class Benchmark:
             suite_params: Suite name to parameter values that replace the
                 declared ones when that suite is selected.
             warmup: Untimed runs before the timed ones.
+            runs: The timed runs when the policy names none.
             timeout: Seconds allowed for each prepare, sample and conclude call.
             setup_timeout: Seconds allowed for setup_cache, setup and cleanup.
             estimate: Rough seconds per sample.
@@ -347,6 +352,8 @@ class Benchmark:
             )
         if warmup < 0 or timeout <= 0 or setup_timeout <= 0 or estimate < 0:
             problems.append("warmup and estimate must be >= 0, timeouts > 0")
+        if runs is not None and runs < 1:
+            problems.append("runs must be >= 1")
         if min_version is not None:
             try:
                 Version(min_version)
@@ -368,6 +375,7 @@ class Benchmark:
             suite_params=narrowed,
             metrics=dict(metrics),
             warmup=warmup,
+            runs=runs,
             timeout=float(timeout),
             setup_timeout=float(setup_timeout),
             estimate=float(estimate),
@@ -384,6 +392,16 @@ class Benchmark:
             True when all metrics assume ``exact``.
         """
         return all(metric.assume == "exact" for metric in self.metrics.values())
+
+    @property
+    def default_runs(self) -> int | None:
+        """The timed runs when the policy names none.
+
+        Returns:
+            The declared ``runs``, else one for an exact benchmark, else
+            ``None``: the automatic rule.
+        """
+        return self.runs or (1 if self.exact else None)
 
     @property
     def param_names(self) -> set[str]:
@@ -610,6 +628,7 @@ def benchmark(
     hidden_params: Mapping[str, Any] | None = None,
     suite_params: Mapping[str, Mapping[str, Sequence[Any]]] | None = None,
     warmup: int = 0,
+    runs: int | None = None,
     timeout: float = 60.0,
     setup_timeout: float = 600.0,
     estimate: float = 1.0,
@@ -630,6 +649,8 @@ def benchmark(
         suite_params: Suite name to parameter values that replace the declared
             ones when that suite is selected, e.g. ``{"smoke": {"sessions": [10]}}``.
         warmup: Untimed runs before the timed ones.
+        runs: The timed runs when ``--runs`` names none, e.g. a fixed five for
+            a noisy measurement whose median is what counts.
         timeout: Seconds allowed for each prepare, sample and conclude call.
         setup_timeout: Seconds allowed for setup_cache, setup and cleanup.
         estimate: Rough seconds per sample, shown by ``list``.
@@ -652,6 +673,7 @@ def benchmark(
                 hidden_params=hidden_params,
                 suite_params=suite_params,
                 warmup=warmup,
+                runs=runs,
                 timeout=timeout,
                 setup_timeout=setup_timeout,
                 estimate=estimate,

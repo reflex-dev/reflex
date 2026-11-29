@@ -2,11 +2,12 @@
 
 import itertools
 from collections.abc import Callable
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from reflex_base.utils.imports import ImportVar
 from reflex_components_ui.components import _popup
+from reflex_components_ui.components.popover import PopoverContent
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import StyleError
 
@@ -64,7 +65,7 @@ def test_popover(
                     '"data-default-open":true',
                     '"data-rx-popup":""',
                     'id:"rx-popover-1"',
-                    "onBeforeToggle:popupBeforeToggle",
+                    "onBeforeToggle:((event) => { (popupEvent)(event); (popupBeforeToggle)(event); })",
                     "onBlur:popupEvent",
                     "onClick:popupEvent",
                     "onKeyDown:popupEvent",
@@ -197,7 +198,7 @@ def test_popover_with_an_id(ui_plugin: UIPlugin):
                             "className:sx_8dd6075b6b_c",
                             '"data-rx-popup":""',
                             'id:"panel"',
-                            "onBeforeToggle:popupBeforeToggle",
+                            "onBeforeToggle:((event) => { (popupEvent)(event); (popupBeforeToggle)(event); })",
                             "onBlur:popupEvent",
                             "onClick:popupEvent",
                             "onKeyDown:popupEvent",
@@ -216,7 +217,7 @@ def test_popover_with_an_id(ui_plugin: UIPlugin):
                 "props": [
                     "className:sx_8dd6075b6b_c",
                     '"data-rx-popup":""',
-                    "onBeforeToggle:popupBeforeToggle",
+                    "onBeforeToggle:((event) => { (popupEvent)(event); (popupBeforeToggle)(event); })",
                     "onBlur:popupEvent",
                     "onClick:popupEvent",
                     "onKeyDown:popupEvent",
@@ -277,7 +278,7 @@ def test_popover_bound_to_state(ui_plugin: UIPlugin):
         "className:sx_178ccdbf1d_c",
         '"data-rx-popup":""',
         'id:"rx-popover-1"',
-        "onBeforeToggle:popupBeforeToggle",
+        f"onBeforeToggle:((event) => {{ (((event) => popupEvent(event, {on})))(event); (popupBeforeToggle)(event); }})",
         f"onBlur:((event) => popupEvent(event, {on}))",
         f"onClick:((event) => popupEvent(event, {on}))",
         f"onKeyDown:((event) => popupEvent(event, {on}))",
@@ -307,6 +308,16 @@ def test_popover_imports_its_script(ui_plugin: UIPlugin):
     }
 
 
+# The sides of a popover, in the order of the Literal its field holds: Var
+# caches its aliases with Literals that differ only in order as equal, so the
+# field gets the order of whichever module wrote Var of these four values first.
+SIDES = get_args(get_args(PopoverContent.get_fields()["side"].annotated_type)[0])
+
+
+def test_popover_has_four_sides():
+    assert sorted(SIDES) == ["bottom", "left", "right", "top"]
+
+
 @pytest.mark.parametrize(
     ("create", "message"),
     [
@@ -319,10 +330,9 @@ def test_popover_imports_its_script(ui_plugin: UIPlugin):
         ),
         (
             lambda: rx.ui.popover.content(side="above"),  # pyright: ignore[reportArgumentType]
-            (
-                'rx.ui.popover_content: unknown side "above". The values are "top", '
-                '"right", "bottom", "left".'
-            ),
+            'rx.ui.popover_content: unknown side "above". The values are '
+            + ", ".join(f'"{side}"' for side in SIDES)
+            + ".",
         ),
     ],
 )

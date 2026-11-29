@@ -50,6 +50,7 @@ from reflex_base.utils.imports import ImportVar
 from reflex_base.utils.types import ASGIApp, Receive, Scope, Send
 from reflex_base.vars.base import computed_var
 from reflex_components_core.base.bare import Bare
+from reflex_components_core.base.error_boundary import ErrorBoundary as Boundary
 from reflex_components_core.base.fragment import Fragment
 from reflex_components_core.core import _upload as upload_module
 from reflex_components_core.core.upload import selected_files
@@ -83,6 +84,7 @@ from reflex.app import (
     _SocketSession,
     default_overlay_component,
 )
+from reflex.compiler import compiler
 from reflex.compiler.compiler import (
     _compile_app,
     _compile_contexts,
@@ -2664,12 +2666,14 @@ def compile_page_context_for_app_wraps(component: Component):
 def compile_app_root_from_page_wraps(
     app: App,
     page_app_wrap_components: dict[tuple[int, str], Component],
+    dynamic_components: bool = True,
 ) -> str:
     """Render app-root code from an app and pre-collected page app wraps.
 
     Args:
         app: The app whose root wrapper chain should be compiled.
         page_app_wrap_components: The app wraps collected from page compilation.
+        dynamic_components: Whether the app renders a dynamic component.
 
     Returns:
         The generated app root source.
@@ -2678,7 +2682,9 @@ def compile_app_root_from_page_wraps(
         app._app_root(_resolve_app_wrap_components(app, page_app_wrap_components)),
         CompileContext(pages=[], hooks=CompilerHooks()),
     )
-    return _compile_app(app_root)
+    return _compile_app(
+        app_root, dynamic_components=dynamic_components, stateful=app._state is not None
+    )
 
 
 @pytest.mark.parametrize(
@@ -3325,15 +3331,19 @@ def test_stateful_app_wrap_is_memoized(
 def test_app_wrap_event_hook_requires_state_providers(mocker: MockerFixture) -> None:
     """App-root chain components with event triggers pull state/event providers.
 
-    The default error boundary's fallback render contains a Copy button.
-    The button has an ``on_click`` handler, so the page collector pulls
-    ``StateProvider`` and ``EventLoopProvider`` into the app root via the
-    event-trigger app-wrap path. ``addEvents`` itself reaches its call
-    sites through the module-level import — no ``useContext`` hoist.
+    An error boundary given a handler pulls ``StateProvider`` and
+    ``EventLoopProvider`` into the app root via the event-trigger app-wrap
+    path. ``addEvents`` itself reaches its call sites through the
+    module-level import — no ``useContext`` hoist.
     """
     conf = rx.Config(app_name="testing")
     mocker.patch("reflex_base.config._get_config", return_value=conf)
     app = App(theme=None, enable_state=False)
+    app.app_wraps = {
+        (55, "ErrorBoundary"): lambda stateful: Boundary.create(
+            on_error=rx.console_log("caught")
+        )
+    }
 
     root_contents = compile_app_root_from_page_wraps(app, {})
 
@@ -3396,30 +3406,43 @@ def _imports(code: str) -> list[str]:
 
 
 def test_stateless_app_imports_no_backend_connection(mocker: MockerFixture) -> None:
-    """An app without state imports neither the socket nor the toaster.
+    """An app without state imports neither the socket, the toaster nor the event runtime.
 
-    A toast call in a page adds the toaster, and nothing else.
+    Its root and context module load no utils/state.js, unless it renders a
+    dynamic component; a toast call in a page adds the toaster, and the
+    providers of its event loop, which run without utils/state.js.
     """
     conf = rx.Config(app_name="testing")
     mocker.patch("reflex_base.config._get_config", return_value=conf)
     mocker.patch("reflex.compiler.compiler.is_prod_mode", return_value=True)
     app = App(theme=None, enable_state=False)
-    app_wrap_imports = [
-        'import {Fragment,StrictMode,createElement as jsx,useEffect} from "react"',
-        'import {EventLoopProvider,StateProvider} from "$/utils/context"',
-        (
-            "import {Errorboundary_errorboundary_<hash>} "
-            'from "$/utils/components/Errorboundary_errorboundary_<hash>"'
-        ),
+    stateless_root_template_imports = [
+        line
+        for line in APP_ROOT_TEMPLATE_IMPORTS
+        if line != 'import * as utils_state from "$/utils/state";'
     ]
 
-    assert _imports(compile_app_root_from_page_wraps(app, {})) == [
-        *app_wrap_imports,
+    assert _imports(
+        compile_app_root_from_page_wraps(app, {}, dynamic_components=False)
+    ) == [
+        'import {Fragment,StrictMode,createElement as jsx,useEffect} from "react"',
+        'import {ErrorBoundary} from "react-error-boundary"',
+        'import {Link as ReactRouterLink} from "react-router"',
+        *stateless_root_template_imports,
+    ]
+    # A dynamic component is evaluated with the event runtime on the window.
+    assert _imports(
+        compile_app_root_from_page_wraps(app, {}, dynamic_components=True)
+    ) == [
+        'import {Fragment,StrictMode,createElement as jsx,useEffect} from "react"',
+        'import {ErrorBoundary} from "react-error-boundary"',
+        'import {Link as ReactRouterLink} from "react-router"',
         *APP_ROOT_TEMPLATE_IMPORTS,
     ]
     assert _imports(_compile_contexts(None, None)) == [
         'import { useContext, useMemo, useState, createElement, useEffect } from "react"',
-        'import { applyDelta, useEventLoop, refs } from "$/utils/state"',
+        'import { refs } from "$/utils/refs"',
+        'import { useLocalEventLoop as useEventLoop } from "$/utils/event_loop"',
         (
             "import { ColorModeContext, UploadFilesContext, DispatchContext, "
             "EventLoopContext, StateStoreContext, registerApp, eventLoop } "
@@ -3432,11 +3455,35 @@ def test_stateless_app_imports_no_backend_connection(mocker: MockerFixture) -> N
         "MemoizedToastProvider", _compile_app.__module__
     )
     assert _imports(
-        compile_app_root_from_page_wraps(app, collect_subtree_app_wraps(toast_page))
+        compile_app_root_from_page_wraps(
+            app, collect_subtree_app_wraps(toast_page), dynamic_components=False
+        )
     ) == [
-        *app_wrap_imports,
+        'import {Fragment,StrictMode,createElement as jsx,useEffect} from "react"',
+        'import {EventLoopProvider,StateProvider} from "$/utils/context"',
+        'import {ErrorBoundary} from "react-error-boundary"',
+        'import {Link as ReactRouterLink} from "react-router"',
         f'import {{{toast_symbol}}} from "$/app_components/reflex/compiler/compiler"',
-        *APP_ROOT_TEMPLATE_IMPORTS,
+        *stateless_root_template_imports,
+    ]
+
+
+def test_a_page_imports_the_event_runtime_only_with_an_event_handler():
+    """A page registers the ref of an element with an id without the event runtime."""
+    quiet = rx.el.div(
+        rx.el.section("Docs", id="docs"), rx.el.a("Pricing", href="/pricing")
+    )
+    assert _imports(compiler.compile_page("quiet", quiet)[1]) == [
+        'import {useRegisteredRef} from "$/utils/refs"',
+        'import {Link as ReactRouterLink} from "react-router"',
+        'import {Fragment,createElement as jsx,useEffect} from "react"',
+    ]
+    handler = rx.el.button("Go", id="go", on_click=rx.redirect("/quiet"))
+    assert _imports(compiler.compile_page("handler", handler)[1]) == [
+        'import {useRegisteredRef} from "$/utils/refs"',
+        'import {addEvents} from "$/utils/context"',
+        'import {ReflexEvent,applyEventActions} from "$/utils/state"',
+        'import {Fragment,createElement as jsx,useEffect} from "react"',
     ]
 
 
@@ -3474,14 +3521,15 @@ def test_stateful_app_imports_the_backend_connection(mocker: MockerFixture) -> N
 
     assert _imports(compile_app_root_from_page_wraps(app, {})) == [
         *app_wrap_imports,
-        'import {refs} from "$/utils/state"',
+        'import {refs} from "$/utils/refs"',
         'import plainToast from "$/utils/helpers/plain_toast"',
         overlay_import,
         *APP_ROOT_TEMPLATE_IMPORTS,
     ]
     assert _imports(_compile_contexts(app._state, None)) == [
         'import { useContext, useMemo, useState, createElement, useEffect } from "react"',
-        'import { applyDelta, ReflexEvent, refs } from "$/utils/state"',
+        'import { applyDelta, ReflexEvent } from "$/utils/state"',
+        'import { refs } from "$/utils/refs"',
         'import { hydrateClientStorage, useEventLoop } from "$/utils/socket"',
         (
             "import { ColorModeContext, UploadFilesContext, DispatchContext, "

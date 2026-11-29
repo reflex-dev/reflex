@@ -245,6 +245,22 @@ def libraries_in_scripts(scripts: Mapping[str, str]) -> dict[str, bool]:
     }
 
 
+# A string of utils/state.js that minifying keeps and no other module holds.
+EVENT_RUNTIME_MARKER = "//__reflex_evaluate:"
+
+
+def holds_event_runtime(scripts: Mapping[str, str]) -> bool:
+    """Find whether scripts hold the event runtime, utils/state.js.
+
+    Args:
+        scripts: The source of each script, by its name or URL.
+
+    Returns:
+        Whether any script contains it.
+    """
+    return any(EVENT_RUNTIME_MARKER in body for body in scripts.values())
+
+
 def record_scripts(page: Page) -> dict[str, str]:
     """Record the source of every script a page loads from now on.
 

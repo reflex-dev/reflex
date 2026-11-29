@@ -270,6 +270,7 @@ class PopupContent(PopupPart):
         "popup",
         "popupSync",
         "popupEvent",
+        "onBeforeToggle",
         "onToggle",
         "onKeyDown",
         "onClick",

@@ -159,7 +159,7 @@ def test_select(
                     'className:sx_a9c2b0afeb_c + " " + reflexUIClasses_f97593a337',
                     '"data-rx-popup":""',
                     'id:"rx-select-2"',
-                    "onBeforeToggle:popupBeforeToggle",
+                    "onBeforeToggle:((event) => { (selectToggle)(event); (popupBeforeToggle)(event); })",
                     "onToggle:selectToggle",
                     'popover:"auto"',
                     'role:"listbox"',
@@ -806,7 +806,7 @@ def test_select_of_a_list(
                     'className:sx_070d48041b_c + " " + reflexUIClasses_e201574881',
                     '"data-rx-popup":""',
                     'id:"rx-select-2"',
-                    "onBeforeToggle:popupBeforeToggle",
+                    "onBeforeToggle:((event) => { (selectToggle)(event); (popupBeforeToggle)(event); })",
                     "onToggle:selectToggle",
                     'popover:"auto"',
                     'role:"listbox"',
@@ -1494,7 +1494,12 @@ def test_select_bound_to_state(ui_plugin: UIPlugin):
         "className:sx_eeb5a9fe4b_c",
         '"data-rx-popup":""',
         'id:"rx-select-1"',
-        "onBeforeToggle:popupBeforeToggle",
+        (
+            "onBeforeToggle:((event) => { (((event) => selectToggle(event, ({ "
+            f"open: {_event('set_is_open', 'is_open')}, "
+            f"close: {closed}, escape: {closed}, outside: {closed} }}))))(event); "
+            "(popupBeforeToggle)(event); })"
+        ),
         (
             "onToggle:((event) => selectToggle(event, ({ "
             f"open: {_event('set_is_open', 'is_open')}, "

@@ -1276,6 +1276,194 @@ def test_layout_props_are_merged_under_the_style():
             {"gapp": "2"},
             'rx.ui.flex: unknown layout prop "gapp". Did you mean "gap"?',
         ),
+        (
+            "rx.ui.box",
+            {"m": "2"},
+            None,
+            (
+                'rx.ui.box: "m" is not a CSS property, and rx.box ignores it '
+                'too. Use margin="var(--space-2)" (or rx.ui.tokens.space[2]) for '
+                'the spacing Radix\'s m="2" means.'
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"mx": "2"},
+            None,
+            (
+                'rx.ui.box: "mx" is not a CSS property, and rx.box ignores it '
+                'too. Use margin_x="var(--space-2)" (or rx.ui.tokens.space[2]) for '
+                'the spacing Radix\'s mx="2" means.'
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"my": "2"},
+            None,
+            (
+                'rx.ui.box: "my" is not a CSS property, and rx.box ignores it '
+                'too. Use margin_y="var(--space-2)" (or rx.ui.tokens.space[2]) for '
+                'the spacing Radix\'s my="2" means.'
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"mt": "2"},
+            None,
+            (
+                'rx.ui.box: "mt" is not a CSS property, and rx.box ignores it '
+                'too. Use margin_top="var(--space-2)" (or rx.ui.tokens.space[2]) for '
+                'the spacing Radix\'s mt="2" means.'
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"mr": "2"},
+            None,
+            (
+                'rx.ui.box: "mr" is not a CSS property, and rx.box ignores it '
+                'too. Use margin_right="var(--space-2)" (or rx.ui.tokens.space[2]) for '
+                'the spacing Radix\'s mr="2" means.'
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"mb": "2"},
+            None,
+            (
+                'rx.ui.box: "mb" is not a CSS property, and rx.box ignores it '
+                'too. Use margin_bottom="var(--space-2)" (or rx.ui.tokens.space[2]) for '
+                'the spacing Radix\'s mb="2" means.'
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"ml": "2"},
+            None,
+            (
+                'rx.ui.box: "ml" is not a CSS property, and rx.box ignores it '
+                'too. Use margin_left="var(--space-2)" (or rx.ui.tokens.space[2]) for '
+                'the spacing Radix\'s ml="2" means.'
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"p": "2"},
+            None,
+            (
+                'rx.ui.box: "p" is not a CSS property, and rx.box ignores it '
+                'too. Use padding="var(--space-2)" (or rx.ui.tokens.space[2]) for '
+                'the spacing Radix\'s p="2" means.'
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"px": "2"},
+            None,
+            (
+                'rx.ui.box: "px" is not a CSS property, and rx.box ignores it '
+                'too. Use padding_x="var(--space-2)" (or rx.ui.tokens.space[2]) for '
+                'the spacing Radix\'s px="2" means.'
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"py": "2"},
+            None,
+            (
+                'rx.ui.box: "py" is not a CSS property, and rx.box ignores it '
+                'too. Use padding_y="var(--space-2)" (or rx.ui.tokens.space[2]) for '
+                'the spacing Radix\'s py="2" means.'
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"pt": "2"},
+            None,
+            (
+                'rx.ui.box: "pt" is not a CSS property, and rx.box ignores it '
+                'too. Use padding_top="var(--space-2)" (or rx.ui.tokens.space[2]) for '
+                'the spacing Radix\'s pt="2" means.'
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"pr": "2"},
+            None,
+            (
+                'rx.ui.box: "pr" is not a CSS property, and rx.box ignores it '
+                'too. Use padding_right="var(--space-2)" (or rx.ui.tokens.space[2]) for '
+                'the spacing Radix\'s pr="2" means.'
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"pb": "2"},
+            None,
+            (
+                'rx.ui.box: "pb" is not a CSS property, and rx.box ignores it '
+                'too. Use padding_bottom="var(--space-2)" (or rx.ui.tokens.space[2]) for '
+                'the spacing Radix\'s pb="2" means.'
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"pl": "2"},
+            None,
+            (
+                'rx.ui.box: "pl" is not a CSS property, and rx.box ignores it '
+                'too. Use padding_left="var(--space-2)" (or rx.ui.tokens.space[2]) for '
+                'the spacing Radix\'s pl="2" means.'
+            ),
+        ),
+        (
+            "rx.ui.separator",
+            {"my": "-3"},
+            None,
+            (
+                'rx.ui.separator: "my" is not a CSS property, and rx.separator '
+                'ignores it too. Use margin_y="calc(-1 * var(--space-3))" for the '
+                'spacing Radix\'s my="-3" means.'
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"m": "0"},
+            None,
+            (
+                'rx.ui.box: "m" is not a CSS property, and rx.box ignores it too. '
+                'Use margin="0" for the spacing Radix\'s m="0" means.'
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"px": "10px"},
+            None,
+            (
+                'rx.ui.box: "px" is not a CSS property, and rx.box ignores it too. '
+                'Use padding_x="10px" for the spacing Radix\'s px="10px" means.'
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"_hover": {"mt": "1"}},
+            None,
+            (
+                'rx.ui.box: "mt" is not a CSS property, and rx.box ignores it too. '
+                'Use margin_top="var(--space-1)" (or rx.ui.tokens.space[1]) for '
+                'the spacing Radix\'s mt="1" means.'
+            ),
+        ),
+        (
+            "rx.ui.box",
+            {"p": {"initial": "1", "md": "3"}},
+            None,
+            (
+                'rx.ui.box: "p" is not a CSS property, and rx.box ignores it too. '
+                "Use padding, which takes any CSS value: step N of the spacing "
+                'scale of Radix is "var(--space-N)", or rx.ui.tokens.space[N].'
+            ),
+        ),
     ],
 )
 def test_errors(name: str, style: Any, layout: Any, message: str):

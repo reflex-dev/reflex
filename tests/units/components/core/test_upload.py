@@ -415,7 +415,7 @@ def test_upload_files_event_uses_shared_selection(
     data = files._get_all_var_data()
     assert data is not None
     assert not data.hooks
-    assert any(imp.tag == "refs" for imp in dict(data.imports)["$/utils/state"])
+    assert any(imp.tag == "refs" for imp in dict(data.imports)["$/utils/refs"])
 
 
 def test_upload_files_preserves_dynamic_id_metadata():

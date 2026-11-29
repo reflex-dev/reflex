@@ -459,6 +459,7 @@ class MenuContent(PopupContent):
         "menu",
         "menuSync",
         "menuEvent",
+        "onBeforeToggle",
         "onToggle",
         "onKeyDown",
         "onClick",

@@ -10,7 +10,12 @@ from reflex_base.config import get_config
 from reflex_base.constants import Endpoint
 
 from reflex.testing import AppHarness, AppHarnessProd
-from tests.integration.utils import built_scripts, libraries_in_scripts, record_scripts
+from tests.integration.utils import (
+    built_scripts,
+    holds_event_runtime,
+    libraries_in_scripts,
+    record_scripts,
+)
 
 
 def StatelessApp():
@@ -57,9 +62,22 @@ def StatelessApp():
             rx.el.button("Back", id="back", on_click=rx.redirect("/")),
         )
 
+    def quiet():
+        """A page with no event handler: an element with an id, and a link.
+
+        Returns:
+            The page.
+        """
+        return rx.el.div(
+            rx.heading("A quiet page"),
+            rx.el.section("Docs", id="docs"),
+            rx.el.a("Home", href="/", id="home"),
+        )
+
     app = rx.App(enable_state=False)
     app.add_page(index)
     app.add_page(other, route="/other")
+    app.add_page(quiet, route="/quiet")
 
 
 @pytest.fixture(scope="module")
@@ -177,6 +195,40 @@ def test_stateless_app_runs_without_the_state_runtime(
         "universal-cookie": False,
         "sonner": False,
     }
+
+
+def test_a_page_without_event_handlers_loads_no_event_runtime(
+    stateless_app: AppHarness, page: Page
+):
+    """A page with no event handler loads no event runtime; the next page does.
+
+    Its link leads, without a reload, to a page whose client-side handlers
+    load the runtime and run.
+
+    Args:
+        stateless_app: A harness for testing the stateless app.
+        page: A Playwright page.
+    """
+    assert stateless_app.frontend_url is not None
+    page_errors: list[str] = []
+    page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+    scripts = record_scripts(page)
+
+    page.goto(stateless_app.frontend_url.rstrip("/") + "/quiet")
+    expect(page.get_by_role("heading")).to_have_text("A quiet page")
+    page.wait_for_load_state("networkidle")
+    assert scripts
+    assert holds_event_runtime(scripts) is False
+
+    page.locator("#home").click()
+    expect(page.get_by_role("heading")).to_have_text("This is a stateless app")
+    expect(page.locator("#count")).to_have_text("0")
+    page.locator("#count").click()
+    expect(page.locator("#count")).to_have_text("1")
+    page.locator("#fill").click()
+    expect(page.locator("#field")).to_have_value("filled in")
+    assert holds_event_runtime(scripts) is True
+    assert page_errors == []
 
 
 def test_stateless_build_contains_no_state_runtime(stateless_app: AppHarness):

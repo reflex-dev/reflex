@@ -121,6 +121,8 @@ CONTRACT = Contract(
             "label", as_="label", id="label", custom_attrs={"htmlFor": "field"}
         ),
         rx.el.input(id="field"),
+        namespace.text("named", as_="label", id="named", html_for="other"),
+        rx.el.input(id="other"),
     ),
 )
 
@@ -143,3 +145,9 @@ def _without_javascript(run: Run) -> None:
 def _label(run: Run) -> None:
     run.page.locator("#label").click()
     assert run.page.evaluate("document.activeElement.id") == "field"
+
+
+@CONTRACT.step("as a label, html_for names its field", on=HYDRATED)
+def _html_for(run: Run) -> None:
+    run.page.locator("#named").click()
+    assert run.page.evaluate("document.activeElement.id") == "other"

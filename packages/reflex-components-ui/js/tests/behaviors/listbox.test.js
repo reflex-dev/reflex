@@ -69,14 +69,15 @@ function build({
   trigger.addEventListener("click", () => {
     if (!trigger.matches(":disabled")) popup.togglePopover();
   });
-  popup.addEventListener("toggle", (event) =>
-    selectToggle(/** @type {any} */ (event), {
-      open: (open) => heard.push(`open ${open}`),
-      close: () => heard.push("close"),
-      escape: () => heard.push("escape"),
-      outside: () => heard.push("outside"),
-    }),
-  );
+  for (const type of ["beforetoggle", "toggle"])
+    popup.addEventListener(type, (event) =>
+      selectToggle(/** @type {any} */ (event), {
+        open: (open) => heard.push(`open ${open}`),
+        close: () => heard.push("close"),
+        escape: () => heard.push("escape"),
+        outside: () => heard.push("outside"),
+      }),
+    );
   holder.addEventListener("input", () => heard.push(`change ${holder.value}`));
   syncSelect(holder);
 }
@@ -143,7 +144,7 @@ function focused() {
   return document.activeElement?.getAttribute("data-value");
 }
 
-beforeAll(installPopover);
+beforeAll(() => installPopover());
 
 beforeEach(() => {
   document.body.innerHTML = "";
@@ -482,9 +483,22 @@ test("a list says what closed it", () => {
 
 test("a list without anything to call is followed all the same", () => {
   build();
-  selectToggle({ currentTarget: popup, newState: "open" });
-  expect(focused()).toBe("apple");
-  selectToggle({ currentTarget: popup, newState: "closed" });
+  selectToggle({
+    type: "beforetoggle",
+    currentTarget: popup,
+    newState: "open",
+  });
+  popup.showPopover();
+  selectToggle({ type: "toggle", currentTarget: popup, newState: "open" });
+  expect([focused(), trigger.getAttribute("aria-expanded")]).toEqual([
+    "apple",
+    "true",
+  ]);
+  selectToggle({
+    type: "beforetoggle",
+    currentTarget: popup,
+    newState: "closed",
+  });
   expect(document.activeElement).toBe(trigger);
 });
 

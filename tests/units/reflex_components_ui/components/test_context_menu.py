@@ -63,7 +63,7 @@ def test_context_menu(
                             "className:sx_5dd7216c67_c",
                             '"data-rx-popup":""',
                             'id:"rx-context-menu-1"',
-                            "onBeforeToggle:popupBeforeToggle",
+                            "onBeforeToggle:((event) => { (menuEvent)(event); (popupBeforeToggle)(event); })",
                             "onBlur:menuEvent",
                             "onClick:menuEvent",
                             "onKeyDown:menuEvent",

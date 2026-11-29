@@ -17,7 +17,7 @@ from ui_parity.systems import CANDIDATE, SYSTEMS
 
 ALLOWLIST = Path(__file__).parents[1] / "allowlist.toml"
 
-API_KINDS = ("prop", "type", "event")
+API_KINDS = ("prop", "type", "event", "style")
 LOOK_CHECKS = ("pixels", "style", "a11y")
 
 
@@ -30,10 +30,11 @@ class ApiEntry:
     """Props or event triggers that differ on purpose.
 
     Attributes:
-        component: The component.
-        kind: What differs: whether a ``prop`` exists, the ``type`` of one, or
-            whether an ``event`` trigger exists.
-        names: The props or event triggers.
+        component: The component, or ``*`` for every component.
+        kind: What differs: whether a ``prop`` exists, the ``type`` of one,
+            whether an ``event`` trigger exists, or whether a ``style``
+            keyword that rx passes on as a CSS key is taken.
+        names: The props, event triggers or style keywords.
         reason: Why, for a reader of the migration guide.
     """
 
@@ -271,6 +272,10 @@ def differences_markdown(allowlist: Allowlist) -> str:
             f"- {entry.check}{engines}, {what}: {entry.reason}"
         )
     return "\n\n".join(
-        "\n".join([f"### {component}", "", *lines[component]])
+        "\n".join([
+            f"### {'every component' if component == '*' else component}",
+            "",
+            *lines[component],
+        ])
         for component in sorted(lines)
     )

@@ -114,13 +114,15 @@ function snap(popup) {
 }
 
 /**
- * Follow a popup that opens or closes: the `onToggle` of the popover.
+ * Follow a popup that is about to open or close: its `onBeforeToggle`.
  *
  * What opens it says so in `aria-expanded` and `data-state`, for styles and
- * for assistive technology.
+ * for assistive technology, at once: the browser sends the `toggle` that
+ * follows in a task of its own, one for every change made before it runs,
+ * so a popup opened and closed in between is never said to be open by it.
  *
- * @param {{ currentTarget: HTMLElement, newState?: string }} event The toggle.
- * @returns {boolean} Whether the popup is open now.
+ * @param {{ currentTarget: HTMLElement, newState?: string }} event The toggle to come.
+ * @returns {boolean} Whether the popup is opening.
  */
 export function popupToggle(event) {
   const popup = event.currentTarget;
@@ -130,12 +132,23 @@ export function popupToggle(event) {
     trigger.setAttribute("aria-expanded", String(open));
     trigger.setAttribute("data-state", open ? "open" : "closed");
   }
+  return open;
+}
+
+/**
+ * Place a popup that is shown, or no longer, where the browser has no anchor
+ * positioning: once it is laid out, on its `onToggle`.
+ *
+ * @param {HTMLElement} popup The popover.
+ * @returns {void}
+ */
+export function popupPlace(popup) {
+  const trigger = opener(popup);
   if (!ANCHORED && trigger) {
     import("./popup-position.js").then(({ place }) =>
-      place(popup, trigger, open),
+      place(popup, trigger, popup.matches(":popover-open")),
     );
   }
-  return open;
 }
 
 /**
@@ -149,6 +162,9 @@ export function popupToggle(event) {
 export function popupSync(popup, open) {
   if (!popup) return;
   pair(popup, opener(popup));
+  // The browser opens a popup from its trigger before the page is hydrated.
+  if (popup.matches(":popover-open"))
+    popupToggle({ currentTarget: popup, newState: "open" });
   const starts = popup.dataset.defaultOpen === "true";
   delete popup.dataset.defaultOpen;
   const wanted = open ?? (starts || null);
@@ -160,7 +176,7 @@ export function popupSync(popup, open) {
 
 /**
  * Follow a popup that holds controls of its own, as a popover does: its
- * `onToggle`, `onKeyDown`, `onClick` and `onBlur`.
+ * `onBeforeToggle`, `onToggle`, `onKeyDown`, `onClick` and `onBlur`.
  *
  * The popup takes the focus when it opens, and closes when the focus
  * leaves it for anything but what opens it, as in Radix. It says when it
@@ -168,7 +184,8 @@ export function popupSync(popup, open) {
  * outside it.
  *
  * @param {{ type: string, target: EventTarget | null, currentTarget: HTMLElement, newState?: string, key?: string, relatedTarget?: EventTarget | null }} event
- *   The toggle, the key going down, the press or the focus leaving.
+ *   The toggle to come or done, the key going down, the press or the focus
+ *   leaving.
  * @param {{ open?: (open: boolean) => void, openAutoFocus?: () => void, closeAutoFocus?: () => void, escape?: () => void, outside?: () => void, focusOutside?: () => void, interact?: () => void } | null} [on]
  *   What the popup does when it opens, closes or is dismissed.
  * @returns {void}
@@ -197,14 +214,18 @@ export function popupEvent(event, on) {
       data.rxClosedBy = "focus";
       popup.hidePopover();
     }
+  } else if (target === popup && type === "toggle") {
+    popupPlace(popup);
+    if (popup.matches(":popover-open")) {
+      popup.focus();
+      on?.openAutoFocus?.();
+    }
   } else if (target === popup) {
     const open = popupToggle(event);
     const by = data.rxClosedBy;
     delete data.rxClosedBy;
     if (open) {
       if (by !== "state") on?.open?.(open);
-      popup.focus();
-      on?.openAutoFocus?.();
       return;
     }
     if (by === "escape") on?.escape?.();

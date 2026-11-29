@@ -53,7 +53,12 @@ export const createContext = (value) => {
     "$/utils/state": """
 export const applyDelta = () => {};
 export const ReflexEvent = () => ({});
+""",
+    "$/utils/refs": """
 export const refs = {};
+""",
+    "$/utils/event_loop": """
+export const useLocalEventLoop = () => [() => {}, []];
 """,
     "$/utils/socket": _SOCKET_STUB,
     "$/utils/context-registry": """
@@ -138,18 +143,24 @@ def test_stateful_context_imports_the_backend_connection() -> None:
     )
     assert _imports(rendered) == [
         'import { useContext, useMemo, useState, createElement, useEffect } from "react"',
-        'import { applyDelta, ReflexEvent, refs } from "$/utils/state"',
+        'import { applyDelta, ReflexEvent } from "$/utils/state"',
+        'import { refs } from "$/utils/refs"',
         'import { hydrateClientStorage, useEventLoop } from "$/utils/socket"',
         'import { ColorModeContext, UploadFilesContext, DispatchContext, EventLoopContext, StateStoreContext, registerApp, eventLoop } from "$/utils/context-registry"',
     ]
 
 
 def test_stateless_context_does_not_import_the_backend_connection() -> None:
-    """An app without state bundles no socket: its context never names it."""
+    """An app without state bundles no socket, nor the event runtime.
+
+    Its event loop is the one of utils/event_loop.js, which loads
+    utils/state.js with the first page that has an event handler.
+    """
     rendered = context_template(is_dev_mode=False, default_color_mode='"light"')
     assert _imports(rendered) == [
         'import { useContext, useMemo, useState, createElement, useEffect } from "react"',
-        'import { applyDelta, useEventLoop, refs } from "$/utils/state"',
+        'import { refs } from "$/utils/refs"',
+        'import { useLocalEventLoop as useEventLoop } from "$/utils/event_loop"',
         'import { ColorModeContext, UploadFilesContext, DispatchContext, EventLoopContext, StateStoreContext, registerApp, eventLoop } from "$/utils/context-registry"',
     ]
     assert "utils/socket" not in rendered
@@ -291,7 +302,6 @@ export const applyDelta = (state, delta) => {
   return out ?? state;
 };
 export const ReflexEvent = () => ({});
-export const refs = {};
 """
     registry_path = Templates.Dirs.WEB_TEMPLATE / "utils" / "context-registry.js"
     registry_source = registry_path.read_text().replace(
@@ -300,6 +310,7 @@ export const refs = {};
     for specifier, source in (
         ("react", react_stub),
         ("$/utils/state", state_stub),
+        ("$/utils/refs", "export const refs = {};\n"),
         ("$/utils/socket", _SOCKET_STUB),
         ("$/utils/context-registry", registry_source),
     ):

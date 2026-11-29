@@ -1044,7 +1044,10 @@ def test_compile_detects_dynamic_components(
         compile_libraries = mocker.spy(compiler, "compile_dynamic_libraries")
         compiler.compile_app(app, dry_run=True, use_rich=False)
 
-    assert compile_root.call_args.kwargs == {"dynamic_components": dynamic}
+    assert compile_root.call_args.kwargs == {
+        "dynamic_components": dynamic,
+        "stateful": True,
+    }
     assert compile_libraries.call_args == mocker.call(dynamic_components=dynamic)
 
 
@@ -3163,14 +3166,13 @@ _RED = {"color": "red"}
                 THIRD_PARTY_PLAIN,
                 'import {jsx} from "@emotion/react"',
                 'import {Fragment,useEffect} from "react"',
-                'import {pyOr} from "$/utils/state"',
             ],
             id="style_in_a_component_prop",
         ),
         pytest.param(
             lambda: ThirdPartyPlain.create(fallback=rx.el.span("a")),
             None,
-            [THIRD_PARTY_PLAIN, REACT_JSX, 'import {pyOr} from "$/utils/state"'],
+            [THIRD_PARTY_PLAIN, REACT_JSX],
             id="component_prop",
         ),
         pytest.param(
@@ -3210,8 +3212,8 @@ def test_page_imports_emotion_only_for_a_css_prop(
                 'import {jsx} from "@emotion/react"',
             ],
             [
-                'import {isTrue} from "$/utils/state"',
                 'import {useStateContext} from "$/utils/context-registry"',
+                'import {isTrue} from "$/utils/state"',
                 REACT_JSX_MEMO,
             ],
             id="cond_with_style",
@@ -3225,8 +3227,8 @@ def test_page_imports_emotion_only_for_a_css_prop(
                 'import {Cond_comp_<hash>} from "$/utils/components/Cond_comp_<hash>"',
             ],
             [
-                'import {isTrue} from "$/utils/state"',
                 'import {useStateContext} from "$/utils/context-registry"',
+                'import {isTrue} from "$/utils/state"',
                 REACT_JSX_MEMO,
             ],
             id="cond",
@@ -3241,7 +3243,6 @@ def test_page_imports_emotion_only_for_a_css_prop(
                 REACT_JSX,
             ],
             [
-                'import {isTrue} from "$/utils/state"',
                 'import {useStateContext} from "$/utils/context-registry"',
                 *EMOTION_JSX_MEMO,
             ],
@@ -3256,7 +3257,6 @@ def test_page_imports_emotion_only_for_a_css_prop(
                 REACT_JSX,
             ],
             [
-                'import {isTrue} from "$/utils/state"',
                 'import {useStateContext} from "$/utils/context-registry"',
                 REACT_JSX_MEMO,
             ],
@@ -3273,9 +3273,9 @@ def test_page_imports_emotion_only_for_a_css_prop(
                 REACT_JSX,
             ],
             [
-                'import {isTrue,mergeSlotProps} from "$/utils/state"',
                 'import {useStateContext} from "$/utils/context-registry"',
                 *EMOTION_JSX_MEMO,
+                'import {mergeSlotProps} from "$/utils/state"',
             ],
             id="style_bound_to_state",
         ),
@@ -3312,14 +3312,8 @@ def test_rx_memo_module_imports_emotion_only_for_a_css_prop(
         ))[0]
         return _module_imports(code)
 
-    assert memo_imports("jsx_styled_memo") == [
-        'import {isTrue} from "$/utils/state"',
-        *EMOTION_JSX_MEMO,
-    ]
-    assert memo_imports("jsx_plain_memo") == [
-        'import {isTrue} from "$/utils/state"',
-        REACT_JSX_MEMO,
-    ]
+    assert memo_imports("jsx_styled_memo") == [*EMOTION_JSX_MEMO]
+    assert memo_imports("jsx_plain_memo") == [REACT_JSX_MEMO]
     page = compile_page(lambda: rx.el.div(jsx_styled_memo(), jsx_plain_memo()))
     assert _module_imports(page.compiled_pages["/"].output_code) == [
         (
@@ -3350,3 +3344,29 @@ def test_module_built_from_the_imports_of_a_component_ships_emotion(component):
         {"lib": "@emotion/react", "default": "", "rest": ["jsx"]},
         {"lib": "react", "default": "", "rest": ["Fragment", "useEffect"]},
     ]
+
+
+def test_a_memo_module_imports_is_true_only_when_it_calls_it():
+    """The event runtime is imported for isTrue only by a module that calls it."""
+
+    def render(imports: dict[str, list[ImportVar]]) -> str:
+        lines = [
+            f"import {{{','.join(sorted(str(i.tag) for i in v))}}} from {k!r}"
+            for k, v in imports.items()
+        ]
+        return "\n".join([*lines, body])
+
+    body = "export const x = 1;"
+    assert compiler._render_memo_module(render, {"react": [ImportVar(tag="memo")]}) == (
+        "import {memo} from 'react'\nexport const x = 1;",
+        {"react": [ImportVar(tag="memo")]},
+    )
+    body = "export const x = isTrue(y);"
+    assert compiler._render_memo_module(render, {"react": [ImportVar(tag="memo")]}) == (
+        (
+            "import {isTrue} from '$/utils/state'\n"
+            "import {memo} from 'react'\n"
+            "export const x = isTrue(y);"
+        ),
+        {"$/utils/state": [ImportVar(tag="isTrue")], "react": [ImportVar(tag="memo")]},
+    )

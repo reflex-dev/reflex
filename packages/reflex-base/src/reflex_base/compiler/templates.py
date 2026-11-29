@@ -419,6 +419,108 @@ def theme_template(theme: str):
     return f"""export default {theme}"""
 
 
+# The state store of the compiled context module of an app with state.
+_STATEFUL_STORE = """// Dispatch updates happen outside render; useSyncExternalStore keeps reads
+// consistent while notifying only consumers of the changed substate.
+function createStateStore(initialState) {
+  const state = {};
+  const listeners = new Map();
+  const dispatchers = {};
+  const notify = (substateName) =>
+    listeners.get(substateName)?.forEach((listener) => listener());
+  // Hot reload passes the recompiled initial state: new substates are added,
+  // and existing substates gain new fields at their defaults while keeping
+  // their live values.
+  const mergeInitialState = (nextInitialState) => {
+    for (const [substateName, value] of Object.entries(nextInitialState)) {
+      const liveState = state[substateName];
+      if (liveState !== undefined) {
+        if (Object.keys(value).some((key) => !Object.hasOwn(liveState, key))) {
+          state[substateName] = { ...value, ...liveState };
+          notify(substateName);
+        }
+        continue;
+      }
+      state[substateName] = value;
+      dispatchers[substateName] = (delta) => {
+        const currentState = state[substateName];
+        const nextState = applyDelta(currentState, delta);
+        if (nextState === currentState) return;
+        state[substateName] = nextState;
+        notify(substateName);
+      };
+      notify(substateName);
+    }
+  };
+  mergeInitialState(initialState);
+
+  return {
+    dispatchers,
+    mergeInitialState,
+    getSnapshot: (substateName) => state[substateName],
+    subscribe: (substateName, listener) => {
+      let substateListeners = listeners.get(substateName);
+      if (!substateListeners) {
+        substateListeners = new Set();
+        listeners.set(substateName, substateListeners);
+      }
+      substateListeners.add(listener);
+      return () => substateListeners.delete(listener);
+    },
+  };
+}
+
+function StateStoreProviders({ children, store }) {
+  return createElement(
+    StateStoreContext,
+    { value: store },
+    createElement(DispatchContext, { value: store.dispatchers }, children),
+  );
+}
+
+function ClientStateProvider({ children }) {
+  const [store] = useState(() => createStateStore(initialState));
+  useEffect(() => store.mergeInitialState(initialState), [store, initialState]);
+  return createElement(StateStoreProviders, { children, store });
+}
+
+// The server renders once and never applies a delta, so it only reads the
+// initial state.
+const serverStateStore = {
+  dispatchers: {},
+  getSnapshot: (substateName) => initialState[substateName],
+  subscribe: () => () => {},
+};
+
+function ServerStateProvider({ children }) {
+  return createElement(StateStoreProviders, { children, store: serverStateStore });
+}
+
+export const StateProvider =
+  typeof document === "undefined" ? ServerStateProvider : ClientStateProvider;"""
+
+# The state store of the compiled context module of an app without state.
+_STATELESS_STORE = """// An app without state applies no delta: its pages read the initial state,
+// in the browser as on the server.
+const stateStore = {
+  dispatchers: {},
+  getSnapshot: (substateName) => initialState[substateName],
+  subscribe: () => () => {},
+};
+
+function StateStoreProviders({ children, store }) {
+  return createElement(
+    StateStoreContext,
+    { value: store },
+    createElement(DispatchContext, { value: store.dispatchers }, children),
+  );
+}
+
+export function StateProvider({ children }) {
+  return createElement(StateStoreProviders, { children, store: stateStore });
+}"""
+
+
 def context_template(
     *,
     is_dev_mode: bool,
@@ -527,12 +629,20 @@ export const initialEvents = () => []
 
     # Only an app with state imports the connection to the backend, so an app
     # without state bundles neither it nor socket.io and the cookie library.
+    # Nor the event runtime: its event loop is the one of utils/event_loop.js,
+    # which loads utils/state.js with the first page that has an event handler.
     state_imports_str = (
-        'import { applyDelta, ReflexEvent, refs } from "$/utils/state"\n'
+        'import { applyDelta, ReflexEvent } from "$/utils/state"\n'
+        'import { refs } from "$/utils/refs"\n'
         'import { hydrateClientStorage, useEventLoop } from "$/utils/socket"'
         if state_name
-        else 'import { applyDelta, useEventLoop, refs } from "$/utils/state"'
+        else 'import { refs } from "$/utils/refs"\n'
+        'import { useLocalEventLoop as useEventLoop } from "$/utils/event_loop"'
     )
+
+    # The store of the state of the app: one that applies the deltas of the
+    # backend, or, without state, one that never changes.
+    state_store_str = _STATEFUL_STORE if state_name else _STATELESS_STORE
 
     disable_owner_stacks_str = (
         r"""
@@ -657,84 +767,7 @@ export function EventLoopProvider({{ children }}) {{
   );
 }}
 
-// Dispatch updates happen outside render; useSyncExternalStore keeps reads
-// consistent while notifying only consumers of the changed substate.
-function createStateStore(initialState) {{
-  const state = {{}};
-  const listeners = new Map();
-  const dispatchers = {{}};
-  const notify = (substateName) =>
-    listeners.get(substateName)?.forEach((listener) => listener());
-  // Hot reload passes the recompiled initial state: new substates are added,
-  // and existing substates gain new fields at their defaults while keeping
-  // their live values.
-  const mergeInitialState = (nextInitialState) => {{
-    for (const [substateName, value] of Object.entries(nextInitialState)) {{
-      const liveState = state[substateName];
-      if (liveState !== undefined) {{
-        if (Object.keys(value).some((key) => !Object.hasOwn(liveState, key))) {{
-          state[substateName] = {{ ...value, ...liveState }};
-          notify(substateName);
-        }}
-        continue;
-      }}
-      state[substateName] = value;
-      dispatchers[substateName] = (delta) => {{
-        const currentState = state[substateName];
-        const nextState = applyDelta(currentState, delta);
-        if (nextState === currentState) return;
-        state[substateName] = nextState;
-        notify(substateName);
-      }};
-      notify(substateName);
-    }}
-  }};
-  mergeInitialState(initialState);
-
-  return {{
-    dispatchers,
-    mergeInitialState,
-    getSnapshot: (substateName) => state[substateName],
-    subscribe: (substateName, listener) => {{
-      let substateListeners = listeners.get(substateName);
-      if (!substateListeners) {{
-        substateListeners = new Set();
-        listeners.set(substateName, substateListeners);
-      }}
-      substateListeners.add(listener);
-      return () => substateListeners.delete(listener);
-    }},
-  }};
-}}
-
-function StateStoreProviders({{ children, store }}) {{
-  return createElement(
-    StateStoreContext,
-    {{ value: store }},
-    createElement(DispatchContext, {{ value: store.dispatchers }}, children),
-  );
-}}
-
-function ClientStateProvider({{ children }}) {{
-  const [store] = useState(() => createStateStore(initialState));
-  useEffect(() => store.mergeInitialState(initialState), [store, initialState]);
-  return createElement(StateStoreProviders, {{ children, store }});
-}}
-
-// The server renders once and never applies a delta, so it only reads the
-// initial state.
-const serverStateStore = {{
-  dispatchers: {{}},
-  getSnapshot: (substateName) => initialState[substateName],
-  subscribe: () => () => {{}},
-}};
-
-function ServerStateProvider({{ children }}) {{
-  return createElement(StateStoreProviders, {{ children, store: serverStateStore }});
-}}
-
-export const StateProvider =
-  typeof document === "undefined" ? ServerStateProvider : ClientStateProvider;"""
+{state_store_str}"""
 
 
 def component_template(component: Component):

@@ -83,6 +83,14 @@ class Text(UIComponent, elements.Span, MarkdownComponentMap):
         doc="Whether to render the text with higher contrast color"
     )
 
+    html_for: Var[str] = field(
+        doc='The id of the control a label names, when as_ is "label".'
+    )
+
+    form: Var[str] = field(
+        doc='Associates a label with a form (by id), when as_ is "label".'
+    )
+
 
 class Span(Text):
     """A variant of text rendering as <span> element."""

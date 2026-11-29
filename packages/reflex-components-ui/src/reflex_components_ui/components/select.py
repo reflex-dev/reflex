@@ -23,6 +23,7 @@ from reflex_components_core.el import elements
 
 from reflex_components_ui.base import Part, UIComponent
 from reflex_components_ui.components._group import descendants, is_value, literal
+from reflex_components_ui.components._script import listen
 from reflex_components_ui.constants import WEB_DIR
 from reflex_components_ui.props import style_before
 from reflex_components_ui.style import ComponentStyles
@@ -775,7 +776,7 @@ class SelectContent(UIComponent):
                     *(handler._get_all_var_data() for handler in handlers.values()),
                 ),
             )
-        return tag.add_props(**{
+        tag = tag.add_props(**{
             "popover": "auto",
             "role": "listbox",
             "tabIndex": -1,
@@ -784,6 +785,8 @@ class SelectContent(UIComponent):
             "onBeforeToggle": _script("popupBeforeToggle", _POPUP_SCRIPT),
             "onToggle": toggle,
         })
+        # The select says it opens or closes as soon as it is about to.
+        return listen(tag, toggle, "onBeforeToggle")
 
 
 class SelectGroup(UIComponent):

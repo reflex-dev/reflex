@@ -3,8 +3,9 @@ import path from "node:path";
 import { SourceTextModule, SyntheticModule } from "node:vm";
 
 // The modules next to utils/state.js that make up the runtime of an app with
-// state: the connection to the backend, and what the two share.
-const SIBLINGS = ["event_loop", "socket"];
+// state: the connection to the backend, what the two share, and the registry
+// of refs.
+const SIBLINGS = ["event_loop", "socket", "refs"];
 
 /** Evaluate the complete frontend runtime with isolated dependency stubs. */
 export async function createQueueRuntime(

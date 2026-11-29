@@ -117,6 +117,7 @@ def test_duplicate_ids_are_an_error(fresh_registry):
         ({"suites": ("nightly",)}, "unknown suites"),
         ({"suites": ("all",)}, "unknown suites"),
         ({"timeout": 0}, "timeouts > 0"),
+        ({"runs": 0}, "runs must be >= 1"),
         ({"min_version": "not a version"}, "is not a version"),
         (
             {"params": {"n": [1, 2]}, "suite_params": {"smoke": {"n": [1]}}},
@@ -437,3 +438,15 @@ def test_instance_hooks_are_callable_one_by_one(tmp_path):
     instance.conclude()
     instance.cleanup()
     assert calls == ["setup:3", "sample"]
+
+
+def test_default_runs_are_declared_or_follow_exactness():
+    exact = Metric(unit="B", direction="lower", assume="exact")
+    declared = Benchmark.define(_Sampler, id="t.x", metrics={"wall": WALL}, runs=5)
+    noisy = Benchmark.define(_Sampler, id="t.x", metrics={"wall": WALL})
+    sizes = Benchmark.define(_Sampler, id="t.x", metrics={"size": exact})
+    assert (declared.default_runs, noisy.default_runs, sizes.default_runs) == (
+        5,
+        None,
+        1,
+    )
