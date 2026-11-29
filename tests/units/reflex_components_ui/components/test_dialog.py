@@ -120,9 +120,11 @@ def test_dialog_bound_to_state(ui_plugin: UIPlugin):
             '(() => (console?.["log"]("in"))), ["callback"] : null }), ({  })))], '
             "args, ({  })))), closeAutoFocus = undefined, escape = ((...args) => "
             f'(addEvents([(ReflexEvent({handler}, ({{ ["open"] : false }}), '
-            "({  })))], args, ({  })))), outside = undefined, interact = undefined; "
+            "({  })))], args, ({  })))), outside = undefined, "
+            "focusOutside = undefined, interact = undefined; "
             'if (details?.reason === "escape-key") escape?.(); '
             'if (details?.reason === "outside-press") { outside?.(); interact?.(); } '
+            'if (details?.reason === "focus-out") { focusOutside?.(); interact?.(); } '
             "change?.(value); if (value) openAutoFocus?.(); else closeAutoFocus?.(); })"
         ),
         (

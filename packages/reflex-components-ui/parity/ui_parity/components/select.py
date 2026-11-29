@@ -192,7 +192,9 @@ MATRIX = Matrix(
     target="button",
     parts={"shown": "button > span", "icon": "button > svg"},
     states={
-        OPEN: State(enter=_open, leave=_close, matches="[data-state='open']"),
+        OPEN: State(
+            enter=_open, leave=_close, matches=":is([data-state='open'], [data-open])"
+        ),
     },
     # The trigger of Radix shows nothing until JavaScript has found the text
     # of the chosen option, some time after the page is hydrated.

@@ -6,7 +6,7 @@ from typing import Any
 
 from reflex_components_ui import tokens
 from reflex_components_ui.style import ComponentStyles, unchecked
-from reflex_components_ui.styles.popup import POPUP, placements
+from reflex_components_ui.styles.popup import POPUP, placed, placements, sdk_popup
 
 _PADDING = "--popover-content-padding"
 
@@ -55,3 +55,13 @@ POPOVER_CONTENT: ComponentStyles = {
     "defaults": {"size": "2", "side": "bottom", "align": "start"},
     "compound": placements("8px"),
 }
+
+# A popover of UI SDK, which places it: at least as wide as its trigger.
+SDK_POPOVER_CONTENT: ComponentStyles = placed({
+    "base": unchecked({
+        **sdk_popup(POPOVER_CONTENT["base"]),
+        "min_width": "var(--anchor-width)",
+    }),
+    "variants": POPOVER_CONTENT["variants"],
+    "defaults": {"size": "2"},
+})

@@ -6,7 +6,13 @@ from typing import Any
 
 from reflex_components_ui import tokens
 from reflex_components_ui.style import ComponentStyles, CompoundStyle, unchecked
-from reflex_components_ui.styles.popup import POPUP, SDK_PLACED, placement, placements
+from reflex_components_ui.styles.popup import (
+    POPUP,
+    placed,
+    placement,
+    placements,
+    sdk_popup,
+)
 from reflex_components_ui.tokens import Step9
 
 # What the content of a menu hands its items, as Radix Themes names them.
@@ -210,24 +216,9 @@ MENU_SUB_CONTENT = _content(
 
 # The content of a menu of UI SDK, which places it: no taller than the room
 # it measures, which it says in `--available-height`.
-_SDK_CONTENT_BASE: dict[str, Any] = {
-    **{
-        key: value
-        for key, value in _CONTENT_BASE.items()
-        if key != "position_try_fallbacks"
-    },
-    **SDK_PLACED,
-    "max_height": "var(--available-height)",
-}
+_SDK_CONTENT_BASE = sdk_popup(_CONTENT_BASE)
 
-SDK_DROPDOWN_MENU_CONTENT = _content(_SDK_CONTENT_BASE, _SIZES, {}, [])
-# Where UI SDK places the menu: props of the content, which no style reads.
-# They are variants, so that `align` is not the one of a flex container.
-SDK_DROPDOWN_MENU_CONTENT["variants"] = {
-    **SDK_DROPDOWN_MENU_CONTENT["variants"],
-    "side": {side: {} for side in ("top", "right", "bottom", "left")},
-    "align": {align: {} for align in ("start", "center", "end")},
-}
+SDK_DROPDOWN_MENU_CONTENT = placed(_content(_SDK_CONTENT_BASE, _SIZES, {}, []))
 
 SDK_MENU_SUB_CONTENT = _content(_SDK_CONTENT_BASE, _RAISED, {}, [])
 

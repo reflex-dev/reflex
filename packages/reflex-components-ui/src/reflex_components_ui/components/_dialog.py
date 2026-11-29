@@ -1,430 +1,115 @@
-"""What a dialog and an alert dialog share: a native ``dialog`` and its parts."""
+"""What a dialog, an alert dialog and a drawer share: the parts of UI SDK's dialogs.
+
+Each component names its entry point of ``@ui-sdk/react`` in ``library`` and
+the export of each part in ``tag``. UI SDK opens the content in the top
+layer, makes the page behind it inert, keeps the focus inside, closes it on
+Escape and on a press outside, and gives the focus back to its trigger.
+"""
 
 from __future__ import annotations
 
-import itertools
-from collections.abc import Iterator
+from collections.abc import Sequence
 from typing import Any, ClassVar
 
-from reflex_base.components.component import Component
+from reflex_base.components.component import BaseComponent, Component
 from reflex_base.components.tags import CommonTag
-from reflex_base.vars.base import LiteralVar, Var, VarData
+from reflex_components_core.base.fragment import Fragment
+from reflex_components_core.el import elements
 
-from reflex_components_ui.base import Part, UIComponent
-from reflex_components_ui.components._group import descendants
-from reflex_components_ui.components._script import handlers, listen, script
-from reflex_components_ui.components._slot import become_child, held
+from reflex_components_ui.components._sdk import (
+    PopupContentPart,
+    PopupRootPart,
+    SDKPart,
+    element,
+)
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.dialog import (
-    DIALOG,
     DIALOG_DESCRIPTION,
-    DIALOG_ROOT,
     DIALOG_TITLE,
+    SDK_DIALOG_BACKDROP,
+    SDK_DIALOG_CONTENT,
 )
 
-# Numbers the dialogs of an app: a dialog is named by the id of its title.
-_ids = itertools.count(1)
-
-# The events of a dialog as they are rendered, by the name the script calls
-# each under.
-_EVENTS = {
-    "onOpenChange": "open",
-    "onOpenAutoFocus": "openAutoFocus",
-    "onCloseAutoFocus": "closeAutoFocus",
-    "onEscapeKeyDown": "escape",
-    "onPointerDownOutside": "outside",
-    "onInteractOutside": "interact",
-}
+# The heading of the first level a title renders as, as in Radix Themes.
+_H1 = elements.H1.create()
 
 
-class DialogRootBase(UIComponent):
-    """The element around the parts of a dialog.
+class DialogRootBase(PopupRootPart):
+    """The root of a dialog: no element, the context of its parts."""
 
-    Radix hands the parts of a dialog its props through a context. Here the
-    root finds its parts while compiling, and gives them what they render.
+
+class DialogTriggerBase(SDKPart):
+    """What opens a dialog: its child, which UI SDK makes a trigger."""
+
+    _renders_child: ClassVar[bool] = True
+
+
+class DialogCloseBase(SDKPart):
+    """What closes a dialog: its child, which UI SDK makes a close button."""
+
+    _renders_child: ClassVar[bool] = True
+
+
+class DialogBackdropBase(SDKPart):
+    """What is drawn over the page behind a dialog.
+
+    A press on it is a press outside the dialog.
     """
 
-    tag = "div"
-
-    styles: ClassVar[ComponentStyles] = DIALOG_ROOT
-
-    def _post_init(self, *args, **kwargs):
-        """Initialize the dialog, and give its parts what they share.
-
-        Args:
-            *args: Args to initialize the component.
-            **kwargs: Kwargs to initialize the component.
-        """
-        super()._post_init(*args, **kwargs)
-        name = f"rx-dialog-{next(_ids)}"
-        on_open_change = self.event_triggers.pop("on_open_change", None)
-        parts = list(descendants(self, DialogPart, DialogRootBase))
-        named: dict[str, Any] = {}
-        for part in parts:
-            if part._names is not None:
-                if part.id is None:
-                    part.id = LiteralVar.create(f"{name}-{part._names}")
-                named.setdefault(f"aria-{part._names}", part.id)
-        for part in parts:
-            part._join(self, name, named, on_open_change)
-
-    def _exclude_props(self) -> list[str]:
-        """Keep the props that are the ones of the dialog off the element.
-
-        Returns:
-            The props read as styles, and whether the dialog is open.
-        """
-        return [*super()._exclude_props(), "open", "default_open"]
-
-    def _get_vars(
-        self, include_children: bool = False, ignore_ids: set[int] | None = None
-    ) -> Iterator[Var]:
-        """Walk all Vars used in the dialog, the script that opens it included.
-
-        Args:
-            include_children: Whether to include Vars from children.
-            ignore_ids: The ids to ignore.
-
-        Yields:
-            Each var referenced by the component.
-        """
-        yield from super()._get_vars(include_children, ignore_ids)
-        yield script("dialog", "dialogClick")
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the element around the dialog.
-
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag, which hears a press on what opens the dialog, on what
-            closes it and beside its panel.
-        """
-        tag = super()._render(props).add_props(**{"data-rx-dialog-root": ""})
-        return listen(tag, script("dialog", "dialogClick"), "onClick")
+    styles: ClassVar[ComponentStyles] = SDK_DIALOG_BACKDROP
 
 
-class DialogPart(UIComponent):
-    """A part of a dialog, which its root gives a name."""
+class DialogContentBase(PopupContentPart):
+    """The content of a dialog: its panel, after what is drawn over the page."""
 
-    # What the part is to the dialog: ``labelledby`` for its title,
-    # ``describedby`` for its description.
-    _names: ClassVar[str | None] = None
+    styles: ClassVar[ComponentStyles] = SDK_DIALOG_CONTENT
 
-    def _post_init(self, *args, **kwargs):
-        """Initialize the part, as one outside a dialog.
-
-        Args:
-            *args: Args to initialize the component.
-            **kwargs: Kwargs to initialize the component.
-        """
-        # The attributes the dialog gives the part.
-        self._dialog: dict[str, Any] = {}
-        super()._post_init(*args, **kwargs)
-
-    def _join(
-        self,
-        root: DialogRootBase,
-        name: str,
-        named: dict[str, Any],
-        on_open_change: Any,
-    ) -> None:
-        """Take from a dialog what Radix hands its parts through a context.
-
-        Args:
-            root: The dialog the part is in.
-            name: The id of the dialog.
-            named: What names and describes the dialog, by the attribute.
-            on_open_change: What the dialog does when it opens or closes.
-        """
-
-    def _get_vars(
-        self, include_children: bool = False, ignore_ids: set[int] | None = None
-    ) -> Iterator[Var]:
-        """Walk all Vars used in the part, those its dialog gives it included.
-
-        Args:
-            include_children: Whether to include Vars from children.
-            ignore_ids: The ids to ignore.
-
-        Yields:
-            Each var referenced by the component.
-        """
-        yield from super()._get_vars(include_children, ignore_ids)
-        for value in self._dialog.values():
-            if isinstance(value, Var):
-                yield value
-
-
-class DialogSlot(DialogPart):
-    """A part of a dialog that is rendered as its child: what opens or closes it.
-
-    These parts act on a press, and so does a child with a handler of its
-    own for one: such a child is put in a flex container, which is then the
-    part, as in the Radix components.
-    """
-
-    # The child keeps its own styles.
-    _merges_slot: ClassVar[bool] = False
-
-    # The command a button gives the dialog without a script, where the
-    # browser has commands.
-    _command: ClassVar[str] = "close"
-
-    # The attribute the script finds the part by.
-    _mark: ClassVar[str] = "data-rx-dialog-close"
-
-    # What the attribute says of the part.
-    _marked: ClassVar[str] = ""
+    # The part drawn over the page behind the panel, or None for none.
+    _backdrop: ClassVar[type[SDKPart] | None] = None
 
     @classmethod
     def create(cls, *children: Any, **props: Any) -> Component:
-        """Create a part that is rendered as its child.
+        """Create the content, after what is drawn over the page behind it.
 
         Args:
-            *children: The child: one element.
-            **props: The properties of the component.
+            *children: What the dialog holds.
+            **props: The properties of the panel.
 
         Returns:
-            The component.
+            The backdrop, then the panel.
         """
-        return super().create(*held(children), **props)
-
-    def _post_init(self, *args, **kwargs):
-        """Initialize the part, rendered as its only child.
-
-        Args:
-            *args: Args to initialize the component.
-            **kwargs: Kwargs to initialize the component.
-        """
-        super()._post_init(*args, **kwargs)
-        if "as_child" in self.get_fields():
-            # The part says itself whether it is its child, and is a button
-            # around its children otherwise.
-            if not self._as_child:  # pyright: ignore[reportAttributeAccessIssue]
-                self.tag = "button"
-            return
-        become_child(self)
-
-    def _join(
-        self,
-        root: DialogRootBase,
-        name: str,
-        named: dict[str, Any],
-        on_open_change: Any,
-    ) -> None:
-        """Take the id of the dialog, for a button that commands it.
-
-        Args:
-            root: The dialog the part is in.
-            name: The id of the dialog.
-            named: What names and describes the dialog, by the attribute.
-            on_open_change: What the dialog does when it opens or closes.
-        """
-        if getattr(root, "open", None) is None:
-            # A dialog bound to state opens and closes when its state says.
-            self._dialog = {"commandfor": name, "command": self._command}
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the part.
-
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag: its child, marked for the script of the dialog.
-        """
-        return (
-            super()
-            ._render(props)
-            .add_props(**{self._mark: self._marked, **self._dialog})
-        )
+        content = super().create(*children, **props)
+        if cls._backdrop is None:
+            return content
+        return Fragment.create(cls._backdrop.create(), content)
 
 
-class DialogTriggerBase(DialogSlot):
-    """What opens a dialog: its child, which says so."""
-
-    _command: ClassVar[str] = "show-modal"
-
-    _mark: ClassVar[str] = "data-rx-dialog-trigger"
-
-    def _join(
-        self,
-        root: DialogRootBase,
-        name: str,
-        named: dict[str, Any],
-        on_open_change: Any,
-    ) -> None:
-        """Take the id of the dialog the trigger opens.
-
-        Args:
-            root: The dialog the trigger is in.
-            name: The id of the dialog.
-            named: What names and describes the dialog, by the attribute.
-            on_open_change: What the dialog does when it opens or closes.
-        """
-        super()._join(root, name, named, on_open_change)
-        self._dialog["aria-controls"] = name
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the trigger.
-
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag: its child, with the state Radix gives what opens a
-            dialog.
-        """
-        return (
-            super()
-            ._render(props)
-            .add_props(**{
-                "aria-haspopup": "dialog",
-                "aria-expanded": False,
-                "data-state": "closed",
-            })
-        )
-
-
-class DialogSurface(DialogPart):
-    """The native dialog: it covers the page, around the panel of the dialog."""
-
-    tag = "dialog"
-
-    styles: ClassVar[ComponentStyles] = DIALOG
-
-    # The role of the dialog, when it is not the one the element has.
-    _role: ClassVar[str | None] = None
-
-    # What does not dismiss the dialog: ``outside`` for a press beside its
-    # panel, ``all`` for that and Escape.
-    _keeps: ClassVar[str | None] = None
-
-    def _post_init(self, *args, **kwargs):
-        """Initialize the dialog, as one that is not bound to state.
-
-        Args:
-            *args: Args to initialize the component.
-            **kwargs: Kwargs to initialize the component.
-        """
-        # Whether the dialog is open, when its state says.
-        self._open: Var | None = None
-        super()._post_init(*args, **kwargs)
-
-    def _join(
-        self,
-        root: DialogRootBase,
-        name: str,
-        named: dict[str, Any],
-        on_open_change: Any,
-    ) -> None:
-        """Take the name of the dialog, and whether it is open.
-
-        Args:
-            root: The dialog the element is in.
-            name: The id of the dialog.
-            named: What names and describes the dialog, by the attribute.
-            on_open_change: What the dialog does when it opens or closes.
-        """
-        self._dialog = {"id": name, **named}
-        self._open = getattr(root, "open", None)
-        default_open = getattr(root, "default_open", None)
-        if default_open is not None:
-            self._dialog["data-default-open"] = default_open
-        if on_open_change is not None:
-            self.event_triggers["on_open_change"] = on_open_change
-
-    def _get_vars(
-        self, include_children: bool = False, ignore_ids: set[int] | None = None
-    ) -> Iterator[Var]:
-        """Walk all Vars used in the dialog, its script included.
-
-        Args:
-            include_children: Whether to include Vars from children.
-            ignore_ids: The ids to ignore.
-
-        Yields:
-            Each var referenced by the component.
-        """
-        yield from super()._get_vars(include_children, ignore_ids)
-        yield script("dialog", "dialogSync")
-        yield script("dialog", "dialogEvent")
-        if self._open is not None:
-            yield self._open
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the dialog.
-
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag: a ``dialog`` the script opens over the page, which
-            follows the state it is bound to and says what happens to it.
-        """
-        tag, on = handlers(super()._render(props), _EVENTS)
-        bound = LiteralVar.create(self._open)
-        sync = script("dialog", "dialogSync")
-        tag = tag.add_props(**{
-            "data-rx-popup": "",
-            "role": self._role,
-            "data-rx-keep": self._keeps,
-            **self._dialog,
-            # Called whenever the page renders: a dialog bound to state
-            # takes whether it is open from there.
-            "ref": Var(
-                f"((dialog) => dialogSync(dialog, {bound!s}, {'null' if on is None else on!s}))",
-                _var_data=VarData.merge(
-                    sync._get_all_var_data(),
-                    bound._get_all_var_data(),
-                    None if on is None else on._get_all_var_data(),
-                ),
-            ),
-        })
-        return listen(tag, script("dialog", "dialogEvent"), "onCancel", "onClose")
-
-
-def surface(
-    kind: type[DialogSurface], content: Component, events: dict[str, Any]
-) -> Component:
-    """Put the panel of a dialog in the native dialog that covers the page.
-
-    Args:
-        kind: The class of the dialog.
-        content: The panel.
-        events: What the dialog does when it opens, closes or is dismissed.
-
-    Returns:
-        The dialog: the room around the panel is what scrolls a tall one.
-    """
-    return kind.create(
-        Part.create(
-            content,
-            part="pad",
-            tag="div",
-            custom_attrs={"data-rx-dialog-pad": ""},
-        ),
-        **events,
-    )
-
-
-class DialogTitleBase(DialogPart):
-    """The title of a dialog, which names it."""
-
-    tag = "h1"
+class DialogTitleBase(SDKPart):
+    """The title of a dialog, which names it: a heading of the first level."""
 
     styles: ClassVar[ComponentStyles] = DIALOG_TITLE
 
-    _names: ClassVar[str | None] = "labelledby"
+    def _get_components_in_props(self) -> Sequence[BaseComponent]:
+        """Get the components in the props, the heading the title renders as included.
+
+        Returns:
+            The components.
+        """
+        return [*super()._get_components_in_props(), _H1]
+
+    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
+        """Render the title as a heading of the first level, as Radix Themes does.
+
+        Args:
+            props: The props to render (if None, then use get_props).
+
+        Returns:
+            The tag.
+        """
+        return super()._render(props).add_props(render=element(_H1))
 
 
-class DialogDescriptionBase(DialogPart):
+class DialogDescriptionBase(SDKPart):
     """The description of a dialog, which a screen reader reads with its name."""
 
-    tag = "p"
-
     styles: ClassVar[ComponentStyles] = DIALOG_DESCRIPTION
-
-    _names: ClassVar[str | None] = "describedby"

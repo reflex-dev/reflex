@@ -8,32 +8,36 @@ from reflex_components_ui.plugin import UIPlugin
 
 import reflex as rx
 
+KEY = 'key:"a"'
+
 
 @pytest.mark.parametrize(
-    ("root", "name"),
+    ("root", "name", "props"),
     [
-        (rx.ui.popover.root, "Fragment"),
-        (rx.ui.dropdown_menu.root, "Menu"),
-        (rx.ui.dropdown_menu.sub, "MenuSub"),
-        (rx.ui.context_menu.root, "Fragment"),
-        (rx.ui.hover_card.root, "Fragment"),
+        (rx.ui.popover.root, "Popover", [KEY]),
+        (rx.ui.dropdown_menu.root, "Menu", [KEY, "loop:false"]),
+        (rx.ui.dropdown_menu.sub, "MenuSub", [KEY, "loop:false"]),
+        (rx.ui.context_menu.root, "Fragment", [KEY]),
+        (rx.ui.hover_card.root, "Fragment", [KEY]),
     ],
 )
 def test_a_popup_in_a_list_keeps_its_key(
-    root: Callable[..., Component], name: str, ui_plugin: UIPlugin
+    root: Callable[..., Component],
+    name: str,
+    props: list[str],
+    ui_plugin: UIPlugin,
 ):
     """The root of a popup carries its key: ``rx.foreach`` keys each item by it.
 
-    A root of UI SDK is a component that renders no element; the others
-    render a fragment.
+    A root of UI SDK is a component that renders no element, and the arrow
+    keys of a menu stop at its ends, as in Radix; the others render a
+    fragment.
 
     Args:
         root: The root of a popup.
         name: What the root renders as.
+        props: The props it renders.
         ui_plugin: The configured plugin.
     """
     component = root(rx.el.span("a"), key="a")
-    assert (component.render()["name"], component.render()["props"]) == (
-        name,
-        ['key:"a"'],
-    )
+    assert (component.render()["name"], component.render()["props"]) == (name, props)

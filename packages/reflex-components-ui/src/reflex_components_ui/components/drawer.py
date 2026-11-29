@@ -1,38 +1,45 @@
-"""A drawer: a native ``dialog`` whose panel slides in from an edge of the page."""
+"""A drawer: the parts of ``@ui-sdk/react/drawer``, a panel that slides in from an edge.
+
+UI SDK slides the panel in and out, lets a finger, a mouse or a pen drag it
+away, and does what a dialog does: the page behind is inert, the focus is
+kept inside, and Escape or a press outside closes it.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from typing import Any, ClassVar, Literal
 
 from reflex_base.components.component import Component, ComponentNamespace, field
 from reflex_base.components.tags import CommonTag
 from reflex_base.event import EventHandler, no_args_event_spec, passthrough_event_spec
-from reflex_base.vars.base import LiteralVar, Var
+from reflex_base.vars.base import Var
 from reflex_components_core.base.fragment import Fragment
 
-from reflex_components_ui.base import Part, UIComponent
+from reflex_components_ui.base import Part
 from reflex_components_ui.components._dialog import (
-    DialogPart,
+    DialogBackdropBase,
+    DialogCloseBase,
+    DialogContentBase,
     DialogRootBase,
-    DialogSlot,
-    DialogSurface,
+    DialogTriggerBase,
 )
 from reflex_components_ui.components._group import choose, descendants, literal
+from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.drawer import (
-    DRAWER,
     DRAWER_CONTENT,
     DRAWER_DESCRIPTION,
     DRAWER_HANDLE,
     DRAWER_OVERLAY,
-    DRAWER_ROOT,
     DRAWER_TITLE,
 )
 
 LiteralDirectionType = Literal["top", "bottom", "left", "right"]
 
 _AS_CHILD_DOC = "Change the default rendered element for the one passed as a child."
+
+_LIBRARY = entry("drawer")
 
 
 def _is_off(flag: Var | None) -> Var | bool:
@@ -57,7 +64,19 @@ def _is_off(flag: Var | None) -> Var | bool:
 class DrawerRoot(DialogRootBase):
     """The Root component of a Drawer, contains all parts of a drawer."""
 
-    styles: ClassVar[ComponentStyles] = DRAWER_ROOT
+    library = _LIBRARY
+
+    tag = "Drawer"
+
+    # The edge the drawer comes from, which no style reads: a variant, so that
+    # it is not the direction of a flex container.
+    styles: ClassVar[ComponentStyles] = {
+        "variants": {
+            "direction": {side: {} for side in ("top", "bottom", "left", "right")}
+        }
+    }
+
+    _sdk_names: ClassVar[dict[str, str]] = {"onAnimationEnd": "onOpenChangeComplete"}
 
     as_child: Var[bool] = field(doc=_AS_CHILD_DOC)
 
@@ -116,33 +135,45 @@ class DrawerRoot(DialogRootBase):
     )
 
     def _post_init(self, *args, **kwargs):
-        """Initialize the drawer, and give its parts what they share.
+        """Initialize the drawer, and give its panel the edge it comes from.
 
         Args:
             *args: Args to initialize the component.
             **kwargs: Kwargs to initialize the component.
         """
         super()._post_init(*args, **kwargs)
-        # Rendered by the dialog, which knows when its panel has moved.
-        on_animation_end = self.event_triggers.pop("on_animation_end", None)
-        if on_animation_end is not None:
-            for part in descendants(self, DrawerSurface, DialogRootBase):
-                part._on_animation_end = on_animation_end
+        for content in descendants(self, DrawerContent, DialogRootBase):
+            content._direction = self.direction
+            content._merge_styles()  # pyright: ignore[reportAttributeAccessIssue]
+        modeless = _is_off(self.modal)
+        for overlay in descendants(self, DrawerOverlay, DialogRootBase):
+            overlay._modal = choose(modeless, "false", "true")
+            overlay._merge_styles()  # pyright: ignore[reportAttributeAccessIssue]
 
-    def _exclude_props(self) -> list[str]:
-        """Keep the props that are the ones of the drawer off the element.
+    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
+        """Render the drawer, which hands UI SDK the edge it comes from.
+
+        Args:
+            props: The props to render (if None, then use get_props).
 
         Returns:
-            The props read as styles, and what the drawer hands its parts
-            or does without: it is not dragged, so it has no snap points.
+            The tag.
+        """
+        tag = super()._render(props)
+        return tag if self.direction is None else tag.add_props(side=self.direction)
+
+    def _exclude_props(self) -> list[str]:
+        """Keep the props UI SDK has no use for off the drawer.
+
+        Returns:
+            The props read as styles, and those of vaul that UI SDK does
+            without: it drags the panel from anywhere, and moves it by its own
+            spring.
         """
         return [
             *super()._exclude_props(),
-            "modal",
-            "direction",
-            "dismissible",
+            "as_child",
             "handle_only",
-            "snap_points",
             "fade_from_index",
             "scroll_lock_timeout",
             "prevent_scroll_restoration",
@@ -151,73 +182,41 @@ class DrawerRoot(DialogRootBase):
         ]
 
 
-class DrawerPart(DialogPart):
-    """A part of a drawer."""
+class _DrawerButton(SDKPart):
+    """What opens or closes a drawer: its child, or a button around its children."""
 
-    as_child: Var[bool] = field(doc=_AS_CHILD_DOC)
-
-
-class DrawerTrigger(DialogSlot):
-    """The button that opens the dialog."""
+    library = _LIBRARY
 
     as_child: Var[bool] = field(
         default=Var.create(True),
         doc="Defaults to true, if the first child acts as the trigger.",
     )
 
-    # One declaration holds the styles of the trigger and of its child.
-    _merges_slot: ClassVar[bool] = True
-
-    _command: ClassVar[str] = "show-modal"
-
-    _mark: ClassVar[str] = "data-rx-dialog-trigger"
-
-    def _join(
-        self,
-        root: DialogRootBase,
-        name: str,
-        named: dict[str, Any],
-        on_open_change: Any,
-    ) -> None:
-        """Take the id of the drawer the trigger opens.
-
-        Args:
-            root: The drawer the trigger is in.
-            name: The id of the drawer.
-            named: What names and describes the drawer, by the attribute.
-            on_open_change: What the drawer does when it opens or closes.
-        """
-        super()._join(root, name, named, on_open_change)  # pyright: ignore[reportAttributeAccessIssue]
-        if literal(getattr(root, "modal", None)) is not None:
-            # A drawer that may not be modal is opened by its script alone.
-            self._dialog = {}
-        if self._command != "close":
-            self._dialog["aria-controls"] = name
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the trigger.
-
-        Args:
-            props: The props to render (if None, then use get_props).
+    def _exclude_props(self) -> list[str]:
+        """Keep ``as_child`` off the element.
 
         Returns:
-            The tag: its child, or a button around its children, with the
-            state Radix gives what opens a dialog.
+            The props read as styles, and ``as_child``.
         """
-        tag = super()._render(props)
-        if not self._as_child:  # pyright: ignore[reportAttributeAccessIssue]
-            tag = tag.add_props(type="button")
-        if self._command == "close":
-            return tag
-        return tag.add_props(**{
-            "aria-haspopup": "dialog",
-            "aria-expanded": False,
-            "data-state": "closed",
-        })
+        return [*super()._exclude_props(), "as_child"]
 
 
-class DrawerPortal(DrawerPart):
+class DrawerTrigger(_DrawerButton, DialogTriggerBase):
+    """The button that opens the dialog."""
+
+    tag = "DrawerTrigger"
+
+
+class DrawerClose(_DrawerButton, DialogCloseBase):
+    """A button that closes the drawer."""
+
+    tag = "DrawerClose"
+
+
+class DrawerPortal(SDKPart):
     """Portals your drawer into the body."""
+
+    as_child: Var[bool] = field(doc=_AS_CHILD_DOC)
 
     @classmethod
     def create(cls, *children: Any, **props: Any) -> Component:
@@ -228,140 +227,49 @@ class DrawerPortal(DrawerPart):
             **props: The properties of the component.
 
         Returns:
-            The children: a native dialog is over the page wherever it is.
+            The children: UI SDK puts the drawer in the top layer wherever it is.
         """
         return Fragment.create(*children)
 
 
-class DrawerSurface(DialogSurface):
-    """The native dialog around the content of a drawer."""
+class DrawerOverlay(DialogBackdropBase):
+    """What is drawn over the page behind the drawer: UI SDK fades it."""
 
-    styles: ClassVar[ComponentStyles] = DRAWER
+    library = _LIBRARY
 
-    on_open_change: EventHandler[passthrough_event_spec(bool)] = field(
-        doc="Fires when the drawer is opened or closed."
-    )
+    tag = "DrawerBackdrop"
 
-    on_open_auto_focus: EventHandler[no_args_event_spec] = field(
-        doc="Fired when the drawer content is opened."
-    )
+    styles: ClassVar[ComponentStyles] = DRAWER_OVERLAY
 
-    on_close_auto_focus: EventHandler[no_args_event_spec] = field(
-        doc="Fired when the drawer content is closed."
-    )
-
-    on_escape_key_down: EventHandler[no_args_event_spec] = field(
-        doc="Fired when the escape key is pressed."
-    )
-
-    on_pointer_down_outside: EventHandler[no_args_event_spec] = field(
-        doc="Fired when the pointer is down outside the drawer content."
-    )
-
-    on_interact_outside: EventHandler[no_args_event_spec] = field(
-        doc="Fired when interacting outside the drawer content."
-    )
+    as_child: Var[bool] = field(doc=_AS_CHILD_DOC)
 
     def _post_init(self, *args, **kwargs):
-        """Initialize the dialog, as the one of a drawer without props.
+        """Initialize the overlay, as the one of a modal drawer.
 
         Args:
             *args: Args to initialize the component.
             **kwargs: Kwargs to initialize the component.
         """
-        # What the style table reads as variants: the drawer sets them.
-        self._direction: Any = None
+        # What the style table reads as a variant: the drawer sets it.
         self._modal: Any = None
-        self._on_animation_end: Any = None
         super()._post_init(*args, **kwargs)
 
-    def _join(
-        self,
-        root: DialogRootBase,
-        name: str,
-        named: dict[str, Any],
-        on_open_change: Any,
-    ) -> None:
-        """Take from a drawer where it comes from and how it is dismissed.
-
-        Args:
-            root: The drawer the dialog is in.
-            name: The id of the drawer.
-            named: What names and describes the drawer, by the attribute.
-            on_open_change: What the drawer does when it opens or closes.
-        """
-        super()._join(root, name, named, on_open_change)  # pyright: ignore[reportAttributeAccessIssue]
-        self._direction = getattr(root, "direction", None)
-        modeless = _is_off(getattr(root, "modal", None))
-        self._modal = choose(modeless, "false", "true")
-        if modeless is not False:
-            self._dialog["data-modal"] = choose(modeless, "false", None)  # pyright: ignore[reportAttributeAccessIssue]
-        kept = _is_off(getattr(root, "dismissible", None))
-        if kept is not False:
-            self._dialog["data-rx-keep"] = choose(kept, "all", None)  # pyright: ignore[reportAttributeAccessIssue]
-        for part in self.children:
-            if isinstance(part, DrawerContent):
-                part._direction = self._direction
-                part._merge_styles()  # pyright: ignore[reportAttributeAccessIssue]
-        self._merge_styles()  # pyright: ignore[reportAttributeAccessIssue]
-
-    def _get_vars(
-        self, include_children: bool = False, ignore_ids: set[int] | None = None
-    ) -> Iterator[Var]:
-        """Walk all Vars used in the dialog, what follows its panel included.
-
-        Args:
-            include_children: Whether to include Vars from children.
-            ignore_ids: The ids to ignore.
-
-        Yields:
-            Each var referenced by the component.
-        """
-        yield from super()._get_vars(include_children, ignore_ids)
-        if self._on_animation_end is not None:
-            yield LiteralVar.create(self._on_animation_end)
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the dialog.
-
-        Args:
-            props: The props to render (if None, then use get_props).
+    def _exclude_props(self) -> list[str]:
+        """Keep ``as_child`` off the element.
 
         Returns:
-            The tag, out of the order of Tab, which says when its panel has
-            slid in or out.
+            The props read as styles, and ``as_child``.
         """
-        # The dialog covers the page and is nothing to stop on: Safari makes
-        # it a stop of Tab, as a box its panel overflows, where Radix's
-        # drawer has no element around its panel.
-        tag = super()._render(props).add_props(tab_index=-1)
-        if self._on_animation_end is None:
-            return tag
-        handler = LiteralVar.create(self._on_animation_end)
-        return tag.add_props(
-            on_transition_end=Var(
-                '((event) => event.propertyName === "transform" && '
-                "event.target.parentElement === event.currentTarget && "
-                f"({handler!s})(event.currentTarget.open))",
-                _var_data=handler._get_all_var_data(),
-            )
-        )
-
-
-_EVENTS = (
-    "on_open_auto_focus",
-    "on_close_auto_focus",
-    "on_escape_key_down",
-    "on_pointer_down_outside",
-    "on_interact_outside",
-)
+        return [*super()._exclude_props(), "as_child"]
 
 
 # Based on https://www.radix-ui.com/primitives/docs/components/dialog#content
-class DrawerContent(UIComponent):
-    """Content that should be rendered in the drawer."""
+class DrawerContent(DialogContentBase):
+    """The panel of the drawer, which UI SDK places at its edge and slides."""
 
-    tag = "div"
+    library = _LIBRARY
+
+    tag = "DrawerContent"
 
     styles: ClassVar[ComponentStyles] = DRAWER_CONTENT
 
@@ -387,24 +295,8 @@ class DrawerContent(UIComponent):
         doc="Fired when interacting outside the drawer content."
     )
 
-    @classmethod
-    def create(cls, *children, **props):
-        """Create a Drawer Content.
-
-        Args:
-            *children: The list of children to use.
-            **props: Additional properties to apply to the drawer content.
-                Its styles are those of the panel, and its events those of
-                the dialog around it.
-
-        Returns:
-            The native dialog, around the panel.
-        """
-        events = {event: props.pop(event) for event in _EVENTS if event in props}
-        return DrawerSurface.create(super().create(*children, **props), **events)
-
     def _post_init(self, *args, **kwargs):
-        """Initialize the panel, as the one of a drawer without props.
+        """Initialize the panel, as one that comes from the bottom.
 
         Args:
             *args: Args to initialize the component.
@@ -414,87 +306,47 @@ class DrawerContent(UIComponent):
         self._direction: Any = None
         super()._post_init(*args, **kwargs)
 
-
-class DrawerOverlay(DrawerPart):
-    """A layer that covers the inert portion of the view when the dialog is open."""
-
-    tag = "div"
-
-    styles: ClassVar[ComponentStyles] = DRAWER_OVERLAY
-
-    def _post_init(self, *args, **kwargs):
-        """Initialize the overlay, as the one of a modal drawer.
-
-        Args:
-            *args: Args to initialize the component.
-            **kwargs: Kwargs to initialize the component.
-        """
-        # What the style table reads as a variant: the drawer sets it.
-        self._modal: Any = None
-        super()._post_init(*args, **kwargs)
-
-    def _join(
-        self,
-        root: DialogRootBase,
-        name: str,
-        named: dict[str, Any],
-        on_open_change: Any,
-    ) -> None:
-        """Take from a drawer whether it is modal: only then has it an overlay.
-
-        Args:
-            root: The drawer the overlay is in.
-            name: The id of the drawer.
-            named: What names and describes the drawer, by the attribute.
-            on_open_change: What the drawer does when it opens or closes.
-        """
-        self._modal = choose(_is_off(getattr(root, "modal", None)), "false", "true")
-        self._merge_styles()  # pyright: ignore[reportAttributeAccessIssue]
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the overlay.
-
-        Args:
-            props: The props to render (if None, then use get_props).
+    def _exclude_props(self) -> list[str]:
+        """Keep ``as_child`` off the element.
 
         Returns:
-            The tag, which stays until it has faded out.
+            The props read as styles, and ``as_child``.
         """
-        return super()._render(props).add_props(**{"data-rx-popup": ""})
+        return [*super()._exclude_props(), "as_child"]
 
 
-class DrawerClose(DrawerTrigger):
-    """A button that closes the drawer."""
-
-    _command: ClassVar[str] = "close"
-
-    _mark: ClassVar[str] = "data-rx-dialog-close"
-
-
-class DrawerTitle(DrawerPart):
+class DrawerTitle(SDKPart):
     """A title for the drawer."""
 
-    tag = "h2"
+    library = _LIBRARY
+
+    tag = "DrawerTitle"
 
     styles: ClassVar[ComponentStyles] = DRAWER_TITLE
 
-    _names: ClassVar[str | None] = "labelledby"
+    as_child: Var[bool] = field(doc=_AS_CHILD_DOC)
+
+    def _exclude_props(self) -> list[str]:
+        """Keep ``as_child`` off the element.
+
+        Returns:
+            The props read as styles, and ``as_child``.
+        """
+        return [*super()._exclude_props(), "as_child"]
 
 
-class DrawerDescription(DrawerPart):
+class DrawerDescription(DrawerTitle):
     """A description for the drawer."""
 
-    tag = "p"
+    tag = "DrawerDescription"
 
     styles: ClassVar[ComponentStyles] = DRAWER_DESCRIPTION
 
-    _names: ClassVar[str | None] = "describedby"
 
+class DrawerHandle(DrawerTitle):
+    """The handle of the drawer: a bar, which drags it."""
 
-class DrawerHandle(DrawerPart):
-    """A description for the drawer."""
-
-    tag = "div"
+    tag = "DrawerHandle"
 
     styles: ClassVar[ComponentStyles] = DRAWER_HANDLE
 
@@ -518,17 +370,6 @@ class DrawerHandle(DrawerPart):
             ),
             **props,
         )
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the handle.
-
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag, which is nothing to assistive technology.
-        """
-        return super()._render(props).add_props(**{"aria-hidden": True})
 
 
 class Drawer(ComponentNamespace):

@@ -107,13 +107,13 @@ def close_dialog(page: Page, target: Locator, point: Point) -> None:
 # the page, an overlay around a panel; rx.ui renders a native dialog, which
 # draws the overlay with its ::before, around a panel.
 _RADIX = ".rt-BaseDialogContent"
-# The parts of rx.ui.dialog are those of UI SDK: its content is the panel,
-# and its backdrop what is drawn over the page.
-_UI = "[data-slot=dialog-content][data-open]"
+# The parts of rx.ui.dialog and rx.ui.alert_dialog are those of UI SDK: the
+# content is the panel, and the backdrop what is drawn over the page.
+_UI = "[data-slot$=dialog-content][data-open]"
 PARTS = {
     "overlay": (
         in_page(".rt-BaseDialogOverlay::before"),
-        "[data-slot=dialog-backdrop]",
+        "[data-slot$=dialog-backdrop]",
     ),
     "content": (in_page(_RADIX), _UI),
     "title": (in_page(f"{_RADIX} h1"), f"{_UI} h1"),

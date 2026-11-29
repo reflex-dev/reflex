@@ -1,8 +1,13 @@
-"""A popover: a native ``popover`` beside the button that opens it."""
+"""A popover: the parts of ``@ui-sdk/react/popover``, in the look of Radix Themes.
+
+UI SDK opens the popover in the top layer beside its trigger, places it,
+moves the focus into it and back, and closes it on Escape and on a press
+outside.
+"""
 
 from __future__ import annotations
 
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 from reflex_base.components.component import ComponentNamespace, field
 from reflex_base.event import EventHandler, no_args_event_spec, passthrough_event_spec
@@ -10,20 +15,24 @@ from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.el import elements
 
-from reflex_components_ui.components._popup import (
-    PopupClose,
-    PopupContent,
-    PopupRoot,
-    PopupTrigger,
+from reflex_components_ui.components._sdk import (
+    PlacedContent,
+    PopupRootPart,
+    SDKPart,
+    entry,
 )
 from reflex_components_ui.style import ComponentStyles
-from reflex_components_ui.styles.popover import POPOVER_CONTENT
+from reflex_components_ui.styles.popover import SDK_POPOVER_CONTENT
+
+_LIBRARY = entry("popover")
 
 
-class PopoverRoot(PopupRoot):
+class PopoverRoot(PopupRootPart):
     """Floating element for displaying rich content, triggered by a button."""
 
-    _prefix: ClassVar[str] = "rx-popover"
+    library = _LIBRARY
+
+    tag = "Popover"
 
     open: Var[bool] = field(doc="The controlled open state of the popover.")
 
@@ -40,14 +49,32 @@ class PopoverRoot(PopupRoot):
     )
 
 
-class PopoverTrigger(PopupTrigger):
+class PopoverTrigger(SDKPart):
     """Wraps the control that will open the popover."""
 
+    library = _LIBRARY
 
-class PopoverContent(PopupContent, elements.Div):
+    tag = "PopoverTrigger"
+
+    _renders_child: ClassVar[bool] = True
+
+
+class PopoverContent(PlacedContent, elements.Div):
     """Contains content to be rendered in the open popover."""
 
-    styles: ClassVar[ComponentStyles] = POPOVER_CONTENT
+    library = _LIBRARY
+
+    tag = "PopoverContent"
+
+    styles: ClassVar[ComponentStyles] = SDK_POPOVER_CONTENT
+
+    # Where Radix Themes places a popover.
+    _placement: ClassVar[dict[str, Any]] = {
+        "side": "bottom",
+        "align": "start",
+        "sideOffset": 8,
+        "collisionPadding": 10,
+    }
 
     size: Var[Responsive[Literal["1", "2", "3", "4"]]] = field(
         doc='Size of the button: "1" | "2" | "3" | "4"'
@@ -107,9 +134,30 @@ class PopoverContent(PopupContent, elements.Div):
         doc="Fired when the pointer interacts outside the dialog."
     )
 
+    def _exclude_props(self) -> list[str]:
+        """Keep the props of Radix's placement that UI SDK does not have off the content.
 
-class PopoverClose(PopupClose):
+        Returns:
+            The props read as styles, and ``avoid_collisions``, ``sticky``
+            and ``hide_when_detached``: UI SDK always keeps a popover in the
+            viewport.
+        """
+        return [
+            *super()._exclude_props(),
+            "avoid_collisions",
+            "sticky",
+            "hide_when_detached",
+        ]
+
+
+class PopoverClose(SDKPart):
     """Wraps the control that will close the popover."""
+
+    library = _LIBRARY
+
+    tag = "PopoverClose"
+
+    _renders_child: ClassVar[bool] = True
 
 
 class Popover(ComponentNamespace):

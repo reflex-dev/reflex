@@ -316,7 +316,7 @@ component = "select"
 check = "style"
 cells = "*@open"
 properties = ["pointer-events"]
-reason = "While its list is open rx.select takes the pointer off the rest of the page: nothing else can be clicked or scrolled until the list closes. The list of rx.ui.select is a native popover, which leaves the page as it is: a click outside closes the list, and the page scrolls."
+reason = "While its list is open rx.select takes the pointer off the rest of the page with a style on the body. rx.ui.select sets no such style: a click outside closes the list."
 
 [[look]]
 component = "select"
@@ -341,19 +341,13 @@ reason = "When the size of rx.select goes from \"3\" at one breakpoint to a smal
 component = "select"
 step = "shows the chosen option in the server render"
 system = "rx"
-reason = "The trigger of rx.select is empty until JavaScript has found the text of the chosen option. rx.ui.select works the text out while compiling, where the options are known or show their values, so the page the server sends shows it."
+reason = "The trigger of rx.select is empty until JavaScript has found the text of the chosen option. UI SDK renders the text of the chosen option of rx.ui.select on the server, so the page the server sends shows it."
 
 [[contract]]
 component = "select"
 step = "opens and closes its list with JavaScript disabled"
 system = "rx"
-reason = "rx.select is opened by JavaScript: until it has run, a click on its trigger does nothing. The list of rx.ui.select is a native popover of its trigger, which the browser opens and closes with or without JavaScript; choosing an option waits for it."
-
-[[contract]]
-component = "select"
-step = "the page behind an open list takes no click"
-system = "rx.ui"
-reason = "While its list is open rx.select takes the pointer off the rest of the page: a click outside closes the list and does nothing else. The list of rx.ui.select is a native popover: a click outside closes it and also reaches what is under the pointer, as with a native select, and the page behind it scrolls."
+reason = "rx.select and rx.ui.select are opened by JavaScript: until the page has hydrated, a click on the trigger does nothing."
 
 [[look]]
 component = "checkbox"
@@ -419,19 +413,46 @@ component = "dialog"
 check = "style"
 cells = "*@open"
 properties = ["pointer-events"]
-reason = "While it is open rx.dialog takes the pointer off the rest of the page with a style on the body. rx.ui.dialog is a native modal dialog: the browser makes the page behind it inert, which takes the pointer, the keyboard and assistive technology off it without a style."
+reason = "While it is open rx.dialog takes the pointer off the rest of the page with a style on the body. rx.ui.dialog makes the page behind it inert instead, which takes the pointer, the keyboard and assistive technology off it without a style."
 
 [[contract]]
 component = "dialog"
 step = "what it holds is in the server render"
 system = "rx"
-reason = "rx.dialog renders what it holds when it opens: the page the server sends has only its trigger. What rx.ui.dialog holds is in the page from the start, in a dialog that is closed, so it is there for a search engine and for the browser's find in page once the dialog is open, and it keeps its state between two openings."
+reason = "rx.dialog and rx.ui.dialog are opened by JavaScript: until the page has hydrated, a press on the trigger does nothing, and what a dialog holds is rendered when it opens, so the page the server sends has only its trigger."
+
+[[contract]]
+component = "dialog"
+step = "what it holds is in the server render"
+reason = "rx.dialog and rx.ui.dialog are opened by JavaScript: until the page has hydrated, a press on the trigger does nothing, and what a dialog holds is rendered when it opens, so the page the server sends has only its trigger."
 
 [[contract]]
 component = "dialog"
 step = "opens and closes with JavaScript disabled"
 system = "rx"
-reason = "rx.dialog is opened by JavaScript: until it has run, a press on its trigger does nothing. The trigger and the close button of rx.ui.dialog are buttons that command a native dialog, which a browser with invoker commands opens and closes with or without JavaScript."
+reason = "rx.dialog and rx.ui.dialog are opened by JavaScript: until the page has hydrated, a press on the trigger does nothing, and what a dialog holds is rendered when it opens, so the page the server sends has only its trigger."
+
+[[contract]]
+component = "dialog"
+step = "opens and closes with JavaScript disabled"
+reason = "rx.dialog and rx.ui.dialog are opened by JavaScript: until the page has hydrated, a press on the trigger does nothing, and what a dialog holds is rendered when it opens, so the page the server sends has only its trigger."
+
+[[contract]]
+component = "dialog"
+step = "has the role, the name and the description of a dialog"
+reason = "The trigger of rx.ui.dialog says that it opens a dialog (`aria-haspopup`) and names the dialog while it is open (`aria-controls`), but not whether it is open: it has no `aria-expanded`, and says its state in `data-open` and `data-closed` rather than `data-state`. The trigger of rx.dialog has `aria-expanded`."
+
+[[contract]]
+component = "dialog"
+step = "the panel has the box of a dialog of the third size"
+reason = "The panel of rx.ui.dialog is the dialog itself, in the top layer: fixed, in the middle of the room the overlay of Radix Themes leaves around it, and no taller than that room, so a tall panel scrolls inside itself. The panel of rx.dialog sits in an overlay that scrolls. The panel is drawn on the same pixels."
+
+[[look]]
+component = "dialog"
+check = "style"
+cells = "*@open"
+properties = ["position", "margin-top", "margin-right", "margin-bottom", "margin-left", "max-height"]
+reason = "The panel of rx.ui.dialog is the dialog itself, in the top layer: fixed, centred by its margins in the room the overlay of Radix Themes leaves around it, and no taller than that room, so a tall panel scrolls inside itself. The panel of rx.dialog sits in an overlay that scrolls. The panel is drawn on the same pixels."
 
 [[contract]]
 component = "dialog"
@@ -444,83 +465,73 @@ component = "alert_dialog"
 check = "style"
 cells = "*@open"
 properties = ["pointer-events"]
-reason = "While it is open rx.alert_dialog takes the pointer off the rest of the page with a style on the body. rx.ui.alert_dialog is a native modal dialog: the browser makes the page behind it inert, which takes the pointer, the keyboard and assistive technology off it without a style."
+reason = "While it is open rx.alert_dialog takes the pointer off the rest of the page with a style on the body. rx.ui.alert_dialog makes the page behind it inert instead, which takes the pointer, the keyboard and assistive technology off it without a style."
 
 [[contract]]
 component = "alert_dialog"
 step = "what it holds is in the server render"
 system = "rx"
-reason = "rx.alert_dialog renders what it holds when it opens: the page the server sends has only its trigger. What rx.ui.alert_dialog holds is in the page from the start, in a dialog that is closed, and it keeps its state between two openings."
+reason = "rx.alert_dialog and rx.ui.alert_dialog are opened by JavaScript: until the page has hydrated, a press on the trigger does nothing, and what the alert dialog holds is rendered when it opens, so the page the server sends has only its trigger."
 
 [[contract]]
 component = "alert_dialog"
 step = "opens and closes with JavaScript disabled"
 system = "rx"
-reason = "rx.alert_dialog is opened by JavaScript: until it has run, a press on its trigger does nothing. The trigger, the action and the cancel button of rx.ui.alert_dialog are buttons that command a native dialog, which a browser with invoker commands opens and closes with or without JavaScript."
-
-[[contract]]
-component = "alert_dialog"
-step = "Tab stays inside an open alert dialog"
-reason = "rx.ui.alert_dialog is a native modal dialog: the page behind it is inert, and Tab goes from its last element to the browser's own controls and back to its first, as in every native dialog. rx.alert_dialog keeps the focus from leaving the dialog at all."
+reason = "rx.alert_dialog and rx.ui.alert_dialog are opened by JavaScript: until the page has hydrated, a press on the trigger does nothing, and what the alert dialog holds is rendered when it opens, so the page the server sends has only its trigger."
 
 [[look]]
 component = "drawer"
 check = "style"
 cells = "*@open"
 properties = ["pointer-events"]
-reason = "While it is open rx.drawer takes the pointer off the rest of the page with a style on the body. rx.ui.drawer is a native modal dialog: the browser makes the page behind it inert, which takes the pointer, the keyboard and assistive technology off it without a style."
+reason = "While it is open rx.drawer takes the pointer off the rest of the page with a style on the body. rx.ui.drawer makes the page behind it inert instead, which takes the pointer, the keyboard and assistive technology off it without a style."
 
 [[contract]]
 component = "drawer"
 step = "what it holds is in the server render"
 system = "rx"
-reason = "rx.drawer renders what it holds when it opens: the page the server sends has only its trigger. What rx.ui.drawer holds is in the page from the start, in a dialog that is closed, and it keeps its state between two openings."
+reason = "rx.drawer and rx.ui.drawer are opened by JavaScript: until the page has hydrated, a press on the trigger does nothing, and what the drawer holds is rendered when it opens, so the page the server sends has only its trigger."
 
 [[contract]]
 component = "drawer"
 step = "opens and closes with JavaScript disabled"
 system = "rx"
-reason = "rx.drawer is opened by JavaScript: until it has run, a press on its trigger does nothing. The trigger and the close button of rx.ui.drawer are buttons that command a native dialog, which a browser with invoker commands opens and closes with or without JavaScript."
+reason = "rx.drawer and rx.ui.drawer are opened by JavaScript: until the page has hydrated, a press on the trigger does nothing, and what the drawer holds is rendered when it opens, so the page the server sends has only its trigger."
 
 [[contract]]
 component = "drawer"
 step = "the focus moves into the drawer, and back to its trigger"
 system = "rx"
-reason = "rx.drawer leaves the focus on its trigger while the drawer is open, so the keyboard and a screen reader start behind it. rx.ui.drawer is a native modal dialog: the focus moves to the first control inside it, and back to the trigger when it closes."
+reason = "rx.drawer leaves the focus on its trigger while the drawer is open, so the keyboard and a screen reader start behind it. rx.ui.drawer moves the focus to the first control inside it, and back to the trigger when it closes."
 
 [[contract]]
 component = "drawer"
 step = "Tab does not reach the page behind an open drawer"
 system = "rx"
-reason = "With rx.drawer open, Tab goes on through the page behind it. rx.ui.drawer is a native modal dialog: the page behind it is inert, and Tab moves through the drawer and the browser's own controls."
-
-[[contract]]
-component = "drawer"
-step = "is dragged out of the page by its panel"
-reason = "rx.ui.drawer is not dragged: it is closed by Escape, by a press beside its panel and by its close button, and `snap_points`, `fade_from_index`, `handle_only`, `close_threshold`, `scroll_lock_timeout`, `prevent_scroll_restoration` and `should_scale_background`, which all describe the drag of rx.drawer, have nothing to say. The handle is drawn and does nothing."
+reason = "With rx.drawer open, Tab goes on through the page behind it. rx.ui.drawer makes the page behind it inert while it is open, and Tab moves through the drawer alone."
 
 [[contract]]
 component = "popover"
 step = "what it holds is in the server render"
 system = "rx"
-reason = "rx.popover renders what it holds when it opens: the page the server sends has only its trigger. What rx.ui.popover holds is in the page from the start, in a popover that is closed, and it keeps its state between two openings."
+reason = "rx.popover and rx.ui.popover are opened by JavaScript: until the page has hydrated, a press on the trigger does nothing, and what the popover holds is rendered when it opens, so the page the server sends has only its trigger."
 
 [[contract]]
 component = "popover"
 step = "opens and closes with JavaScript disabled"
 system = "rx"
-reason = "rx.popover is opened by JavaScript: until it has run, a press on its trigger does nothing. rx.ui.popover is a native popover of its trigger, which the browser opens, places and closes, from its close button, on Escape and on a press outside, with or without JavaScript."
+reason = "rx.popover and rx.ui.popover are opened by JavaScript: until the page has hydrated, a press on the trigger does nothing, and what the popover holds is rendered when it opens, so the page the server sends has only its trigger."
 
 [[contract]]
 component = "popover"
 step = "its trigger names the popover it opens by the id it is given"
 system = "rx"
-reason = "The trigger of rx.popover names its popover by an id rx.popover makes up, so giving the content an `id` breaks the link, and it has none while the popover is closed. The trigger of rx.ui.popover names the popover by the id it was given."
+reason = "The trigger of rx.popover names its popover by an id rx.popover makes up, so giving the content an `id` breaks the link. The trigger of rx.ui.popover names its popover only while it is open (`aria-controls`), by the id UI SDK gives it."
 
 [[contract]]
 component = "popover"
 step = "Tab stays inside an open popover"
-reason = "rx.ui.popover is a native popover, which is not modal: it comes right after its trigger in the order of the page, Tab moves through what it holds and on to what follows the trigger, and the popover closes when the focus leaves it. rx.popover keeps Tab going round inside it until Escape. `modal` has nothing to say: the page beside a native popover stays as it is."
+reason = "rx.ui.popover is not modal: Tab moves through what it holds and on to the page after its trigger, and the focus leaving it closes it. rx.popover keeps the focus inside until it closes."
 
 [[contract]]
 component = "popover"
@@ -550,7 +561,7 @@ component = "popover"
 check = "style"
 cells = "*@open"
 properties = ["position", "margin-top", "margin-right", "margin-bottom", "margin-left", "max-height", "max-width"]
-reason = "Radix places a popover with a wrapper element it moves by a transform, and the popover inside it is positioned relatively, with no margins and no bounds of its own. rx.ui.popover is placed itself, a native popover in the top layer: fixed, at a margin from its trigger by CSS anchor positioning, and no larger than the room the viewport leaves. It is drawn on the same pixels."
+reason = "Radix places a popover with a wrapper element it moves by a transform, and the popover inside it is positioned relatively, with no margins and no bounds of its own. rx.ui.popover is placed itself, in the top layer: fixed, where UI SDK puts it beside its trigger, and no taller than the room UI SDK measures. It is drawn on the same pixels."
 
 [[look]]
 component = "popover"
@@ -601,13 +612,13 @@ reason = "rx.theme around part of a page does not take an appearance of its own:
 component = "dropdown_menu"
 check = "style"
 properties = ["position", "margin-top", "margin-right", "margin-bottom", "margin-left", "max-height", "max-width"]
-reason = "Radix places a menu with a wrapper element it moves by a transform, and the menu inside it has no position, margins or bounds of its own; it is as tall as the room Radix measures. rx.ui.dropdown_menu is placed itself, a native popover in the top layer: fixed, at a margin from what opens it by CSS anchor positioning, and no larger than the room the viewport leaves. It is drawn on the same pixels."
+reason = "Radix places a menu with a wrapper element it moves by a transform, and the menu inside it has no position, margins or bounds of its own; it is as tall as the room Radix measures. The menu of rx.ui.dropdown_menu is placed itself, in the top layer: fixed, where UI SDK puts it beside what opens it, and no taller than the room UI SDK measures. It is drawn on the same pixels."
 
 [[look]]
 component = "dropdown_menu"
 check = "style"
 properties = ["pointer-events"]
-reason = "While it is open rx.dropdown_menu takes the pointer off the rest of the page with a style on the body, which what opens it inherits. rx.ui.dropdown_menu is not modal: the page beside it keeps the pointer, and a press outside the menu closes it. And a disabled item of rx.ui.dropdown_menu lets the pointer through, so a press on it chooses nothing without a script, where rx.dropdown_menu hears the press and ignores it."
+reason = "While it is open rx.dropdown_menu takes the pointer off the rest of the page with a style on the body, which what opens it inherits. rx.ui.dropdown_menu sets no such style: a press outside the menu closes it. And the pointer passes through a disabled item of rx.ui.dropdown_menu, which it does not highlight, where rx.dropdown_menu hears the press and ignores it."
 
 [[look]]
 component = "context_menu"
@@ -625,7 +636,7 @@ reason = "While it is open rx.context_menu takes the pointer off the rest of the
 component = "dropdown_menu"
 step = "opens with JavaScript disabled"
 system = "rx"
-reason = "rx.dropdown_menu is opened by JavaScript: until it has run, a press on its trigger does nothing. The menu of rx.ui.dropdown_menu is a native popover of its trigger, which the browser opens, places and closes, on Escape and on a press outside, with or without JavaScript; moving through its items and choosing one wait for JavaScript."
+reason = "rx.dropdown_menu and rx.ui.dropdown_menu are opened by JavaScript: until the page has hydrated, a press on the trigger does nothing."
 
 [[contract]]
 component = "dropdown_menu"
@@ -650,7 +661,7 @@ reason = "rx.dropdown_menu widens a menu that scrolls by the room its own scroll
 component = "dropdown_menu"
 step = "Escape closes only the sub-menu, and a choice in it closes both"
 system = "rx"
-reason = "Escape in a sub-menu of rx.dropdown_menu closes the whole menu. A sub-menu of rx.ui.dropdown_menu is a popover nested in its menu, and Escape closes only the topmost one, giving the focus back to the item that opened it, as the WAI-ARIA menu pattern describes; a second Escape closes the menu."
+reason = "Escape in a sub-menu of rx.dropdown_menu closes the whole menu. Escape in a sub-menu of rx.ui.dropdown_menu closes only that sub-menu, giving the focus back to the item that opened it, as the WAI-ARIA menu pattern describes; a second Escape closes the menu."
 
 [[contract]]
 component = "text"
@@ -688,3 +699,191 @@ component = "theme_panel"
 check = "a11y"
 cells = "base"
 reason = "Both panels name the radio buttons of the radius by labels that point at the fixed ids Radix Themes gives them, theme-panel-radius-none and so on. A page with several panels has those ids several times, and every label names the first radio button of the page with its id, so only the panel that comes first has names for them, whichever system it is of. In a page with one panel each radio button of the radius is named by its label in both."
+
+[[look]]
+component = "tabs"
+check = "pixels"
+cells = "default-value-none"
+reason = "Tabs of rx.ui with no value, or a value that names no tab, select their first tab that is not disabled and show its panel. rx.tabs selects none until a tab is pressed."
+
+[[look]]
+component = "tabs"
+check = "pixels"
+cells = "many-true*"
+reason = "Tabs of rx.ui with no value, or a value that names no tab, select their first tab that is not disabled and show its panel. rx.tabs selects none until a tab is pressed."
+
+[[look]]
+component = "tabs"
+check = "style"
+cells = "default-value-none"
+properties = ["(element)", "height"]
+reason = "Tabs of rx.ui with no value, or a value that names no tab, select their first tab that is not disabled and show its panel. rx.tabs selects none until a tab is pressed."
+
+[[look]]
+component = "tabs"
+check = "style"
+cells = "many-true*"
+properties = ["(element)", "height", "width"]
+reason = "Tabs of rx.ui with no value, or a value that names no tab, select their first tab that is not disabled and show its panel. rx.tabs selects none until a tab is pressed."
+
+[[look]]
+component = "tabs"
+check = "a11y"
+cells = "default-value-none"
+reason = "Tabs of rx.ui with no value, or a value that names no tab, select their first tab that is not disabled and show its panel. rx.tabs selects none until a tab is pressed."
+
+[[look]]
+component = "tabs"
+check = "a11y"
+cells = "many-true*"
+reason = "Tabs of rx.ui with no value, or a value that names no tab, select their first tab that is not disabled and show its panel. rx.tabs selects none until a tab is pressed."
+
+[[look]]
+component = "tabs"
+check = "pixels"
+cells = "*@focus-visible"
+reason = "A tab of rx.ui is selected when it is pressed, or when the arrow keys move the focus to it: Tab or a script focusing it leaves the selection as it is. A tab of rx.tabs is selected whenever it takes the focus."
+
+[[look]]
+component = "tabs"
+check = "style"
+cells = "*@focus-visible"
+properties = ["border-top-color", "border-right-color", "border-bottom-color", "border-left-color", "color", "outline-color", "width", "font-weight", "letter-spacing"]
+reason = "A tab of rx.ui is selected when it is pressed, or when the arrow keys move the focus to it: Tab or a script focusing it leaves the selection as it is. A tab of rx.tabs is selected whenever it takes the focus."
+
+[[contract]]
+component = "tabs"
+step = "the arrow keys, Home and End select the tabs that can be, around the ends"
+reason = "A disabled tab of rx.ui can take the focus, as the ARIA pattern of tabs asks: the arrow keys stop on it without selecting it, so a screen reader can say it is there. The arrow keys of rx.tabs pass a disabled tab by."
+
+[[contract]]
+component = "tabs"
+step = "tabs without a value show no panel until a tab is selected"
+reason = "Tabs of rx.ui with no value, or a value that names no tab, select their first tab that is not disabled and show its panel. rx.tabs selects none until a tab is pressed."
+
+[[contract]]
+component = "tabs"
+step = "shows the panel it starts with, with JavaScript disabled"
+reason = "Tabs of rx.ui with no value, or a value that names no tab, select their first tab that is not disabled and show its panel, in the page the server sends too. rx.tabs selects none until a tab is pressed."
+
+[[contract]]
+component = "dropdown_menu"
+step = "the arrows, Home, End and typing move through the items, past a disabled one"
+reason = "A disabled item of rx.ui.dropdown_menu can take the focus, as the ARIA pattern of menus asks: the arrow keys stop on it without choosing it, so a screen reader can say it is there. The arrow keys of rx.dropdown_menu pass a disabled item by."
+
+[[contract]]
+component = "dropdown_menu"
+step = "Tab does not leave an open menu"
+reason = "Tab closes an open rx.ui.dropdown_menu and moves the focus on from its trigger, as from any button. rx.dropdown_menu keeps the focus in the menu until it closes."
+
+[[contract]]
+component = "dropdown_menu"
+step = "opens with JavaScript disabled"
+reason = "rx.dropdown_menu and rx.ui.dropdown_menu are opened by JavaScript: until the page has hydrated, a press on the trigger does nothing."
+
+[[look]]
+component = "dropdown_menu"
+check = "pixels"
+cells = "*side-left*"
+engines = ["chromium"]
+reason = "A menu of rx.ui.dropdown_menu on the left of its trigger is placed by its right edge on a whole pixel, so its text may fall between pixels, and is smoothed differently; rx.dropdown_menu places it by its left edge. The menu is in the same place, on the same pixels."
+
+[[contract]]
+component = "alert_dialog"
+step = "what it holds is in the server render"
+reason = "rx.alert_dialog and rx.ui.alert_dialog are opened by JavaScript: until the page has hydrated, a press on the trigger does nothing, and what the alert dialog holds is rendered when it opens, so the page the server sends has only its trigger."
+
+[[contract]]
+component = "alert_dialog"
+step = "opens and closes with JavaScript disabled"
+reason = "rx.alert_dialog and rx.ui.alert_dialog are opened by JavaScript: until the page has hydrated, a press on the trigger does nothing, and what the alert dialog holds is rendered when it opens, so the page the server sends has only its trigger."
+
+[[contract]]
+component = "drawer"
+step = "what it holds is in the server render"
+reason = "rx.drawer and rx.ui.drawer are opened by JavaScript: until the page has hydrated, a press on the trigger does nothing, and what the drawer holds is rendered when it opens, so the page the server sends has only its trigger."
+
+[[contract]]
+component = "drawer"
+step = "opens and closes with JavaScript disabled"
+reason = "rx.drawer and rx.ui.drawer are opened by JavaScript: until the page has hydrated, a press on the trigger does nothing, and what the drawer holds is rendered when it opens, so the page the server sends has only its trigger."
+
+[[contract]]
+component = "popover"
+step = "what it holds is in the server render"
+reason = "rx.popover and rx.ui.popover are opened by JavaScript: until the page has hydrated, a press on the trigger does nothing, and what the popover holds is rendered when it opens, so the page the server sends has only its trigger."
+
+[[contract]]
+component = "popover"
+step = "opens and closes with JavaScript disabled"
+reason = "rx.popover and rx.ui.popover are opened by JavaScript: until the page has hydrated, a press on the trigger does nothing, and what the popover holds is rendered when it opens, so the page the server sends has only its trigger."
+
+[[contract]]
+component = "select"
+step = "opens and closes its list with JavaScript disabled"
+reason = "rx.select and rx.ui.select are opened by JavaScript: until the page has hydrated, a click on the trigger does nothing."
+
+[[contract]]
+component = "alert_dialog"
+step = "has the role, the name and the description of an alert dialog"
+reason = "The trigger of rx.ui.alert_dialog says that it opens a dialog (`aria-haspopup`) and names it while it is open (`aria-controls`), but not whether it is open: it has no `aria-expanded`, and says its state in `data-open` and `data-closed` rather than `data-state`. The trigger of rx.alert_dialog has `aria-expanded`."
+
+[[contract]]
+component = "drawer"
+step = "has the role, the name and the description of a dialog"
+reason = "The trigger of rx.ui.drawer says that it opens a dialog (`aria-haspopup`) and names it while it is open (`aria-controls`), but not whether it is open: it has no `aria-expanded`, and says its state in `data-open` and `data-closed` rather than `data-state`. The trigger of rx.drawer has `aria-expanded`."
+
+[[contract]]
+component = "popover"
+step = "is a dialog its trigger says it opens"
+reason = "The trigger of rx.ui.popover says its state in `data-open` and `data-closed`, and the trigger of rx.popover in `data-state`; both say whether the popover is open in `aria-expanded`."
+
+[[contract]]
+component = "popover"
+step = "its trigger names the popover it opens by the id it is given"
+reason = "The trigger of rx.ui.popover names its popover only while it is open (`aria-controls`), by the id UI SDK gives it, whatever `id` the content is given. The trigger of rx.popover names it by an id rx.popover makes up."
+
+[[contract]]
+component = "drawer"
+step = "a drawer that is not dismissible is closed by its state alone"
+reason = "A drawer of rx.ui that is not dismissible ignores Escape and a press outside, but its close button still closes it. The close button of rx.drawer does nothing either: only the state the drawer is bound to closes it."
+
+[[contract]]
+component = "select"
+step = "Tab stays in an open list"
+reason = "Tab closes the open list of rx.ui.select and moves the focus on from its trigger, as from any button. rx.select keeps the focus in the list until it closes."
+
+[[look]]
+component = "dialog"
+check = "style"
+cells = "long-true*"
+properties = ["height"]
+reason = "A panel of rx.ui.dialog taller than the room the overlay of Radix Themes leaves around it is no taller than that room, and scrolls what it holds. rx.dialog grows the panel and scrolls the overlay around it."
+
+[[look]]
+component = "alert_dialog"
+check = "style"
+cells = "*@open"
+properties = ["position", "margin-top", "margin-right", "margin-bottom", "margin-left", "max-height"]
+reason = "The panel of rx.ui.alert_dialog is the dialog itself, in the top layer: fixed, centred by its margins in the room the overlay of Radix Themes leaves around it, and no taller than that room, so a tall panel scrolls inside itself. The panel of rx.alert_dialog sits in an overlay that scrolls. The panel is drawn on the same pixels."
+
+[[look]]
+component = "drawer"
+check = "style"
+cells = "*@open"
+properties = ["position", "min-width", "min-height"]
+reason = "The panel of rx.ui.drawer is laid out by UI SDK in a viewport of its own that covers the page, at the edge it comes from, and slid with `translate`. The panel of rx.drawer is itself fixed at that edge. It is drawn on the same pixels."
+
+[[look]]
+component = "drawer"
+check = "style"
+cells = "*@open"
+properties = ["opacity"]
+reason = "Where reduced motion is asked for, rx.ui.drawer and what is drawn over the page behind it fade in and out, where they would slide: UI SDK respects the setting. rx.drawer slides whatever the setting."
+
+[[look]]
+component = "alert_dialog"
+check = "style"
+cells = "long-true*"
+properties = ["height"]
+reason = "A panel of rx.ui.alert_dialog taller than the room the overlay of Radix Themes leaves around it is no taller than that room, and scrolls what it holds. rx.alert_dialog grows the panel and scrolls the overlay around it."

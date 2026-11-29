@@ -103,7 +103,7 @@ def test_dropdown_menu(ui_plugin: UIPlugin):
                 "MenuContent",
                 [
                     'align:"start"',
-                    "className:sx_c3f4b8c3e8_c",
+                    "className:sx_8c7d332986_c",
                     "collisionPadding:10",
                     'side:"top"',
                     "sideOffset:8",
@@ -125,7 +125,7 @@ def test_dropdown_menu(ui_plugin: UIPlugin):
                         ("MenuSeparator", ["className:sx_834f03d11d_c"], []),
                         (
                             "MenuSub",
-                            [],
+                            ["loop:false"],
                             [
                                 (
                                     "MenuSubTrigger",
@@ -143,7 +143,7 @@ def test_dropdown_menu(ui_plugin: UIPlugin):
                                     "MenuSubContent",
                                     [
                                         "alignOffset:-4",
-                                        "className:sx_6df86afa34_c",
+                                        "className:sx_d3add7826b_c",
                                         "collisionPadding:10",
                                         "sideOffset:1",
                                     ],
@@ -257,10 +257,12 @@ def test_dropdown_menu_bound_to_state(ui_plugin: UIPlugin):
     assert _tree(component.render()) == (
         "Menu",
         [
+            "loop:false",
             (
                 "onOpenChange:((value, details) => { const change = ((_ev_0) => "
                 f'(addEvents([(ReflexEvent({handler}, ({{ ["shown"] : _ev_0 }}), '
-                "({  })))], [_ev_0], ({  })))), closeAutoFocus = undefined, "
+                "({  })))], [_ev_0], ({  })))), openAutoFocus = undefined, "
+                "closeAutoFocus = undefined, "
                 'escape = ((...args) => (addEvents([(ReflexEvent("_call_function", '
                 '({ ["function"] : (() => (console?.["log"]("esc"))), '
                 '["callback"] : null }), ({  })))], args, ({  })))), '
@@ -268,7 +270,8 @@ def test_dropdown_menu_bound_to_state(ui_plugin: UIPlugin):
                 'if (details?.reason === "escape-key") escape?.(); '
                 'if (details?.reason === "outside-press") { outside?.(); interact?.(); } '
                 'if (details?.reason === "focus-out") { focusOutside?.(); interact?.(); } '
-                "change?.(value); if (!value) closeAutoFocus?.(); })"
+                "change?.(value); if (value) openAutoFocus?.(); else "
+                "closeAutoFocus?.(); })"
             ),
             (
                 "open:reflex___state____state__tests___units___reflex_components_ui___"
@@ -280,7 +283,7 @@ def test_dropdown_menu_bound_to_state(ui_plugin: UIPlugin):
                 "MenuContent",
                 [
                     'align:"start"',
-                    "className:sx_34247d117f_c",
+                    "className:sx_ab8a2d3de6_c",
                     "collisionPadding:10",
                     'side:"bottom"',
                     "sideOffset:4",

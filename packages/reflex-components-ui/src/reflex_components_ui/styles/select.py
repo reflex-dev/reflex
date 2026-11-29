@@ -8,7 +8,7 @@ from reflex_components_ui import tokens
 from reflex_components_ui.style import ComponentStyles, unchecked
 from reflex_components_ui.styles.appearance import by_appearance
 from reflex_components_ui.styles.button import _CLASSIC_DISABLED_SHADOW
-from reflex_components_ui.styles.popup import OPENS, POPUP, placements
+from reflex_components_ui.styles.popup import OPENS, SDK_POPUP
 from reflex_components_ui.tokens import Step9
 
 accent, gray, white, black = tokens.accent, tokens.gray, tokens.white, tokens.black
@@ -43,6 +43,8 @@ _HOVER = ":hover:not(:disabled)"
 _DISABLED = ":disabled"
 _FOCUS = ":focus-visible"
 _EMPTY = "[data-placeholder]"
+# The option UI SDK highlights: the one the keys or the pointer are on.
+_HIGHLIGHTED = "[data-highlighted]"
 _OPEN = f"{OPENS}:not(:disabled)"
 
 _CLASSIC_SHADOW = by_appearance(
@@ -353,7 +355,7 @@ _ROW: dict[str, Any] = {
 
 SELECT_CONTENT: ComponentStyles = {
     "base": unchecked({
-        **POPUP,
+        **SDK_POPUP,
         "color": gray[12],
         "font_family": tokens.default.font_family,
         "font_weight": tokens.font_weight.regular,
@@ -361,7 +363,7 @@ SELECT_CONTENT: ComponentStyles = {
         "text_align": "start",
         "background_color": tokens.color.panel_solid,
         "box_shadow": tokens.shadow[5],
-        "min_width": "anchor-size(width)",
+        "min_width": "var(--anchor-width)",
         "outline_style": "none",
         "padding": f"var({_PADDING})",
         "overflow_y": "auto",
@@ -393,12 +395,8 @@ SELECT_CONTENT: ComponentStyles = {
         "side": {"top": {}, "right": {}, "bottom": {}, "left": {}},
         "align": {"start": {}, "center": {}, "end": {}},
     },
-    "defaults": {"_size": "2", "variant": "solid", "side": "bottom", "align": "start"},
+    "defaults": {"_size": "2", "variant": "solid"},
     "compound": [
-        *(
-            {"props": place["props"], "style": unchecked(place["style"])}
-            for place in placements("4px")
-        ),
         {
             "props": {"variant": "solid", "high_contrast": "true"},
             "style": unchecked({_MARK: accent[12], _MARK_COLOR: accent[1]}),
@@ -421,10 +419,10 @@ SELECT_ITEM: ComponentStyles = {
         },
         "color": {
             "default": "inherit",
-            ":focus": f"var({_MARK_COLOR}, inherit)",
+            _HIGHLIGHTED: f"var({_MARK_COLOR}, inherit)",
             "[aria-disabled='true']": gray.a[8],
         },
-        "background_color": {":focus": f"var({_MARK})"},
+        "background_color": {_HIGHLIGHTED: f"var({_MARK})"},
         "--rx-select-check": {
             "default": "none",
             "[aria-selected='true']": "inline-flex",
@@ -471,20 +469,3 @@ SELECT_SEPARATOR: ComponentStyles = {
         "background_color": gray.a[6],
     }),
 }
-
-# The input that holds the value of a select, for a form: not seen, and not
-# in the way of the pointer.
-SELECT_VALUE: ComponentStyles = {
-    "base": {
-        "position": "absolute",
-        "width": "1px",
-        "height": "1px",
-        "margin": "0",
-        "padding": "0",
-        "border_width": "0",
-        "opacity": 0,
-        "pointer_events": "none",
-    },
-}
-
-SELECT: ComponentStyles = {"base": {"display": "contents"}}

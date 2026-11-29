@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
-from reflex_components_ui.style import CompoundStyle, unchecked
+from reflex_components_ui.style import ComponentStyles, CompoundStyle, unchecked
 
-# A popup that is open, and the element before it that opens it. A style
-# of that element selects on the second: no script says that it is open.
+# A popup that is open, and the element that opens it: the one before it, or
+# a trigger of UI SDK, which says it has opened its popup.
 OPEN = ":popover-open"
-OPENS = ":is([data-state='open'], :has(+ :popover-open))"
+OPENS = ":is([data-state='open'], [data-open], :has(+ :popover-open))"
 
 # How far a popup stays from the edge of the viewport, as in Radix.
 _EDGE = "10px"
@@ -182,3 +183,61 @@ SDK_PLACED: dict[str, Any] = {
         _MOTION: {"default": "160ms", _ENDING: "100ms"},
     },
 }
+
+# A popup of UI SDK before a table draws it: what a native popover is not,
+# placed by UI SDK where `placement` would put it.
+SDK_POPUP: dict[str, Any] = {
+    **{
+        key: value
+        for key, value in POPUP.items()
+        if key
+        not in (
+            "position_try_fallbacks",
+            "opacity",
+            "transform",
+            "transition_property",
+            "transition_duration",
+        )
+    },
+    **SDK_PLACED,
+    "max_height": "var(--available-height)",
+}
+
+
+def sdk_popup(base: Mapping[str, Any]) -> dict[str, Any]:
+    """Make the base style of a popup of UI SDK from the one of a native popover.
+
+    Args:
+        base: The base style of a native popover, made over ``POPUP``.
+
+    Returns:
+        The same style over ``SDK_POPUP``: what it took from ``POPUP`` is
+        replaced, what it sets of its own stays.
+    """
+    return {
+        **SDK_POPUP,
+        **{
+            key: value
+            for key, value in base.items()
+            if key not in POPUP or POPUP[key] != value
+        },
+    }
+
+
+def placed(styles: ComponentStyles) -> ComponentStyles:
+    """Make the side and the alignment variants of a style table of placed content.
+
+    Args:
+        styles: The style table.
+
+    Returns:
+        The table, with ``side`` and ``align`` as variants without styles.
+    """
+    return {
+        **styles,
+        "variants": {
+            **styles.get("variants", {}),
+            "side": {side: {} for side in ("top", "right", "bottom", "left")},
+            "align": {align: {} for align in ("start", "center", "end")},
+        },
+    }

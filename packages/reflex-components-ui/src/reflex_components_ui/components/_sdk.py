@@ -19,9 +19,11 @@ from reflex_base.components.component import (
     LiteralComponentVar,
 )
 from reflex_base.components.tags import CommonTag
+from reflex_base.utils import format
 from reflex_base.vars.base import LiteralVar, Var, VarData
 
 from reflex_components_ui.base import UIComponent
+from reflex_components_ui.components._group import descendants, literal
 from reflex_components_ui.constants import UI_SDK_CORE, UI_SDK_REACT
 from reflex_components_ui.style import StyleError
 
@@ -59,7 +61,8 @@ class SDKPart(UIComponent):
             StyleError: If a part that renders as its child is not given
                 exactly one element.
         """
-        if not cls._renders_child:
+        if not cls._renders_child or literal(props.get("as_child")) is False:
+            # A part told not to render as its child is an element of its own.
             return super().create(*children, **props)
         # Its props are checked first: an error about them is the more useful.
         part = super().create(**props)
@@ -70,7 +73,6 @@ class SDKPart(UIComponent):
             )
             raise StyleError(msg)
         part._child = children[0]  # pyright: ignore[reportAttributeAccessIssue]
-        part._element = element(children[0])  # pyright: ignore[reportAttributeAccessIssue]
         return part
 
     def _post_init(self, *args, **kwargs):
@@ -80,11 +82,12 @@ class SDKPart(UIComponent):
             *args: Args to initialize the component.
             **kwargs: Kwargs to initialize the component.
         """
-        # The element the part renders as, through the `render` prop, and
-        # the component it is made from.
+        # The element the part renders as, through the `render` prop.
         self._child: Component | None = None
-        self._element: Var | None = None
         super()._post_init(*args, **kwargs)
+
+    def _set_slot(self) -> None:
+        """Leave ``as_child`` to UI SDK, which renders a part as its child through ``render``."""
 
     def _get_components_in_props(self) -> Sequence[BaseComponent]:
         """Get the components in the props, the element the part renders as included.
@@ -111,7 +114,6 @@ class SDKPart(UIComponent):
         result = super()._add_style_recursive(style, theme)
         if self._child is not None:
             self._child = self._child._add_style_recursive(style, theme)
-            self._element = element(self._child)
         return result
 
     def _get_vars(
@@ -127,8 +129,12 @@ class SDKPart(UIComponent):
             Each var referenced by the component.
         """
         yield from super()._get_vars(include_children, ignore_ids)
-        if self._element is not None:
-            yield self._element
+        if self._child is not None:
+            # Its own vars, and the element itself, whose hooks the page has
+            # as a child's: the element is written only when the part
+            # renders, once the app is configured.
+            yield from self._child._get_vars(include_children=True)
+            yield Var("", _var_data=VarData(components=(self._child,)))
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
         """Render the part, its props under the names UI SDK gives them.
@@ -147,8 +153,8 @@ class SDKPart(UIComponent):
                     for name, value in tag.props.items()
                 }
             )
-        if self._element is not None:
-            tag = tag.add_props(render=self._element)
+        if self._child is not None:
+            tag = tag.add_props(render=element(self._child))
         return tag
 
 
@@ -209,3 +215,158 @@ def on_change(handlers: dict[str, Any], body: str) -> Var | None:
             *(literal._get_all_var_data() for literal in literals.values())
         ),
     )
+
+
+# The events Radix fires on the content of a popup: the reason UI SDK gives
+# for a change of the popup says which happened.
+POPUP_EVENTS = (
+    "on_open_auto_focus",
+    "on_close_auto_focus",
+    "on_escape_key_down",
+    "on_pointer_down_outside",
+    "on_focus_outside",
+    "on_interact_outside",
+)
+
+# What a popup does when it opens or closes, by the reason: as in Radix,
+# what dismissed it is said before it closes, and where the focus went after.
+_ON_OPEN_CHANGE = (
+    'if (details?.reason === "escape-key") escape?.();'
+    ' if (details?.reason === "outside-press") { outside?.(); interact?.(); }'
+    ' if (details?.reason === "focus-out") { focusOutside?.(); interact?.(); }'
+    " change?.(value);"
+    " if (value) openAutoFocus?.(); else closeAutoFocus?.();"
+)
+
+
+class PopupContentPart(SDKPart):
+    """The content of a popup of UI SDK, whose events its root calls.
+
+    A prop of the content that UI SDK takes on the root, such as ``loop``,
+    is listed in ``_root_props`` and moves there.
+    """
+
+    # The props of Radix's content that UI SDK takes on the root.
+    _root_props: ClassVar[tuple[str, ...]] = ()
+
+    def _exclude_props(self) -> list[str]:
+        """Keep the props the root takes off the content.
+
+        Returns:
+            The props read as styles, and those of the root.
+        """
+        return [*super()._exclude_props(), *self._root_props]
+
+
+class PopupRootPart(SDKPart):
+    """A popup of UI SDK: no element, the root of its parts.
+
+    Radix fires the events of a dismissal on the content, UI SDK says on the
+    root why the popup opens or closes: the root takes them from its content
+    and calls them by the reason.
+    """
+
+    # What UI SDK is given where neither the root nor its content says, by the
+    # name of the prop of UI SDK: the defaults of Radix where UI SDK's differ.
+    _defaults: ClassVar[dict[str, Any]] = {}
+
+    def _post_init(self, *args, **kwargs):
+        """Initialize the popup, and take what its content hands the root.
+
+        Args:
+            *args: Args to initialize the component.
+            **kwargs: Kwargs to initialize the component.
+        """
+        super()._post_init(*args, **kwargs)
+        self._from_content: dict[str, Var] = {}
+        events: dict[str, Any] = {}
+        content = next(descendants(self, PopupContentPart, PopupRootPart), None)
+        if content is not None:
+            for prop in content._root_props:
+                value = getattr(content, prop, None)
+                if value is not None:
+                    self._from_content[format.to_camel_case(prop)] = value
+            own = content.event_triggers
+            events = {event: own.pop(event, None) for event in POPUP_EVENTS}
+        self._on_open_change = on_change(
+            {
+                "change": self.event_triggers.pop("on_open_change", None),
+                "openAutoFocus": events.get("on_open_auto_focus"),
+                "closeAutoFocus": events.get("on_close_auto_focus"),
+                "escape": events.get("on_escape_key_down"),
+                "outside": events.get("on_pointer_down_outside"),
+                "focusOutside": events.get("on_focus_outside"),
+                "interact": events.get("on_interact_outside"),
+            },
+            _ON_OPEN_CHANGE,
+        )
+
+    def _get_vars(
+        self, include_children: bool = False, ignore_ids: set[int] | None = None
+    ) -> Iterator[Var]:
+        """Walk all Vars used in the popup, those it takes from its content included.
+
+        Args:
+            include_children: Whether to include Vars from children.
+            ignore_ids: The ids to ignore.
+
+        Yields:
+            Each var referenced by the component.
+        """
+        yield from super()._get_vars(include_children, ignore_ids)
+        yield from self._from_content.values()
+        if self._on_open_change is not None:
+            yield self._on_open_change
+
+    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
+        """Render the popup, which is no element.
+
+        Args:
+            props: The props to render (if None, then use get_props).
+
+        Returns:
+            The tag, with what it takes from its content.
+        """
+        defaults = {
+            name: value
+            for name, value in self._defaults.items()
+            if name not in self._from_content
+            and getattr(self, format.to_snake_case(name), None) is None
+        }
+        tag = super()._render(props).add_props(**defaults, **self._from_content)
+        if self._on_open_change is None:
+            return tag
+        return tag.add_props(onOpenChange=self._on_open_change)
+
+
+class PlacedContent(PopupContentPart):
+    """The content of a popup UI SDK places beside its trigger.
+
+    ``side`` and ``align`` are variants of its style table, so that ``align``
+    is not the one of a flex container, and are handed to UI SDK as they are.
+    """
+
+    # What UI SDK is given where the content is given nothing, by the name of
+    # the prop of UI SDK: the placement of Radix Themes.
+    _placement: ClassVar[dict[str, Any]] = {}
+
+    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
+        """Render the content, placed as Radix Themes places it.
+
+        Args:
+            props: The props to render (if None, then use get_props).
+
+        Returns:
+            The tag, with the placement of Radix Themes for what the content
+            is not given.
+        """
+        tag = super()._render(props)
+        placement = {}
+        for name, default in self._placement.items():
+            value = getattr(self, format.to_snake_case(name), None)
+            if value is None:
+                placement[name] = default
+            elif name in ("side", "align"):
+                # Variants of the style table, so not rendered by it.
+                placement[name] = value
+        return tag.add_props(**placement)

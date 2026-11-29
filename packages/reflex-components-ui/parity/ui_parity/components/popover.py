@@ -91,7 +91,9 @@ def close_popup(page: Page, target: Locator, point: Point) -> None:
     page.evaluate("document.activeElement.blur()")
 
 
-OPENED = State(enter=open_popup, leave=close_popup, matches="[data-state='open']")
+OPENED = State(
+    enter=open_popup, leave=close_popup, matches=":is([data-state='open'], [data-open])"
+)
 
 MATRIX = Matrix(
     component="popover",
@@ -118,14 +120,17 @@ MATRIX = Matrix(
     crop="stage",
     target="button",
     parts={
-        "content": (in_page(".rt-PopoverContent"), "[data-rx-popup]:popover-open"),
+        "content": (
+            in_page(".rt-PopoverContent"),
+            "[data-slot=popover-content][data-open]",
+        ),
         "title": (
             in_page(".rt-PopoverContent > span"),
-            "[data-rx-popup]:popover-open > span",
+            "[data-slot=popover-content][data-open] > span",
         ),
         "close": (
             in_page(".rt-PopoverContent button"),
-            "[data-rx-popup]:popover-open button",
+            "[data-slot=popover-content][data-open] button",
         ),
     },
     states={OPEN: OPENED},

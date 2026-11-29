@@ -1,73 +1,43 @@
-"""A select: a button, and the popup of options it opens."""
+"""A select: the parts of ``@ui-sdk/react/select``, in the look of Radix Themes.
+
+UI SDK opens the list in the top layer beside its trigger, moves through
+the options with the keys and by typing, shows the chosen option in the
+trigger, in the page the server sends too, and keeps the value in an input
+a form submits.
+"""
 
 from __future__ import annotations
 
-import functools
-import itertools
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from typing import Any, ClassVar, Literal
 
 from reflex_base.components.component import Component, ComponentNamespace, field
 from reflex_base.components.tags import CommonTag
-from reflex_base.event import (
-    EventHandler,
-    input_event,
-    no_args_event_spec,
-    passthrough_event_spec,
-)
-from reflex_base.utils.imports import ImportVar
-from reflex_base.vars.base import LiteralVar, Var, VarData
+from reflex_base.event import EventHandler, no_args_event_spec, passthrough_event_spec
+from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.foreach import foreach
 from reflex_components_core.el import elements
 
-from reflex_components_ui.base import Part, UIComponent
-from reflex_components_ui.components._group import descendants, is_value, literal
-from reflex_components_ui.components._script import listen
-from reflex_components_ui.constants import WEB_DIR
-from reflex_components_ui.props import style_before
+from reflex_components_ui.base import Part
+from reflex_components_ui.components._group import descendants, literal
+from reflex_components_ui.components._sdk import (
+    PlacedContent,
+    PopupRootPart,
+    SDKPart,
+    entry,
+)
 from reflex_components_ui.style import ComponentStyles
-from reflex_components_ui.styles.popup import OFFSET, SHIFT
 from reflex_components_ui.styles.select import (
-    SELECT,
     SELECT_CONTENT,
     SELECT_ITEM,
     SELECT_LABEL,
     SELECT_SEPARATOR,
     SELECT_TRIGGER,
-    SELECT_VALUE,
 )
 from reflex_components_ui.themes import LiteralAccentColor
 
-_SCRIPT = f"$/{WEB_DIR}/behaviors/listbox.js"
-_POPUP_SCRIPT = f"$/{WEB_DIR}/behaviors/popup.js"
-
-
-@functools.cache
-def _script(name: str, module: str = _SCRIPT) -> Var:
-    """Name a function of the script of a select, or of a popup.
-
-    Args:
-        name: The name the script exports it under.
-        module: The script.
-
-    Returns:
-        The function, with its import.
-    """
-    return Var(name, _var_data=VarData(imports={module: [ImportVar(tag=name)]}))
-
-
-# The events of the popup as they are rendered, by the name the script
-# calls each under.
-_POPUP_EVENTS = {
-    "onOpenChange": "open",
-    "onCloseAutoFocus": "close",
-    "onEscapeKeyDown": "escape",
-    "onPointerDownOutside": "outside",
-}
-
-# Numbers the popups and the labels, which are found by their ids.
-_ids = itertools.count(1)
+_LIBRARY = entry("select")
 
 _CHEVRON = (
     "M0.135232 3.15803C0.324102 2.95657 0.640521 2.94637 0.841971 3.13523"
@@ -112,57 +82,17 @@ def _icon(part: str, path: str, **attributes: Any) -> Component:
     )
 
 
-def _pixels(amount: Any) -> Any:
-    """Write a number of pixels as a length.
-
-    Args:
-        amount: The number, or a Var of it.
-
-    Returns:
-        The length: a string when the number is known while compiling.
-    """
-    amount = literal(amount)
-    if not isinstance(amount, Var):
-        return f"{amount}px"
-    return Var(
-        f'(({amount!s}) + "px")', _var_type=str, _var_data=amount._get_all_var_data()
-    )
-
-
-class SelectValue(UIComponent, elements.Input):
-    """The input that holds the value of a select, which a form submits."""
-
-    tag = "input"
-
-    styles: ClassVar[ComponentStyles] = SELECT_VALUE
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the input.
-
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag: nothing to assistive technology, and not reached
-            with Tab.
-        """
-        return (
-            super()
-            ._render(props)
-            .add_props(**{
-                "data-rx-select-value": "",
-                "aria-hidden": True,
-                "tabIndex": -1,
-            })
-        )
-
-
-class SelectRoot(UIComponent):
+class SelectRoot(PopupRootPart):
     """Displays a list of options for the user to pick from, triggered by a button."""
 
-    tag = "span"
+    library = _LIBRARY
 
-    styles: ClassVar[ComponentStyles] = SELECT
+    tag = "Select"
+
+    _sdk_names: ClassVar[dict[str, str]] = {"onChange": "onValueChange"}
+
+    # The arrow keys stop at the ends, as in Radix: UI SDK goes round.
+    _defaults: ClassVar[dict[str, Any]] = {"loop": False}
 
     size: Var[Responsive[Literal["1", "2", "3"]]] = field(
         doc=(
@@ -248,7 +178,7 @@ class SelectRoot(UIComponent):
         )
     )
 
-    on_change: EventHandler[input_event] = field(
+    on_change: EventHandler[passthrough_event_spec(str)] = field(
         doc=(
             "Fires when the user selects a different option from the dropdown. "
             "The handler receives the new value as a string. Use this with "
@@ -268,159 +198,44 @@ class SelectRoot(UIComponent):
         )
     )
 
-    @classmethod
-    def create(cls, *children: Any, **props: Any) -> Component:
-        """Create a SelectRoot.
-
-        Radix hands the parts of a select its props through a context. Here
-        the root finds its parts while compiling, and gives them what they
-        render. The value is the one of an input after them, which is what
-        a form reads.
-
-        Args:
-            *children: The trigger and the content of the select.
-            **props: The properties of the component.
-
-        Returns:
-            The SelectRoot component.
-        """
-        value, open_ = props.get("value"), props.get("open")
-        shown = value if value is not None else props.get("default_value")
-        arguments = [LiteralVar.create(argument) for argument in (value, open_)]
-        held: dict[str, Any] = {
-            key: props[key] for key in ("name", "required", "disabled") if key in props
-        }
-        if shown is not None:
-            held["default_value"] = shown
-        holder = SelectValue.create(
-            **held,
-            custom_attrs={
-                # Called whenever the page renders: a select bound to state
-                # takes its value, and whether it is open, from there.
-                "ref": Var(
-                    f"((holder) => syncSelect(holder, {arguments[0]!s}, "
-                    f"{arguments[1]!s}))",
-                    _var_data=VarData.merge(
-                        _script("syncSelect")._get_all_var_data(),
-                        *(argument._get_all_var_data() for argument in arguments),
-                    ),
-                ),
-                "onFocus": _script("selectFocus"),
-            },
-        )
-        attributes = props.setdefault("custom_attrs", {})
-        attributes.setdefault("onKeyDown", _script("selectKeyDown"))
-        attributes.setdefault("onClick", _script("selectClick"))
-        attributes.setdefault("onPointerMove", _script("selectPointerMove"))
-        return super().create(*children, holder, **props)
-
     def _post_init(self, *args, **kwargs):
-        """Initialize the select, and give its parts what they share.
+        """Initialize the select, and give its trigger and its list its size.
 
         Args:
             *args: Args to initialize the component.
             **kwargs: Kwargs to initialize the component.
         """
         super()._post_init(*args, **kwargs)
-        selected = self.value if self.value is not None else self.default_value
-        items = list(descendants(self, SelectItem))
-        for item in items:
-            item._join(selected)
-        popup = f"rx-select-{next(_ids)}"
-        on_open_change = self.event_triggers.pop("on_open_change", None)
-        for content in descendants(self, SelectContent):
-            popup = content._join(self, popup, on_open_change)
-        for trigger in descendants(self, SelectTrigger):
-            trigger._join(self, popup, selected, items)
+        for part in descendants(self, (SelectTrigger, SelectContent)):  # pyright: ignore[reportArgumentType]
+            part._join(self)
 
     def _exclude_props(self) -> list[str]:
-        """Keep the props that are the ones of the parts off the element.
+        """Keep the size off the select, which is no element: its parts take it.
 
         Returns:
-            The props read as styles, and what the select hands its parts.
+            The props read as styles, and the size.
         """
-        return [
-            *super()._exclude_props(),
-            "size",
-            "value",
-            "default_value",
-            "default_open",
-            "open",
-            "name",
-            "disabled",
-            "required",
-        ]
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the element around the select.
-
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag, marked for the script of the select, which opens a
-            select that starts open.
-        """
-        tag = super()._render(props).add_props(**{"data-rx-select": ""})
-        if self.default_open is not None:
-            tag = tag.add_props(**{"data-default-open": self.default_open})
-        return tag
+        return [*super()._exclude_props(), "size"]
 
 
-def _shown(
-    selected: Var | None, placeholder: Var | None, items: list[SelectItem]
-) -> Any:
-    """Work out what the trigger of a select shows before any script runs.
+class _SelectShown(SDKPart, Part):
+    """What the trigger shows: the chosen option, or the placeholder."""
 
-    Args:
-        selected: The value of the select, or None.
-        placeholder: What the trigger shows when nothing is chosen, or None.
-        items: The options of the select.
+    library = _LIBRARY
 
-    Returns:
-        The text of the chosen option, where it is known while compiling or
-        can be read from the value, and the placeholder otherwise: the
-        script of the select shows the text when it runs.
-    """
-    empty = "" if placeholder is None else placeholder
-    if selected is None:
-        return empty
-    texts = [(item.value, item._text) for item in items]
-    value = literal(selected)
-    if not isinstance(value, Var):
-        for item_value, text in texts:
-            if literal(item_value) == value and text is not None:
-                return text
-        return empty
-    fallback = LiteralVar.create(empty)
-    data = [selected._get_all_var_data(), fallback._get_all_var_data()]
-    if texts and all(
-        text is not None and str(text) == str(item_value) for item_value, text in texts
-    ):
-        # Each option shows its value: so does the trigger.
-        return Var(
-            f"({selected!s} || {fallback!s})",
-            _var_type=str,
-            _var_data=VarData.merge(*data),
-        )
-    known = {literal(item_value): text for item_value, text in texts}
-    if texts and not any(
-        isinstance(item, Var) or item is None for pair in known.items() for item in pair
-    ):
-        # The text of each option is known: the one of the value is read
-        # from them.
-        return Var(
-            f"({LiteralVar.create(known)!s}[{selected!s}] ?? {fallback!s})",
-            _var_type=str,
-            _var_data=VarData.merge(*data),
-        )
-    return empty
+    tag = "SelectValue"
+
+    _named_as: ClassVar[str | None] = "select.trigger"
+
+    placeholder: Var[str] = field(doc="What the trigger shows while nothing is chosen.")
 
 
-class SelectTrigger(UIComponent):
+class SelectTrigger(SDKPart):
     """The button that toggles the select."""
 
-    tag = "button"
+    library = _LIBRARY
+
+    tag = "SelectTrigger"
 
     styles: ClassVar[ComponentStyles] = SELECT_TRIGGER
 
@@ -473,11 +288,15 @@ class SelectTrigger(UIComponent):
             The SelectTrigger component: a button around what it shows and
             the icon of a select.
         """
-        return super().create(
-            Part.create(*children, part="shown", tag="span"),
-            _icon("icon", _CHEVRON),
-            **props,
-        )
+        if children:
+            shown = Part.create(*children, part="shown", tag="span")
+        else:
+            placeholder = props.get("placeholder")
+            shown = _SelectShown.create(
+                part="shown",
+                **({} if placeholder is None else {"placeholder": placeholder}),
+            )
+        return super().create(shown, _icon("icon", _CHEVRON), **props)
 
     def _post_init(self, *args, **kwargs):
         """Initialize the trigger, with the look of a select without props.
@@ -486,110 +305,47 @@ class SelectTrigger(UIComponent):
             *args: Args to initialize the component.
             **kwargs: Kwargs to initialize the component.
         """
-        # What the style table reads as a variant, and the attributes the
-        # select gives its trigger: both are set by the select around it.
+        # What the style table reads as a variant: the select sets it.
         self._size: Any = None
-        self._select: dict[str, Any] = {}
         super()._post_init(*args, **kwargs)
 
-    def _join(
-        self,
-        select: SelectRoot,
-        popup: Any,
-        selected: Var | None,
-        items: list[SelectItem],
-    ) -> None:
-        """Take from a select what Radix hands its trigger through a context.
+    def _join(self, select: SelectRoot) -> None:
+        """Take the size of the select the trigger is in.
 
         Args:
-            select: The select the trigger is in.
-            popup: The id of the popup it opens.
-            selected: The value of the select, or None.
-            items: The options of the select.
+            select: The select.
         """
         self._size = select.size
-        attributes: dict[str, Any] = {"popoverTarget": popup, "aria-controls": popup}
-        if select.disabled is not None:
-            attributes["disabled"] = select.disabled
-        if not self.children[0].children:
-            mark: dict[str, Any] = {"data-rx-select-shown": ""}
-            if self.placeholder is not None:
-                mark["data-placeholder"] = self.placeholder
-            self.children[0] = Part.create(
-                _shown(selected, self.placeholder, items),
-                part="shown",
-                tag="span",
-                custom_attrs=mark,
-            )
-            if selected is None:
-                attributes["data-placeholder"] = ""
-            elif isinstance(literal(selected), Var):
-                attributes["data-placeholder"] = Var(
-                    f'({selected!s} ? undefined : "")',
-                    _var_data=selected._get_all_var_data(),
-                )
-        self._select = attributes
         # The parts take their styles again: the size is one of theirs.
         for part in descendants(self, Part):
             part._merged = None  # pyright: ignore[reportAttributeAccessIssue]
         self._merge_styles()  # pyright: ignore[reportAttributeAccessIssue]
 
-    def _get_vars(
-        self, include_children: bool = False, ignore_ids: set[int] | None = None
-    ) -> Iterator[Var]:
-        """Walk all Vars used in the trigger, those its select gives it included.
-
-        Args:
-            include_children: Whether to include Vars from children.
-            ignore_ids: The ids to ignore.
-
-        Yields:
-            Each var referenced by the component.
-        """
-        yield from super()._get_vars(include_children, ignore_ids)
-        for value in self._select.values():
-            if isinstance(value, Var):
-                yield value
-
     def _exclude_props(self) -> list[str]:
-        """Keep the placeholder off the button: the text inside it shows it.
+        """Keep the placeholder off the button: what it shows says it.
 
         Returns:
             The props read as styles, and the placeholder.
         """
         return [*super()._exclude_props(), "placeholder"]
 
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the trigger.
 
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag: a button that opens its popup without a script, with
-            the role and the state Radix gives the trigger of a select.
-        """
-        return (
-            super()
-            ._render(props)
-            .add_props(**{
-                "type": "button",
-                "role": "combobox",
-                "aria-expanded": "false",
-                "aria-haspopup": "listbox",
-                "aria-autocomplete": "none",
-                "data-state": "closed",
-                **self._select,
-            })
-        )
-
-
-class SelectContent(UIComponent):
+class SelectContent(PlacedContent):
     """The component that pops out when the select is open."""
 
-    tag = "div"
+    library = _LIBRARY
+
+    tag = "SelectContent"
 
     styles: ClassVar[ComponentStyles] = SELECT_CONTENT
+
+    # Where Radix Themes places the list of a select.
+    _placement: ClassVar[dict[str, Any]] = {
+        "side": "bottom",
+        "align": "start",
+        "sideOffset": 4,
+        "collisionPadding": 10,
+    }
 
     variant: Var[Literal["solid", "soft"]] = field(
         doc=(
@@ -670,28 +426,8 @@ class SelectContent(UIComponent):
         doc="Fired when a pointer down event happens outside the select content."
     )
 
-    @classmethod
-    def create(cls, *children: Any, **props: Any) -> Component:
-        """Create a SelectContent.
-
-        Args:
-            *children: The options of the select.
-            **props: The properties of the component.
-
-        Returns:
-            The SelectContent component.
-        """
-        distances = {
-            name: _pixels(props[prop])
-            for prop, name in (("side_offset", OFFSET), ("align_offset", SHIFT))
-            if props.get(prop) is not None
-        }
-        if distances:
-            style_before(props, distances)
-        return super().create(*children, **props)
-
     def _post_init(self, *args, **kwargs):
-        """Initialize the content, with the look of a select without props.
+        """Initialize the list, with the look of a select without props.
 
         Args:
             *args: Args to initialize the component.
@@ -701,136 +437,75 @@ class SelectContent(UIComponent):
         self._size: Any = None
         super()._post_init(*args, **kwargs)
 
-    def _join(self, select: SelectRoot, popup: str, on_open_change: Any) -> Any:
-        """Take from a select what Radix hands its content through a context.
+    def _join(self, select: SelectRoot) -> None:
+        """Take the size of the select the list is in.
 
         Args:
-            select: The select the content is in.
-            popup: The id of a popup that is given none.
-            on_open_change: What the select does when it opens or closes.
-
-        Returns:
-            The id of the popup.
+            select: The select.
         """
         self._size = select.size
-        if self.id is None:
-            self.id = LiteralVar.create(popup)
-        if on_open_change is not None:
-            self.event_triggers["on_open_change"] = on_open_change
         self._merge_styles()  # pyright: ignore[reportAttributeAccessIssue]
-        return self.id
-
-    def _get_vars(
-        self, include_children: bool = False, ignore_ids: set[int] | None = None
-    ) -> Iterator[Var]:
-        """Walk all Vars used in the popup, what follows its toggle included.
-
-        Args:
-            include_children: Whether to include Vars from children.
-            ignore_ids: The ids to ignore.
-
-        Yields:
-            Each var referenced by the component.
-        """
-        yield from super()._get_vars(include_children, ignore_ids)
-        yield _script("selectToggle")
-        yield _script("popupBeforeToggle", _POPUP_SCRIPT)
 
     def _exclude_props(self) -> list[str]:
-        """Keep the props that say where the popup goes off the element.
+        """Keep the position off the list: UI SDK says it otherwise.
 
         Returns:
-            The props read as styles, and the ones a style is made from.
-            The position is one of them: the popup is beside its trigger
-            whatever it says.
+            The props read as styles, and the position.
         """
-        return [*super()._exclude_props(), "position", "side_offset", "align_offset"]
+        return [*super()._exclude_props(), "position"]
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the popup.
+        """Render the list, over its trigger where it is aligned with it.
 
         Args:
             props: The props to render (if None, then use get_props).
 
         Returns:
-            The tag: a popover the browser opens and closes, which says so
-            to the script of the select, and through it to the events.
+            The tag: a list of ``position="item-aligned"`` lies over its
+            trigger with the chosen option on it, as UI SDK's
+            ``alignItemWithTrigger`` does.
         """
         tag = super()._render(props)
-        rendered = dict(tag.props)
-        handlers = {
-            name: LiteralVar.create(rendered.pop(event))
-            for event, name in _POPUP_EVENTS.items()
-            if event in rendered
-        }
-        tag = tag.set(props=rendered)
-        toggle = _script("selectToggle")
-        if handlers:
-            called = ", ".join([
-                f"{name}: {handler!s}" for name, handler in handlers.items()
-            ])
-            toggle = Var(
-                f"((event) => selectToggle(event, ({{ {called} }})))",
-                _var_data=VarData.merge(
-                    _script("selectToggle")._get_all_var_data(),
-                    *(handler._get_all_var_data() for handler in handlers.values()),
-                ),
+        position = literal(self.position)
+        if position is None or position == "popper":
+            return tag
+        if isinstance(position, Var):
+            return tag.add_props(
+                alignItemWithTrigger=Var(
+                    f'({position!s} === "item-aligned")',
+                    _var_type=bool,
+                    _var_data=position._get_all_var_data(),
+                )
             )
-        tag = tag.add_props(**{
-            "popover": "auto",
-            "role": "listbox",
-            "tabIndex": -1,
-            "data-rx-popup": "",
-            # Before it is first drawn, the popup is put on whole pixels.
-            "onBeforeToggle": _script("popupBeforeToggle", _POPUP_SCRIPT),
-            "onToggle": toggle,
-        })
-        # The select says it opens or closes as soon as it is about to.
-        return listen(tag, toggle, "onBeforeToggle")
+        return tag.add_props(alignItemWithTrigger=True)
 
 
-class SelectGroup(UIComponent):
+class SelectGroup(SDKPart):
     """Used to group multiple items."""
 
-    tag = "div"
+    library = _LIBRARY
+
+    tag = "SelectGroup"
 
     _valid_parents: ClassVar[list[str]] = ["SelectContent"]
 
-    @classmethod
-    def create(cls, *children: Any, **props: Any) -> Component:
-        """Create a SelectGroup.
 
-        Args:
-            *children: The label and the options of the group.
-            **props: The properties of the component.
+class _SelectIndicator(SDKPart, Part):
+    """The check of the chosen option."""
 
-        Returns:
-            The SelectGroup component, named by its label.
-        """
-        for child in children:
-            if isinstance(child, SelectLabel):
-                if child.id is None:
-                    child.id = LiteralVar.create(f"rx-select-label-{next(_ids)}")
-                props.setdefault("aria_labelledby", child.id)
-                break
-        return super().create(*children, **props)
+    library = _LIBRARY
 
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the group.
+    tag = "SelectItemIndicator"
 
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag, with the role of a group.
-        """
-        return super()._render(props).add_props(role="group")
+    _named_as: ClassVar[str | None] = "select.item"
 
 
-class SelectItem(UIComponent):
+class SelectItem(SDKPart):
     """The component that contains the select items."""
 
-    tag = "div"
+    library = _LIBRARY
+
+    tag = "SelectItem"
 
     styles: ClassVar[ComponentStyles] = SELECT_ITEM
 
@@ -869,141 +544,35 @@ class SelectItem(UIComponent):
             what the option shows.
         """
         return super().create(
-            Part.create(
+            _SelectIndicator.create(
                 _icon("check", _CHECK, fillRule="evenodd", clipRule="evenodd"),
                 part="indicator",
-                tag="span",
             ),
-            elements.span(*children, custom_attrs={"data-rx-select-text": ""}),
+            elements.span(*children),
             **props,
         )
 
-    def _post_init(self, *args, **kwargs):
-        """Initialize the option of a select that has no value.
 
-        Args:
-            *args: Args to initialize the component.
-            **kwargs: Kwargs to initialize the component.
-        """
-        # Whether the select around the option has chosen it.
-        self._selected: Any = False
-        super()._post_init(*args, **kwargs)
-
-    @property
-    def _text(self) -> Any:
-        """What the option shows, when it is one string.
-
-        Returns:
-            The text, or None for an option that shows anything else.
-        """
-        shown = self.children[1].children
-        if len(shown) != 1:
-            return None
-        contents = getattr(shown[0], "contents", None)
-        if contents is None or not issubclass(contents._var_type, str):
-            return None
-        return literal(contents)
-
-    def _join(self, selected: Var | None) -> None:
-        """Take from a select whether it has chosen the option.
-
-        Args:
-            selected: The value of the select, or None.
-        """
-        self._selected = False if selected is None else is_value(selected, self.value)
-
-    def _get_vars(
-        self, include_children: bool = False, ignore_ids: set[int] | None = None
-    ) -> Iterator[Var]:
-        """Walk all Vars used in the option, what its select gives it included.
-
-        Args:
-            include_children: Whether to include Vars from children.
-            ignore_ids: The ids to ignore.
-
-        Yields:
-            Each var referenced by the component.
-        """
-        yield from super()._get_vars(include_children, ignore_ids)
-        if isinstance(self._selected, Var):
-            yield self._selected
-
-    def _exclude_props(self) -> list[str]:
-        """Keep the props of an option off the element: it is no input.
-
-        Returns:
-            The props read as styles, the value and whether it is disabled.
-        """
-        return [*super()._exclude_props(), "value", "disabled"]
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the option.
-
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag, with the role and the state of an option: it takes
-            the focus from the script of the select, not from Tab.
-        """
-        selected = self._selected
-        attributes: dict[str, Any] = {
-            "role": "option",
-            "tabIndex": -1,
-            "data-value": self.value,
-            "aria-selected": (
-                Var(
-                    f'({selected!s} ? "true" : "false")',
-                    _var_data=selected._get_all_var_data(),
-                )
-                if isinstance(selected, Var)
-                else str(selected).lower()
-            ),
-        }
-        if self.disabled is not None:
-            attributes["aria-disabled"] = self.disabled
-        return super()._render(props).add_props(**attributes)
-
-
-class SelectLabel(UIComponent):
+class SelectLabel(SDKPart):
     """Used to render the label of a group, it isn't focusable using arrow keys."""
 
-    tag = "div"
+    library = _LIBRARY
+
+    tag = "SelectGroupLabel"
 
     styles: ClassVar[ComponentStyles] = SELECT_LABEL
 
     _valid_parents: ClassVar[list[str]] = ["SelectGroup"]
 
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the label.
 
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag, marked for the rule that keeps it from the option
-            before it.
-        """
-        return super()._render(props).add_props(**{"data-rx-select-label": ""})
-
-
-class SelectSeparator(UIComponent):
+class SelectSeparator(SDKPart):
     """Used to visually separate items in the Select."""
 
-    tag = "div"
+    library = _LIBRARY
+
+    tag = "SelectSeparator"
 
     styles: ClassVar[ComponentStyles] = SELECT_SEPARATOR
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the separator.
-
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag, which is nothing to assistive technology.
-        """
-        return super()._render(props).add_props(**{"aria-hidden": True})
 
 
 class HighLevelSelect(SelectRoot):

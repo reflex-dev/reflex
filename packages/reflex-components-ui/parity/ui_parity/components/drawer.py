@@ -91,7 +91,7 @@ def _close(page: Page, target: Locator, point: Point) -> None:
         point: The middle of the trigger.
     """
     close_dialog(page, target, point)
-    if not target.evaluate("trigger => trigger.hasAttribute('data-rx-dialog-trigger')"):
+    if target.get_attribute("data-slot") != "drawer-trigger":
         # The drawer of Radix gives the page its scroll position back some
         # time after it has closed, which would move the page under the
         # next cell.
@@ -101,6 +101,9 @@ def _close(page: Page, target: Locator, point: Point) -> None:
 # How long after it has closed the drawer of Radix still moves the page, in
 # milliseconds.
 SETTLED = 700
+
+# The panel of rx.ui.drawer is UI SDK's content.
+_UI = "[data-slot=drawer-content][data-open]"
 
 MATRIX = Matrix(
     component="drawer",
@@ -129,15 +132,22 @@ MATRIX = Matrix(
     parts={
         "overlay": (
             in_page("[data-vaul-overlay]"),
-            "div[data-rx-popup]:has(+ dialog[open])",
+            "[data-slot=drawer-backdrop]",
         ),
-        "content": (in_page("[data-vaul-drawer]"), "dialog[open] > div"),
-        "title": (in_page("[data-vaul-drawer] h2"), "dialog[open] h2"),
-        "description": (in_page("[data-vaul-drawer] p"), "dialog[open] p"),
-        "close": (in_page("[data-vaul-drawer] button"), "dialog[open] button"),
+        "content": (in_page("[data-vaul-drawer]"), _UI),
+        "title": (in_page("[data-vaul-drawer] h2"), f"{_UI} h2"),
+        "description": (in_page("[data-vaul-drawer] p"), f"{_UI} p"),
+        "close": (
+            in_page("[data-vaul-drawer] button"),
+            f"{_UI} button:not([data-slot=drawer-handle])",
+        ),
     },
     states={
-        OPEN: State(enter=open_dialog, leave=_close, matches="[data-state='open']")
+        OPEN: State(
+            enter=open_dialog,
+            leave=_close,
+            matches=":is([data-state='open'], [data-open])",
+        )
     },
     # Not held to zero. At a threshold of zero every cell but one is equal
     # pixel for pixel: the ring of the focus on the trigger, which the
