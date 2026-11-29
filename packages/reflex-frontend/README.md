@@ -67,7 +67,11 @@ without it appearing in its arguments. What there is, and where it is pinned:
   registry in `utils/event_loop.js`, which stays empty in an app without
   state. Its exports that need the connection (`connect`,
   `hydrateClientStorage`) fail with a message there, and `useEventLoop` runs
-  the events the browser handles by itself.
+  the events the browser handles by itself. The compiled context module of
+  such an app does not import `utils/state.js` at all: its event loop is
+  `useLocalEventLoop` from `utils/event_loop.js`, which queues events through
+  the `runtime` registry `utils/state.js` fills when it loads, as a page with
+  an event handler makes it do, and loads it first otherwise.
   `tests/state_without_backend.test.js` covers that side.
 - **Script scope**: event code sent by the backend (`rx.call_script`, event
   callbacks) runs through `runScript` in `utils/state.js`, which compiles it
