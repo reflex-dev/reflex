@@ -64,7 +64,10 @@ def _make_app(sio: Any = None) -> SimpleNamespace:
     done = asyncio.get_running_loop().create_future()
     done.set_result(None)
 
-    async def enqueue(token: str, event: Any) -> asyncio.Future:  # noqa: RUF029
+    async def enqueue(  # noqa: RUF029
+        token: str, event: Any, *, session_token: Any
+    ) -> asyncio.Future:
+        assert session_token is None
         enqueued.append((token, event))
         return done
 
