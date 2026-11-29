@@ -180,7 +180,7 @@ class SliderState(rx.State):
 
 
 def test_slider_bound_to_state(ui_plugin: UIPlugin):
-    """A slider bound to a list has a thumb for each value, counted in the browser, and hands over the values UI SDK says."""
+    """A slider bound to a list has a thumb for each value, counted and named in the browser as Radix names them, and hands over the values UI SDK says."""
     name = SliderState.get_full_name()
     slider = rx.ui.slider(
         value=SliderState.span,
@@ -199,7 +199,14 @@ def test_slider_bound_to_state(ui_plugin: UIPlugin):
     ]
     thumbs = slider.children[0].children[1].children[0]
     assert thumbs.render()["index_var_name"] == "index_rx_state_"
+    count = f"({SliderState.span!s} ?? []).length"
+    label = (
+        f"({count} === 1 ? undefined : {count} === 2 ? "
+        '["Minimum", "Maximum"][index_rx_state_] : '
+        f"`Value ${{index_rx_state_ + 1}} of ${{{count}}}`)"
+    )
     assert thumbs.children[0].render()["props"] == [
+        f'"aria-label":{label}',
         "className:sx_fb79566a6a_c",
         "index:index_rx_state_",
         "key:index_rx_state_",
