@@ -2100,24 +2100,28 @@ def test_theme_panel_and_color_mode_controls_work_in_an_app(
 
     # The panel shows the theme of the app, and changes it.
     panel = page.locator("[data-rx-theme-panel=panel]")
-    expect(panel.locator("input[name=accentColor][value=indigo]")).to_be_checked()
-    expect(panel.locator("input[name=radius][value=large]")).to_be_checked()
+    expect(
+        panel.locator("input[data-rx-theme-option=accentColor][value=indigo]")
+    ).to_be_checked()
+    expect(
+        panel.locator("input[data-rx-theme-option=radius][value=large]")
+    ).to_be_checked()
     assert _panel_probe(page) == [
         "rgb(62, 99, 221)",
         "rgb(96, 100, 108)",
         "9px",
         "24px",
     ]
-    panel.locator("input[name=accentColor][value=red]").click()
-    panel.locator("input[name=radius][value=none]").click()
-    panel.locator("input[name=scaling][value='90%']").click()
+    panel.locator("input[data-rx-theme-option=accentColor][value=red]").click()
+    panel.locator("input[data-rx-theme-option=radius][value=none]").click()
+    panel.locator("input[data-rx-theme-option=scaling][value='90%']").click()
     assert _panel_probe(page) == [
         "rgb(229, 72, 77)",
         "rgb(101, 99, 109)",
         "0px",
         "21.5938px",
     ]
-    panel.locator("input[name=appearance][value=dark]").click()
+    panel.locator("input[data-rx-theme-option=appearance][value=dark]").click()
     expect(html).to_have_class("dark")
     assert _panel_probe(page)[:2] == ["rgb(229, 72, 77)", "rgb(181, 178, 188)"]
 

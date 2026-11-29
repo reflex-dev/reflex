@@ -15,6 +15,19 @@ from ui_parity.samples import snap_lengths, wait_for_value
 
 # The panel, in each system.
 PANEL = (".radix-themes:has(> .rt-ScrollAreaRoot)", "[data-rx-theme-panel=panel]")
+# The radio buttons of an option of the panel: Radix names them after it, and
+# rx.ui, which names those of each panel apart, says it in an attribute.
+_INPUT = {
+    option: f"input:is([name={option}], [data-rx-theme-option={option}])"
+    for option in (
+        "accentColor",
+        "grayColor",
+        "appearance",
+        "radius",
+        "scaling",
+        "panelBackground",
+    )
+}
 
 # The themes around a panel, each of which it shows as chosen.
 THEMES: dict[str, dict[str, str]] = {
@@ -103,17 +116,17 @@ FOCUS_CARD = "focus-card"
 FOCUS_KEY = "focus-key"
 HOVER_COPY = "hover-copy"
 STATES = {
-    FOCUS_SWATCH: _in("input[name=accentColor][value=blue]", _focus),
-    FOCUS_CARD: _in("input[name=radius][value=large]", _focus),
+    FOCUS_SWATCH: _in(f"{_INPUT['accentColor']}[value=blue]", _focus),
+    FOCUS_CARD: _in(f"{_INPUT['radius']}[value=large]", _focus),
     FOCUS_KEY: _in("button:text-is('T')", _focus),
     HOVER_COPY: _in("button:has-text('Copy Theme')", _hover),
 }
 
 # Radix checks the radio buttons of the panel when it renders, rx.ui once its
 # script has read the theme around the panel.
-READY = """[...document.querySelectorAll('[data-parity-stage]')].every(
-    (stage) => !stage.querySelector('input[name=accentColor]')
-        || stage.querySelector('input[name=accentColor]:checked')
+READY = f"""[...document.querySelectorAll('[data-parity-stage]')].every(
+    (stage) => !stage.querySelector('{_INPUT["accentColor"]}')
+        || stage.querySelector('{_INPUT["accentColor"]}:checked')
 )"""
 
 MATRIX = Matrix(
@@ -139,29 +152,29 @@ MATRIX = Matrix(
         "key": ("button.rt-Kbd", "[data-rx-theme-panel=toggle]"),
         "heading": ("h3", "h3"),
         "title": ("#accent-color-title", "#accent-color-title"),
-        "swatch": (".rt-ThemePanelSwatch", "label:has(> input[name=accentColor])"),
-        "swatch-input": ("input[name=accentColor]", "input[name=accentColor]"),
+        "swatch": (".rt-ThemePanelSwatch", f"label:has(> {_INPUT['accentColor']})"),
+        "swatch-input": (_INPUT["accentColor"], _INPUT["accentColor"]),
         "chosen-swatch": (
-            "input[name=accentColor]:checked",
-            "input[name=accentColor]:checked",
+            f"{_INPUT['accentColor']}:checked",
+            f"{_INPUT['accentColor']}:checked",
         ),
         "gray-swatch": (
-            "label:has(> input[name=grayColor])",
-            "label:has(> input[name=grayColor])",
+            f"label:has(> {_INPUT['grayColor']})",
+            f"label:has(> {_INPUT['grayColor']})",
         ),
-        "card": (".rt-ThemePanelRadioCard", "label:has(> input[name=appearance])"),
-        "card-input": ("input[name=appearance]", "input[name=appearance]"),
+        "card": (".rt-ThemePanelRadioCard", f"label:has(> {_INPUT['appearance']})"),
+        "card-input": (_INPUT["appearance"], _INPUT["appearance"]),
         "corner": (
-            "label:has(> input[name=radius]) > div",
-            "label:has(> input[name=radius]) > div",
+            f"label:has(> {_INPUT['radius']}) > div",
+            f"label:has(> {_INPUT['radius']}) > div",
         ),
         "radius-name": (
             "label[for^=theme-panel-radius]",
             "label[for^=theme-panel-radius]",
         ),
         "scaling-text": (
-            "label:has(> input[name=scaling]) span",
-            "label:has(> input[name=scaling]) span",
+            f"label:has(> {_INPUT['scaling']}) span",
+            f"label:has(> {_INPUT['scaling']}) span",
         ),
         "info": ("button.rt-IconButton", "button:has(> svg + span)"),
         "copy": ("button.rt-Button", "[data-rx-theme-panel=copy]"),
@@ -382,22 +395,22 @@ def _press(run: Run) -> None:
 def _choices(run: Run) -> None:
     for name, value, tokens in CHOICES:
         if value is not None:
-            run.page.locator(f'input[name={name}][value="{value}"]').click()
-            assert run.page.locator(f'input[name={name}][value="{value}"]').is_checked()
+            run.page.locator(f'{_INPUT[name]}[value="{value}"]').click()
+            assert run.page.locator(f'{_INPUT[name]}[value="{value}"]').is_checked()
         assert snap_lengths(_tokens(run), tokens) == tokens, (name, value)
 
 
 @CONTRACT.step("the appearance, and D, set the class of the root")
 def _appearance(run: Run) -> None:
     root = "document.documentElement.classList.contains('dark')"
-    run.page.locator('input[name=appearance][value="dark"]').click()
+    run.page.locator(f"{_INPUT['appearance']}[value=dark]").click()
     wait_for_value(run.page, root, True)
     run.page.keyboard.press("d")
     wait_for_value(run.page, root, False)
-    assert run.page.locator('input[name=appearance][value="light"]').is_checked()
+    assert run.page.locator(f"{_INPUT['appearance']}[value=light]").is_checked()
     run.page.keyboard.press("D")
     wait_for_value(run.page, root, True)
-    assert run.page.locator('input[name=appearance][value="dark"]').is_checked()
+    assert run.page.locator(f"{_INPUT['appearance']}[value=dark]").is_checked()
 
 
 @CONTRACT.step("copies the theme as the code of an rx.ui.Theme")
@@ -405,8 +418,8 @@ def _copy(run: Run) -> None:
     run.page.evaluate(
         "navigator.clipboard.writeText = async (text) => { window.copied = text; }"
     )
-    run.page.locator('input[name=accentColor][value="red"]').click()
-    run.page.locator('input[name=radius][value="large"]').click()
+    run.page.locator(f"{_INPUT['accentColor']}[value=red]").click()
+    run.page.locator(f"{_INPUT['radius']}[value=large]").click()
     run.page.get_by_role("button", name="Copy Theme").click()
     wait_for_value(
         run.page, "window.copied", 'rx.ui.Theme(accent_color="red", radius="large")'
