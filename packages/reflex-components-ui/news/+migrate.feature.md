@@ -1,0 +1,1 @@
+Move an app from the Radix components of `rx` to `rx.ui` with one command, `python -m reflex_components_ui.migrate .`: it rewrites the components, moves the theme to `rx.plugins.UIPlugin` in `rxconfig.py`, and reports with file, line and column every style or prop it cannot carry over. See the [migration guide](https://reflex.dev/docs/styling/rx-ui-migration/).

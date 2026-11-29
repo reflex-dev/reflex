@@ -14,7 +14,7 @@ from reflex_components_ui.style.lower import _SPACING_SHORTHANDS
 from ui_parity import allowlist
 
 FIXTURES = Path(__file__).parent / "migrate_fixtures"
-GUIDE = Path(__file__).parents[3] / "docs" / "ui" / "rx_ui_migration.md"
+GUIDE = Path(__file__).parents[3] / "docs" / "styling" / "rx-ui-migration.md"
 
 # The options of each fixture app.
 CASES = {

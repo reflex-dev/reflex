@@ -777,8 +777,8 @@ class _Analysis:
                 return
         elif isinstance(node, ast.Name):
             self._name(node)
-        elif isinstance(node, ast.Constant) and node.value.__class__ is str:
-            self._radix_classes(node)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            self._radix_classes(node, node.value)
         for child in ast.iter_child_nodes(node):
             self._visit(child)
 
@@ -1016,7 +1016,7 @@ class _Analysis:
         names: tuple[str, ...],
         args: Any,
         keyword: ast.keyword,
-        given: set[str | None],
+        given: set[Any],
     ) -> None:
         """Check one prop of a covered component.
 
@@ -1054,7 +1054,7 @@ class _Analysis:
         names: tuple[str, ...],
         args: Any,
         style: ast.Dict,
-        given: set[str | None],
+        given: set[Any],
         owner: _Analysis,
     ) -> None:
         """Check every key of a literal style dict.
@@ -1068,7 +1068,7 @@ class _Analysis:
         """
         keys = {key.value for key in style.keys if isinstance(key, ast.Constant)}
         for key, node in zip(style.keys, style.values, strict=True):
-            if not (isinstance(key, ast.Constant) and key.value.__class__ is str):
+            if not (isinstance(key, ast.Constant) and isinstance(key.value, str)):
                 continue
             value, exact = _value(node, owner.modules, key.value)
             if value is _UNKNOWN:
@@ -1224,13 +1224,14 @@ class _Analysis:
                 "needs no !important to win; remove it.",
             )
 
-    def _radix_classes(self, node: ast.Constant) -> None:
+    def _radix_classes(self, node: ast.Constant, text: str) -> None:
         """Report the class names of Radix Themes a string holds.
 
         Args:
-            node: A string.
+            node: The string.
+            text: Its value.
         """
-        for match in _RADIX_CLASS.finditer(node.value):
+        for match in _RADIX_CLASS.finditer(text):
             self.source.report(node, "radix-class", _radix_class_message(match[1]))
 
     def _module_span(self, node: ast.ImportFrom) -> tuple[int, int]:
@@ -1448,7 +1449,7 @@ def _read(node: ast.expr, modules: set[str]) -> tuple[Any, bool]:
         out: dict[str, Any] = {}
         exact = True
         for key, item in zip(node.keys, node.values, strict=True):
-            if not (isinstance(key, ast.Constant) and key.value.__class__ is str):
+            if not (isinstance(key, ast.Constant) and isinstance(key.value, str)):
                 return _UNKNOWN, False
             value, item_exact = _read(item, modules)
             if value is _UNKNOWN:
