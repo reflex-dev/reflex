@@ -1958,6 +1958,51 @@ def test_background_resets_the_longhands_it_does_not_name():
     )
 
 
+def test_shorthand_keeps_the_longhands_of_pseudo_elements():
+    """A background replaces the box's longhands, not those of ``::before``."""
+    rest = (
+        "backgroundPosition",
+        "backgroundSize",
+        "backgroundRepeat",
+        "backgroundAttachment",
+        "backgroundOrigin",
+        "backgroundClip",
+    )
+    # In its own style: the pseudo-element keeps its size, the box loses its.
+    assert lower_layer(
+        "rx.ui.box",
+        {
+            "background_size": "contain",
+            "_before": {"content": '""', "background_size": "cover"},
+            "background": "red",
+        },
+    ) == (
+        {
+            "backgroundSize": {"::before": "cover"},
+            "content": {"::before": '""'},
+            "backgroundColor": "red",
+            "backgroundImage": "none",
+        },
+        rest,
+    )
+    # Across styles: the earlier style's pseudo-element keeps its size too.
+    merged = dict(
+        lower_layer(
+            "rx.ui.box",
+            {
+                "_hover": {"background_repeat": "no-repeat"},
+                "_after": {"background_size": "cover"},
+            },
+        )[0]
+    )
+    apply_layer(merged, lower_layer("rx.ui.box", {"background": "red"}))
+    assert merged == {
+        "backgroundSize": {"::after": "cover"},
+        "backgroundColor": "red",
+        "backgroundImage": "none",
+    }
+
+
 def test_shorthand_under_a_condition_is_written_before_its_longhands():
     """StyleX takes a whole shorthand written after its longhands to cancel them."""
     lowered = lower(
