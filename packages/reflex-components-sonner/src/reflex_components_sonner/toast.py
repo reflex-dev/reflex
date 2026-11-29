@@ -35,6 +35,11 @@ toast_ref = Var(
     _var_data=VarData(imports={f"$/{Dirs.STATE_PATH}": [ImportVar(tag="refs")]}),
 )
 
+_TOAST_STYLE_PROP_ALIASES = (
+    ("actionButtonStyles", "actionButtonStyle"),
+    ("cancelButtonStyles", "cancelButtonStyle"),
+)
+
 
 @final
 @dataclasses.dataclass
@@ -126,7 +131,6 @@ class ToastProps(NoExtrasAllowedProps):
     # Class name for the toast.
     class_name: str | None = None
 
-    # XXX: These still do not seem to work Custom style for the toast primary button.
     action_button_styles: Style | None = None
 
     # Custom style for the toast secondary button.
@@ -149,6 +153,9 @@ class ToastProps(NoExtrasAllowedProps):
             The object as a dictionary with ToastAction fields intact.
         """
         d = super().dict(*args, **kwargs)
+        for reflex_name, sonner_name in _TOAST_STYLE_PROP_ALIASES:
+            if reflex_name in d:
+                d[sonner_name] = d.pop(reflex_name)
         # Keep these fields as ToastAction so they can be serialized specially
         if "action" in d:
             d["action"] = self.action
@@ -202,8 +209,8 @@ class Toaster(Component):
 
     dir: Var[str] = field(doc="directionality of the toast (default: ltr)")
 
-    hotkey: Var[str] = field(
-        doc="Keyboard shortcut that will move focus to the toaster area."
+    hotkey: Var[list[str]] = field(
+        doc='Keyboard shortcut that will move focus to the toaster area, as a list of KeyboardEvent modifier properties and key codes (default: ["altKey", "KeyT"]).'
     )
 
     invert: Var[bool] = field(doc="Dark toasts in light mode and vice versa.")
