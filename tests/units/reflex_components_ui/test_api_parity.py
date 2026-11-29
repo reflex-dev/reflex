@@ -49,12 +49,31 @@ def members(namespace: ComponentNamespace) -> list[str]:
     )
 
 
+def var_members(namespace: Var) -> list[str]:
+    """List the components a Var that is also a namespace creates.
+
+    ``rx.color_mode`` is the color mode, and holds its controls.
+
+    Args:
+        namespace: The Var.
+
+    Returns:
+        The names of its members, sorted.
+    """
+    return sorted(
+        name
+        for name, member in vars(type(namespace)).items()
+        if isinstance(member, staticmethod)
+    )
+
+
 def component_names() -> list[str]:
     """List the names of rx.ui that create a component.
 
     A theme of the plugin and the design tokens are no components. A
     namespace is its own name when it is called, then each of its members:
-    ``text``, ``text.em``.
+    ``text``, ``text.em``. The color mode is a Var with members:
+    ``color_mode.button``.
 
     Returns:
         The names, sorted.
@@ -69,6 +88,8 @@ def component_names() -> list[str]:
             if callable(value):
                 names.append(name)
             names.extend(f"{name}.{member}" for member in members(value))
+        elif isinstance(value, Var):
+            names.extend(f"{name}.{member}" for member in var_members(value))
     return sorted(names)
 
 
@@ -137,6 +158,9 @@ def test_every_wave_is_in_the_namespace():
         "checkbox_group.item",
         "checkbox_group.root",
         "code",
+        "color_mode.button",
+        "color_mode.icon",
+        "color_mode.switch",
         "container",
         "context_menu.checkbox",
         "context_menu.content",
@@ -270,6 +294,7 @@ def test_every_wave_is_in_the_namespace():
         "text_field",
         "text_field.slot",
         "theme",
+        "theme_panel",
         "tooltip",
         "unordered_list",
         "vstack",
@@ -307,6 +332,10 @@ def test_namespace_has_the_members_of_its_radix_counterpart(namespace: str):
     assert members(getattr(reflex_components_ui, namespace)) == members(
         getattr(rx, namespace)
     )
+
+
+def test_color_mode_has_the_members_of_its_radix_counterpart():
+    assert var_members(reflex_components_ui.color_mode) == var_members(rx.color_mode)
 
 
 def test_every_component_has_the_api_of_its_radix_counterpart():

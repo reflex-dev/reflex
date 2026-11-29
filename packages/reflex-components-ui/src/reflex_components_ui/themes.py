@@ -620,3 +620,81 @@ def radius_styles(name: str, radius: Any) -> ThemeStyles:
     return builder.finish(
         builder.call([scope, builder.add(tokens.RADIUS_THEMES[radius])])
     )
+
+
+# The name the theme panel reads the class names of every theme from.
+_PANEL_TABLES = "reflexUIThemePanel"
+
+
+def theme_panel_tables() -> ThemeStyles:
+    """Work out the class names of every value of every option of a theme.
+
+    The theme panel swaps them on a theme element while the page runs, so it
+    imports every theme an option could name: the 26 accents among them.
+
+    Returns:
+        The declaration of the tables, by option and value, and the name the
+        panel reads them from as its classes.
+    """
+    tokens = _radix_tokens
+    builder = _Builder("rx.ui.theme_panel")
+
+    def table(entries: Mapping[str, Sequence[str]]) -> str:
+        """Write a table of the class names of each value.
+
+        Args:
+            entries: The compiled styles of each value.
+
+        Returns:
+            The object literal.
+        """
+        return (
+            "{ __proto__: null, "
+            + ", ".join([
+                f"{json.dumps(value)}: {builder.call(refs)}"
+                for value, refs in entries.items()
+            ])
+            + " }"
+        )
+
+    def themes(values: Mapping[str, tuple[str, str]]) -> str:
+        """Write the table of the themes of one option.
+
+        Args:
+            values: The theme of each value.
+
+        Returns:
+            The object literal.
+        """
+        return table({value: [builder.add(theme)] for value, theme in values.items()})
+
+    module, export, _ = tokens.THEME_STYLES
+    styles = builder.add((module, export), _THEME_STYLES)
+    default = Theme()
+    defaults = {
+        "accentColor": default.accent_color,
+        "grayColor": default.gray_color,
+        "radius": default.radius,
+        "scaling": default.scaling,
+        "panelBackground": default.panel_background,
+        "appearance": default.appearance,
+    }
+    tables = {
+        "accentColor": themes(tokens.ACCENT_THEMES),
+        "grayColor": themes(tokens.GRAY_THEMES),
+        "radius": themes(tokens.RADIUS_THEMES),
+        "scaling": themes(tokens.SCALING_THEMES),
+        "panelBackground": themes(tokens.PANEL_BACKGROUND_THEMES),
+        "appearance": table({
+            appearance: [f"{styles}.{appearance}"] for appearance in ("light", "dark")
+        }),
+        "matching": json.dumps(tokens.MATCHING_GRAY),
+        "defaults": json.dumps(defaults),
+    }
+    entries = ", ".join([f"{name}: {value}" for name, value in tables.items()])
+    builder.declarations.append(f"const {_PANEL_TABLES} = {{ {entries} }};")
+    return ThemeStyles(
+        classes=_PANEL_TABLES,
+        imports=tuple(sorted(builder.imports, key=operator.itemgetter(0, 1))),
+        declarations=tuple(builder.declarations),
+    )

@@ -121,6 +121,15 @@ WAVE_MEMO_DECLARATIONS = [
     "const sx_d987dc85ff_c = stylex.props(sx_d987dc85ff.s).className;",
 ]
 
+# What the color mode button and switch of the panel page declare in the
+# module of the components the compile memoizes.
+PANEL_MEMO_DECLARATIONS = [
+    'const sx_27b6901346 = stylex.create({ s: {"marginTop": "0", "marginRight": "0", "marginBottom": "0", "marginLeft": "0", "paddingTop": "6px", "paddingRight": "6px", "paddingBottom": "6px", "paddingLeft": "6px", "borderTopWidth": "0", "borderRightWidth": "0", "borderBottomWidth": "0", "borderLeftWidth": "0", "borderTopStyle": "none", "borderRightStyle": "none", "borderBottomStyle": "none", "borderLeftStyle": "none", "backgroundColor": "transparent", "backgroundImage": "none", "appearance": "none", "boxSizing": "border-box", "fontSize": "inherit", "lineHeight": "inherit", "letterSpacing": "inherit", "fontWeight": "normal", "textTransform": "inherit", "textIndent": "initial", "textShadow": "inherit", "wordSpacing": "inherit", "cursor": {"default": "inherit", ":where(button)": "var(--cursor-button)", ":any-link": "var(--cursor-link)", "[data-disabled]": "var(--cursor-disabled)", ":hover": "pointer"}, "outlineStyle": {"default": "none", "@media (pointer: coarse)": {":active:not([data-state=\'open\'], [data-disabled], :focus-visible)": "solid"}, ":focus-visible:not([data-disabled])": "solid"}, "WebkitTapHighlightColor": "transparent", "display": "inline-flex", "alignItems": "center", "justifyContent": "center", "flexShrink": 0, "userSelect": "none", "verticalAlign": "top", "fontFamily": "var(--default-font-family)", "fontStyle": "normal", "textAlign": "center", "--spinner-opacity": {"[data-disabled]": "1"}, "--base-button-classic-active-padding-top": "2px", "--base-button-height": "var(--space-6)", "borderRadius": "max(var(--radius-2), var(--radius-full))", "color": "inherit", "filter": {":active:not([data-state=\'open\'])": "var(--rx-if-light, brightness(0.92) saturate(1.1)) var(--rx-if-dark, brightness(1.08))", "[data-disabled]": "none"}, "outlineWidth": {"@media (pointer: coarse)": {":active:not([data-state=\'open\'], [data-disabled], :focus-visible)": "0.5em"}, ":focus-visible:not([data-disabled])": "2px"}, "outlineColor": {"@media (pointer: coarse)": {":active:not([data-state=\'open\'], [data-disabled], :focus-visible)": "var(--accent-a4)"}, ":focus-visible:not([data-disabled])": "var(--focus-8)"}, "outlineOffset": {"@media (pointer: coarse)": {":active:not([data-state=\'open\'], [data-disabled], :focus-visible)": "0"}, ":focus-visible:not([data-disabled])": "2px"}, "height": "var(--base-button-height)", "width": "var(--base-button-height)", "position": "fixed", "bottom": "2rem", "left": "2rem", "zIndex": "20"} });',
+    "const sx_27b6901346_c = stylex.props(sx_27b6901346.s).className;",
+    'const sx_fd86994bd3 = stylex.create({ s: {"appearance": "none", "marginTop": "0", "marginRight": "0", "marginBottom": "0", "marginLeft": "0", "paddingTop": "0", "paddingRight": "0", "paddingBottom": "0", "paddingLeft": "0", "borderTopWidth": "0", "borderRightWidth": "0", "borderBottomWidth": "0", "borderLeftWidth": "0", "borderTopStyle": "none", "borderRightStyle": "none", "borderBottomStyle": "none", "borderLeftStyle": "none", "backgroundColor": {"default": "transparent", "::before": {"default": "var(--gray-a3)", ":active:not(:disabled)": "var(--gray-a4)"}, "::after": {"default": "white", ":disabled": "var(--gray-2)"}}, "backgroundImage": {"default": "none", "::before": {"default": "linear-gradient(to right, var(--accent-track) 40%, transparent 60%)", ":disabled": "none"}}, "boxSizing": "border-box", "color": "inherit", "fontSize": "inherit", "lineHeight": "inherit", "letterSpacing": "inherit", "fontWeight": "normal", "fontStyle": "normal", "textIndent": "initial", "outlineStyle": {"default": "none", "::before": {":focus-visible": "solid"}}, "outlineWidth": {"default": "medium", "::before": {":focus-visible": "2px"}}, "outlineColor": {"default": "currentcolor", "::before": {":focus-visible": "var(--focus-8)"}}, "outlineOffset": {"default": "0", "::before": {":focus-visible": "2px"}}, "WebkitTapHighlightColor": "transparent", "position": {"default": "relative", "::after": "absolute"}, "display": {"default": "inline-flex", "::before": "block"}, "alignItems": "center", "verticalAlign": "top", "flexShrink": 0, "height": {"default": "var(--line-height, var(--switch-height))", "::before": "var(--switch-height)", "::after": "var(--switch-thumb-size)"}, "--switch-width": "calc(var(--switch-height) * 1.75)", "--switch-thumb-inset": "1px", "--switch-thumb-size": "calc(var(--switch-height) - var(--switch-thumb-inset) * 2)", "--switch-thumb-translate-x": "calc(var(--switch-width) - var(--switch-height))", "cursor": {":disabled": "var(--cursor-disabled)", "::before": {"default": "var(--cursor-switch)", ":disabled": "var(--cursor-disabled)"}}, "mixBlendMode": {":disabled": "var(--rx-if-light, multiply) var(--rx-if-dark, screen)"}, "content": {"::before": "\'\'", "::after": "\'\'"}, "width": {"::before": "var(--switch-width)", "::after": "var(--switch-thumb-size)"}, "borderRadius": {"::before": "var(--switch-border-radius)", "::after": "calc(var(--switch-border-radius) - var(--switch-thumb-inset))"}, "transitionProperty": {"::before": "background-position, background-color, box-shadow, filter", "::after": {"default": "transform, box-shadow", ":disabled": "none"}}, "transitionTimingFunction": {"::before": "linear, ease-in-out, ease-in-out, ease-in-out", "::after": "cubic-bezier(0.45, 0.05, 0.55, 0.95), ease-in-out"}, "transitionDuration": {"::before": {"default": "120ms, 140ms, 140ms, 140ms", ":checked": "160ms, 140ms, 140ms, 140ms", ":active": "30ms"}, "::after": "140ms"}, "backgroundRepeat": {"::before": "no-repeat"}, "backgroundSize": {"::before": "calc(var(--switch-width) * 2 + var(--switch-height)) 100%"}, "backgroundPositionX": {"::before": {"default": "100%", ":checked": "0%"}}, "backgroundPositionY": {"::before": "50%"}, "left": {"::after": "var(--switch-thumb-inset)"}, "transform": {"::after": {":checked": "translateX(var(--switch-thumb-translate-x))"}}, "--switch-height": "calc(var(--space-5) * 5 / 6)", "--switch-border-radius": "max(var(--radius-2), var(--radius-thumb))", "boxShadow": {"::before": {"default": "inset 0 0 0 1px var(--gray-a5)", ":disabled": "inset 0 0 0 1px var(--gray-a3)"}, "::after": {"default": "0 0 1px 1px var(--black-a2), 0 1px 1px var(--black-a1), 0 2px 4px -1px var(--black-a1)", ":checked:not(:disabled)": "0 1px 3px var(--black-a2), 0 2px 4px -1px var(--black-a1), 0 0 0 1px var(--black-a1), 0 0 0 1px var(--accent-a4), -1px 0 1px var(--black-a2)", ":disabled": "0 0 0 1px var(--gray-a2), 0 1px 3px var(--black-a1)"}}, "filter": {"::before": {"default": "none", ":checked:active:not(:disabled)": "var(--rx-if-light, brightness(0.92) saturate(1.1)) var(--rx-if-dark, brightness(1.08))"}}} });',
+    "const sx_fd86994bd3_c = stylex.props(sx_fd86994bd3.s).className;",
+]
+
 # The declarations of its elements that read state, which the compiler moves
 # into a module of their own: a custom property for the width, and the class
 # names of each value of the variant.
@@ -940,6 +949,22 @@ def UIComponentsApp(radix: bool = False):
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
+    def panel():
+        return rx.el.main(
+            rx.ui.theme_panel(),
+            rx.ui.box(
+                id="panel-probe",
+                background_color=tokens.accent[9],
+                color=tokens.gray[11],
+                border_top_left_radius=tokens.radius[3],
+                width=tokens.space[5],
+                height=tokens.space[5],
+            ),
+            rx.ui.color_mode.button(id="mode-button", position="bottom-left"),
+            rx.ui.color_mode.switch(id="mode-switch"),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
     # The style of the app for a component of the wave, as an app writes it.
     app = rx.App(
         stylesheets=["unlayered.css"],
@@ -950,6 +975,7 @@ def UIComponentsApp(radix: bool = False):
     app.add_page(actions, route="/actions")
     app.add_page(controls, route="/controls")
     app.add_page(overlays, route="/overlays")
+    app.add_page(panel, route="/panel")
     app.add_page(literal, route="/literal")
     app.add_page(styled, route="/styled")
     app.add_page(theme, route="/theme")
@@ -1191,6 +1217,7 @@ def test_equal_styles_share_one_declaration(ui_app: AppHarness, page: Page):
         *WAVE_MEMO_DECLARATIONS,
         *ACTIONS_MEMO_DECLARATIONS,
         *CONTROLS_MEMO_DECLARATIONS,
+        *PANEL_MEMO_DECLARATIONS,
         *STYLED_MEMO_DECLARATIONS,
     ]
 
@@ -2030,3 +2057,73 @@ def test_overlays_and_disclosure_work_in_an_app(ui_app: AppHarness, page: Page):
     # A hover card opens under the pointer.
     page.get_by_role("link", name="Author").hover()
     expect(page.locator(":popover-open")).to_have_text("Writes things")
+
+
+def _panel_probe(page: Page) -> list[str]:
+    """Read what the probe of the panel page takes from the theme of the app.
+
+    Args:
+        page: A page showing the panel page.
+
+    Returns:
+        The accent, the gray, the radius and the scaling, as computed values.
+    """
+    return page.locator("#panel-probe").evaluate(
+        """(probe) => {
+            const style = getComputedStyle(probe);
+            return [style.backgroundColor, style.color, style.borderTopLeftRadius,
+                    style.width];
+        }"""
+    )
+
+
+def test_theme_panel_and_color_mode_controls_work_in_an_app(
+    ui_app: AppHarness, page: Page
+):
+    """The color mode controls drive the app, and the panel its theme, in dev and prod."""
+    assert ui_app.frontend_url is not None
+    page.goto(ui_app.frontend_url.rstrip("/") + "/panel")
+    expect(page.locator("#ready")).to_have_text("ready")
+    html = page.locator("html")
+
+    # The button toggles the color mode, the switch follows it, and the mode
+    # outlives a reload.
+    expect(html).to_have_class("light")
+    expect(page.locator("#mode-switch")).not_to_be_checked()
+    page.locator("#mode-button").click()
+    expect(html).to_have_class("dark")
+    expect(page.locator("#mode-switch")).to_be_checked()
+    page.reload()
+    expect(page.locator("#ready")).to_have_text("ready")
+    expect(html).to_have_class("dark")
+    page.locator("#mode-switch").click()
+    expect(html).to_have_class("light")
+
+    # The panel shows the theme of the app, and changes it.
+    panel = page.locator("[data-rx-theme-panel=panel]")
+    expect(panel.locator("input[name=accentColor][value=indigo]")).to_be_checked()
+    expect(panel.locator("input[name=radius][value=large]")).to_be_checked()
+    assert _panel_probe(page) == [
+        "rgb(62, 99, 221)",
+        "rgb(96, 100, 108)",
+        "9px",
+        "24px",
+    ]
+    panel.locator("input[name=accentColor][value=red]").click()
+    panel.locator("input[name=radius][value=none]").click()
+    panel.locator("input[name=scaling][value='90%']").click()
+    assert _panel_probe(page) == [
+        "rgb(229, 72, 77)",
+        "rgb(101, 99, 109)",
+        "0px",
+        "21.5938px",
+    ]
+    panel.locator("input[name=appearance][value=dark]").click()
+    expect(html).to_have_class("dark")
+    assert _panel_probe(page)[:2] == ["rgb(229, 72, 77)", "rgb(181, 178, 188)"]
+
+    # T shows and hides the panel.
+    page.keyboard.press("t")
+    expect(panel).to_have_attribute("inert", "")
+    page.keyboard.press("t")
+    expect(panel).not_to_have_attribute("inert", "")

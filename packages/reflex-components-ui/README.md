@@ -544,9 +544,11 @@ reuse: placed by CSS anchor positioning, turned over by
 | `dialog.js` | 741 B | opens a modal dialog from its trigger, closes it from a button or beside its panel, its events and its state |
 | `hover.js` | 945 B | opens a tooltip and a hover card under the pointer and with the focus, after their delays |
 | `menu.js` | 1,632 B | the keys, the pointer and the choices of a menu, its sub-menus, its checkbox items, a context menu at the pointer |
+| `theme-panel.js` | 1,869 B | swaps the classes of an option on the theme element around the theme panel, shows and hides the panel with `T`, turns its appearance over with `D`, copies the theme as code |
 
-Together they are 9.8 kB, 9.4 kB without `popup-position.js`, over the 6 kB
-the scripts were budgeted. A page loads only the ones of its components: one
+Together they are 11.6 kB, 11.2 kB without `popup-position.js`, over the 6 kB
+the scripts were budgeted; 9.8 kB without the theme panel's, which only a
+page with the panel loads. A page loads only the ones of its components: one
 with the ten components of the overlays wave loads `popup.js`, `keys.js`,
 `dialog.js`, `hover.js`, `menu.js`, `tabs.js`, `roving-focus.js` and
 `accordion.js`, 6.1 kB apart. What could go, each at a cost to the
@@ -639,6 +641,39 @@ What the overlays wave settled:
   `popup.js` what every popup does when it opens and closes; `hover.js`
   the delays of a tooltip and a hover card.
 
+What the app-level wave settled:
+
+- **A runtime theme is the classes of the themes a compile emits.** The theme
+  panel imports every theme an option can name and joins the class names of
+  each once, when its module loads, in tables by option and value
+  (`theme_panel_tables()` in `themes.py`). A choice swaps the classes of one
+  option on the theme element around the panel: nothing is rendered again,
+  no state holds the tokens, and each token resolves to what a theme
+  compiled with that value gives, so the token sweep vouches for it. The
+  element itself says what it carries, so the panel reads its values from
+  its classes, walking up the theme elements for an option one of them
+  inherits; a nested theme shows the gray it inherits by its name, as Radix
+  shows its resolved gray, and the theme of the app says whether its gray is
+  the automatic one.
+- **A part of a theme is a theme element.** What Radix renders as
+  `<Theme asChild>` (the card of the panel, the corner of a radius, the word
+  at a scaling) is an `rx.ui.theme` with the styles of the element, which
+  adds the classes of its themes to one element, as `asChild` does.
+- **A control rendered as its child keeps the look of the platform out.**
+  Radix unsets everything of a button rendered as a key with a `:where()`
+  rule its own styles beat: the key of the panel lists the properties its
+  table does not set, rather than a whole reset that would undo the table.
+- **The controls of the color mode are the controls of rx.ui.** The icon, the
+  button and the switch are `rx.ui.icon_button` and `rx.ui.switch` bound to
+  the color mode provider every app has, with the props of the Radix ones,
+  `position` and `allow_system` among them; they need no script of their own.
+  A Var that is also a namespace (`rx.color_mode`) has its members found by
+  the API parity test from the static methods of its class.
+- **What a page with the panel pays.** Its script and its markup are in the
+  chunk of the page, but the CSS of every theme is in the one stylesheet of
+  the app, which every page of an app that renders the panel loads. An app
+  without the panel loads none of it.
+
 ### What a wave adds to a page
 
 Gzipped (`gzip -9` of each file under `.web/build/client`), for an app whose
@@ -652,6 +687,9 @@ only plugin is `UIPlugin()`, against the same page without the components:
 | the 12 components of wave 2, one accent | +3,374 B | +5,295 B | Lucide's icon chunk (783 B), as `rx.icon` alone adds |
 | the 13 form controls of wave 3, one accent | +11,326 B | +10,639 B | one chunk of 404 B, `popup-position.js`, that a browser with anchor positioning never loads |
 | the 10 overlays of wave 4, one accent | +10,758 B | +5,991 B | none: the scripts are in the page's own chunk (9,998 B), and the shared chunks gain 1,003 B |
+| `rx.ui.theme_panel` | +14,196 B | +30,767 B | one chunk of 687 B, shared, and `popup-position.js`; the CSS is in the stylesheet of the app, which every page loads |
+| `rx.ui.color_mode.icon`, `.button` and `.switch` | +2,711 B | +1,881 B | Lucide's icon chunk, as `rx.icon` alone adds |
+| `rx.ui.color_mode.button(allow_system=True)` | +6,459 B | +2,231 B | Lucide's icon chunk and `popup-position.js`: it opens an `rx.ui.dropdown_menu` |
 
 The page without components is 146,124 B of JavaScript and 6,109 B of CSS,
 4.6 kB of it the theme. The script of an avatar is 231 B of the page's own
@@ -675,6 +713,12 @@ after an option has the focus):
 
 The page of that `rx.select` loads 192,201 B of JavaScript and 88,099 B of
 CSS, the one of `rx.ui.select` 151,165 B and 8,581 B.
+
+The app-level wave was measured against a page of an `rx.ui.text`, 146,220 B
+of JavaScript and 6,693 B of CSS, which builds to files of the same sizes
+before and after the wave. `rx.theme_panel` adds 36,512 B of JavaScript and
+no CSS to the same page of Radix Themes, which loads 159,484 B of JavaScript
+and 88,344 B of CSS without it.
 
 The overlays were measured against a page that is 146,038 B of JavaScript
 and 6,621 B of CSS; the same ten components of Radix add 42,701 B of
@@ -775,8 +819,9 @@ rx.ui.theme(preview(), accent_color=Settings.accent)
   gzipped CSS and 0.5 kB of gzipped javascript more than a literal accent,
   where the theme of the app, one accent and one gray, is 4.6 kB of gzipped
   CSS. The theme of the app is compiled ahead of time and takes literals only.
-- The appearance of the theme of the app pins the page to it. It does not
-  change the color mode the app starts in, which `default_color_mode` sets.
+- The appearance of the theme of the app pins the page to it, and is the
+  color mode the app starts in, over `default_color_mode`, unless the theme
+  of Radix Themes names an appearance of its own.
 - A theme held in state is a compile error: its code never reaches StyleX.
 
 `rx.ui.tokens` names every design token. A token is the `var()` of a custom
