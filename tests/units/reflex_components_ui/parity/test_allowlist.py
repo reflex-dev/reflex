@@ -139,7 +139,7 @@ def test_parse_reads_every_table_with_its_defaults():
                     {"component": "box", "kind": "props", "names": [], "reason": "r"}
                 ]
             },
-            "[[api]] kind = \"props\" is not one of ['prop', 'type', 'event'].",
+            "[[api]] kind = \"props\" is not one of ['prop', 'type', 'event', 'style'].",
         ),
         (
             {
@@ -214,14 +214,16 @@ def test_differences_markdown_lists_every_entry_by_component():
 
 
 def test_committed_allowlist_names_only_rx_ui_components():
-    components = set(reflex_components_ui.__all__)
-    # A member of a namespace is listed by its own name: "kbd" is text.kbd.
+    # "*" is every component, which an [[api]] entry of a style keyword names.
+    components = {"*", *reflex_components_ui.__all__}
+    # A member of a namespace is listed by its own name, "kbd" for text.kbd, or
+    # by its dotted name, as the API test compares it: "text.span".
     for name in reflex_components_ui.__all__:
         value = getattr(reflex_components_ui, name)
         if isinstance(value, ComponentNamespace):
-            components.update(
-                member for member in dir(value) if not member.startswith("_")
-            )
+            members = [member for member in dir(value) if not member.startswith("_")]
+            components.update(members)
+            components.update(f"{name}.{member}" for member in members)
     entries = allowlist.load()
     listed = {
         entry.component for entry in (*entries.api, *entries.contract, *entries.look)

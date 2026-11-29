@@ -83,6 +83,16 @@ def test_text_props(
     ]
 
 
+def test_text_as_a_label_names_its_control(ui_plugin: UIPlugin):
+    """As a label, text takes the attributes of one: html_for links its control."""
+    component = rx.ui.text("Name", as_="label", html_for="name", form="signup")
+    assert component.render() == {
+        "name": '"label"',
+        "props": ["className:sx_7cfed705c5_c", 'form:"signup"', 'htmlFor:"name"'],
+        "children": [{"contents": '"Name"'}],
+    }
+
+
 def test_text_fallback_tag(
     ui_plugin: UIPlugin, declared_styles: Callable[[Any], list[dict[str, Any]]]
 ):

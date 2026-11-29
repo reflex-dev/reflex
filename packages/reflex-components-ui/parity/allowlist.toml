@@ -7,9 +7,10 @@
 # written for a user of the components.
 #
 # [[api]]       a prop or an event trigger differs (tests/units/reflex_components_ui/test_api_parity.py)
-#   component   the name in both namespaces: "box" is rx.box and rx.ui.box
-#   kind        "prop" (one system lacks it), "type" (it takes other values) or "event"
-#   names       the props or event triggers
+#   component   the name in both namespaces: "box" is rx.box and rx.ui.box; "*" is every component
+#   kind        "prop" (one system lacks it), "type" (it takes other values), "event", or
+#               "style" (a keyword rx passes on as a CSS key, which rx.ui refuses)
+#   names       the props, event triggers or style keywords
 #
 # [[contract]]  a step of a behaviour contract does not pass
 #   component
@@ -23,6 +24,24 @@
 #   cells       a shell pattern over the cell id; every cell when left out
 #   properties  the computed properties that differ, for "style"
 #   engines     as above
+
+[[api]]
+component = "*"
+kind = "style"
+names = ["m", "mx", "my", "mt", "mr", "mb", "ml", "p", "px", "py", "pt", "pr", "pb", "pl"]
+reason = "Where Radix does not declare them, the rx components pass the margin and padding props of Radix Themes on as CSS keys, which the browser ignores: rx.box(pt=\"2\") has no padding. rx.ui refuses them and names the style that sets the spacing Radix means, such as padding_top=\"var(--space-2)\". The components that declare them, rx.ui.inset and the cells of rx.ui.table, take them as Radix does."
+
+[[api]]
+component = "text"
+kind = "prop"
+names = ["form", "html_for"]
+reason = "rx.text passes html_for and form on as CSS keys, which the browser ignores, so rx.text(as_=\"label\", html_for=...) names no control. rx.ui.text renders them as the attributes of the label, which names its control: clicking it focuses the control."
+
+[[api]]
+component = "text.span"
+kind = "prop"
+names = ["form", "html_for"]
+reason = "As for rx.ui.text: rx.text.span passes html_for and form on as CSS keys, which the browser ignores; rx.ui.text.span renders them as attributes when it is a label."
 
 [[look]]
 component = "data_list"
@@ -620,3 +639,8 @@ step = "Escape closes only the sub-menu, and a choice in it closes both"
 system = "rx"
 reason = "Escape in a sub-menu of rx.dropdown_menu closes the whole menu. A sub-menu of rx.ui.dropdown_menu is a popover nested in its menu, and Escape closes only the topmost one, giving the focus back to the item that opened it, as the WAI-ARIA menu pattern describes; a second Escape closes the menu."
 
+[[contract]]
+component = "text"
+step = "as a label, html_for names its field"
+system = "rx"
+reason = "rx.text passes html_for on as a CSS key, which the browser ignores, so the label names no field: a click on it moves the focus nowhere. rx.ui.text renders it as the htmlFor attribute of the label."
