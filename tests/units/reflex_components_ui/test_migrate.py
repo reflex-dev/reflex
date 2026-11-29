@@ -324,7 +324,7 @@ def test_local_names_are_not_the_module(tmp_path: Path):
     _write(result)
     assert _tree(tmp_path)["app/app.py"] == (
         "import reflex as rx\n"
-        "from reflex_components_ui import text\n"
+        "from reflex import text\n"
         "\n"
         "\n"
         "def page(rx):\n"
@@ -340,6 +340,11 @@ def test_local_names_are_not_the_module(tmp_path: Path):
         '    return page(rx.ui), rx.ui.box("World")\n'
     )
     assert [item.format(tmp_path) for item in result.items] == [
+        (
+            "app/app.py:2:20: [kept] text stays imported from reflex for the use "
+            "that stays on rx, and so do its other uses: name them rx.ui.text to "
+            "migrate them."
+        ),
         (
             "app/app.py:5:1: [unresolved] page binds rx itself: its uses of it "
             "are not migrated. Check them by hand."
@@ -412,6 +417,81 @@ def test_uses_of_a_hidden_module_keep_radix(tmp_path: Path):
         (
             "rxconfig.py:3:45: [config] RadixThemesPlugin stays, for the Radix "
             "components that remain: app/app.py:4:1 (page uses rx of its own)."
+        ),
+    ]
+
+
+def test_local_import_of_reflex_is_checked_as_the_import(tmp_path: Path):
+    """A component imported from reflex inside a function is no local of its own.
+
+    Built in a state, it goes through the check of a component built in a
+    state as the import at the top of the file does.
+
+    Args:
+        tmp_path: Where the app is written.
+    """
+    app = (
+        "import reflex as rx\n"
+        "\n"
+        "\n"
+        "class State(rx.State):\n"
+        "    @rx.var\n"
+        "    def go(self) -> rx.Component:\n"
+        "        from reflex import button\n"
+        "\n"
+        '        return button("Go")\n'
+    )
+    _app(tmp_path, app, 'import reflex as rx\n\nconfig = rx.Config(app_name="app")\n')
+    result = migrate.migrate([tmp_path])
+    _write(result)
+    assert _tree(tmp_path)["app/app.py"] == app
+    assert [item.format(tmp_path) for item in result.items] == [
+        (
+            "app/app.py:7:28: [kept] button stays imported from reflex for the "
+            "use that stays on rx, and so do its other uses: name them "
+            "rx.ui.button to migrate them."
+        ),
+        (
+            "app/app.py:9:16: [state] rx.button is built in a state, and kept: "
+            'rx.ui.button: the style "backgroundColor" has conditions ("default", '
+            '"@media (hover: hover)", ":is([data-state=\'open\'], [data-open])", '
+            "\":active:not(:is([data-state='open'], [data-open]))\", "
+            '"[data-disabled]"), which a component rendered from state cannot '
+            "apply: its code is evaluated in the browser and never reaches the "
+            "StyleX compiler. Use an unconditional value there, or render the "
+            "component in a page and show it with rx.cond."
+        ),
+    ]
+
+
+def test_import_with_skipped_uses_stays(tmp_path: Path):
+    """An import a function may still read under a name it binds stays on reflex.
+
+    Args:
+        tmp_path: Where the app is written.
+    """
+    app = (
+        "from reflex import text\n"
+        "\n"
+        "\n"
+        "def other(flag):\n"
+        "    if flag:\n"
+        "        text = str\n"
+        '    return text("Hi")\n'
+    )
+    _app(tmp_path, app, 'import reflex as rx\n\nconfig = rx.Config(app_name="app")\n')
+    result = migrate.migrate([tmp_path])
+    _write(result)
+    assert _tree(tmp_path)["app/app.py"] == app
+    assert [item.format(tmp_path) for item in result.items] == [
+        (
+            "app/app.py:1:20: [kept] text stays imported from reflex for the use "
+            "that stays on rx, and so do its other uses: name them rx.ui.text to "
+            "migrate them."
+        ),
+        (
+            "app/app.py:4:1: [unresolved] other binds text itself: its uses of it "
+            "are not migrated. Check them by hand."
         ),
     ]
 

@@ -661,7 +661,8 @@ def _scope_names(
     """Find the names a function binds in its own scope, and those it reads.
 
     The bodies of the functions and classes it holds are scopes of their own;
-    only their names are bound in it.
+    only their names are bound in it. An import from reflex binds no name of
+    its own: the analysis reads it as the import it is.
 
     Args:
         node: The function.
@@ -693,10 +694,17 @@ def _scope_names(
             continue
         if isinstance(child, ast.Name):
             (used if isinstance(child.ctx, ast.Load) else bound).add(child.id)
-        elif isinstance(child, (ast.Import, ast.ImportFrom)):
+        elif isinstance(child, ast.Import):
+            # An import of reflex binds what the analysis already knows as it.
             bound.update(
-                alias.asname or alias.name.partition(".")[0] for alias in child.names
+                alias.asname or alias.name.partition(".")[0]
+                for alias in child.names
+                if alias.name != "reflex"
             )
+        elif isinstance(child, ast.ImportFrom) and (
+            child.level or child.module != "reflex"
+        ):
+            bound.update(alias.asname or alias.name for alias in child.names)
         stack.extend(ast.iter_child_nodes(child))
     return bound, used
 
@@ -850,12 +858,14 @@ class _Analysis:
                 f"{'it' if len(hidden) == 1 else 'them'} are not migrated. "
                 "Check them by hand.",
             )
-            # What it reaches through them may be Radix: keep its plugin.
+            # What it reaches through them may be Radix: keep its plugin, and
+            # the imports it may still read.
             self.radix.extend(
                 (node, f"{name} uses {hidden_name} of its own")
                 for hidden_name in hidden
                 if hidden_name in used
             )
+            self.blocked_names.update(hidden_imports.keys() & used)
         self.modules -= hidden_modules
         try:
             for child in ast.iter_child_nodes(node):
