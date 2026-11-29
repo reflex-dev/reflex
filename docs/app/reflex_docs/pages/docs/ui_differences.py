@@ -42,9 +42,10 @@ def _codes(names: list[str]) -> str:
         names: Props, event triggers or CSS properties.
 
     Returns:
-        The names, each in backticks, separated by commas.
+        The names separated by commas, each in backticks unless it is a
+        description such as "length without a unit".
     """
-    return ", ".join(f"`{name}`" for name in names)
+    return ", ".join(name if " " in name else f"`{name}`" for name in names)
 
 
 def _api_item(entry: dict) -> str:

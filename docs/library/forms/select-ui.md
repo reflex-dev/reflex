@@ -30,9 +30,13 @@ class UISelectState(rx.State):
 
 def ui_select_example():
     return rx.ui.flex(
-        rx.ui.select(["apple", "grape", "pear"], value=UISelectState.value, on_change=UISelectState.set_value),
+        rx.ui.select(
+            ["apple", "grape", "pear"],
+            value=UISelectState.value,
+            on_change=UISelectState.set_value,
+        ),
         rx.ui.badge(UISelectState.value),
-        gap="3",
+        spacing="3",
         align="center",
     )
 ```

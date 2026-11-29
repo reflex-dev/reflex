@@ -14,10 +14,14 @@ import reflex as rx
 
 ```python demo
 rx.ui.flex(
-    rx.ui.avatar(src="https://web.reflex-assets.dev/other/logo.jpg", alt="Reflex logo", fallback="RX"),
+    rx.ui.avatar(
+        src="https://web.reflex-assets.dev/other/logo.jpg",
+        alt="Reflex logo",
+        fallback="RX",
+    ),
     rx.ui.avatar(fallback="RX"),
     rx.ui.avatar(fallback="RX", variant="solid", radius="full"),
-    gap="3",
+    spacing="3",
 )
 ```
 
@@ -30,7 +34,7 @@ has run.
 ```python demo
 rx.ui.flex(
     *[rx.ui.avatar(fallback="RX", size=str(size)) for size in range(1, 7)],
-    gap="3",
+    spacing="3",
     align="center",
 )
 ```

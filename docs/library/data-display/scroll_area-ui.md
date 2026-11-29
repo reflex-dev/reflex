@@ -23,7 +23,7 @@ rx.ui.scroll_area(
             for _ in range(4)
         ],
         direction="column",
-        gap="4",
+        spacing="4",
     ),
     scrollbars="vertical",
     style={"height": "180px", "max_width": "420px"},

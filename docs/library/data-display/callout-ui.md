@@ -16,7 +16,10 @@ import reflex as rx
 ## Basic Example
 
 ```python demo
-rx.ui.callout("You will need admin privileges to install and access this application.", icon="info")
+rx.ui.callout(
+    "You will need admin privileges to install and access this application.",
+    icon="info",
+)
 ```
 
 ## Variants and Colors
@@ -28,7 +31,7 @@ rx.ui.flex(
     rx.ui.callout("Outline", icon="info", variant="outline"),
     rx.ui.callout("Access denied.", icon="triangle-alert", color_scheme="red"),
     direction="column",
-    gap="3",
+    spacing="3",
 )
 ```
 

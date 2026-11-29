@@ -16,7 +16,7 @@ import reflex as rx
 rx.ui.flex(
     rx.ui.link("Reflex docs", href="/getting-started/introduction/"),
     rx.ui.link("GitHub", href="https://github.com/reflex-dev/reflex", is_external=True),
-    gap="4",
+    spacing="4",
 )
 ```
 
@@ -28,6 +28,6 @@ rx.ui.flex(
     rx.ui.link("Hover", href="#underline-and-color", underline="hover"),
     rx.ui.link("Always", href="#underline-and-color", underline="always"),
     rx.ui.link("Crimson", href="#underline-and-color", color_scheme="crimson"),
-    gap="4",
+    spacing="4",
 )
 ```

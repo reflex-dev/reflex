@@ -20,13 +20,15 @@ leaves out is inherited.
 
 ```python demo
 rx.ui.flex(
-    rx.ui.theme(rx.ui.button("Crimson, small radius"), accent_color="crimson", radius="small"),
+    rx.ui.theme(
+        rx.ui.button("Crimson, small radius"), accent_color="crimson", radius="small"
+    ),
     rx.ui.theme(rx.ui.button("Teal, full radius"), accent_color="teal", radius="full"),
     rx.ui.theme(
         rx.ui.card(rx.ui.text("Dark"), style={"padding": "12px"}),
         appearance="dark",
     ),
-    gap="3",
+    spacing="3",
     align="center",
 )
 ```
@@ -42,7 +44,7 @@ rx.ui.flex(
     rx.ui.color_mode.button(),
     rx.ui.color_mode.switch(),
     rx.ui.color_mode.icon(),
-    gap="4",
+    spacing="4",
     align="center",
 )
 ```

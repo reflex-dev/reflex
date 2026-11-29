@@ -22,9 +22,21 @@ rx.ui.tabs.root(
         rx.ui.tabs.trigger("Documents", value="documents"),
         rx.ui.tabs.trigger("Settings", value="settings"),
     ),
-    rx.ui.tabs.content(rx.ui.text("Make changes to your account."), value="account", style={"padding_top": "12px"}),
-    rx.ui.tabs.content(rx.ui.text("Access and update your documents."), value="documents", style={"padding_top": "12px"}),
-    rx.ui.tabs.content(rx.ui.text("Edit your profile or update contact information."), value="settings", style={"padding_top": "12px"}),
+    rx.ui.tabs.content(
+        rx.ui.text("Make changes to your account."),
+        value="account",
+        style={"padding_top": "12px"},
+    ),
+    rx.ui.tabs.content(
+        rx.ui.text("Access and update your documents."),
+        value="documents",
+        style={"padding_top": "12px"},
+    ),
+    rx.ui.tabs.content(
+        rx.ui.text("Edit your profile or update contact information."),
+        value="settings",
+        style={"padding_top": "12px"},
+    ),
     default_value="account",
 )
 ```
@@ -54,7 +66,7 @@ def ui_controlled_tabs():
             on_change=UITabsState.set_value,
         ),
         direction="column",
-        gap="3",
+        spacing="3",
     )
 ```
 
@@ -66,8 +78,12 @@ rx.ui.tabs.root(
         rx.ui.tabs.trigger("Tab 1", value="tab1"),
         rx.ui.tabs.trigger("Tab 2", value="tab2"),
     ),
-    rx.ui.tabs.content(rx.ui.text("items on tab 1"), value="tab1", style={"padding_left": "16px"}),
-    rx.ui.tabs.content(rx.ui.text("items on tab 2"), value="tab2", style={"padding_left": "16px"}),
+    rx.ui.tabs.content(
+        rx.ui.text("items on tab 1"), value="tab1", style={"padding_left": "16px"}
+    ),
+    rx.ui.tabs.content(
+        rx.ui.text("items on tab 2"), value="tab2", style={"padding_left": "16px"}
+    ),
     default_value="tab1",
     orientation="vertical",
 )

@@ -17,7 +17,7 @@ rx.ui.flex(
     rx.ui.skeleton(rx.ui.button("Loading"), loading=True),
     rx.ui.skeleton(rx.ui.button("Loaded"), loading=False),
     rx.ui.skeleton(style={"width": "120px", "height": "24px"}),
-    gap="3",
+    spacing="3",
     align="center",
 )
 ```

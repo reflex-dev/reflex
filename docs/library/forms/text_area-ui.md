@@ -26,7 +26,7 @@ def ui_text_area_example():
         rx.ui.heading(UITextAreaState.text, as_="h3", size="4"),
         rx.ui.text_area(value=UITextAreaState.text, on_change=UITextAreaState.set_text),
         direction="column",
-        gap="3",
+        spacing="3",
     )
 ```
 
@@ -38,6 +38,6 @@ rx.ui.flex(
     rx.ui.text_area(placeholder="Classic", variant="classic"),
     rx.ui.text_area(placeholder="Soft", variant="soft", size="3"),
     direction="column",
-    gap="3",
+    spacing="3",
 )
 ```

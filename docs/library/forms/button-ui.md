@@ -34,8 +34,10 @@ def ui_counter():
     return rx.ui.flex(
         rx.ui.button("Decrement", color_scheme="red", on_click=UICountState.decrement),
         rx.ui.heading(UICountState.count, as_="h2"),
-        rx.ui.button("Increment", color_scheme="grass", on_click=UICountState.increment),
-        gap="3",
+        rx.ui.button(
+            "Increment", color_scheme="grass", on_click=UICountState.increment
+        ),
+        spacing="3",
     )
 ```
 
@@ -49,7 +51,7 @@ rx.ui.flex(
     rx.ui.button("Surface", variant="surface"),
     rx.ui.button("Outline", variant="outline"),
     rx.ui.button("Ghost", variant="ghost"),
-    gap="3",
+    spacing="3",
     align="center",
     wrap="wrap",
 )
@@ -61,7 +63,7 @@ rx.ui.flex(
     rx.ui.button("Size 2", size="2"),
     rx.ui.button("Size 3", size="3"),
     rx.ui.button("Size 4", size="4"),
-    gap="3",
+    spacing="3",
     align="center",
 )
 ```
@@ -76,7 +78,7 @@ rx.ui.flex(
     rx.ui.button("Regular"),
     rx.ui.button("Loading", loading=True),
     rx.ui.button("Disabled", disabled=True),
-    gap="2",
+    spacing="2",
 )
 ```
 
@@ -89,7 +91,9 @@ the icon has no text a screen reader can announce.
 rx.ui.flex(
     rx.ui.icon_button(rx.icon("plus"), aria_label="Add", variant="solid"),
     rx.ui.icon_button(rx.icon("pencil"), aria_label="Edit", variant="soft"),
-    rx.ui.icon_button(rx.icon("trash-2"), aria_label="Delete", color_scheme="red", variant="outline"),
-    gap="3",
+    rx.ui.icon_button(
+        rx.icon("trash-2"), aria_label="Delete", color_scheme="red", variant="outline"
+    ),
+    spacing="3",
 )
 ```

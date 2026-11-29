@@ -24,6 +24,6 @@ rx.ui.flex(
     rx.ui.code("soft", variant="soft"),
     rx.ui.code("outline", variant="outline"),
     rx.ui.code("ghost", variant="ghost"),
-    gap="3",
+    spacing="3",
 )
 ```

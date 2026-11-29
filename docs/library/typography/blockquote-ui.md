@@ -24,6 +24,6 @@ rx.ui.flex(
     rx.ui.blockquote("Size 5", size="5"),
     rx.ui.blockquote("Cyan", color_scheme="cyan"),
     direction="column",
-    gap="3",
+    spacing="3",
 )
 ```

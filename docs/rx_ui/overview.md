@@ -114,7 +114,11 @@ Each library page that has an `rx.ui` version has an **rx.ui** tab beside the
 rx.el.ul(
     *(
         rx.el.li(
-            rx.el.a(title, href=route, class_name="docs-text-link underline underline-offset-4"),
+            rx.el.a(
+                title,
+                href=route,
+                class_name="docs-text-link underline underline-offset-4",
+            ),
             ": ",
             ", ".join(name for _, name in components),
             class_name="mb-1 text-sm leading-6 text-secondary-11",

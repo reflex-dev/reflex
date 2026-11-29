@@ -24,6 +24,12 @@ names = ["p", "m"]
 reason = "Shared."
 
 [[api]]
+component = "*"
+kind = "style"
+names = ["length without a unit"]
+reason = "Units."
+
+[[api]]
 component = "text"
 kind = "prop"
 names = ["form", "html_for"]
@@ -92,7 +98,8 @@ def test_differences_do_not_match_a_longer_name(allowlist):
         "- **Computed style** (`outline-color` in firefox): Focus ring."
     )
     assert shared_differences_markdown(allowlist) == (
-        "- **Style keywords** `p`, `m`: Shared."
+        "- **Style keywords** `p`, `m`: Shared.\n"
+        "- **Style keywords** length without a unit: Units."
     )
 
 

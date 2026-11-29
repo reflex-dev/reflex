@@ -27,9 +27,14 @@ class UIRadioState(rx.State):
 
 def ui_radio_example():
     return rx.ui.flex(
-        rx.ui.radio_group(["1", "2", "3"], value=UIRadioState.choice, on_change=UIRadioState.set_choice, direction="row"),
+        rx.ui.radio_group(
+            ["1", "2", "3"],
+            value=UIRadioState.choice,
+            on_change=UIRadioState.set_choice,
+            direction="row",
+        ),
         rx.ui.badge(UIRadioState.choice),
-        gap="3",
+        spacing="3",
         align="center",
     )
 ```
@@ -39,11 +44,25 @@ def ui_radio_example():
 ```python demo
 rx.ui.radio_group.root(
     rx.ui.flex(
-        rx.ui.text(rx.ui.flex(rx.ui.radio_group.item(value="default"), "Default", gap="2"), as_="label", size="2"),
-        rx.ui.text(rx.ui.flex(rx.ui.radio_group.item(value="comfortable"), "Comfortable", gap="2"), as_="label", size="2"),
-        rx.ui.text(rx.ui.flex(rx.ui.radio_group.item(value="compact"), "Compact", gap="2"), as_="label", size="2"),
+        rx.ui.text(
+            rx.ui.flex(rx.ui.radio_group.item(value="default"), "Default", spacing="2"),
+            as_="label",
+            size="2",
+        ),
+        rx.ui.text(
+            rx.ui.flex(
+                rx.ui.radio_group.item(value="comfortable"), "Comfortable", spacing="2"
+            ),
+            as_="label",
+            size="2",
+        ),
+        rx.ui.text(
+            rx.ui.flex(rx.ui.radio_group.item(value="compact"), "Compact", spacing="2"),
+            as_="label",
+            size="2",
+        ),
         direction="column",
-        gap="2",
+        spacing="2",
     ),
     default_value="comfortable",
 )

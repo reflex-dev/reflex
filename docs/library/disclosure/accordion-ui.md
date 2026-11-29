@@ -18,9 +18,21 @@ without JavaScript.
 
 ```python demo
 rx.ui.accordion.root(
-    rx.ui.accordion.item(header="First Item", content="The first accordion item's content", value="item_1"),
-    rx.ui.accordion.item(header="Second Item", content="The second accordion item's content", value="item_2"),
-    rx.ui.accordion.item(header="Third Item", content="The third accordion item's content", value="item_3"),
+    rx.ui.accordion.item(
+        header="First Item",
+        content="The first accordion item's content",
+        value="item_1",
+    ),
+    rx.ui.accordion.item(
+        header="Second Item",
+        content="The second accordion item's content",
+        value="item_2",
+    ),
+    rx.ui.accordion.item(
+        header="Third Item",
+        content="The third accordion item's content",
+        value="item_3",
+    ),
     collapsible=True,
     style={"width": "300px"},
 )
@@ -63,7 +75,7 @@ def ui_controlled_accordion():
             style={"width": "300px"},
         ),
         direction="column",
-        gap="3",
+        spacing="3",
     )
 ```
 

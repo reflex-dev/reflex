@@ -61,7 +61,7 @@ def ui_menu_events():
             ),
         ),
         rx.ui.text("Chose: ", rx.ui.code(UIMenuState.last)),
-        gap="3",
+        spacing="3",
         align="center",
     )
 ```

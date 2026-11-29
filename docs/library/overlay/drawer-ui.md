@@ -31,7 +31,7 @@ rx.ui.drawer.root(
                 rx.ui.drawer.description("A drawer from the right edge."),
                 rx.ui.drawer.close(rx.ui.button("Close", variant="soft")),
                 direction="column",
-                gap="3",
+                spacing="3",
                 align="start",
             ),
             style={

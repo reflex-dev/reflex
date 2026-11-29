@@ -30,9 +30,13 @@ class UICheckboxState(rx.State):
 
 def ui_checkbox_example():
     return rx.ui.flex(
-        rx.ui.checkbox("Agree to terms", checked=UICheckboxState.checked, on_change=UICheckboxState.set_checked),
+        rx.ui.checkbox(
+            "Agree to terms",
+            checked=UICheckboxState.checked,
+            on_change=UICheckboxState.set_checked,
+        ),
         rx.ui.badge(rx.cond(UICheckboxState.checked, "Checked", "Unchecked")),
-        gap="3",
+        spacing="3",
         align="center",
     )
 ```
@@ -48,7 +52,7 @@ rx.ui.flex(
     rx.ui.checkbox("Surface", variant="surface", default_checked=True),
     rx.ui.checkbox("Disabled", disabled=True),
     direction="column",
-    gap="2",
+    spacing="2",
 )
 ```
 
@@ -74,7 +78,7 @@ def ui_checkbox_group_example():
         ),
         rx.ui.text("Selected: ", UICheckboxGroupState.selected.join(", ")),
         direction="column",
-        gap="3",
+        spacing="3",
     )
 ```
 

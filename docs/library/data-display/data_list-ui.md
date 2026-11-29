@@ -19,7 +19,9 @@ import reflex as rx
 rx.ui.data_list.root(
     rx.ui.data_list.item(
         rx.ui.data_list.label("Status"),
-        rx.ui.data_list.value(rx.ui.badge("Authorized", variant="soft", color_scheme="jade")),
+        rx.ui.data_list.value(
+            rx.ui.badge("Authorized", variant="soft", color_scheme="jade")
+        ),
         align="center",
     ),
     rx.ui.data_list.item(
