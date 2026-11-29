@@ -298,3 +298,51 @@ test("a press on anything else is left alone", () => {
   dialog.remove();
   expect(press("open")).toBe(false);
 });
+
+test("a panel that does not slide out says it has, as one that slides out does", () => {
+  // What jsdom lacks of a transition: its event, and the animations of an element.
+  globalThis.TransitionEvent ??= /** @type {typeof TransitionEvent} */ (
+    /** @type {unknown} */ (
+      class extends Event {
+        /**
+         * @param {string} type The type.
+         * @param {TransitionEventInit} init What the event says.
+         */
+        constructor(type, init) {
+          super(type, init);
+          this.propertyName = init.propertyName ?? "";
+        }
+      }
+    )
+  );
+  const pad = /** @type {HTMLElement} */ (document.getElementById("pad"));
+  pad.style.transitionProperty = "opacity, transform";
+  /** @type {{ transitionProperty: string, playState: string }[]} */
+  let running = [];
+  Object.assign(pad, { getAnimations: () => running });
+  /** @type {string[]} */
+  const ended = [];
+  dialog.addEventListener("transitionend", (event) =>
+    ended.push(
+      `${/** @type {HTMLElement} */ (event.target).id}:${
+        /** @type {TransitionEvent} */ (event).propertyName
+      }`,
+    ),
+  );
+  press("open");
+  press("close");
+  // An engine that takes the dialog out of the top layer at once runs no
+  // transition as it closes: the panel is said to have slid out.
+  expect(ended).toEqual(["pad:transform"]);
+  // Where the panel slides out, the browser says so when it has.
+  running = [{ transitionProperty: "transform", playState: "running" }];
+  press("open");
+  press("close");
+  expect(ended).toEqual(["pad:transform"]);
+  // A panel without a transition of its transform says nothing.
+  running = [];
+  pad.style.transitionProperty = "opacity";
+  press("open");
+  press("close");
+  expect(ended).toEqual(["pad:transform"]);
+});

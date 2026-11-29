@@ -328,9 +328,13 @@ class DrawerSurface(DialogSurface):
             props: The props to render (if None, then use get_props).
 
         Returns:
-            The tag, which says when its panel has slid in or out.
+            The tag, out of the order of Tab, which says when its panel has
+            slid in or out.
         """
-        tag = super()._render(props)
+        # The dialog covers the page and is nothing to stop on: Safari makes
+        # it a stop of Tab, as a box its panel overflows, where Radix's
+        # drawer has no element around its panel.
+        tag = super()._render(props).add_props(tab_index=-1)
         if self._on_animation_end is None:
             return tag
         handler = LiteralVar.create(self._on_animation_end)

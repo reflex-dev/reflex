@@ -80,6 +80,7 @@ def test_drawer(
                             "onClose:dialogEvent",
                             'onTransitionEnd:((event) => event.propertyName === "transform" && event.target.parentElement === event.currentTarget && (((_ev_0) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : (() => (console?.["log"]("moved"))), ["callback"] : null }), ({  })))], [_ev_0], ({  })))))(event.currentTarget.open))',
                             "ref:((dialog) => dialogSync(dialog, null, null))",
+                            "tabIndex:-1",
                         ],
                         "children": [
                             {
@@ -319,6 +320,7 @@ def test_drawer_that_is_not_modal_nor_dismissible(
                     "onCancel:dialogEvent",
                     "onClose:dialogEvent",
                     "ref:((dialog) => dialogSync(dialog, null, null))",
+                    "tabIndex:-1",
                 ],
                 "children": [
                     {

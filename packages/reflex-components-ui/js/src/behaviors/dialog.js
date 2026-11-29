@@ -150,6 +150,43 @@ export function dialogEvent(event) {
   }
   const { on, bound } = dialogs.get(dialog) ?? {};
   mark(dialog, false);
+  slidOut(dialog);
   if (!bound) on?.open?.(false);
   on?.closeAutoFocus?.();
+}
+
+/**
+ * Say that the panels of a closed dialog have slid out where they do not.
+ *
+ * Without the `overlay` property of CSS, Firefox and Safari take a modal
+ * dialog out of the top layer as it closes, so a panel that slides out as
+ * the dialog closes runs no transition and says nothing. Such a panel is
+ * given the `transitionend` the browsers that run it send.
+ *
+ * @param {HTMLDialogElement} dialog The dialog that has closed.
+ * @returns {void}
+ */
+function slidOut(dialog) {
+  for (const panel of dialog.children) {
+    if (
+      !(panel instanceof HTMLElement) ||
+      !getComputedStyle(panel)
+        .transitionProperty.split(",")
+        .some((name) => name.trim() === "transform") ||
+      panel
+        .getAnimations()
+        .some(
+          (animation) =>
+            /** @type {CSSTransition} */ (animation).transitionProperty ===
+              "transform" && animation.playState === "running",
+        )
+    )
+      continue;
+    panel.dispatchEvent(
+      new TransitionEvent("transitionend", {
+        bubbles: true,
+        propertyName: "transform",
+      }),
+    );
+  }
 }
