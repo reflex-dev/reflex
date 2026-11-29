@@ -40,7 +40,7 @@ function scrollToActiveSidebarLink() {
   if (!sidebarContainer) return;
 
   const currentPath = window.location.pathname.replace(/\\/+$|\\/$/g, "") + "/";
-  const baseComponentPath = currentPath.replace(/\\/low\\/$/, "/");
+  const baseComponentPath = currentPath.replace(/\\/(low|ui)\\/$/, "/");
   const baseComponentPathWithoutDocs = baseComponentPath.replace(/^\\/docs\\//, "/");
 
   const activeLink = sidebarContainer.querySelector(`a[href="${currentPath}"]`) ||
@@ -311,8 +311,9 @@ def normalize_url(url: str | None) -> str:
         path = "/"
     elif path.startswith("/docs/"):
         path = path.removeprefix("/docs")
-    if path.startswith("/library/") and path.endswith("/low"):
-        path = path.removesuffix("/low")
+    if path.startswith("/library/"):
+        # A library doc's Low Level and rx.ui pages select its sidebar entry.
+        path = path.removesuffix("/low").removesuffix("/ui")
     return path.rstrip("/") + "/"
 
 

@@ -21,6 +21,11 @@ config = rx.Config(
     plugins=[
         reflex_xy.XYPlugin(),
         rx.plugins.TailwindV4Plugin(),
+        # Compiles the styles of the rx.ui previews. Its theme matches the
+        # rx.theme of the app, so the two sets of previews look the same.
+        rx.plugins.UIPlugin(
+            theme=rx.ui.Theme(accent_color="violet", radius="large"),
+        ),
         SharedSiteStylesPlugin(),
         rx.plugins.SitemapPlugin(trailing_slash="always"),
         AgentFilesPlugin(),

@@ -21,7 +21,11 @@ from reflex_docgen import (
     PropDocumentation,
     generate_documentation,
 )
-from reflex_site_shared.components.docs_api import docs_api_cell, docs_api_table
+from reflex_site_shared.components.docs_api import (
+    docs_api_cell,
+    docs_api_row,
+    docs_api_table,
+)
 
 from reflex_docs.docgen_pipeline import (
     get_docgen_toc,
@@ -33,6 +37,7 @@ from reflex_docs.pages.docs.metadata import (
     component_title_name,
     truncate_meta_description,
 )
+from reflex_docs.pages.docs.ui_differences import differences_markdown
 from reflex_docs.templates.docpage import docpage, h2_comp, h3_comp
 
 
@@ -76,6 +81,10 @@ def get_id(s):
 class PropDocsState(rx.State):
     """Container for dynamic vars used by the prop docs."""
 
+
+# The components whose styling props a page can preview with live controls. The
+# rx.ui components share the props of these and list them in a compact table.
+INTERACTIVE_BASES = (RadixThemesComponent, RadixPrimitiveComponent)
 
 EXCLUDED_COMPONENTS = [
     "Theme",
@@ -150,7 +159,7 @@ def _bool_pills(var, setter) -> rx.Component:
 
 def render_select(prop: PropDocumentation, component: type[Component], prop_dict: dict):
     if (
-        not safe_issubclass(component, (RadixThemesComponent, RadixPrimitiveComponent))
+        not safe_issubclass(component, INTERACTIVE_BASES)
         or component.__name__ in EXCLUDED_COMPONENTS
     ):
         return rx.fragment()
@@ -540,7 +549,7 @@ def generate_props(
 
     is_interactive = True
     if (
-        not issubclass(component, (RadixThemesComponent, RadixPrimitiveComponent))
+        not issubclass(component, INTERACTIVE_BASES)
         or component.__name__ in EXCLUDED_COMPONENTS
     ):
         is_interactive = False
@@ -1054,6 +1063,83 @@ def component_docs(
     )
 
 
+_COMPACT_CODE_CLASS = "code-style text-xs [overflow-wrap:anywhere]"
+_COMPACT_TEXT_CLASS = "text-sm leading-6 text-muted-foreground"
+
+
+def compact_props_table(props: Sequence[PropDocumentation]) -> rx.Component:
+    """Render a component's props as plain text cells.
+
+    It lists what ``props_table`` does, without the controls and the expandable
+    type cells, so a page that repeats a reference documented elsewhere costs
+    a few elements per prop.
+
+    Args:
+        props: The props to list, in display order. Event triggers are skipped.
+
+    Returns:
+        The props table.
+    """
+    rows = []
+    for prop in props:
+        if prop.name.startswith("on_"):
+            continue
+        type_ = prop.type
+        if safe_issubclass(get_origin(type_), rx.Var):
+            type_ = get_args(type_)[0]
+        default = f" Defaults to {prop.default_value}." if prop.default_value else ""
+        rows.append(
+            docs_api_row(
+                docs_api_cell(
+                    rx.el.code(prop.name, class_name=_COMPACT_CODE_CLASS), "w-[20%]"
+                ),
+                docs_api_cell(
+                    rx.el.code(_type_label(type_), class_name=_COMPACT_CODE_CLASS),
+                    "w-[25%]",
+                ),
+                docs_api_cell(
+                    rx.el.span(
+                        f"{prop.description or ''}{default}",
+                        class_name=_COMPACT_TEXT_CLASS,
+                    ),
+                    "w-[55%]",
+                ),
+            )
+        )
+    return docs_api_table(*rows)
+
+
+def compact_component_docs(
+    component_tuple: tuple[type[Component], str],
+) -> rx.Component:
+    """Generate the compact API reference of one component.
+
+    Args:
+        component_tuple: The component class and its public name.
+
+    Returns:
+        The component's heading, description, props and the count of the HTML
+        attributes it takes.
+    """
+    component, name = component_tuple
+    doc = generate_documentation(component)
+    own, global_props = split_props(component, doc.props)
+    return rx.box(
+        h3_comp(text=name),
+        rx.box(render_markdown(doc.description or ""), class_name="pb-2"),
+        compact_props_table(own)
+        if any(not prop.name.startswith("on_") for prop in own)
+        else rx.el.p("No component specific props.", class_name=_COMPACT_TEXT_CLASS),
+        rx.el.p(
+            f"Also accepts the {len(global_props)} global HTML attributes.",
+            class_name="mb-4 " + _COMPACT_TEXT_CLASS,
+        )
+        if global_props
+        else rx.fragment(),
+        class_name="pb-6 w-full text-left",
+    )
+
+
 def api_reference_toc(names: Sequence[str], has_shared: bool) -> list[tuple[int, str]]:
     """List the on-page TOC entries of a library page's API reference.
 
@@ -1076,121 +1162,186 @@ def api_reference_toc(names: Sequence[str], has_shared: bool) -> list[tuple[int,
     ]
 
 
-def multi_docs(
+# The pages of a library doc beside its main one, in the order of the switch
+# between them: the file suffix, the route segment, the label and the title
+# suffix, and what tells its meta description apart from the main page's. A
+# Low Level page lists the parts the main page composes; an rx.ui page
+# documents the components of rx.ui that replace the main page's.
+LIBRARY_VARIANTS = (
+    ("-ll", "low", "Low Level", " (Low Level)", " (low-level API reference)"),
+    ("-ui", "ui", "rx.ui", " (rx.ui)", " (rx.ui API reference)"),
+)
+
+
+def library_variant_path(actual_path: str, suffix: str) -> str:
+    """Name the file of a library doc's variant page.
+
+    Args:
+        actual_path: The main page's markdown file.
+        suffix: The variant's file suffix, such as ``"-ui"``.
+
+    Returns:
+        The variant's markdown file, which may not exist.
+    """
+    return actual_path.removesuffix(".md") + suffix + ".md"
+
+
+def variant_switch(path: str, current: str, variants: Sequence[str]) -> rx.Component:
+    """Render the switch between the pages of a library doc.
+
+    Args:
+        path: The main page's route.
+        current: The route segment of the page it is rendered on, ``""`` for
+            the main page.
+        variants: The route segments of the variant pages that exist.
+
+    Returns:
+        The switch, or an empty fragment when the doc has one page.
+    """
+    if not variants:
+        return rx.fragment()
+    path = str(path).rstrip("/")
+    labels = {variant[1]: variant[2] for variant in LIBRARY_VARIANTS}
+    # Beside Low Level the main page is the high-level API; beside rx.ui alone
+    # it is the rx component.
+    pages = [
+        ("", "High Level" if "low" in variants else "rx"),
+        *((segment, labels[segment]) for segment in variants),
+    ]
+    return rx.box(
+        rx.box(class_name="flex-grow"),
+        rx.box(
+            *(
+                rx.link(
+                    rx.box(
+                        rx.text(label),
+                        class_name=active_class_name
+                        if segment == current
+                        else non_active_class_name,
+                    ),
+                    underline="none",
+                    class_name=link_class_name,
+                    **(
+                        {"aria_current": "page"}
+                        if segment == current
+                        else {"href": f"{path}/{segment + '/' if segment else ''}"}
+                    ),
+                )
+                for segment, label in pages
+            ),
+            class_name="flex items-center justify-center gap-1 rounded-full bg-muted p-1",
+        ),
+        class_name="flex mb-2",
+    )
+
+
+active_class_name = "flex min-h-10 w-28 items-center justify-center rounded-full bg-primary px-4 py-2 text-center text-sm font-normal text-primary-foreground"
+
+non_active_class_name = "flex min-h-10 w-28 items-center justify-center rounded-full px-4 py-2 text-center text-sm font-normal text-muted-foreground transition-colors hover:bg-accent-hover hover:text-foreground motion-reduce:transition-none"
+
+link_class_name = "rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+
+
+def shared_reference(props: tuple[PropDocumentation, ...]) -> rx.Component:
+    """Render the common reference once, retaining it in prerendered HTML.
+
+    Args:
+        props: The HTML props two or more components of the page share.
+
+    Returns:
+        The section, or an empty fragment when there are none.
+    """
+    if not props:
+        return rx.fragment()
+    return rx.el.div(
+        h3_comp(text="Shared HTML props"),
+        rx.el.p(
+            "Components linked to this section accept these HTML props. "
+            "Component-specific additions and overrides are listed with each "
+            "component.",
+            class_name="mb-2 text-sm leading-6 text-muted-foreground",
+        ),
+        html_attributes_disclosure("Shared HTML attributes", props),
+    )
+
+
+UI_DIFFERENCES_HEADING = "Differences from Radix"
+
+
+def ui_differences_section(names: Sequence[str]) -> tuple[list, list[tuple[int, str]]]:
+    """Render the intended differences of an rx.ui page's components.
+
+    Args:
+        names: The public names of the documented components.
+
+    Returns:
+        The section and its table of contents entries, both empty when none of
+        the components differs.
+    """
+    differences = differences_markdown(list(names))
+    if not differences:
+        return [], []
+    return [
+        h2_comp(text=UI_DIFFERENCES_HEADING),
+        render_markdown(
+            "Each difference below is checked by the rx.ui parity harness, "
+            "which fails when one stops happening. Differences every component "
+            "shares are in the [styling guide](/rx-ui/styling/#what-is-not-supported).\n\n"
+            + differences
+        ),
+    ], [(2, UI_DIFFERENCES_HEADING)]
+
+
+def library_page(
     path: str,
     virtual_path: str,
     actual_path: str,
     previews: dict[str, str],
     component_list: list,
-    title: str,
-    description: str | None = None,
-    image: str | None = None,
-    ll_component_list: list | None = None,
+    current: str,
+    variants: Sequence[str],
     source: str | None = None,
 ):
-    shared = shared_html_props([item[0] for item in component_list[1:]])
-    components = [
-        component_docs(component_tuple, previews, shared)
-        for component_tuple in component_list[1:]
-    ]
-    ll_actual_path = actual_path.replace(".md", "-ll.md")
-    ll_doc_exists = os.path.exists(ll_actual_path)
-    ll_list = ll_component_list if ll_component_list is not None else component_list
-    ll_shared = shared_html_props([item[0] for item in ll_list[1:]])
-    ll_components = [
-        component_docs(component_tuple, previews, ll_shared)
-        for component_tuple in ll_list[1:]
-    ]
+    """Build the body of one page of a library doc.
 
-    def shared_reference(props):
-        """Render the common reference once, retaining it in prerendered HTML."""
-        if not props:
-            return rx.fragment()
-        return rx.el.div(
-            h3_comp(text="Shared HTML props"),
-            rx.el.p(
-                "Components linked to this section accept these HTML props. "
-                "Component-specific additions and overrides are listed with each "
-                "component.",
-                class_name="mb-2 text-sm leading-6 text-muted-foreground",
-            ),
-            html_attributes_disclosure("Shared HTML attributes", props),
-        )
+    Args:
+        path: The main page's route.
+        virtual_path: The page's markdown file, as the docs pipeline names it.
+        actual_path: The page's markdown file on disk.
+        previews: Preview factories for interactive examples, by class name.
+        component_list: The doc's key, then the documented components.
+        current: The page's route segment, ``""`` for the main page.
+        variants: The route segments of the doc's variant pages.
+        source: The page's markdown, when the caller has read it.
 
-    active_class_name = "flex min-h-10 w-28 items-center justify-center rounded-full bg-primary px-4 py-2 text-center text-sm font-normal text-primary-foreground"
+    Returns:
+        A function that renders the page, for ``docpage``.
+    """
+    names = [item[1] for item in component_list[1:]]
+    if current == "ui":
+        # The props are the rx components', which the parity tests hold equal
+        # but for the listed differences: list them without controls.
+        shared: tuple[PropDocumentation, ...] = ()
+        components = [compact_component_docs(item) for item in component_list[1:]]
+    else:
+        shared = shared_html_props([item[0] for item in component_list[1:]])
+        components = [
+            component_docs(component_tuple, previews, shared)
+            for component_tuple in component_list[1:]
+        ]
 
-    non_active_class_name = "flex min-h-10 w-28 items-center justify-center rounded-full px-4 py-2 text-center text-sm font-normal text-muted-foreground transition-colors hover:bg-accent-hover hover:text-foreground motion-reduce:transition-none"
-    link_class_name = "rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-
-    def links(current_page, ll_doc_exists, path):
-        path = str(path).rstrip("/")
-        if ll_doc_exists:
-            if current_page == "hl":
-                return rx.box(
-                    rx.box(class_name="flex-grow"),
-                    rx.box(
-                        rx.link(
-                            rx.box(rx.text("High Level"), class_name=active_class_name),
-                            underline="none",
-                            aria_current="page",
-                            class_name=link_class_name,
-                        ),
-                        rx.link(
-                            rx.box(
-                                rx.text("Low Level"), class_name=non_active_class_name
-                            ),
-                            href=path + "/low/",
-                            underline="none",
-                            class_name=link_class_name,
-                        ),
-                        class_name="flex items-center justify-center gap-1 rounded-full bg-muted p-1",
-                    ),
-                    class_name="flex mb-2",
-                )
-            else:
-                return rx.box(
-                    rx.box(class_name="flex-grow"),
-                    rx.flex(
-                        rx.link(
-                            rx.box(
-                                rx.text("High Level"), class_name=non_active_class_name
-                            ),
-                            href=path + "/",
-                            underline="none",
-                            class_name=link_class_name,
-                        ),
-                        rx.link(
-                            rx.box(rx.text("Low Level"), class_name=active_class_name),
-                            href=path + "/low/",
-                            underline="none",
-                            aria_current="page",
-                            class_name=link_class_name,
-                        ),
-                        class_name="flex items-center justify-center gap-1 rounded-full bg-muted p-1",
-                    ),
-                    class_name="flex mb-2",
-                )
-        return rx.fragment()
-
-    @docpage(
-        set_path=path,
-        t=title,
-        description=description,
-        image=image,
-        source_path=actual_path,
-        component_name=component_title_name([c[1] for c in component_list[1:]]),
-    )
-    def out():
+    def page():
         toc = get_docgen_toc(actual_path)
-        # Reuse the source already read by the caller to avoid a second read.
         doc_content = (
             source
             if source is not None
             else Path(actual_path).read_text(encoding="utf-8")
         )
-        toc.extend(
-            api_reference_toc([item[1] for item in component_list[1:]], bool(shared))
+        differences, differences_toc = (
+            ui_differences_section(names) if current == "ui" else ([], [])
         )
+        toc.extend(differences_toc)
+        toc.extend(api_reference_toc(names, bool(shared)))
         api_ref_section = (
             [
                 h2_comp(text="API Reference"),
@@ -1204,59 +1355,113 @@ def multi_docs(
             virtual_filepath=virtual_path, actual_filepath=actual_path
         )
         return (toc, doc_content), rx.box(
-            links("hl", ll_doc_exists, path),
+            variant_switch(path, current, variants),
             body,
+            *differences,
             *api_ref_section,
             *([faq_script] if faq_script is not None else []),
             class_name="flex flex-col w-full",
         )
 
-    # Differentiate the low-level page's meta description so search engines
-    # don't see it as a duplicate of the high-level page's description. Truncate
-    # the base first so the differentiating suffix always survives the cap.
-    ll_suffix = " (low-level API reference)"
-    ll_description = (
-        f"{truncate_meta_description(description, max_len=155 - len(ll_suffix))}{ll_suffix}"
-        if description
-        else None
-    )
+    return page
 
-    @docpage(
-        set_path=path.rstrip("/") + "/low/",
-        t=title + " (Low Level)",
-        description=ll_description,
+
+def multi_docs(
+    path: str,
+    virtual_path: str,
+    actual_path: str,
+    previews: dict[str, str],
+    component_list: list,
+    title: str,
+    description: str | None = None,
+    image: str | None = None,
+    variant_component_lists: dict[str, list] | None = None,
+    variant_descriptions: dict[str, str | None] | None = None,
+    source: str | None = None,
+):
+    """Build the pages of a library doc: the main one and each variant beside it.
+
+    Args:
+        path: The main page's route.
+        virtual_path: The main page's markdown file, as the docs pipeline names it.
+        actual_path: The main page's markdown file on disk.
+        previews: The main page's preview factories, by class name.
+        component_list: The doc's key, then the main page's components.
+        title: The main page's title.
+        description: The main page's meta description.
+        image: The doc's social preview image.
+        variant_component_lists: The components of each variant page that has
+            its own, by file suffix; a Low Level page without them documents
+            the main page's.
+        variant_descriptions: The meta description of each variant page that
+            has its own prose, by file suffix.
+        source: The main page's markdown, when the caller has read it.
+
+    Returns:
+        The main page, or a tuple of it and its variant pages.
+    """
+    variant_component_lists = variant_component_lists or {}
+    variant_descriptions = variant_descriptions or {}
+    present = [
+        variant
+        for variant in LIBRARY_VARIANTS
+        if os.path.exists(library_variant_path(actual_path, variant[0]))
+    ]
+    segments = [variant[1] for variant in present]
+
+    out = docpage(
+        set_path=path,
+        t=title,
+        description=description,
         image=image,
-        source_path=ll_actual_path,
-        component_name=component_title_name([c[1] for c in ll_list[1:]]),
+        source_path=actual_path,
+        component_name=component_title_name([c[1] for c in component_list[1:]]),
+    )(
+        library_page(
+            path,
+            virtual_path,
+            actual_path,
+            previews,
+            component_list,
+            "",
+            segments,
+            source,
+        )
     )
-    def ll():
-        ll_virtual = virtual_path.replace(".md", "-ll.md")
-        toc = get_docgen_toc(ll_actual_path)
-        doc_content = Path(ll_actual_path).read_text(encoding="utf-8")
-        toc.extend(
-            api_reference_toc([item[1] for item in ll_list[1:]], bool(ll_shared))
-        )
-        api_ref_section = (
-            [
-                h2_comp(text="API Reference"),
-                rx.box(*ll_components, class_name="flex flex-col"),
-                shared_reference(ll_shared),
-            ]
-            if ll_components
-            else []
-        )
-        body, faq_script = render_docgen_document(
-            virtual_filepath=ll_virtual, actual_filepath=ll_actual_path
-        )
-        return (toc, doc_content), rx.box(
-            links("ll", ll_doc_exists, path),
-            body,
-            *api_ref_section,
-            *([faq_script] if faq_script is not None else []),
-            class_name="flex flex-col w-full",
-        )
 
-    if ll_doc_exists:
-        return (out, ll)
-    else:
-        return out
+    pages = [out]
+    for suffix, segment, _, title_suffix, description_suffix in present:
+        variant_actual = library_variant_path(actual_path, suffix)
+        variant_list = variant_component_lists.get(suffix, component_list)
+        variant_description = variant_descriptions.get(suffix)
+        if variant_description is None and description:
+            # Differentiate the page's meta description so search engines don't
+            # see it as a duplicate of the main page's. Truncate the base first
+            # so the differentiating suffix always survives the cap.
+            variant_description = (
+                truncate_meta_description(
+                    description, max_len=155 - len(description_suffix)
+                )
+                + description_suffix
+            )
+        pages.append(
+            docpage(
+                set_path=path.rstrip("/") + f"/{segment}/",
+                t=title + title_suffix,
+                description=variant_description,
+                image=image,
+                source_path=variant_actual,
+                component_name=component_title_name([c[1] for c in variant_list[1:]]),
+            )(
+                library_page(
+                    path,
+                    library_variant_path(virtual_path, suffix),
+                    variant_actual,
+                    previews,
+                    variant_list,
+                    segment,
+                    segments,
+                )
+            )
+        )
+    return tuple(pages) if len(pages) > 1 else out

@@ -16,7 +16,7 @@ _PUBLIC_NAME_OVERRIDES = {
 }
 
 # Namespaces too broad to name a page on their own.
-_GENERIC_NAMESPACES = {"", "rx", "rx.recharts"}
+_GENERIC_NAMESPACES = {"", "rx", "rx.recharts", "rx.ui"}
 
 # Summaries for generated catalogs, reference pages, and pages without usable prose.
 PAGE_DESCRIPTIONS = {
