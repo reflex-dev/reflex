@@ -250,6 +250,9 @@ def build_delta(state: BaseState) -> Delta:
     full_name = state.get_full_name()
     # A StateProxy passes itself as state; its __class__ is the wrapped state's.
     var_keys = state.__class__._var_keys
+    # Read stored fields straight from the instance dict; computed vars and
+    # defaults not stored yet go through `get_value`.
+    values = state.__dict__
     subdelta: dict[str, Any] = {}
     for prop in delta_vars:
         key = var_keys[prop]
@@ -283,7 +286,7 @@ def build_delta(state: BaseState) -> Delta:
                 if value is _DROP_FROM_DELTA:
                     continue
         else:
-            value = state.get_value(prop)
+            value = values[prop] if prop in values else state.get_value(prop)
         subdelta[key] = value
 
     if subdelta:
