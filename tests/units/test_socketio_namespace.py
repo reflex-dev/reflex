@@ -1624,14 +1624,17 @@ async def test_socket_sends_a_session_past_its_maximum_age_to_the_endpoint(
 async def test_failed_token_link_leaves_no_socket_session(
     event_namespace_with_processor_mock: EventNamespace,
     mocker: MockerFixture,
+    otel_metrics,
 ):
     """A connect that fails while linking its token keeps no session record.
 
-    A refused connect never reaches on_disconnect, so nothing else removes it.
+    A refused connect never reaches on_disconnect, so nothing else removes it,
+    its ASGI scope, or its count as an open connection.
 
     Args:
         event_namespace_with_processor_mock: The namespace fixture.
         mocker: Mock fixture.
+        otel_metrics: The in-memory metric reader.
     """
     namespace = event_namespace_with_processor_mock
     mocker.patch.object(
@@ -1641,6 +1644,9 @@ async def test_failed_token_link_leaves_no_socket_session(
         await namespace.on_connect("sid", _connect_environ(""))
     assert str(error.value) == "link failed"
     assert namespace._sessions == {}
+    assert namespace._scopes == {}
+    (connections,) = metric_points(otel_metrics, otel.METRIC_WEBSOCKET_CONNECTIONS)
+    assert connections.value == 0
 
 
 @pytest.mark.parametrize("mode", ["off", "warn", "enforce"])

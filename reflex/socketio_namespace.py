@@ -110,13 +110,18 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
         """
         if (scope := environ.get("asgi.scope")) is not None:
             self._scopes[sid] = scope
-        linked, boot_event = await self._open_session(
-            sid,
-            auth,
-            environ.get("QUERY_STRING", ""),
-            environ.get("HTTP_SEC_WEBSOCKET_PROTOCOL"),
-            scope.get("reflex.session") if scope is not None else None,
-        )
+        try:
+            linked, boot_event = await self._open_session(
+                sid,
+                auth,
+                environ.get("QUERY_STRING", ""),
+                environ.get("HTTP_SEC_WEBSOCKET_PROTOCOL"),
+                scope.get("reflex.session") if scope is not None else None,
+            )
+        except Exception:
+            # Socket.IO runs no disconnect handler for a connect that raised.
+            self.on_disconnect(sid)
+            raise
         # A failed boot event refuses the connect rather than raising, which
         # would keep the connect registered yet unanswered, or disconnecting,
         # which would acknowledge a session that never hydrated.
