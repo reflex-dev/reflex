@@ -351,6 +351,71 @@ def test_local_names_are_not_the_module(tmp_path: Path):
     ]
 
 
+def test_names_bound_in_a_nested_function_are_its_own(tmp_path: Path):
+    """A helper that binds rx itself hides it in the helper, not around it.
+
+    Args:
+        tmp_path: Where the app is written.
+    """
+    app = (
+        "import reflex as rx\n"
+        "\n"
+        "\n"
+        "def index():\n"
+        "    def helper():\n"
+        "        rx = None\n"
+        "        return rx\n"
+        "\n"
+        '    return rx.box("Hello")\n'
+    )
+    _app(tmp_path, app, 'import reflex as rx\n\nconfig = rx.Config(app_name="app")\n')
+    result = migrate.migrate([tmp_path])
+    _write(result)
+    assert _tree(tmp_path)["app/app.py"] == app.replace("rx.box", "rx.ui.box")
+    assert [item.format(tmp_path) for item in result.items] == [
+        (
+            "app/app.py:5:5: [unresolved] helper binds rx itself: its uses of it "
+            "are not migrated. Check them by hand."
+        )
+    ]
+
+
+def test_uses_of_a_hidden_module_keep_radix(tmp_path: Path):
+    """Components a function reaches through its own rx may be Radix: its plugin stays.
+
+    Args:
+        tmp_path: Where the app is written.
+    """
+    app = 'import reflex as rx\n\n\ndef page(rx):\n    return rx.box("Hello")\n'
+    config = (
+        "import reflex as rx\n"
+        "\n"
+        'config = rx.Config(app_name="app", plugins=[rx.plugins.RadixThemesPlugin()])\n'
+    )
+    _app(tmp_path, app, config)
+    result = migrate.migrate([tmp_path])
+    _write(result)
+    assert _tree(tmp_path) == {
+        "app/app.py": app,
+        "rxconfig.py": (
+            "import reflex as rx\n"
+            "\n"
+            'config = rx.Config(app_name="app", plugins=[rx.plugins.RadixThemesPlugin(), '
+            "rx.plugins.UIPlugin()])\n"
+        ),
+    }
+    assert [item.format(tmp_path) for item in result.items] == [
+        (
+            "app/app.py:4:1: [unresolved] page binds rx itself: its uses of it "
+            "are not migrated. Check them by hand."
+        ),
+        (
+            "rxconfig.py:3:45: [config] RadixThemesPlugin stays, for the Radix "
+            "components that remain: app/app.py:4:1 (page uses rx of its own)."
+        ),
+    ]
+
+
 def test_reports_follow_the_allowlist():
     """The codemod reports every prop difference the parity allowlist records."""
     entries = allowlist.load().api
