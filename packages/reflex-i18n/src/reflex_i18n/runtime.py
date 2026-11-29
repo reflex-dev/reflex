@@ -765,6 +765,7 @@ def _locale_dependency() -> Var | None:
 register_implicit_dependency(
     (
         get_locale,
+        current_locale,
         gettext,
         ngettext,
         pgettext,

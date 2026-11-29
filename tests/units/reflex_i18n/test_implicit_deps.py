@@ -130,6 +130,32 @@ def test_get_locale_computed_var_gains_locale_dependency(
     assert deps.get(I18nState.get_full_name()) == {"locale"}
 
 
+def test_current_locale_computed_var_gains_locale_dependency(
+    clean_registry: dict[object, Callable[[], Var | None]],
+):
+    from reflex_i18n import current_locale
+    from reflex_i18n.state import I18nState
+
+    import reflex as rx
+
+    _implicit_dependency_providers.update(clean_registry)
+
+    class CurrentLocaleBranchState(rx.State):
+        @rx.var
+        def greeting(self) -> str:
+            """A greeting picked by the locale gettext translates into.
+
+            Returns:
+                The greeting.
+            """
+            return "Hallo" if current_locale() == "de" else "Hello"
+
+    deps = CurrentLocaleBranchState.computed_vars["greeting"]._deps(
+        objclass=CurrentLocaleBranchState
+    )
+    assert deps.get(I18nState.get_full_name()) == {"locale"}
+
+
 def test_translate_computed_var_gains_locale_dependency(
     clean_registry: dict[object, Callable[[], Var | None]],
 ):

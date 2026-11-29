@@ -488,6 +488,9 @@ created when the function is decorated, so the `I18nPlugin` must be configured
 before its module is imported:
 
 ```python
+from reflex_i18n import gettext as _
+
+
 @rx.i18n.memo_per_locale
 def footer() -> rx.Component:
     return rx.el.footer(rx.link(_("Imprint"), href=rx.i18n.localized_url("/imprint")))
