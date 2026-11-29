@@ -22,6 +22,8 @@ from reflex_base import constants, otel
 from reflex_base.config import get_config
 from reflex_base.environment import auto_reload_cooldown, environment
 from reflex_base.event import _EVENT_FIELDS, Event
+from reflex_base.event.context import EventContext
+from reflex_base.session import SessionToken, authorize
 from reflex_base.utils.types import is_non_string_sequence
 from starlette.websockets import WebSocket, WebSocketDisconnect
 from typing_extensions import Buffer
@@ -68,6 +70,7 @@ _FRAME_ALIGNMENT = 8
 _EVENT = str(constants.SocketEvent.EVENT)
 _PING = str(constants.SocketEvent.PING)
 _CLIENT_ERROR = str(constants.SocketEvent.CLIENT_ERROR)
+_SESSION_REFRESH = "session_refresh"
 
 # Frames carry no separator whitespace: it is pure overhead on the wire.
 _COMPACT = (",", ":")
@@ -656,6 +659,21 @@ class _ErrorBudget:
         self.counts.pop(sid, None)
 
 
+@dataclasses.dataclass(slots=True)
+class _SocketSession:
+    """The browser session of one socket connection.
+
+    Attributes:
+        session: The session that authorizes the socket's events.
+        refresh_at: When to ask the client to renew its credential.
+        from_cookie: Whether the socket connected with a valid session cookie.
+    """
+
+    session: SessionToken
+    refresh_at: float
+    from_cookie: bool
+
+
 class BaseEventNamespace(ABC):
     """Transport-agnostic handler for client event sessions."""
 
@@ -700,6 +718,8 @@ class BaseEventNamespace(ABC):
         self._warn_dropped_results = not is_prod_mode()
         # The handlers already warned about, so each warns once.
         self._warned_dropped_results: set[str] = set()
+
+        self._sessions: dict[str, _SocketSession] = {}
 
     @classmethod
     def _error_budget(cls, label: str) -> _ErrorBudget:
@@ -757,6 +777,7 @@ class BaseEventNamespace(ABC):
         subprotocol: str | None,
         frontend_schema: Any = None,
         *,
+        session: SessionToken | None = None,
         update_state: bool = True,
     ) -> None:
         """Handle a new client session connecting.
@@ -767,22 +788,53 @@ class BaseEventNamespace(ABC):
             subprotocol: The websocket subprotocol offered by the client.
             frontend_schema: The state schema hash the frontend was compiled
                 for; None from a frontend too old to send one.
+            session: The browser session its cookie authenticated, if any.
             update_state: Whether to record the new sid and token on the state;
                 see link_token_to_sid.
+
+        Raises:
+            Exception: Whatever made linking the token fail, once the session
+                is undone.
         """
         if otel.enabled:
             otel.record_connection(1)
         if isinstance(self._token_manager, RedisTokenManager):
             # Make sure this instance is watching for updates from other instances.
             await self._token_manager.ensure_lost_and_found_subscribed(self.emit_update)
-        query_params = urllib.parse.parse_qs(query_string)
-        token_list = query_params.get("token", [])
-        if not token_list:
-            # A Reflex client always sends a token; the transport closes the
-            # session, so a warning per hostile connect would only flood logs.
-            logger.debug(f"No token provided in connection for session {sid}.")
-            return
-        await self.link_token_to_sid(sid, token_list[0], update_state=update_state)
+        token = urllib.parse.parse_qs(query_string).get("token", [""])[0]
+        issued_session = None
+        if environment.REFLEX_SESSION_TOKEN_MODE.get() == "off":
+            if not token:
+                token = str(uuid.uuid4())
+                await self.emit("new_token", token, to=sid)
+        else:
+            manager = self.app._session_token_manager
+            from_cookie = session is not None
+            if session is None:
+                session = issued_session = manager.create()
+            self._sessions[sid] = _SocketSession(
+                session, session.issued_at + manager.refresh_interval, from_cookie
+            )
+            if (bound_token := manager.client_token_for(session, token)) != token:
+                token = bound_token
+                await self.emit("new_token", token, to=sid)
+        try:
+            await self.link_token_to_sid(sid, token, update_state=update_state)
+            if issued_session is not None:
+                await self.emit(
+                    "session_token",
+                    self.app._session_token_manager.encode(
+                        issued_session, exchange=True
+                    ),
+                    to=sid,
+                )
+        except Exception:
+            # A failed connect may never reach handle_disconnect, so undo the
+            # session and any token link made above before the error ends it.
+            self._sessions.pop(sid, None)
+            if (linked_token := self.sid_to_token.get(sid)) is not None:
+                await self._token_manager.disconnect_token(linked_token, sid)
+            raise
         # Only report the version for linked sessions; the value is
         # client-controlled, so sanitize it before it reaches the logs.
         if subprotocol and subprotocol != constants.Reflex.VERSION:
@@ -816,7 +868,12 @@ class BaseEventNamespace(ABC):
             )
 
     async def _open_session(
-        self, sid: str, auth: Any, query_string: str, subprotocol: str | None
+        self,
+        sid: str,
+        auth: Any,
+        query_string: str,
+        subprotocol: str | None,
+        session: SessionToken | None,
     ) -> tuple[bool, Any]:
         """Link a connecting session, reading the boot event its connect carries.
 
@@ -825,6 +882,7 @@ class BaseEventNamespace(ABC):
             auth: The connect payload.
             query_string: The raw query string of the connection request.
             subprotocol: The websocket subprotocol offered by the client.
+            session: The browser session its cookie authenticated, if any.
 
         Returns:
             Whether the session linked a token, and its boot event if any.
@@ -835,6 +893,7 @@ class BaseEventNamespace(ABC):
             query_string,
             subprotocol,
             frontend_schema,
+            session=session,
             update_state=boot_event is None,
         )
         return sid in self._token_manager.sid_to_token, boot_event
@@ -896,6 +955,7 @@ class BaseEventNamespace(ABC):
             otel.record_connection(-1)
         self._client_error_budget.forget(sid)
         self._handler_error_budget.forget(sid)
+        self._sessions.pop(sid, None)
         # Get token before cleaning up
         disconnect_token = self.sid_to_token.get(sid)
         if disconnect_token:
@@ -978,6 +1038,15 @@ class BaseEventNamespace(ABC):
             logger.debug(f"Ignoring event from session {sid} with no linked token.")
             return
 
+        session = None
+        if (socket_session := self._sessions.get(sid)) is not None:
+            session = socket_session.session
+            if time.time() >= socket_session.refresh_at:
+                socket_session.refresh_at = (
+                    time.time() + self.app._session_token_manager.refresh_interval
+                )
+                await self.emit(_SESSION_REFRESH, to=sid)
+
         # Both transports JSON-decode the frame, so a Reflex client's event
         # arrives as a dict; anything else (including a JSON-encoded string)
         # is rejected rather than logged per frame.
@@ -1033,10 +1102,14 @@ class BaseEventNamespace(ABC):
             msg = "Failed to normalize event router_data."
             raise exceptions.EventDeserializationError(msg) from ex
         if not otel.enabled:
-            future = await self.app.event_processor.enqueue(token, event)
+            future = await self.app.event_processor.enqueue(
+                token, event, session_token=session
+            )
         else:
             with otel.remote_context(data):
-                future = await self.app.event_processor.enqueue(token, event)
+                future = await self.app.event_processor.enqueue(
+                    token, event, session_token=session
+                )
         if self._warn_dropped_results:
             future.add_done_callback(
                 functools.partial(self._warn_dropped_result, event.name)
@@ -1079,6 +1152,32 @@ class BaseEventNamespace(ABC):
         """
         # Emit the test event.
         await self.emit(_PING, "pong", to=sid)
+
+    async def handle_session_refresh(self, sid: str) -> None:
+        """Renew credentials for the session already authenticated by this socket.
+
+        A socket that connected with a cookie renews that HttpOnly cookie at the
+        session endpoint, so page scripts cannot read a credential from the
+        socket. The endpoint renews a valid cookie and issues a new session for
+        an expired one, also after the maximum session age. A socket that
+        connected without a cookie gets a credential for one exchange.
+
+        Args:
+            sid: The session id requesting renewal.
+        """
+        if (socket_session := self._sessions.get(sid)) is None:
+            return
+        manager = self.app._session_token_manager
+        session = socket_session.session
+        if (
+            socket_session.from_cookie
+            or time.time() >= session.created_at + manager.max_age
+        ):
+            await self.emit("session_token", None, to=sid)
+            return
+        renewed = socket_session.session = manager.refresh(session)
+        socket_session.refresh_at = renewed.issued_at + manager.refresh_interval
+        await self.emit("session_token", manager.encode(renewed, exchange=True), to=sid)
 
     def _log_handler_failure(
         self, sid: str, message: str, error: BaseException
@@ -1166,7 +1265,28 @@ class BaseEventNamespace(ABC):
                 extra load and save of the whole state tree.
         """
         # Use TokenManager for duplicate detection and Redis support
-        new_token = await self._token_manager.link_token_to_sid(token, sid)
+        socket_session = self._sessions.get(sid)
+        session = socket_session.session if socket_session is not None else None
+        if session is not None:
+            # Validate before linking or loading any client state.
+            try:
+                context = dataclasses.replace(
+                    EventContext.get(), token=token, session_token=session
+                )
+            except LookupError:
+                # No request scope, for example a harness that connects directly.
+                authorize(session, token)
+                context = contextlib.nullcontext()
+            with context:
+                new_token = await self._token_manager.link_token_to_sid(
+                    token,
+                    sid,
+                    token_factory=functools.partial(
+                        self.app._session_token_manager.create_client_token, session
+                    ),
+                )
+        else:
+            new_token = await self._token_manager.link_token_to_sid(token, sid)
 
         if new_token:
             # Duplicate detected, emit new token to client
@@ -1174,18 +1294,30 @@ class BaseEventNamespace(ABC):
 
         # Update client state to apply new sid/token for running background tasks.
         if update_state and self.app._state is not None:
-            async with self.app.state_manager.modify_state(
-                BaseStateToken(ident=new_token or token, cls=self.app._state)
-            ) as state:
-                state.router_data[constants.RouteVar.SESSION_ID] = sid
-                # Record the identity the state was loaded under; duplicate-token
-                # handling can hand back a fresh one here.
-                state.router_data[constants.RouteVar.CLIENT_TOKEN] = new_token or token
-                # Rebuild from router_data to keep the session var in step with it.
-                if (
-                    session := SessionData.from_router_data(state.router_data)
-                ) != state.rx_router_session:
-                    state.rx_router_session = session
+            try:
+                context = EventContext.get().fork(
+                    token=new_token or token, session_token=session
+                )
+            except LookupError:
+                # No request scope, for example a harness that connects directly.
+                context = contextlib.nullcontext()
+            with context:
+                async with self.app.state_manager.modify_state(
+                    BaseStateToken(ident=new_token or token, cls=self.app._state)
+                ) as state:
+                    state.router_data[constants.RouteVar.SESSION_ID] = sid
+                    # Record the identity the state was loaded under; duplicate-token
+                    # handling can hand back a fresh one here.
+                    state.router_data[constants.RouteVar.CLIENT_TOKEN] = (
+                        new_token or token
+                    )
+                    # Rebuild from router_data to keep the session var in step with it.
+                    if (
+                        router_session := SessionData.from_router_data(
+                            state.router_data
+                        )
+                    ) != state.rx_router_session:
+                        state.rx_router_session = router_session
 
 
 class WebsocketEventNamespace(BaseEventNamespace):
@@ -1618,6 +1750,8 @@ class WebsocketEventNamespace(BaseEventNamespace):
                 await self.handle_ping(sid)
             elif event == _CLIENT_ERROR:
                 await self.handle_client_error(sid, data)
+            elif event == _SESSION_REFRESH:
+                await self.handle_session_refresh(sid)
             else:
                 logger.debug(
                     f"Ignoring unknown socket event {event!r} from session {sid}."
@@ -1776,7 +1910,11 @@ class WebsocketEventNamespace(BaseEventNamespace):
         """
         websocket = connection.websocket
         linked, boot_event = await self._open_session(
-            sid, auth, websocket.scope.get("query_string", b"").decode(), subprotocol
+            sid,
+            auth,
+            websocket.scope.get("query_string", b"").decode(),
+            subprotocol,
+            websocket.scope.get("reflex.session"),
         )
         if not linked:
             # No token was linked; not a Reflex client.

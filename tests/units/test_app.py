@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
+import dataclasses
 import functools
 import io
 import json
@@ -23,7 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from unittest.mock import AsyncMock, Mock
 
-import httpx
+import httpx2
 import pytest
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
@@ -39,6 +40,7 @@ from reflex_base.event.processor import BaseStateEventProcessor
 from reflex_base.event.processor.event_processor import QueueShutDown
 from reflex_base.plugins import CompileContext, CompilerHooks, PageContext, Plugin
 from reflex_base.registry import RegistrationContext
+from reflex_base.session import SessionToken, SessionTokenManager
 from reflex_base.style import Style
 from reflex_base.utils import exceptions, format, memo_paths
 from reflex_base.utils.imports import ImportVar
@@ -87,6 +89,7 @@ from reflex.istate.manager.token import BaseStateToken
 from reflex.istate.shared import UPDATE_OTHER_CLIENT_TASKS
 from reflex.istate.storage import Cookie, LocalStorage, SessionStorage
 from reflex.model import Model
+from reflex.session_middleware import SessionMiddleware
 from reflex.state import (
     BaseState,
     OnLoadInternalState,
@@ -102,6 +105,7 @@ from reflex.utils.token_manager import (
     SocketRecord,
 )
 from tests.units.exception_handler_helpers import logged
+from tests.units.field_errors import backend_var_error
 
 from .conftest import chdir
 from .mock_redis import mock_redis
@@ -331,6 +335,42 @@ def test_add_page_backend_var_meta_raises_format_error(
         match=r"Backend var 'BackendMetaState\._meta' exists only",
     ):
         app.add_page(index_page, route="/meta", **{key: BackendMetaState._meta})  # pyright: ignore[reportArgumentType]
+
+
+def test_add_page_backend_var_meta_content_raises_format_error(
+    app: App, index_page: ComponentCallable
+):
+    """A backend var in a meta tag's content raises when the page is compiled.
+
+    Args:
+        app: The app to test.
+        index_page: The index page.
+    """
+    app.add_page(
+        index_page,
+        route="/meta",
+        meta=[{"name": "x", "content": BackendMetaState._meta}],
+    )
+    with pytest.raises(exceptions.BackendVarFormatError) as exc_info:
+        app._compile_page("meta")
+    assert str(exc_info.value) == backend_var_error("BackendMetaState._meta")
+
+
+@pytest.mark.parametrize("as_list", [False, True])
+def test_add_page_backend_var_on_load_raises_format_error(
+    app: App, index_page: ComponentCallable, as_list: bool
+):
+    """A backend var passed as on_load raises when the page is added.
+
+    Args:
+        app: The app to test.
+        index_page: The index page.
+        as_list: Whether on_load is given as a list.
+    """
+    on_load = [BackendMetaState._meta] if as_list else BackendMetaState._meta
+    with pytest.raises(exceptions.BackendVarFormatError) as exc_info:
+        app.add_page(index_page, route="/meta", on_load=on_load)  # pyright: ignore[reportArgumentType]
+    assert str(exc_info.value) == backend_var_error("BackendMetaState._meta")
 
 
 def test_add_page_set_route(app: App, index_page: ComponentCallable):
@@ -1586,6 +1626,7 @@ async def test_upload_file_closes_form_if_response_cancelled_before_stream_start
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("attached_mock_event_context")
 async def test_upload_file_raises_client_disconnect_when_stream_send_fails(
     token: str,
 ):
@@ -1614,7 +1655,8 @@ async def test_upload_file_raises_client_disconnect_when_stream_send_fails(
 
     stream_closed = asyncio.Event()
 
-    async def enqueue_stream_delta(_token, _event):
+    async def enqueue_stream_delta(_token, _event, *, session_token):
+        assert session_token is request_mock.scope.get("reflex.session")
         try:
             yield {"state": {"ok": True}}
             await asyncio.Event().wait()
@@ -1654,6 +1696,7 @@ async def test_upload_file_raises_client_disconnect_when_stream_send_fails(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("attached_mock_event_context")
 @pytest.mark.parametrize(
     "state",
     [FileUploadState, ChildFileUploadState, GrandChildFileUploadState],
@@ -1697,6 +1740,7 @@ async def test_upload_file_without_annotation(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("attached_mock_event_context")
 async def test_upload_file_unknown_handler_returns_400(
     token: str,
 ):
@@ -1731,7 +1775,7 @@ async def _post_failing_upload(
     handler: str,
     token: str,
     processor: BaseStateEventProcessor,
-) -> tuple[httpx.Response, list[tuple[Exception, list[str]]]]:
+) -> tuple[httpx2.Response, list[tuple[Exception, list[str]]]]:
     """POST an upload to a failing handler through a real ASGI app.
 
     The transport re-raises any exception that escapes the app, which the
@@ -1757,8 +1801,8 @@ async def _post_failing_upload(
             Route("/_upload", upload(Mock(event_processor=processor)), methods=["POST"])
         ]
     )
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=api), base_url="http://test"
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=api), base_url="http://test"
     ) as client:
         response = await client.post(
             "/_upload",
@@ -1824,13 +1868,14 @@ async def test_upload_handler_error_after_update_ends_stream_with_error_frame(
 
 
 async def _raise_queue_shut_down(  # noqa: RUF029
-    token: str, event: Event
+    token: str, event: Event, session_token: SessionToken | None = None
 ) -> AsyncGenerator[Any]:
     """Fail like enqueue_stream_delta on a processor that is not running.
 
     Args:
         token: The client token.
         event: The upload event.
+        session_token: The browser session of the upload.
 
     Yields:
         Nothing.
@@ -1902,6 +1947,7 @@ async def test_upload_error_the_event_processor_did_not_report_reaches_the_serve
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("attached_mock_event_context")
 @pytest.mark.parametrize(
     "state",
     [FileUploadState, ChildFileUploadState, GrandChildFileUploadState],
@@ -3788,7 +3834,8 @@ def test_call_app():
     api = app()
     assert isinstance(api, _RootMiddleware)
     assert isinstance(api.app, CORSMiddleware)
-    assert api.app.app is app._api
+    assert isinstance(api.app.app, SessionMiddleware)
+    assert api.app.app.app is app._api
 
 
 def _probe_worker_token_identity(app: App, redis: AsyncMock, sender: Connection):
@@ -4635,6 +4682,69 @@ async def test_modify_state_rebinds_event_context_to_token(
         EventContext.reset(actor_token)
 
 
+@pytest.mark.parametrize(
+    "authorization", ["inherited", "explicit", "system", "anonymous", "foreign"]
+)
+async def test_modify_state_session_authorization(
+    app_with_processor: App,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    authorization: str,
+):
+    """Out-of-band state access validates inherited and explicit sessions before reads.
+
+    Args:
+        app_with_processor: The application fixture.
+        monkeypatch: Environment fixture.
+        mocker: Mock fixture.
+        authorization: How the caller supplies its session.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
+    app_with_processor._state_manager = StateManagerMemory()
+    app_with_processor._event_namespace = AsyncMock()
+    manager = SessionTokenManager("modify", secrets=(b"s" * 32,))
+    session = manager.create()
+    token = manager.create_client_token(session)
+    assert app_with_processor._event_processor is not None
+    root = app_with_processor._event_processor._root_context
+    assert root is not None
+    root = dataclasses.replace(
+        root,
+        session_token=session if authorization == "inherited" else SessionToken.SYSTEM,
+    )
+    kwargs = (
+        {}
+        if authorization == "inherited"
+        else {
+            "session_token": {
+                "explicit": session,
+                "system": SessionToken.SYSTEM,
+                "anonymous": None,
+                "foreign": manager.create(),
+            }[authorization],
+        }
+    )
+    modify = mocker.spy(app_with_processor.state_manager, "modify_state_with_links")
+    with root:
+        if authorization in {"anonymous", "foreign"}:
+            with pytest.raises(exceptions.SessionAuthorizationError):
+                async with app_with_processor.modify_state(
+                    BaseStateToken(ident=token, cls=EmptyState), **kwargs
+                ):
+                    pytest.fail("Unauthorized state access was permitted")
+            modify.assert_not_called()
+        else:
+            async with app_with_processor.modify_state(
+                BaseStateToken(ident=token, cls=EmptyState), **kwargs
+            ):
+                assert EventContext.get().session_token is (
+                    SessionToken.SYSTEM if authorization == "system" else session
+                )
+                assert EventContext.get().token == token
+            modify.assert_called_once()
+        assert EventContext.get() is root
+
+
 async def test_modify_state_emits_only_to_connected_tokens(
     monkeypatch: pytest.MonkeyPatch,
     clean_registration_context: RegistrationContext,
@@ -4673,8 +4783,9 @@ async def test_modify_state_emits_only_to_connected_tokens(
     event_namespace = app._event_namespace = WebsocketEventNamespace("/event", app)
     event_namespace._token_manager = LocalTokenManager()
     emit = event_namespace.emit = AsyncMock()
-    for token in ("client", "target", "expired", "gone"):
-        await event_namespace.link_token_to_sid(f"{token}-sid", token)
+    with app.set_contexts():
+        for token in ("client", "target", "expired", "gone"):
+            await event_namespace.link_token_to_sid(f"{token}-sid", token)
     await event_namespace._token_manager.disconnect_token("gone", "gone-sid")
 
     async def modify(token: str, count: int | None = None, link: str = "") -> list:
@@ -5110,6 +5221,103 @@ def test_compile_registers_plugin_routes(
     assert "from-plugin" in app._unevaluated_pages
     assert "from-plugin" in app._pages
     assert app._plugin_routes_registered
+
+
+@pytest.mark.parametrize("mode", ["warn", "enforce"])
+async def test_shared_state_link_to_client_token_needs_its_session(
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context: RegistrationContext,
+    mode: str,
+):
+    """A shared state link cannot reach the state of another session's client.
+
+    A link to a client token reads and writes that client's instance of the
+    shared state, so enforcement applies the session check to the link.
+
+    Args:
+        monkeypatch: Environment fixture; restores root metadata.
+        clean_registration_context: Isolate the temporary shared state class.
+        mode: The session token mode.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", mode)
+    links = State.get_fields()["_reflex_internal_links"]
+    monkeypatch.setattr(links, "default", links.default)
+    monkeypatch.setattr(links, "default_factory", links.default_factory)
+    monkeypatch.setattr(
+        State, "_always_dirty_substates", State._always_dirty_substates.copy()
+    )
+
+    class DraftState(rx.SharedState):
+        draft: str = ""
+
+    app = App(_state=State)
+    state_manager = app._state_manager = StateManagerMemory()
+    app._event_processor = Mock(
+        _root_context=EventContext(
+            token="",
+            session_token=SessionToken.SYSTEM,
+            state_manager=state_manager,
+            enqueue_impl=AsyncMock(),
+        )
+    )
+    app._event_namespace = AsyncMock()
+    manager = SessionTokenManager("link", secrets=(b"s" * 32,))
+    victim_session, attacker_session = manager.create(), manager.create()
+    victim = manager.create_client_token(victim_session)
+    attacker = manager.create_client_token(attacker_session)
+    second_tab = manager.create_client_token(attacker_session)
+
+    async def link(target: str) -> None:
+        """Link the attacker's shared state to a target, as its own session.
+
+        Args:
+            target: The token to link to.
+        """
+        async with app.modify_state(
+            BaseStateToken(ident=attacker, cls=DraftState),
+            session_token=attacker_session,
+        ) as root_state:
+            await (await root_state.get_state(DraftState))._link_to(target)
+
+    await link("room")
+    await link(second_tab)
+    if mode == "enforce":
+        with pytest.raises(exceptions.SessionAuthorizationError) as error:
+            await link(victim)
+        assert str(error.value) == "The session does not authorize this client token."
+        # The rejected link leaves the earlier link in place.
+        async with app.modify_state(
+            BaseStateToken(ident=second_tab, cls=DraftState),
+            session_token=attacker_session,
+        ) as root_state:
+            linked = await root_state.get_state(DraftState)
+            # The test client has no socket, so its router token is empty.
+            assert linked._linked_from == {""}
+    else:
+        await link(victim)
+    await asyncio.gather(*UPDATE_OTHER_CLIENT_TASKS)
+
+
+def test_session_manager_uses_the_configured_lifetimes(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The app passes each session lifetime setting to its session manager.
+
+    Args:
+        monkeypatch: Config override fixture.
+    """
+    config = rx.Config(
+        app_name="lifetimes",
+        session_token_ttl=100,
+        session_token_refresh_interval=25,
+        session_token_max_age=300,
+    )
+    monkeypatch.setattr("reflex.app.get_config", lambda: config)
+    app = App()
+    app._api = Starlette()
+    app._add_default_endpoints()
+    manager = app._session_token_manager
+    assert (manager.ttl, manager.refresh_interval, manager.max_age) == (100, 25, 300)
 
 
 @pytest.mark.parametrize("compile_raises", [False, True])
@@ -6142,6 +6350,14 @@ def test_socketio_origins_with_deploy_url_or_explicit_list(
             ("X-Forwarded-Host: app.example.com",),
             "X-Forwarded-Host 'app.example.com' trusted",
         ),
+        # A trusted proxy reports https for a page loaded over http.
+        (
+            {"trusted_proxy_hops": 1},
+            "http://app.example.com",
+            "app.example.com",
+            (_XFP_HTTPS,),
+            "serve the page over https",
+        ),
         (
             {"cors_allowed_origins": ["https://a.com"]},
             "https://cdn.example.com",
@@ -6192,6 +6408,39 @@ def test_socketio_rejection_warns_once_with_fix(
     assert f"={origin}" not in warnings[0]
     if not config_kwargs:
         assert repr(host) in warnings[0]
+
+
+def test_socketio_rejection_names_forwarded_proto_mismatch(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    event_transport: EventTransport,
+    caplog: pytest.LogCaptureFixture,
+):
+    """An http origin rejected only for a trusted https X-Forwarded-Proto is named as such.
+
+    Args:
+        mocker: The pytest mocker fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        event_transport: The transport serving the event websocket.
+        caplog: The pytest log capture fixture.
+    """
+    app = _socket_app(mocker, monkeypatch, event_transport, trusted_proxy_hops=1)
+    with caplog.at_level(logging.WARNING, logger="reflex.app"):
+        assert not _socket_accepts(
+            app, "http://app.test:3341", "app.test:3341", _XFP_HTTPS
+        )
+    warnings = [r.getMessage() for r in caplog.records if r.name == "reflex.app"]
+    assert warnings == [
+        (
+            "Rejected an event websocket from origin 'http://app.test:3341': in prod "
+            "mode the backend accepts only its own origin (request Host "
+            "'app.test:3341', X-Forwarded-Host None trusted, X-Forwarded-Proto "
+            "'https' trusted); the page was loaded over http but the trusted "
+            "X-Forwarded-Proto says https, so fix the reverse proxy's "
+            "X-Forwarded-Proto or serve the page over https. This warning is logged "
+            "once per worker."
+        )
+    ]
 
 
 @pytest.mark.parametrize(

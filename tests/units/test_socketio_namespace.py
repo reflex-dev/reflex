@@ -1,6 +1,7 @@
 """Tests for the Socket.IO event transport in reflex/socketio_namespace.py."""
 
 import asyncio
+import contextlib
 import logging
 import re
 from collections.abc import AsyncGenerator
@@ -11,19 +12,26 @@ import pytest
 import pytest_asyncio
 from pytest_mock import MockerFixture
 from reflex_base import constants, otel
+from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
-from reflex_base.utils import format
+from reflex_base.session import SessionTokenManager
+from reflex_base.utils import exceptions, format
 from socketio import ASGIApp as EngineIOApp
 from socketio import AsyncServer
 
 import reflex as rx
 from reflex.app import App
+from reflex.event_namespace import _SocketSession
+from reflex.istate.manager.memory import StateManagerMemory
+from reflex.session_middleware import SessionMiddleware
 from reflex.socketio_namespace import (
     EventNamespace,
     _DrainOversizedBodyMiddleware,
     _sio_dumps,
     _sio_loads,
 )
+from reflex.state import State
+from reflex.utils.token_manager import LocalTokenManager
 
 from .conftest import logged_records, metric_points
 
@@ -52,28 +60,33 @@ async def test_connect_with_token_is_accepted(namespace: EventNamespace):
 
 
 @pytest.mark.asyncio
-async def test_connect_without_token_is_refused(namespace: EventNamespace):
-    """A connection that never links a token is closed, not left open.
-
-    Nothing it sends can be served, and Socket.IO does not run the disconnect
-    handler for a refused connect, so the namespace has to undo its own
-    bookkeeping here.
-    """
-    refused = await namespace.on_connect(
-        "sid1", {"QUERY_STRING": "", "asgi.scope": {"type": "websocket"}}
+async def test_connect_without_token_gets_one_from_the_server(
+    namespace: EventNamespace,
+):
+    """A tab with no saved token connects, and the server assigns it one."""
+    emit = namespace.emit = AsyncMock()
+    accepted = await namespace.on_connect(
+        "sid1", {"QUERY_STRING": "token=", "asgi.scope": {"type": "websocket"}}
     )
 
-    assert refused is False
-    assert "sid1" not in namespace.sid_to_token
-    assert namespace._scopes == {}
+    assert accepted is not False
+    token = namespace.sid_to_token["sid1"]
+    assert token
+    emit.assert_awaited_once_with("new_token", token, to="sid1")
 
 
 @pytest.mark.asyncio
 async def test_refused_connect_is_not_counted_as_a_connection(
-    namespace: EventNamespace, otel_metrics
+    namespace: EventNamespace,
+    namespace_app: Mock,
+    otel_metrics,
+    boot_event: dict[str, Any],
 ):
     """A refused connection leaves the gauge where it was, not one above it."""
-    await namespace.on_connect("sid1", {"QUERY_STRING": ""})
+    namespace_app.event_processor.enqueue.side_effect = ValueError("bad boot event")
+    await namespace.on_connect(
+        "sid1", {"QUERY_STRING": "token=tok1"}, {"event": boot_event}
+    )
 
     (connections,) = metric_points(otel_metrics, otel.METRIC_WEBSOCKET_CONNECTIONS)
     assert connections.value == 0
@@ -1251,3 +1264,408 @@ async def test_drain_oversized_body_middleware_passes_regular_requests_through()
 
     status, _, _ = await _asgi_http_call(app, "GET", "", b"")
     assert status == 200
+
+
+@pytest_asyncio.fixture
+async def event_namespace_with_processor_mock(
+    attached_mock_event_context: EventContext,
+) -> AsyncGenerator[EventNamespace, None]:
+    """An EventNamespace whose app has a mocked event processor.
+
+    Args:
+        attached_mock_event_context: The active event context.
+
+    Yields:
+        The EventNamespace instance.
+    """
+    app = App()
+    app._event_processor = Mock(enqueue=AsyncMock())
+    app._session_token_manager = SessionTokenManager("test", secrets=(b"s" * 32,))
+    event_namespace = EventNamespace("/event", app)
+    event_namespace.emit = AsyncMock()
+    token_manager = event_namespace._token_manager
+    yield event_namespace
+    # The token manager is backed by redis when one is configured; drop the
+    # tokens these tests link so they do not show up in another test's
+    # enumeration of the shared instance. Awaited rather than run in a fresh
+    # loop via asyncio.run: the redis client is bound to the test's loop.
+    await token_manager.disconnect_all()
+
+
+@pytest.mark.parametrize("mode", ["off", "warn", "enforce"])
+@pytest.mark.parametrize("cookie", ["missing", "invalid", "valid"])
+@pytest.mark.parametrize("client", ["missing", "bound", "foreign"])
+async def test_connect_session_authorization(
+    event_namespace_with_processor_mock: EventNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    mode: str,
+    cookie: str,
+    client: str,
+):
+    """Connection tokens are replaced before state access when enforcement requires it.
+
+    Args:
+        event_namespace_with_processor_mock: The connected namespace fixture.
+        monkeypatch: Environment fixture.
+        mocker: Mock fixture.
+        mode: The authorization policy.
+        cookie: The cookie validity.
+        client: The incoming client token's binding.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", mode)
+    namespace = event_namespace_with_processor_mock
+    manager = namespace.app._session_token_manager
+    browser_session = manager.create()
+    incoming = (
+        ""
+        if client == "missing"
+        else manager.create_client_token(
+            browser_session if client == "bound" else manager.create()
+        )
+    )
+    state = Mock(router_data={})
+    accesses = []
+
+    @contextlib.asynccontextmanager
+    async def modify_state(token):
+        """Check authorization at the first state access.
+
+        Args:
+            token: The requested state token.
+
+        Yields:
+            A minimal mutable state.
+        """
+        context = EventContext.get()
+        assert context.token == token.ident
+        socket_session = namespace._sessions.get("sid")
+        assert context.session_token is (
+            socket_session.session if socket_session is not None else None
+        )
+        if mode == "enforce":
+            assert context.session_token is not None
+            assert context.session_token.authorizes(token.ident)
+        accesses.append(token.ident)
+        yield state
+
+    mocker.patch.object(namespace.app.state_manager, "modify_state", modify_state)
+    scope = _connect_environ(incoming)["asgi.scope"]
+    scope["type"] = "websocket"
+    if cookie != "missing":
+        credential = manager.encode(browser_session) if cookie == "valid" else "invalid"
+        scope["headers"].append((
+            b"cookie",
+            f"__Host-{manager.cookie_name}={credential}".encode(),
+        ))
+
+    async def connect(scope, receive, send):
+        """Pass the validated handshake into Socket.IO."""
+        await namespace.on_connect(
+            "sid", {"QUERY_STRING": f"token={incoming}", "asgi.scope": scope}
+        )
+
+    await SessionMiddleware(connect, manager, "https://api.test")(
+        scope, AsyncMock(), AsyncMock()
+    )
+    emitted = {
+        call.args[0]: call.args[1]
+        for call in cast(AsyncMock, namespace.emit).call_args_list
+    }
+    replacement_expected = not incoming or (
+        mode == "enforce" and (cookie != "valid" or client != "bound")
+    )
+    assert ("new_token" in emitted) is replacement_expected
+    assert ("session_token" in emitted) is (mode != "off" and cookie != "valid")
+    if mode != "off":
+        session = namespace._sessions["sid"].session
+        if cookie == "valid":
+            assert session.id == browser_session.id
+        if "session_token" in emitted:
+            issued = manager.decode(emitted["session_token"], exchange=True)
+            assert issued is not None
+            assert issued.id == session.id
+    else:
+        assert not namespace._sessions
+    token = emitted.get("new_token", incoming)
+    assert accesses == ([token] if token else [])
+    if token:
+        assert namespace.sid_to_token["sid"] == token
+
+
+async def test_link_rejects_foreign_client_before_state_access(
+    event_namespace_with_processor_mock: EventNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+):
+    """Direct token linking must not load or register an unauthorized client.
+
+    Args:
+        event_namespace_with_processor_mock: The namespace fixture.
+        monkeypatch: Environment fixture.
+        mocker: Mock fixture.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
+    namespace = event_namespace_with_processor_mock
+    manager = namespace.app._session_token_manager
+    namespace._sessions["sid"] = _SocketSession(manager.create(), 0, False)
+    foreign_token = manager.create_client_token(manager.create())
+    link = mocker.patch.object(
+        namespace._token_manager, "link_token_to_sid", new_callable=AsyncMock
+    )
+    modify = mocker.patch.object(namespace.app.state_manager, "modify_state")
+    with pytest.raises(exceptions.SessionAuthorizationError):
+        await namespace.link_token_to_sid("sid", foreign_token)
+    link.assert_not_called()
+    modify.assert_not_called()
+
+
+async def test_duplicate_client_stays_bound_to_session(
+    event_namespace_with_processor_mock: EventNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Duplicate-tab replacement tokens retain the requesting session's binding.
+
+    Args:
+        event_namespace_with_processor_mock: The namespace fixture.
+        monkeypatch: Environment fixture.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
+    namespace = event_namespace_with_processor_mock
+    manager = namespace.app._session_token_manager
+    session = manager.create()
+    token = manager.create_client_token(session)
+    environ = _connect_environ(token)
+    environ["asgi.scope"]["reflex.session"] = session
+    await namespace.on_connect("sid1", environ)
+    await namespace.on_connect("sid2", environ)
+    replacement = namespace.sid_to_token["sid2"]
+    assert replacement != token
+    assert session.authorizes(replacement)
+    assert namespace.sid_to_token["sid1"] == token
+    cast(AsyncMock, namespace.emit).assert_awaited_once_with(
+        "new_token", replacement, to="sid2"
+    )
+
+
+async def test_session_refresh_notice_is_throttled(
+    event_namespace_with_processor_mock: EventNamespace,
+    mocker: MockerFixture,
+):
+    """A connection requests cookie refresh at the interval, preserving event context.
+
+    Args:
+        event_namespace_with_processor_mock: The namespace fixture.
+        mocker: Mock fixture.
+    """
+    namespace = event_namespace_with_processor_mock
+    manager = namespace.app._session_token_manager
+    session = manager.create()
+    token = manager.create_client_token(session)
+    environ = _connect_environ(token)
+    environ["asgi.scope"]["reflex.session"] = session
+    await namespace.on_connect("sid", environ)
+    now = mocker.patch(
+        "reflex.event_namespace.time.time",
+        return_value=session.issued_at + manager.refresh_interval - 1,
+    )
+    await namespace.on_event("sid", _client_event())
+    cast(AsyncMock, namespace.emit).assert_not_called()
+    now.return_value += 2
+    await namespace.on_event("sid", _client_event())
+    await namespace.on_event("sid", _client_event())
+    cast(AsyncMock, namespace.emit).assert_awaited_once_with(
+        "session_refresh", to="sid"
+    )
+    enqueue = cast(AsyncMock, namespace.app.event_processor.enqueue)
+    assert all(
+        call.kwargs["session_token"] is session for call in enqueue.call_args_list
+    )
+    task = namespace.on_disconnect("sid")
+    if task is not None:
+        await task
+    assert "sid" not in namespace._sessions
+
+
+async def test_socket_without_cookie_renews_its_session_in_band(
+    event_namespace_with_processor_mock,
+    mocker,
+):
+    """A socket that connected without a cookie renews through an exchange credential."""
+    namespace = event_namespace_with_processor_mock
+    manager = namespace.app._session_token_manager
+    # A cookie lifetime below the maximum session age leaves room to renew.
+    mocker.patch.object(manager, "ttl", 100)
+    await namespace.on_connect("sid", _connect_environ(""))
+    session = namespace._sessions["sid"].session
+    token = namespace.sid_to_token["sid"]
+    emitted = cast(AsyncMock, namespace.emit)
+    mocker.patch("reflex_base.session.time.time", return_value=session.expires_at + 1)
+    assert manager.decode(manager.encode(session)) is None
+    await namespace.on_session_refresh("sid")
+    credential = emitted.call_args.args[1]
+    # The socket credential is for one exchange and is not valid as a cookie.
+    assert manager.decode(credential) is None
+    renewed = manager.decode(credential, exchange=True)
+    assert renewed is not None
+    assert renewed.id == session.id
+    assert renewed.authorizes(token)
+    # The stored session has the full lifetime; the credential has one minute.
+    stored = namespace._sessions["sid"].session
+    assert stored.id == renewed.id
+    assert stored.expires_at > renewed.expires_at
+    emitted.reset_mock()
+    task = namespace.on_disconnect("sid")
+    if task is not None:
+        await task
+    await namespace.on_session_refresh("sid")
+    emitted.assert_not_called()
+
+
+async def test_socket_with_cookie_never_gets_a_credential(
+    event_namespace_with_processor_mock,
+    mocker,
+):
+    """A socket that connected with a cookie renews over HTTP, also after expiry.
+
+    The backend keeps the session as it was at connect and cannot see later
+    renewals of the cookie. The session endpoint can: it renews a valid cookie
+    and issues a new session for an expired one.
+    """
+    namespace = event_namespace_with_processor_mock
+    manager = namespace.app._session_token_manager
+    mocker.patch.object(manager, "ttl", 100)
+    session = manager.create()
+    environ = _connect_environ(manager.create_client_token(session))
+    environ["asgi.scope"]["reflex.session"] = session
+    await namespace.on_connect("sid", environ)
+    emitted = cast(AsyncMock, namespace.emit)
+    emitted.reset_mock()
+    mocker.patch(
+        "reflex.event_namespace.time.time", return_value=session.expires_at + 1
+    )
+
+    await namespace.on_session_refresh("sid")
+
+    emitted.assert_awaited_once_with("session_token", None, to="sid")
+    assert namespace._sessions["sid"].session is session
+
+
+@pytest.mark.parametrize("cookie", [True, False])
+async def test_session_refresh_sends_credential_only_without_a_valid_cookie(
+    event_namespace_with_processor_mock: EventNamespace,
+    cookie: bool,
+):
+    """A socket that connected with a valid cookie renews it over HTTP.
+
+    The browser holds that credential in an HttpOnly cookie, so the socket does
+    not send it to page scripts. A socket that connected without a cookie gets
+    the credential in-band, because the browser has no other copy.
+
+    Args:
+        event_namespace_with_processor_mock: The namespace fixture.
+        cookie: Whether the socket connected with a valid session cookie.
+    """
+    namespace = event_namespace_with_processor_mock
+    manager = namespace.app._session_token_manager
+    environ = _connect_environ("")
+    session = manager.create() if cookie else None
+    environ["asgi.scope"]["reflex.session"] = session
+    await namespace.on_connect("sid", environ)
+    emitted = cast(AsyncMock, namespace.emit)
+    emitted.reset_mock()
+
+    await namespace.on_session_refresh("sid")
+
+    emitted.assert_awaited_once()
+    event, credential = emitted.call_args.args
+    assert event == "session_token"
+    if cookie:
+        assert credential is None
+        assert namespace._sessions["sid"].session is session
+    else:
+        renewed = manager.decode(credential, exchange=True)
+        assert renewed is not None
+        assert renewed.id == namespace._sessions["sid"].session.id
+    task = namespace.on_disconnect("sid")
+    if task is not None:
+        await task
+    assert "sid" not in namespace._sessions
+
+
+async def test_socket_sends_a_session_past_its_maximum_age_to_the_endpoint(
+    event_namespace_with_processor_mock: EventNamespace,
+    mocker: MockerFixture,
+):
+    """A socket whose session reached the maximum age renews at the session endpoint.
+
+    Args:
+        event_namespace_with_processor_mock: The namespace fixture.
+        mocker: Mock fixture.
+    """
+    namespace = event_namespace_with_processor_mock
+    manager = namespace.app._session_token_manager
+    await namespace.on_connect("sid", _connect_environ(""))
+    session = namespace._sessions["sid"].session
+    emitted = cast(AsyncMock, namespace.emit)
+    emitted.reset_mock()
+    mocker.patch(
+        "reflex.event_namespace.time.time",
+        return_value=session.created_at + manager.max_age,
+    )
+
+    await namespace.on_session_refresh("sid")
+
+    # The session endpoint issues the new session; the socket sends no credential.
+    emitted.assert_awaited_once_with("session_token", None, to="sid")
+    assert namespace._sessions["sid"].session is session
+
+
+async def test_failed_token_link_leaves_no_socket_session(
+    event_namespace_with_processor_mock: EventNamespace,
+    mocker: MockerFixture,
+):
+    """A connect that fails while linking its token keeps no session record.
+
+    A refused connect never reaches on_disconnect, so nothing else removes it.
+
+    Args:
+        event_namespace_with_processor_mock: The namespace fixture.
+        mocker: Mock fixture.
+    """
+    namespace = event_namespace_with_processor_mock
+    mocker.patch.object(
+        namespace, "link_token_to_sid", side_effect=RuntimeError("link failed")
+    )
+    with pytest.raises(RuntimeError) as error:
+        await namespace.on_connect("sid", _connect_environ(""))
+    assert str(error.value) == "link failed"
+    assert namespace._sessions == {}
+
+
+@pytest.mark.parametrize("mode", ["off", "warn", "enforce"])
+async def test_connect_needs_no_event_context(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+):
+    """A socket connects when no event context is set.
+
+    A harness that drives the namespace directly, such as the benchmarks, has
+    no request scope.
+
+    Args:
+        monkeypatch: Environment fixture.
+        mode: The session token mode.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", mode)
+    app = App(_state=State)
+    app._state_manager = StateManagerMemory()
+    app._session_token_manager = SessionTokenManager("connect", secrets=(b"s" * 32,))
+    namespace = EventNamespace("/event", app)
+    namespace._token_manager = LocalTokenManager()
+    namespace.emit = AsyncMock()
+
+    await namespace.on_connect("sid", _connect_environ(""))
+
+    token = namespace.sid_to_token["sid"]
+    assert namespace.token_to_sid == {token: "sid"}
+    assert ("sid" in namespace._sessions) is (mode != "off")

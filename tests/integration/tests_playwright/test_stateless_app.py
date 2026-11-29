@@ -2,7 +2,7 @@
 
 from collections.abc import Generator
 
-import httpx
+import httpx2
 import pytest
 from playwright.sync_api import Page, expect
 from reflex_base.constants import Endpoint
@@ -57,7 +57,7 @@ def test_statelessness(stateless_app: AppHarness, page: Page):
         with pytest.raises(InvalidStatus), connect(url, open_timeout=10):
             pass
 
-    res2 = httpx.get(Endpoint.PING.get_url())
+    res2 = httpx2.get(Endpoint.PING.get_url())
     assert res2.status_code == 200
 
     page.goto(stateless_app.frontend_url)

@@ -17,6 +17,7 @@ const websocketSource = await readFile(
   ),
   "utf8",
 );
+const tokenKey = "reflex:ws://localhost:8000/_event:token";
 
 /** Evaluate the actual frontend module with controlled transport and browser APIs. */
 async function setup({
@@ -44,6 +45,7 @@ async function setup({
   const sockets = [];
   const microtasks = [];
   const timers = new Map();
+  const sessionTimers = new Map();
   const firstHydrates = [];
   const onLoadInternalEvent = `${stateName}.test_on_load_internal`;
   const updates = [];
@@ -52,13 +54,18 @@ async function setup({
   const errorUpdates = [];
   const window = new EventTarget();
   window.location = new URL("http://localhost:3000/page?query=value");
-  const storage = new Map(storedToken ? [["token", storedToken]] : []);
+  const storage = new Map(storedToken ? [[tokenKey, storedToken]] : []);
   window.sessionStorage = {
     getItem: (key) => storage.get(key),
     setItem: (key, value) => storage.set(key, value),
   };
   const localStorage = {
-    items: new Map(),
+    // A tab with a saved token has a session cookie that is not yet due.
+    items: new Map(
+      storedToken
+        ? [[tokenKey.replace(/token$/, "expires_at"), Date.now() + 3600000]]
+        : [],
+    ),
     getItem(key) {
       return this.items.get(key) ?? null;
     },
@@ -66,6 +73,7 @@ async function setup({
       this.items.set(key, String(value));
     },
   };
+  window.localStorage = localStorage;
   const document = new EventTarget();
   document.cookie = disabled ? "backend-enabled=false" : "";
   document.visibilityState = hidden ? "hidden" : "visible";
@@ -81,10 +89,12 @@ async function setup({
     ...(browser ? { window, document } : {}),
     queueMicrotask: (fn) => microtasks.push(fn),
     setTimeout: (fn, ms) => {
-      timers.set(fn, ms);
+      // The session refresh waits about an hour here; these tests count the
+      // timers of the connection lifecycle, which are far shorter.
+      (ms > 60000 ? sessionTimers : timers).set(fn, ms);
       return fn;
     },
-    clearTimeout: (fn) => timers.delete(fn),
+    clearTimeout: (fn) => timers.delete(fn) || sessionTimers.delete(fn),
   });
   window.setTimeout = context.setTimeout;
   window.clearTimeout = context.clearTimeout;
@@ -132,6 +142,7 @@ async function setup({
       off() {
         this.offs++;
       },
+      emit() {},
       connect() {
         // A ready transport can deliver these synchronously on namespace connect.
         for (const name of [
@@ -379,7 +390,7 @@ test("warm the transport without opening a session, then reuse it with every han
   assert.deepEqual(app.updates, [7]);
   assert.deepEqual(app.firstHydrates, [true]);
   assert.equal(app.timers.size, 0);
-  assert.equal(app.window.sessionStorage.getItem("token"), "assigned-token");
+  assert.equal(app.window.sessionStorage.getItem(tokenKey), "assigned-token");
   assert.equal(app.socket.current.auth.event.router_data.pathname, "/page");
   assert.deepEqual(app.socket.current.auth.state_schema, { version: "test" });
 });
@@ -646,14 +657,11 @@ for (const socketio of [false, true]) {
   });
 }
 
-test("a new session's token is saved only once the mounted app connects", async () => {
+test("a cold session stores only the token assigned by the server", async () => {
   const app = await setup({ storedToken: null });
   app.flush();
-  const warm = app.sockets[0];
-  const token = warm.io.opts.query.token;
-  assert.ok(token);
-  // Waiting for the token in session storage must mean the app has mounted.
-  assert.equal(app.window.sessionStorage.getItem("token"), undefined);
+  assert.equal(app.sockets.length, 0);
+  assert.equal(app.window.sessionStorage.getItem(tokenKey), undefined);
   const saved = [];
   const setItem = app.window.sessionStorage.setItem;
   app.window.sessionStorage.setItem = (key, value) => {
@@ -661,15 +669,15 @@ test("a new session's token is saved only once the mounted app connects", async 
     setItem(key, value);
   };
   await app.connect();
-  assert.equal(app.socket.current, warm);
-  assert.deepEqual(saved, [token, "assigned-token"]);
+  assert.equal(app.socket.current.io.opts.query.token, "");
+  assert.deepEqual(saved, ["assigned-token"]);
 });
 
 test("a warm transport carrying another session's token is replaced", async () => {
   const app = await setup();
   app.flush();
   const warm = app.sockets[0];
-  app.window.sessionStorage.setItem("token", "replaced-token");
+  app.window.sessionStorage.setItem(tokenKey, "replaced-token");
   await app.connect();
   assert.equal(warm.disconnects, 1);
   assert.equal(app.sockets.length, 2);
@@ -691,6 +699,15 @@ for (const socketio of [false, true]) {
     assert.equal(app.socket.current.namespaceConnects, 2);
   });
 }
+
+test("the socket.io client sends the session cookie to a cross-origin backend", async () => {
+  const app = await setup({ socketio: true });
+  app.flush();
+  await app.connect();
+  assert.equal(app.socket.current.kind, "socketio");
+  // Its polling requests leave cookies out unless credentials are asked for.
+  assert.equal(app.socket.current.io.opts.withCredentials, true);
+});
 
 for (const socketio of [false, true]) {
   const over = socketio ? " over socket.io" : "";

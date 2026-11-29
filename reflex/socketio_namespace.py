@@ -18,6 +18,7 @@ from reflex.event_namespace import (
     _CLIENT_ERROR,
     _EVENT,
     _PING,
+    _SESSION_REFRESH,
     BaseEventNamespace,
     _dumps,
     _socket_policy,
@@ -114,6 +115,7 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
             auth,
             environ.get("QUERY_STRING", ""),
             environ.get("HTTP_SEC_WEBSOCKET_PROTOCOL"),
+            scope.get("reflex.session") if scope is not None else None,
         )
         # A failed boot event refuses the connect rather than raising, which
         # would keep the connect registered yet unanswered, or disconnecting,
@@ -226,6 +228,14 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
             sid: The Socket.IO session id.
         """
         await self._run_handler(sid, _PING, self.handle_ping(sid))
+
+    async def on_session_refresh(self, sid: str):
+        """Renew credentials for the session already authenticated by this socket.
+
+        Args:
+            sid: The Socket.IO session id.
+        """
+        await self._run_handler(sid, _SESSION_REFRESH, self.handle_session_refresh(sid))
 
     async def on_client_error(self, sid: str, data: Any = None):
         """Handle errors reported by the frontend.

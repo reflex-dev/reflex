@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, Mock
 import psutil
 import pytest
 from reflex_base.environment import environment
+from reflex_base.session import SessionTokenManager
 from reflex_bench.drivers import events
 from reflex_bench.drivers.echo_server import EchoProcess, EchoServer
 from reflex_bench.drivers.events import Endpoint, EventShape, LoadPlan, run_load
@@ -96,12 +97,20 @@ def test_the_handshake_is_copied_from_reflex(monkeypatch: pytest.MonkeyPatch):
     ):
         monkeypatch.delenv(var.name, raising=False)
     monkeypatch.setattr(prerequisites, "check_redis_used", lambda: False)
-    app = Mock(_state=None, _channels={}, router=Mock(return_value=None))
+    monkeypatch.delenv(environment.REFLEX_SESSION_TOKEN_MODE.name, raising=False)
+    app = Mock(
+        _state=None,
+        _channels={},
+        router=Mock(return_value=None),
+        _session_token_manager=SessionTokenManager("bench", secrets=(b"s" * 32,)),
+    )
     app.event_processor.enqueue = AsyncMock()
     namespace = event_namespace.WebsocketEventNamespace(events.NAMESPACE, app)
     socket = _Socket()
     asyncio.run(namespace.handle_websocket(cast(WebSocket, socket)))
-    reflex_name, reflex_settings = socket.sent[0]
+    # A socket without a session cookie gets a credential to exchange first.
+    (credential_name, _), (reflex_name, reflex_settings) = socket.sent
+    assert credential_name == "session_token"
     sent = _Sent()
     server = EchoServer(delta_key=STATE, seq_var=SEQ_VAR)
     asyncio.run(server.on_connect(cast(ServerConnection, sent), "sid"))

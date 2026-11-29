@@ -652,26 +652,104 @@ async def test_handler_error_keeps_connection(
 
 
 @pytest.mark.asyncio
-async def test_tokenless_connection_rejected(
-    namespace: WebsocketEventNamespace, caplog: pytest.LogCaptureFixture
+async def test_tokenless_connection_gets_a_token(namespace: WebsocketEventNamespace):
+    """A tab with no saved token connects, and the server assigns it one first."""
+    websocket = await serve(
+        namespace,
+        ["ping"],
+        websocket=FakeWebSocket(query_string=b"token=", subprotocols=["0.0.1"]),
+    )
+
+    assert websocket.close_code is None
+    (new_token, token), handshake, pong = websocket.sent
+    assert new_token == "new_token"
+    assert token
+    assert handshake[0] == HANDSHAKE_MESSAGE
+    assert pong == ["ping", "pong"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cookie", [True, False])
+async def test_a_session_credential_is_sent_only_without_a_cookie(
+    namespace: WebsocketEventNamespace,
+    namespace_app: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    cookie: bool,
 ):
-    """A connection without a token closes with 1008 and logs nothing above debug.
+    """A socket without a session cookie gets a credential to exchange for one.
 
-    The version mismatch is not reported either: it is client-controlled and
-    the session is rejected anyway, so warning would only let anonymous
-    connects flood the logs.
+    It arrives before the handshake, and the socket's events carry the session.
     """
-    with caplog.at_level(logging.DEBUG, logger="reflex.event_namespace"):
-        websocket = await serve(
-            namespace,
-            ["ping"],
-            websocket=FakeWebSocket(query_string=b"", subprotocols=["0.0.1"]),
-        )
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "warn")
+    manager = namespace_app._session_token_manager
+    session = manager.create()
+    websocket = FakeWebSocket(
+        query_string=f"token={manager.create_client_token(session)}".encode()
+    )
+    if cookie:
+        websocket.scope["reflex.session"] = session
 
-    assert websocket.close_code == 1008
-    # A refused session is never acknowledged.
-    assert websocket.sent == []
-    assert all(record.levelno <= logging.DEBUG for record in caplog.records)
+    await serve(namespace, ["event", {"name": "state.h"}], websocket=websocket)
+
+    enqueued = namespace_app.event_processor.enqueue.await_args.kwargs
+    if cookie:
+        (handshake,) = websocket.sent
+        assert enqueued["session_token"] is session
+    else:
+        (event, credential), handshake = websocket.sent
+        assert event == "session_token"
+        issued = manager.decode(credential, exchange=True)
+        assert issued is not None
+        assert issued.id == enqueued["session_token"].id
+    assert handshake[0] == HANDSHAKE_MESSAGE
+
+
+@pytest.mark.asyncio
+async def test_a_session_refresh_frame_renews_the_credential(
+    namespace: WebsocketEventNamespace,
+    namespace_app: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A socket that connected without a cookie renews its session in band."""
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "warn")
+    manager = namespace_app._session_token_manager
+
+    websocket = await serve(namespace, ["session_refresh"])
+
+    (issued_event, issued), handshake, (renewed_event, renewed) = websocket.sent
+    assert (issued_event, handshake[0], renewed_event) == (
+        "session_token",
+        HANDSHAKE_MESSAGE,
+        "session_token",
+    )
+    first = manager.decode(issued, exchange=True)
+    second = manager.decode(renewed, exchange=True)
+    assert first is not None
+    assert second is not None
+    assert first.id == second.id
+
+
+@pytest.mark.asyncio
+async def test_enforcement_replaces_a_token_the_cookie_session_does_not_own(
+    namespace: WebsocketEventNamespace,
+    namespace_app: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A token from another session is replaced by one bound to the cookie's."""
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
+    manager = namespace_app._session_token_manager
+    session = manager.create()
+    foreign = manager.create_client_token(manager.create())
+    websocket = FakeWebSocket(query_string=f"token={foreign}".encode())
+    websocket.scope["reflex.session"] = session
+
+    await serve(namespace, websocket=websocket)
+
+    (event, bound), handshake = websocket.sent
+    assert event == "new_token"
+    assert bound != foreign
+    assert session.authorizes(bound)
+    assert handshake[0] == HANDSHAKE_MESSAGE
 
 
 @pytest.mark.asyncio
@@ -847,7 +925,8 @@ async def test_websocket_event_uses_frontend_traceparent(
     """A traceparent in the event payload becomes the parent of the event span."""
     seen: list = []
 
-    async def enqueue(token, event):
+    async def enqueue(token, event, *, session_token):
+        assert session_token is None
         await asyncio.sleep(0)
         seen.append(trace.get_current_span().get_span_context())
         return Mock()

@@ -14,7 +14,7 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest import mock
 
-import httpx
+import httpx2
 import pytest
 import reflex_base.config
 from reflex_base.components.memo import MEMOS
@@ -302,7 +302,7 @@ def test_embedded_server_owns_its_port():
     with _running(server):
         server.wait_started(timeout=15)
         _assert_port_taken(server.host, server.port)
-        assert httpx.get(f"http://{server.host}:{server.port}/").content == b"embedded"
+        assert httpx2.get(f"http://{server.host}:{server.port}/").content == b"embedded"
 
 
 def _accepted_nodelay(client: socket.socket) -> int:
@@ -390,7 +390,7 @@ def test_poll_for_servers_waits_for_the_backend_itself(tmp_path):
             server.host,
             server.port,
         )
-        assert httpx.get(f"http://{server.host}:{server.port}/").content == b"embedded"
+        assert httpx2.get(f"http://{server.host}:{server.port}/").content == b"embedded"
 
 
 def test_embedded_server_refuses_a_taken_requested_port():

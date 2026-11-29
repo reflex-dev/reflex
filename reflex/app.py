@@ -49,8 +49,10 @@ from reflex_base.event import (
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
 from reflex_base.registry import RegistrationContext
+from reflex_base.session import SessionToken, SessionTokenManager
 from reflex_base.telemetry_context import CompileTrigger, TelemetryContext
 from reflex_base.utils import console, memo_paths
+from reflex_base.utils.compat import MISSING_TYPE
 from reflex_base.utils.imports import ImportVar
 from reflex_base.utils.types import (
     ASGIApp,
@@ -97,6 +99,12 @@ from reflex.route import (
     get_route_args,
     replace_brackets_with_keywords,
     verify_route_validity,
+)
+from reflex.session_middleware import (
+    SessionMiddleware,
+    session_authorization_error,
+    session_endpoint,
+    trusted_session_origins,
 )
 from reflex.state import BaseState, State, StateUpdate, all_base_state_classes
 from reflex.utils import (
@@ -298,10 +306,10 @@ def default_error_boundary(*children: Component, **props) -> Component:
 
 
 def _reject_page_meta_fields(*values: Any) -> None:
-    """Reject page metadata given as a field with no frontend var.
+    """Reject page metadata or on_load events given as a field with no frontend var.
 
     Args:
-        *values: The page metadata values.
+        *values: The page metadata values or on_load events.
 
     Raises:
         BackendVarFormatError: If a value is a field with no frontend var.
@@ -681,14 +689,12 @@ class _SocketOriginCheck:
             )
             return False
         hops = self._trusted_proxy_hops
-        if _origin_matches_request(
-            origin,
-            (
-                host,
-                _trusted_forwarded_value(forwarded_host or "", hops, appended=False),
-            ),
-            _trusted_forwarded_value(forwarded_proto, hops, appended=False),
-        ):
+        hosts = (
+            host,
+            _trusted_forwarded_value(forwarded_host or "", hops, appended=False),
+        )
+        trusted_proto = _trusted_forwarded_value(forwarded_proto, hops, appended=False)
+        if _origin_matches_request(origin, hosts, trusted_proto):
             return True
         if self._warned:
             return False
@@ -708,6 +714,12 @@ class _SocketOriginCheck:
                 "reverse proxies can reach the backend, set trusted_proxy_hops "
                 f"(REFLEX_TRUSTED_PROXY_HOPS) to their number; otherwise, {deploy_url}"
             )
+        elif _origin_matches_request(origin, hosts, None):
+            fix = (
+                "the page was loaded over http but the trusted X-Forwarded-Proto "
+                f"says {trusted_proto}, so fix the reverse proxy's X-Forwarded-Proto "
+                "or serve the page over https"
+            )
         else:
             fix = (
                 f"{deploy_url} or add it to cors_allowed_origins; a reverse proxy "
@@ -717,7 +729,11 @@ class _SocketOriginCheck:
             origin,
             "in prod mode the backend accepts only its own origin (request Host "
             f"{_clip(host)}, X-Forwarded-Host {_clip(forwarded_host)} "
-            + ("trusted" if hops else "ignored as trusted_proxy_hops is 0")
+            + (
+                f"trusted, X-Forwarded-Proto {_clip(trusted_proto)} trusted"
+                if hops
+                else "ignored as trusted_proxy_hops is 0"
+            )
             + ")"
             + (f" and {sorted(self._origins)}" if self._origins else "")
             + f"; {fix}",
@@ -862,6 +878,10 @@ class App(MiddlewareMixin, LifespanMixin):
 
     # The backend API object.
     _api: Starlette | None = None
+
+    _session_token_manager: SessionTokenManager = dataclasses.field(
+        init=False, repr=False
+    )
 
     # The state class to use for the app.
     _state: type[BaseState] | None = None
@@ -1282,6 +1302,10 @@ class App(MiddlewareMixin, LifespanMixin):
                         lifespan_apps.append(asgi_app)
                     # Mount the api to the starlette app.
                     App._add_cors(api_transformer)
+                    api_transformer.add_exception_handler(
+                        exceptions.SessionAuthorizationError,
+                        session_authorization_error,
+                    )
                     api_transformer.mount("", asgi_app)
                     asgi_app = api_transformer
                 else:
@@ -1292,6 +1316,9 @@ class App(MiddlewareMixin, LifespanMixin):
                 lifespan_apps.append(asgi_app)
 
         cors_options = App._cors_options()
+        asgi_app = SessionMiddleware(
+            asgi_app, manager=self._session_token_manager, api_url=config.api_url
+        )
         top_asgi_app = _RootMiddleware(
             # Covers the routes a callable transformer adds and the 500 responses
             # that the outermost Starlette app's error handler sends.
@@ -1308,12 +1335,26 @@ class App(MiddlewareMixin, LifespanMixin):
         return top_asgi_app
 
     def _add_default_endpoints(self):
-        """Add default api endpoints (ping)."""
+        """Add the framework's HTTP endpoints."""
         # To test the server.
         if not self._api:
             return
 
         config = get_config()
+        self._session_token_manager = SessionTokenManager(
+            config.app_name,
+            ttl=config.session_token_ttl,
+            refresh_interval=config.session_token_refresh_interval,
+            max_age=config.session_token_max_age,
+        )
+        self._api.add_exception_handler(
+            exceptions.SessionAuthorizationError, session_authorization_error
+        )
+        self._api.add_route(
+            config.prepend_backend_path("/_reflex/session"),
+            self._issue_session,
+            methods=["POST"],
+        )
         self._api.add_route(
             config.prepend_backend_path(str(constants.Endpoint.PING)),
             ping,
@@ -1323,6 +1364,23 @@ class App(MiddlewareMixin, LifespanMixin):
             config.prepend_backend_path(str(constants.Endpoint.HEALTH)),
             health,
             methods=["GET"],
+        )
+
+    async def _issue_session(self, request: Request) -> Response:
+        """Issue a browser session using the current public URLs.
+
+        Args:
+            request: The incoming session request.
+
+        Returns:
+            Session metadata and the HttpOnly cookie.
+        """
+        config = get_config()
+        return await session_endpoint(
+            request,
+            manager=self._session_token_manager,
+            api_url=config.api_url,
+            allowed_origins=trusted_session_origins(config),
         )
 
     def _add_optional_endpoints(self):
@@ -1466,7 +1524,7 @@ class App(MiddlewareMixin, LifespanMixin):
             context: Values passed to page for custom page-specific logic.
 
         Raises:
-            BackendVarFormatError: When title, description or image is a field with no frontend var.
+            BackendVarFormatError: When title, description, image or on_load is a field with no frontend var.
             PageValueError: When the component is not set for a non-404 page.
             RouteValueError: When the specified route name already exists.
             ValueError: When the route syntax is invalid.
@@ -1515,11 +1573,15 @@ class App(MiddlewareMixin, LifespanMixin):
             The validated page descriptor and its dynamic route arguments.
 
         Raises:
+            BackendVarFormatError: When title, description, image or on_load is a field with no frontend var.
             PageValueError: When the component is not set for a non-404 page.
             RouteValueError: When a route cannot be derived.
             ValueError: When the route syntax is invalid.
         """
         _reject_page_meta_fields(title, description, image)
+        _reject_page_meta_fields(
+            *(on_load if is_non_string_sequence(on_load) else [on_load])
+        )
         route = self._page_route_key(component, route)
         if route is None:
             msg = "Route must be set if component is not a callable."
@@ -2271,6 +2333,8 @@ class App(MiddlewareMixin, LifespanMixin):
         token: str,
         background: bool = False,
         previous_dirty_vars: dict[str, set[str]] | None = None,
+        *,
+        session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
     ) -> contextlib.AbstractAsyncContextManager[BaseState]: ...
 
     @overload
@@ -2279,6 +2343,8 @@ class App(MiddlewareMixin, LifespanMixin):
         token: BaseStateToken,
         background: bool = False,
         previous_dirty_vars: dict[str, set[str]] | None = None,
+        *,
+        session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
     ) -> contextlib.AbstractAsyncContextManager[BaseState]: ...
 
     @contextlib.asynccontextmanager
@@ -2287,6 +2353,8 @@ class App(MiddlewareMixin, LifespanMixin):
         token: BaseStateToken | str,
         background: bool = False,
         previous_dirty_vars: dict[str, set[str]] | None = None,
+        *,
+        session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
         **context: Unpack[StateModificationContext],
     ) -> AsyncIterator[BaseState]:
         """Modify the state out of band.
@@ -2299,6 +2367,7 @@ class App(MiddlewareMixin, LifespanMixin):
                 is not supported.
             background: Whether the modification is happening in a background task.
             previous_dirty_vars: Vars that are considered dirty from a previous operation.
+            session_token: The session authorizing access, or omitted to inherit the current context.
 
         Yields:
             The state to modify.
@@ -2323,7 +2392,9 @@ class App(MiddlewareMixin, LifespanMixin):
             # shared-state fan-out runs in a task that copied the triggering
             # event's context for a different client. No-op without an EventContext.
             try:
-                forked_context = EventContext.get().fork(token=token.ident)
+                forked_context = EventContext.get().fork(
+                    token=token.ident, session_token=session_token
+                )
             except LookupError:
                 forked_context = None
             else:
