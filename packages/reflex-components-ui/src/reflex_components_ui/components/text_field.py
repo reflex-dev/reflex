@@ -118,12 +118,15 @@ class DebouncedControl(DebounceInput):
         """Render the wrapper with the class names of the control's styles.
 
         Returns:
-            The tag.
+            The tag, with the inline style of the control too: its classes can
+            read the variables set there.
         """
         control: UIComponent = self._control  # pyright: ignore[reportAttributeAccessIssue]
-        return (
-            super()._render().add_props(class_name=control._render().props["className"])
-        )
+        rendered = control._render().props
+        tag = super()._render().add_props(class_name=rendered["className"])
+        if (style := rendered.get("style")) is not None:
+            tag = tag.add_props(style=style)
+        return tag
 
 
 class TextFieldInput(UIComponent, elements.Input):

@@ -17,6 +17,7 @@ class FieldState(rx.State):
     text: str = ""
     maybe: str | None = None
     complete: bool = True
+    padding: str = "4px"
 
     @rx.event
     def set_text(self, text: str):
@@ -668,6 +669,28 @@ def test_text_field_bound_to_state_takes_the_props_of_its_wrapper(
             'onChange:((_e) => (addEvents([(ReflexEvent("reflex___state____state.tests___units___reflex_components_ui___components___test_text_field____field_state.set_text", ({ ["text"] : _e?.["target"]?.["value"] }), ({  })))], [_e], ({  }))))',
             "spellCheck:false",
             'value:(isNotNullOrUndefined(reflex___state____state__tests___units___reflex_components_ui___components___test_text_field____field_state.text_rx_state_) ? reflex___state____state__tests___units___reflex_components_ui___components___test_text_field____field_state.text_rx_state_ : "")',
+        ],
+    )
+
+
+def test_debounced_control_keeps_the_inline_style_of_its_control(
+    ui_plugin: UIPlugin,
+):
+    """The wrapper of a control bound to state takes the inline style its classes read, along with them."""
+    padding = FieldState.padding
+    wrapper = rx.ui.text_area(
+        value=FieldState.text, on_change=FieldState.set_text, padding=padding
+    ).render()["children"][0]
+    assert (wrapper["name"], wrapper["props"]) == (
+        "DebounceInput",
+        [
+            "className:sx_0a033d6452_c",
+            '"data-rx-text-area-input":""',
+            "debounceTimeout:300",
+            'element:"textarea"',
+            'onChange:((_e) => (addEvents([(ReflexEvent("reflex___state____state.tests___units___reflex_components_ui___components___test_text_field____field_state.set_text", ({ ["text"] : _e?.["target"]?.["value"] }), ({  })))], [_e], ({  }))))',
+            f'style:({{ "--v0": ({padding!s}) ?? "initial" }})',
+            f"value:{FieldState.text!s}",
         ],
     )
 
