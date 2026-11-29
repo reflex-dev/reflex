@@ -310,11 +310,12 @@ def define_primitive(
         **definition: The other fields.
 
     Returns:
-        The primitive. The plugin writes its module.
+        The primitive. The plugin writes its module, named after it: a
+        primitive defined again under the same name, as a reload of the app
+        does, replaces it.
 
     Raises:
-        PrimitiveError: For a name that is not kebab case, a name another
-            module of the app defines a primitive under, or a function that
+        PrimitiveError: For a name that is not kebab case, or a function that
             reads a state var.
     """
     if not _NAME.fullmatch(name):
@@ -322,13 +323,6 @@ def define_primitive(
         raise PrimitiveError(msg)
     caller = inspect.currentframe()
     module = caller.f_back.f_globals["__name__"] if caller and caller.f_back else ""
-    existing = PRIMITIVES.get(name)
-    if existing is not None and existing.module != module:
-        msg = (
-            f"define_primitive: {existing.module} defines a primitive named "
-            f"{name!r} already."
-        )
-        raise PrimitiveError(msg)
     fields: dict[str, Any] = {"name": name}
     if options:
         fields["options"] = options

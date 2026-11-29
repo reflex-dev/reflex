@@ -239,15 +239,9 @@ def test_errors(primitives: dict[str, Primitive]):
         "parts as an option."
     )
     rating = star_rating()
-    # Defined again by the module that defines it, as a reload of the app does.
-    assert star_rating() is not rating
-    primitives["star-rating"].module = "other_app.rating"
-    with pytest.raises(PrimitiveError) as error:
-        star_rating()
-    assert str(error.value) == (
-        "define_primitive: other_app.rating defines a primitive named "
-        "'star-rating' already."
-    )
+    # Defined again, as a reload of the app does: the new one replaces it.
+    assert primitives == {"star-rating": star_rating()}
+    assert primitives["star-rating"] is not rating
     with pytest.raises(PrimitiveError) as error:
         rating.create_parts(root="div", thumb="span")
     assert str(error.value) == (
