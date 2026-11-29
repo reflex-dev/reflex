@@ -3,6 +3,7 @@
 import array
 import asyncio
 import base64
+import contextlib
 import json
 import logging
 import os
@@ -18,9 +19,11 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from opentelemetry import trace
+from pytest_mock import MockerFixture
 from reflex_base import constants, otel
 from reflex_base.config import get_config
 from reflex_base.constants import Templates
+from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
 from starlette.routing import WebSocketRoute
 
@@ -50,6 +53,7 @@ from reflex.event_namespace import (
     encode_channel_frame,
 )
 from reflex.istate.data import HeaderData
+from reflex.session_middleware import SessionMiddleware
 from reflex.utils.token_manager import SocketRecord
 
 from .conftest import active_tracer, logged_records, metric_points
@@ -750,6 +754,322 @@ async def test_enforcement_replaces_a_token_the_cookie_session_does_not_own(
     assert bound != foreign
     assert session.authorizes(bound)
     assert handshake[0] == HANDSHAKE_MESSAGE
+
+
+async def _until(condition: Callable[[], bool]) -> None:
+    """Let the event loop run until a condition holds, failing after a second.
+
+    Args:
+        condition: The condition to wait for.
+    """
+    async with asyncio.timeout(1):
+        while not condition():  # noqa: ASYNC110
+            await asyncio.sleep(0)
+
+
+async def serve_behind_session_middleware(
+    namespace: WebsocketEventNamespace,
+    websocket: FakeWebSocket,
+    cookie: str | None = None,
+) -> None:
+    """Serve one session behind the session middleware, as the app mounts the route.
+
+    Args:
+        namespace: The namespace serving it.
+        websocket: The fake websocket to serve, with its frames fed.
+        cookie: The session cookie value the upgrade request carries, if any.
+    """
+    manager = namespace.app._session_token_manager
+    if cookie is not None:
+        websocket.scope["headers"].append((
+            b"cookie",
+            f"__Host-{manager.cookie_name}={cookie}".encode(),
+        ))
+
+    async def endpoint(scope: Any, receive: Any, send: Any) -> None:
+        """Serve the websocket whose scope the middleware validated."""
+        await namespace.handle_websocket(websocket)  # pyright: ignore[reportArgumentType]
+
+    await SessionMiddleware(endpoint, manager, "https://api.test")(
+        websocket.scope, AsyncMock(), AsyncMock()
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("attached_mock_event_context")
+@pytest.mark.parametrize("mode", ["off", "warn", "enforce"])
+@pytest.mark.parametrize("cookie", ["missing", "invalid", "valid"])
+@pytest.mark.parametrize("client", ["missing", "bound", "foreign"])
+async def test_connect_session_authorization(
+    namespace: WebsocketEventNamespace,
+    namespace_app: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    cookie: str,
+    client: str,
+):
+    """The session cookie of the upgrade request authorizes the connection's token.
+
+    Before the handshake, the client gets a token its session owns when it
+    sent none or when enforcement rejects its own, and a credential to
+    exchange for the cookie when it has no valid one.
+
+    Args:
+        namespace: The namespace.
+        namespace_app: The mock app.
+        monkeypatch: Environment fixture.
+        mode: The authorization policy.
+        cookie: The cookie validity.
+        client: The incoming client token's binding.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", mode)
+    manager = namespace_app._session_token_manager
+    browser_session = manager.create()
+    incoming = (
+        ""
+        if client == "missing"
+        else manager.create_client_token(
+            browser_session if client == "bound" else manager.create()
+        )
+    )
+    accesses = []
+
+    @contextlib.asynccontextmanager
+    async def modify_state(token):
+        """Record the session of the first state access.
+
+        Args:
+            token: The requested state token.
+
+        Yields:
+            A minimal mutable state.
+        """
+        context = EventContext.get()
+        assert context.token == token.ident
+        (socket_session,) = namespace._sessions.values() or (None,)
+        assert context.session_token is (
+            socket_session.session if socket_session is not None else None
+        )
+        if mode == "enforce":
+            assert context.session_token is not None
+            assert context.session_token.authorizes(token.ident)
+        accesses.append((token.ident, context.session_token))
+        yield Mock(router_data={})
+
+    namespace_app._state = Mock()
+    namespace_app.state_manager.modify_state = modify_state
+    websocket = FakeWebSocket(query_string=f"token={incoming}".encode())
+    websocket.feed()
+    await serve_behind_session_middleware(
+        namespace,
+        websocket,
+        None
+        if cookie == "missing"
+        else manager.encode(browser_session)
+        if cookie == "valid"
+        else "invalid",
+    )
+    await _drain_tasks()
+
+    replacement_expected = not incoming or (
+        mode == "enforce" and (cookie != "valid" or client != "bound")
+    )
+    credential_expected = mode != "off" and cookie != "valid"
+    # Sent before the handshake, so the client has both when it connects.
+    assert [frame[0] for frame in websocket.sent] == [
+        *(["new_token"] if replacement_expected else []),
+        *(["session_token"] if credential_expected else []),
+        HANDSHAKE_MESSAGE,
+    ]
+    emitted = {frame[0]: frame[1] for frame in websocket.sent}
+    token = emitted.get("new_token", incoming)
+    ((accessed, session),) = accesses
+    assert accessed == token
+    if mode == "off":
+        assert session is None
+    else:
+        assert session is not None
+        if cookie == "valid":
+            assert session.id == browser_session.id
+        if credential_expected:
+            issued = manager.decode(emitted["session_token"], exchange=True)
+            assert issued is not None
+            assert issued.id == session.id
+    # The disconnect drops the connection's session record.
+    assert namespace._sessions == {}
+
+
+@pytest.mark.asyncio
+async def test_a_socket_with_a_cookie_renews_it_over_http(
+    namespace: WebsocketEventNamespace,
+    namespace_app: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A session_refresh frame on a socket with a valid cookie gets no credential.
+
+    The browser holds that credential in an HttpOnly cookie, so the socket does
+    not send it to page scripts; the session endpoint renews the cookie.
+
+    Args:
+        namespace: The namespace.
+        namespace_app: The mock app.
+        monkeypatch: Environment fixture.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "warn")
+    manager = namespace_app._session_token_manager
+    session = manager.create()
+    websocket = FakeWebSocket(
+        query_string=f"token={manager.create_client_token(session)}".encode()
+    )
+    websocket.feed(["session_refresh"])
+    await serve_behind_session_middleware(namespace, websocket, manager.encode(session))
+
+    assert websocket.sent[1:] == [["session_token", None]]
+    assert websocket.sent[0][0] == HANDSHAKE_MESSAGE
+
+
+@pytest.mark.asyncio
+async def test_session_refresh_notice_is_throttled(
+    namespace: WebsocketEventNamespace,
+    namespace_app: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+):
+    """Events past the refresh time ask the client to renew its cookie, once.
+
+    Every event is authorized by the session of the upgrade request's cookie,
+    and the cookie itself stays out of the event's headers.
+
+    Args:
+        namespace: The namespace.
+        namespace_app: The mock app.
+        monkeypatch: Environment fixture.
+        mocker: Mock fixture.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "warn")
+    manager = namespace_app._session_token_manager
+    session = manager.create()
+    event = ["event", {"name": "state.on_click", "payload": {}, "router_data": {}}]
+    websocket = FakeWebSocket(
+        query_string=f"token={manager.create_client_token(session)}".encode()
+    )
+    websocket.feed(event, disconnect=False)
+    now = mocker.patch(
+        "reflex.event_namespace.time.time",
+        return_value=session.issued_at + manager.refresh_interval - 1,
+    )
+    enqueue = namespace_app.event_processor.enqueue
+    serving = asyncio.create_task(
+        serve_behind_session_middleware(namespace, websocket, manager.encode(session))
+    )
+    await _until(lambda: enqueue.await_count == 1)
+    now.return_value += 2
+    websocket.feed(event, event, connect=False)
+    await asyncio.wait_for(serving, 1)
+
+    assert [frame for frame in websocket.sent if frame[0] == "session_refresh"] == [
+        ["session_refresh", None]
+    ]
+    assert enqueue.await_count == 3
+    for call in enqueue.await_args_list:
+        assert call.kwargs["session_token"] == session
+        assert "cookie" not in call.args[1].router_data[constants.RouteVar.HEADERS]
+
+
+@pytest.mark.asyncio
+async def test_session_past_its_maximum_age_renews_at_the_endpoint(
+    namespace: WebsocketEventNamespace,
+    namespace_app: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+):
+    """A socket whose session reached the maximum age gets no credential.
+
+    The session endpoint issues the new session.
+
+    Args:
+        namespace: The namespace.
+        namespace_app: The mock app.
+        monkeypatch: Environment fixture.
+        mocker: Mock fixture.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "warn")
+    manager = namespace_app._session_token_manager
+    websocket = FakeWebSocket(query_string=b"")
+    websocket.feed(disconnect=False)
+    serving = asyncio.create_task(serve_behind_session_middleware(namespace, websocket))
+    await _until(lambda: bool(namespace._sessions))
+    (socket_session,) = namespace._sessions.values()
+    mocker.patch(
+        "reflex.event_namespace.time.time",
+        return_value=socket_session.session.created_at + manager.max_age,
+    )
+    websocket.feed(["session_refresh"], connect=False)
+    await asyncio.wait_for(serving, 1)
+
+    assert websocket.sent[-1] == ["session_token", None]
+
+
+@pytest.mark.asyncio
+async def test_duplicate_tab_token_stays_bound_to_the_session(
+    namespace: WebsocketEventNamespace,
+    namespace_app: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A tab that connects with a token another socket holds gets one its session owns.
+
+    Args:
+        namespace: The namespace.
+        namespace_app: The mock app.
+        monkeypatch: Environment fixture.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
+    manager = namespace_app._session_token_manager
+    session = manager.create()
+    token = manager.create_client_token(session)
+    first, second = (
+        FakeWebSocket(query_string=f"token={token}".encode()) for _ in "12"
+    )
+    first.feed(disconnect=False)
+    serving = asyncio.create_task(
+        serve_behind_session_middleware(namespace, first, manager.encode(session))
+    )
+    await _until(lambda: token in namespace.token_to_sid)
+    second.feed()
+    await serve_behind_session_middleware(namespace, second, manager.encode(session))
+    first.feed(connect=False)
+    await asyncio.wait_for(serving, 1)
+
+    (new_token, replacement), handshake = second.sent
+    assert new_token == "new_token"
+    assert replacement != token
+    assert session.authorizes(replacement)
+    assert handshake[0] == HANDSHAKE_MESSAGE
+
+
+@pytest.mark.asyncio
+async def test_failed_token_link_leaves_no_socket_session(
+    namespace: WebsocketEventNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+):
+    """A connect that fails while linking its token keeps no session record.
+
+    Args:
+        namespace: The namespace.
+        monkeypatch: Environment fixture.
+        mocker: Mock fixture.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "warn")
+    mocker.patch.object(
+        namespace, "link_token_to_sid", side_effect=RuntimeError("link failed")
+    )
+    websocket = FakeWebSocket(query_string=b"")
+    websocket.feed()
+    with pytest.raises(RuntimeError) as error:
+        await namespace.handle_websocket(websocket)  # pyright: ignore[reportArgumentType]
+    assert str(error.value) == "link failed"
+    assert namespace._sessions == {}
 
 
 @pytest.mark.asyncio
