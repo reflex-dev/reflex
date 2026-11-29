@@ -18,7 +18,7 @@ from reflex_i18n import (
     use_locale,
 )
 from reflex_i18n.component import I18nProvider, _provider
-from reflex_i18n.config import set_active_i18n_config
+from reflex_i18n.config import active_i18n_config, set_active_i18n_config
 from reflex_i18n.plugin import _reset_provider
 from reflex_i18n.registry import clear_messages
 from reflex_i18n.state import I18nState
@@ -178,12 +178,22 @@ def test_memo_per_locale_builds_one_memo_in_each_locale(
 
 
 @pytest.mark.usefixtures("preserve_memo_registries")
-def test_memo_per_locale_builds_a_locale_configured_after_it():
+def test_memo_per_locale_needs_the_plugin_configured_first():
+    def _early_footer() -> rx.Component:
+        return rx.text("Impressum")
+
+    with active_i18n_config(None), pytest.raises(RuntimeError, match="_early_footer"):
+        memo_per_locale(_early_footer)
+
+
+@pytest.mark.usefixtures("preserve_memo_registries")
+def test_memo_per_locale_refuses_a_locale_configured_after_it():
+    I18nPlugin(locales=["de"], default_locale="de")
+
     @memo_per_locale
     def _late_footer() -> rx.Component:
         return rx.text("Impressum")
 
     I18nPlugin(locales=["en", "de"], default_locale="de")
-    with use_locale("en"):
-        footer = _late_footer()
-    assert _memo_definition(footer).python_name == "late_footer_en"
+    with use_locale("en"), pytest.raises(RuntimeError, match="'en'"):
+        _late_footer()

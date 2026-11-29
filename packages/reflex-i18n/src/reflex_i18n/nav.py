@@ -105,15 +105,15 @@ def path_redirects() -> dict[str, str]:
 def page_alternates() -> dict[str, dict[str, str]]:
     """The address of every page in each locale, e.g. for the web server.
 
-    The paths a page's ``hreflang`` links name, by the path its default locale
-    serves: ``{"/neuigkeiten": {"de": "/neuigkeiten", "en": "/en/news"}}``, for
-    a server that sends a visitor to the page in their language. A dynamic
-    route keeps its ``[param]`` segments. Known once the app's routes are
-    registered, e.g. in a plugin's ``post_build``.
+    The paths a page's ``hreflang`` links name, keyed by the page's route:
+    ``{"/neuigkeiten": {"de": "/neuigkeiten", "en": "/en/news"}}``, for a
+    server that sends a visitor to the page in their language. A dynamic route
+    keeps its ``[param]`` segments. Known once the app's routes are registered,
+    e.g. in a plugin's ``post_build``.
 
     Returns:
-        Default-locale path -> {locale: path}, all including ``frontend_path``;
-        empty without URL routing, where a page has one address.
+        Route -> {locale: path}, all including ``frontend_path``; empty without
+        URL routing, where a page has one address.
     """
     if (plugin := _routing_plugin()) is None:
         return {}

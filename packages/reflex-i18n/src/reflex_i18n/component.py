@@ -17,7 +17,7 @@ from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.number import ternary_operation
 from reflex_components_core.base.fragment import Fragment
 
-from .config import configured_locales
+from .config import configured_locales, get_active_i18n_config
 from .runtime import current_locale, use_locale
 
 # Outside the ErrorBoundary (55) so error fallback UI can translate too.
@@ -180,7 +180,19 @@ def memo_per_locale(
 
     Returns:
         A function rendering the memo of the current locale.
+
+    Raises:
+        RuntimeError: If no I18nPlugin is configured yet, as the memos are
+            created with the decorator, before any page is built.
     """
+    name = component_fn.__name__
+    if get_active_i18n_config() is None:
+        msg = (
+            f"memo_per_locale({name}) needs the I18nPlugin configured first; "
+            "construct it in rxconfig.py before the module defining "
+            f"{name} is imported."
+        )
+        raise RuntimeError(msg)
     memos = {
         locale: _memo_in_locale(component_fn, locale) for locale in configured_locales()
     }
@@ -190,11 +202,17 @@ def memo_per_locale(
 
         Returns:
             The memo's component.
+
+        Raises:
+            RuntimeError: If the locale was configured after the decorator ran.
         """
         locale = current_locale()
         if (locale_memo := memos.get(locale)) is None:
-            # Decorated before the I18nPlugin was configured.
-            locale_memo = memos[locale] = _memo_in_locale(component_fn, locale)
+            msg = (
+                f"memo_per_locale({name}) has no memo for {locale!r}: the "
+                "I18nPlugin's locales changed after it was decorated."
+            )
+            raise RuntimeError(msg)
         return locale_memo()
 
     return component

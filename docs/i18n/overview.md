@@ -458,7 +458,7 @@ old link to `/de/news`. `rx.i18n.path_redirects()` lists such paths with the
 address each should redirect to, for your web server's permanent redirects
 (`/de/news` to `/de/neuigkeiten`, `/neuigkeiten` to `/news`). A path that is
 another page's own URL is not redirected. `rx.i18n.page_alternates()` lists
-every page's path in each locale by its default-locale path, as its `hreflang`
+every page's path in each locale, keyed by the page's route, as its `hreflang`
 links name them, e.g. for a server that sends a visitor to the page in their
 language. Both are filled once the app's routes are registered, e.g. in a
 plugin's `post_build`.
@@ -483,7 +483,9 @@ A `@rx.memo` component is compiled once for all locales, outside any page:
 use `rx.t` inside it, or pass the translated text and `localized_url` links in
 as props. A part every page of a locale shows the same way, such as a footer,
 can be `@rx.i18n.memo_per_locale` instead: one memo per locale, whose body is
-built in that locale, and each page renders its own locale's:
+built in that locale, and each page renders its own locale's. The memos are
+created when the function is decorated, so the `I18nPlugin` must be configured
+before its module is imported:
 
 ```python
 @rx.i18n.memo_per_locale
