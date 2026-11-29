@@ -74,7 +74,7 @@ def _checked(panel: Component) -> list[tuple[str, str]]:
     """
     radios: list[Any] = [radio for radio in _walk(panel) if isinstance(radio, _Radio)]
     return [
-        (radio.name._var_value, radio.custom_attrs["value"])
+        (radio.custom_attrs["data-rx-theme-option"], radio.custom_attrs["value"])
         for radio in radios
         if radio.default_checked is not None
     ]

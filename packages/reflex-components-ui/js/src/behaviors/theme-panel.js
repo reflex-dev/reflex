@@ -37,8 +37,8 @@
  *   around it, has an appearance of its own, rather than the one of the page.
  */
 
-// The options a radio button of the panel is named after, in the order the
-// copied code lists them.
+// The options a radio button of the panel is for, in its
+// `data-rx-theme-option`, in the order the copied code lists them.
 const OPTIONS = /** @type {const} */ ([
   "appearance",
   "accentColor",
@@ -67,6 +67,9 @@ const COPIED_FOR = 2000;
 
 /** @type {WeakMap<HTMLElement, PanelState>} */
 const states = new WeakMap();
+
+// How many panels have been followed, which numbers their radio groups.
+let panels = 0;
 
 // The label of each copy button, while it says the theme was copied.
 /** @type {WeakMap<HTMLElement, string | null>} */
@@ -218,11 +221,13 @@ function show(panel, state) {
   const { values, tables } = state;
   for (const input of panel.querySelectorAll("input[type=radio]")) {
     const radio = /** @type {HTMLInputElement} */ (input);
-    radio.checked = values[radio.name] === radio.value;
+    radio.checked = values[radio.dataset.rxThemeOption ?? ""] === radio.value;
   }
   // The automatic gray is the one that matches the accent.
   const matching = tables.matching[values.accentColor] ?? "gray";
-  const auto = panel.querySelector('input[name="grayColor"][value="auto"]');
+  const auto = panel.querySelector(
+    'input[data-rx-theme-option="grayColor"][value="auto"]',
+  );
   const swatch = auto?.closest("label");
   if (swatch) swatch.style.backgroundColor = `var(--${matching}-9)`;
   describe(auto, `Auto (${upperFirst(matching)})`);
@@ -232,7 +237,9 @@ function show(panel, state) {
     values.accentColor === "gray" && gray !== "gray"
       ? ` (${upperFirst(gray)})`
       : "";
-  for (const accent of panel.querySelectorAll('input[name="accentColor"]')) {
+  for (const accent of panel.querySelectorAll(
+    'input[data-rx-theme-option="accentColor"]',
+  )) {
     describe(
       accent,
       `${upperFirst(/** @type {HTMLInputElement} */ (accent).value)}${suffix}`,
@@ -382,6 +389,13 @@ export function themePanel(panel, tables, appGray) {
     panel.parentElement?.closest(".reflex-ui-theme")
   );
   if (!theme) return undefined;
+  // The server names every panel's radio buttons after their option, so two
+  // panels on a page would share their groups: each gets groups of its own.
+  panels += 1;
+  for (const input of panel.querySelectorAll("input[type=radio]")) {
+    const radio = /** @type {HTMLInputElement} */ (input);
+    radio.name = `rx-theme-panel-${panels}-${radio.dataset.rxThemeOption}`;
+  }
   const state = read(theme, tables, appGray);
   states.set(panel, state);
   show(panel, state);
@@ -434,7 +448,7 @@ export function themePanelEvent(event) {
   if (event.type === "change") {
     const input = /** @type {HTMLInputElement} */ (target);
     if (!state || input.type !== "radio") return;
-    apply(state, input.name, input.value);
+    apply(state, input.dataset.rxThemeOption ?? "", input.value);
     show(panel, state);
     return;
   }
