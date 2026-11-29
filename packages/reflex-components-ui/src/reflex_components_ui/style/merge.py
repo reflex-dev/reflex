@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 from reflex_base.breakpoints import breakpoints_values
 from reflex_base.vars.base import LiteralVar, Var
+from reflex_base.vars.object import ObjectVar
 
 from reflex_components_ui.style.lower import (
     PROP_BREAKPOINTS,
@@ -677,7 +678,7 @@ def _merge(
     elif style:
         for item in style:
             if isinstance(item, Var):
-                inline = item
+                inline = spread(inline, item)
             elif item:
                 layers.append(lower_layer(name, item))
 
@@ -706,6 +707,21 @@ def unchecked(style: Mapping[str, Any]) -> Any:
         The style, as a type checker lets pass.
     """
     return style
+
+
+def spread(under: Var | None, top: Var) -> Var:
+    """Join two whole styles bound to state, the later one winning.
+
+    Args:
+        under: The whole style before, if there is one.
+        top: The whole style after it.
+
+    Returns:
+        A Var of the properties of both, those of ``top`` over those of ``under``.
+    """
+    if under is None:
+        return top
+    return under.to(ObjectVar).merge(top.to(ObjectVar))
 
 
 def over(under: Merged, top: Merged) -> Merged:

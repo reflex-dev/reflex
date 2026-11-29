@@ -269,6 +269,14 @@ def test_whole_dict_var_style_is_carried_with_the_table_styles():
     assert merged != merge("rx.ui.button", BUTTON, {"size": "1"})
 
 
+def test_whole_dict_var_styles_in_a_list_are_spread_in_order():
+    """Each whole style keeps what the ones after it do not set."""
+    other = Var(_js_expr="other", _var_type=dict[str, str])
+    merged = merge("rx.ui.badge", {}, {}, [MergeState.style, {"top": 0}, other])
+    assert merged.style.style == {"top": 0}
+    assert str(merged.style.inline) == f"({{...{MergeState.style!s}, ...other}})"
+
+
 def test_identical_inputs_give_one_hashable_result():
     """The emitter can share a declaration between elements that match."""
     plain = merge("rx.ui.button", BUTTON, {"variant": "solid", "size": "1"})

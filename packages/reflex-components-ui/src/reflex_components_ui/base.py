@@ -41,7 +41,7 @@ from reflex_components_ui.style import (
 )
 from reflex_components_ui.style.emit import Emitted, emit, inline
 from reflex_components_ui.style.lower import EMPTY, suggest
-from reflex_components_ui.style.merge import over
+from reflex_components_ui.style.merge import over, spread
 from reflex_components_ui.themes import ThemeStyles, color_scheme_styles, radius_styles
 
 MISSING_PLUGIN_ERROR = (
@@ -410,7 +410,7 @@ class UIComponent(Component):
         if style is not None:
             for item in style if isinstance(style, (list, tuple)) else (style,):
                 if isinstance(item, Var):
-                    inline = item
+                    inline = spread(inline, item)
                 elif isinstance(item, breakpoints.Breakpoints):
                     written.append(_responsive(item))
                 elif isinstance(item, Mapping):

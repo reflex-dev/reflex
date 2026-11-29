@@ -211,7 +211,8 @@ do with an `rx` component, which swaps one class: about 14.7 ms against
 12.7 ms. Rows bound to values of their own cost less.
 
 A whole-style `Var` always wins over a keyword style given beside it: it is an
-inline style, and the keyword style is a class.
+inline style, and the keyword style is a class. Several of them in a `style`
+list are spread in order, each over the ones before it.
 
 ## What Is Not Supported
 

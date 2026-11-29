@@ -240,6 +240,7 @@ class BaseTestState(rx.State):
     sizes: rx.Field[list[str]] = rx.field(["1", "2"])
     loading: rx.Field[bool] = rx.field(False)
     styles: rx.Field[dict[str, str]] = rx.field(default_factory=dict)
+    more_styles: rx.Field[dict[str, str]] = rx.field(default_factory=dict)
 
     @rx.event
     def noop(self):
@@ -493,6 +494,16 @@ def test_whole_style_from_state_is_the_inline_style(ui_plugin: UIPlugin):
     component = Plain.create(style=S.styles)
     assert component._get_all_custom_code() == {}
     assert component.render()["props"] == [f"style:{S.styles!s}"]
+
+
+def test_whole_styles_from_state_in_a_list_are_spread_in_order(ui_plugin: UIPlugin):
+    """Each whole style keeps what the ones after it do not set."""
+    styles: Any = [S.styles, {"color": "red"}, S.more_styles]
+    component = Plain.create(style=styles)
+    assert component.render()["props"] == [
+        "className:sx_643bca3ac3_c",
+        f"style:({{...{S.styles!s}, ...{S.more_styles!s}}})",
+    ]
 
 
 # The styles of each value of the button's kind, and of a value that is none.
