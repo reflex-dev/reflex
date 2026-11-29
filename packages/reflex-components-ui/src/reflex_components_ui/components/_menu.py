@@ -15,7 +15,7 @@ from reflex_base.components.component import Component
 from reflex_base.components.tags import CommonTag
 from reflex_base.vars.base import get_unique_variable_name
 
-from reflex_components_ui.base import Part
+from reflex_components_ui.base import Part, UIComponent
 from reflex_components_ui.components._group import descendants, literal
 from reflex_components_ui.components._sdk import (
     COLLISION_PADDING,
@@ -388,12 +388,14 @@ class MenuSeparator(SDKPart):
     styles: ClassVar[ComponentStyles] = MENU_SEPARATOR
 
 
-class MenuLabel(SDKPart):
-    """A label of a group of items, which cannot be chosen."""
+class MenuLabel(UIComponent):
+    """A label of a group of items, which cannot be chosen.
 
-    library = LIBRARY
+    It is an element of its own, as in Radix, and may be anywhere in a menu:
+    UI SDK's label names a group, and must be inside it.
+    """
 
-    tag = "MenuGroupLabel"
+    tag = "div"
 
     styles: ClassVar[ComponentStyles] = MENU_LABEL
 

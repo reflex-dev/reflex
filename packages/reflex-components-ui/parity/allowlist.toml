@@ -526,7 +526,7 @@ reason = "rx.popover and rx.ui.popover are opened by JavaScript: until the page 
 component = "popover"
 step = "its trigger names the popover it opens by the id it is given"
 system = "rx"
-reason = "The trigger of rx.popover names its popover by an id rx.popover makes up, so giving the content an `id` breaks the link. The trigger of rx.ui.popover names its popover only while it is open (`aria-controls`), by the id UI SDK gives it."
+reason = "The trigger of rx.popover names its popover by an id rx.popover makes up, so giving the content an `id` breaks the link. The trigger of rx.ui.popover names its popover only while it is open (`aria-controls`), by the `id` the content is given."
 
 [[contract]]
 component = "popover"
@@ -548,7 +548,7 @@ reason = "rx.tooltip renders its text when it opens, and names it as the descrip
 [[contract]]
 component = "tooltip"
 step = "points at its button with an arrow"
-reason = "rx.ui.tooltip has no arrow. It is where the tooltip of rx.tooltip is, the room of the arrow included, and is placed by the browser, which turns it over where it would leave the page: an arrow drawn by its styles could not follow it. `arrow_padding` has nothing to say."
+reason = "rx.ui.tooltip has no arrow. It is where the tooltip of rx.tooltip is, the room of the arrow included, and UI SDK places it and turns it over where it would leave the page; Radix Themes draws the arrow with an element of Radix that rx.ui does not render. `arrow_padding` has nothing to say."
 
 [[contract]]
 component = "tooltip"
@@ -574,13 +574,13 @@ reason = "A popover taller than the page grows past the bottom of the page in rx
 component = "tooltip"
 check = "style"
 properties = ["position", "margin-top", "margin-right", "margin-bottom", "margin-left", "max-height", "max-width"]
-reason = "Radix places a tooltip with a wrapper element it moves by a transform, and the tooltip inside it has no position, margins or bounds of its own. rx.ui.tooltip is placed itself, a native popover in the top layer: fixed, at a margin from what it describes by CSS anchor positioning, and no larger than the room the viewport leaves. It is drawn on the same pixels."
+reason = "Radix places a tooltip with a wrapper element it moves by a transform, and the tooltip inside it has no position, margins or bounds of its own. rx.ui.tooltip is placed itself, in the top layer: fixed, where UI SDK puts it beside what it describes, and no larger than the room UI SDK measures. It is drawn on the same pixels."
 
 [[look]]
 component = "hover_card"
 check = "style"
 properties = ["position", "margin-top", "margin-right", "margin-bottom", "margin-left", "max-height", "max-width"]
-reason = "Radix places a hover card with a wrapper element it moves by a transform, and the card inside it is positioned relatively, with no margins and no bounds of its own. rx.ui.hover_card is placed itself, a native popover in the top layer: fixed, at a margin from its trigger by CSS anchor positioning, and no larger than the room the viewport leaves. It is drawn on the same pixels."
+reason = "Radix places a hover card with a wrapper element it moves by a transform, and the card inside it is positioned relatively, with no margins and no bounds of its own. rx.ui.hover_card is placed itself, in the top layer: fixed, where UI SDK puts it beside its trigger, and no larger than the room UI SDK measures. It is drawn on the same pixels."
 
 [[look]]
 component = "hover_card"
@@ -624,13 +624,13 @@ reason = "While it is open rx.dropdown_menu takes the pointer off the rest of th
 component = "context_menu"
 check = "style"
 properties = ["position", "margin-top", "margin-right", "margin-bottom", "margin-left", "max-height", "max-width"]
-reason = "Radix places a menu with a wrapper element it moves by a transform, and the menu inside it has no position, margins or bounds of its own; it is as tall as the room Radix measures. rx.ui.context_menu is placed itself, a native popover in the top layer: fixed, at a margin from what opens it by CSS anchor positioning, and no larger than the room the viewport leaves. It is drawn on the same pixels."
+reason = "Radix places a menu with a wrapper element it moves by a transform, and the menu inside it has no position, margins or bounds of its own; it is as tall as the room Radix measures. rx.ui.context_menu is placed itself, in the top layer: fixed, where UI SDK puts it beside the pointer, and no taller than the room UI SDK measures. It is drawn on the same pixels."
 
 [[look]]
 component = "context_menu"
 check = "style"
 properties = ["pointer-events"]
-reason = "While it is open rx.context_menu takes the pointer off the rest of the page with a style on the body, which what opens it inherits. rx.ui.context_menu is not modal: the page beside it keeps the pointer, and a press outside the menu closes it. And a disabled item of rx.ui.context_menu lets the pointer through, so a press on it chooses nothing without a script, where rx.context_menu hears the press and ignores it."
+reason = "While it is open rx.context_menu takes the pointer off the rest of the page with a style on the body, which what opens it inherits. rx.ui.context_menu sets no such style: a press outside the menu closes it. And the pointer passes through a disabled item of rx.ui.context_menu, which it does not highlight, where rx.context_menu hears the press and ignores it."
 
 [[contract]]
 component = "dropdown_menu"
@@ -841,7 +841,7 @@ reason = "The trigger of rx.ui.popover says its state in `data-open` and `data-c
 [[contract]]
 component = "popover"
 step = "its trigger names the popover it opens by the id it is given"
-reason = "The trigger of rx.ui.popover names its popover only while it is open (`aria-controls`), by the id UI SDK gives it, whatever `id` the content is given. The trigger of rx.popover names it by an id rx.popover makes up."
+reason = "The trigger of rx.ui.popover names its popover only while it is open: UI SDK sets its `aria-controls` when the popover opens, and then it is the `id` the content is given. The trigger of rx.popover names it while it is closed too, by an id rx.popover makes up."
 
 [[contract]]
 component = "drawer"
@@ -887,3 +887,18 @@ check = "style"
 cells = "long-true*"
 properties = ["height"]
 reason = "A panel of rx.ui.alert_dialog taller than the room the overlay of Radix Themes leaves around it is no taller than that room, and scrolls what it holds. rx.alert_dialog grows the panel and scrolls the overlay around it."
+
+[[contract]]
+component = "context_menu"
+step = "opens from the keyboard on its first item"
+reason = "The arrow keys of rx.ui.context_menu stop on a disabled item, as the menu pattern of ARIA asks: UI SDK keeps it focusable, so that it is announced, and a choice of it does nothing. The arrow keys of rx.context_menu skip it."
+
+[[contract]]
+component = "tooltip"
+step = "a press on its button closes it"
+reason = "rx.ui.tooltip closes when a press on its button ends, where UI SDK hears the press. rx.tooltip closes as soon as the pointer goes down."
+
+[[contract]]
+component = "tooltip"
+step = "a tooltip the pointer cannot rest on closes when it leaves the button"
+reason = "A tooltip of rx.ui.tooltip with `disable_hoverable_content` lets the pointer through, but UI SDK keeps it open while the pointer is over it, and closes it when the pointer leaves it. rx.tooltip closes it as soon as the pointer leaves the button."

@@ -100,7 +100,7 @@ def test_context_menu(ui_plugin: UIPlugin):
                                 ),
                             ],
                         ),
-                        ("MenuGroupLabel", ["className:sx_b13742d240_c"], ['"View"']),
+                        ('"div"', ["className:sx_b13742d240_c"], ['"View"']),
                         ("MenuGroup", [], [("MenuItem", [item], ['"Zoom"'])]),
                         ("MenuSeparator", ["className:sx_834f03d11d_c"], []),
                         (

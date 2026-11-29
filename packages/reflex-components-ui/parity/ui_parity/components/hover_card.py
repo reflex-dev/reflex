@@ -328,7 +328,10 @@ def _hover(run: Run) -> None:
     page.wait_for_timeout(100)
     assert _shown(run) == []
     _wait_for_shown(run, "A profile")
-    assert page.locator("#profile").get_attribute("data-state") == "open"
+    # Radix says the trigger is open in `data-state`, UI SDK in `data-open`.
+    assert page.locator("#profile").evaluate(
+        "trigger => trigger.matches(\":is([data-state='open'], [data-open])\")"
+    )
     leave(page)
     page.wait_for_timeout(50)
     assert _shown(run) == ["A profile"]
