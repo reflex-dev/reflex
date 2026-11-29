@@ -123,7 +123,8 @@ class Primitive:
 
         Returns:
             A component for the root, which creates the instance and shares
-            it with the parts inside, and one for each other slot.
+            it with the parts inside, and one for each other slot. The same
+            mapping gives the same parts.
 
         Raises:
             PrimitiveError: For a slot the primitive does not have.
@@ -136,8 +137,13 @@ class Primitive:
             )
             raise PrimitiveError(msg)
         mapping = {to_camel_case(slot): tag for slot, tag in elements_by_slot.items()}
-        suffix = str(len(self._parts) + 1) if self._parts else ""
-        self._parts.append((suffix, mapping))
+        # A page that maps its parts each time it is evaluated exports them once.
+        suffix = next(
+            (known for known, existing in self._parts if existing == mapping), None
+        )
+        if suffix is None:
+            suffix = str(len(self._parts) + 1) if self._parts else ""
+            self._parts.append((suffix, mapping))
         prefix = to_title_case(self.name.replace("-", "_"))
         components = {
             name: _part_class(

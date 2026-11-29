@@ -139,6 +139,7 @@ def test_compose_behaviors(primitives: dict[str, Primitive]):
     )
     rating.create_parts(root="div", star="button")
     rating.create_parts(star="span")
+    rating.create_parts(root="div", star="button")
     assert rating.module_code() == (
         RATING_MODULE + "export const { Root: StarRatingRoot, Star: StarRatingStar } = "
         'createParts(starRating, { root: "div", star: "button" });\n'
