@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Mapping
 from typing import Any
 
 from playwright.sync_api import Locator, Page
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 import reflex as rx
 from ui_parity.components.dropdown_menu import PARTS, SHOWN, close_menu
@@ -18,6 +20,8 @@ SIZES = ["1", "2"]
 VARIANTS = ["solid", "soft"]
 OPEN = "open"
 KEYS = "keys"
+# What the area matches while its menu is open.
+KEYS_STATE = "[data-state='open']"
 SUB = "sub"
 _RADIX = ".rt-BaseMenuContent:not(.rt-BaseMenuSubContent)"
 _UI = "[role=menu]:popover-open:not([role=menu] *)"
@@ -103,18 +107,40 @@ def _right_click(page: Page, target: Locator, point: Point) -> None:
     page.mouse.move(1, 1)
 
 
+def open_from_keyboard(page: Page, area: Locator) -> None:
+    """Ask for the context menu of a focused area from the keyboard.
+
+    Shift+F10 asks for it, and so does the context-menu key: an engine that
+    does not send a ``contextmenu`` for the one is given the other.
+
+    Args:
+        page: The page.
+        area: The area.
+    """
+    area.focus()
+    page.keyboard.press("Shift+F10")
+    shown = f"document.querySelectorAll('{SHOWN}').length"
+    try:
+        page.wait_for_function(f"{shown} > 0", timeout=1000)
+    except PlaywrightTimeoutError:
+        page.keyboard.press("ContextMenu")
+
+
 def _keys(page: Page, target: Locator, point: Point) -> None:
-    """Open the context menu with Shift+F10, which highlights its first item.
+    """Open the context menu from the keyboard, which highlights its first item.
 
     Args:
         page: The page.
         target: The area.
         point: The middle of the area.
     """
-    target.focus()
-    page.keyboard.press("Shift+F10")
+    open_from_keyboard(page, target)
     _wait(page, 1)
     wait_for_value(page, "document.activeElement.textContent.startsWith('Copy')", True)
+    # The area says it is open by the time the capture reads it: where it
+    # does not, the capture says which system did not.
+    with contextlib.suppress(PlaywrightTimeoutError):
+        target.and_(page.locator(KEYS_STATE)).wait_for(timeout=5000)
 
 
 def _open_sub(page: Page, target: Locator, point: Point) -> None:
@@ -175,7 +201,7 @@ MATRIX = Matrix(
         OPEN: State(
             enter=_right_click, leave=close_menu, matches="[data-state='open']"
         ),
-        KEYS: State(enter=_keys, leave=close_menu, matches="[data-state='open']"),
+        KEYS: State(enter=_keys, leave=close_menu, matches=KEYS_STATE),
         SUB: State(enter=_open_sub, leave=close_menu, matches="[data-state='open']"),
     },
     # Not held to a threshold of zero. At zero 18 of the 39 cells are equal
@@ -341,8 +367,7 @@ def _right(run: Run) -> None:
 @CONTRACT.step("opens from the keyboard on its first item")
 def _keyboard(run: Run) -> None:
     page = run.page
-    page.locator("#area").focus()
-    page.keyboard.press("Shift+F10")
+    open_from_keyboard(page, page.locator("#area"))
     _shown(run, "copy")
     _focus(run, "copy")
     page.keyboard.press("ArrowDown")
@@ -380,8 +405,7 @@ def _choice(run: Run) -> None:
 @CONTRACT.step("the right arrow opens a sub-menu, and the left arrow closes it")
 def _sub(run: Run) -> None:
     page = run.page
-    page.locator("#area").focus()
-    page.keyboard.press("Shift+F10")
+    open_from_keyboard(page, page.locator("#area"))
     _focus(run, "copy")
     page.keyboard.press("End")
     _focus(run, "share")

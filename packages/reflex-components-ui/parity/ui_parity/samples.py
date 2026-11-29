@@ -77,17 +77,69 @@ def focused(page: Any) -> str:
     return page.evaluate("document.activeElement.id")
 
 
+# How far apart two lengths an engine computes may be and still be the same:
+# well under a device pixel, above what the engines' serialisations differ by.
+LENGTH_TOLERANCE = 0.05
+
+
+def snap_lengths(actual: list[str], expected: list[str]) -> list[str]:
+    """Read the lengths among computed values as numbers.
+
+    Each engine serialises a computed length with its own digits, 21.5938px
+    in Chromium where Firefox says 21.6px. A length within LENGTH_TOLERANCE
+    of the one expected at its place is given as expected; everything else
+    stays as read, so comparing the result with what is expected is exact.
+
+    Args:
+        actual: The values read, in order.
+        expected: The values expected, in the same order.
+
+    Returns:
+        The values read, the lengths that match given as expected.
+    """
+    if len(actual) != len(expected):
+        return actual
+    return [
+        want
+        if got.endswith("px")
+        and want.endswith("px")
+        and _is_number(got[:-2])
+        and _is_number(want[:-2])
+        and abs(float(got[:-2]) - float(want[:-2])) <= LENGTH_TOLERANCE
+        else got
+        for got, want in zip(actual, expected, strict=True)
+    ]
+
+
+def _is_number(text: str) -> bool:
+    """Say whether a text is a number.
+
+    Args:
+        text: The text.
+
+    Returns:
+        Whether float() reads it.
+    """
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
+
+
 def wait_for_text(page: Any, element: str, text: str) -> None:
-    """Wait until an element of a page holds a text.
+    """Wait until an element of a page holds a text, and say what it held if not.
 
     Args:
         page: The page.
         element: The id of the element.
         text: Its whole text.
     """
-    page.wait_for_function(
-        "([id, text]) => document.getElementById(id).textContent === text",
-        arg=[element, text],
+    wait_for_value(
+        page,
+        f"document.getElementById({json.dumps(element)}).textContent",
+        text,
+        timeout=30000,
     )
 
 

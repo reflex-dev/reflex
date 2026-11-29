@@ -11,7 +11,7 @@ import reflex as rx
 from ui_parity.contract import NO_JAVASCRIPT, SERVER, Contract, Run
 from ui_parity.look import Point, State
 from ui_parity.matrix import DARK, LIGHT, Matrix
-from ui_parity.samples import wait_for_value
+from ui_parity.samples import snap_lengths, wait_for_value
 
 # The panel, in each system.
 PANEL = (".radix-themes:has(> .rt-ScrollAreaRoot)", "[data-rx-theme-panel=panel]")
@@ -384,7 +384,7 @@ def _choices(run: Run) -> None:
         if value is not None:
             run.page.locator(f'input[name={name}][value="{value}"]').click()
             assert run.page.locator(f'input[name={name}][value="{value}"]').is_checked()
-        assert _tokens(run) == tokens, (name, value)
+        assert snap_lengths(_tokens(run), tokens) == tokens, (name, value)
 
 
 @CONTRACT.step("the appearance, and D, set the class of the root")

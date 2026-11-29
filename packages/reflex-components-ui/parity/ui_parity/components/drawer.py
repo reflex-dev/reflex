@@ -428,14 +428,16 @@ def _tab(run: Run) -> None:
     behind = []
     for _ in range(6):
         page.keyboard.press("Tab")
+        # What has the focus outside the panel, by its tag and id, if anything.
         behind.append(
             page.evaluate(
-                "document.activeElement !== document.body"
-                " && !document.getElementById('plain-panel')"
-                ".contains(document.activeElement)"
+                "(element => element === document.body"
+                " || document.getElementById('plain-panel').contains(element)"
+                " ? null : `${element.tagName}#${element.id}`)"
+                "(document.activeElement)"
             )
         )
-    assert behind == [False] * 6
+    assert behind == [None] * 6
 
 
 @CONTRACT.step("Escape, a press beside the panel and its button close it, and say so")
