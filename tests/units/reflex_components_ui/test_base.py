@@ -133,7 +133,6 @@ DYNAMIC_MODULE = (
     "const React = window.__reflex.react;\n"
     "\n"
     "const {Fragment,createElement: jsx,useEffect} = window.__reflex['react']\n"
-    "const {pyOr} = window.__reflex['$/utils/state']\n"
     "\n"
     "export default function MySSRComponent () {\n"
     "  \n"

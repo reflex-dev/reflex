@@ -177,22 +177,31 @@ def _get_window_libraries() -> list[tuple[str, str]]:
 
 def _split_window_libraries(
     dynamic_components: bool,
+    stateful: bool = True,
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     """Split the bundled libraries into those root.jsx imports and those it defers.
 
     A deferred library costs a chunk of its whole namespace, so one the compiler
     registered is only kept when the app renders a dynamic component. A library
     the app registered itself is always kept. Emotion is deferred like any
-    other: a dynamic component loads it when it renders a ``css`` prop.
+    other: a dynamic component loads it when it renders a ``css`` prop. The
+    event runtime is left out of the root of an app without state, unless it
+    renders a dynamic component: a page loads it with its event handlers.
 
     Args:
         dynamic_components: Whether the app renders a dynamic component.
+        stateful: Whether the app has state.
 
     Returns:
         The eagerly imported libraries and the lazily loaded libraries, each
         as aliases paired with module paths.
     """
     window_libraries = _get_window_libraries()
+    if not (stateful or dynamic_components):
+        state = f"$/{constants.Dirs.STATE_PATH}"
+        window_libraries = [
+            library for library in window_libraries if library[1] != state
+        ]
     if not get_config().frontend_lazy_bundled_libraries:
         return window_libraries, []
     core_libraries = set(_eager_bundled_libraries())
@@ -213,6 +222,7 @@ def _compile_app(
     app_root: Component,
     hydrate_fallback_export: str | None = None,
     dynamic_components: bool = True,
+    stateful: bool = True,
 ) -> str:
     """Compile the app template component.
 
@@ -221,12 +231,13 @@ def _compile_app(
         hydrate_fallback_export: The exported name of the hydrate-fallback memo
             component to re-export as ``HydrateFallback``, or None for no fallback.
         dynamic_components: Whether the app renders a dynamic component.
+        stateful: Whether the app has state.
 
     Returns:
         The compiled app.
     """
     window_libraries, lazy_window_libraries = _split_window_libraries(
-        dynamic_components
+        dynamic_components, stateful
     )
 
     app_root_imports = app_root._get_all_imports()
@@ -764,6 +775,7 @@ def compile_app_root(
     hydrate_fallback_export: str | None = None,
     *,
     dynamic_components: bool = True,
+    stateful: bool = True,
 ) -> tuple[str, str]:
     """Compile the app root.
 
@@ -774,6 +786,8 @@ def compile_app_root(
         dynamic_components: Whether the app renders a dynamic component. Without
             one, only the libraries the app registered itself are made available
             to load.
+        stateful: Whether the app has state. Without it, and without a dynamic
+            component, the root does not load the event runtime.
 
     Returns:
         The path and code of the compiled app wrapper.
@@ -784,7 +798,7 @@ def compile_app_root(
     )
 
     # Compile the document root.
-    code = _compile_app(app_root, hydrate_fallback_export, dynamic_components)
+    code = _compile_app(app_root, hydrate_fallback_export, dynamic_components, stateful)
     return output_path, code
 
 
@@ -1880,7 +1894,10 @@ def compile_app(
     )
     compile_results.append(
         compile_app_root(
-            app_root, hydrate_fallback_export, dynamic_components=dynamic_components
+            app_root,
+            hydrate_fallback_export,
+            dynamic_components=dynamic_components,
+            stateful=app._state is not None,
         )
     )
     progress.advance(task)

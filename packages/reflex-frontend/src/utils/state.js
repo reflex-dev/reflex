@@ -4,14 +4,14 @@
 // app with state bundles.
 import { mergician } from "mergician";
 import env from "$/env.json";
-import { useCallback, useRef } from "react";
 import { app, eventLoop } from "$/utils/context-registry";
 import {
   SYNC_LOCAL_STORAGE,
   backend,
   event_queue,
   normalizeEvents,
-  useEventRoute,
+  runtime,
+  useLocalEventLoop,
 } from "$/utils/event_loop";
 // This module's own exports, passed to server-provided scripts by runScript.
 import * as stateExports from "$/utils/state";
@@ -856,28 +856,27 @@ export const applyEventActions = (
 };
 
 /**
- * Run the event loop of an app without state: there is no backend, so events
- * are the ones the browser handles by itself (a redirect, a script, a
- * download), and nothing is ever sent.
- * @returns [addEvents, connectErrors], as useEventLoop does. connectErrors stays empty.
+ * Queue events in an app without state: there is no backend, so they are the
+ * events the browser handles by itself (a redirect, a script, a download),
+ * and nothing is ever sent. The event loop in utils/event_loop.js calls it,
+ * so that the root of such an app runs without this module.
+ * @param events The events, as a page dispatches them.
+ * @param args The arguments of the trigger, such as the DOM event.
+ * @param event_actions The event actions of the trigger.
+ * @param navigate The navigate function of the router.
+ * @param params The ref to the route params.
+ * @returns What applyEventActions returns.
  */
-const useLocalEventLoop = () => {
-  const [navigate, params] = useEventRoute();
-  const connectErrors = useRef([]).current;
-
-  const addEvents = useCallback((events, args, event_actions) => {
-    const _events = normalizeEvents(events);
-    return applyEventActions(
-      () => queueEvents(_events, null, false, navigate, params),
-      Object.assign({}, event_actions, ..._events.map((e) => e.event_actions)),
-      args,
-      _events.map((e) => e.name).join("+++"),
-      // A temporal event is dropped while the backend is away, as it always is here.
-      () => false,
-    );
-  }, []);
-
-  return [addEvents, connectErrors];
+runtime.addLocalEvents = (events, args, event_actions, navigate, params) => {
+  const _events = normalizeEvents(events);
+  return applyEventActions(
+    () => queueEvents(_events, null, false, navigate, params),
+    Object.assign({}, event_actions, ..._events.map((e) => e.event_actions)),
+    args,
+    _events.map((e) => e.name).join("+++"),
+    // A temporal event is dropped while the backend is away, as it always is here.
+    () => false,
+  );
 };
 
 /**

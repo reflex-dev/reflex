@@ -1042,7 +1042,10 @@ def test_compile_detects_dynamic_components(
         compile_libraries = mocker.spy(compiler, "compile_dynamic_libraries")
         compiler.compile_app(app, dry_run=True, use_rich=False)
 
-    assert compile_root.call_args.kwargs == {"dynamic_components": dynamic}
+    assert compile_root.call_args.kwargs == {
+        "dynamic_components": dynamic,
+        "stateful": True,
+    }
     assert compile_libraries.call_args == mocker.call(dynamic_components=dynamic)
 
 
@@ -3127,14 +3130,13 @@ _RED = {"color": "red"}
                 THIRD_PARTY_PLAIN,
                 'import {jsx} from "@emotion/react"',
                 'import {Fragment,useEffect} from "react"',
-                'import {pyOr} from "$/utils/state"',
             ],
             id="style_in_a_component_prop",
         ),
         pytest.param(
             lambda: ThirdPartyPlain.create(fallback=rx.el.span("a")),
             None,
-            [THIRD_PARTY_PLAIN, REACT_JSX, 'import {pyOr} from "$/utils/state"'],
+            [THIRD_PARTY_PLAIN, REACT_JSX],
             id="component_prop",
         ),
         pytest.param(
