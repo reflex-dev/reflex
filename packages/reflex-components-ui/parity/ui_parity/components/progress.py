@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Mapping
 from typing import Any
+
+from playwright.sync_api import Error as PlaywrightError
 
 import reflex as rx
 from ui_parity.contract import HYDRATED, NO_JAVASCRIPT, SERVER, Contract, Run
@@ -143,6 +146,20 @@ ANIMATIONS = """element => element.getAnimations({subtree: true}).map(animation 
             })
         ),
     };
+})"""
+
+# Resolves once no transition runs on an element or inside it, and rejects
+# after a timeout in milliseconds.
+SETTLED = """(element, timeout) => new Promise((resolve, reject) => {
+    const end = performance.now() + timeout;
+    const check = () => {
+        if (element.getAnimations({subtree: true}).every(animation =>
+                !(animation instanceof CSSTransition)
+                || animation.playState !== "running")) resolve();
+        else if (performance.now() > end) reject(new Error("still running"));
+        else requestAnimationFrame(check);
+    };
+    check();
 })"""
 
 _GROW = [
@@ -303,6 +320,11 @@ def _role(run: Run) -> None:
 @CONTRACT.step("a bar without a value grows, fades, pulses and shines", on=HYDRATED)
 def _animations(run: Run) -> None:
     indicator = run.page.locator("#waiting > div")
+    # Both systems move the indicator with a transition of 120ms, which an
+    # engine may still be running as the page settles: the animations are
+    # read once it has ended, and a transition that has not is read with them.
+    with contextlib.suppress(PlaywrightError):
+        indicator.evaluate(SETTLED, 2000)
     assert indicator.evaluate(ANIMATIONS) == EXPECTED_ANIMATIONS
     assert run.page.locator("#some > div").evaluate(ANIMATIONS) == []
 
