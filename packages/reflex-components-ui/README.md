@@ -36,6 +36,7 @@ src/reflex_components_ui/   the python package: the rx.ui namespace
   typography/               text, heading, code, blockquote, link
   components/               the other components: separator, inset, aspect_ratio
   props.py                  the values of the props many components share
+  migrate.py                the codemod from the Radix components of rx to rx.ui
   _radix_tokens.py          generated: the modules below and what they define
 js/                         the javascript package, with its own tooling
   src/                      what ships: copied into an app at .web/reflex-ui/

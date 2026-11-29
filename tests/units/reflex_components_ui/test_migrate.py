@@ -1,0 +1,221 @@
+"""The migration from the Radix components of rx to rx.ui.
+
+Each directory of ``migrate_fixtures`` is an app: ``before`` is the app as
+written, ``after`` holds every file the migration changes as it must leave
+it, and ``report.txt`` is the whole report. The files end in ``.txt`` so that
+no linter of the repository reads them.
+"""
+
+from pathlib import Path
+
+import pytest
+from reflex_components_ui import migrate
+from reflex_components_ui.style.lower import _SPACING_SHORTHANDS
+from ui_parity import allowlist
+
+FIXTURES = Path(__file__).parent / "migrate_fixtures"
+GUIDE = Path(__file__).parents[3] / "docs" / "styling" / "rx-ui-migration.md"
+
+# The options of each fixture app.
+CASES = {
+    "names": {},
+    "radix_gone": {},
+    "radix_kept": {},
+    "app_theme": {},
+    "styles": {},
+    "fix_spacing": {"fix_spacing": True},
+}
+
+
+def _fixture(source: Path) -> dict[str, str]:
+    """Read a tree of fixture files.
+
+    Args:
+        source: The fixture tree.
+
+    Returns:
+        The text of every file, by its path relative to the tree without the
+        ``.txt``.
+    """
+    return {
+        file
+        .relative_to(source)
+        .as_posix()
+        .removesuffix(".txt"): file.read_bytes().decode()
+        for file in sorted(source.rglob("*.txt"))
+    }
+
+
+def _copy(source: Path, target: Path) -> dict[str, str]:
+    """Copy a tree of fixture files, dropping their ``.txt``.
+
+    Args:
+        source: The fixture tree.
+        target: Where the files go.
+
+    Returns:
+        The text of every file, by its path relative to the tree.
+    """
+    files = _fixture(source)
+    for name, text in files.items():
+        (target / name).parent.mkdir(parents=True, exist_ok=True)
+        (target / name).write_bytes(text.encode())
+    return files
+
+
+def _tree(root: Path) -> dict[str, str]:
+    """Read every file of a tree.
+
+    Args:
+        root: The tree.
+
+    Returns:
+        The text of every file, by its path relative to the tree.
+    """
+    return {
+        file.relative_to(root).as_posix(): file.read_bytes().decode()
+        for file in sorted(root.rglob("*"))
+        if file.is_file()
+    }
+
+
+def _write(result: migrate.Result) -> None:
+    """Write the changes of a migration.
+
+    Args:
+        result: The migration.
+    """
+    for path, (_, new) in result.changes.items():
+        path.write_bytes(new.encode())
+
+
+@pytest.mark.parametrize("case", sorted(CASES))
+def test_fixture_app(case: str, tmp_path: Path):
+    """An app migrates to its expected files and report, and only once.
+
+    Args:
+        case: The fixture app.
+        tmp_path: Where the app is copied.
+    """
+    expected = _copy(FIXTURES / case / "before", tmp_path)
+    expected.update(_fixture(FIXTURES / case / "after"))
+    result = migrate.migrate([tmp_path], **CASES[case])
+    _write(result)
+    assert _tree(tmp_path) == expected
+    report = "".join(item.format(tmp_path) + "\n" for item in result.items)
+    assert report == (FIXTURES / case / "report.txt").read_text(encoding="utf-8")
+    again = migrate.migrate([tmp_path], **CASES[case])
+    assert again.changes == {}
+
+
+def test_untouched_files(tmp_path: Path):
+    """Files with nothing to migrate are left as they are, byte for byte.
+
+    Args:
+        tmp_path: Where the app is copied.
+    """
+    _copy(FIXTURES / "names" / "before", tmp_path)
+    result = migrate.migrate([tmp_path])
+    assert sorted(path.relative_to(tmp_path).as_posix() for path in result.changes) == [
+        "app/app.py",
+        "rxconfig.py",
+    ]
+
+
+def test_files_without_their_rxconfig(tmp_path: Path):
+    """A migration of files leaves the rxconfig.py of their app alone.
+
+    Args:
+        tmp_path: Where the app is copied.
+    """
+    _copy(FIXTURES / "radix_gone" / "before", tmp_path)
+    result = migrate.migrate([tmp_path / "app"])
+    assert list(result.changes) == [tmp_path / "app" / "app.py"]
+    assert result.items == []
+
+
+def test_main_check_and_diff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+):
+    """--check changes nothing and fails, --diff prints the diff, and a run writes.
+
+    Args:
+        tmp_path: Where the app is copied.
+        monkeypatch: Changes the working directory.
+        capsys: Captures the output.
+    """
+    files = _copy(FIXTURES / "app_theme" / "before", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    assert migrate.main([".", "--check", "--diff"]) == 1
+    assert _tree(tmp_path) == files
+    assert capsys.readouterr().out == (
+        "--- a/app/app.py\n"
+        "+++ b/app/app.py\n"
+        "@@ -2,17 +2,10 @@\n"
+        " \n"
+        " \n"
+        " def index() -> rx.Component:\n"
+        '-    return rx.center(rx.text("Hello"))\n'
+        '+    return rx.ui.center(rx.ui.text("Hello"))\n'
+        " \n"
+        " \n"
+        " app = rx.App(\n"
+        "-    theme=rx.theme(\n"
+        "-        rx.theme_panel(),\n"
+        '-        accent_color="orange",\n'
+        '-        radius="none",\n'
+        "-        has_background=True,\n"
+        '-        style={"color": "red"},\n'
+        "-    ),\n"
+        '     style={"font_family": "Inter"},\n'
+        " )\n"
+        " app.add_page(index)\n"
+        "--- a/rxconfig.py\n"
+        "+++ b/rxconfig.py\n"
+        "@@ -2,4 +2,9 @@\n"
+        " \n"
+        " config = rx.Config(\n"
+        '     app_name="app",\n'
+        "+    plugins=[rx.plugins.UIPlugin(theme=rx.ui.Theme(\n"
+        '+        accent_color="orange",\n'
+        '+        radius="none",\n'
+        "+        has_background=True,\n"
+        "+    ))],\n"
+        " )\n"
+        "app/app.py:10:9: [theme] rx.ui.Theme takes no child: left out of the theme "
+        "of UIPlugin. Render it in the page, or wrap the page in rx.ui.theme(...).\n"
+        "app/app.py:14:9: [theme] rx.ui.Theme takes no option style: left out of the "
+        "theme of UIPlugin. Render it in the page, or wrap the page in "
+        "rx.ui.theme(...).\n"
+        "2 files would change, 2 items to review.\n"
+    )
+    assert migrate.main(["."]) == 0
+    capsys.readouterr()
+    assert _tree(tmp_path) != files
+    assert migrate.main([".", "--check"]) == 0
+    assert capsys.readouterr().out == "0 files would change, 0 items to review.\n"
+
+
+def test_reports_follow_the_allowlist():
+    """The codemod reports every prop difference the parity allowlist records."""
+    entries = allowlist.load().api
+    spacing = [entry for entry in entries if entry.kind == "style"]
+    assert [(entry.component, sorted(entry.names)) for entry in spacing] == [
+        ("*", sorted(_SPACING_SHORTHANDS))
+    ]
+    props = {
+        (entry.component, name)
+        for entry in entries
+        if entry.kind == "prop"
+        for name in entry.names
+    }
+    assert props == {key for key in migrate._PROP_NOTES if key[0].startswith("text")}
+
+
+def test_guide_lists_the_allowlist():
+    """The behaviour differences of the migration guide are those of the allowlist."""
+    text = GUIDE.read_text(encoding="utf-8")
+    start = "<!-- differences: generated by `uv run python scripts/ui_parity.py differences` -->\n"
+    end = "\n\n<!-- end of differences -->"
+    section = text[text.index(start) + len(start) : text.index(end)]
+    assert section == allowlist.differences_markdown(allowlist.load())

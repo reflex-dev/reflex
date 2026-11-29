@@ -1,0 +1,1 @@
+rxconfig.py:9:17: [theme] rx.ui.Theme(appearance=...) colors the components in that appearance, but does not set the color mode of the app: rx.color_mode_cond and the color mode controls still follow it.
