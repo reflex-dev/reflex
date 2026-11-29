@@ -19,8 +19,10 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
 import dataclasses
 import difflib
+import io
 import os
 import re
 import sys
@@ -235,6 +237,18 @@ def _declares(names: tuple[str, ...], prop: str) -> bool:
     return isinstance(owner, type) and prop in owner.get_props()
 
 
+@contextlib.contextmanager
+def _quiet() -> Iterator[None]:
+    """Keep what a probe prints, such as the warnings of a component, out of the report.
+
+    Yields:
+        Nothing: the output inside the block is dropped.
+    """
+    sink = io.StringIO()
+    with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+        yield
+
+
 @cache
 def _builds(names: tuple[str, ...], args: Any) -> bool:
     """Tell whether rx.ui builds a component from its children alone.
@@ -250,7 +264,8 @@ def _builds(names: tuple[str, ...], args: Any) -> bool:
         Whether it builds.
     """
     try:
-        _resolve("reflex_components_ui", names)(*_thaw(args))
+        with _quiet():
+            _resolve("reflex_components_ui", names)(*_thaw(args))
     except Exception:
         return False
     return True
@@ -278,12 +293,13 @@ def _probe(
     from reflex_components_ui.style.lower import StyleError
 
     try:
-        component = _resolve("reflex_components_ui", names)(
-            *_thaw(args), **_thaw(kwargs)
-        )
-        if in_state:
-            with rendering_dynamic_component():
-                component.render()
+        with _quiet():
+            component = _resolve("reflex_components_ui", names)(
+                *_thaw(args), **_thaw(kwargs)
+            )
+            if in_state:
+                with rendering_dynamic_component():
+                    component.render()
     except StyleError as error:
         return str(error)
     except Exception:
