@@ -77,6 +77,11 @@ def control_props(props: dict[str, Any], element: type[Component]) -> dict[str, 
     }
 
 
+# The props of the wrapper of a control bound to state that are its own, not
+# the control's: rx.input and rx.text_area pass them on to it.
+WRAPPER_PROPS = ("debounce_timeout", "force_notify_by_enter", "force_notify_on_blur")
+
+
 class DebouncedControl(DebounceInput):
     """An input or a text area that keeps what is typed while state catches up.
 
@@ -87,18 +92,34 @@ class DebouncedControl(DebounceInput):
     """
 
     @classmethod
-    def create(cls, control: UIComponent) -> Component:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def create(cls, control: UIComponent, **props: Any) -> Component:  # pyright: ignore[reportIncompatibleMethodOverride]
         """Wrap a control that has a value and an ``on_change``.
 
         Args:
             control: The input or the text area.
+            **props: The props of the wrapper itself, from ``WRAPPER_PROPS``.
 
         Returns:
             The control inside the wrapper.
         """
-        component = super().create(control)
+        component = super().create(control, **props)
         component._control = control  # pyright: ignore[reportAttributeAccessIssue]
         return component
+
+    @staticmethod
+    def take_props(props: dict[str, Any]) -> dict[str, Any]:
+        """Take the props of the wrapper out of the props of a control.
+
+        As in rx, they reach the wrapper of a control bound to state, and
+        nothing otherwise.
+
+        Args:
+            props: The props the control is created with.
+
+        Returns:
+            The wrapper's props that were among them.
+        """
+        return {prop: props.pop(prop) for prop in WRAPPER_PROPS if prop in props}
 
     def _render(self) -> CommonTag:
         """Render the wrapper with the class names of the control's styles.
@@ -243,6 +264,7 @@ class TextFieldRoot(UIComponent, elements.Input):
                 Var.create(""),
             )
 
+        wrapper = DebouncedControl.take_props(props)
         own = control_props(props, elements.Input)
         # Marked for the rules of the fields of a date, and without the spell
         # check of the browser unless it is asked for, as in Radix Themes.
@@ -253,7 +275,7 @@ class TextFieldRoot(UIComponent, elements.Input):
         )
         if own.get("value") is not None and own.get("on_change") is not None:
             # create a debounced input if the user requests full control to avoid typing jank
-            control = DebouncedControl.create(control)  # pyright: ignore[reportArgumentType]
+            control = DebouncedControl.create(control, **wrapper)  # pyright: ignore[reportArgumentType]
         if children:
             _place_slots(children)
             props.setdefault("custom_attrs", {})["onPointerDown"] = _FOCUS_FIELD

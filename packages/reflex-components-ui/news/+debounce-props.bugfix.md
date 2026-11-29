@@ -1,0 +1,1 @@
+`rx.ui.input`, `rx.ui.text_field` and `rx.ui.text_area` take `debounce_timeout`, `force_notify_by_enter` and `force_notify_on_blur`, as their `rx` counterparts do: bound to state, they configure the wrapper that keeps what is typed.

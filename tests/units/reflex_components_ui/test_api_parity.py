@@ -14,6 +14,7 @@ import reflex_components_ui
 from reflex_base.components.component import Component, ComponentNamespace
 from reflex_base.event import EventHandler, no_args_event_spec
 from reflex_base.vars.base import Var
+from reflex_components_core.core.debounce import DebounceInput
 from reflex_components_core.el import elements
 from reflex_components_core.el.elements.base import BaseHTML
 from reflex_components_ui.base import UIComponent
@@ -465,6 +466,83 @@ def test_every_tag_as_can_select_has_its_attributes(component: str):
         for tag in sorted(candidate._as_tags)  # pyright: ignore[reportAttributeAccessIssue]
     }
     assert {tag: names for tag, names in missing.items() if names} == {}
+
+
+class ControlState(rx.State):
+    """What a control is bound to."""
+
+    text: str = ""
+
+    @rx.event
+    def set_text(self, text: str):
+        """Follow the control.
+
+        Args:
+            text: Its text.
+        """
+        self.text = text
+
+
+# The props of the wrapper rx puts around a control bound to state that are
+# its own, not the control's, and what each renders as.
+DEBOUNCE_PROPS = {
+    "debounce_timeout": (1000, "debounceTimeout:1000"),
+    "force_notify_by_enter": (True, "forceNotifyByEnter:true"),
+    "force_notify_on_blur": (True, "forceNotifyOnBlur:true"),
+}
+
+
+def _debounce_wrapper(rendered: dict[str, Any]) -> dict[str, Any] | None:
+    """Find the wrapper of a control in a rendered tree.
+
+    Args:
+        rendered: The render of a component.
+
+    Returns:
+        The render of the wrapper, or None.
+    """
+    if rendered.get("name") == "DebounceInput":
+        return rendered
+    for child in rendered.get("children", ()):
+        if (found := _debounce_wrapper(child)) is not None:
+            return found
+    return None
+
+
+def test_the_debounce_props_are_the_wrapper_s_own():
+    copied = {"value", "element", "input_ref", "min_length", "on_change"}
+    assert sorted(set(DebounceInput.get_props()) - copied) == sorted(DEBOUNCE_PROPS)
+
+
+def test_controls_take_the_props_of_the_wrapper_rx_puts_them_in(ui_plugin):
+    """Where rx wraps a control bound to state, rx.ui takes the wrapper's props.
+
+    They are no fields of the rx component: its create passes them on.
+
+    Args:
+        ui_plugin: The configured plugin.
+    """
+    bound = {"value": ControlState.text, "on_change": ControlState.set_text}
+    wrapped = []
+    for component in COMPONENTS:
+        try:
+            reference = resolve(rx, component)(**bound)
+        except Exception:  # A component that needs other arguments.
+            continue
+        if not isinstance(reference, DebounceInput):
+            continue
+        wrapped.append(component)
+        candidate = resolve(reflex_components_ui, component)(
+            **bound, **{prop: value for prop, (value, _) in DEBOUNCE_PROPS.items()}
+        )
+        wrapper = _debounce_wrapper(candidate.render())
+        assert wrapper is not None
+        rendered = {prop.partition(":")[0]: prop for prop in wrapper["props"]}
+        assert [
+            rendered.get(expected.partition(":")[0])
+            for _, expected in DEBOUNCE_PROPS.values()
+        ] == [expected for _, expected in DEBOUNCE_PROPS.values()]
+    assert wrapped == ["input", "text_area", "text_field"]
 
 
 def wrapper(without: str | None = None) -> type[Component]:

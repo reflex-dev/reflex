@@ -139,6 +139,7 @@ class TextArea(UIComponent, elements.Textarea):
         Returns:
             The component.
         """
+        wrapper = DebouncedControl.take_props(props)
         own = control_props(props, elements.Textarea)
         padding = props.pop("padding", None)
         if padding is not None:
@@ -150,7 +151,7 @@ class TextArea(UIComponent, elements.Textarea):
         )
         if own.get("value") is not None and own.get("on_change") is not None:
             # create a debounced input if the user requests full control to avoid typing jank
-            control = DebouncedControl.create(control)  # pyright: ignore[reportArgumentType]
+            control = DebouncedControl.create(control, **wrapper)  # pyright: ignore[reportArgumentType]
         return super().create(control, **props)
 
 
