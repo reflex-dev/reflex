@@ -612,6 +612,13 @@ check = "pixels"
 cells = "long-true@open"
 reason = "A menu taller than the room the viewport leaves scrolls. rx.dropdown_menu draws a scrollbar of its own over the items, always shown, and widens the menu by the room it takes. The menu of rx.ui.dropdown_menu scrolls natively: the browser draws the scrollbar, in the colors of Radix, and decides its shape and when it shows."
 
+[[look]]
+component = "dropdown_menu"
+check = "style"
+cells = "long-true@open"
+properties = ["padding-right", "width"]
+reason = "rx.dropdown_menu widens a menu that scrolls by the room its own scrollbar takes. The scrollbar of rx.ui.dropdown_menu is the browser's, which takes the room it needs itself."
+
 [[contract]]
 component = "dropdown_menu"
 step = "Escape closes only the sub-menu, and a choice in it closes both"

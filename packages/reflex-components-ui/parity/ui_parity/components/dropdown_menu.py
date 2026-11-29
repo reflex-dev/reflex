@@ -134,6 +134,17 @@ def _wait(page: Page, count: int) -> None:
     wait_for_value(page, f"document.querySelectorAll('{SHOWN}').length", count)
 
 
+# Whether each menu of Radix whose items overflow it shows its scrollbar:
+# Radix adds it, and the room Radix Themes leaves for it, once it has measured
+# the items, after the menu has opened.
+_SCROLLBAR_SHOWN = (
+    "[...document.querySelectorAll('.rt-BaseMenuContent')].every(menu => {"
+    " const viewport = menu.querySelector('.rt-ScrollAreaViewport');"
+    " return !viewport || viewport.scrollHeight <= viewport.clientHeight"
+    " || !!menu.querySelector(\".rt-ScrollAreaScrollbar[data-orientation='vertical']\"); })"
+)
+
+
 def open_menu(page: Page, target: Locator, point: Point) -> None:
     """Open a menu from its trigger, and wait for it.
 
@@ -144,6 +155,7 @@ def open_menu(page: Page, target: Locator, point: Point) -> None:
     """
     target.click()
     _wait(page, 1)
+    wait_for_value(page, _SCROLLBAR_SHOWN, True)
     # The pointer is not left on the trigger.
     page.mouse.move(1, 1)
 
