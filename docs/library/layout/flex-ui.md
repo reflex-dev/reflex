@@ -1,13 +1,6 @@
 ---
 components:
   - rx.ui.flex
-
-Flex: |
-  lambda **props: rx.ui.flex(
-      rx.ui.card("Card 1"), rx.ui.card("Card 2"), rx.ui.card("Card 3"),
-      gap="2",
-      **props,
-  )
 ---
 ```python exec
 import reflex as rx

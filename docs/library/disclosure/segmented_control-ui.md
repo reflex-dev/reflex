@@ -2,15 +2,6 @@
 components:
   - rx.ui.segmented_control.root
   - rx.ui.segmented_control.item
-
-SegmentedControlRoot: |
-  lambda **props: rx.ui.segmented_control.root(
-      rx.ui.segmented_control.item("Home", value="home"),
-      rx.ui.segmented_control.item("About", value="about"),
-      rx.ui.segmented_control.item("Test", value="test"),
-      default_value="home",
-      **props,
-  )
 ---
 ```python exec
 import reflex as rx

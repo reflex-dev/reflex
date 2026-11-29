@@ -8,9 +8,6 @@ components:
   - rx.ui.select.item
   - rx.ui.select.label
   - rx.ui.select.separator
-
-HighLevelSelect: |
-  lambda **props: rx.ui.select(["apple", "grape", "pear"], default_value="pear", **props)
 ---
 ```python exec
 import reflex as rx

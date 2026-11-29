@@ -4,12 +4,6 @@ components:
   - rx.ui.theme_panel
   - rx.ui.color_mode.button
   - rx.ui.color_mode.switch
-
-ColorModeIconButton: |
-  lambda **props: rx.ui.color_mode.button(**props)
-
-ColorModeSwitch: |
-  lambda **props: rx.ui.color_mode.switch(**props)
 ---
 ```python exec
 import reflex as rx

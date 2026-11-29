@@ -2,15 +2,6 @@
 components:
   - rx.ui.accordion.root
   - rx.ui.accordion.item
-
-AccordionRoot: |
-  lambda **props: rx.ui.accordion.root(
-      rx.ui.accordion.item(header="First Item", content="The first accordion item's content", value="item_1"),
-      rx.ui.accordion.item(header="Second Item", content="The second accordion item's content", value="item_2"),
-      collapsible=True,
-      style={"width": "300px"},
-      **props,
-  )
 ---
 ```python exec
 import reflex as rx

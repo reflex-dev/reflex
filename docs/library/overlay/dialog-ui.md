@@ -6,17 +6,6 @@ components:
   - rx.ui.dialog.title
   - rx.ui.dialog.description
   - rx.ui.dialog.close
-
-DialogRoot: |
-  lambda **props: rx.ui.dialog.root(
-      rx.ui.dialog.trigger(rx.ui.button("Open Dialog")),
-      rx.ui.dialog.content(
-          rx.ui.dialog.title("Welcome to Reflex!"),
-          rx.ui.dialog.description("This is a dialog component."),
-          rx.ui.dialog.close(rx.ui.button("Close", variant="soft")),
-      ),
-      **props,
-  )
 ---
 ```python exec
 import reflex as rx

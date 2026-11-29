@@ -1,9 +1,6 @@
 ---
 components:
   - rx.ui.badge
-
-Badge: |
-  lambda **props: rx.ui.badge("Basic Badge", **props)
 ---
 ```python exec
 import reflex as rx

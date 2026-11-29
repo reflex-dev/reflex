@@ -1,9 +1,6 @@
 ---
 components:
   - rx.ui.text_area
-
-TextArea: |
-  lambda **props: rx.ui.text_area(placeholder="Type here...", **props)
 ---
 ```python exec
 import reflex as rx

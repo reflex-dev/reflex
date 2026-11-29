@@ -1,9 +1,6 @@
 ---
 components:
   - rx.ui.center
-
-Center: |
-  lambda **props: rx.ui.center(rx.ui.text("Centered"), style={"height": "80px", "border": "1px dashed var(--gray-7)"}, **props)
 ---
 ```python exec
 import reflex as rx

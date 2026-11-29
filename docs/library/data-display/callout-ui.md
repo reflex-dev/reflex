@@ -4,9 +4,6 @@ components:
   - rx.ui.callout.root
   - rx.ui.callout.icon
   - rx.ui.callout.text
-
-Callout: |
-  lambda **props: rx.ui.callout("Basic Callout", icon="info", **props)
 ---
 ```python exec
 import reflex as rx

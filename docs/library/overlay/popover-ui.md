@@ -4,13 +4,6 @@ components:
   - rx.ui.popover.trigger
   - rx.ui.popover.content
   - rx.ui.popover.close
-
-PopoverRoot: |
-  lambda **props: rx.ui.popover.root(
-      rx.ui.popover.trigger(rx.ui.button("Popover")),
-      rx.ui.popover.content(rx.ui.text("Hello from the popover.")),
-      **props,
-  )
 ---
 ```python exec
 import reflex as rx

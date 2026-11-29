@@ -16,13 +16,16 @@ from reflex.components.component import Component
 from reflex.components.radix.primitives.base import RadixPrimitiveComponent
 from reflex.components.radix.themes.base import RadixThemesComponent
 from reflex_components_core.el.elements.base import BaseHTML
-from reflex_components_ui.base import UIComponent
 from reflex_docgen import (
     EventHandlerDocumentation,
     PropDocumentation,
     generate_documentation,
 )
-from reflex_site_shared.components.docs_api import docs_api_cell, docs_api_table
+from reflex_site_shared.components.docs_api import (
+    docs_api_cell,
+    docs_api_row,
+    docs_api_table,
+)
 
 from reflex_docs.docgen_pipeline import (
     get_docgen_toc,
@@ -79,8 +82,9 @@ class PropDocsState(rx.State):
     """Container for dynamic vars used by the prop docs."""
 
 
-# The components whose styling props a page can preview with live controls.
-INTERACTIVE_BASES = (RadixThemesComponent, RadixPrimitiveComponent, UIComponent)
+# The components whose styling props a page can preview with live controls. The
+# rx.ui components share the props of these and list them in a compact table.
+INTERACTIVE_BASES = (RadixThemesComponent, RadixPrimitiveComponent)
 
 EXCLUDED_COMPONENTS = [
     "Theme",
@@ -1059,6 +1063,83 @@ def component_docs(
     )
 
 
+_COMPACT_CODE_CLASS = "code-style text-xs [overflow-wrap:anywhere]"
+_COMPACT_TEXT_CLASS = "text-sm leading-6 text-muted-foreground"
+
+
+def compact_props_table(props: Sequence[PropDocumentation]) -> rx.Component:
+    """Render a component's props as plain text cells.
+
+    It lists what ``props_table`` does, without the controls and the expandable
+    type cells, so a page that repeats a reference documented elsewhere costs
+    a few elements per prop.
+
+    Args:
+        props: The props to list, in display order. Event triggers are skipped.
+
+    Returns:
+        The props table.
+    """
+    rows = []
+    for prop in props:
+        if prop.name.startswith("on_"):
+            continue
+        type_ = prop.type
+        if safe_issubclass(get_origin(type_), rx.Var):
+            type_ = get_args(type_)[0]
+        default = f" Defaults to {prop.default_value}." if prop.default_value else ""
+        rows.append(
+            docs_api_row(
+                docs_api_cell(
+                    rx.el.code(prop.name, class_name=_COMPACT_CODE_CLASS), "w-[20%]"
+                ),
+                docs_api_cell(
+                    rx.el.code(_type_label(type_), class_name=_COMPACT_CODE_CLASS),
+                    "w-[25%]",
+                ),
+                docs_api_cell(
+                    rx.el.span(
+                        f"{prop.description or ''}{default}",
+                        class_name=_COMPACT_TEXT_CLASS,
+                    ),
+                    "w-[55%]",
+                ),
+            )
+        )
+    return docs_api_table(*rows)
+
+
+def compact_component_docs(
+    component_tuple: tuple[type[Component], str],
+) -> rx.Component:
+    """Generate the compact API reference of one component.
+
+    Args:
+        component_tuple: The component class and its public name.
+
+    Returns:
+        The component's heading, description, props and the count of the HTML
+        attributes it takes.
+    """
+    component, name = component_tuple
+    doc = generate_documentation(component)
+    own, global_props = split_props(component, doc.props)
+    return rx.box(
+        h3_comp(text=name),
+        rx.box(render_markdown(doc.description or ""), class_name="pb-2"),
+        compact_props_table(own)
+        if any(not prop.name.startswith("on_") for prop in own)
+        else rx.el.p("No component specific props.", class_name=_COMPACT_TEXT_CLASS),
+        rx.el.p(
+            f"Also accepts the {len(global_props)} global HTML attributes.",
+            class_name="mb-4 " + _COMPACT_TEXT_CLASS,
+        )
+        if global_props
+        else rx.fragment(),
+        class_name="pb-6 w-full text-left",
+    )
+
+
 def api_reference_toc(names: Sequence[str], has_shared: bool) -> list[tuple[int, str]]:
     """List the on-page TOC entries of a library page's API reference.
 
@@ -1236,12 +1317,18 @@ def library_page(
     Returns:
         A function that renders the page, for ``docpage``.
     """
-    shared = shared_html_props([item[0] for item in component_list[1:]])
-    components = [
-        component_docs(component_tuple, previews, shared)
-        for component_tuple in component_list[1:]
-    ]
     names = [item[1] for item in component_list[1:]]
+    if current == "ui":
+        # The props are the rx components', which the parity tests hold equal
+        # but for the listed differences: list them without controls.
+        shared: tuple[PropDocumentation, ...] = ()
+        components = [compact_component_docs(item) for item in component_list[1:]]
+    else:
+        shared = shared_html_props([item[0] for item in component_list[1:]])
+        components = [
+            component_docs(component_tuple, previews, shared)
+            for component_tuple in component_list[1:]
+        ]
 
     def page():
         toc = get_docgen_toc(actual_path)
@@ -1289,7 +1376,6 @@ def multi_docs(
     description: str | None = None,
     image: str | None = None,
     variant_component_lists: dict[str, list] | None = None,
-    variant_previews: dict[str, dict[str, str]] | None = None,
     variant_descriptions: dict[str, str | None] | None = None,
     source: str | None = None,
 ):
@@ -1307,8 +1393,6 @@ def multi_docs(
         variant_component_lists: The components of each variant page that has
             its own, by file suffix; a Low Level page without them documents
             the main page's.
-        variant_previews: The preview factories of each variant page that has
-            its own, by file suffix; the main page's otherwise.
         variant_descriptions: The meta description of each variant page that
             has its own prose, by file suffix.
         source: The main page's markdown, when the caller has read it.
@@ -1317,7 +1401,6 @@ def multi_docs(
         The main page, or a tuple of it and its variant pages.
     """
     variant_component_lists = variant_component_lists or {}
-    variant_previews = variant_previews or {}
     variant_descriptions = variant_descriptions or {}
     present = [
         variant
@@ -1374,7 +1457,7 @@ def multi_docs(
                     path,
                     library_variant_path(virtual_path, suffix),
                     variant_actual,
-                    variant_previews.get(suffix, previews),
+                    previews,
                     variant_list,
                     segment,
                     segments,

@@ -5,9 +5,6 @@ components:
   - rx.ui.radio_group.item
   - rx.ui.radio_cards.root
   - rx.ui.radio_cards.item
-
-HighLevelRadioGroup: |
-  lambda **props: rx.ui.radio_group(["1", "2", "3", "4", "5"], **props)
 ---
 ```python exec
 import reflex as rx

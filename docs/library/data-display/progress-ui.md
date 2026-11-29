@@ -1,9 +1,6 @@
 ---
 components:
   - rx.ui.progress
-
-Progress: |
-  lambda **props: rx.ui.progress(value=50, **props)
 ---
 ```python exec
 import reflex as rx

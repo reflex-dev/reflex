@@ -1,14 +1,6 @@
 ---
 components:
   - rx.ui.grid
-
-Grid: |
-  lambda **props: rx.ui.grid(
-      *[rx.ui.card(f"Card {i}") for i in range(1, 7)],
-      columns="3",
-      gap="2",
-      **props,
-  )
 ---
 ```python exec
 import reflex as rx

@@ -5,9 +5,6 @@ components:
   - rx.ui.checkbox_group.item
   - rx.ui.checkbox_cards.root
   - rx.ui.checkbox_cards.item
-
-HighLevelCheckbox: |
-  lambda **props: rx.ui.checkbox("Basic Checkbox", **props)
 ---
 ```python exec
 import reflex as rx

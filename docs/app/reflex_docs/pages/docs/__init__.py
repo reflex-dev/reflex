@@ -481,7 +481,6 @@ def handle_library_doc(
     previews = get_previews_from_frontmatter(actual_path)
     image = get_image_from_frontmatter(actual_path)
     variant_component_lists: dict[str, list] = {}
-    variant_previews: dict[str, dict[str, str]] = {}
     variant_descriptions: dict[str, str | None] = {}
     for suffix, *_ in LIBRARY_VARIANTS:
         variant_path = library_variant_path(actual_path, suffix)
@@ -492,9 +491,8 @@ def handle_library_doc(
             *get_components_from_frontmatter(variant_path),
         ]
         if suffix == UI_VARIANT:
-            # An rx.ui page has examples and prose of its own; a Low Level page
-            # shares the main page's previews and description.
-            variant_previews[suffix] = get_previews_from_frontmatter(variant_path)
+            # An rx.ui page has prose of its own; a Low Level page shares the
+            # main page's description.
             variant_source, variant_document = _read_document(variant_path)
             variant_descriptions[suffix] = (
                 extract_doc_description(
@@ -539,7 +537,6 @@ def handle_library_doc(
         component_list=clist,
         title=display_title,
         variant_component_lists=variant_component_lists,
-        variant_previews=variant_previews,
         variant_descriptions=variant_descriptions,
         description=description,
         image=image,

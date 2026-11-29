@@ -1,13 +1,6 @@
 ---
 components:
   - rx.ui.scroll_area
-
-ScrollArea: |
-  lambda **props: rx.ui.scroll_area(
-      rx.ui.text("Three fundamental aspects of typography are legibility, readability, and aesthetics. " * 8),
-      style={"height": "120px", "width": "300px"},
-      **props,
-  )
 ---
 ```python exec
 import reflex as rx

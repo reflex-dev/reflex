@@ -7,21 +7,6 @@ components:
   - rx.ui.alert_dialog.description
   - rx.ui.alert_dialog.action
   - rx.ui.alert_dialog.cancel
-
-AlertDialogRoot: |
-  lambda **props: rx.ui.alert_dialog.root(
-      rx.ui.alert_dialog.trigger(rx.ui.button("Revoke access")),
-      rx.ui.alert_dialog.content(
-          rx.ui.alert_dialog.title("Revoke access"),
-          rx.ui.alert_dialog.description("Are you sure?"),
-          rx.ui.flex(
-              rx.ui.alert_dialog.cancel(rx.ui.button("Cancel", variant="soft")),
-              rx.ui.alert_dialog.action(rx.ui.button("Revoke", color_scheme="red")),
-              gap="3",
-          ),
-      ),
-      **props,
-  )
 ---
 ```python exec
 import reflex as rx

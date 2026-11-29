@@ -1,15 +1,6 @@
 ---
 components:
   - rx.ui.inset
-
-Inset: |
-  lambda **props: rx.ui.card(
-      rx.ui.inset(
-          rx.image(src="https://web.reflex-assets.dev/other/reflex_banner.png", alt="Reflex banner image", width="100%", height="auto"),
-          **props,
-      ),
-      style={"max_width": "320px"},
-  )
 ---
 ```python exec
 import reflex as rx

@@ -2,9 +2,6 @@
 components:
   - rx.ui.input
   - rx.ui.input.slot
-
-TextFieldRoot: |
-  lambda **props: rx.ui.input(placeholder="Search the docs", **props)
 ---
 ```python exec
 import reflex as rx

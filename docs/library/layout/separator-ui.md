@@ -1,9 +1,6 @@
 ---
 components:
   - rx.ui.separator
-
-Separator: |
-  lambda **props: rx.ui.separator(**props)
 ---
 ```python exec
 import reflex as rx

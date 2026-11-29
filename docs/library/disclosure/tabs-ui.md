@@ -4,18 +4,6 @@ components:
   - rx.ui.tabs.list
   - rx.ui.tabs.trigger
   - rx.ui.tabs.content
-
-TabsRoot: |
-  lambda **props: rx.ui.tabs.root(
-      rx.ui.tabs.list(
-          rx.ui.tabs.trigger("Tab 1", value="tab1"),
-          rx.ui.tabs.trigger("Tab 2", value="tab2"),
-      ),
-      rx.ui.tabs.content(rx.ui.text("item on tab 1"), value="tab1"),
-      rx.ui.tabs.content(rx.ui.text("item on tab 2"), value="tab2"),
-      default_value="tab1",
-      **props,
-  )
 ---
 ```python exec
 import reflex as rx

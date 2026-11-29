@@ -1,9 +1,6 @@
 ---
 components:
   - rx.ui.card
-
-Card: |
-  lambda **props: rx.ui.card("Basic Card", **props)
 ---
 ```python exec
 import reflex as rx

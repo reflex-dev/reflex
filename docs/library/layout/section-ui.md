@@ -1,9 +1,6 @@
 ---
 components:
   - rx.ui.section
-
-Section: |
-  lambda **props: rx.ui.section(rx.ui.heading("Section", size="4", as_="h3"), **props)
 ---
 ```python exec
 import reflex as rx

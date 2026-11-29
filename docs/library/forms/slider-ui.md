@@ -1,9 +1,6 @@
 ---
 components:
   - rx.ui.slider
-
-Slider: |
-  lambda **props: rx.ui.slider(default_value=40, style={"width": "300px"}, **props)
 ---
 ```python exec
 import reflex as rx

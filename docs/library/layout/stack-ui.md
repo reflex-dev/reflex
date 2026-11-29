@@ -3,15 +3,6 @@ components:
   - rx.ui.stack
   - rx.ui.hstack
   - rx.ui.vstack
-
-Stack: |
-  lambda **props: rx.ui.stack(rx.ui.card("Card 1"), rx.ui.card("Card 2"), rx.ui.card("Card 3"), **props)
-
-HStack: |
-  lambda **props: rx.ui.hstack(rx.ui.card("Card 1"), rx.ui.card("Card 2"), rx.ui.card("Card 3"), **props)
-
-VStack: |
-  lambda **props: rx.ui.vstack(rx.ui.card("Card 1"), rx.ui.card("Card 2"), rx.ui.card("Card 3"), **props)
 ---
 ```python exec
 import reflex as rx

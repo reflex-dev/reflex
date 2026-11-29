@@ -8,16 +8,6 @@ components:
   - rx.ui.dropdown_menu.sub
   - rx.ui.dropdown_menu.sub_trigger
   - rx.ui.dropdown_menu.sub_content
-
-DropdownMenuRoot: |
-  lambda **props: rx.ui.dropdown_menu.root(
-      rx.ui.dropdown_menu.trigger(rx.ui.button("Options", variant="soft")),
-      rx.ui.dropdown_menu.content(
-          rx.ui.dropdown_menu.item("Edit"),
-          rx.ui.dropdown_menu.item("Duplicate"),
-      ),
-      **props,
-  )
 ---
 ```python exec
 import reflex as rx

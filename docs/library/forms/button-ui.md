@@ -2,12 +2,6 @@
 components:
   - rx.ui.button
   - rx.ui.icon_button
-
-Button: |
-  lambda **props: rx.ui.button("Basic Button", **props)
-
-IconButton: |
-  lambda **props: rx.ui.icon_button(rx.icon("heart"), aria_label="Like", **props)
 ---
 
 ```python exec

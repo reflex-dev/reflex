@@ -1,9 +1,6 @@
 ---
 components:
   - rx.ui.tooltip
-
-Tooltip: |
-  lambda **props: rx.ui.tooltip(rx.ui.button("Hover over me"), content="This is the tooltip content.", **props)
 ---
 ```python exec
 import reflex as rx

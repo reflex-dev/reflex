@@ -3,13 +3,6 @@ components:
   - rx.ui.hover_card.root
   - rx.ui.hover_card.trigger
   - rx.ui.hover_card.content
-
-HoverCardRoot: |
-  lambda **props: rx.ui.hover_card.root(
-      rx.ui.hover_card.trigger(rx.ui.link("Hover over me", href="#")),
-      rx.ui.hover_card.content(rx.ui.text("This is the hover card.")),
-      **props,
-  )
 ---
 ```python exec
 import reflex as rx

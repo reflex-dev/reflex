@@ -3,6 +3,7 @@
 import importlib
 import tomllib
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -230,3 +231,51 @@ def test_library_variant_suffix(doc, expected):
     from reflex_docs.pages.docs import library_variant_suffix
 
     assert library_variant_suffix(doc) == expected
+
+
+def _cell_texts(component) -> list[list[str]]:
+    """Collect the text of each cell of each body row of a rendered table."""
+    rows = []
+
+    def texts(node) -> list[str]:
+        if (contents := getattr(node, "contents", None)) is not None:
+            return [contents._var_value]
+        return [text for child in node.children for text in texts(child)]
+
+    def walk(node):
+        if getattr(node, "tag", None) == "tbody":
+            rows.extend(
+                ["".join(texts(cell)) for cell in row.children] for row in node.children
+            )
+            return
+        for child in getattr(node, "children", ()):
+            walk(child)
+
+    walk(component)
+    return rows
+
+
+def test_compact_props_table_lists_props_without_triggers():
+    import reflex as rx
+    from reflex_docgen import PropDocumentation
+
+    from reflex_docs.pages.docs.component import compact_props_table
+
+    props = [
+        PropDocumentation(
+            name="size",
+            type=rx.Var[Literal["1", "2"]],
+            description="Button size.",
+            default_value='"2"',
+        ),
+        PropDocumentation(
+            name="on_click", type=rx.Var[str], description=None, default_value=None
+        ),
+        PropDocumentation(
+            name="loading", type=rx.Var[bool], description=None, default_value=None
+        ),
+    ]
+    assert _cell_texts(compact_props_table(props)) == [
+        ["size", 'Literal["1", "2"]', 'Button size. Defaults to "2".'],
+        ["loading", "bool", ""],
+    ]

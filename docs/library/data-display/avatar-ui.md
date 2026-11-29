@@ -1,9 +1,6 @@
 ---
 components:
   - rx.ui.avatar
-
-Avatar: |
-  lambda **props: rx.ui.avatar(fallback="RX", **props)
 ---
 ```python exec
 import reflex as rx

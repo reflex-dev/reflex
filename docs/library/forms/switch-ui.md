@@ -1,9 +1,6 @@
 ---
 components:
   - rx.ui.switch
-
-Switch: |
-  lambda **props: rx.ui.switch(**props)
 ---
 ```python exec
 import reflex as rx
