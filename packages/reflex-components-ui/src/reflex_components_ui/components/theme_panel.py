@@ -16,7 +16,7 @@ from reflex_base.components.tags import CommonTag
 from reflex_base.plugins import get_plugin
 from reflex_base.style import Style
 from reflex_base.utils.imports import ImportDict
-from reflex_base.vars.base import Var, VarData
+from reflex_base.vars.base import Var
 from reflex_components_core.el import elements
 
 from reflex_components_ui import _radix_tokens, tokens
@@ -825,7 +825,9 @@ class ThemePanel(UIComponent):
 
     tag = "div"
 
-    default_open: Var[bool] = field(doc="Whether the panel is open. Defaults to False.")
+    default_open: Var[bool] = field(
+        doc="Whether the panel is open when the page loads. Defaults to True."
+    )
 
     @classmethod
     def create(cls, *children, **props) -> Component:
@@ -847,14 +849,12 @@ class ThemePanel(UIComponent):
         tables = theme_panel_tables().classes
         ref = Var(
             f"((panel) => themePanel(panel, {tables}, {json.dumps(theme.gray_color)}))",
-            _var_data=VarData.merge(
-                script("theme-panel", "themePanel")._get_all_var_data()
-            ),
+            _var_data=script("theme-panel", "themePanel")._get_all_var_data(),
         )
         inert = (
             not default_open
             if isinstance(default_open, bool)
-            else Var.create(default_open).bool().__invert__()
+            else ~Var.create(default_open).bool()
         )
         shortcut = box(
             tooltip(
