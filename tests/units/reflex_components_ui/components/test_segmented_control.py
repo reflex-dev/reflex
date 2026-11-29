@@ -12,17 +12,6 @@ from reflex_components_ui.style import StyleError
 import reflex as rx
 from tests.units.reflex_components_ui.render import tree
 
-# The keys of Radix the control adds to UI SDK's: Enter, Home and End.
-KEYS = (
-    "onKeyDown:((event) => { const item = event.target.closest('[role=radio]'); if "
-    "(!item || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return; "
-    'if (event.key === "Enter") { event.preventDefault(); item.click(); return; } if '
-    '(event.key !== "Home" && event.key !== "End") return; const items = '
-    "event.currentTarget.querySelectorAll('[role=radio]:not(:disabled)'); "
-    'event.preventDefault(); items[event.key === "Home" ? 0 : items.length - '
-    "1]?.focus(); })"
-)
-
 # What the control does with a change UI SDK asks for when nothing hears it:
 # it refuses the one of the arrow keys.
 REFUSES = (
@@ -99,7 +88,6 @@ def test_segmented_control(ui_plugin: UIPlugin):
             ),
             'defaultValue:"2"',
             'id:"views"',
-            KEYS,
             REFUSES,
             "ref:ref_views",
         ],
@@ -174,7 +162,6 @@ def test_segmented_control_bound_to_state(ui_plugin: UIPlugin):
     )
     assert control.render()["props"] == [
         "className:sx_ee26394550_c",
-        KEYS,
         (
             'onValueChange:((value, details) => { if (details?.reason === "list-navigation") '
             "{ details.cancel(); return; } (((_ev_0) => (addEvents([(ReflexEvent("

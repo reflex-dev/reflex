@@ -148,6 +148,7 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - behaviour, `rx.ui`, "opens and closes an item with JavaScript disabled": rx.accordion and rx.ui.accordion are opened by JavaScript: until the page has hydrated, a press on a header does nothing.
 - behaviour, `rx.ui`, "the arrow keys, Home and End move between the headers": Tab and Shift+Tab move between the headers of rx.ui.accordion, and Enter and Space open and close an item: UI SDK gives the headers no arrow keys, which the accordion pattern of ARIA leaves optional. rx.accordion also moves between its headers with the arrow keys, Home and End, and `orientation` says which arrow keys do.
 - behaviour, `rx`, "opens and closes an item with JavaScript disabled": rx.accordion and rx.ui.accordion are opened by JavaScript: until the page has hydrated, a press on a header does nothing.
+- behaviour, `rx.ui`, "Tab stops on every header, and not on a disabled one": UI SDK keeps the header of a disabled item of rx.ui.accordion focusable, and says it is disabled with `aria-disabled`, so that a screen reader finds it: Tab stops on it, and pressing it opens nothing. rx.accordion disables the button of the header, which Tab passes.
 
 ### alert_dialog
 
@@ -305,6 +306,8 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 
 - behaviour, `rx.ui`, "chooses an item with JavaScript disabled": The items of rx.segmented_control and rx.ui.segmented_control are buttons that JavaScript makes radio buttons: until the page has hydrated, a click does nothing.
 - behaviour, `rx`, "chooses an item with JavaScript disabled": The items of rx.segmented_control and rx.ui.segmented_control are buttons that JavaScript makes radio buttons: until the page has hydrated, a click does nothing.
+- behaviour, `rx.ui`, "the arrow keys, Home and End move the focus without choosing": The items of rx.ui.segmented_control are a group of radio buttons of UI SDK, which the arrow keys move through; Home and End do nothing there. rx.segmented_control, a group of toggle buttons, goes to the first and the last item with Home and End.
+- behaviour, `rx.ui`, "Space, Enter and a click choose an item, and say so": Space and a click choose an item of rx.ui.segmented_control, a radio button of UI SDK, and Enter does not, as the radio pattern of ARIA has it. rx.segmented_control, a group of toggle buttons, chooses an item with Enter too.
 
 ### select
 

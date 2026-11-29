@@ -36,19 +36,6 @@ from reflex_components_ui.themes import LiteralAccentColor
 
 _LIBRARY = entry("segmented-control")
 
-# The keys of an item of Radix that UI SDK, whose items are radio buttons,
-# does not have: Enter chooses the item, as Space does, and Home and End go
-# to the first and the last one. The arrow keys are UI SDK's.
-_KEYS = Var(
-    "((event) => { const item = event.target.closest('[role=radio]');"
-    " if (!item || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;"
-    ' if (event.key === "Enter") { event.preventDefault(); item.click(); return; }'
-    ' if (event.key !== "Home" && event.key !== "End") return;'
-    " const items = event.currentTarget.querySelectorAll('[role=radio]:not(:disabled)');"
-    " event.preventDefault();"
-    ' items[event.key === "Home" ? 0 : items.length - 1]?.focus(); })'
-)
-
 
 class SegmentedControlRoot(SDKPart):
     """Root element for a SegmentedControl component."""
@@ -183,13 +170,9 @@ class SegmentedControlRoot(SDKPart):
             props: The props to render (if None, then use get_props).
 
         Returns:
-            The tag, which hears a change of its value and the keys of Radix.
+            The tag, which hears a change of its value.
         """
-        return (
-            super()
-            ._render(props)
-            .add_props(onValueChange=self._on_value_change, onKeyDown=_KEYS)
-        )
+        return super()._render(props).add_props(onValueChange=self._on_value_change)
 
 
 def _value_of(foreach: Foreach, element: Var) -> Var:

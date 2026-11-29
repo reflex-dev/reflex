@@ -17,7 +17,7 @@ from reflex_base.event import EventHandler
 from reflex_base.vars.base import LiteralVar, Var, VarData
 from reflex_components_lucide.icon import Icon
 
-from reflex_components_ui.components._group import choose, descendants, either, literal
+from reflex_components_ui.components._group import choose, descendants, literal
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.props import style_before
 from reflex_components_ui.style import ComponentStyles
@@ -535,34 +535,6 @@ class AccordionTrigger(AccordionPart):
     """An accordion component."""
 
     tag = "AccordionTrigger"
-
-    def _join(self, accordion: AccordionRoot, item: AccordionItem) -> None:
-        """Take the look of the accordion, and whether the item is disabled.
-
-        Args:
-            accordion: The accordion the trigger is in.
-            item: The item the trigger is in.
-        """
-        super()._join(accordion, item)
-        # Tab passes the trigger of a disabled item, as in Radix: UI SDK
-        # keeps it focusable.
-        disabled = either(accordion.disabled, item.disabled)
-        self._skipped: Any = (
-            None if disabled is None else choose(literal(disabled), -1, None)
-        )
-
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the trigger.
-
-        Args:
-            props: The props to render (if None, then use get_props).
-
-        Returns:
-            The tag, out of the order of Tab when its item is disabled.
-        """
-        tag = super()._render(props)
-        skipped = getattr(self, "_skipped", None)
-        return tag if skipped is None else tag.add_props(tabIndex=skipped)
 
     styles: ClassVar[ComponentStyles] = ACCORDION_TRIGGER
 

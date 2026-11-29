@@ -38,8 +38,7 @@ def test_accordion(ui_plugin: UIPlugin):
 
     A single accordion hands UI SDK the value of its open item in a list,
     and its open item stays open unless it is collapsible, as in Radix. A
-    trigger without a header is given one, and Tab passes the trigger of a
-    disabled item.
+    trigger without a header is given one.
     """
     accordion = rx.ui.accordion
     component = accordion.root(
@@ -80,7 +79,7 @@ def test_accordion(ui_plugin: UIPlugin):
                     (
                         "AccordionHeader",
                         [header],
-                        [("AccordionTrigger", [trigger, "tabIndex:-1"], ['"Two"'])],
+                        [("AccordionTrigger", [trigger], ['"Two"'])],
                     ),
                     ("AccordionPanel", [panel], ['"2"']),
                 ],
@@ -147,7 +146,7 @@ class AccordionState(rx.State):
 
 
 def test_accordion_bound_to_state(ui_plugin: UIPlugin):
-    """A multiple accordion bound to state hands UI SDK its list, and hands over the list UI SDK says; a disabled one takes its triggers out of the order of Tab."""
+    """A multiple accordion bound to state hands UI SDK its list, and hands over the list UI SDK says."""
     name = AccordionState.get_full_name()
     accordion = rx.ui.accordion
     component = accordion.root(
@@ -171,10 +170,6 @@ def test_accordion_bound_to_state(ui_plugin: UIPlugin):
             "({  }))))"
         ),
         f"value:(Array.isArray({open_}) ? {open_} : ({open_} ? [{open_}] : []))",
-    ]
-    assert rendered[2][0][2][0][2][0][1] == [
-        'className:"AccordionTrigger " + sx_4a120e8568_c',
-        f"tabIndex:({AccordionState.off!s} ? -1 : null)",
     ]
 
 
