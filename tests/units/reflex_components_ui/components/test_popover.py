@@ -324,13 +324,13 @@ def test_popover_has_four_sides():
         (
             lambda: rx.ui.popover.trigger("Open"),
             (
-                "rx.ui.popover_trigger: it is rendered as its child, so it needs exactly "
+                "rx.ui.popover.trigger: it is rendered as its child, so it needs exactly "
                 "one child that is an element, such as a button."
             ),
         ),
         (
             lambda: rx.ui.popover.content(side="above"),  # pyright: ignore[reportArgumentType]
-            'rx.ui.popover_content: unknown side "above". The values are '
+            'rx.ui.popover.content: unknown side "above". The values are '
             + ", ".join(f'"{side}"' for side in SIDES)
             + ".",
         ),

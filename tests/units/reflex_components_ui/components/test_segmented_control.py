@@ -478,7 +478,7 @@ def test_segmented_control_unknown_variant(ui_plugin: UIPlugin):
         rx.ui.segmented_control.root(variant="soft")  # pyright: ignore[reportArgumentType]
     assert (
         str(error.value)
-        == 'rx.ui.segmented_control_root: unknown variant "soft". The values are "classic", "surface".'
+        == 'rx.ui.segmented_control.root: unknown variant "soft". The values are "classic", "surface".'
     )
 
 

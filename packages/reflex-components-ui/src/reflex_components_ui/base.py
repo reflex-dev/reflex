@@ -11,7 +11,11 @@ from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, ClassVar, Literal
 
 from reflex_base import breakpoints
-from reflex_base.components.component import BaseComponent, Component
+from reflex_base.components.component import (
+    BaseComponent,
+    Component,
+    ComponentNamespace,
+)
 from reflex_base.components.dynamic import is_rendering_dynamic_component
 from reflex_base.components.tags import CommonTag
 from reflex_base.constants.compiler import SPECIAL_ATTRS
@@ -166,6 +170,60 @@ def _combine(styles: list[Mapping[str, Any]]) -> Mapping[str, Any]:
     return combined
 
 
+@functools.cache
+def _public_names() -> dict[type, str]:
+    """Name each component class as an app creates it, in rx.ui.
+
+    A class an app creates by several names, such as ``text_field`` and
+    ``text_field.root``, is named by the one that spells its class name, else
+    by the shortest.
+
+    Returns:
+        The name, such as ``rx.ui.text.em``, by class.
+    """
+    import reflex_components_ui
+
+    names: dict[type, list[str]] = {}
+    for name in reflex_components_ui.__all__:
+        value = getattr(reflex_components_ui, name)
+        factories: list[tuple[str, Any]] = []
+        if isinstance(value, types.MethodType):
+            factories.append((name, value))
+        elif isinstance(value, ComponentNamespace):
+            if callable(value):
+                factories.append((name, value.__call__))
+            factories.extend(
+                (f"{name}.{member}", getattr(value, member))
+                for member in dir(value)
+                if not member.startswith("_")
+                and isinstance(getattr(value, member), types.MethodType)
+            )
+        for public, factory in factories:
+            owner = getattr(factory, "__self__", None)
+            if isinstance(owner, type):
+                names.setdefault(owner, []).append(public)
+    return {
+        cls: "rx.ui." + _preferred(format.to_snake_case(cls.__name__), candidates)
+        for cls, candidates in names.items()
+    }
+
+
+def _preferred(snake: str, candidates: list[str]) -> str:
+    """Choose the name of a class among those an app creates it by.
+
+    Args:
+        snake: The class name in snake_case.
+        candidates: The names, such as ``text_field.root``.
+
+    Returns:
+        The one that spells the class name, else the shortest.
+    """
+    return min(
+        candidates,
+        key=lambda public: (public.replace(".", "_") != snake, len(public), public),
+    )
+
+
 class UIComponent(Component):
     """A component that renders a plain element styled through StyleX.
 
@@ -195,6 +253,10 @@ class UIComponent(Component):
     # component, as Radix Themes falls back to its default.
     _as_tags: ClassVar[frozenset[str]] = frozenset()
 
+    # The name an app creates an element by that it does not create alone,
+    # such as the textarea of ``text_area``, for its errors.
+    _named_as: ClassVar[str | None] = None
+
     # Whether an rx.ui child rendered in place of the element has its styles
     # merged into the ones of the element. Otherwise each declares its own,
     # and the child has the class names of both.
@@ -221,9 +283,15 @@ class UIComponent(Component):
         """Get the name an app refers to the component by.
 
         Returns:
-            The name, such as ``rx.ui.box``.
+            The name, such as ``rx.ui.box`` or ``rx.ui.text.em``. The rx
+            component of the same name drops ``.ui``. An element an app
+            does not create by name is named after the component it is part
+            of, or else after its class.
         """
-        return f"rx.ui.{format.to_snake_case(cls.__name__)}"
+        public = _public_names().get(cls)
+        if public is not None:
+            return public
+        return f"rx.ui.{cls._named_as or format.to_snake_case(cls.__name__)}"
 
     @classmethod
     @functools.cache

@@ -768,6 +768,6 @@ def test_accordion_refuses_a_variant_it_does_not_have(ui_plugin: UIPlugin):
     with pytest.raises(StyleError) as error:
         rx.ui.accordion.root(variant="loud")  # pyright: ignore[reportArgumentType]
     assert str(error.value) == (
-        'rx.ui.accordion_root: unknown variant "loud". The values are "classic", '
+        'rx.ui.accordion.root: unknown variant "loud". The values are "classic", '
         '"soft", "surface", "outline", "ghost".'
     )

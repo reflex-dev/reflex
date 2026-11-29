@@ -25,6 +25,8 @@ class TextAreaInput(UIComponent, elements.Textarea):
 
     tag = "textarea"
 
+    _named_as: ClassVar[str | None] = "text_area"
+
     styles: ClassVar[ComponentStyles] = TEXT_AREA_INPUT
 
     @classmethod

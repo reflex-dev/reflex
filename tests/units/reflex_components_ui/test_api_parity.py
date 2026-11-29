@@ -395,12 +395,12 @@ ARGUMENTS: dict[str, tuple[Any, ...]] = {
 # The element that takes the styles of a component that is not one element,
 # and that an error names, where it is not the one the component is named for.
 STYLED = {
-    "callout": "rx.ui.callout_root",
+    "callout": "rx.ui.callout.root",
     "checkbox": "rx.ui.checkbox",
-    "context_menu.radio": "rx.ui.radio_group_root",
-    "radio": "rx.ui.radio_group_root",
-    "radio_group": "rx.ui.radio_group_root",
-    "select": "rx.ui.select_root",
+    "context_menu.radio": "rx.ui.radio_group.root",
+    "radio": "rx.ui.radio_group.root",
+    "radio_group": "rx.ui.radio_group.root",
+    "select": "rx.ui.select.root",
 }
 
 # The components rx.ui does not style: an icon and a portal, which pass what
@@ -415,7 +415,6 @@ NO_PROPS = ("color_mode.icon",)
 # The element that takes a style key, where it is not the one STYLED names.
 STYLED_BY_KEY = {
     ("checkbox", "gap"): "rx.ui.flex",
-    ("text_area", "padding"): "rx.ui.text_area_input",
 }
 
 
@@ -720,3 +719,23 @@ def test_type_shape_ignores_where_a_type_is_defined_and_its_order():
 def test_component_class_reads_a_factory_and_a_namespace():
     assert component_class(rx.ui.box) is Box
     assert component_class(rx.select).__name__ == "HighLevelSelect"
+
+
+@pytest.mark.parametrize("component", COMPONENTS)
+def test_errors_name_the_component_and_its_rx_counterpart_as_an_app_writes_them(
+    component: str,
+):
+    """The name of a component in its errors is a public name, in both namespaces.
+
+    Args:
+        component: The name of the component.
+    """
+    cls = component_class(resolve(reflex_components_ui, component))
+    if not issubclass(cls, UIComponent):
+        return
+    # The stub of the base class leaves its private members out.
+    shown = cls._display_name()  # pyright: ignore[reportAttributeAccessIssue]
+    assert shown.startswith("rx.ui.")
+    public = shown.removeprefix("rx.ui.")
+    assert component_class(resolve(reflex_components_ui, public)) is cls
+    resolve(rx, public)

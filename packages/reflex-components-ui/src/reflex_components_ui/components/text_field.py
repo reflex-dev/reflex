@@ -138,6 +138,8 @@ class TextFieldInput(UIComponent, elements.Input):
 
     tag = "input"
 
+    _named_as: ClassVar[str | None] = "input"
+
     styles: ClassVar[ComponentStyles] = TEXT_FIELD_INPUT
 
     def _post_init(self, *args, **kwargs):

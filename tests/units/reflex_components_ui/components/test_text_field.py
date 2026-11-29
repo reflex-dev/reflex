@@ -611,7 +611,7 @@ def test_text_field_unknown_variant(ui_plugin: UIPlugin):
         rx.ui.input(variant="solid")  # pyright: ignore[reportArgumentType]
     assert (
         str(error.value)
-        == 'rx.ui.text_field_root: unknown variant "solid". The values are "classic", "surface", "soft".'
+        == 'rx.ui.input: unknown variant "solid". The values are "classic", "surface", "soft".'
     )
 
 
