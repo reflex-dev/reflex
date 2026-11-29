@@ -11,7 +11,11 @@ from typing import Any
 import pytest
 from reflex_base.config import get_config
 from reflex_i18n import I18nPlugin, PathPrefixRouting, t
-from reflex_i18n.config import I18nConfig, set_active_i18n_config
+from reflex_i18n.config import (
+    I18nConfig,
+    get_active_i18n_config,
+    set_active_i18n_config,
+)
 from reflex_i18n.format import _SOURCE_FMT_DATE, _SOURCE_FMT_NUMBER
 from reflex_i18n.plugin import _RTL_LANGUAGES, _RUNTIME_SOURCE, _set_document_locale
 from reflex_i18n.registry import clear_messages
@@ -268,6 +272,13 @@ def test_plugin_activates_config():
     # rx.t requires an active config; constructing the plugin provides it.
     var = t("Hello")
     assert 't_("Hello"' in str(var)
+
+
+def test_plugin_activates_its_content_locale():
+    I18nPlugin(locales=["en", "de"], default_locale="en", content_locale="de")
+    config = get_active_i18n_config()
+    assert config is not None
+    assert config.content_locale == "de"
 
 
 def test_plugin_ships_client_runtime():

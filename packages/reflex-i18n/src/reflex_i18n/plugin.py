@@ -338,6 +338,7 @@ class I18nPlugin(Plugin):
     locales: Sequence[str]
     default_locale: str = "en"
     fallback_locale: str | None = None
+    content_locale: str | None = None
     catalog_dir: str | os.PathLike[str] = "locales"
     catalog_packages: Sequence[str] = ()
     routing: PathPrefixRouting | None = None
@@ -378,6 +379,7 @@ class I18nPlugin(Plugin):
             catalog_dir=self.catalog_dir,
             fallback_locale=self.fallback_locale,
             catalog_packages=self.catalog_packages,
+            content_locale=self.content_locale,
         )
 
     def __post_init__(self):

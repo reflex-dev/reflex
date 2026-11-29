@@ -65,6 +65,10 @@ class I18nConfig:
     # ones (Accept-Language negotiation); the default locale unless set.
     fallback_locale: str = "en"
 
+    # The locale the app's own content, e.g. texts stored in a database, is
+    # written in; the default locale unless set.
+    content_locale: str = "en"
+
     # Installed packages whose own catalogs (<package>/locales/{locale}.po)
     # translate their messages; the app's catalogs take precedence.
     catalog_packages: tuple[str, ...] = ()
@@ -76,6 +80,7 @@ class I18nConfig:
         catalog_dir: str | os.PathLike[str] = "locales",
         fallback_locale: str | None = None,
         catalog_packages: Sequence[str] = (),
+        content_locale: str | None = None,
     ):
         """Initialize and validate the i18n configuration.
 
@@ -88,11 +93,14 @@ class I18nConfig:
                 none of the configured ones. Defaults to ``default_locale``.
             catalog_packages: Installed packages whose own catalogs
                 (``<package>/locales/{locale}.po``) translate their messages.
+            content_locale: The locale the app's own content, e.g. texts
+                stored in a database, is written in. Defaults to
+                ``default_locale``.
 
         Raises:
             ValueError: If no locales are given, a locale is repeated in any
-                case, a locale is not a language tag, or the default or fallback
-                locale is not among them.
+                case, a locale is not a language tag, or the default, fallback
+                or content locale is not among them.
         """
         locales_tuple = tuple(locales)
         if not locales_tuple:
@@ -110,9 +118,12 @@ class I18nConfig:
             validate_locale(locale)
         if fallback_locale is None:
             fallback_locale = default_locale
+        if content_locale is None:
+            content_locale = default_locale
         for name, locale in (
             ("default_locale", default_locale),
             ("fallback_locale", fallback_locale),
+            ("content_locale", content_locale),
         ):
             if locale not in locales_tuple:
                 msg = (
@@ -124,6 +135,7 @@ class I18nConfig:
         object.__setattr__(self, "default_locale", default_locale)
         object.__setattr__(self, "catalog_dir", os.fspath(catalog_dir))
         object.__setattr__(self, "fallback_locale", fallback_locale)
+        object.__setattr__(self, "content_locale", content_locale)
         object.__setattr__(self, "catalog_packages", tuple(catalog_packages))
 
 
@@ -303,6 +315,18 @@ def source_locale() -> str:
     if _active_config is None:
         return UNCONFIGURED_LOCALE
     return _active_config.default_locale
+
+
+def content_locale() -> str:
+    """The language the app's own content, e.g. texts stored in a database, is written in.
+
+    Returns:
+        The configured content locale, which is the default locale unless set,
+        or ``UNCONFIGURED_LOCALE`` without an I18nPlugin.
+    """
+    if _active_config is None:
+        return UNCONFIGURED_LOCALE
+    return _active_config.content_locale
 
 
 def configured_locales() -> tuple[str, ...]:

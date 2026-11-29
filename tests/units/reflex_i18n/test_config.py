@@ -7,6 +7,7 @@ from reflex_i18n import I18nConfig
 from reflex_i18n.config import (
     active_i18n_config,
     configured_locales,
+    content_locale,
     get_active_catalog_dirs,
     get_active_i18n_config,
     normalize_locale,
@@ -199,6 +200,30 @@ def test_normalize_locale_rejects_invalid_tags():
         "Invalid locale 'en_US': expected a hyphen-separated language tag such as "
         "'en', 'pt-BR' or 'zh-Hant'."
     )
+
+
+def test_config_content_locale_defaults_to_default_locale():
+    config = I18nConfig(locales=["de", "en"], default_locale="de")
+    assert config.content_locale == "de"
+    assert I18nConfig(locales=["de", "en"], content_locale="de").content_locale == "de"
+
+
+def test_config_content_locale_must_be_supported():
+    with pytest.raises(ValueError) as exc_info:
+        I18nConfig(locales=["de", "en"], content_locale="fr")
+    assert str(exc_info.value) == (
+        "I18nConfig.content_locale 'fr' must be one of the configured locales "
+        "('de', 'en')."
+    )
+
+
+def test_content_locale_is_the_configured_one():
+    assert content_locale() == "en"
+    with active_i18n_config(I18nConfig(locales=["de", "en"], content_locale="de")):
+        assert content_locale() == "de"
+        assert source_locale() == "en"
+    with active_i18n_config(I18nConfig(locales=["de", "en"], default_locale="de")):
+        assert content_locale() == "de"
 
 
 def test_source_locale_is_the_default_locale():

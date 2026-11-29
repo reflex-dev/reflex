@@ -44,6 +44,15 @@ prerendered in it, so it is also the `<html lang>` unless you set
 one, e.g. a directory inside your package). `rx.i18n.configured_locales()`
 returns the configured locales, and `rx.i18n.source_locale()` the default one.
 
+Your own content, such as texts people type into a database, may be written in
+another language than the source strings. Name it with `content_locale`, so that
+code handling translated content knows which language is the original;
+`rx.i18n.content_locale()` returns it, the default locale unless set:
+
+```python
+I18nPlugin(locales=["de", "en"], default_locale="en", content_locale="de")
+```
+
 ## Static content with `rx.t`
 
 Wrap literal component strings in `rx.t`. The text you pass is the message in
