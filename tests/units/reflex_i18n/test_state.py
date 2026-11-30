@@ -183,6 +183,7 @@ async def test_locale_scope_takes_an_unknown_pages_locale_from_the_url(
         assert get_locale() == "de"
 
 
+@pytest.mark.parametrize("frontend_path", ["/app", "app", "/app/"])
 @pytest.mark.parametrize(
     ("url_path", "expected"),
     [
@@ -193,9 +194,9 @@ async def test_locale_scope_takes_an_unknown_pages_locale_from_the_url(
     ],
 )
 def test_page_path_strips_the_frontend_path(
-    monkeypatch: pytest.MonkeyPatch, url_path: str, expected: str
+    monkeypatch: pytest.MonkeyPatch, frontend_path: str, url_path: str, expected: str
 ):
-    monkeypatch.setattr(get_config(), "frontend_path", "/app")
+    monkeypatch.setattr(get_config(), "frontend_path", frontend_path)
     assert _page_path(url_path) == expected
 
 

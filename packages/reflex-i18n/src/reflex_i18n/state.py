@@ -11,7 +11,6 @@ from __future__ import annotations
 import contextlib
 from collections.abc import Mapping
 
-from reflex_base.config import get_config
 from reflex_base.event.processor.scope import register_event_scope_provider
 from reflex_base.plugins.base import get_plugin
 from reflex_base.registry import RegistrationContext
@@ -29,6 +28,7 @@ from .config import (
     check_configured_locale,
     get_active_i18n_config,
 )
+from .routing import split_frontend_path
 from .runtime import active_locale, negotiate_locale
 
 # Switches the client-side locale, without a round trip to the server.
@@ -66,10 +66,8 @@ def _page_path(url_path: str) -> str:
     Returns:
         The path without the frontend path prefix.
     """
-    prefix = get_config().frontend_path.rstrip("/")
-    if prefix and (url_path == prefix or url_path.startswith(prefix + "/")):
-        return url_path[len(prefix) :] or "/"
-    return url_path
+    split = split_frontend_path(url_path)
+    return url_path if split is None else split[1]
 
 
 class I18nState(State):

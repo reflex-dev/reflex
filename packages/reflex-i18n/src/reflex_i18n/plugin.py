@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 from urllib.parse import urlsplit, urlunsplit
 from xml.etree import ElementTree as ET
 
+from reflex_base.config import get_config
 from reflex_base.plugins.base import (
     CommonContext,
     ExpandRoutesContext,
@@ -51,7 +52,13 @@ from .format import (
     _locale_var_data,
 )
 from .registry import collected_messages, format_message_list, untranslated_messages
-from .routing import PathPrefixRouting, split_locale
+from .routing import (
+    PathPrefixRouting,
+    frontend_prefix,
+    route_path,
+    split_frontend_path,
+    split_locale,
+)
 from .runtime import active_locale, translate
 from .vars import (
     _i18n_var_data,
@@ -192,8 +199,6 @@ def _localized_page(
         """
         # into_component normalizes the page exactly as an un-fanned page
         # would be (handles callables, ComponentState, memo).
-        from reflex_base.config import get_config
-
         from reflex.compiler.compiler import into_component
 
         page = into_component(component)
@@ -224,23 +229,29 @@ def _translate_text(value: Any) -> Any:
     return translate(value) if isinstance(value, str) else value
 
 
-def _split_frontend_path(path: str) -> tuple[str, str] | None:
-    """Split a URL path into the ``frontend_path`` prefix and the page path after it.
+def _strip_trailing_slash(path: str) -> str:
+    """A URL path without its trailing slash, as a page's address has none.
 
     Args:
-        path: A URL path, e.g. a sitemap ``loc``'s.
+        path: A URL path.
 
     Returns:
-        The prefix (``""`` without a ``frontend_path``) and the page path, or None
-        for a path outside the ``frontend_path``.
+        The path without a trailing slash, ``"/"`` for the index.
     """
-    from reflex_base.config import get_config
+    return path.rstrip("/") or "/"
 
-    frontend_path = get_config().frontend_path.strip("/")
-    prefix = f"/{frontend_path}" if frontend_path else ""
-    if prefix and path != prefix and not path.startswith(prefix + "/"):
-        return None
-    return prefix, path[len(prefix) :] or "/"
+
+def _match_trailing_slash(path: str, like: str) -> str:
+    """Give a page's URL path the trailing slash another one has.
+
+    Args:
+        path: The URL path of a page.
+        like: The URL path whose trailing slash to copy.
+
+    Returns:
+        The path, with a trailing slash if ``like`` has one; never for the index.
+    """
+    return path + "/" if path != "/" and like != "/" and like.endswith("/") else path
 
 
 def _sitemap_loc(sitemap: Any) -> str | None:
@@ -455,7 +466,7 @@ class I18nPlugin(Plugin):
         self._page_urls = set()
         self._sitemap_paths = set()
         for page in context["pages"]:
-            base_path = "/" if page.route == "index" else f"/{page.route}"
+            base_path = route_path(page.route)
             if (locale := split_locale(base_path, self.locales)[0]) is not None:
                 # Such a route would be indistinguishable from the localized
                 # URLs this plugin generates (and shadow or collide with them).
@@ -575,13 +586,16 @@ class I18nPlugin(Plugin):
         if (loc := _sitemap_loc(sitemap)) is None:
             return sitemap
         parts = urlsplit(loc)
-        split = _split_frontend_path(parts.path or "/")
-        prefix, path = split if split is not None else ("", parts.path or "/")
-        slash = "/" if path != "/" and path.endswith("/") else ""
-        localized = self._localize(path.rstrip("/") or "/", locale)
-        if localized != "/":
-            localized += slash
-        return {**sitemap, "loc": urlunsplit(parts._replace(path=prefix + localized))}
+        path = parts.path or "/"
+        split = split_frontend_path(path)
+        prefix, path = split if split is not None else ("", path)
+        localized = self._localize(_strip_trailing_slash(path), locale)
+        return {
+            **sitemap,
+            "loc": urlunsplit(
+                parts._replace(path=prefix + _match_trailing_slash(localized, path))
+            ),
+        }
 
     @staticmethod
     def _sitemap_page_path(loc: str) -> str:
@@ -594,9 +608,8 @@ class I18nPlugin(Plugin):
             Its path after the ``frontend_path``, without a trailing slash.
         """
         path = urlsplit(loc).path or "/"
-        split = _split_frontend_path(path)
-        page_path = split[1] if split is not None else path
-        return (page_path.rstrip("/") or "/").lower()
+        split = split_frontend_path(path)
+        return _strip_trailing_slash(path if split is None else split[1]).lower()
 
     def _alternates(self, path: str) -> dict[str, str]:
         """The URL path of the page at a path in each locale, as hreflang names it.
@@ -661,12 +674,12 @@ class I18nPlugin(Plugin):
         urlset.set("xmlns:xhtml", _XHTML_NAMESPACE)
         for url in urlset.iter("url"):
             loc = urlsplit(url.findtext("loc", ""))
-            split = _split_frontend_path(loc.path)
+            split = split_frontend_path(loc.path)
             if split is None:
                 # Not one of the app's pages, e.g. a custom loc on another path.
                 continue
             prefix, path = split
-            page_path = (path.rstrip("/") or "/").lower()
+            page_path = _strip_trailing_slash(path).lower()
             if (
                 page_path not in self._page_urls
                 and page_path not in self._sitemap_paths
@@ -674,10 +687,7 @@ class I18nPlugin(Plugin):
             ):
                 # No page's URL or configured loc in any locale, e.g. a feed's.
                 continue
-            slash = "/" if path != "/" and path.endswith("/") else ""
             for locale, alternate in self._alternates(path).items():
-                if alternate != "/":
-                    alternate += slash
                 ET.SubElement(
                     url,
                     "xhtml:link",
@@ -687,7 +697,7 @@ class I18nPlugin(Plugin):
                     href=urlunsplit((
                         loc.scheme,
                         loc.netloc,
-                        prefix + alternate,
+                        prefix + _match_trailing_slash(alternate, path),
                         loc.query,
                         "",
                     )),
@@ -795,11 +805,9 @@ class I18nPlugin(Plugin):
         Args:
             context: The post-build context.
         """
-        from reflex_base.config import get_config
-
         if self.routing is None:
             return
-        pages_dir = Path(context["static_dir"]) / get_config().frontend_path.strip("/")
+        pages_dir = Path(context["static_dir"], frontend_prefix().lstrip("/"))
         for locale in self.locales:
             prefix = self.routing.localize("/", locale, self.default_locale).strip("/")
             if not prefix:
@@ -821,8 +829,6 @@ class I18nPlugin(Plugin):
         Returns:
             Pairs of (``.web``-relative path, module code).
         """
-        from reflex_base.config import get_config
-
         config = self._i18n_config
         used_messages = collected_messages()
         # The absolute directory captured when the app was constructed: the

@@ -15,6 +15,48 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Sequence
 
+from reflex_base.config import get_config
+
+
+def route_path(route: str) -> str:
+    """Normalize a route to a base URL path.
+
+    Args:
+        route: A route key (``"index"``, ``"pricing"``) or path (``"/pricing"``).
+
+    Returns:
+        The URL path (``"/"`` for the index, else ``"/<route>"``).
+    """
+    if route in ("", "/", "index"):
+        return "/"
+    return route if route.startswith("/") else f"/{route}"
+
+
+def frontend_prefix() -> str:
+    """The ``frontend_path`` as a URL path prefix.
+
+    Returns:
+        ``/<frontend_path>``, or ``""`` without one.
+    """
+    frontend_path = get_config().frontend_path.strip("/")
+    return f"/{frontend_path}" if frontend_path else ""
+
+
+def split_frontend_path(path: str) -> tuple[str, str] | None:
+    """Split a URL path into the ``frontend_path`` prefix and the page path after it.
+
+    Args:
+        path: A browser URL path, e.g. a sitemap ``loc``'s.
+
+    Returns:
+        The prefix (``""`` without a ``frontend_path``) and the page path, or None
+        for a path outside the ``frontend_path``.
+    """
+    prefix = frontend_prefix()
+    if prefix and path != prefix and not path.startswith(prefix + "/"):
+        return None
+    return prefix, path[len(prefix) :] or "/"
+
 
 def segment_locale(segment: str, locales: Sequence[str]) -> str | None:
     """The configured locale a URL path segment names, if any.
