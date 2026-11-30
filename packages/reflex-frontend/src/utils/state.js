@@ -1652,7 +1652,6 @@ export const connect = async (
         // The cookie is set; the refresh time is only a hint for later loads.
       }
       sessionFailures = 0;
-      setConnectErrors([]);
       scheduleSessionRefresh(refreshDelay);
       if (currentSocket.connected && getToken() !== previousToken) {
         // Keep waiting HTTP calls queued until this cookie's socket is accepted.
@@ -1676,7 +1675,15 @@ export const connect = async (
         finishSessionExchange();
         return;
       }
-      setConnectErrors((errors) => [...errors.slice(-9), error]);
+      // The socket works, so this is not a connection error. Log the first
+      // failure of a streak only.
+      if (sessionFailures === 0) {
+        console.error(
+          `${error.message}. The browser has no session cookie until the exchange ` +
+            "succeeds; it is retried in the background. Check that requests to " +
+            "/_reflex/session reach the backend, for example through your reverse proxy.",
+        );
+      }
       // Retry on the live socket after one second, backing off to thirty seconds.
       // Each attempt requests a fresh credential, including after cookie expiry.
       const delay = Math.min(30000, 1000 * 2 ** Math.min(sessionFailures++, 5));
