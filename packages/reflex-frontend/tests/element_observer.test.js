@@ -556,6 +556,48 @@ describe("observing anew", () => {
     ]);
   });
 
+  test("the fresh entry reaches the other observers only if it crossed one of their thresholds", () => {
+    const reports = [];
+    mountTwo((id) => [
+      { onIntersect: (...args) => reports.push([id, ...args]) },
+      { threshold: [0, 0.5] },
+    ]);
+    const [observer] = intersectionObservers;
+    const a = document.getElementById("a");
+    observer.callback([
+      { target: a, isIntersecting: true, intersectionRatio: 0.2 },
+    ]);
+
+    const join = () => {
+      const Joining = () => {
+        useElementObserver(
+          "a",
+          { onIntersect: (...args) => reports.push(["joining", ...args]) },
+          { threshold: [0, 0.5] },
+        );
+        return null;
+      };
+      return renderRoot(createElement(Joining));
+    };
+    // Still below 0.5, which crossed no threshold for the first observer.
+    const first = join();
+    observer.callback([
+      { target: a, isIntersecting: true, intersectionRatio: 0.4 },
+    ]);
+    first.unmount();
+    // Above 0.5 by now, which the first observer would have been told of.
+    join();
+    observer.callback([
+      { target: a, isIntersecting: true, intersectionRatio: 0.6 },
+    ]);
+    expect(reports).toEqual([
+      ["a", true, 0.2],
+      ["joining", true, 0.4],
+      ["a", true, 0.6],
+      ["joining", true, 0.6],
+    ]);
+  });
+
   test("an observer that joins and leaves before its fresh entry repeats nothing to the others", () => {
     const reports = [];
     mountTwo((id) => [
