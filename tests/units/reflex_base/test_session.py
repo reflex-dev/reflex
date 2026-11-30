@@ -479,7 +479,7 @@ def test_config_defaults_and_secret_is_not_config(monkeypatch):
 
 @pytest.mark.parametrize("mode", ["off", "warn", "enforce"])
 def test_session_rollout_mode(monkeypatch, mode):
-    """Default to warnings and accept only supported rollout modes.
+    """Default to enforcement and accept only supported rollout modes.
 
     Args:
         monkeypatch: The environment override fixture.

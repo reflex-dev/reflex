@@ -32,7 +32,8 @@ def test_prod_backend_restart_preserves_settings(tmp_path, monkeypatch, mocker):
         monkeypatch: Pytest fixture for temporary environment changes.
         mocker: Fixture for mocking backend startup and worker settings.
     """
-    monkeypatch.setenv("REFLEX_SKIP_COMPILE", "false")
+    monkeypatch.setenv(environment.REFLEX_SKIP_COMPILE.name, "false")
+    assert not environment.REFLEX_SKIP_COMPILE.get()
     harness = AppHarnessProd.create(root=tmp_path)
     harness.app_asgi = mock.AsyncMock()
     uvicorn = mocker.patch("reflex.testing._get_uvicorn").return_value
