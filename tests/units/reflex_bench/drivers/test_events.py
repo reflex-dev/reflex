@@ -562,13 +562,24 @@ def test_an_unordered_shape_takes_answers_in_any_order():
 
 
 @PROTOCOLS
-def test_a_new_token_is_adopted(protocol: WireProtocol):
+@pytest.mark.parametrize("session_controls", [False, True])
+def test_a_new_token_is_adopted(protocol: WireProtocol, session_controls: bool):
+    """Adopt bound client tokens without delaying events for cookie-only controls.
+
+    Args:
+        protocol: The wire protocol the server speaks.
+        session_controls: Whether the server also emits browser cookie controls.
+    """
+
     class Renaming(Scripted):
         """Hands every connection a new token, as reflex does for a duplicate tab."""
 
         async def on_connect(self, ws, sid):
             """Send the new token before the handshake, as reflex does."""
             await ws.send(self.codec.emit("new_token", f"fresh-{sid}"))
+            if session_controls:
+                await ws.send(self.codec.emit("session_token", "signed-session"))
+                await ws.send(self.codec.emit("session_refresh"))
             await super().on_connect(ws, sid)
 
     server = Renaming(protocol)

@@ -44,7 +44,8 @@ reflex run --env prod
 ```
 
 Production mode compiles the app, builds an optimized static frontend, and
-serves it together with the backend (event websocket, `/ping`, `/_upload`)
+serves it together with the backend (event websocket, `/ping`, `/_upload`,
+`/_reflex/session`)
 from a single server on port `3000`. Pass `--frontend-port` or
 `--backend-port` to listen on a different port. When redis is configured,
 the server runs up to 8 backend workers by default (`2 * cpu_count + 1`, capped at 8).
@@ -53,6 +54,15 @@ Granian replaces a worker that dies; if a replaced worker dies again within a fe
 seconds, it stops the server. Set `GRANIAN_RESPAWN_FAILED_WORKERS=false` to stop the
 server when any worker dies instead, for example when a process supervisor restarts it.
 Only the worker's exit is logged by default; set `GRANIAN_LOG_LEVEL=info` to see the respawn too.
+
+Set `REFLEX_SECRET_KEY` to the same random value on every backend, and keep it
+across deploys. It signs the browser session cookies. Without it, each
+`reflex run` generates a temporary key, so all browser sessions and their state
+reset on every restart, and servers with different keys reject each other's
+sessions. A backend started another way, for example by an ASGI server that
+runs several workers, generates a key in each worker, so its own workers
+reject each other's sessions. See
+[browser sessions](/docs/api-routes/sessions/#signing-keys).
 
 When using Granian on Linux, backend workers are forked from a supervisor
 process that has already imported the app, so they share its memory instead of
@@ -77,10 +87,10 @@ REFLEX_API_URL=http://localhost:8000 reflex run --env prod --frontend-only --fro
 ```
 
 Alternatively, put a reverse proxy in front of both processes and route the
-backend routes (`/_event` and `/_event/*`, `/ping`, `/_upload`, `/_health`) to
-the backend port, as the `Caddyfile`s in the container examples below do. The
-event websocket is dialed at `/_event/`; it must be proxied as a websocket
-upgrade.
+backend routes (`/_event` and `/_event/*`, `/ping`, `/_upload`, `/_health`,
+`/_reflex/session`) to the backend port, as the `Caddyfile`s in the container
+examples below do. The event websocket is dialed at `/_event/`; it must be
+proxied as a websocket upgrade.
 
 Instances of Reflex 0.9 and 0.10 cannot share a state store, whether Redis or
 the disk state manager's directory. A 0.10 instance loads state saved by 0.9,
@@ -126,7 +136,8 @@ time or export time to retain the default for local development.
 If you want to serve the backend behind a reverse proxy at a subpath (e.g.
 nginx routing `/api/*` to Reflex), set `backend_path` on the config instead of
 baking the prefix into `api_url`. Every backend endpoint (event websocket,
-`/ping`, `/_upload`, `/_health`, `/_all_routes`) is mounted under that prefix,
+`/ping`, `/_upload`, `/_health`, `/_reflex/session`, `/_all_routes`) is mounted
+under that prefix,
 and the frontend baked into the export automatically calls the backend at the
 prefixed URLs — no request rewriting in the proxy is required.
 

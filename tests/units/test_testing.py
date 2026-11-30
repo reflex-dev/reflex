@@ -28,13 +28,34 @@ import reflex.constants
 import reflex.reflex as reflex_cli
 import reflex.testing as reflex_testing
 import reflex.utils.prerequisites
-from reflex.testing import AppHarness
+from reflex.testing import AppHarness, AppHarnessProd
 from reflex.utils.exec import should_prerender_routes
 
 
 def test_testing_module_does_not_import_uvicorn_at_module_load():
     """Importing reflex.testing does not require the AppHarness backend runtime."""
     assert "uvicorn" not in reflex_testing.__dict__
+
+
+def test_prod_backend_restart_preserves_settings(tmp_path, monkeypatch, mocker):
+    """Rebinding a production backend keeps its port and compile suppression.
+
+    Args:
+        tmp_path: Temporary directory for the harness.
+        monkeypatch: Pytest fixture for temporary environment changes.
+        mocker: Fixture for mocking backend startup.
+    """
+    monkeypatch.setenv(environment.REFLEX_SKIP_COMPILE.name, "false")
+    assert not environment.REFLEX_SKIP_COMPILE.get()
+    harness = AppHarnessProd.create(root=tmp_path)
+    harness.app_asgi = mock.AsyncMock()
+    server = mocker.patch("reflex.testing._EmbeddedServer")
+    thread = mocker.patch("reflex.testing.threading.Thread").return_value
+    harness._start_backend(port=8123)
+    server.assert_called_once_with(harness.app_asgi, port=8123)
+    assert harness.backend is server.return_value
+    assert environment.REFLEX_SKIP_COMPILE.get()
+    thread.start.assert_called_once()
 
 
 @pytest.mark.skip("Slow test that makes network requests.")
@@ -523,6 +544,7 @@ def test_app_harness_frontend_env_has_development_condition(
     harness._start_frontend()
     assert captured["args"] == ["bun", "run", "dev"]
     assert "--conditions=development" in captured["env"]["NODE_OPTIONS"]
+    assert harness_mocks.config.api_url == "http://localhost:8000"
 
 
 def test_app_harness_reload_forgets_states_of_every_app_module(tmp_path, monkeypatch):

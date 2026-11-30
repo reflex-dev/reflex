@@ -17,7 +17,12 @@ import threading
 from reflex_base.environment import environment
 from websockets.exceptions import ConnectionClosed
 
-from tests.benchmarks.support.socket_client import EventClient, _codec, _connect
+from tests.benchmarks.support.socket_client import (
+    EventClient,
+    _codec,
+    _connect,
+    create_session,
+)
 
 
 def _keepalive_interval() -> float:
@@ -53,13 +58,13 @@ def main() -> int:
     Returns:
         Process exit code.
     """
-    url, token_prefix, count, payload_json = sys.argv[1:5]
+    url, _token_prefix, count, payload_json = sys.argv[1:5]
     payload = json.loads(payload_json)
     clients: list[EventClient] = []
     try:
         codec = _codec(url, timeout=10)
-        for index in range(int(count)):
-            client = _connect(url, f"{token_prefix}-{index}", codec, timeout=10)
+        for _ in range(int(count)):
+            client = _connect(url, create_session(url), codec, timeout=10)
             clients.append(client)
             client.emit("event", payload)
             client.receive(10, "event")

@@ -633,7 +633,8 @@ class AppHarness:
         with chdir(self.app_path):
             config = get_config()
             print("Polling for servers...")  # for pytest diagnosis #noqa: T201
-            config.api_url = self._poll_for_servers(timeout=30).url
+            # Match the dev frontend's hostname so browser cookies are same-site.
+            config.api_url = f"http://localhost:{self._poll_for_servers(timeout=30).getsockname()[1]}"
             print("Building frontend...")  # for pytest diagnosis #noqa: T201
             reflex.utils.build.setup_frontend(self.app_path)
 
@@ -1115,6 +1116,11 @@ class AppHarnessProd(AppHarness):
         config.deploy_url = self.frontend_url
 
     def _start_backend(self, port: int = 0):
+        """Start a production backend on the requested port.
+
+        Args:
+            port: Backend port, or zero to choose an available port.
+        """
         environment.REFLEX_SKIP_COMPILE.set(True)
         super()._start_backend(port)
 

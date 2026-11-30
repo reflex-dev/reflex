@@ -16,6 +16,7 @@ import functools
 import json
 import threading
 import time
+import urllib.request
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -36,6 +37,51 @@ _PRIME_DRAIN_TIMEOUT = 0.5
 
 _codecs: dict[str, Codec] = {}
 _codecs_lock = threading.Lock()
+
+
+@dataclasses.dataclass(frozen=True)
+class ClientSession:
+    """Server-issued credentials for one benchmark client and its reconnects."""
+
+    token: str
+    cookie: str = dataclasses.field(repr=False)
+
+
+def create_session(url: str, timeout: float = 10) -> ClientSession:
+    """Acquire session credentials before starting a measured connection.
+
+    Args:
+        url: Backend URL, including any backend path prefix.
+        timeout: Maximum HTTP request wait in seconds.
+
+    Returns:
+        The bound client token and its session cookie.
+    """
+    request = urllib.request.Request(
+        f"{url.rstrip('/')}/_reflex/session",
+        data=b"{}",
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        payload = json.load(response)
+        cookie = "; ".join(
+            value.partition(";")[0]
+            for value in response.headers.get_all("Set-Cookie", [])
+        )
+    return ClientSession(token=payload["client_token"], cookie=cookie)
+
+
+def _client_token(token: str | ClientSession) -> str:
+    """The client token of session credentials or of a legacy token.
+
+    Args:
+        token: Session credentials, or a legacy token for a baseline server.
+
+    Returns:
+        The client token.
+    """
+    return token.token if isinstance(token, ClientSession) else token
 
 
 @dataclasses.dataclass(frozen=True)
@@ -143,21 +189,26 @@ def _codec(url: str, timeout: float) -> Codec:
         return codec
 
 
-def _connect(url: str, token: str, codec: Codec, timeout: float) -> EventClient:
+def _connect(
+    url: str, token: str | ClientSession, codec: Codec, timeout: float
+) -> EventClient:
     """Connect a client the way the Reflex frontend does, without a boot event.
 
     Args:
         url: Backend URL.
-        token: Reflex client token.
+        token: Session credentials, or a legacy token for a baseline server.
         codec: The backend's protocol.
         timeout: Maximum wait for the connection and its handshake.
 
     Returns:
         The connected client.
     """
+    headers = {"Origin": url}
+    if isinstance(token, ClientSession):
+        headers["Cookie"] = token.cookie
     ws = connect(
-        codec.url(url, token),
-        additional_headers={"Origin": url},
+        codec.url(url, _client_token(token)),
+        additional_headers=headers,
         compression=None,
         proxy=None,
         open_timeout=timeout,
@@ -214,7 +265,7 @@ def _prime(
 
 async def run_socket_client(
     url: str,
-    token: str,
+    token: str | ClientSession,
     payload: Mapping[str, Any],
     events: int,
     *,
@@ -227,7 +278,7 @@ async def run_socket_client(
 
     Args:
         url: Backend URL.
-        token: Reflex client token.
+        token: Session credentials, or a legacy token for a baseline server.
         payload: Event payload emitted for each operation.
         events: Number of operations.
         event_name: Message name used for requests.
@@ -256,7 +307,7 @@ async def run_socket_client(
 
 def _run_socket_client_sync(
     url: str,
-    token: str,
+    token: str | ClientSession,
     payload: Mapping[str, Any],
     events: int,
     event_name: str,
@@ -267,7 +318,7 @@ def _run_socket_client_sync(
 
     Args:
         url: Backend URL.
-        token: Reflex client token.
+        token: Session credentials, or a legacy token for a baseline server.
         payload: Event payload emitted for each operation.
         events: Number of operations.
         event_name: Message name used for requests.
@@ -302,13 +353,13 @@ def _run_socket_client_sync(
             client.close()
 
     return ClientLoadResult(
-        token, tuple(latencies), tuple(errors), tuple(payload_sizes)
+        _client_token(token), tuple(latencies), tuple(errors), tuple(payload_sizes)
     )
 
 
 async def run_reconnect_client(
     url: str,
-    token: str,
+    token: str | ClientSession,
     payload: Mapping[str, Any],
     *,
     event_name: str = "event",
@@ -320,7 +371,7 @@ async def run_reconnect_client(
 
     Args:
         url: Backend URL.
-        token: Reflex client token.
+        token: Session credentials, or a legacy token for a baseline server.
         payload: Event payload emitted after connecting.
         event_name: Message name used for the request.
         response_name: Message name carrying state updates.
@@ -347,7 +398,7 @@ async def run_reconnect_client(
 
 def _run_reconnect_client_sync(
     url: str,
-    token: str,
+    token: str | ClientSession,
     payload: Mapping[str, Any],
     event_name: str,
     response_name: str,
@@ -357,7 +408,7 @@ def _run_reconnect_client_sync(
 
     Args:
         url: Backend URL.
-        token: Reflex client token.
+        token: Session credentials, or a legacy token for a baseline server.
         payload: Event payload emitted after connecting.
         event_name: Message name used for the request.
         response_name: Message name carrying state updates.
@@ -389,7 +440,9 @@ def _run_reconnect_client_sync(
         if client is not None:
             client.close()
 
-    return ReconnectResult(token, connect_ms, first_response_ms, tuple(errors))
+    return ReconnectResult(
+        _client_token(token), connect_ms, first_response_ms, tuple(errors)
+    )
 
 
 async def run_clients(

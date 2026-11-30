@@ -5,7 +5,11 @@ import json
 import socket
 import sys
 import time
+import urllib.request
+from email.message import Message
 from types import SimpleNamespace
+from typing import Literal
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -25,6 +29,70 @@ from tests.benchmarks.support.report import (
 linux_only = pytest.mark.skipif(
     sys.platform != "linux", reason="the benchmark socket client builds on reflex-bench"
 )
+
+
+@linux_only
+def test_socket_session_bootstrap_keeps_credentials_out_of_measurements(monkeypatch):
+    """Acquire a server-issued token and cookie without exposing the cookie in reports.
+
+    Args:
+        monkeypatch: Pytest patch fixture.
+    """
+    from tests.benchmarks.support import socket_client
+
+    response = MagicMock()
+    response.read.return_value = json.dumps({"client_token": "bound-client"}).encode()
+    response.__enter__.return_value = response
+    headers = Message()
+    headers.add_header("Set-Cookie", "session=signed-secret; Path=/; HttpOnly; Secure")
+    response.headers = headers
+    open_request = Mock(return_value=response)
+    monkeypatch.setattr(urllib.request, "urlopen", open_request)
+
+    session = socket_client.create_session("http://localhost:8000/prefix")
+
+    request = open_request.call_args.args[0]
+    assert request.full_url == "http://localhost:8000/prefix/_reflex/session"
+    assert request.get_method() == "POST"
+    assert request.get_header("Content-type") == "application/json"
+    assert session.token == "bound-client"
+    assert session.cookie == "session=signed-secret"
+    assert "signed-secret" not in repr(session)
+
+
+@linux_only
+@pytest.mark.parametrize("protocol", ["websocket", "socketio"])
+def test_socket_client_reconnects_with_the_bound_token_and_cookie(
+    monkeypatch: pytest.MonkeyPatch, protocol: Literal["websocket", "socketio"]
+):
+    """Reconnections preserve server state by reusing both session credentials.
+
+    Args:
+        monkeypatch: Pytest patch fixture.
+        protocol: The backend's wire protocol.
+    """
+    from reflex_bench.drivers.events import CODECS, HANDSHAKE
+
+    from tests.benchmarks.support import socket_client
+
+    codec = CODECS[protocol]
+    ws = Mock()
+    ws.recv.return_value = (
+        codec.join if protocol == "socketio" else codec.emit(HANDSHAKE)
+    )
+    connect = Mock(return_value=ws)
+    monkeypatch.setattr(socket_client, "connect", connect)
+    session = socket_client.ClientSession(token="bound-client", cookie="session=signed")
+
+    socket_client._connect("http://localhost:8000", session, codec, 10)
+
+    assert connect.call_args.args[0] == codec.url(
+        "http://localhost:8000", "bound-client"
+    )
+    assert connect.call_args.kwargs["additional_headers"] == {
+        "Origin": "http://localhost:8000",
+        "Cookie": "session=signed",
+    }
 
 
 def test_percentile_interpolates_and_validates():
