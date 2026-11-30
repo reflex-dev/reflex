@@ -87,6 +87,8 @@ def scope_ids(component: Component, ids: Mapping[str, str]) -> None:
             _js_expr=component._render().name, _var_data=VarData(imports=imports)
         )
         component.tag, component.library, component.alias = SCOPED, SCOPED_ID, None
+        # The original import stays on rxAs; the scope is a named export.
+        component.is_default = False
     attrs["rxIds"] = {**typing.cast(Mapping[str, str], attrs.get("rxIds", {})), **ids}
 
 
