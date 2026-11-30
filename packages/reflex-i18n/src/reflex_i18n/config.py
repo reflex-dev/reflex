@@ -142,6 +142,18 @@ class I18nConfig:
         object.__setattr__(self, "catalog_packages", tuple(catalog_packages))
 
 
+def babel_locale(locale: str) -> str:
+    """Spell a language tag the way Babel takes it, ``pt_BR`` for ``pt-BR``.
+
+    Args:
+        locale: A hyphen-separated language tag.
+
+    Returns:
+        The tag with ``_`` for each ``-``.
+    """
+    return locale.replace("-", "_")
+
+
 def find_package_dir(package: str) -> Path:
     """Locate an installed package's directory, importing only its parents.
 

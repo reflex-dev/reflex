@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Literal
 from reflex_base.vars.dep_tracking import register_implicit_dependency
 
 from .config import (
+    babel_locale,
     check_configured_locale,
     get_active_i18n_config,
     source_locale,
@@ -409,7 +410,7 @@ def fallback_chain(locale: str | None = None) -> tuple[str, ...]:
     Returns:
         The locales, without case-insensitive duplicates.
     """
-    wanted = locale or get_locale() or source_locale()
+    wanted = locale or current_locale()
     config = get_active_i18n_config()
     candidates = (
         (wanted,)
@@ -462,23 +463,13 @@ def pick_translation(
     return None if key is None else translations[key]
 
 
-def _format_locale() -> str:
-    """The locale to format in: active locale, else the default, else ``en``.
-
-    Returns:
-        The locale code for server-side formatting.
-    """
-    locale = _active_locale.get()
-    return locale if locale is not None else source_locale()
-
-
 def _babel_locale() -> str:
     """The active format locale, normalized for Babel.
 
     Returns:
         The locale with ``-`` replaced by ``_`` (Babel rejects ``en-US``).
     """
-    return _format_locale().replace("-", "_")
+    return babel_locale(current_locale())
 
 
 def _apply_number(
@@ -702,7 +693,7 @@ def format_language(locale: str) -> str:
     from babel import Locale, UnknownLocaleError
 
     try:
-        name = Locale.parse(locale.replace("-", "_")).get_display_name(_babel_locale())
+        name = Locale.parse(babel_locale(locale)).get_display_name(_babel_locale())
     except (ValueError, UnknownLocaleError):
         return locale
     return name or locale

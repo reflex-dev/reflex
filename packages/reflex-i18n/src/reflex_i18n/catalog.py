@@ -10,7 +10,12 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .config import LOCALE_COOKIE_NAME, I18nConfig, get_active_catalog_dirs
+from .config import (
+    LOCALE_COOKIE_NAME,
+    I18nConfig,
+    babel_locale,
+    get_active_catalog_dirs,
+)
 from .registry import MessageKey, format_message_list
 
 if TYPE_CHECKING:
@@ -68,7 +73,7 @@ def read_po_catalog(path: Path, locale: str | None = None) -> Catalog:
 
     with path.open("r", encoding="utf-8") as po_file:
         try:
-            catalog = read_po(po_file, locale=locale and locale.replace("-", "_"))
+            catalog = read_po(po_file, locale=locale and babel_locale(locale))
         except ValueError:
             # A tag Babel has no CLDR data for; the catalog's own header (or
             # the generic rule) decides the plural forms. read_po builds the
@@ -244,7 +249,7 @@ def default_plural_expr_js(catalog: Catalog | None, locale: str) -> str:
 
         try:
             # Babel's built-in CLDR plural table for the locale.
-            catalog = BabelCatalog(locale=locale.replace("-", "_"))
+            catalog = BabelCatalog(locale=babel_locale(locale))
         except ValueError:
             return _FALLBACK_PLURAL_EXPR
     return catalog.plural_expr
