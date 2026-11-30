@@ -45,6 +45,7 @@ from reflex_base.event import (
     EventSpec,
     call_script,
 )
+from reflex_base.event.scope import event_scope
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.exceptions import (
     DynamicComponentInvalidSignatureError,
@@ -2751,9 +2752,6 @@ class State(BaseState):
             ``on_load_internal`` if the current page has on_load handlers.
         """
         from reflex_base.event.context import EventContext
-
-        # Inline to avoid a circular import through the processor package init.
-        from reflex_base.event.processor.scope import event_scope
 
         self._reset_client_storage()
         applied = await _apply_client_storage_vars(self, vars) if vars else []

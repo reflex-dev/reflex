@@ -11,7 +11,7 @@ from __future__ import annotations
 import contextlib
 from collections.abc import Mapping
 
-from reflex_base.event.processor.scope import register_event_scope_provider
+from reflex_base.event.scope import register_event_scope_provider
 from reflex_base.plugins.base import get_plugin
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.imports import ImportVar

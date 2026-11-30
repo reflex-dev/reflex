@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from types import TracebackType
 
+    from reflex.istate.delta import Delta
     from reflex.state import BaseState
 
 # A provider takes the root state and returns (async) a synchronous context
@@ -109,3 +110,24 @@ def event_scope(
     if not _providers:
         return contextlib.nullcontext()
     return _EventScope(root_state)
+
+
+async def resolve_delta_in_scope(
+    root_state: BaseState, state: BaseState | None = None
+) -> Delta:
+    """Resolve a delta in the event scope derived from the root state now.
+
+    The scope is derived afresh, so state the handler changed that a provider
+    reads (e.g. the i18n locale) applies to the computed vars resolved here.
+
+    Args:
+        root_state: The client's root state, which the providers read.
+        state: The state whose delta to resolve; the root state by default.
+
+    Returns:
+        The delta, or an empty one if a provider suppressed a resolution error.
+    """
+    async with event_scope(root_state):
+        return await (state or root_state)._get_resolved_delta()
+    # A provider suppressed the resolution error: there is nothing to send.
+    return {}

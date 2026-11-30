@@ -32,7 +32,7 @@ from reflex_base.event import (
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor.event_processor import EventProcessor, EventQueueEntry
 from reflex_base.event.processor.future import EventFuture
-from reflex_base.event.processor.scope import event_scope
+from reflex_base.event.scope import event_scope, resolve_delta_in_scope
 from reflex_base.registry import RegisteredEventHandler
 from reflex_base.utils.form import form_data_as_dict, transform_form_data
 from reflex_base.utils.format import format_event_handler
@@ -540,16 +540,13 @@ async def chain_updates(
             # of being cleaned, and the next flush sends it.
             concurrent = bool(ctx.inline_tasks)
             seen = _written_snapshot(root_state) if concurrent else {}
-            # A provider suppressing a resolution error leaves nothing to send.
-            delta = {}
-            async with event_scope(root_state):
-                delta = await root_state._get_resolved_delta()
-                while concurrent and _written_since(
-                    seen, written := _written_snapshot(root_state)
-                ):
-                    seen = written
-                    for name, late in (await root_state._get_resolved_delta()).items():
-                        delta[name] = {**delta.get(name, {}), **late}
+            delta = await resolve_delta_in_scope(root_state)
+            while concurrent and _written_since(
+                seen, written := _written_snapshot(root_state)
+            ):
+                seen = written
+                for name, late in (await resolve_delta_in_scope(root_state)).items():
+                    delta[name] = {**delta.get(name, {}), **late}
         finally:
             root_state._clean()
         if delta:

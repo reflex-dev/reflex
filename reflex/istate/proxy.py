@@ -40,6 +40,7 @@ import wrapt
 from reflex_base import constants
 from reflex_base.event import Event, EventHandler
 from reflex_base.event.context import EventContext
+from reflex_base.event.scope import event_scope, resolve_delta_in_scope
 from reflex_base.utils.exceptions import ImmutableStateError
 from reflex_base.utils.serializers import (
     _dataclass_serializer,
@@ -308,9 +309,6 @@ class StateProxy(wrapt.ObjectProxy):
                 from reflex_base.event.processor import BaseStateEventProcessor
 
                 await BaseStateEventProcessor._rehydrate_snapshot(mutable_state)
-            # Inline to avoid a circular import through the processor package init.
-            from reflex_base.event.processor.scope import event_scope
-
             # The task's own scope was derived at dispatch; derive the block's
             # from the state just loaded, which may have changed since.
             scope = event_scope(mutable_state)
@@ -343,19 +341,12 @@ class StateProxy(wrapt.ObjectProxy):
                 exc_info = (None, None, None)
                 suppressed = True
             if self._self_mutable and self._self_actx is not None:
-                # Inline to avoid a circular import through the processor
-                # package init.
-                from reflex_base.event.processor.scope import event_scope
-
                 root_state = self.__wrapped__._get_root_state()
                 # Re-derive the ambient event scope (e.g. i18n locale) from
                 # the state the handler just changed: computed vars are
-                # recomputed during delta resolution. A provider suppressing a
-                # resolution error leaves nothing to send.
-                delta = {}
+                # recomputed during delta resolution.
                 try:
-                    async with event_scope(root_state):
-                        delta = await root_state._get_resolved_delta()
+                    delta = await resolve_delta_in_scope(root_state)
                 finally:
                     root_state._clean()
                 # When the frontend vars are modified emit the delta to the frontend.

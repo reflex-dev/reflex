@@ -1350,7 +1350,7 @@ async def test_proxy_aexit_resolves_delta_in_event_scope(
     (e.g. the locale); computed vars recomputed during the proxy's exit delta
     resolution must see the new value.
     """
-    from reflex_base.event.processor import scope
+    from reflex_base.event import scope
 
     state_manager = attached_mock_event_context.state_manager
     async with state_manager.modify_state(
@@ -1387,7 +1387,7 @@ async def test_proxy_block_runs_in_the_event_scope_of_its_fresh_state(
     the task waited (e.g. the visitor's locale) must apply inside the block,
     and the task's own scope again after it.
     """
-    from reflex_base.event.processor import scope
+    from reflex_base.event import scope
 
     state_manager = attached_mock_event_context.state_manager
     state_token = BaseStateToken(ident=token, cls=ScopedProxyState)
@@ -1658,7 +1658,7 @@ async def test_proxy_aexit_cleans_state_when_scope_provider_raises(
 
     It fails entering the block (``en``) or resolving its exit delta (``de``).
     """
-    from reflex_base.event.processor import scope
+    from reflex_base.event import scope
 
     async def provider(root_state):
         """Scope the event to the state's lang and fail for the failing lang.
@@ -1718,7 +1718,7 @@ async def test_proxy_block_exception_suppressed_by_scope_provider(
     clean exit and releases the lock, whether it entered the proxy, a proxy
     linked to it, or one of its fields.
     """
-    from reflex_base.event.processor import scope
+    from reflex_base.event import scope
 
     state_manager = attached_mock_event_context.state_manager
     async with state_manager.modify_state(
@@ -1808,7 +1808,7 @@ async def test_proxy_aexit_drops_delta_suppressed_by_scope_provider(
     Regression: the delta was left unassigned, so leaving the block raised
     UnboundLocalError.
     """
-    from reflex_base.event.processor import scope
+    from reflex_base.event import scope
 
     state_manager = attached_mock_event_context.state_manager
     async with state_manager.modify_state(

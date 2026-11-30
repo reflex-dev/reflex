@@ -7251,7 +7251,7 @@ async def test_app_modify_state_runs_in_the_event_scope(app_with_processor: App)
     Args:
         app_with_processor: An App with a mock event processor and root context.
     """
-    from reflex_base.event.processor import scope
+    from reflex_base.event import scope
 
     class ModifyScopedState(BaseState):
         lang: str = "en"

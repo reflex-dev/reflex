@@ -5,7 +5,7 @@ import weakref
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from reflex_base.event.processor import scope
+from reflex_base.event import scope
 
 if TYPE_CHECKING:
     from reflex.state import BaseState

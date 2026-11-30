@@ -53,7 +53,7 @@ from reflex_base.event import (
 )
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
-from reflex_base.event.processor.scope import event_scope
+from reflex_base.event.scope import event_scope, resolve_delta_in_scope
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionToken, SessionTokenManager, authorize
 from reflex_base.telemetry_context import CompileTrigger, TelemetryContext
@@ -2517,11 +2517,8 @@ class App(MiddlewareMixin, LifespanMixin):
                     finally:
                         await forked_context.release_lock()
                 # Re-derived from the state the block changed, as computed vars
-                # are recomputed during delta resolution. A provider suppressing
-                # a resolution error leaves nothing to send.
-                delta = {}
-                async with event_scope(root_state):
-                    delta = await state._get_resolved_delta()
+                # are recomputed during delta resolution.
+                delta = await resolve_delta_in_scope(root_state, state)
                 state._clean()
                 if delta:
                     # When the frontend vars are modified emit the delta to the frontend.

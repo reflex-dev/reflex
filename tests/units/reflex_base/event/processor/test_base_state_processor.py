@@ -30,8 +30,9 @@ from reflex_base.config import get_config
 from reflex_base.constants import CompileVars, RouteVar
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.environment import environment
+from reflex_base.event import scope
 from reflex_base.event.context import EventContext
-from reflex_base.event.processor import BaseStateEventProcessor, scope
+from reflex_base.event.processor import BaseStateEventProcessor
 from reflex_base.event.processor.base_state_processor import (
     _prepare_event_payload,
     _transform_event_arg,
