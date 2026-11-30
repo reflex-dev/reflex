@@ -3033,7 +3033,8 @@ class ComputedVar(Var[RETURN_TYPE]):
             if _initial_dict_cache.get() is not None and not isinstance(
                 initial_value := self._initial_value, types.Unset
             ):
-                return initial_value
+                # A copy, so a getter that mutates it leaves the default intact.
+                return copy.deepcopy(initial_value)
             value = self.fget(instance)
             self._check_deprecated_return_type(instance, value)
             return value
@@ -3072,7 +3073,7 @@ class ComputedVar(Var[RETURN_TYPE]):
             once for the initial dict.
         """
         if not isinstance(initial_value := self._initial_value, types.Unset):
-            return initial_value
+            return copy.deepcopy(initial_value)
         key = (id(instance), self._cache_attr)
         value = initial_cache.get(key, _NOT_CACHED)
         if value is _NOT_CACHED:

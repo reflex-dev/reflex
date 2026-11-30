@@ -1401,14 +1401,15 @@ class InitialValueDependencyChildState(InitialValueDependencyState):
         Returns:
             The sum of the inherited sources.
         """
-        return self.cached_source + self.uncached_source
+        return self.cached_source + self.uncached_source + self.no_initial_source
 
 
 def test_initial_dict_uses_initial_value_of_computed_var_dependencies() -> None:
     """A computed var read by another one yields its initial value in the initial dict.
 
     The getter of a computed var with an initial value does not run while the
-    initial dict is built, and a cached one without an initial value runs once.
+    initial dict is built, and a cached one without an initial value runs once,
+    even when a substate reads it too.
     Nothing computed from initial values is cached on the state: a regular read
     afterwards runs the getters.
     """
@@ -1428,14 +1429,14 @@ def test_initial_dict_uses_initial_value_of_computed_var_dependencies() -> None:
             "total" + FIELD_MARKER: 140,
         },
         InitialValueDependencyChildState.get_full_name(): {
-            "child_total" + FIELD_MARKER: 30,
+            "child_total" + FIELD_MARKER: 140,
         },
     }
     assert InitialValueDependencyState.getter_calls == ["no_initial_source"]
     InitialValueDependencyState.getter_calls.clear()
 
     assert s.total == 104
-    assert child.child_total == 3
+    assert child.child_total == 104
     assert InitialValueDependencyState.getter_calls == [
         "cached_source",
         "uncached_source",
@@ -1454,9 +1455,89 @@ def test_initial_dict_uses_initial_value_of_computed_var_dependencies() -> None:
             "total" + FIELD_MARKER: 104,
         },
         InitialValueDependencyChildState.get_full_name(): {
-            "child_total" + FIELD_MARKER: 3,
+            "child_total" + FIELD_MARKER: 104,
         },
     }
+
+
+class MutableInitialValueState(BaseState):
+    """A state whose computed var mutates the initial values it reads."""
+
+    @rx.var(initial_value=[])
+    def cached_items(self) -> list[int]:
+        """A cached computed var with a mutable initial value.
+
+        Returns:
+            The runtime value.
+        """
+        return [1]
+
+    @rx.var(initial_value=[], cache=False)
+    def uncached_items(self) -> list[int]:
+        """An uncached computed var with a mutable initial value.
+
+        Returns:
+            The runtime value.
+        """
+        return [2]
+
+    @rx.var
+    def appended(self) -> list[int]:
+        """Append to the values it reads, as is safe at runtime for fresh values.
+
+        Returns:
+            Both sources, each with an item appended.
+        """
+        items = self.cached_items
+        items.append(3)
+        more = self.uncached_items
+        more.append(4)
+        return items + more
+
+
+def test_initial_dict_does_not_share_mutable_initial_values() -> None:
+    """A getter that mutates an initial value it reads does not change the default."""
+    for _ in range(2):
+        d = MutableInitialValueState().dict(initial=True)
+        state_vars = d[MutableInitialValueState.get_full_name()]
+        for router_var in constants.ROUTER_VARS:
+            state_vars.pop(router_var + FIELD_MARKER)
+        assert d == {
+            MutableInitialValueState.get_full_name(): {
+                "cached_items" + FIELD_MARKER: [],
+                "uncached_items" + FIELD_MARKER: [],
+                "appended" + FIELD_MARKER: [3, 4],
+            },
+        }
+
+
+class PlaceholderInitialValueState(BaseState):
+    """A state whose computed var cannot handle the initial value it reads."""
+
+    @rx.var(initial_value=None)
+    def name(self) -> str:
+        """A computed var whose initial value does not match its type.
+
+        Returns:
+            The runtime value.
+        """
+        return "bob"
+
+    @rx.var
+    def shout(self) -> str:
+        """Upper-case the name.
+
+        Returns:
+            The name in upper case.
+        """
+        return self.name.upper()
+
+
+def test_initial_dict_raises_when_a_getter_cannot_handle_an_initial_value() -> None:
+    """The initial dict is built from the initial value, not the getter's value."""
+    with pytest.raises(AttributeError) as err:
+        PlaceholderInitialValueState().dict(initial=True)
+    assert str(err.value) == "'NoneType' object has no attribute 'upper'"
 
 
 def test_not_dirty_computed_var_from_var(

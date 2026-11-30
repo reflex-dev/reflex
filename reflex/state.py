@@ -2119,28 +2119,31 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
         Returns:
             The object as a dictionary.
         """
+        if initial and include_computed and _initial_dict_cache.get() is None:
+            # Computed vars read by the getters of this state and its substates
+            # yield their initial value too, and the others run once per build.
+            token = _initial_dict_cache.set({})
+            try:
+                return self.dict(include_computed, initial, **kwargs)
+            finally:
+                _initial_dict_cache.reset(token)
         if include_computed:
             self._mark_dirty_computed_vars()
         base_vars = {
             prop_name: self.get_value(prop_name) for prop_name in self.base_vars
         }
         if initial and include_computed:
-            # Computed vars read by the getters below yield their initial value too.
-            token = _initial_dict_cache.set({})
-            try:
-                computed_vars = {
-                    # Include initial computed vars.
-                    prop_name: (
-                        cv._initial_value
-                        if is_computed_var(cv)
-                        and not isinstance(cv._initial_value, types.Unset)
-                        else self.get_value(prop_name)
-                    )
-                    for prop_name, cv in self.computed_vars.items()
-                    if not cv._backend
-                }
-            finally:
-                _initial_dict_cache.reset(token)
+            computed_vars = {
+                # Include initial computed vars.
+                prop_name: (
+                    cv._initial_value
+                    if is_computed_var(cv)
+                    and not isinstance(cv._initial_value, types.Unset)
+                    else self.get_value(prop_name)
+                )
+                for prop_name, cv in self.computed_vars.items()
+                if not cv._backend
+            }
         elif include_computed:
             computed_vars = {
                 # Include the computed vars.
