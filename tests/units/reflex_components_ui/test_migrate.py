@@ -264,6 +264,34 @@ def test_app_theme_with_names_stays(tmp_path: Path):
     ]
 
 
+def test_app_theme_stays_when_ui_plugin_is_already_configured(tmp_path: Path):
+    """A theme of App stays when rxconfig.py already has UIPlugin.
+
+    The codemod leaves an existing UIPlugin alone, so the options of the theme
+    of App have nowhere to go: removing App(theme=...) would lose them.
+
+    Args:
+        tmp_path: Where the app is written.
+    """
+    app = 'import reflex as rx\n\napp = rx.App(theme=rx.theme(accent_color="orange"))\n'
+    config = (
+        "import reflex as rx\n"
+        "\n"
+        'config = rx.Config(app_name="app", plugins=[rx.plugins.UIPlugin()])\n'
+    )
+    _app(tmp_path, app, config)
+    result = migrate.migrate([tmp_path])
+    _write(result)
+    assert _tree(tmp_path) == {"app/app.py": app, "rxconfig.py": config}
+    assert [item.format(tmp_path) for item in result.items] == [
+        (
+            "app/app.py:3:14: [theme] rxconfig.py already has UIPlugin, which "
+            "the migration leaves as it is: App(theme=...) stays. Give UIPlugin "
+            "an rx.ui.Theme(...) with the same options yourself, then remove it."
+        )
+    ]
+
+
 def test_unchecked_state_component_stays(tmp_path: Path):
     """A component built in a state that cannot be probed stays on rx.
 
