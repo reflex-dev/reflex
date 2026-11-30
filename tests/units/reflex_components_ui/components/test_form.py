@@ -28,6 +28,16 @@ class FormState(rx.State):
     """What a form is bound to."""
 
     taken: bool = False
+    email: str = ""
+
+    @rx.event
+    def set_email(self, email: str):
+        """Keep what is typed.
+
+        Args:
+            email: The typed address.
+        """
+        self.email = email
 
     @rx.event
     def clear(self):
@@ -543,6 +553,22 @@ def test_form_field_names_a_native_control_through_its_scope(ui_plugin: UIPlugin
         "ReflexUIScoped",
         ['name:"email"', 'rxAs:"input"', 'rxIds:({ ["id"] : "-control" })'],
         [],
+    )
+    assert {
+        module: names
+        for module, names in field._get_all_imports().items()
+        if "scoped" in module
+    } == {"$/reflex-ui/scoped-id.js": [ImportVar(tag="ReflexUIScoped")]}
+
+
+def test_form_field_names_a_controlled_input_through_its_scope(ui_plugin: UIPlugin):
+    """A state-bound input given no id reads its id from the field's scope, imported by name."""
+    field = rx.ui.form.field(
+        rx.ui.form.label("Email"),
+        rx.ui.form.control(
+            rx.ui.input(value=FormState.email, on_change=FormState.set_email)
+        ),
+        name="email",
     )
     assert {
         module: names
