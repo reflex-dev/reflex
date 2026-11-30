@@ -1034,3 +1034,43 @@ def test_bare_generic_typed_dict_field_var_item_access() -> None:
     inner = BareGenericFieldState.payload["inner"]
     assert inner._var_type is _GenericPayload
     assert inner["label"]._var_type is str  # pyright: ignore[reportIndexIssue]
+
+
+_X = TypeVar("_X")
+_Pair = typing_extensions.TypeAliasType("_Pair", tuple[_X, _X], type_params=(_X,))
+_OldPair = tuple[_X, _X]
+
+
+class _BareGenericAliasPayload(TypedDict):
+    bare: _Pair
+    old_bare: _OldPair
+    optional: _Pair | None
+
+
+class _StrPayloadWithBareAlias(_GenericPayload[str]):
+    bare: _Pair
+
+
+def test_bare_generic_alias_typed_dict_field_var_item_access() -> None:
+    """A field typed as a bare generic alias does not break any field's key access."""
+
+    class BareGenericAliasState(rx.State):
+        payload: rx.Field[_BareGenericAliasPayload] = rx.field({
+            "bare": (1, 1),
+            "old_bare": (1, 1),
+            "optional": None,
+        })
+        subclass: rx.Field[_StrPayloadWithBareAlias] = rx.field({
+            "value": "a",
+            "label": "b",
+            "bare": (1, 1),
+        })
+
+    payload = BareGenericAliasState.payload
+    assert payload["bare"]._var_type == _OldPair
+    assert payload["old_bare"]._var_type == _OldPair
+    assert payload["optional"]._var_type == _OldPair | None
+    subclass = BareGenericAliasState.subclass
+    assert subclass["value"]._var_type is str
+    assert subclass["label"]._var_type is str
+    assert subclass["bare"]._var_type == _OldPair

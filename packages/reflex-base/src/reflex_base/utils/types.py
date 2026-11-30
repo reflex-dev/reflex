@@ -485,6 +485,28 @@ def _field_type_params(hint: Any) -> tuple[Any, ...]:
     return getattr(hint, "__parameters__", ())
 
 
+def _with_default_type_args(typed_dict: type) -> Any:
+    """Specialize an unsubscripted generic TypedDict as a base of another one.
+
+    Each type parameter takes its default, or Any; a TypeVar has no
+    has_default before 3.13.
+
+    Args:
+        typed_dict: The unsubscripted TypedDict class.
+
+    Returns:
+        The specialized TypedDict, or the class itself if it is not generic.
+    """
+    if params := getattr(typed_dict, "__parameters__", ()):
+        return typed_dict[  # pyright: ignore[reportIndexIssue]
+            tuple(
+                param.__default__ if getattr(param, "has_default", bool)() else Any
+                for param in params
+            )
+        ]
+    return typed_dict
+
+
 def get_typed_dict_field_types(typed_dict: Any) -> dict[str, Any]:
     """Resolve the field types of a TypedDict.
 
@@ -513,19 +535,8 @@ def get_typed_dict_field_types(typed_dict: Any) -> dict[str, Any]:
     for base in typing_extensions.get_original_bases(origin):
         base_origin = get_origin_og(base) or base
         if typing_extensions.is_typeddict(base_origin):
-            if base is base_origin and (
-                params := getattr(base_origin, "__parameters__", ())
-            ):
-                # An unsubscripted generic base takes its type parameters'
-                # defaults, or Any; a TypeVar has no has_default before 3.13.
-                base = base_origin[
-                    tuple(
-                        param.__default__
-                        if getattr(param, "has_default", bool)()
-                        else Any
-                        for param in params
-                    )
-                ]
+            if base is base_origin:
+                base = _with_default_type_args(base)
             base_annotations = _typed_dict_annotations(base_origin)
             field_types.update(
                 (name, hint)
@@ -554,6 +565,38 @@ def get_typed_dict_field_types(typed_dict: Any) -> dict[str, Any]:
             raise TypeError(msg)
         field_types[name] = hint
     return field_types
+
+
+@lru_cache(maxsize=1024)
+def _inherited_typed_dict_field_type(typed_dict: type, name: str) -> GenericType | None:
+    """Resolve a field a TypedDict inherits from a specialized generic TypedDict.
+
+    Only the base the field comes from is resolved, so the other fields of the
+    TypedDict cannot make the lookup fail.
+
+    Args:
+        typed_dict: The TypedDict class.
+        name: The name of the field.
+
+    Returns:
+        The type of the field, or None if it is not inherited from a
+        specialized generic TypedDict.
+    """
+    annotation = _typed_dict_annotations(typed_dict)[name]
+    # The last base declaring the field wins, as in get_typed_dict_field_types.
+    for base in reversed(typing_extensions.get_original_bases(typed_dict)):
+        base_origin = get_origin_og(base) or base
+        if (
+            typing_extensions.is_typeddict(base_origin)
+            and name in (base_annotations := _typed_dict_annotations(base_origin))
+            and base_annotations[name] == annotation
+        ):
+            if base is base_origin:
+                base = _with_default_type_args(base)
+                if base is base_origin:
+                    return _inherited_typed_dict_field_type(base, name)
+            return get_typed_dict_field_types(base)[name]
+    return None
 
 
 def _unionize(args: list[GenericType]) -> GenericType:
@@ -1248,10 +1291,13 @@ def get_attribute_access_type(
                     hint = hints[name]
                     # A field inherited from a specialized generic TypedDict
                     # (`class R(P[str])`) still names the base's type parameters.
-                    if typing_extensions.is_typeddict(cls) and (
-                        isinstance(hint, TypeVar) or _field_type_params(hint)
+                    if (
+                        typing_extensions.is_typeddict(cls)
+                        and (isinstance(hint, TypeVar) or _field_type_params(hint))
+                        and (field_type := _inherited_typed_dict_field_type(cls, name))
+                        is not None
                     ):
-                        return get_typed_dict_field_types(cls).get(name)
+                        return field_type
                     return hint
         except NameError as e:
             logger.warning(f"Failed to resolve ForwardRefs for {cls}.{name} due to {e}")
