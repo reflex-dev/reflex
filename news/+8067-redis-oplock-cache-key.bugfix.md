@@ -1,0 +1,1 @@
+Fix `StateManagerRedis` opportunistic lock caching to key `_cached_states` by `token.cache_key` instead of `token.lock_key`, preventing type confusion when multiple `StateToken` classes share an `ident`.

@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import dataclasses
 import enum
 import gc
 import os
@@ -17,7 +18,7 @@ import pytest
 import pytest_asyncio
 from reflex_base.constants import Env
 from reflex_base.environment import environment
-from reflex_base.state.token import BaseStateToken
+from reflex_base.state.token import BaseStateToken, StateToken
 from reflex_base.utils.exceptions import EnvironmentVarValueError, LockExpiredError
 from reflex_base.vars.base import computed_var
 
@@ -72,6 +73,20 @@ class RedisAppObjectState(BaseState):
     """A root state holding an instance of an app-defined class."""
 
     _value: Any = None
+
+
+@dataclasses.dataclass
+class OplockCartData:
+    """A custom state dataclass for testing non-BaseState StateTokens."""
+
+    items: list[str] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class OplockProfileData:
+    """A second custom state dataclass sharing a session ident."""
+
+    name: str = ""
 
 
 @pytest.mark.asyncio
@@ -2704,3 +2719,97 @@ async def test_dev_unwritten_state_keeps_recomputing_cached_vars(
         assert isinstance(state, UnwrittenCachedState)
         assert (state.count, state.data) == (99, ["a"])
     await reloaded_state_manager.close()
+
+
+@pytest.mark.asyncio
+async def test_oplock_separates_cached_states_across_state_token_classes():
+    """Active oplock caches must key by token.cache_key, not token.lock_key."""
+    redis = mock_redis()
+    manager = StateManagerRedis(
+        redis=redis,
+        lock_expiration=5000,
+        lock_warning_threshold=2000,
+        oplock_hold_time_ms=1000,
+    )
+    manager._oplock_enabled = True
+    await manager._ensure_lock_task_subscribed()
+
+    ident = str(uuid.uuid4())
+    tok_cart = StateToken(ident=ident, cls=OplockCartData)
+    tok_prof = StateToken(ident=ident, cls=OplockProfileData)
+    tok_base = BaseStateToken(ident=ident, cls=RedisTestState)
+
+    async with manager.modify_state(tok_cart) as cart:
+        assert isinstance(cart, OplockCartData)
+        cart.items.append("apple")
+
+    async with manager.modify_state(tok_prof) as prof:
+        assert isinstance(prof, OplockProfileData)
+        prof.name = "alice"
+
+    async with manager.modify_state(tok_base) as base:
+        assert isinstance(base, RedisTestState)
+        base.foo = "updated"
+
+    async with manager.modify_state(tok_cart) as cart:
+        assert isinstance(cart, OplockCartData)
+        assert cart.items == ["apple"]
+
+    await manager.close()
+
+    assert manager._cached_states == {}
+    assert manager._cached_states_locks == {}
+    assert (await manager.get_state(tok_cart)) == OplockCartData(items=["apple"])
+    assert (await manager.get_state(tok_prof)) == OplockProfileData(name="alice")
+    reloaded_base = await manager.get_state(tok_base)
+    assert isinstance(reloaded_base, RedisTestState)
+    assert reloaded_base.foo == "updated"
+    await manager.close()
+
+
+@pytest.mark.asyncio
+async def test_oplock_concurrent_different_state_token_breaks_lease_without_spinning():
+    """Concurrent modify_state on a different StateToken breaks the lease immediately."""
+    redis = mock_redis()
+    manager = StateManagerRedis(
+        redis=redis,
+        lock_expiration=5000,
+        lock_warning_threshold=2000,
+        oplock_hold_time_ms=4000,
+    )
+    manager._oplock_enabled = True
+    await manager._ensure_lock_task_subscribed()
+
+    ident = str(uuid.uuid4())
+    tok_cart = StateToken(ident=ident, cls=OplockCartData)
+    tok_prof = StateToken(ident=ident, cls=OplockProfileData)
+
+    cart_entered = asyncio.Event()
+    allow_cart_exit = asyncio.Event()
+
+    async def hold_cart() -> None:
+        async with manager.modify_state(tok_cart) as cart:
+            assert isinstance(cart, OplockCartData)
+            cart.items.append("banana")
+            cart_entered.set()
+            await allow_cart_exit.wait()
+
+    async def update_profile() -> None:
+        await cart_entered.wait()
+        async with manager.modify_state(tok_prof) as prof:
+            assert isinstance(prof, OplockProfileData)
+            prof.name = "bob"
+
+    cart_task = asyncio.create_task(hold_cart())
+    prof_task = asyncio.create_task(update_profile())
+    await cart_entered.wait()
+    await asyncio.sleep(0)
+    allow_cart_exit.set()
+
+    # Must complete well before the 4s oplock_hold_time_ms expires.
+    await asyncio.wait_for(asyncio.gather(cart_task, prof_task), timeout=1.0)
+    await manager.close()
+
+    assert (await manager.get_state(tok_cart)) == OplockCartData(items=["banana"])
+    assert (await manager.get_state(tok_prof)) == OplockProfileData(name="bob")
+    await manager.close()
