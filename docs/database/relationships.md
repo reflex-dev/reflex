@@ -89,6 +89,13 @@ Load every relationship that the page reads. A left-out relationship is
 `undefined` in the browser: `post.user.username` renders as blank, but
 `post.flags.length()` fails and the page shows a render error.
 
+The Var type of a scalar relationship follows the model, not the query. A
+relationship annotated `Mapped[User]` that joins on a non-nullable foreign key,
+such as `Post.user`, has the type `User`. A `Mapped[User | None]` annotation, a
+nullable foreign key or a join with extra conditions gives `User | None`. A
+relationship of either type is still `undefined` in the browser when the query
+did not load it.
+
 When a loaded relationship leads back to an object that is already being sent,
 Reflex sends only that object's primary key. For example, with
 `selectinload(Post.user).selectinload(User.posts)`, each post appears in its own
