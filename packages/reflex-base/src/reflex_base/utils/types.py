@@ -1423,6 +1423,9 @@ def _isinstance(
     Returns:
         Whether the object is an instance of the class.
     """
+    if type(cls) is _AnnotatedAlias:
+        cls = cls.__origin__
+
     if cls is Any:
         return True
 
