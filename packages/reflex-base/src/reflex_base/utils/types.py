@@ -86,6 +86,7 @@ StateVarTypes = (*PrimitiveTypes, type(None))
 
 if TYPE_CHECKING:
     from pydantic import BaseModel
+    from sqlalchemy.ext.associationproxy import AssociationProxyInstance
 
     from reflex_base.vars.base import Var
 
@@ -1127,6 +1128,37 @@ def _get_column_access_type(cls: type, name: str) -> GenericType | None:
     return type_
 
 
+def _get_association_proxy_type(
+    cls: type, proxy: AssociationProxyInstance[Any]
+) -> GenericType | None:
+    """Get the type of a SQLAlchemy association proxy as the frontend receives it.
+
+    The serializer copies a scalar proxy's value from its serialized relationship,
+    so the proxy is optional exactly when that relationship is.
+
+    Args:
+        cls: The mapped class that declares the proxy.
+        proxy: The proxy accessed on ``cls``.
+
+    Returns:
+        A list of the target's type for a collection proxy, the target's type for a
+        scalar proxy, or None for a scalar proxy that the serializer never sends:
+        one over an unserialized property or with a custom getter.
+    """
+    target_type = get_attribute_access_type(proxy.target_class, proxy.value_attr)
+    if not proxy.scalar:
+        return list[target_type]
+    if (
+        target_type is None
+        or proxy.parent.getset_factory is not None
+        or is_unserialized_property(proxy.target_class, proxy.value_attr)
+    ):
+        return None
+    if is_optional(get_attribute_access_type(cls, proxy.target_collection)):
+        return target_type | None
+    return target_type
+
+
 def get_attribute_access_type(
     cls: GenericType, name: str, descriptor: Any = _NO_DESCRIPTOR
 ) -> GenericType | None:
@@ -1159,7 +1191,6 @@ def get_attribute_access_type(
         import sqlalchemy
         from sqlalchemy.ext.associationproxy import AssociationProxyInstance
         from sqlalchemy.orm import (
-            MANYTOONE,
             DeclarativeBase,
             Mapped,
             QueryableAttribute,
@@ -1193,21 +1224,7 @@ def get_attribute_access_type(
                         # TODO: check for nullable?
                         return list[type_] if prop.uselist else type_ | None
                 if isinstance(attr, AssociationProxyInstance):
-                    target_type = get_attribute_access_type(
-                        attr.target_class, attr.value_attr
-                    )
-                    if not attr.scalar:
-                        return list[target_type]
-                    if target_type is not None:
-                        source = insp.relationships[attr.target_collection]
-                        # A scalar inverse relationship can be absent even when
-                        # its local columns are required.
-                        if source.direction is not MANYTOONE or any(
-                            getattr(column, "nullable", True)
-                            for column in source.local_columns
-                        ):
-                            return target_type | None
-                    return target_type
+                    return _get_association_proxy_type(cls, attr)
         elif (
             sqlmodel_type is not None
             and not is_generic_alias(cls)

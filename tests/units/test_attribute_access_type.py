@@ -491,8 +491,31 @@ class SQLAProxyUser(MappedAsDataclass, SQLABase):
     backup_profile: Mapped[SQLAClassDataclass | None] = relationship(
         foreign_keys=[backup_profile_id], default=None
     )
+    declared_optional_profile: Mapped[SQLAClassDataclass | None] = relationship(
+        foreign_keys=[profile_id], viewonly=True, default=None
+    )
+    counted_profile: Mapped[SQLAClassDataclass] = relationship(
+        primaryjoin=lambda: sqlalchemy.and_(
+            SQLAProxyUser.profile_id == SQLAClassDataclass.id,
+            SQLAClassDataclass.count > 0,
+        ),
+        viewonly=True,
+        default=None,
+    )
     profile_name = association_proxy("profile", "name")
     backup_profile_name = association_proxy("backup_profile", "name")
+    declared_optional_profile_name = association_proxy(
+        "declared_optional_profile", "name"
+    )
+    counted_profile_name = association_proxy("counted_profile", "name")
+    profile_upper_name = association_proxy(
+        "profile",
+        "name",
+        getset_factory=lambda collection_class, assoc_instance: (
+            lambda instance: instance.name.upper(),
+            lambda instance, value: None,
+        ),
+    )
     profile_count = association_proxy("profile", "count")
     profile_optional_int = association_proxy("profile", "optional_int")
     profile_data = association_proxy("profile", "dict_str_str")
@@ -516,21 +539,39 @@ def test_get_attribute_access_type_sqlalchemy_association_proxies(
 
     user = ProxyState.user
     assert get_attribute_access_type(SQLAClassDataclass, "label_ids") == list[int]
-    assert user.profile_name._var_type is str
-    assert user.backup_profile_name._var_type == str | None
+    # A scalar proxy is optional exactly when its relationship is.
+    for relationship_name in (
+        "profile",
+        "backup_profile",
+        "declared_optional_profile",
+        "counted_profile",
+    ):
+        assert (
+            get_attribute_access_type(SQLAProxyUser, relationship_name)
+            == SQLAClassDataclass | None
+        )
+        assert getattr(user, f"{relationship_name}_name")._var_type == str | None
     assert user.profile_name.upper()._var_type is str
 
     count = user.profile_count
     assert isinstance(count, NumberVar)
-    assert (count + 1)._var_type is int
+    assert (count + 1)._var_type == int | None
 
     data = user.profile_data
     assert isinstance(data, ObjectVar)
     assert data["key"]._var_type is str
 
     assert user.profile_optional_int._var_type == int | None
-    assert user.profile_property._var_type is str
-    assert user.profile_label_ids._var_type == list[int]
+    assert user.profile_label_ids._var_type == list[int] | None
+
+    # The serializer never sends a proxy over a property or with a custom getter.
+    for name in ("profile_property", "profile_upper_name"):
+        with pytest.raises(VarAttributeError) as raised:
+            getattr(user, name)
+        assert str(raised.value) == (
+            f"The State var `{user!s}` of type {SQLAProxyUser | None} has no "
+            f"attribute '{name}' or may have been annotated wrongly."
+        )
 
 
 class UnresolvableRefClass:
