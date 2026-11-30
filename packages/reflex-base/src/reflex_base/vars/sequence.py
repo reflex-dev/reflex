@@ -921,7 +921,12 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         return string_upper_operation(self._or_empty())
 
     def title(self) -> StringVar:
-        """Convert the string to title case.
+        """Convert the string to title case, as Python's str.title does.
+
+        A word starts after any character that is not cased, such as a hyphen or
+        a digit. The character data comes from the browser's Unicode version, and
+        a character whose title case differs from its upper case, such as ß,
+        gets its upper case.
 
         Returns:
             The string title operation.
@@ -1215,7 +1220,7 @@ def string_upper_operation(string: StringVar[Any]):
 
 @var_operation
 def string_title_operation(string: StringVar[Any]):
-    """Convert a string to title case.
+    """Convert a string to title case, as Python's str.title does.
 
     Args:
         string: The string to convert.
@@ -1224,8 +1229,9 @@ def string_title_operation(string: StringVar[Any]):
         The title case string.
     """
     return var_operation_return(
-        js_expression=f"{string!s}.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(' ')",
+        js_expression=f"pyTitle({string!s})",
         var_type=str,
+        var_data=VarData(imports=_PY_TITLE_IMPORT),
     )
 
 
@@ -1255,6 +1261,10 @@ _PY_LSTRIP_IMPORT: ImportDict = {
 
 _PY_RSTRIP_IMPORT: ImportDict = {
     f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyRstrip")],
+}
+
+_PY_TITLE_IMPORT: ImportDict = {
+    f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyTitle")],
 }
 
 _PY_STR_CHARS_IMPORT: ImportDict = {
