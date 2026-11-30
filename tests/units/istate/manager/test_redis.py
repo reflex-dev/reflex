@@ -23,6 +23,7 @@ from reflex_base.vars.base import computed_var
 from reflex.istate.manager.redis import (
     _RELEASE_LOCK_SCRIPT,
     StateManagerRedis,
+    _CachedStateLock,
     _default_lock_expiration,
     _default_oplock_hold_time_ms,
 )
@@ -690,76 +691,48 @@ async def test_oplock_prunes_idle_state_locks(
     assert state_manager_redis._cached_states_locks == {}
 
 
-async def test_oplock_retains_state_lock_for_queued_use(
-    state_manager_redis: StateManagerRedis,
-    root_state: type[RedisTestState],
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """Keep one local mutex through lease expiry and release it after the last user.
+@pytest.mark.asyncio
+async def test_cached_state_lock_stays_registered_while_used():
+    """Keep a lock registered through a cancelled waiter and a release, until its last user exits."""
+    manager = StateManagerRedis(redis=mock_redis())
+    lock_key = "queued-users"
+    state_lock = _CachedStateLock(manager, lock_key)
+    manager._cached_states_locks[lock_key] = state_lock
+    holder_entered = asyncio.Event()
+    release_holder = asyncio.Event()
+    entered: list[str] = []
+    registered_after_release: dict[str, _CachedStateLock] = {}
 
-    Args:
-        state_manager_redis: The StateManagerRedis to test.
-        root_state: The root state class.
-        monkeypatch: Pytest monkeypatch fixture.
-    """
-    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
-    lock_key = token.lock_key
-    state_manager_redis._oplock_enabled = True
-    state_manager_redis.oplock_hold_time_ms = 1
-    await _subscribed(state_manager_redis)
+    async def use(name: str) -> None:
+        async with state_lock:
+            entered.append(name)
+            if name == "holder":
+                holder_entered.set()
+                await release_holder.wait()
+        if name == "holder":
+            # The release woke the queued user, which has not taken the lock yet.
+            registered_after_release.update(manager._cached_states_locks)
 
-    flush_started = asyncio.Event()
-    finish_flush = asyncio.Event()
-    waiter_acquired = asyncio.Event()
-    finish_waiter = asyncio.Event()
-    set_state = state_manager_redis.set_state
-    get_local_lease = state_manager_redis._get_local_lease
+    holder = asyncio.create_task(use("holder"))
+    await holder_entered.wait()
+    cancelled = asyncio.create_task(use("cancelled"))
+    queued = asyncio.create_task(use("queued"))
+    await asyncio.sleep(0)
+    assert state_lock.users == 3
 
-    async def held_set_state(*args: Any, **kwargs: Any) -> None:
-        flush_started.set()
-        await finish_flush.wait()
-        await set_state(*args, **kwargs)
+    cancelled.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await cancelled
+    assert state_lock.users == 2
 
-    async def held_get_local_lease(key: str) -> asyncio.Task | None:
-        # The cached lookup calls this under the local mutex, after the flush.
-        waiter_acquired.set()
-        await finish_waiter.wait()
-        return await get_local_lease(key)
+    release_holder.set()
+    await holder
+    assert registered_after_release == {lock_key: state_lock}
 
-    async def get_cached_state() -> None:
-        async with state_manager_redis._get_state_cached(token) as state:
-            assert state is None
-
-    monkeypatch.setattr(state_manager_redis, "set_state", held_set_state)
-    async with state_manager_redis.modify_state(token) as state:
-        state.count = 1
-        lease_task = state_manager_redis._local_leases[lock_key]
-        state_lock = state_manager_redis._cached_states_locks[lock_key]
-
-    try:
-        await asyncio.wait_for(flush_started.wait(), timeout=5)
-        monkeypatch.setattr(
-            state_manager_redis, "_get_local_lease", held_get_local_lease
-        )
-        async with asyncio.TaskGroup() as waiters:
-            cancelled_waiter = waiters.create_task(get_cached_state())
-            waiters.create_task(get_cached_state())
-            # Both lookups queue on the mutex while write-back holds it.
-            await asyncio.sleep(0)
-            cancelled_waiter.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await cancelled_waiter
-
-            finish_flush.set()
-            await lease_task
-            await asyncio.wait_for(waiter_acquired.wait(), timeout=5)
-            assert lock_key not in state_manager_redis._local_leases
-            assert state_manager_redis._cached_states_locks[lock_key] is state_lock
-            finish_waiter.set()
-    finally:
-        finish_flush.set()
-
-    assert state_manager_redis._cached_states_locks == {}
+    await queued
+    assert entered == ["holder", "queued"]
+    assert manager._cached_states_locks == {}
+    await manager.close()
 
 
 async def test_oplock_contention_queue(
