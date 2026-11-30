@@ -14,6 +14,30 @@ MAPBOX_WARNING = (
 )
 
 
+def _collect_warnings(page: Page) -> list[str]:
+    """Collect the console warnings of a page, without the browser's WebGL notices.
+
+    Chromium logs a few GPU driver notices for the first WebGL maps rendered in
+    a browser, then stops repeating them, so only the first test sees them.
+
+    Args:
+        page: The page to listen to.
+
+    Returns:
+        The list the warnings are appended to.
+    """
+    warnings: list[str] = []
+    page.on(
+        "console",
+        lambda message: (
+            warnings.append(message.text)
+            if message.type == "warning" and not message.text.startswith("[.WebGL-")
+            else None
+        ),
+    )
+    return warnings
+
+
 def PlotlyLocaleApp():
     """App rendering a plotly figure with no locale, two locales, and a state config."""
     import plotly.graph_objects as go
@@ -334,14 +358,8 @@ def test_plotly_map_bundles(page: Page, plotly_locale_app: AppHarness):
     """Map and legacy Mapbox plots render with locales, updates and click events."""
     assert plotly_locale_app.frontend_url is not None
     errors: list[str] = []
-    warnings: list[str] = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.on(
-        "console",
-        lambda message: (
-            warnings.append(message.text) if message.type == "warning" else None
-        ),
-    )
+    warnings = _collect_warnings(page)
     page.goto(f"{plotly_locale_app.frontend_url.rstrip('/')}/maps")
 
     for plot_id, subplot, trace_type, locale, pan_title in (
@@ -396,13 +414,7 @@ def test_plotly_mapbox_migration_warning(
     assert plotly_locale_app.frontend_url is not None
     errors: list[str] = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    warnings: list[str] = []
-    page.on(
-        "console",
-        lambda message: (
-            warnings.append(message.text) if message.type == "warning" else None
-        ),
-    )
+    warnings = _collect_warnings(page)
     page.goto(f"{plotly_locale_app.frontend_url.rstrip('/')}/{route}")
     expect(page.locator("#migration-plot .main-svg").first).to_be_visible(
         timeout=60_000
