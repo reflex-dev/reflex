@@ -50,9 +50,9 @@
     },
     "size.export[app=el_stateful]": {
       "js_gzip": {
-        "max": 155000,
-        "measured": 154940,
-        "note": "PR #8037, step 3: 153.9 kB with no toast."
+        "max": 163000,
+        "measured": 155207,
+        "note": "PR #8037, step 3: 153.9 kB with no toast. 155,207 B after main's #7853 (inline rx.download through a blob url, in state.js); max is the measured value + 5 %."
       }
     },
     "size.export[app=ui_button]": {
