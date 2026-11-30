@@ -909,7 +909,12 @@ class StringVar(Var[STRING_TYPE], python_types=str):
         return string_upper_operation(self)
 
     def title(self) -> StringVar:
-        """Convert the string to title case.
+        """Convert the string to title case, as Python's str.title does.
+
+        A word starts after any character that is not cased, such as a hyphen or
+        a digit. The character data comes from the browser's Unicode version, and
+        a character whose title case differs from its upper case, such as ß,
+        gets its upper case.
 
         Returns:
             The string title operation.
