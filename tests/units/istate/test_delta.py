@@ -1,12 +1,19 @@
 """Tests for building state deltas."""
 
+import contextlib
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
 from reflex_base.constants.state import FIELD_MARKER
 
 import reflex as rx
-from reflex.istate.delta import _DROP_FROM_DELTA, _resolve_delta
+from reflex.istate.delta import (
+    _DROP_FROM_DELTA,
+    _resolve_delta,
+    _snapshot_errors,
+    _snapshot_value,
+)
 from reflex.istate.proxy import MutableProxy
 from reflex.state import BaseState
 
@@ -29,6 +36,55 @@ class DeltaState(BaseState):
 
 class DeltaSubstate(DeltaState):
     """A substate inheriting the vars of DeltaState."""
+
+
+class RaisingState(BaseState):
+    """A state whose computed vars raise while its data has no user."""
+
+    _data: dict[str, str] = {}
+    count: int = 0
+
+    @rx.var
+    def user(self) -> str:
+        """Look the user up.
+
+        Returns:
+            The user.
+        """
+        return self._data["user"]
+
+    @rx.var
+    async def async_user(self) -> str:
+        """Look the user up asynchronously.
+
+        Returns:
+            The user.
+        """
+        return self._data["user"]
+
+    @rx.var
+    def doubled(self) -> int:
+        """Double the count.
+
+        Returns:
+            Twice the count.
+        """
+        return self.count * 2
+
+
+@contextlib.contextmanager
+def _collecting_errors() -> Iterator[list[Exception]]:
+    """Collect the errors of raising computed vars, as hydration does.
+
+    Yields:
+        The list the errors are appended to.
+    """
+    errors: list[Exception] = []
+    token = _snapshot_errors.set(errors)
+    try:
+        yield errors
+    finally:
+        _snapshot_errors.reset(token)
 
 
 async def _coro(value: Any) -> Any:  # noqa: RUF029 - a trivial coroutine value for the delta
@@ -119,3 +175,53 @@ def test_build_delta_sends_inherited_var_under_its_owner():
             "doubled" + FIELD_MARKER: 6,
         }
     }
+
+
+async def test_snapshot_value_records_errors_of_raising_vars():
+    """A raising sync or async computed var resolves to the drop sentinel and records its error."""
+    state = RaisingState()
+    errors: list[Exception] = []
+
+    assert _snapshot_value(state, "doubled", errors) == 0
+    assert _snapshot_value(state, "user", errors) is _DROP_FROM_DELTA
+    assert await _snapshot_value(state, "async_user", errors) is _DROP_FROM_DELTA
+    assert [(type(e), e.args) for e in errors] == [
+        (KeyError, ("user",)),
+        (KeyError, ("user",)),
+    ]
+
+    state._data = {"user": "alice"}
+    errors.clear()
+    assert _snapshot_value(state, "user", errors) == "alice"
+    assert await _snapshot_value(state, "async_user", errors) == "alice"
+    assert errors == []
+
+
+async def test_build_delta_leaves_out_raising_computed_vars_while_collecting():
+    """While errors are collected, a delta leaves out computed vars that raise."""
+    state = RaisingState()
+    state.count = 2
+    state._data = {}
+
+    with _collecting_errors() as errors:
+        delta = await _resolve_delta(state.get_delta())
+
+    assert delta == {
+        RaisingState.get_full_name(): {
+            "count" + FIELD_MARKER: 2,
+            "doubled" + FIELD_MARKER: 4,
+        }
+    }
+    assert [(type(e), e.args) for e in errors] == [
+        (KeyError, ("user",)),
+        (KeyError, ("user",)),
+    ]
+
+
+def test_build_delta_raises_for_raising_computed_var_outside_collection():
+    """Outside of hydration a computed var that raises still fails the delta."""
+    state = RaisingState()
+    state._data = {}
+
+    with pytest.raises(KeyError, match=r"^'user'$"):
+        state.get_delta()

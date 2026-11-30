@@ -2629,6 +2629,10 @@ async def test_hydrate_and_load_survives_raising_computed_vars(
         async def async_user(self) -> str:
             return self._data["user"]
 
+        @rx.var
+        def greeting(self) -> str:
+            return f"hi {self.user}"
+
     class PageState(State):
         loads: int = 0
 
@@ -2642,14 +2646,14 @@ async def test_hydrate_and_load_survives_raising_computed_vars(
         on_load=PageState.on_load_handler,
     )
     wired_app._compile_page("index")
-    event_errors: list[Exception] = []
-    real_base_state_processor.backend_exception_handler = event_errors.append
-    snapshot_errors: list[Exception] = []
+    errors: list[Exception] = []
 
     def recover(ex: Exception) -> EventSpec:
-        snapshot_errors.append(ex)
+        errors.append(ex)
         return rx.redirect("/login")
 
+    # As in an app: the processor reports through the app's handler.
+    real_base_state_processor.backend_exception_handler = recover
     wired_app.backend_exception_handler = recover
     boot = _boot_event(
         Event.from_event_type(State.hydrate_and_load())[0].name,  # pyright: ignore[reportCallIssue]
@@ -2658,32 +2662,102 @@ async def test_hydrate_and_load_survives_raising_computed_vars(
     async with real_base_state_processor as processor:
         await _send(processor, token, boot)
         await processor.enqueue(token, Event.from_event_type(BrokenState.expire())[0])
-    assert [(type(e), e.args) for e in event_errors] == [(KeyError, ("user",))]
-    assert snapshot_errors == []
+    assert [(type(e), e.args) for e in errors] == [(KeyError, ("user",))]
+    errors.clear()
     emitted_deltas.clear()
     emitted_events.clear()
     async with real_base_state_processor as processor:
         await _send(processor, token, boot)
 
-    assert [(type(e), e.args) for e in snapshot_errors] == [
-        (KeyError, ("user",)),
-        (KeyError, ("user",)),
-    ]
-    snapshot = emitted_deltas[0][1]
-    assert snapshot[BrokenState.get_full_name()] == {"msg" + FIELD_MARKER: "page a"}
+    # Three vars raise for one cause, which is reported once.
+    assert [(type(e), e.args) for e in errors] == [(KeyError, ("user",))]
     state_name = State.get_full_name()
     hydrated_key = CompileVars.IS_HYDRATED + FIELD_MARKER
+    snapshot = dict(emitted_deltas[0][1])
+    assert snapshot.pop(BrokenState.get_full_name()) == {"msg" + FIELD_MARKER: "page a"}
+    assert snapshot.pop(PageState.get_full_name()) == {"loads" + FIELD_MARKER: 1}
     assert snapshot[state_name][hydrated_key] is False
-    assert snapshot[PageState.get_full_name()] == {"loads" + FIELD_MARKER: 1}
     assert [d for _, d in emitted_deltas[1:]] == [
         {state_name: {hydrated_key: False}},
         {PageState.get_full_name(): {"loads" + FIELD_MARKER: 2}},
         {state_name: {hydrated_key: True}},
     ]
-    # Both errors are reported ahead of the on_load chain, in one batch.
+    # The error is reported ahead of the on_load chain.
     redirect = Event.from_event_type(rx.redirect("/login"))[0]
     assert [[(e.name, e.payload) for e in events] for _, events in emitted_events] == [
-        [(redirect.name, redirect.payload), (redirect.name, redirect.payload)]
+        [(redirect.name, redirect.payload)]
+    ]
+
+
+async def test_hydrate_and_load_survives_raising_cookie_dependent_var(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    emitted_events: list[tuple[str, tuple[Event, ...]]],
+    token: str,
+):
+    """A var depending on a browser cookie is left out of the client storage delta too.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        emitted_events: List to capture emitted events.
+        token: The client token.
+    """
+
+    class AuthState(State):
+        auth: str = rx.Cookie("ok")
+        loads: int = 0
+
+        @event
+        def on_load_handler(self):
+            self.loads += 1
+
+        @rx.var
+        def user(self) -> str:
+            return {"ok": "alice"}[self.auth]
+
+    wired_app.add_page(
+        lambda: rx.text(AuthState.loads),
+        route="/",
+        on_load=AuthState.on_load_handler,
+    )
+    wired_app._compile_page("index")
+    errors: list[Exception] = []
+
+    def recover(ex: Exception) -> EventSpec:
+        errors.append(ex)
+        return rx.redirect("/login")
+
+    real_base_state_processor.backend_exception_handler = recover
+    wired_app.backend_exception_handler = recover
+    cookie_key = f"{AuthState.get_full_name()}.auth{FIELD_MARKER}"
+    boot = _boot_event(
+        Event.from_event_type(State.hydrate_and_load())[0].name,  # pyright: ignore[reportCallIssue]
+        {"vars": {cookie_key: "expired"}},
+    )
+    async with real_base_state_processor as processor:
+        await _send(processor, token, boot)
+
+    state_name = State.get_full_name()
+    hydrated_key = CompileVars.IS_HYDRATED + FIELD_MARKER
+    snapshot = dict(emitted_deltas[0][1])
+    assert snapshot.pop(AuthState.get_full_name()) == {
+        "auth" + FIELD_MARKER: "expired",
+        "loads" + FIELD_MARKER: 0,
+    }
+    assert snapshot[state_name][hydrated_key] is False
+    assert [d for _, d in emitted_deltas[1:]] == [
+        {AuthState.get_full_name(): {"auth" + FIELD_MARKER: "expired"}},
+        {state_name: {hydrated_key: False}},
+        {AuthState.get_full_name(): {"loads" + FIELD_MARKER: 1}},
+        {state_name: {hydrated_key: True}},
+    ]
+    assert [(type(e), e.args) for e in errors] == [(KeyError, ("expired",))]
+    redirect = Event.from_event_type(rx.redirect("/login"))[0]
+    assert [[(e.name, e.payload) for e in events] for _, events in emitted_events] == [
+        [(redirect.name, redirect.payload)]
     ]
 
 
