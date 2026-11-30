@@ -880,9 +880,13 @@ class EventProcessor:
             token_queue = self._token_queues[token] = collections.deque()
         token_queue.append((entry, registered_handler))
         if len(token_queue) == 1:
-            self._dispatch_next_for_token(token)
+            self._dispatch_next_for_token(token, token_queue)
 
-    def _dispatch_next_for_token(self, token: str) -> None:
+    def _dispatch_next_for_token(
+        self,
+        token: str,
+        token_queue: collections.deque[tuple[EventQueueEntry, RegisteredEventHandler]],
+    ) -> None:
         """Create a task for the first live entry in the per-token queue.
 
         Cancelled entries at the front are dropped, and a queue left empty is
@@ -892,10 +896,8 @@ class EventProcessor:
 
         Args:
             token: The client token whose queue to dispatch from.
+            token_queue: The token's queue, as registered in _token_queues.
         """
-        token_queue = self._token_queues.get(token)
-        if token_queue is None:
-            return
         while token_queue:
             entry, registered_handler = token_queue[0]
             # Skip cancelled futures. Before a task exists, the only way a future
@@ -1011,7 +1013,7 @@ class EventProcessor:
         token_queue = self._token_queues.get(task_ctx.token)
         if token_queue and token_queue[0][0].ctx.txid == task_ctx.txid:
             token_queue.popleft()
-            self._dispatch_next_for_token(task_ctx.token)
+            self._dispatch_next_for_token(task_ctx.token, token_queue)
         if handling_exception:
             return
         if future is not None:
