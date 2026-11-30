@@ -310,3 +310,32 @@ test("a connection that cannot be attempted is a connection error, not a rejecti
   expect(loop.connectErrors().at(-1)).toBe(denied);
   await loop.unmount();
 });
+
+test("a failed session exchange is logged once, not reported as a connection error", async () => {
+  // What a reverse proxy that does not forward /_reflex/session answers.
+  const fetch = vi
+    .spyOn(window, "fetch")
+    .mockImplementation(async () => new Response("", { status: 405 }));
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  const loop = await mountEventLoop();
+  const { socket } = loop;
+  socket.connected = true;
+  await act(async () => socket.trigger("connect"));
+
+  // The socket works, so the exchange failure must not show as a lost
+  // connection. A failure that repeats is logged once.
+  await act(async () => socket.trigger("session_token", "credential"));
+  await act(async () => socket.trigger("session_token", "credential"));
+
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(loop.connectErrors()).toEqual([]);
+  expect(logged.mock.calls).toEqual([
+    [
+      "Session request failed: 405. The browser has no session cookie until " +
+        "the exchange succeeds; it is retried in the background. Check that " +
+        "requests to /_reflex/session reach the backend, for example through " +
+        "your reverse proxy.",
+    ],
+  ]);
+  await loop.unmount();
+});
