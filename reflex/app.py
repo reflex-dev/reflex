@@ -2342,11 +2342,12 @@ class App(MiddlewareMixin, LifespanMixin):
         """
         from reflex_base.utils.deterministic_hash import clear_hash_caches
 
-        # One record of client state declarations spans the whole compile.
+        # One record of client state declarations spans the whole compile. Full
+        # collections come back only once everything else has exited.
         with (
+            _defer_full_collections(),
             otel.compile_span(trigger, dry_run),
             _collect_declarations(),
-            _defer_full_collections(),
         ):
             ctx = TelemetryContext.start(trigger=trigger)
             try:
