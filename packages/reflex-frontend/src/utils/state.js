@@ -762,7 +762,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
     const current = ref?.current;
     if (current === undefined || current?.focus === undefined) {
       console.error(
-        `No element found for ref ${event.payload.id ?? event.payload.ref} in _set_focus`,
+        `No element found for ${event.payload.id ?? event.payload.ref} in _set_focus`,
       );
     } else {
       current.focus();
@@ -775,7 +775,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
     const current = ref?.current;
     if (current === undefined || current?.blur === undefined) {
       console.error(
-        `No element found for ref ${event.payload.id ?? event.payload.ref} in _blur_focus`,
+        `No element found for ${event.payload.id ?? event.payload.ref} in _blur_focus`,
       );
     } else {
       current.blur();
@@ -784,9 +784,9 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_set_value") {
-    const ref = resolveRef(event.payload);
-    if (ref.current) {
-      ref.current.value = event.payload.value;
+    const current = resolveRef(event.payload)?.current;
+    if (current) {
+      current.value = event.payload.value;
     }
     return;
   }

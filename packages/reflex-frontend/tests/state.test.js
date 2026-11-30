@@ -335,6 +335,7 @@ describe("refs", () => {
     const inherited = document.getElementById("toString");
     const registered = document.createElement("input");
     refs.ref_named = { current: registered };
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       await applyEvent({
         name: "_set_value",
@@ -361,15 +362,21 @@ describe("refs", () => {
       await applyEvent({ name: "_blur_focus", payload: { id: "row-a" } });
       expect(document.activeElement).toBe(document.body);
 
-      const error = vi.spyOn(console, "error").mockImplementation(() => {});
       await applyEvent({ name: "_set_focus", payload: { id: "row-c" } });
       await applyEvent({ name: "_blur_focus", payload: { ref: "ref_gone" } });
+      // An id that evaluates to undefined, such as a missing key, finds nothing.
+      await applyEvent({ name: "_set_focus", payload: { id: undefined } });
+      await applyEvent({
+        name: "_set_value",
+        payload: { id: undefined, value: "lost" },
+      });
       expect(error.mock.calls).toEqual([
-        ["No element found for ref row-c in _set_focus"],
-        ["No element found for ref ref_gone in _blur_focus"],
+        ["No element found for row-c in _set_focus"],
+        ["No element found for ref_gone in _blur_focus"],
+        ["No element found for undefined in _set_focus"],
       ]);
-      error.mockRestore();
     } finally {
+      error.mockRestore();
       delete refs.ref_named;
       document.body.innerHTML = "";
     }
