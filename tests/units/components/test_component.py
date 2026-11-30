@@ -2485,6 +2485,11 @@ class SpecialComponent(Box):
             {},
         ),
         (
+            {"data_foo_bar": "test", "data-fooBaz": "test"},
+            {"data-foo-bar": "test", "data-foo-baz": "test"},
+            {},
+        ),
+        (
             {"custom_attrs": {"data-existing": "test"}, "data_new": "test"},
             {"data-existing": "test", "data-new": "test"},
             {},
