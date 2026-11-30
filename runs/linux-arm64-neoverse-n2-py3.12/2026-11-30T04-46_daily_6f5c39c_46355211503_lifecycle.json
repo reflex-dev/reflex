@@ -1,0 +1,7079 @@
+{
+  "schema": "reflex-bench/1",
+  "tool": {
+    "name": "reflex-bench",
+    "version": "0.0.1.dev4007+6f5c39cac"
+  },
+  "invocation": {
+    "id": "fd34d00c-8e41-4c5b-9435-b4d015ceb4e2",
+    "argv": [
+      "run",
+      "--suite",
+      "daily",
+      "lifecycle.*",
+      "--kind",
+      "daily",
+      "--json",
+      "lifecycle.json",
+      "--no-save",
+      "--fail-on",
+      "never"
+    ],
+    "started_at": "2026-11-30T04:46:15Z",
+    "duration_s": 706.216,
+    "mode": "ci",
+    "kind": "daily",
+    "ci": {
+      "provider": "github",
+      "run_id": "46355211503",
+      "url": "https://github.com/reflex-dev/reflex/actions/runs/46355211503",
+      "runner": "GitHub Actions 1001755520"
+    },
+    "rng_seed": 1329218845
+  },
+  "subjects": {
+    "A": {
+      "spec": "workspace",
+      "source": "workspace",
+      "python": "/home/runner/work/reflex/reflex/.venv/bin/python",
+      "python_version": "3.12.3",
+      "reflex_version": "0.11.1.dev106+6f5c39cac",
+      "commit": "6f5c39caccff287453de94b41ed6af9a3cc6f0f9",
+      "dirty": false,
+      "extra": {
+        "granian": "2.8.4"
+      }
+    }
+  },
+  "machine": {
+    "profile_id": "linux-arm64-neoverse-n2-py3.12",
+    "os": "Linux",
+    "kernel": "7.0.0-1020-azure",
+    "arch": "arm64",
+    "cpu_model": "Neoverse-N2",
+    "cpu_count": 4,
+    "ram_bytes": 16715857920,
+    "governor": null,
+    "turbo": null,
+    "load_avg_1m": 1.75,
+    "ac_power": null,
+    "cgroup_v2": true,
+    "container": false,
+    "virtualized": true,
+    "tools": {
+      "bun": false,
+      "node": true,
+      "chromium": true
+    }
+  },
+  "fixture": null,
+  "policy": {
+    "runs": null,
+    "min_runs": 10,
+    "max_runs": 30,
+    "min_time_s": 30.0,
+    "warmup": null,
+    "timeout_s": null,
+    "smoke": false,
+    "alpha": 0.01,
+    "correction": "holm",
+    "threshold_rel": 0.03,
+    "confidence": 0.95,
+    "bootstrap_resamples": 10000,
+    "fail_on": "never",
+    "fail_on_inconclusive": false
+  },
+  "benchmarks": [
+    {
+      "id": "lifecycle.compile.cold",
+      "params": {
+        "app": "playground"
+      },
+      "kind": "time",
+      "version": "sha256:cb603e1bff9acc234529e18f4c400c82e6d11332a76579c1d090246e91161204",
+      "status": "ok",
+      "error": null,
+      "traceback_tail": null,
+      "dims": {
+        "collector": "cgroup",
+        "fixture": "playground"
+      },
+      "metrics": {
+        "wall": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              2.528895222000017,
+              2.3613424429999554,
+              2.6606336199999987,
+              2.8938113669999552,
+              2.4011192230000233,
+              2.3985017109999944,
+              2.416733033000014,
+              2.3932360629999607,
+              2.351236712000002,
+              2.412386232000017,
+              2.3890612580000266,
+              2.389954211000031
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 12,
+              "median": 2.399810467000009,
+              "ci": [
+                2.3890612580000266,
+                2.528895222000017
+              ],
+              "mean": 2.4664092579166663,
+              "stddev": 0.15955812685375823,
+              "min": 2.351236712000002,
+              "max": 2.8938113669999552,
+              "q1": 2.38973097275003,
+              "q3": 2.444773580250015,
+              "mad": 0.014749165500006711,
+              "cv": 0.06469247807986832,
+              "outliers": {
+                "mild": 1,
+                "severe": 2
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": [
+            "2 severe outliers (samples 2: +11 %, 3: +21 %). Kept."
+          ]
+        },
+        "cpu": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              2.555847,
+              2.47308,
+              2.553844,
+              2.533697,
+              2.512802,
+              2.518622,
+              2.494888,
+              2.505123,
+              2.476587,
+              2.551729,
+              2.508101,
+              2.509156
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 12,
+              "median": 2.510979,
+              "ci": [
+                2.494888,
+                2.551729
+              ],
+              "mean": 2.516123,
+              "stddev": 0.02811565192363336,
+              "min": 2.47308,
+              "max": 2.555847,
+              "q1": 2.5025642500000003,
+              "q3": 2.538205,
+              "mad": 0.019404500000000047,
+              "cv": 0.0111741961436835,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        },
+        "peak_mem": {
+          "unit": "B",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              141320192.0,
+              129470464.0,
+              140091392.0,
+              141320192.0,
+              132612096.0,
+              127373312.0,
+              127246336.0,
+              127635456.0,
+              127463424.0,
+              127369216.0,
+              127447040.0,
+              127430656.0
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 12,
+              "median": 127549440.0,
+              "ci": [
+                127373312.0,
+                140091392.0
+              ],
+              "mean": 131398314.66666667,
+              "stddev": 5941512.912230861,
+              "min": 127246336.0,
+              "max": 141320192.0,
+              "q1": 127416320.0,
+              "q3": 134481920.0,
+              "mad": 241664.0,
+              "cv": 0.04521757320330467,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": [
+            "first sample much slower: raise --warmup (modified z-score 38.4)"
+          ]
+        }
+      },
+      "sample_meta": [
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:46:25.217Z",
+          "warmup": false,
+          "duration_s": 2.541131061
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:46:28.381Z",
+          "warmup": false,
+          "duration_s": 2.371701319
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:46:31.383Z",
+          "warmup": false,
+          "duration_s": 2.671011462
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:46:34.740Z",
+          "warmup": false,
+          "duration_s": 2.904289764
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:46:38.269Z",
+          "warmup": false,
+          "duration_s": 2.411271354
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:46:41.303Z",
+          "warmup": false,
+          "duration_s": 2.40909674
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:46:44.339Z",
+          "warmup": false,
+          "duration_s": 2.426781553
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:46:47.388Z",
+          "warmup": false,
+          "duration_s": 2.405100664
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:46:50.424Z",
+          "warmup": false,
+          "duration_s": 2.361299998
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:46:53.411Z",
+          "warmup": false,
+          "duration_s": 2.422387848
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:46:56.463Z",
+          "warmup": false,
+          "duration_s": 2.399535685
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:46:59.493Z",
+          "warmup": false,
+          "duration_s": 2.400433476
+        }
+      ],
+      "sample_extra": [
+        {
+          "phases": {
+            "total": 2.528895222000017,
+            "cpu_total": 2.555847,
+            "python": 2.342186709000032,
+            "install": 0.18670851299998503,
+            "frontend": 0.0,
+            "idle": 0.17218670900003197,
+            "cpu": {
+              "python": 2.17,
+              "install": 0.37,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.25,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 0
+          }
+        },
+        {
+          "phases": {
+            "total": 2.3613424429999554,
+            "cpu_total": 2.47308,
+            "python": 2.2439710069999705,
+            "install": 0.1173714359999849,
+            "frontend": 0.0,
+            "idle": 0.12397100699997043,
+            "cpu": {
+              "python": 2.12,
+              "install": 0.33999999999999997,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.21,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 540347974
+          }
+        },
+        {
+          "phases": {
+            "total": 2.6606336199999987,
+            "cpu_total": 2.553844,
+            "python": 2.449187421999966,
+            "install": 0.21144619800003284,
+            "frontend": 0.0,
+            "idle": 0.24918742199996569,
+            "cpu": {
+              "python": 2.2,
+              "install": 0.34,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.3,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 540347974
+          }
+        },
+        {
+          "phases": {
+            "total": 2.8938113669999552,
+            "cpu_total": 2.533697,
+            "python": 2.7091077339999288,
+            "install": 0.18470363300002646,
+            "frontend": 0.0,
+            "idle": 0.5391077339999288,
+            "cpu": {
+              "python": 2.17,
+              "install": 0.35,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.25,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 540347974
+          }
+        },
+        {
+          "phases": {
+            "total": 2.4011192230000233,
+            "cpu_total": 2.512802,
+            "python": 2.2590258910000216,
+            "install": 0.14209333200000174,
+            "frontend": 0.0,
+            "idle": 0.07902589100002144,
+            "cpu": {
+              "python": 2.18,
+              "install": 0.32,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.7,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.7,
+            "assets": 0.0,
+            "install": 0.21,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 540347974
+          }
+        },
+        {
+          "phases": {
+            "total": 2.3985017109999944,
+            "cpu_total": 2.518622,
+            "python": 2.2578799139999433,
+            "install": 0.14062179700005117,
+            "frontend": 0.0,
+            "idle": 0.0778799139999431,
+            "cpu": {
+              "python": 2.18,
+              "install": 0.33,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.21,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 540347974
+          }
+        },
+        {
+          "phases": {
+            "total": 2.416733033000014,
+            "cpu_total": 2.494888,
+            "python": 2.2983069020000357,
+            "install": 0.11842613099997834,
+            "frontend": 0.0,
+            "idle": 0.16830690200003584,
+            "cpu": {
+              "python": 2.13,
+              "install": 0.35,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.21,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 540347974
+          }
+        },
+        {
+          "phases": {
+            "total": 2.3932360629999607,
+            "cpu_total": 2.505123,
+            "python": 2.256172711999966,
+            "install": 0.13706335099999478,
+            "frontend": 0.0,
+            "idle": 0.07617271199996622,
+            "cpu": {
+              "python": 2.1799999999999997,
+              "install": 0.31,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.21,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 540347974
+          }
+        },
+        {
+          "phases": {
+            "total": 2.351236712000002,
+            "cpu_total": 2.476587,
+            "python": 2.2357711989999984,
+            "install": 0.11546551300000374,
+            "frontend": 0.0,
+            "idle": 0.11577119899999877,
+            "cpu": {
+              "python": 2.1199999999999997,
+              "install": 0.35,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.2,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 540347974
+          }
+        },
+        {
+          "phases": {
+            "total": 2.412386232000017,
+            "cpu_total": 2.551729,
+            "python": 2.2680835930000285,
+            "install": 0.14430263899998863,
+            "frontend": 0.0,
+            "idle": 0.06808359300002831,
+            "cpu": {
+              "python": 2.2,
+              "install": 0.34,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.73,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.73,
+            "assets": 0.0,
+            "install": 0.21,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 540347974
+          }
+        },
+        {
+          "phases": {
+            "total": 2.3890612580000266,
+            "cpu_total": 2.508101,
+            "python": 2.272631276000027,
+            "install": 0.11642998199999965,
+            "frontend": 0.0,
+            "idle": 0.13263127600002678,
+            "cpu": {
+              "python": 2.14,
+              "install": 0.36,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.21,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 540347972
+          }
+        },
+        {
+          "phases": {
+            "total": 2.389954211000031,
+            "cpu_total": 2.509156,
+            "python": 2.2736953880000215,
+            "install": 0.11625882300000967,
+            "frontend": 0.0,
+            "idle": 0.12369538800002156,
+            "cpu": {
+              "python": 2.15,
+              "install": 0.35,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.7,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.7,
+            "assets": 0.0,
+            "install": 0.2,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 540347974
+          }
+        }
+      ],
+      "fixture_hash": "sha256:4e394b7fae5105fdd5820509cefc0ee7bd5d4e05714a89cfb8d1478568123ef5"
+    },
+    {
+      "id": "lifecycle.compile.incremental",
+      "params": {
+        "app": "playground"
+      },
+      "kind": "time",
+      "version": "sha256:59609c8363ad202a8ad78b1940d7179619fd7c78e648f6fc8d313f3f24d3fdc8",
+      "status": "ok",
+      "error": null,
+      "traceback_tail": null,
+      "dims": {
+        "collector": "cgroup",
+        "fixture": "playground"
+      },
+      "metrics": {
+        "wall": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              2.0645105849999936,
+              2.06840878700001,
+              2.1205235940000193,
+              2.0967309179999916,
+              2.117536247999965,
+              2.1213292260000003,
+              2.0279404789999944,
+              2.036865746999979,
+              1.9870817729999999,
+              2.057061258000033,
+              2.041586745000018,
+              2.0515210130000128,
+              2.071254420999992,
+              2.058256088999997,
+              2.0897952799999757,
+              2.0953221069999586
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 15,
+              "median": 2.06840878700001,
+              "ci": [
+                2.041586745000018,
+                2.0967309179999916
+              ],
+              "mean": 2.069414245666663,
+              "stddev": 0.038163194566456136,
+              "min": 1.9870817729999999,
+              "max": 2.1213292260000003,
+              "q1": 2.0465538790000153,
+              "q3": 2.096026512499975,
+              "mad": 0.026913319999948726,
+              "cv": 0.018441544338630877,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        },
+        "cpu": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              2.011536,
+              2.052769,
+              2.105654,
+              2.085293,
+              2.101516,
+              2.102296,
+              2.013277,
+              2.024959,
+              1.973976,
+              2.037542,
+              2.027207,
+              2.040944,
+              2.059018,
+              2.045364,
+              2.074591,
+              2.072278
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 15,
+              "median": 2.052769,
+              "ci": [
+                2.027207,
+                2.085293
+              ],
+              "mean": 2.0544456,
+              "stddev": 0.03699305584218281,
+              "min": 1.973976,
+              "max": 2.105654,
+              "q1": 2.0323745000000004,
+              "q3": 2.079942,
+              "mad": 0.025561999999999863,
+              "cv": 0.018006344797926413,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        },
+        "peak_mem": {
+          "unit": "B",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              108929024.0,
+              108929024.0,
+              108933120.0,
+              108924928.0,
+              108920832.0,
+              108933120.0,
+              108929024.0,
+              108924928.0,
+              108658688.0,
+              108929024.0,
+              108666880.0,
+              108924928.0,
+              108929024.0,
+              108924928.0,
+              108945408.0,
+              108924928.0
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 15,
+              "median": 108924928.0,
+              "ci": [
+                108924928.0,
+                108929024.0
+              ],
+              "mean": 108893252.26666667,
+              "stddev": 93754.90877774778,
+              "min": 108658688.0,
+              "max": 108945408.0,
+              "q1": 108924928.0,
+              "q3": 108929024.0,
+              "mad": 4096.0,
+              "cv": 0.0008609799673183892,
+              "outliers": {
+                "mild": 0,
+                "severe": 3
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": [
+            "3 severe outliers (samples 8: -0 %, 10: -0 %, 14: +0 %). Kept."
+          ]
+        }
+      },
+      "sample_meta": [
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:06.529Z",
+          "warmup": true,
+          "duration_s": 2.073844884
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:08.604Z",
+          "warmup": false,
+          "duration_s": 2.078088905
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:10.684Z",
+          "warmup": false,
+          "duration_s": 2.130059272
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:12.816Z",
+          "warmup": false,
+          "duration_s": 2.106149492
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:14.923Z",
+          "warmup": false,
+          "duration_s": 2.127272545
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:17.052Z",
+          "warmup": false,
+          "duration_s": 2.130877952
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:19.184Z",
+          "warmup": false,
+          "duration_s": 2.037484951
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:21.223Z",
+          "warmup": false,
+          "duration_s": 2.046202934
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:23.275Z",
+          "warmup": false,
+          "duration_s": 1.996416518
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:25.273Z",
+          "warmup": false,
+          "duration_s": 2.066849767
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:27.341Z",
+          "warmup": false,
+          "duration_s": 2.051343177
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:29.394Z",
+          "warmup": false,
+          "duration_s": 2.061340167
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:31.461Z",
+          "warmup": false,
+          "duration_s": 2.08068541
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:33.543Z",
+          "warmup": false,
+          "duration_s": 2.067970441
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:35.612Z",
+          "warmup": false,
+          "duration_s": 2.099475176
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:37.713Z",
+          "warmup": false,
+          "duration_s": 2.105000724
+        }
+      ],
+      "sample_extra": [
+        {
+          "phases": {
+            "total": 2.0645105849999936,
+            "cpu_total": 2.011536,
+            "python": 2.0645105849999936,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.06451058499999363,
+            "cpu": {
+              "python": 2.0,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "marker": "m-1-leaf"
+        },
+        {
+          "phases": {
+            "total": 2.06840878700001,
+            "cpu_total": 2.052769,
+            "python": 2.06840878700001,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.028408787000009816,
+            "cpu": {
+              "python": 2.04,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "marker": "m-2-leaf"
+        },
+        {
+          "phases": {
+            "total": 2.1205235940000193,
+            "cpu_total": 2.105654,
+            "python": 2.1205235940000193,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.03052359400001947,
+            "cpu": {
+              "python": 2.09,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.71,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.71,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "marker": "m-3-leaf"
+        },
+        {
+          "phases": {
+            "total": 2.0967309179999916,
+            "cpu_total": 2.085293,
+            "python": 2.0967309179999916,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.02673091799999172,
+            "cpu": {
+              "python": 2.07,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "marker": "m-4-leaf"
+        },
+        {
+          "phases": {
+            "total": 2.117536247999965,
+            "cpu_total": 2.101516,
+            "python": 2.117536247999965,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.027536247999965013,
+            "cpu": {
+              "python": 2.09,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "marker": "m-5-leaf"
+        },
+        {
+          "phases": {
+            "total": 2.1213292260000003,
+            "cpu_total": 2.102296,
+            "python": 2.1213292260000003,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.0213292260000002,
+            "cpu": {
+              "python": 2.1,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.71,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.71,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "marker": "m-6-leaf"
+        },
+        {
+          "phases": {
+            "total": 2.0279404789999944,
+            "cpu_total": 2.013277,
+            "python": 2.0279404789999944,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.017940478999994625,
+            "cpu": {
+              "python": 2.01,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "marker": "m-7-leaf"
+        },
+        {
+          "phases": {
+            "total": 2.036865746999979,
+            "cpu_total": 2.024959,
+            "python": 2.036865746999979,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.026865746999979123,
+            "cpu": {
+              "python": 2.01,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "marker": "m-8-leaf"
+        },
+        {
+          "phases": {
+            "total": 1.9870817729999999,
+            "cpu_total": 1.973976,
+            "python": 1.9870817729999999,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.027081772999999698,
+            "cpu": {
+              "python": 1.9600000000000002,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "marker": "m-9-leaf"
+        },
+        {
+          "phases": {
+            "total": 2.057061258000033,
+            "cpu_total": 2.037542,
+            "python": 2.057061258000033,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.027061258000033117,
+            "cpu": {
+              "python": 2.03,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "marker": "m-10-leaf"
+        },
+        {
+          "phases": {
+            "total": 2.041586745000018,
+            "cpu_total": 2.027207,
+            "python": 2.041586745000018,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.021586745000017782,
+            "cpu": {
+              "python": 2.02,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "marker": "m-11-leaf"
+        },
+        {
+          "phases": {
+            "total": 2.0515210130000128,
+            "cpu_total": 2.040944,
+            "python": 2.0515210130000128,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.021521013000012967,
+            "cpu": {
+              "python": 2.03,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "marker": "m-12-leaf"
+        },
+        {
+          "phases": {
+            "total": 2.071254420999992,
+            "cpu_total": 2.059018,
+            "python": 2.071254420999992,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.021254420999992085,
+            "cpu": {
+              "python": 2.05,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "marker": "m-13-leaf"
+        },
+        {
+          "phases": {
+            "total": 2.058256088999997,
+            "cpu_total": 2.045364,
+            "python": 2.058256088999997,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.028256088999996987,
+            "cpu": {
+              "python": 2.03,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "marker": "m-14-leaf"
+        },
+        {
+          "phases": {
+            "total": 2.0897952799999757,
+            "cpu_total": 2.074591,
+            "python": 2.0897952799999757,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.01979527999997588,
+            "cpu": {
+              "python": 2.07,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.7,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.7,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "marker": "m-15-leaf"
+        },
+        {
+          "phases": {
+            "total": 2.0953221069999586,
+            "cpu_total": 2.072278,
+            "python": 2.0953221069999586,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.035322106999958525,
+            "cpu": {
+              "python": 2.06,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.01,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "marker": "m-16-leaf"
+        }
+      ],
+      "fixture_hash": "sha256:4e394b7fae5105fdd5820509cefc0ee7bd5d4e05714a89cfb8d1478568123ef5"
+    },
+    {
+      "id": "lifecycle.compile.warm",
+      "params": {
+        "app": "playground"
+      },
+      "kind": "time",
+      "version": "sha256:352cf69f52c7b88cf4c5de70fc2d4387e5678552b7e2c8f6c0af24fac7b90327",
+      "status": "ok",
+      "error": null,
+      "traceback_tail": null,
+      "dims": {
+        "collector": "cgroup",
+        "fixture": "playground"
+      },
+      "metrics": {
+        "wall": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              2.0567810119999876,
+              2.1146254500000055,
+              2.065466182000023,
+              2.0723849990000076,
+              2.0672020339999904,
+              2.0949200780000297,
+              2.0438873759999865,
+              2.0770286630000214,
+              1.9934448249999832,
+              2.0431109269999865,
+              2.070363059999977,
+              1.9904362259999857,
+              2.032627085999991,
+              2.03836335699998,
+              1.9967150909999987,
+              2.0794150640000453
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 15,
+              "median": 2.065466182000023,
+              "ci": [
+                2.032627085999991,
+                2.0770286630000214
+              ],
+              "mean": 2.051999361200001,
+              "stddev": 0.03711816642510634,
+              "min": 1.9904362259999857,
+              "max": 2.1146254500000055,
+              "q1": 2.0354952214999855,
+              "q3": 2.0747068310000145,
+              "mad": 0.022355255000036323,
+              "cv": 0.018088780692114732,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        },
+        "cpu": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              2.045785,
+              2.098914,
+              2.054683,
+              2.059324,
+              2.05505,
+              2.085944,
+              2.028209,
+              2.067368,
+              1.978608,
+              2.033126,
+              2.057703,
+              1.975925,
+              2.018094,
+              2.024561,
+              1.982208,
+              2.065535
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 15,
+              "median": 2.054683,
+              "ci": [
+                2.018094,
+                2.065535
+              ],
+              "mean": 2.0390168,
+              "stddev": 0.03800016333461143,
+              "min": 1.975925,
+              "max": 2.098914,
+              "q1": 2.0213275,
+              "q3": 2.0624295000000004,
+              "mad": 0.026473999999999887,
+              "cv": 0.01863651311485586,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        },
+        "peak_mem": {
+          "unit": "B",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              108929024.0,
+              108933120.0,
+              108937216.0,
+              108929024.0,
+              108929024.0,
+              108937216.0,
+              108666880.0,
+              109199360.0,
+              108662784.0,
+              108929024.0,
+              108933120.0,
+              108941312.0,
+              108941312.0,
+              108933120.0,
+              108929024.0,
+              108662784.0
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 15,
+              "median": 108933120.0,
+              "ci": [
+                108929024.0,
+                108937216.0
+              ],
+              "mean": 108897621.33333333,
+              "stddev": 138683.38349052836,
+              "min": 108662784.0,
+              "max": 109199360.0,
+              "q1": 108929024.0,
+              "q3": 108937216.0,
+              "mad": 4096.0,
+              "cv": 0.0012735207784385064,
+              "outliers": {
+                "mild": 0,
+                "severe": 4
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": [
+            "4 severe outliers (samples 6: -0 %, 7: +0 %, 8: -0 %, 15: -0 %). Kept."
+          ]
+        }
+      },
+      "sample_meta": [
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:42.273Z",
+          "warmup": true,
+          "duration_s": 2.066425435
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:44.340Z",
+          "warmup": false,
+          "duration_s": 2.124532813
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:46.464Z",
+          "warmup": false,
+          "duration_s": 2.075269351
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:48.540Z",
+          "warmup": false,
+          "duration_s": 2.082165088
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:50.622Z",
+          "warmup": false,
+          "duration_s": 2.07674421
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:52.700Z",
+          "warmup": false,
+          "duration_s": 2.104588574
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:54.804Z",
+          "warmup": false,
+          "duration_s": 2.053323774
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:56.858Z",
+          "warmup": false,
+          "duration_s": 2.086715448
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:47:58.945Z",
+          "warmup": false,
+          "duration_s": 2.002931109
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:48:00.948Z",
+          "warmup": false,
+          "duration_s": 2.052832207
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:48:03.002Z",
+          "warmup": false,
+          "duration_s": 2.079795636
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:48:05.082Z",
+          "warmup": false,
+          "duration_s": 1.999739219
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:48:07.082Z",
+          "warmup": false,
+          "duration_s": 2.042652643
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:48:09.125Z",
+          "warmup": false,
+          "duration_s": 2.047964179
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:48:11.173Z",
+          "warmup": false,
+          "duration_s": 2.006311274
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:48:13.180Z",
+          "warmup": false,
+          "duration_s": 2.089698731
+        }
+      ],
+      "sample_extra": [
+        {
+          "phases": {
+            "total": 2.0567810119999876,
+            "cpu_total": 2.045785,
+            "python": 2.0567810119999876,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.016781011999987605,
+            "cpu": {
+              "python": 2.04,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 2.1146254500000055,
+            "cpu_total": 2.098914,
+            "python": 2.1146254500000055,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.0246254500000056,
+            "cpu": {
+              "python": 2.09,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.7,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.7,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 2.065466182000023,
+            "cpu_total": 2.054683,
+            "python": 2.065466182000023,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.015466182000023032,
+            "cpu": {
+              "python": 2.05,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 2.0723849990000076,
+            "cpu_total": 2.059324,
+            "python": 2.0723849990000076,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.022384999000007788,
+            "cpu": {
+              "python": 2.05,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 2.0672020339999904,
+            "cpu_total": 2.05505,
+            "python": 2.0672020339999904,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.027202033999990327,
+            "cpu": {
+              "python": 2.04,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 2.0949200780000297,
+            "cpu_total": 2.085944,
+            "python": 2.0949200780000297,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.02492007800002982,
+            "cpu": {
+              "python": 2.07,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.71,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.71,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 2.0438873759999865,
+            "cpu_total": 2.028209,
+            "python": 2.0438873759999865,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.0338873759999867,
+            "cpu": {
+              "python": 2.01,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 2.0770286630000214,
+            "cpu_total": 2.067368,
+            "python": 2.0770286630000214,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.027028663000021602,
+            "cpu": {
+              "python": 2.05,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 1.9934448249999832,
+            "cpu_total": 1.978608,
+            "python": 1.9934448249999832,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.023444824999983016,
+            "cpu": {
+              "python": 1.9700000000000002,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 2.0431109269999865,
+            "cpu_total": 2.033126,
+            "python": 2.0431109269999865,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.023110926999986514,
+            "cpu": {
+              "python": 2.02,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 2.070363059999977,
+            "cpu_total": 2.057703,
+            "python": 2.070363059999977,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.020363059999977118,
+            "cpu": {
+              "python": 2.05,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 1.9904362259999857,
+            "cpu_total": 1.975925,
+            "python": 1.9904362259999857,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.030436225999985744,
+            "cpu": {
+              "python": 1.96,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 2.032627085999991,
+            "cpu_total": 2.018094,
+            "python": 2.032627085999991,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.03262708599999087,
+            "cpu": {
+              "python": 2.0,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 2.03836335699998,
+            "cpu_total": 2.024561,
+            "python": 2.03836335699998,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.01836335699998015,
+            "cpu": {
+              "python": 2.02,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 1.9967150909999987,
+            "cpu_total": 1.982208,
+            "python": 1.9967150909999987,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.02671509099999847,
+            "cpu": {
+              "python": 1.9700000000000002,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 2.0794150640000453,
+            "cpu_total": 2.065535,
+            "python": 2.0794150640000453,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.019415064000045223,
+            "cpu": {
+              "python": 2.06,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {
+              "compile": 0.7,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.7,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        }
+      ],
+      "fixture_hash": "sha256:4e394b7fae5105fdd5820509cefc0ee7bd5d4e05714a89cfb8d1478568123ef5"
+    },
+    {
+      "id": "lifecycle.export.dev",
+      "params": {
+        "app": "playground"
+      },
+      "kind": "time",
+      "version": "sha256:e6303893364e6c28d3c66820cf48e6bf1da4a810fef1d85860ee13e219008969",
+      "status": "ok",
+      "error": null,
+      "traceback_tail": null,
+      "dims": {
+        "collector": "cgroup",
+        "fixture": "playground"
+      },
+      "metrics": {
+        "wall": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              11.98681936700001,
+              11.546351522999998,
+              11.748702155000046,
+              11.419247675999998,
+              11.34039857199997,
+              11.443922025000006,
+              11.459163000000046,
+              11.56004672299997,
+              11.307925725000018,
+              11.348630173999936,
+              11.238335120000102
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 10,
+              "median": 11.431584850500002,
+              "ci": [
+                11.307925725000018,
+                11.56004672299997
+              ],
+              "mean": 11.44127226930001,
+              "stddev": 0.14839780818349224,
+              "min": 11.238335120000102,
+              "max": 11.748702155000046,
+              "q1": 11.342456472499961,
+              "q3": 11.52455439225001,
+              "mad": 0.10297647550001443,
+              "cv": 0.0129703939116704,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": [
+            "phases: 10 of 10 samples' process tree CPU is off the measured total by more than 10 %"
+          ]
+        },
+        "cpu": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              17.545108,
+              17.311935,
+              17.603865,
+              17.375161,
+              17.224591,
+              17.276136,
+              17.285141,
+              17.483953,
+              17.352324,
+              17.090616,
+              17.114694
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 10,
+              "median": 17.298538,
+              "ci": [
+                17.114694,
+                17.483953
+              ],
+              "mean": 17.3118416,
+              "stddev": 0.155619408029975,
+              "min": 17.090616,
+              "max": 17.603865,
+              "q1": 17.23747725,
+              "q3": 17.36945175,
+              "mad": 0.07528499999999916,
+              "cv": 0.008989188534972213,
+              "outliers": {
+                "mild": 1,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        },
+        "peak_mem": {
+          "unit": "B",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              1162887168.0,
+              1220063232.0,
+              1195077632.0,
+              1165819904.0,
+              1144229888.0,
+              1184309248.0,
+              1130520576.0,
+              1152217088.0,
+              1251487744.0,
+              1159364608.0,
+              1202552832.0
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 10,
+              "median": 1175064576.0,
+              "ci": [
+                1144229888.0,
+                1220063232.0
+              ],
+              "mean": 1180564275.2,
+              "stddev": 37406787.72092054,
+              "min": 1130520576.0,
+              "max": 1251487744.0,
+              "q1": 1154003968.0,
+              "q3": 1200684032.0,
+              "mad": 25167872.0,
+              "cv": 0.03168551556803922,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        }
+      },
+      "sample_meta": [
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:48:17.597Z",
+          "warmup": true,
+          "duration_s": 11.99711032
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:48:29.596Z",
+          "warmup": false,
+          "duration_s": 11.556591724
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:48:41.155Z",
+          "warmup": false,
+          "duration_s": 11.758798791
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:48:52.917Z",
+          "warmup": false,
+          "duration_s": 11.429625144
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:49:04.349Z",
+          "warmup": false,
+          "duration_s": 11.350897877
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:49:15.702Z",
+          "warmup": false,
+          "duration_s": 11.454095616
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:49:27.159Z",
+          "warmup": false,
+          "duration_s": 11.469349495
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:49:38.631Z",
+          "warmup": false,
+          "duration_s": 11.569964928
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:49:50.203Z",
+          "warmup": false,
+          "duration_s": 11.317971456
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:50:01.523Z",
+          "warmup": false,
+          "duration_s": 11.358886578
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:50:12.885Z",
+          "warmup": false,
+          "duration_s": 11.248358971
+        }
+      ],
+      "sample_extra": [
+        {
+          "phases": {
+            "total": 11.98681936700001,
+            "cpu_total": 17.545108,
+            "python": 3.156732328999965,
+            "install": 0.0,
+            "frontend": 8.830087038000045,
+            "idle": 0.0,
+            "cpu": {
+              "python": 17.099999999999998,
+              "install": 0.0,
+              "frontend": 14.22
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.546351522999998,
+            "cpu_total": 17.311935,
+            "python": 3.168148434000045,
+            "install": 0.0,
+            "frontend": 8.378203088999953,
+            "idle": 0.0,
+            "cpu": {
+              "python": 16.87,
+              "install": 0.0,
+              "frontend": 13.99
+            },
+            "python_breakdown": {
+              "compile": 0.7,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.7,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.748702155000046,
+            "cpu_total": 17.603865,
+            "python": 3.182185799000081,
+            "install": 0.0,
+            "frontend": 8.566516355999966,
+            "idle": 0.0,
+            "cpu": {
+              "python": 17.14,
+              "install": 0.0,
+              "frontend": 14.27
+            },
+            "python_breakdown": {
+              "compile": 0.72,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.72,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.419247675999998,
+            "cpu_total": 17.375161,
+            "python": 3.1250926729999833,
+            "install": 0.0,
+            "frontend": 8.294155003000014,
+            "idle": 0.0,
+            "cpu": {
+              "python": 16.93,
+              "install": 0.0,
+              "frontend": 14.07
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.34039857199997,
+            "cpu_total": 17.224591,
+            "python": 3.0895953319999307,
+            "install": 0.0,
+            "frontend": 8.250803240000039,
+            "idle": 0.0,
+            "cpu": {
+              "python": 16.78,
+              "install": 0.0,
+              "frontend": 13.969999999999999
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.443922025000006,
+            "cpu_total": 17.276136,
+            "python": 3.0177712320000296,
+            "install": 0.0,
+            "frontend": 8.426150792999977,
+            "idle": 0.0,
+            "cpu": {
+              "python": 16.830000000000002,
+              "install": 0.0,
+              "frontend": 14.069999999999997
+            },
+            "python_breakdown": {
+              "compile": 0.67,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.67,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.459163000000046,
+            "cpu_total": 17.285141,
+            "python": 3.0274340930000108,
+            "install": 0.0,
+            "frontend": 8.431728907000036,
+            "idle": 0.0,
+            "cpu": {
+              "python": 16.83,
+              "install": 0.0,
+              "frontend": 14.08
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.56004672299997,
+            "cpu_total": 17.483953,
+            "python": 3.0261411609999413,
+            "install": 0.0,
+            "frontend": 8.53390556200003,
+            "idle": 0.0,
+            "cpu": {
+              "python": 17.04,
+              "install": 0.0,
+              "frontend": 14.270000000000001
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.307925725000018,
+            "cpu_total": 17.352324,
+            "python": 2.9582587310000577,
+            "install": 0.0,
+            "frontend": 8.34966699399996,
+            "idle": 0.0,
+            "cpu": {
+              "python": 16.91,
+              "install": 0.0,
+              "frontend": 14.19
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.348630173999936,
+            "cpu_total": 17.090616,
+            "python": 3.0470642619999353,
+            "install": 0.0,
+            "frontend": 8.301565912000001,
+            "idle": 0.0,
+            "cpu": {
+              "python": 16.64,
+              "install": 0.0,
+              "frontend": 13.860000000000001
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.238335120000102,
+            "cpu_total": 17.114694,
+            "python": 2.9830067680001093,
+            "install": 0.0,
+            "frontend": 8.255328351999992,
+            "idle": 0.0,
+            "cpu": {
+              "python": 16.67,
+              "install": 0.0,
+              "frontend": 13.930000000000001
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        }
+      ],
+      "fixture_hash": "sha256:4e394b7fae5105fdd5820509cefc0ee7bd5d4e05714a89cfb8d1478568123ef5"
+    },
+    {
+      "id": "lifecycle.export.prod",
+      "params": {
+        "app": "playground"
+      },
+      "kind": "time",
+      "version": "sha256:f26997a03679fa54953d0d61d48ce2fa46f488f1f71d6148f47000bf712f5686",
+      "status": "ok",
+      "error": null,
+      "traceback_tail": null,
+      "dims": {
+        "collector": "cgroup",
+        "fixture": "playground"
+      },
+      "metrics": {
+        "wall": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              11.448169936999989,
+              11.407610054999964,
+              11.392755009999973,
+              11.196970265000004,
+              11.593013429000052,
+              11.480817868000031,
+              11.02449044299999,
+              11.322787363000089,
+              11.375000633000013,
+              11.370720889999916,
+              11.404418513999985
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 10,
+              "median": 11.383877821499993,
+              "ci": [
+                11.196970265000004,
+                11.480817868000031
+              ],
+              "mean": 11.356858447000002,
+              "stddev": 0.15455176347204558,
+              "min": 11.02449044299999,
+              "max": 11.593013429000052,
+              "q1": 11.334770744750045,
+              "q3": 11.40681216974997,
+              "mad": 0.042411345999937566,
+              "cv": 0.013608672168743247,
+              "outliers": {
+                "mild": 2,
+                "severe": 1
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": [
+            "1 severe outlier (sample 6: -3 %). Kept.",
+            "phases: 9 of 10 samples' process tree CPU is off the measured total by more than 10 %"
+          ]
+        },
+        "cpu": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              17.256585,
+              17.297671,
+              17.190288,
+              17.039437,
+              17.43297,
+              17.413723,
+              16.908479,
+              17.171721,
+              17.272096,
+              17.166787,
+              17.219847
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 10,
+              "median": 17.2050675,
+              "ci": [
+                17.039437,
+                17.413723
+              ],
+              "mean": 17.211301900000002,
+              "stddev": 0.15866410068755016,
+              "min": 16.908479,
+              "max": 17.43297,
+              "q1": 17.1680205,
+              "q3": 17.29127725,
+              "mad": 0.07981600000000277,
+              "cv": 0.009218599592837898,
+              "outliers": {
+                "mild": 1,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        },
+        "peak_mem": {
+          "unit": "B",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              1190494208.0,
+              1137569792.0,
+              1154310144.0,
+              1159274496.0,
+              1161859072.0,
+              1140314112.0,
+              1217044480.0,
+              1271877632.0,
+              1270579200.0,
+              1217085440.0,
+              1119432704.0
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 10,
+              "median": 1160566784.0,
+              "ci": [
+                1137569792.0,
+                1270579200.0
+              ],
+              "mean": 1184934707.2,
+              "stddev": 55390030.01906216,
+              "min": 1119432704.0,
+              "max": 1271877632.0,
+              "q1": 1143813120.0,
+              "q3": 1217075200.0,
+              "mad": 32065536.0,
+              "cv": 0.04674521700014068,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        }
+      },
+      "sample_meta": [
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:50:26.334Z",
+          "warmup": true,
+          "duration_s": 11.45805819
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:50:37.795Z",
+          "warmup": false,
+          "duration_s": 11.417754331
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:50:49.215Z",
+          "warmup": false,
+          "duration_s": 11.402625105
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:51:00.620Z",
+          "warmup": false,
+          "duration_s": 11.207163699
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:51:11.830Z",
+          "warmup": false,
+          "duration_s": 11.60337907
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:51:23.436Z",
+          "warmup": false,
+          "duration_s": 11.490911015
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:51:34.929Z",
+          "warmup": false,
+          "duration_s": 11.036231234
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:51:45.968Z",
+          "warmup": false,
+          "duration_s": 11.333267727
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:51:57.303Z",
+          "warmup": false,
+          "duration_s": 11.385732981
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:08.692Z",
+          "warmup": false,
+          "duration_s": 11.380967952
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:20.075Z",
+          "warmup": false,
+          "duration_s": 11.414758706
+        }
+      ],
+      "sample_extra": [
+        {
+          "phases": {
+            "total": 11.448169936999989,
+            "cpu_total": 17.256585,
+            "python": 3.017374880000034,
+            "install": 0.0,
+            "frontend": 8.430795056999955,
+            "idle": 0.0,
+            "cpu": {
+              "python": 16.82,
+              "install": 0.0,
+              "frontend": 14.09
+            },
+            "python_breakdown": {
+              "compile": 0.66,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.66,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.407610054999964,
+            "cpu_total": 17.297671,
+            "python": 3.0201839100000143,
+            "install": 0.0,
+            "frontend": 8.38742614499995,
+            "idle": 0.0,
+            "cpu": {
+              "python": 16.85,
+              "install": 0.0,
+              "frontend": 14.120000000000001
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.392755009999973,
+            "cpu_total": 17.190288,
+            "python": 3.0296835220000276,
+            "install": 0.0,
+            "frontend": 8.363071487999946,
+            "idle": 0.0,
+            "cpu": {
+              "python": 16.759999999999998,
+              "install": 0.0,
+              "frontend": 13.97
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.196970265000004,
+            "cpu_total": 17.039437,
+            "python": 2.9885914210000237,
+            "install": 0.0,
+            "frontend": 8.20837884399998,
+            "idle": 0.0,
+            "cpu": {
+              "python": 16.590000000000003,
+              "install": 0.0,
+              "frontend": 13.85
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.593013429000052,
+            "cpu_total": 17.43297,
+            "python": 3.1096688799999583,
+            "install": 0.0,
+            "frontend": 8.483344549000094,
+            "idle": 0.0,
+            "cpu": {
+              "python": 17.009999999999998,
+              "install": 0.0,
+              "frontend": 14.150000000000002
+            },
+            "python_breakdown": {
+              "compile": 0.68,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.68,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.480817868000031,
+            "cpu_total": 17.413723,
+            "python": 3.07978343700006,
+            "install": 0.0,
+            "frontend": 8.401034430999971,
+            "idle": 0.0,
+            "cpu": {
+              "python": 16.97,
+              "install": 0.0,
+              "frontend": 14.13
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.02449044299999,
+            "cpu_total": 16.908479,
+            "python": 2.9364859830000114,
+            "install": 0.0,
+            "frontend": 8.08800445999998,
+            "idle": 0.0,
+            "cpu": {
+              "python": 16.470000000000006,
+              "install": 0.0,
+              "frontend": 13.779999999999998
+            },
+            "python_breakdown": {
+              "compile": 0.66,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.66,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.322787363000089,
+            "cpu_total": 17.171721,
+            "python": 2.9978869470000973,
+            "install": 0.0,
+            "frontend": 8.324900415999991,
+            "idle": 0.0,
+            "cpu": {
+              "python": 16.72,
+              "install": 0.0,
+              "frontend": 14.010000000000002
+            },
+            "python_breakdown": {
+              "compile": 0.67,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.67,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.375000633000013,
+            "cpu_total": 17.272096,
+            "python": 2.951340840000057,
+            "install": 0.0,
+            "frontend": 8.423659792999956,
+            "idle": 0.0,
+            "cpu": {
+              "python": 16.83,
+              "install": 0.0,
+              "frontend": 14.14
+            },
+            "python_breakdown": {
+              "compile": 0.69,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.69,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.370720889999916,
+            "cpu_total": 17.166787,
+            "python": 2.9800186309998935,
+            "install": 0.0,
+            "frontend": 8.390702259000022,
+            "idle": 0.0,
+            "cpu": {
+              "python": 3.1299999999999977,
+              "install": 0.0,
+              "frontend": 14.030000000000001
+            },
+            "python_breakdown": {
+              "compile": 0.66,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": false
+          },
+          "timing": {
+            "compile": 0.66,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 11.404418513999985,
+            "cpu_total": 17.219847,
+            "python": 3.1113252320001266,
+            "install": 0.0,
+            "frontend": 8.293093281999859,
+            "idle": 0.0,
+            "cpu": {
+              "python": 16.78,
+              "install": 0.0,
+              "frontend": 13.93
+            },
+            "python_breakdown": {
+              "compile": 0.7,
+              "assets": 0.0,
+              "write": 0.0
+            },
+            "mismatch": true
+          },
+          "timing": {
+            "compile": 0.7,
+            "assets": 0.0,
+            "install": 0.0,
+            "write": 0.0
+          },
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        }
+      ],
+      "fixture_hash": "sha256:4e394b7fae5105fdd5820509cefc0ee7bd5d4e05714a89cfb8d1478568123ef5"
+    },
+    {
+      "id": "lifecycle.import",
+      "params": {},
+      "kind": "time",
+      "version": "sha256:c861a8a7fed27aae979b7144c747df2f2e3ce1812cf0fb38e08501955d15c3ca",
+      "status": "ok",
+      "error": null,
+      "traceback_tail": null,
+      "dims": {},
+      "metrics": {
+        "wall": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              0.48454099200000655,
+              0.4896631660000139,
+              0.47361424400003216,
+              0.4741557229999671,
+              0.4663186929999483,
+              0.4877494879999631,
+              0.48048511199999666,
+              0.47775832900003934,
+              0.48185034300001917,
+              0.47935716500001035,
+              0.4855329370000163,
+              0.4855730550000317,
+              0.4825740769999811,
+              0.4783337080000365,
+              0.47711552100008703,
+              0.5411864899999728,
+              0.48332164699991154,
+              0.4942432520000466,
+              0.4690212600000905,
+              0.45629023099991173,
+              0.46051195600000483,
+              0.4779852160000928,
+              0.4763138319999598,
+              0.4827819219999583,
+              0.487222676999977,
+              0.4656765729999961,
+              0.47295730500002264,
+              0.4733948750000536,
+              0.47401003799996033,
+              0.47175229699996635,
+              0.4728474239999514
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 30,
+              "median": 0.47787177250006607,
+              "ci": [
+                0.47361424400003216,
+                0.4825740769999811
+              ],
+              "mean": 0.4793199518666673,
+              "stddev": 0.014433349746397553,
+              "min": 0.45629023099991173,
+              "max": 0.5411864899999728,
+              "q1": 0.4730666975000304,
+              "q3": 0.4831867157499232,
+              "mad": 0.004969408000079056,
+              "cv": 0.030112140523648565,
+              "outliers": {
+                "mild": 1,
+                "severe": 1
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": [
+            "1 severe outlier (sample 15: +13 %). Kept."
+          ]
+        }
+      },
+      "sample_meta": [
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:31.493Z",
+          "warmup": true,
+          "duration_s": 0.491449234
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:31.985Z",
+          "warmup": false,
+          "duration_s": 0.496644252
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:32.482Z",
+          "warmup": false,
+          "duration_s": 0.480487703
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:32.963Z",
+          "warmup": false,
+          "duration_s": 0.481222117
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:33.444Z",
+          "warmup": false,
+          "duration_s": 0.473323098
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:33.918Z",
+          "warmup": false,
+          "duration_s": 0.494625492
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:34.413Z",
+          "warmup": false,
+          "duration_s": 0.487489549
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:34.901Z",
+          "warmup": false,
+          "duration_s": 0.484731247
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:35.386Z",
+          "warmup": false,
+          "duration_s": 0.488646134
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:35.875Z",
+          "warmup": false,
+          "duration_s": 0.486179314
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:36.361Z",
+          "warmup": false,
+          "duration_s": 0.492410564
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:36.854Z",
+          "warmup": false,
+          "duration_s": 0.492509743
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:37.346Z",
+          "warmup": false,
+          "duration_s": 0.48957093
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:37.836Z",
+          "warmup": false,
+          "duration_s": 0.485426928
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:38.322Z",
+          "warmup": false,
+          "duration_s": 0.483892012
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:38.806Z",
+          "warmup": false,
+          "duration_s": 0.548551042
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:39.355Z",
+          "warmup": false,
+          "duration_s": 0.490115586
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:39.845Z",
+          "warmup": false,
+          "duration_s": 0.501324465
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:40.347Z",
+          "warmup": false,
+          "duration_s": 0.4760359
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:40.823Z",
+          "warmup": false,
+          "duration_s": 0.463499525
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:41.287Z",
+          "warmup": false,
+          "duration_s": 0.467312422
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:41.755Z",
+          "warmup": false,
+          "duration_s": 0.484765699
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:42.240Z",
+          "warmup": false,
+          "duration_s": 0.483269786
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:42.723Z",
+          "warmup": false,
+          "duration_s": 0.489677287
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:43.213Z",
+          "warmup": false,
+          "duration_s": 0.494063429
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:43.708Z",
+          "warmup": false,
+          "duration_s": 0.472316471
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:44.180Z",
+          "warmup": false,
+          "duration_s": 0.479784209
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:44.660Z",
+          "warmup": false,
+          "duration_s": 0.480229707
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:45.141Z",
+          "warmup": false,
+          "duration_s": 0.480845054
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:45.622Z",
+          "warmup": false,
+          "duration_s": 0.478423308
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:46.101Z",
+          "warmup": false,
+          "duration_s": 0.479719337
+        }
+      ],
+      "sample_extra": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "id": "lifecycle.init.cold",
+      "params": {},
+      "kind": "time",
+      "version": "sha256:2a5f4a2b5e6bcdd195fef8c0f1a001aaca49f62dc196f6c48ceefd442c85c3e2",
+      "status": "ok",
+      "error": null,
+      "traceback_tail": null,
+      "dims": {
+        "collector": "cgroup"
+      },
+      "metrics": {
+        "wall": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              2.7358247959999744,
+              1.4189215100000183,
+              1.920428154000092,
+              1.4415856480000002,
+              1.4906687610000517,
+              1.4232992350000586,
+              1.8760079240000778,
+              1.8884185809999963,
+              1.481189640000025,
+              1.8668565680000029,
+              1.693593506999946
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 11,
+              "median": 1.693593506999946,
+              "ci": [
+                1.4232992350000586,
+                1.920428154000092
+              ],
+              "mean": 1.748799484000022,
+              "stddev": 0.3877799312689438,
+              "min": 1.4189215100000183,
+              "max": 2.7358247959999744,
+              "q1": 1.4613876440000126,
+              "q3": 1.882213252500037,
+              "mad": 0.21240386699992087,
+              "cv": 0.22174064826573273,
+              "outliers": {
+                "mild": 1,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": [
+            "high variance: CV 22 % (warns at 10 %)",
+            "max is 62 % above the median",
+            "phases: 1 of 11 samples' process tree CPU is off the measured total by more than 10 %"
+          ]
+        },
+        "cpu": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              0.390645,
+              0.386845,
+              0.390931,
+              0.398175,
+              0.399639,
+              0.406799,
+              0.401058,
+              0.395445,
+              0.398411,
+              0.393751,
+              0.391769
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 11,
+              "median": 0.395445,
+              "ci": [
+                0.390645,
+                0.401058
+              ],
+              "mean": 0.3957698181818182,
+              "stddev": 0.005717140978114541,
+              "min": 0.386845,
+              "max": 0.406799,
+              "q1": 0.39135,
+              "q3": 0.399025,
+              "mad": 0.004194000000000031,
+              "cv": 0.014445621458400507,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        },
+        "peak_mem": {
+          "unit": "B",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              34914304.0,
+              34787328.0,
+              35016704.0,
+              35004416.0,
+              35180544.0,
+              35012608.0,
+              34680832.0,
+              35008512.0,
+              34738176.0,
+              34656256.0,
+              35016704.0
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 11,
+              "median": 35004416.0,
+              "ci": [
+                34680832.0,
+                35016704.0
+              ],
+              "mean": 34910580.36363637,
+              "stddev": 169293.72573327858,
+              "min": 34656256.0,
+              "max": 35180544.0,
+              "q1": 34762752.0,
+              "q3": 35014656.0,
+              "mad": 90112.0,
+              "cv": 0.004849352946008846,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        }
+      },
+      "sample_meta": [
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:46.606Z",
+          "warmup": false,
+          "duration_s": 2.745485392
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:49.384Z",
+          "warmup": false,
+          "duration_s": 1.428411858
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:50.845Z",
+          "warmup": false,
+          "duration_s": 1.929982811
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:52.807Z",
+          "warmup": false,
+          "duration_s": 1.451266926
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:54.291Z",
+          "warmup": false,
+          "duration_s": 1.500886773
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:55.824Z",
+          "warmup": false,
+          "duration_s": 1.432933849
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:57.290Z",
+          "warmup": false,
+          "duration_s": 1.885377102
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:52:59.208Z",
+          "warmup": false,
+          "duration_s": 1.89778807
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:01.137Z",
+          "warmup": false,
+          "duration_s": 1.491919743
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:02.661Z",
+          "warmup": false,
+          "duration_s": 1.876471445
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:04.570Z",
+          "warmup": false,
+          "duration_s": 1.703215965
+        }
+      ],
+      "sample_extra": [
+        {
+          "phases": {
+            "total": 2.7358247959999744,
+            "cpu_total": 0.390645,
+            "python": 2.7358247959999744,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 2.3558247959999745,
+            "cpu": {
+              "python": 0.38,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 0
+          }
+        },
+        {
+          "phases": {
+            "total": 1.4189215100000183,
+            "cpu_total": 0.386845,
+            "python": 1.4189215100000183,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 1.0489215100000182,
+            "cpu": {
+              "python": 0.37,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 172300
+          }
+        },
+        {
+          "phases": {
+            "total": 1.920428154000092,
+            "cpu_total": 0.390931,
+            "python": 1.920428154000092,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 1.5404281540000921,
+            "cpu": {
+              "python": 0.38,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 172300
+          }
+        },
+        {
+          "phases": {
+            "total": 1.4415856480000002,
+            "cpu_total": 0.398175,
+            "python": 1.4415856480000002,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 1.051585648,
+            "cpu": {
+              "python": 0.39,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 172299
+          }
+        },
+        {
+          "phases": {
+            "total": 1.4906687610000517,
+            "cpu_total": 0.399639,
+            "python": 1.4906687610000517,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 1.1006687610000518,
+            "cpu": {
+              "python": 0.38999999999999996,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 172300
+          }
+        },
+        {
+          "phases": {
+            "total": 1.4232992350000586,
+            "cpu_total": 0.406799,
+            "python": 1.4232992350000586,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 1.0232992350000587,
+            "cpu": {
+              "python": 0.39999999999999997,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 172300
+          }
+        },
+        {
+          "phases": {
+            "total": 1.8760079240000778,
+            "cpu_total": 0.401058,
+            "python": 1.8760079240000778,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 1.4860079240000776,
+            "cpu": {
+              "python": 0.39,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 172300
+          }
+        },
+        {
+          "phases": {
+            "total": 1.8884185809999963,
+            "cpu_total": 0.395445,
+            "python": 1.8884185809999963,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 1.1384185809999963,
+            "cpu": {
+              "python": 0.75,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": true
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 172300
+          }
+        },
+        {
+          "phases": {
+            "total": 1.481189640000025,
+            "cpu_total": 0.398411,
+            "python": 1.481189640000025,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 1.091189640000025,
+            "cpu": {
+              "python": 0.39,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 172299
+          }
+        },
+        {
+          "phases": {
+            "total": 1.8668565680000029,
+            "cpu_total": 0.393751,
+            "python": 1.8668565680000029,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 1.486856568000003,
+            "cpu": {
+              "python": 0.38,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 172300
+          }
+        },
+        {
+          "phases": {
+            "total": 1.693593506999946,
+            "cpu_total": 0.391769,
+            "python": 1.693593506999946,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 1.313593506999946,
+            "cpu": {
+              "python": 0.38,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0,
+          "deleted_bytes": {
+            "web": 172299
+          }
+        }
+      ]
+    },
+    {
+      "id": "lifecycle.init.warm",
+      "params": {},
+      "kind": "time",
+      "version": "sha256:5255f3da1d7ff90afc2dadddd8fff5b213258a94074f91f98b190fe29bbb5282",
+      "status": "ok",
+      "error": null,
+      "traceback_tail": null,
+      "dims": {
+        "collector": "cgroup"
+      },
+      "metrics": {
+        "wall": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              0.4547935769999185,
+              0.4104415479999943,
+              0.4518580409999231,
+              0.44968091800001275,
+              0.43946648799999366,
+              0.4452249969999684,
+              0.4534580069999947,
+              0.4364442930000223,
+              0.447950207999952,
+              0.4533091550000563,
+              0.44837804500002676,
+              0.4478945849999718,
+              0.45813746999999694,
+              0.4539591999999857,
+              0.4333700829999998,
+              0.4574594179999849,
+              0.44958226599999307,
+              0.4463943299999755,
+              0.4440881799999943,
+              0.437751263999985,
+              0.4502689170000167,
+              0.44789829499995903,
+              0.4161861160000626,
+              0.45643930300002467,
+              0.43905796500007455,
+              0.41502068099998723,
+              0.444939780000027,
+              0.45130027200002587,
+              0.4497714220000262,
+              0.4491406540000753
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 30,
+              "median": 0.4481641264999894,
+              "ci": [
+                0.444939780000027,
+                0.4502689170000167
+              ],
+              "mean": 0.4446555159333343,
+              "stddev": 0.012118855044185913,
+              "min": 0.4104415479999943,
+              "max": 0.45813746999999694,
+              "q1": 0.4406219109999938,
+              "q3": 0.4517185987499488,
+              "mad": 0.004610487500031013,
+              "cv": 0.027254480400964714,
+              "outliers": {
+                "mild": 3,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        },
+        "cpu": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              0.384566,
+              0.369747,
+              0.381426,
+              0.376143,
+              0.377019,
+              0.376717,
+              0.380189,
+              0.373464,
+              0.377706,
+              0.379304,
+              0.381691,
+              0.389733,
+              0.385262,
+              0.382828,
+              0.378903,
+              0.3778,
+              0.37445,
+              0.370459,
+              0.373727,
+              0.37473,
+              0.378108,
+              0.377147,
+              0.375678,
+              0.373835,
+              0.37686,
+              0.374903,
+              0.373924,
+              0.378143,
+              0.378596,
+              0.375191
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 30,
+              "median": 0.377083,
+              "ci": [
+                0.375191,
+                0.378596
+              ],
+              "mean": 0.3776083,
+              "stddev": 0.004304880439286525,
+              "min": 0.369747,
+              "max": 0.389733,
+              "q1": 0.37477325,
+              "q3": 0.37920374999999995,
+              "mad": 0.0022869999999999835,
+              "cv": 0.011400386165469682,
+              "outliers": {
+                "mild": 1,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        },
+        "peak_mem": {
+          "unit": "B",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              34775040.0,
+              34676736.0,
+              35000320.0,
+              34983936.0,
+              34705408.0,
+              34902016.0,
+              34684928.0,
+              34619392.0,
+              34856960.0,
+              34684928.0,
+              34996224.0,
+              34684928.0,
+              35016704.0,
+              34643968.0,
+              34680832.0,
+              34877440.0,
+              34684928.0,
+              34435072.0,
+              34742272.0,
+              34701312.0,
+              34627584.0,
+              34734080.0,
+              34701312.0,
+              34918400.0,
+              34918400.0,
+              34750464.0,
+              34926592.0,
+              34701312.0,
+              34721792.0,
+              34750464.0
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 30,
+              "median": 34727936.0,
+              "ci": [
+                34684928.0,
+                34856960.0
+              ],
+              "mean": 34770124.8,
+              "stddev": 138474.13164083305,
+              "min": 34435072.0,
+              "max": 35016704.0,
+              "q1": 34684928.0,
+              "q3": 34895872.0,
+              "mad": 49152.0,
+              "cv": 0.003982560673490394,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        }
+      },
+      "sample_meta": [
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:06.283Z",
+          "warmup": false,
+          "duration_s": 0.464088089
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:06.750Z",
+          "warmup": false,
+          "duration_s": 0.419877118
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:07.173Z",
+          "warmup": false,
+          "duration_s": 0.461487306
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:07.637Z",
+          "warmup": false,
+          "duration_s": 0.459144479
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:08.098Z",
+          "warmup": false,
+          "duration_s": 0.448577833
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:08.550Z",
+          "warmup": false,
+          "duration_s": 0.454591754
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:09.007Z",
+          "warmup": false,
+          "duration_s": 0.462937567
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:09.473Z",
+          "warmup": false,
+          "duration_s": 0.447494636
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:09.923Z",
+          "warmup": false,
+          "duration_s": 0.457301474
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:10.383Z",
+          "warmup": false,
+          "duration_s": 0.46278604
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:10.848Z",
+          "warmup": false,
+          "duration_s": 0.457916423
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:11.309Z",
+          "warmup": false,
+          "duration_s": 0.457513473
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:11.769Z",
+          "warmup": false,
+          "duration_s": 0.468986505
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:12.240Z",
+          "warmup": false,
+          "duration_s": 0.463619117
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:12.707Z",
+          "warmup": false,
+          "duration_s": 0.444367351
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:13.154Z",
+          "warmup": false,
+          "duration_s": 0.46713084
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:13.624Z",
+          "warmup": false,
+          "duration_s": 0.458845984
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:14.085Z",
+          "warmup": false,
+          "duration_s": 0.45569239
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:14.543Z",
+          "warmup": false,
+          "duration_s": 0.453131459
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:14.999Z",
+          "warmup": false,
+          "duration_s": 0.446836502
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:15.448Z",
+          "warmup": false,
+          "duration_s": 0.459668053
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:15.911Z",
+          "warmup": false,
+          "duration_s": 0.457445585
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:16.371Z",
+          "warmup": false,
+          "duration_s": 0.425260579
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:16.799Z",
+          "warmup": false,
+          "duration_s": 0.467317005
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:17.269Z",
+          "warmup": false,
+          "duration_s": 0.448299517
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:17.719Z",
+          "warmup": false,
+          "duration_s": 0.423993688
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:18.146Z",
+          "warmup": false,
+          "duration_s": 0.454160519
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:18.603Z",
+          "warmup": false,
+          "duration_s": 0.461195233
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:19.067Z",
+          "warmup": false,
+          "duration_s": 0.459030655
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:19.529Z",
+          "warmup": false,
+          "duration_s": 0.458814402
+        }
+      ],
+      "sample_extra": [
+        {
+          "phases": {
+            "total": 0.4547935769999185,
+            "cpu_total": 0.384566,
+            "python": 0.4547935769999185,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.08479357699991852,
+            "cpu": {
+              "python": 0.37,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.4104415479999943,
+            "cpu_total": 0.369747,
+            "python": 0.4104415479999943,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.06044154799999435,
+            "cpu": {
+              "python": 0.35,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.4518580409999231,
+            "cpu_total": 0.381426,
+            "python": 0.4518580409999231,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.08185804099992311,
+            "cpu": {
+              "python": 0.37,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.44968091800001275,
+            "cpu_total": 0.376143,
+            "python": 0.44968091800001275,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.08968091800001277,
+            "cpu": {
+              "python": 0.36,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.43946648799999366,
+            "cpu_total": 0.377019,
+            "python": 0.43946648799999366,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.06946648799999366,
+            "cpu": {
+              "python": 0.37,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.4452249969999684,
+            "cpu_total": 0.376717,
+            "python": 0.4452249969999684,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.08522499699996844,
+            "cpu": {
+              "python": 0.36,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.4534580069999947,
+            "cpu_total": 0.380189,
+            "python": 0.4534580069999947,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.08345800699999473,
+            "cpu": {
+              "python": 0.37,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.4364442930000223,
+            "cpu_total": 0.373464,
+            "python": 0.4364442930000223,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.07644429300002231,
+            "cpu": {
+              "python": 0.36,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.447950207999952,
+            "cpu_total": 0.377706,
+            "python": 0.447950207999952,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.08795020799995201,
+            "cpu": {
+              "python": 0.36,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.4533091550000563,
+            "cpu_total": 0.379304,
+            "python": 0.4533091550000563,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.08330915500005631,
+            "cpu": {
+              "python": 0.37,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.44837804500002676,
+            "cpu_total": 0.381691,
+            "python": 0.44837804500002676,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.07837804500002676,
+            "cpu": {
+              "python": 0.37,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.4478945849999718,
+            "cpu_total": 0.389733,
+            "python": 0.4478945849999718,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.06789458499997181,
+            "cpu": {
+              "python": 0.38,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.45813746999999694,
+            "cpu_total": 0.385262,
+            "python": 0.45813746999999694,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.07813746999999693,
+            "cpu": {
+              "python": 0.38,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.4539591999999857,
+            "cpu_total": 0.382828,
+            "python": 0.4539591999999857,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.08395919999998569,
+            "cpu": {
+              "python": 0.37,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.4333700829999998,
+            "cpu_total": 0.378903,
+            "python": 0.4333700829999998,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.0633700829999998,
+            "cpu": {
+              "python": 0.37,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.4574594179999849,
+            "cpu_total": 0.3778,
+            "python": 0.4574594179999849,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.08745941799998491,
+            "cpu": {
+              "python": 0.37,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.44958226599999307,
+            "cpu_total": 0.37445,
+            "python": 0.44958226599999307,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.08958226599999308,
+            "cpu": {
+              "python": 0.36,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.4463943299999755,
+            "cpu_total": 0.370459,
+            "python": 0.4463943299999755,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.08639432999997554,
+            "cpu": {
+              "python": 0.36,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.4440881799999943,
+            "cpu_total": 0.373727,
+            "python": 0.4440881799999943,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.07408817999999429,
+            "cpu": {
+              "python": 0.37,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.437751263999985,
+            "cpu_total": 0.37473,
+            "python": 0.437751263999985,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.077751263999985,
+            "cpu": {
+              "python": 0.36,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.4502689170000167,
+            "cpu_total": 0.378108,
+            "python": 0.4502689170000167,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.09026891700001671,
+            "cpu": {
+              "python": 0.36,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.44789829499995903,
+            "cpu_total": 0.377147,
+            "python": 0.44789829499995903,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.07789829499995904,
+            "cpu": {
+              "python": 0.37,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.4161861160000626,
+            "cpu_total": 0.375678,
+            "python": 0.4161861160000626,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.046186116000062616,
+            "cpu": {
+              "python": 0.37,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.45643930300002467,
+            "cpu_total": 0.373835,
+            "python": 0.45643930300002467,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.08643930300002467,
+            "cpu": {
+              "python": 0.37,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.43905796500007455,
+            "cpu_total": 0.37686,
+            "python": 0.43905796500007455,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.07905796500007456,
+            "cpu": {
+              "python": 0.36,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.41502068099998723,
+            "cpu_total": 0.374903,
+            "python": 0.41502068099998723,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.05502068099998725,
+            "cpu": {
+              "python": 0.36,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.444939780000027,
+            "cpu_total": 0.373924,
+            "python": 0.444939780000027,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.084939780000027,
+            "cpu": {
+              "python": 0.36,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.45130027200002587,
+            "cpu_total": 0.378143,
+            "python": 0.45130027200002587,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.09130027200002588,
+            "cpu": {
+              "python": 0.36,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.4497714220000262,
+            "cpu_total": 0.378596,
+            "python": 0.4497714220000262,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.07977142200002618,
+            "cpu": {
+              "python": 0.37,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        },
+        {
+          "phases": {
+            "total": 0.4491406540000753,
+            "cpu_total": 0.375191,
+            "python": 0.4491406540000753,
+            "install": 0.0,
+            "frontend": 0.0,
+            "idle": 0.0791406540000753,
+            "cpu": {
+              "python": 0.37,
+              "install": 0.0,
+              "frontend": 0.0
+            },
+            "python_breakdown": {},
+            "mismatch": false
+          },
+          "timing": {},
+          "cpu_method": "cgroup",
+          "memory_method": "cgroup",
+          "peak_reset": false,
+          "returncode": 0
+        }
+      ]
+    },
+    {
+      "id": "lifecycle.run.backend_only.ready",
+      "params": {
+        "app": "playground"
+      },
+      "kind": "startup",
+      "version": "sha256:18e44325a74c3ed436cd3fa4fec9ab46ec6cdd6612a30b60896550bdfb288a28",
+      "status": "ok",
+      "error": null,
+      "traceback_tail": null,
+      "dims": {
+        "fixture": "playground"
+      },
+      "metrics": {
+        "process_ready": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              0.7780856919999906,
+              0.7758995789999972,
+              0.7731197659999225,
+              0.7768426650000038,
+              0.7959021729999449,
+              0.7941294190000008,
+              0.7974987650000003,
+              0.7758080280000286,
+              0.812045305999959,
+              0.8011859700000059,
+              0.8003789350000261,
+              0.776913076000028,
+              0.7736988830000655,
+              0.7764400920000298,
+              0.7736009879999983,
+              0.7764488100000335,
+              0.7725489919999973,
+              0.7746529749999809,
+              0.792690519999951,
+              0.795057920999966,
+              0.7761008700000502,
+              0.7710692619999691,
+              0.775168616999963,
+              0.778567081999995,
+              0.7719149900000275,
+              0.7921421500000179,
+              0.7694732669999667,
+              0.7736886669999876,
+              0.7781114000000571,
+              0.8148105049999685,
+              0.7729669949999334
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 30,
+              "median": 0.7764444510000317,
+              "ci": [
+                0.7746529749999809,
+                0.7921421500000179
+              ],
+              "mean": 0.7829625555999958,
+              "stddev": 0.012884272531690059,
+              "min": 0.7694732669999667,
+              "max": 0.8148105049999685,
+              "q1": 0.7736912210000071,
+              "q3": 0.7937696942499883,
+              "mad": 0.0034010705001037422,
+              "cv": 0.016455796563370324,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        },
+        "http_ready": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              0.8284315849999757,
+              0.7931703240000161,
+              0.7906869189999952,
+              0.7940749059999916,
+              0.8137875169999234,
+              0.8114081840000154,
+              0.8147859540000582,
+              0.792654921999997,
+              0.8295165229999384,
+              0.8189116300000023,
+              0.8181504100000438,
+              0.7944874710000249,
+              0.7907927850000078,
+              0.7936113800000157,
+              0.7906970899999806,
+              0.7937643300000445,
+              0.7895701869999812,
+              0.791750836999995,
+              0.8103794789999483,
+              0.8126224559999855,
+              0.7931770060000645,
+              0.7884997319999911,
+              0.7921751090000271,
+              0.7957499789999929,
+              0.7894864139999527,
+              0.8095340559999613,
+              0.7863419379999641,
+              0.7910402869999871,
+              0.7952198170000884,
+              0.8326230349999832,
+              0.7900824529999682
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 30,
+              "median": 0.7936878550000301,
+              "ci": [
+                0.791750836999995,
+                0.8095340559999613
+              ],
+              "mean": 0.8002917709999982,
+              "stddev": 0.013070335865673261,
+              "min": 0.7863419379999641,
+              "max": 0.8326230349999832,
+              "q1": 0.7908546605000026,
+              "q3": 0.8111510077499986,
+              "mad": 0.003303169000048456,
+              "cv": 0.01633196334049684,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        }
+      },
+      "sample_meta": [
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:23.045Z",
+          "warmup": true,
+          "duration_s": 0.828479366
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:23.922Z",
+          "warmup": false,
+          "duration_s": 0.793381129
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:24.804Z",
+          "warmup": false,
+          "duration_s": 0.790726149
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:25.684Z",
+          "warmup": false,
+          "duration_s": 0.794115535
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:26.567Z",
+          "warmup": false,
+          "duration_s": 0.813827075
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:27.449Z",
+          "warmup": false,
+          "duration_s": 0.811448877
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:28.350Z",
+          "warmup": false,
+          "duration_s": 0.814822975
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:29.233Z",
+          "warmup": false,
+          "duration_s": 0.792693166
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:30.115Z",
+          "warmup": false,
+          "duration_s": 0.829554681
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:30.993Z",
+          "warmup": false,
+          "duration_s": 0.818950764
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:31.880Z",
+          "warmup": false,
+          "duration_s": 0.81819012
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:32.767Z",
+          "warmup": false,
+          "duration_s": 0.794527661
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:33.650Z",
+          "warmup": false,
+          "duration_s": 0.790829711
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:34.530Z",
+          "warmup": false,
+          "duration_s": 0.793648778
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:35.412Z",
+          "warmup": false,
+          "duration_s": 0.790736752
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:36.292Z",
+          "warmup": false,
+          "duration_s": 0.793803904
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:37.175Z",
+          "warmup": false,
+          "duration_s": 0.789609881
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:38.053Z",
+          "warmup": false,
+          "duration_s": 0.791791683
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:38.933Z",
+          "warmup": false,
+          "duration_s": 0.810418757
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:39.812Z",
+          "warmup": false,
+          "duration_s": 0.812660678
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:40.694Z",
+          "warmup": false,
+          "duration_s": 0.793215348
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:41.576Z",
+          "warmup": false,
+          "duration_s": 0.788536768
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:42.453Z",
+          "warmup": false,
+          "duration_s": 0.79221401
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:43.334Z",
+          "warmup": false,
+          "duration_s": 0.795786576
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:44.218Z",
+          "warmup": false,
+          "duration_s": 0.789524587
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:45.076Z",
+          "warmup": false,
+          "duration_s": 0.809571957
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:45.954Z",
+          "warmup": false,
+          "duration_s": 0.7863796
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:46.829Z",
+          "warmup": false,
+          "duration_s": 0.791078924
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:47.688Z",
+          "warmup": false,
+          "duration_s": 0.795259518
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:48.573Z",
+          "warmup": false,
+          "duration_s": 0.83266181
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:49.494Z",
+          "warmup": false,
+          "duration_s": 0.79012153
+        }
+      ],
+      "sample_extra": [
+        {
+          "readiness": {
+            "spawned": 0.0005518120000260751,
+            "ready_line": 0.24883377200001178,
+            "process_ready": 0.7780856919999906,
+            "http_ready": 0.8284315849999757,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.000553188000026239,
+            "ready_line": 0.2468158259999882,
+            "process_ready": 0.7758995789999972,
+            "http_ready": 0.7931703240000161,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005519319998938954,
+            "ready_line": 0.24530335399992964,
+            "process_ready": 0.7731197659999225,
+            "http_ready": 0.7906869189999952,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005938850000575258,
+            "ready_line": 0.24865020300001106,
+            "process_ready": 0.7768426650000038,
+            "http_ready": 0.7940749059999916,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005625259999533228,
+            "ready_line": 0.24674384200000077,
+            "process_ready": 0.7959021729999449,
+            "http_ready": 0.8137875169999234,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0006701979999661489,
+            "ready_line": 0.2662771340000063,
+            "process_ready": 0.7941294190000008,
+            "http_ready": 0.8114081840000154,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005946190000258866,
+            "ready_line": 0.24932715900001767,
+            "process_ready": 0.7974987650000003,
+            "http_ready": 0.8147859540000582,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0006505270000616292,
+            "ready_line": 0.24772803999996995,
+            "process_ready": 0.7758080280000286,
+            "http_ready": 0.792654921999997,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005560939999895709,
+            "ready_line": 0.24268341799995596,
+            "process_ready": 0.812045305999959,
+            "http_ready": 0.8295165229999384,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005683419999513717,
+            "ready_line": 0.25239211299992803,
+            "process_ready": 0.8011859700000059,
+            "http_ready": 0.8189116300000023,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005736780000233921,
+            "ready_line": 0.2519672690000334,
+            "process_ready": 0.8003789350000261,
+            "http_ready": 0.8181504100000438,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005826770000112447,
+            "ready_line": 0.24850188499999604,
+            "process_ready": 0.776913076000028,
+            "http_ready": 0.7944874710000249,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.000555302000066149,
+            "ready_line": 0.24488972400001785,
+            "process_ready": 0.7736988830000655,
+            "http_ready": 0.7907927850000078,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005784979999816642,
+            "ready_line": 0.24838812799998777,
+            "process_ready": 0.7764400920000298,
+            "http_ready": 0.7936113800000157,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005928570000151012,
+            "ready_line": 0.24516844200002197,
+            "process_ready": 0.7736009879999983,
+            "http_ready": 0.7906970899999806,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005509080000365429,
+            "ready_line": 0.24785198699999,
+            "process_ready": 0.7764488100000335,
+            "http_ready": 0.7937643300000445,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005791620000081821,
+            "ready_line": 0.24345816100003503,
+            "process_ready": 0.7725489919999973,
+            "http_ready": 0.7895701869999812,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.000574787000005017,
+            "ready_line": 0.2458327349999081,
+            "process_ready": 0.7746529749999809,
+            "http_ready": 0.791750836999995,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005889929999511878,
+            "ready_line": 0.24426623600004405,
+            "process_ready": 0.792690519999951,
+            "http_ready": 0.8103794789999483,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005629150000459049,
+            "ready_line": 0.24548516499999096,
+            "process_ready": 0.795057920999966,
+            "http_ready": 0.8126224559999855,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005576050000399846,
+            "ready_line": 0.24749563700004273,
+            "process_ready": 0.7761008700000502,
+            "http_ready": 0.7931770060000645,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005602449999742021,
+            "ready_line": 0.24342550699998355,
+            "process_ready": 0.7710692619999691,
+            "http_ready": 0.7884997319999911,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005469550000043455,
+            "ready_line": 0.24702533599997878,
+            "process_ready": 0.775168616999963,
+            "http_ready": 0.7921751090000271,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005764400000316527,
+            "ready_line": 0.25107952100006514,
+            "process_ready": 0.778567081999995,
+            "http_ready": 0.7957499789999929,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.000557353999965926,
+            "ready_line": 0.24401662799994028,
+            "process_ready": 0.7719149900000275,
+            "http_ready": 0.7894864139999527,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.000536354000018946,
+            "ready_line": 0.2436555159999898,
+            "process_ready": 0.7921421500000179,
+            "http_ready": 0.8095340559999613,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005310750000262487,
+            "ready_line": 0.24096664099999998,
+            "process_ready": 0.7694732669999667,
+            "http_ready": 0.7863419379999641,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005563930000107575,
+            "ready_line": 0.24481053300007716,
+            "process_ready": 0.7736886669999876,
+            "http_ready": 0.7910402869999871,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005810080000401285,
+            "ready_line": 0.24946755600001325,
+            "process_ready": 0.7781114000000571,
+            "http_ready": 0.7952198170000884,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005532729999231378,
+            "ready_line": 0.2653336659999468,
+            "process_ready": 0.8148105049999685,
+            "http_ready": 0.8326230349999832,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005611689999795999,
+            "ready_line": 0.2446361429999797,
+            "process_ready": 0.7729669949999334,
+            "http_ready": 0.7900824529999682,
+            "interactive_ready": null
+          }
+        }
+      ],
+      "fixture_hash": "sha256:4e394b7fae5105fdd5820509cefc0ee7bd5d4e05714a89cfb8d1478568123ef5"
+    },
+    {
+      "id": "lifecycle.run.dev.ready",
+      "params": {
+        "app": "playground"
+      },
+      "kind": "startup",
+      "version": "sha256:ce300710c590fc3b10bbc823a8c0a521a65f383479731d334aa4fd5deb6603e8",
+      "status": "ok",
+      "error": null,
+      "traceback_tail": null,
+      "dims": {
+        "fixture": "playground"
+      },
+      "metrics": {
+        "process_ready": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              2.3062312119999433,
+              2.2781540900000437,
+              2.281872043000021,
+              2.2661496530000704,
+              2.2862912699999924,
+              2.2615762839999434,
+              2.2457034289999456,
+              2.283083636000015,
+              2.2684576450000122,
+              2.28874031700002,
+              2.330671321000068
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 10,
+              "median": 2.2800130665000324,
+              "ci": [
+                2.2615762839999434,
+                2.28874031700002
+              ],
+              "mean": 2.2790699688000133,
+              "stddev": 0.022440225081351014,
+              "min": 2.2457034289999456,
+              "max": 2.330671321000068,
+              "q1": 2.266726651000056,
+              "q3": 2.285489361499998,
+              "mad": 0.010141336000003776,
+              "cv": 0.009846220339240548,
+              "outliers": {
+                "mild": 1,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        },
+        "http_ready": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              3.469951546999937,
+              3.4425315680000494,
+              3.4272409540000126,
+              3.376482865000071,
+              3.4533502230000295,
+              3.3829588190000095,
+              3.3928019549999817,
+              3.470236151999984,
+              3.4266573090000065,
+              3.4322138910000604,
+              3.497403416999987
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 10,
+              "median": 3.4297274225000365,
+              "ci": [
+                3.3829588190000095,
+                3.470236151999984
+              ],
+              "mean": 3.4301877153000193,
+              "stddev": 0.038511798369679745,
+              "min": 3.376482865000071,
+              "max": 3.497403416999987,
+              "q1": 3.401265793499988,
+              "q3": 3.4506455592500345,
+              "mad": 0.030274134000023878,
+              "cv": 0.01122731511103652,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        }
+      },
+      "sample_meta": [
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:52.738Z",
+          "warmup": true,
+          "duration_s": 3.469994969
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:56.340Z",
+          "warmup": false,
+          "duration_s": 3.442577989
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:53:59.896Z",
+          "warmup": false,
+          "duration_s": 3.427286223
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:54:03.455Z",
+          "warmup": false,
+          "duration_s": 3.376523262
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:54:06.967Z",
+          "warmup": false,
+          "duration_s": 3.453394245
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:54:10.532Z",
+          "warmup": false,
+          "duration_s": 3.383001457
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:54:14.024Z",
+          "warmup": false,
+          "duration_s": 3.392841904
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:54:17.554Z",
+          "warmup": false,
+          "duration_s": 3.470282269
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:54:21.159Z",
+          "warmup": false,
+          "duration_s": 3.426698562
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:54:24.715Z",
+          "warmup": false,
+          "duration_s": 3.432259824
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:54:28.278Z",
+          "warmup": false,
+          "duration_s": 3.497449862
+        }
+      ],
+      "sample_extra": [
+        {
+          "readiness": {
+            "spawned": 0.0005501109999386244,
+            "ready_line": 2.3053102259999605,
+            "process_ready": 2.3062312119999433,
+            "http_ready": 3.469951546999937,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005587360000163244,
+            "ready_line": 2.277737418000015,
+            "process_ready": 2.2781540900000437,
+            "http_ready": 3.4425315680000494,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005955650000259993,
+            "ready_line": 2.2815663000000086,
+            "process_ready": 2.281872043000021,
+            "http_ready": 3.4272409540000126,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005576720000135538,
+            "ready_line": 2.2658538790000193,
+            "process_ready": 2.2661496530000704,
+            "http_ready": 3.376482865000071,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005686220000598041,
+            "ready_line": 2.2859506739999915,
+            "process_ready": 2.2862912699999924,
+            "http_ready": 3.4533502230000295,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005789979999235584,
+            "ready_line": 2.261240255999951,
+            "process_ready": 2.2615762839999434,
+            "http_ready": 3.3829588190000095,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005267530000310217,
+            "ready_line": 2.245385552000016,
+            "process_ready": 2.2457034289999456,
+            "http_ready": 3.3928019549999817,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005986379999285418,
+            "ready_line": 2.282768454999996,
+            "process_ready": 2.283083636000015,
+            "http_ready": 3.470236151999984,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005614400000695241,
+            "ready_line": 2.268127863000018,
+            "process_ready": 2.2684576450000122,
+            "http_ready": 3.4266573090000065,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.000572607999970387,
+            "ready_line": 2.288406624000004,
+            "process_ready": 2.28874031700002,
+            "http_ready": 3.4322138910000604,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005904550000650488,
+            "ready_line": 2.330345491999992,
+            "process_ready": 2.330671321000068,
+            "http_ready": 3.497403416999987,
+            "interactive_ready": null
+          }
+        }
+      ],
+      "fixture_hash": "sha256:4e394b7fae5105fdd5820509cefc0ee7bd5d4e05714a89cfb8d1478568123ef5"
+    },
+    {
+      "id": "lifecycle.run.preview.ready",
+      "params": {
+        "app": "playground"
+      },
+      "kind": "startup",
+      "version": "sha256:78771370f10b671885cf4a5d67c1f3af4c1462ec8a6138545439a9e6416cc3db",
+      "status": "ok",
+      "error": null,
+      "traceback_tail": null,
+      "dims": {
+        "fixture": "playground"
+      },
+      "metrics": {
+        "process_ready": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              8.595905930999947,
+              8.631190564999997,
+              8.588565954000046,
+              8.520989329000031,
+              8.573915530000022,
+              8.572728912999992,
+              8.521063741000034,
+              8.540951165000024,
+              8.579107974000067,
+              8.460582982000005,
+              8.49423949900006
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 10,
+              "median": 8.556840039000008,
+              "ci": [
+                8.49423949900006,
+                8.588565954000046
+              ],
+              "mean": 8.548333565200029,
+              "stddev": 0.05039041457203348,
+              "min": 8.460582982000005,
+              "max": 8.631190564999997,
+              "q1": 8.521007932000032,
+              "q3": 8.577809863000056,
+              "mad": 0.03375110650000579,
+              "cv": 0.005894764656490608,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        },
+        "http_ready": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              8.622841709,
+              8.651731729000062,
+              8.608892182999966,
+              8.541024252000057,
+              8.593393393000042,
+              8.59260525500008,
+              8.540872721000028,
+              8.561601023000094,
+              8.598453903000063,
+              8.480743537999956,
+              8.513501007000059
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 10,
+              "median": 8.577103139000087,
+              "ci": [
+                8.513501007000059,
+                8.608892182999966
+              ],
+              "mean": 8.568281900400041,
+              "stddev": 0.05049578545077334,
+              "min": 8.480743537999956,
+              "max": 8.651731729000062,
+              "q1": 8.540910603750035,
+              "q3": 8.597188775500058,
+              "mad": 0.033933965499954866,
+              "cv": 0.005893338482294304,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        }
+      },
+      "sample_meta": [
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:54:34.086Z",
+          "warmup": true,
+          "duration_s": 8.622880219
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:54:42.758Z",
+          "warmup": false,
+          "duration_s": 8.651770007
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:54:51.478Z",
+          "warmup": false,
+          "duration_s": 8.608930772
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:55:00.136Z",
+          "warmup": false,
+          "duration_s": 8.541064161
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:55:08.745Z",
+          "warmup": false,
+          "duration_s": 8.593433039
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:55:17.407Z",
+          "warmup": false,
+          "duration_s": 8.592645333
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:55:26.069Z",
+          "warmup": false,
+          "duration_s": 8.540909758
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:55:34.678Z",
+          "warmup": false,
+          "duration_s": 8.561639558
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:55:43.289Z",
+          "warmup": false,
+          "duration_s": 8.598492709
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:55:51.976Z",
+          "warmup": false,
+          "duration_s": 8.480781192
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:56:00.525Z",
+          "warmup": false,
+          "duration_s": 8.513540093
+        }
+      ],
+      "sample_extra": [
+        {
+          "readiness": {
+            "spawned": 0.0005617599999823142,
+            "ready_line": 8.04778316799991,
+            "process_ready": 8.595905930999947,
+            "http_ready": 8.622841709,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005495480000945463,
+            "ready_line": 8.082917893000058,
+            "process_ready": 8.631190564999997,
+            "http_ready": 8.651731729000062,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005656959999669198,
+            "ready_line": 8.04050104099997,
+            "process_ready": 8.588565954000046,
+            "http_ready": 8.608892182999966,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.000541161999990436,
+            "ready_line": 7.973160662000055,
+            "process_ready": 8.520989329000031,
+            "http_ready": 8.541024252000057,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005634740000459715,
+            "ready_line": 8.045814531000019,
+            "process_ready": 8.573915530000022,
+            "http_ready": 8.593393393000042,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0006038700000772224,
+            "ready_line": 8.044839176999972,
+            "process_ready": 8.572728912999992,
+            "http_ready": 8.59260525500008,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.000555081000015889,
+            "ready_line": 7.972961080000005,
+            "process_ready": 8.521063741000034,
+            "http_ready": 8.540872721000028,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.00056632799999079,
+            "ready_line": 7.992769526000075,
+            "process_ready": 8.540951165000024,
+            "http_ready": 8.561601023000094,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005392670000219368,
+            "ready_line": 8.051236627000094,
+            "process_ready": 8.579107974000067,
+            "http_ready": 8.598453903000063,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005627909999930125,
+            "ready_line": 7.932542216000002,
+            "process_ready": 8.460582982000005,
+            "http_ready": 8.480743537999956,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.000561818000051062,
+            "ready_line": 7.966807595999967,
+            "process_ready": 8.49423949900006,
+            "http_ready": 8.513501007000059,
+            "interactive_ready": null
+          }
+        }
+      ],
+      "fixture_hash": "sha256:4e394b7fae5105fdd5820509cefc0ee7bd5d4e05714a89cfb8d1478568123ef5"
+    },
+    {
+      "id": "lifecycle.run.prod.ready",
+      "params": {
+        "app": "playground"
+      },
+      "kind": "startup",
+      "version": "sha256:903940a5dc3b26a701428dd95e6681bb38dbbcb850a166d5ad6d7ba60375d6e7",
+      "status": "ok",
+      "error": null,
+      "traceback_tail": null,
+      "dims": {
+        "fixture": "playground"
+      },
+      "metrics": {
+        "process_ready": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              9.859279497999978,
+              9.867717396999979,
+              9.988649254000052,
+              10.000651765999919,
+              9.984334519999948,
+              9.898604614999954,
+              10.091942632000041,
+              9.964487696999981,
+              10.204798177999919,
+              9.903726043000006,
+              10.217056294000031
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 10,
+              "median": 9.986491887,
+              "ci": [
+                9.898604614999954,
+                10.204798177999919
+              ],
+              "mean": 10.012196839599984,
+              "stddev": 0.12234092992208699,
+              "min": 9.867717396999979,
+              "max": 10.217056294000031,
+              "q1": 9.9189164565,
+              "q3": 10.06911991550001,
+              "mad": 0.08532655800001976,
+              "cv": 0.012219189442841085,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        },
+        "http_ready": {
+          "unit": "s",
+          "direction": "lower",
+          "assume": "nothing",
+          "samples": {
+            "A": [
+              9.881468823999967,
+              9.890625423000074,
+              10.011325248000048,
+              10.024258159999931,
+              10.007185528000036,
+              9.921659774999966,
+              10.114830098000084,
+              9.987431482000034,
+              10.227533795999989,
+              9.929535172999977,
+              10.240003083000033
+            ]
+          },
+          "summary": {
+            "A": {
+              "n": 10,
+              "median": 10.009255388000042,
+              "ci": [
+                9.921659774999966,
+                10.227533795999989
+              ],
+              "mean": 10.035438776600017,
+              "stddev": 0.12201620590298945,
+              "min": 9.890625423000074,
+              "max": 10.240003083000033,
+              "q1": 9.94400925024999,
+              "q3": 10.092187113500046,
+              "mad": 0.08365791400007083,
+              "cv": 0.01215853223951691,
+              "outliers": {
+                "mild": 0,
+                "severe": 0
+              }
+            }
+          },
+          "comparison": null,
+          "warnings": []
+        }
+      },
+      "sample_meta": [
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:56:11.341Z",
+          "warmup": true,
+          "duration_s": 9.881508182
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:56:21.271Z",
+          "warmup": false,
+          "duration_s": 9.890663749
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:56:31.210Z",
+          "warmup": false,
+          "duration_s": 10.011363549
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:56:41.270Z",
+          "warmup": false,
+          "duration_s": 10.024297342
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:56:51.363Z",
+          "warmup": false,
+          "duration_s": 10.007226206
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:57:01.418Z",
+          "warmup": false,
+          "duration_s": 9.921699028
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:57:11.389Z",
+          "warmup": false,
+          "duration_s": 10.114870008
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:57:21.552Z",
+          "warmup": false,
+          "duration_s": 9.987471352
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:57:31.588Z",
+          "warmup": false,
+          "duration_s": 10.22757341
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:57:41.884Z",
+          "warmup": false,
+          "duration_s": 9.929579082
+        },
+        {
+          "arm": "A",
+          "round": 0,
+          "order": 0,
+          "started_at": "2026-11-30T04:57:51.884Z",
+          "warmup": false,
+          "duration_s": 10.240045328
+        }
+      ],
+      "sample_extra": [
+        {
+          "readiness": {
+            "spawned": 0.0005600019999292272,
+            "ready_line": 9.717027497000004,
+            "process_ready": 9.859279497999978,
+            "http_ready": 9.881468823999967,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005543050000369476,
+            "ready_line": 9.72507783200001,
+            "process_ready": 9.867717396999979,
+            "http_ready": 9.890625423000074,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005434920000197963,
+            "ready_line": 9.845957376000001,
+            "process_ready": 9.988649254000052,
+            "http_ready": 10.011325248000048,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005296959999441242,
+            "ready_line": 9.81716325299999,
+            "process_ready": 10.000651765999919,
+            "http_ready": 10.024258159999931,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005738520000022618,
+            "ready_line": 9.841815902000008,
+            "process_ready": 9.984334519999948,
+            "http_ready": 10.007185528000036,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005829320000430016,
+            "ready_line": 9.75605121000001,
+            "process_ready": 9.898604614999954,
+            "http_ready": 9.921659774999966,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005912440000201968,
+            "ready_line": 9.949355747000027,
+            "process_ready": 10.091942632000041,
+            "http_ready": 10.114830098000084,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005866480000804586,
+            "ready_line": 9.822003196000082,
+            "process_ready": 9.964487696999981,
+            "http_ready": 9.987431482000034,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005923929999198663,
+            "ready_line": 10.062368671999934,
+            "process_ready": 10.204798177999919,
+            "http_ready": 10.227533795999989,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0005691430000069886,
+            "ready_line": 9.761111618999962,
+            "process_ready": 9.903726043000006,
+            "http_ready": 9.929535172999977,
+            "interactive_ready": null
+          }
+        },
+        {
+          "readiness": {
+            "spawned": 0.0006459630000108518,
+            "ready_line": 10.074193684999955,
+            "process_ready": 10.217056294000031,
+            "http_ready": 10.240003083000033,
+            "interactive_ready": null
+          }
+        }
+      ],
+      "fixture_hash": "sha256:4e394b7fae5105fdd5820509cefc0ee7bd5d4e05714a89cfb8d1478568123ef5"
+    }
+  ]
+}
