@@ -123,7 +123,9 @@ def test_links_lead_to_a_pages_translated_path():
 
 
 @pytest.mark.usefixtures("translated_news")
-@pytest.mark.parametrize(("frontend_path", "prefix"), [("", ""), ("/app/", "/app")])
+@pytest.mark.parametrize(
+    ("frontend_path", "prefix"), [("", ""), ("/", ""), ("/app/", "/app")]
+)
 def test_path_redirects_name_server_paths(
     monkeypatch: pytest.MonkeyPatch, frontend_path: str, prefix: str
 ):
@@ -141,7 +143,9 @@ def test_path_redirects_are_empty_without_routing(monkeypatch: pytest.MonkeyPatc
 
 
 @pytest.mark.usefixtures("translated_news")
-@pytest.mark.parametrize(("frontend_path", "prefix"), [("", ""), ("/app/", "/app")])
+@pytest.mark.parametrize(
+    ("frontend_path", "prefix"), [("", ""), ("/", ""), ("/app/", "/app")]
+)
 def test_page_alternates_name_every_page_in_each_locale(
     monkeypatch: pytest.MonkeyPatch, frontend_path: str, prefix: str
 ):

@@ -4,20 +4,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from reflex_base.config import get_config
 from reflex_base.plugins.base import get_plugin
 from reflex_base.vars.base import LiteralVar, Var
 
 from .component import LanguageSwitcher, hook_value
 from .config import check_configured_locale, get_active_i18n_config
-from .routing import route_path
+from .plugin import I18nPlugin
+from .routing import frontend_prefix, route_path
 from .runtime import current_locale
 
 if TYPE_CHECKING:
     from reflex_base.components.component import Component
     from reflex_base.vars.sequence import StringVar
-
-    from .plugin import I18nPlugin
 
 
 def locale_url(locale: str, route: str) -> str:
@@ -45,9 +43,6 @@ def _routing_plugin() -> I18nPlugin | None:
     Returns:
         The plugin, or None without one or without URL routing.
     """
-    # Inline to avoid a circular import; the plugin imports this module's helpers.
-    from .plugin import I18nPlugin
-
     plugin = get_plugin(I18nPlugin)
     if plugin is None or plugin.routing is None:
         return None
@@ -68,9 +63,9 @@ def path_redirects() -> dict[str, str]:
     """
     if (plugin := _routing_plugin()) is None:
         return {}
-    prepend = get_config().prepend_frontend_path
+    prefix = frontend_prefix()
     return {
-        prepend(source): prepend(target)
+        prefix + source: prefix + target
         for source, target in plugin._path_redirects().items()
     }
 
@@ -90,9 +85,9 @@ def page_alternates() -> dict[str, dict[str, str]]:
     """
     if (plugin := _routing_plugin()) is None:
         return {}
-    prepend = get_config().prepend_frontend_path
+    prefix = frontend_prefix()
     return {
-        prepend(route): {locale: prepend(path) for locale, path in paths.items()}
+        prefix + route: {locale: prefix + path for locale, path in paths.items()}
         for route, paths in plugin._page_alternates().items()
     }
 
