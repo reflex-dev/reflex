@@ -1497,9 +1497,11 @@ async def test_oplock_lease_renews_its_lock_when_the_cached_state_changes_hands(
     """
     token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
     state_manager_redis._oplock_enabled = True
-    # The flush starts at a tenth of the expiration and renews every third,
-    # so no periodic renewal falls between the handoff and the first deadline.
-    state_manager_redis.oplock_hold_time_ms = short_lock_expiration // 10
+    # The flush starts at a twentieth of the expiration and renews every third,
+    # at 0.05, 0.38, 0.72 and 1.05 of it, so no periodic renewal falls between
+    # the handoff at 0.8 and the first deadline at 1. The first use ends a fifth
+    # of the expiration before its deadline, which a slow runner needs.
+    state_manager_redis.oplock_hold_time_ms = short_lock_expiration // 20
     await _subscribed(state_manager_redis)
 
     async with state_manager_redis.modify_state(token):
@@ -1513,7 +1515,7 @@ async def test_oplock_lease_renews_its_lock_when_the_cached_state_changes_hands(
             await asyncio.sleep(seconds)
 
     await asyncio.gather(
-        use(short_lock_expiration * 0.9 / 1000), use(short_lock_expiration * 0.6 / 1000)
+        use(short_lock_expiration * 0.8 / 1000), use(short_lock_expiration * 0.6 / 1000)
     )
     await lease_task
 
@@ -2103,7 +2105,11 @@ async def test_oplock_waiter_woken_when_the_cached_holder_raises(
     """
     token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
     state_manager_redis._oplock_enabled = True
-    state_manager_redis.oplock_hold_time_ms = 2000
+    # A waiter nobody wakes joins the lease at its next re-check of the lock, a
+    # tenth of the lock expiration (4s) after it queued, while the lease lasts.
+    # Seconds apart from a woken waiter even on a slow runner.
+    state_manager_redis.lock_expiration = 40_000
+    state_manager_redis.oplock_hold_time_ms = 10_000
     await _subscribed(state_manager_redis)
 
     holder_locked = asyncio.Event()

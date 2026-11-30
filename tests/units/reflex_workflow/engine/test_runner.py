@@ -63,6 +63,10 @@ MINUTE = datetime.timedelta(minutes=1)
 
 EVENTS: list[str] = []
 
+# Per row key: an event the submit step sets once it runs, and one it waits for
+# before going on, so a test can act while the step is under way.
+SUBMIT_HOLDS: dict[str, tuple[asyncio.Event, asyncio.Event]] = {}
+
 
 class Base(DeclarativeBase):
     """Declarative base for the test tables."""
@@ -270,6 +274,10 @@ class ReviewSteps(Workflow):
             The wait for a decision, or None when the run just stops.
         """
         await asyncio.sleep(pause_s)
+        if (hold := SUBMIT_HOLDS.get(self.key)) is not None:
+            running, go_on = hold
+            running.set()
+            await go_on.wait()
         if not arm:
             self.status = "withdrawn"
             return None
@@ -2556,10 +2564,14 @@ async def test_history_records_a_run_that_gave_up(session_factory):
     assert all(a.error == "ValueError: card declined" for a in history)
 
 
-async def test_an_attempt_whose_commit_was_refused_is_not_recorded(session_factory):
+async def test_an_attempt_whose_commit_was_refused_is_not_recorded(
+    session_factory, monkeypatch
+):
     key = uuid.uuid4().hex
     rt = runtime.current()
-    await RaceReview(key=key).start(RaceReview.submit(pause_s=0.5))
+    step_running, taken_over = asyncio.Event(), asyncio.Event()
+    monkeypatch.setitem(SUBMIT_HOLDS, key, (step_running, taken_over))
+    await RaceReview(key=key).start(RaceReview.submit())
     pk = await pk_of(RaceReview, key)
 
     # The row is taken over while the step runs, so its commit is refused.
@@ -2569,8 +2581,9 @@ async def test_an_attempt_whose_commit_was_refused_is_not_recorded(session_facto
             rt, RaceReview, pk, claimed.version, execute.Lease(claimed.until)
         )
     )
-    await asyncio.sleep(0.2)
+    await asyncio.wait_for(step_running.wait(), timeout=10)
     await claim_row(RaceReview, pk)
+    taken_over.set()
     assert await running == "fenced"
 
     row = await RaceReview.by(RaceReview.key == key).get()
@@ -3409,8 +3422,10 @@ async def test_giving_rows_back_holds_shutdown_up_by_the_same_bound_either_way(
     took = time.monotonic() - started
 
     # One budget for all five, not one each: the rows left over wait out
-    # their leases rather than holding shutdown open a row at a time.
-    assert took < (budget * 3).total_seconds()
+    # their leases rather than holding shutdown open a row at a time. One each
+    # takes at least the drain plus five budgets, so the bound leaves a slow
+    # runner most of four budgets to spare.
+    assert took < (budget * len(keys)).total_seconds()
 
 
 async def test_a_row_the_database_refuses_does_not_strand_the_others(

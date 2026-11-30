@@ -35,8 +35,19 @@ def git(repo: Path, *args: str) -> str:
     Returns:
         The command's stdout.
     """
+    # Automatic maintenance runs in the background after a commit and adds and
+    # removes files under .git, which breaks copying the repository meanwhile.
     return subprocess.check_output(
-        ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *args],
+        [
+            "git",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "user.name=t",
+            "-c",
+            "maintenance.auto=false",
+            *args,
+        ],
         cwd=repo,
         text=True,
     )

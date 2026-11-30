@@ -484,14 +484,66 @@ async def test_unregistered_event_is_reported_with_event_name(
 async def test_blocking_just_over_threshold_is_detected(
     caplog_blocking: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ):
-    """Account for the time between responsiveness probes."""
+    """Report a block that ends before a poll sees it reach the threshold.
+
+    The monitor's clock only moves when the handler moves it, so no poll can
+    see the block over the threshold however the runner schedules the threads.
+    """
     probe_pending = _track_pending_probe(asyncio.get_running_loop(), monkeypatch)
+    clock_lock = threading.Lock()
+    now = 0.0
+    # Reads of the clock since the handler set it, or None before.
+    reads: int | None = None
+    # Released by the second read after the handler sets the clock. The poll
+    # that made the first read has then finished checking the threshold.
+    second_read = threading.Lock()
+    second_read.acquire()
+
+    def perf_counter() -> float:
+        """Read the manual clock and count the reads since the handler set it.
+
+        Returns:
+            The time the handler last set.
+        """
+        nonlocal reads
+        with clock_lock:
+            if reads is not None:
+                reads += 1
+                if reads == 2:
+                    second_read.release()
+            return now
+
+    monkeypatch.setattr(blocking, "time", SimpleNamespace(perf_counter=perf_counter))
+
+    async def blocking_handler():  # noqa: RUF029
+        """Block for just over the threshold, with one poll just short of it."""
+        nonlocal now, reads
+        assert probe_pending.wait(timeout=1)
+        with clock_lock:
+            # One polling interval (4ms) short of the threshold.
+            now, reads = 0.038, 0
+        assert second_read.acquire(timeout=5)
+        now = 0.041
 
     await _run_monitored(
-        _blocking(probe_pending, 0.055), f"{EVENT_TASK_PREFIX}state.blocking|token|txid"
+        blocking_handler, f"{EVENT_TASK_PREFIX}state.blocking|token|txid"
     )
 
-    assert "state.blocking" in caplog_blocking.text
+    location = f"{Path(__file__).relative_to(Path.cwd())}:N in blocking_handler"
+    assert [
+        re.sub(r"(?<=:)\d+(?= in )|(?<=line )\d+", "N", message)
+        for message in caplog_blocking.messages
+    ] == [
+        (
+            f"Event handler state.blocking is blocking the event loop at {location} "
+            "(threshold: 0.040s), including state updates such as computed vars. "
+            "Move blocking I/O to a thread pool or use a non-blocking async API.\n"
+            "Stack when the threshold was reached (most recent call last):\n"
+            f'  File "{__file__}", line N, in blocking_handler\n'
+            "    assert second_read.acquire(timeout=5)"
+        ),
+        "Event handler state.blocking blocked the event loop for 0.041s in total.",
+    ]
 
 
 async def test_blocking_outside_event_task_is_reported_with_task_name(
@@ -530,6 +582,8 @@ async def test_garbage_collection_is_not_reported(
 ):
     """Do not blame the task that a slow garbage collection interrupts."""
     probe_pending = _track_pending_probe(asyncio.get_running_loop(), monkeypatch)
+    # Whether a probe waited for the loop when the finalizer finished.
+    probed_during_collection: list[bool] = []
 
     class _SlowGarbage:
         """A reference cycle whose finalizer holds up the collection."""
@@ -539,17 +593,22 @@ async def test_garbage_collection_is_not_reported(
 
         def __del__(self) -> None:
             time.sleep(_BLOCK_SECONDS)
+            probed_during_collection.append(probe_pending.is_set())
 
     async def collecting_handler():  # noqa: RUF029
-        """Hold the loop in a garbage collection once a probe waits for it."""
+        """Hold the loop in a garbage collection."""
         _SlowGarbage()
-        assert probe_pending.wait(timeout=1)
+        # Collect at once: waiting for a probe here would block the loop outside
+        # the collection for as long as the OS takes to wake this thread, which
+        # on a loaded Windows runner reaches the threshold.
         gc.collect()
 
     await _run_monitored(
         collecting_handler, f"{EVENT_TASK_PREFIX}state.collecting|token|txid"
     )
 
+    # The monitor polls while the finalizer sleeps, so it timed the collection.
+    assert probed_during_collection == [True]
     assert caplog_blocking.messages == []
 
 

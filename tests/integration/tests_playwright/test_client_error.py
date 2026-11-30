@@ -245,18 +245,21 @@ def client_error_app_env(
 
 @pytest.fixture
 def mismatch_reports(
-    client_error_app_env: AppHarness, monkeypatch: pytest.MonkeyPatch
+    client_error_app_env: AppHarness, page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> Generator[list[str], None, None]:
     """Give the backend a state the compiled frontend lacks.
 
     Args:
         client_error_app_env: Running AppHarness instance.
+        page: Playwright page fixture, closed before the handler is restored.
         monkeypatch: pytest fixture for patching the exception handler.
 
     Yields:
         The frontend exceptions reported to the backend.
     """
     assert client_error_app_env.app_instance is not None
+    namespace = client_error_app_env.app_instance.event_namespace
+    assert namespace is not None
     reports: list[str] = []
     monkeypatch.setattr(
         client_error_app_env.app_instance,
@@ -270,6 +273,12 @@ def mismatch_reports(
     try:
         yield reports
     finally:
+        # Every page load reports the unknown state, and the test only waits for
+        # the first report. Wait until the backend has dropped the page's sockets,
+        # after which it ignores their reports, so none reaches the restored
+        # handler and fails the test as an error log.
+        page.close()
+        disconnected = AppHarness._poll_for(lambda: not namespace.sid_to_token)
         context = RegistrationContext.get()
         context.get_substates(State).discard(ClientErrorExtraState)
         context.base_states.pop(ClientErrorExtraState.get_full_name(), None)
@@ -279,6 +288,7 @@ def mismatch_reports(
         all_base_state_classes.pop(ClientErrorExtraState.get_full_name(), None)
         State.get_class_substate.cache_clear()
         _frontend_schema.cache_clear()
+    assert disconnected, "the backend kept the closed page's sockets"
 
 
 def _is_mismatch_warning(msg: ConsoleMessage) -> bool:
