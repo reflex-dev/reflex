@@ -59,7 +59,10 @@ Set `REFLEX_SECRET_KEY` to the same random value on every backend, and keep it
 across deploys. It signs the browser session cookies. Without it, each
 `reflex run` generates a temporary key, so all browser sessions and their state
 reset on every restart, and servers with different keys reject each other's
-sessions. See [browser sessions](/docs/api-routes/sessions/#signing-keys).
+sessions. A backend started another way, for example by an ASGI server that
+runs several workers, generates a key in each worker, so its own workers
+reject each other's sessions. See
+[browser sessions](/docs/api-routes/sessions/#signing-keys).
 
 When using Granian on Linux, backend workers are forked from a supervisor
 process that has already imported the app, so they share its memory instead of

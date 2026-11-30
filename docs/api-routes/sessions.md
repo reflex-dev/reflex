@@ -98,7 +98,9 @@ python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
 Without `REFLEX_SECRET_KEY`, `reflex run` generates a temporary key and logs a
-warning. All sessions reset when `reflex run` restarts.
+warning. All sessions reset when `reflex run` restarts. A backend started
+another way, such as by an ASGI server with several workers, generates a key
+in each worker, and the workers reject each other's sessions.
 
 ### Changing the key
 
