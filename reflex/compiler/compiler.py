@@ -581,7 +581,7 @@ def compile_page_stylesheets(stylesheets: Sequence[str]) -> Var | None:
     React Router renders a route's ``links`` after the global stylesheet in the
     prerendered head, loads them before rendering the route on client-side
     navigation, and removes them when the route is left. Asset files are
-    copied (or compiled from sass) into the styles directory and imported as
+    linked (or compiled from sass) into the styles directory and imported as
     URLs, so the bundler processes and fingerprints them; URLs are linked as
     given.
 
