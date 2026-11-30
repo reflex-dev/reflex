@@ -54,12 +54,27 @@ def _is_portable_plural_expr(expr: str) -> bool:
     return _JS_DIVERGENT_PLURAL_RE.search(expr) is None
 
 
-def read_po_catalog(path: Path, locale: str | None = None) -> Catalog:
-    """Parse a ``.po`` catalog file.
+def new_catalog(locale: str) -> Catalog:
+    """An empty catalog for a locale.
 
-    A plural rule gettext cannot parse, or JS would evaluate differently, is
-    replaced by the generic one, so the server and the client pick forms by
-    the same rule.
+    Args:
+        locale: The catalog's locale.
+
+    Returns:
+        The catalog, with the locale's CLDR plural rules where Babel parses the
+        tag, else the generic rule.
+    """
+    from babel.messages.catalog import Catalog
+
+    try:
+        return Catalog(locale=babel_locale(locale))
+    except ValueError:
+        # A valid tag Babel cannot parse, e.g. one with an extension.
+        return Catalog()
+
+
+def read_po_file(path: Path, locale: str | None = None) -> Catalog:
+    """Parse a ``.po`` file as it is.
 
     Args:
         path: The path of the ``.po`` file.
@@ -73,12 +88,30 @@ def read_po_catalog(path: Path, locale: str | None = None) -> Catalog:
 
     with path.open("r", encoding="utf-8") as po_file:
         try:
-            catalog = read_po(po_file, locale=locale and babel_locale(locale))
+            return read_po(po_file, locale=locale and babel_locale(locale))
         except ValueError:
-            # A tag Babel has no CLDR data for; the catalog's own header (or
-            # the generic rule) decides the plural forms. read_po builds the
-            # Catalog before reading, so nothing was consumed.
-            catalog = read_po(po_file)
+            # A tag Babel cannot parse; the catalog's own header (or the generic
+            # rule) decides the plural forms. read_po builds the Catalog before
+            # reading, so nothing was consumed.
+            return read_po(po_file)
+
+
+def read_po_catalog(path: Path, locale: str | None = None) -> Catalog:
+    """Parse a ``.po`` catalog file for translating with it.
+
+    A plural rule gettext cannot parse, or JS would evaluate differently, is
+    replaced by the generic one, so the server and the client pick forms by
+    the same rule.
+
+    Args:
+        path: The path of the ``.po`` file.
+        locale: The catalog's locale, supplying CLDR plural rules for a file
+            whose header declares none.
+
+    Returns:
+        The parsed catalog.
+    """
+    catalog = read_po_file(path, locale)
     expr = catalog.plural_expr
     if not _is_portable_plural_expr(expr):
         logger.warning(

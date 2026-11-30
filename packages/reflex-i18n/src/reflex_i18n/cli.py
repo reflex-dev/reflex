@@ -22,7 +22,7 @@ from reflex_base.config import get_config
 from reflex_base.plugins.base import get_plugin
 from reflex_base.utils import log
 
-from .catalog import is_left_untranslated
+from .catalog import is_left_untranslated, is_translated, new_catalog, read_po_file
 from .config import PACKAGE_CATALOG_DIR, find_package_dir, validate_locale
 from .plugin import I18nPlugin
 from .registry import MessageKey, collected_messages
@@ -411,25 +411,20 @@ def _singular(message_id: str | Sequence[str]) -> str:
     return message_id if isinstance(message_id, str) else message_id[0]
 
 
-def _read_or_new_catalog(po_path: Path, locale: str) -> Catalog:
-    """Read an existing ``.po`` file or create an empty catalog for a locale.
+def _merged_catalog(template: Catalog, po_path: Path, locale: str) -> Catalog:
+    """A locale's catalog with the template merged in, its translations kept.
 
     Args:
-        po_path: The path of the ``.po`` file.
+        template: The freshly extracted message template.
+        po_path: The locale's ``.po`` file path, which need not exist yet.
         locale: The locale identifier.
 
     Returns:
-        The loaded or newly created catalog.
+        The merged catalog.
     """
-    from babel.messages.catalog import Catalog
-    from babel.messages.pofile import read_po
-
-    # Babel parses only the underscore form of a hyphenated tag (pt-BR).
-    babel_locale = locale.replace("-", "_")
-    if po_path.exists():
-        with po_path.open("rb") as f:
-            return read_po(f, locale=babel_locale)
-    return Catalog(locale=babel_locale)
+    catalog = read_po_file(po_path, locale) if po_path.exists() else new_catalog(locale)
+    catalog.update(template)
+    return catalog
 
 
 def _write_catalog(catalog: Catalog, path: Path) -> None:
@@ -476,8 +471,7 @@ def merge_into_locale(template: Catalog, po_path: Path, locale: str) -> LocaleSt
     Returns:
         Stats describing the merged catalog.
     """
-    catalog = _read_or_new_catalog(po_path, locale)
-    catalog.update(template)
+    catalog = _merged_catalog(template, po_path, locale)
     _write_catalog(catalog, po_path)
     return _catalog_stats(catalog, locale)
 
@@ -496,13 +490,11 @@ def _catalog_stats(catalog: Catalog, locale: str) -> LocaleStats:
     for message in catalog:
         if not message.id:  # the header entry
             continue
-        if "fuzzy" in message.flags:
+        if message.fuzzy:
             stats.fuzzy += 1
         elif is_left_untranslated(message):
             stats.left_untranslated += 1
-        elif not message.string or (
-            isinstance(message.string, (list, tuple)) and not all(message.string)
-        ):
+        elif not is_translated(message):
             stats.missing += 1
     return stats
 
@@ -670,8 +662,7 @@ def check_command(package: str | None):
     for locale in locales:
         if locale == source_locale:
             continue
-        catalog = _read_or_new_catalog(catalog_dir / f"{locale}.po", locale)
-        catalog.update(template)
+        catalog = _merged_catalog(template, catalog_dir / f"{locale}.po", locale)
         stats = _catalog_stats(catalog, locale)
         _report(stats)
         incomplete = incomplete or stats.incomplete

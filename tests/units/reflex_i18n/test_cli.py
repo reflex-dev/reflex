@@ -154,6 +154,18 @@ def test_merge_into_locale_accepts_region_and_script_tags(
     assert plural_forms in po_path.read_text(encoding="utf-8")
 
 
+def test_merge_into_locale_accepts_a_tag_babel_cannot_parse(tmp_path: Path):
+    # A valid tag with an extension: Babel has no CLDR data for it, and both a
+    # new catalog and reading it back go without.
+    template = extract_catalog(tmp_path, (MessageKey("Static hello"),))
+    po_path = tmp_path / "locales" / "en-u-ca-gregory.po"
+
+    merge_into_locale(template, po_path, "en-u-ca-gregory")
+    stats = merge_into_locale(template, po_path, "en-u-ca-gregory")
+
+    assert stats == LocaleStats(locale="en-u-ca-gregory", missing=1)
+
+
 def test_catalog_stats_counts_missing_and_obsolete(tmp_path: Path):
     app_dir = tmp_path / "myapp"
     _write_app_source(app_dir)
