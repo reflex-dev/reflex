@@ -1,1 +1,1 @@
-Toast IDs passed to ``rx.toast.dismiss`` are now serialized safely when they contain quotes or newlines.
+`rx.toast.dismiss` now serializes its `id` the same way `rx.toast(id=...)` does. Before, a quote in a string id broke out of the generated JavaScript, so an untrusted id could run script in the browser; an id built from an f-string with a state Var also never matched its toast.

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import builtins
 import dataclasses
-import json
 from typing import Any, Literal
 
 from reflex_base.components.component import Component, ComponentNamespace, field
@@ -377,21 +376,8 @@ class Toaster(Component):
         Returns:
             The toast dismiss event.
         """
-        dismiss_var_data = None
-
-        if isinstance(id, Var):
-            dismiss = f"{toast_ref}.dismiss({id!s})"
-            dismiss_var_data = id._get_all_var_data()
-        elif isinstance(id, str):
-            # Escape marker syntax before the Var decoder sees the expression.
-            serialized_id = json.dumps(id).replace("<", r"\u003c")
-            dismiss = f"{toast_ref}.dismiss({serialized_id})"
-        else:
-            dismiss = f"{toast_ref}.dismiss()"
-        dismiss_action = Var(
-            _js_expr=dismiss, _var_data=VarData.merge(dismiss_var_data)
-        )
-        return run_script(dismiss_action)
+        dismiss = ObjectVar.__getattr__(toast_ref.to(dict), "dismiss").to(FunctionVar)
+        return run_script(dismiss.call() if id is None else dismiss.call(id))
 
     @classmethod
     def create(cls, *children: Any, **props: Any) -> Component:
