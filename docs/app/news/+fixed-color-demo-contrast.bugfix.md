@@ -1,1 +1,1 @@
-Keep labels readable in both themes in the styling guide’s Stack examples and the Foreach color swatches.
+Labels in the styling guide's Box and Stack examples and in the Foreach color swatches are readable in both light and dark mode.

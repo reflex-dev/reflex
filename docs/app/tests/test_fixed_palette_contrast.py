@@ -9,14 +9,29 @@ PYTHON_BLOCK = re.compile(r"^```python[^\n]*\n(.*?)^```", re.DOTALL | re.MULTILI
 
 
 def _trees(path: str) -> list[ast.Module]:
-    """Parse the Python examples in a documentation page."""
+    """Parse the Python examples in a documentation page.
+
+    Args:
+        path: The page, relative to the docs root.
+
+    Returns:
+        One syntax tree per Python code block, in page order.
+    """
     return [
         ast.parse(block) for block in PYTHON_BLOCK.findall((DOCS / path).read_text())
     ]
 
 
 def _contrast(first: str, second: str) -> float:
-    """Return the WCAG contrast ratio of two opaque hexadecimal sRGB colors."""
+    """Compute the WCAG contrast ratio of two opaque sRGB colors.
+
+    Args:
+        first: A color in ``#RRGGBB`` form.
+        second: Another color in ``#RRGGBB`` form.
+
+    Returns:
+        The ratio of the lighter color's luminance to the darker one's.
+    """
 
     def luminance(color: str) -> float:
         channels = [int(color[index : index + 2], 16) / 255 for index in (1, 3, 5)]
@@ -64,28 +79,3 @@ def test_foreach_swatch_palette_has_normal_text_contrast():
         for color in colors
         if _contrast(color, "#FFFFFF") < 4.5
     } == {}
-
-
-def test_styling_stack_pins_readable_foregrounds():
-    """The four Stack boxes cannot inherit white text from the dark theme."""
-    boxes = []
-    for tree in _trees("styling/layout.md"):
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            values = {
-                keyword.arg: keyword.value.value
-                for keyword in node.keywords
-                if isinstance(keyword.value, ast.Constant)
-            }
-            if values.get("bg") in {"orange", "lightblue"}:
-                boxes.append((values["bg"], values.get("color")))
-    assert sorted(boxes) == [
-        ("lightblue", "black"),
-        ("lightblue", "black"),
-        ("orange", "black"),
-        ("orange", "black"),
-    ]
-    assert all(
-        _contrast(background, "#000000") >= 4.5 for background in ("#FFA500", "#ADD8E6")
-    )

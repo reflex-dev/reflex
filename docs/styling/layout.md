@@ -21,6 +21,7 @@ rx.box(
     rx.box(
         "CSS color",
         background_color="red",
+        color="black",
         border_radius="2px",
         width="50%",
         margin="4px",
