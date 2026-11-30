@@ -696,6 +696,30 @@ def test_isinstance_specialized_generic_typed_dict_outer_type_only(
     )
 
 
+def test_isinstance_typed_dict_with_postponed_annotations(tmp_path, monkeypatch):
+    """A NotRequired key written as a string under postponed annotations may be missing."""
+    (tmp_path / "postponed_checked_typed_dicts.py").write_text(
+        "from __future__ import annotations\n"
+        "from typing import Generic, TypeVar\n"
+        "from typing_extensions import NotRequired, TypedDict\n"
+        "T = TypeVar('T')\n"
+        "class Plain(TypedDict):\n"
+        "    value: int\n"
+        "    maybe: NotRequired[int]\n"
+        "class Box(TypedDict, Generic[T]):\n"
+        "    value: T\n"
+        "    maybe: NotRequired[T]\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    module = importlib.import_module("postponed_checked_typed_dicts")
+    try:
+        for cls in (module.Plain, module.Box[int]):
+            assert _isinstance({"value": 1}, cls, nested=1, treat_var_as_type=False)
+            assert not _isinstance({"maybe": 1}, cls, nested=1, treat_var_as_type=False)
+    finally:
+        del sys.modules["postponed_checked_typed_dicts"]
+
+
 class _PlainSubclass(_Concrete):
     pass
 

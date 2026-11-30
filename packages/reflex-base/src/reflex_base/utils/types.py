@@ -1290,6 +1290,9 @@ def _runtime_typed_dict_field_types(cls: GenericType) -> dict[str, Any]:
     return get_typed_dict_field_types(cls)
 
 
+_cached_required_typed_dict_keys = lru_cache(get_required_typed_dict_keys)
+
+
 def does_obj_satisfy_typed_dict(
     obj: Any,
     cls: GenericType,
@@ -1315,7 +1318,7 @@ def does_obj_satisfy_typed_dict(
 
     origin = get_origin_og(cls) or cls
     key_names_to_values = _runtime_typed_dict_field_types(cls)
-    required_keys: frozenset[str] = getattr(origin, "__required_keys__", frozenset())
+    required_keys = _cached_required_typed_dict_keys(origin)
     is_closed = getattr(origin, "__closed__", False)
     extra_items_type = getattr(origin, "__extra_items__", Any)
     if any(extra_items_type is sentinel for sentinel in _NO_EXTRA_ITEMS_SENTINELS):
