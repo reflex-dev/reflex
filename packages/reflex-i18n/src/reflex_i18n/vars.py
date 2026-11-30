@@ -2,66 +2,23 @@
 
 from __future__ import annotations
 
-import functools
 from collections.abc import Mapping
 from typing import Any
 
-from reflex_base.utils.imports import ImportVar
-from reflex_base.vars.base import LiteralVar, Var, VarData
+from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.function import FunctionStringVar, FunctionVar, ReflexCallable
 from reflex_base.vars.sequence import StringVar
 
-from .component import _PROVIDER_PRIORITY, _provider
+from .component import hook_function, runtime_or_source
 from .config import UNCONFIGURED_LOCALE, get_active_i18n_config
 from .registry import MessageKey, register
-
-
-@functools.cache
-def _i18n_var_data() -> VarData:
-    """VarData shared by all translation vars.
-
-    Injects the ``useTranslation`` hook into any component using a
-    translation and drags the ``I18nProvider`` into the app shell.
-
-    Returns:
-        The shared VarData.
-    """
-    return VarData(
-        imports={"$/utils/i18n": [ImportVar(tag="useTranslation")]},
-        hooks={"const [ t_, tp_ ] = useTranslation()": None},
-        app_wraps=((_PROVIDER_PRIORITY, _provider()),),
-    )
-
 
 # ``useTranslation`` destructures to ``[t_, tp_]``; both take the catalog key
 # and the ``{name}`` interpolation params, the plural form also taking the
 # default-locale plural message and the count selecting it.
+_USE_TRANSLATION = ("useTranslation", "[ t_, tp_ ]")
 _Translate = ReflexCallable[[str, Mapping[str, Any]], str]
 _TranslatePlural = ReflexCallable[[str, str, Any, Mapping[str, Any]], str]
-
-
-@functools.cache
-def _translate() -> FunctionVar[_Translate]:
-    """The client-side message translator.
-
-    Returns:
-        The ``t_`` hook function as a callable Var.
-    """
-    return FunctionStringVar.create(
-        "t_", _var_type=_Translate, _var_data=_i18n_var_data()
-    )
-
-
-@functools.cache
-def _translate_plural() -> FunctionVar[_TranslatePlural]:
-    """The client-side plural message translator.
-
-    Returns:
-        The ``tp_`` hook function as a callable Var.
-    """
-    return FunctionStringVar.create(
-        "tp_", _var_type=_TranslatePlural, _var_data=_i18n_var_data()
-    )
 
 
 # Without an I18nPlugin there is no client runtime: pick the source form by the
@@ -162,52 +119,16 @@ def t(
     params_var = LiteralVar.create(params)
 
     if plural is None:
-        return _translate().call(key.catalog_key, params_var).to(str)
-
-    return _translate_plural().call(key.catalog_key, plural, count, params_var).to(str)
-
-
-@functools.cache
-def _pick_var_data() -> VarData:
-    """VarData for the pick vars: the ``usePick`` hook and the provider.
-
-    Returns:
-        The shared VarData.
-    """
-    return VarData(
-        imports={"$/utils/i18n": [ImportVar(tag="usePick")]},
-        hooks={"const [ pick_, pickLocale_ ] = usePick()": None},
-        app_wraps=((_PROVIDER_PRIORITY, _provider()),),
-    )
+        translate = hook_function("t_", _Translate, *_USE_TRANSLATION)
+        return translate.call(key.catalog_key, params_var).to(str)
+    translate_plural = hook_function("tp_", _TranslatePlural, *_USE_TRANSLATION)
+    return translate_plural.call(key.catalog_key, plural, count, params_var).to(str)
 
 
 # ``usePick`` destructures to ``[pick_, pickLocale_]``; both take the
 # ``{locale: text}`` mapping and the wanted locale (null for the active one).
+_USE_PICK = ("usePick", "[ pick_, pickLocale_ ]")
 _Pick = ReflexCallable[[Mapping[str, str], str | None], str]
-
-
-@functools.cache
-def _pick() -> FunctionVar[_Pick]:
-    """The client-side text picker.
-
-    Returns:
-        The ``pick_`` hook function as a callable Var.
-    """
-    return FunctionStringVar.create(
-        "pick_", _var_type=_Pick, _var_data=_pick_var_data()
-    )
-
-
-@functools.cache
-def _pick_locale() -> FunctionVar[_Pick]:
-    """The client-side picker of the locale whose text to show.
-
-    Returns:
-        The ``pickLocale_`` hook function as a callable Var.
-    """
-    return FunctionStringVar.create(
-        "pickLocale_", _var_type=_Pick, _var_data=_pick_var_data()
-    )
 
 
 # Without an I18nPlugin there is no client runtime: pick as
@@ -251,7 +172,7 @@ def pick(
     Returns:
         A StringVar resolving to the picked text, or ``""`` if there is none.
     """
-    function = _pick() if get_active_i18n_config() is not None else _SOURCE_PICK
+    function = runtime_or_source("pick_", _Pick, *_USE_PICK, _SOURCE_PICK)
     return function.call(translations, locale).to(str)
 
 
@@ -269,7 +190,5 @@ def pick_locale(
         A StringVar resolving to the picked locale, or ``""`` if there is no
         text.
     """
-    function = (
-        _pick_locale() if get_active_i18n_config() is not None else _SOURCE_PICK_LOCALE
-    )
+    function = runtime_or_source("pickLocale_", _Pick, *_USE_PICK, _SOURCE_PICK_LOCALE)
     return function.call(translations, locale).to(str)

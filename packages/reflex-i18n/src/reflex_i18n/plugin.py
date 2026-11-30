@@ -43,14 +43,6 @@ from .config import (
     get_active_catalog_dirs,
     set_active_i18n_config,
 )
-from .format import (
-    _fmt_date,
-    _fmt_language,
-    _fmt_number,
-    _format_var_data,
-    _locale_var,
-    _locale_var_data,
-)
 from .registry import collected_messages, format_message_list, untranslated_messages
 from .routing import (
     PathPrefixRouting,
@@ -60,14 +52,6 @@ from .routing import (
     split_locale,
 )
 from .runtime import active_locale, translate
-from .vars import (
-    _i18n_var_data,
-    _pick,
-    _pick_locale,
-    _pick_var_data,
-    _translate,
-    _translate_plural,
-)
 
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
@@ -154,27 +138,12 @@ def _catalog_var(locale: str) -> Var:
 
 
 def _reset_provider() -> None:
-    """Drop the cached provider and the client vars carrying it.
+    """Drop the cached provider, which the vars needing it carry.
 
-    They are rebuilt on first use for the plugin configured then, whose
-    routing decides whether the provider reports a switch to the server.
+    It is rebuilt on first use for the plugin configured then, whose routing
+    decides whether the provider reports a switch to the server.
     """
-    for cached in (
-        _provider,
-        _i18n_var_data,
-        _translate,
-        _translate_plural,
-        _format_var_data,
-        _locale_var_data,
-        _fmt_number,
-        _fmt_date,
-        _fmt_language,
-        _locale_var,
-        _pick_var_data,
-        _pick,
-        _pick_locale,
-    ):
-        cached.cache_clear()
+    _provider.cache_clear()
 
 
 def _localized_page(

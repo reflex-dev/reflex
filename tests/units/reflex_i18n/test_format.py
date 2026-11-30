@@ -8,7 +8,6 @@ from reflex_i18n.config import set_active_i18n_config
 from reflex_i18n.format import (
     _SOURCE_FMT_DATE,
     _SOURCE_FMT_LANGUAGE,
-    _locale_var,
     language_name,
     locale_var,
     weekday,
@@ -22,13 +21,9 @@ def active_config():
     Yields:
         None
     """
-    # The locale var is a process-global cached singleton built under the
-    # active config, so clear it on both sides to keep test order irrelevant.
-    _locale_var.cache_clear()
     set_active_i18n_config(I18nConfig(locales=["en", "de"], default_locale="en"))
     yield
     set_active_i18n_config(None)
-    _locale_var.cache_clear()
 
 
 def _num() -> Var:
@@ -111,7 +106,7 @@ def test_number_and_date_share_one_hook():
 
 
 def test_locale_var_reads_hook():
-    var = _locale_var()
+    var = locale_var()
     assert str(var) == "i18nLocale"
     var_data = var._get_all_var_data()
     assert var_data is not None

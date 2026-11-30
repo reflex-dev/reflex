@@ -13,6 +13,7 @@ from reflex_i18n import (
     page_alternates,
     path_redirects,
 )
+from reflex_i18n.component import _PROVIDER_PRIORITY, _provider
 from reflex_i18n.config import set_active_i18n_config
 from reflex_i18n.runtime import use_locale
 
@@ -84,6 +85,7 @@ def test_alternate_url_reads_the_current_page_in_a_locale():
     assert var._get_all_var_data() == VarData(
         imports={"$/utils/i18n": [ImportVar(tag="useAlternateUrls")]},
         hooks={"const i18nAlternateUrls = useAlternateUrls()": None},
+        app_wraps=((_PROVIDER_PRIORITY, _provider()),),
     )
 
 

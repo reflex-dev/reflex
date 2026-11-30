@@ -13,7 +13,9 @@ from reflex_base.constants import CompileVars
 from reflex_base.constants.compiler import MemoizationDisposition, MemoizationMode
 from reflex_base.event import EventHandler, passthrough_event_spec
 from reflex_base.plugins.base import get_plugin
-from reflex_base.vars.base import LiteralVar, Var
+from reflex_base.utils.imports import ImportVar
+from reflex_base.vars.base import LiteralVar, Var, VarData
+from reflex_base.vars.function import FunctionStringVar, FunctionVar
 from reflex_base.vars.number import ternary_operation
 from reflex_components_core.base.fragment import Fragment
 
@@ -75,6 +77,78 @@ def _provider() -> I18nProvider:
             State.vars[CompileVars.IS_HYDRATED], I18nState.locale, LiteralVar.create("")
         ),
     )
+
+
+def hook_var_data(hook: str, target: str) -> VarData:
+    """VarData calling a client runtime hook, with the provider in the app shell.
+
+    Args:
+        hook: The ``$/utils/i18n`` hook, e.g. ``useFormat``.
+        target: What the hook's result is bound to: a name or a destructuring
+            pattern such as ``[ t_, tp_ ]``.
+
+    Returns:
+        The VarData of a var reading what the hook binds.
+    """
+    return VarData(
+        imports={"$/utils/i18n": [ImportVar(tag=hook)]},
+        hooks={f"const {target} = {hook}()": None},
+        app_wraps=((_PROVIDER_PRIORITY, _provider()),),
+    )
+
+
+def hook_value(name: str, hook: str, target: str) -> Var:
+    """A value a client runtime hook binds, as a var.
+
+    Args:
+        name: The name ``target`` binds it to.
+        hook: The ``$/utils/i18n`` hook.
+        target: What the hook's result is bound to.
+
+    Returns:
+        The value as an untyped var, for the caller to cast.
+    """
+    return Var(_js_expr=name, _var_data=hook_var_data(hook, target))
+
+
+def hook_function(name: str, var_type: Any, hook: str, target: str) -> FunctionVar:
+    """A function a client runtime hook binds, as a callable var.
+
+    Args:
+        name: The name ``target`` binds it to.
+        var_type: Its ``ReflexCallable`` type.
+        hook: The ``$/utils/i18n`` hook.
+        target: What the hook's result is bound to.
+
+    Returns:
+        The function as a callable var.
+    """
+    return FunctionStringVar.create(
+        name, _var_type=var_type, _var_data=hook_var_data(hook, target)
+    )
+
+
+def runtime_or_source(
+    name: str, var_type: Any, hook: str, target: str, source: FunctionVar
+) -> FunctionVar:
+    """The client runtime's function with an I18nPlugin, else its inline stand-in.
+
+    Without an I18nPlugin there is no client runtime: ``source`` does the same in
+    the locale the server uses then.
+
+    Args:
+        name: The name ``target`` binds the runtime's function to.
+        var_type: Its ``ReflexCallable`` type.
+        hook: The ``$/utils/i18n`` hook.
+        target: What the hook's result is bound to.
+        source: The inline function for an app without an I18nPlugin.
+
+    Returns:
+        The function as a callable var.
+    """
+    if get_active_i18n_config() is None:
+        return source
+    return hook_function(name, var_type, hook, target)
 
 
 class LocaleRoute(Component):

@@ -2,22 +2,19 @@
 
 from __future__ import annotations
 
-import functools
 from typing import TYPE_CHECKING, Any
 
 from reflex_base.config import get_config
 from reflex_base.plugins.base import get_plugin
-from reflex_base.utils.imports import ImportVar
-from reflex_base.vars.base import LiteralVar, Var, VarData
+from reflex_base.vars.base import LiteralVar, Var
 
-from .component import LanguageSwitcher
+from .component import LanguageSwitcher, hook_value
 from .config import check_configured_locale, get_active_i18n_config
 from .routing import route_path
 from .runtime import current_locale
 
 if TYPE_CHECKING:
     from reflex_base.components.component import Component
-    from reflex_base.vars.object import ObjectVar
     from reflex_base.vars.sequence import StringVar
 
     from .plugin import I18nPlugin
@@ -116,22 +113,6 @@ def localized_url(route: str) -> str:
     return locale_url(current_locale(), route)
 
 
-@functools.cache
-def _alternate_urls() -> ObjectVar[dict[str, str]]:
-    """The current page's address in each locale, as a client-side var.
-
-    Returns:
-        The ``useAlternateUrls`` hook's locale to URL map.
-    """
-    return Var(
-        _js_expr="i18nAlternateUrls",
-        _var_data=VarData(
-            imports={"$/utils/i18n": [ImportVar(tag="useAlternateUrls")]},
-            hooks={"const i18nAlternateUrls = useAlternateUrls()": None},
-        ),
-    ).to(dict[str, str])
-
-
 def alternate_url(locale: str | Var[str]) -> StringVar:
     """The current page's URL in a locale, for a language switcher of your own.
 
@@ -150,7 +131,10 @@ def alternate_url(locale: str | Var[str]) -> StringVar:
         return LiteralVar.create("").to(str)
     if isinstance(locale, str):
         check_configured_locale(locale)
-    return _alternate_urls()[locale].to(str)
+    urls = hook_value("i18nAlternateUrls", "useAlternateUrls", "i18nAlternateUrls").to(
+        dict[str, str]
+    )
+    return urls[locale].to(str)
 
 
 def language_switcher(**props: Any) -> Component:

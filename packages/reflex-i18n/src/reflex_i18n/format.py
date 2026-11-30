@@ -8,16 +8,14 @@ reactively reformatting when the locale changes. To format inside state
 
 from __future__ import annotations
 
-import functools
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from reflex_base.utils.imports import ImportVar
-from reflex_base.vars.base import LiteralVar, Var, VarData
+from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.function import FunctionStringVar, FunctionVar, ReflexCallable
 from reflex_base.vars.sequence import StringVar
 
-from .component import _PROVIDER_PRIORITY, _provider
+from .component import hook_value, runtime_or_source
 from .config import UNCONFIGURED_LOCALE, get_active_i18n_config
 from .runtime import WeekdayLength
 
@@ -26,75 +24,12 @@ if TYPE_CHECKING:
     import datetime as _datetime
 
 
-@functools.cache
-def _format_var_data() -> VarData:
-    """VarData injecting the ``useFormat`` hook and the provider.
-
-    Returns:
-        The shared VarData for number/date formatting vars.
-    """
-    return VarData(
-        imports={"$/utils/i18n": [ImportVar(tag="useFormat")]},
-        hooks={"const [ fmtNumber, fmtDate, fmtLanguage ] = useFormat()": None},
-        app_wraps=((_PROVIDER_PRIORITY, _provider()),),
-    )
-
-
-@functools.cache
-def _locale_var_data() -> VarData:
-    """VarData injecting the ``useLocale`` hook and the provider.
-
-    Returns:
-        The shared VarData for the active-locale var.
-    """
-    return VarData(
-        imports={"$/utils/i18n": [ImportVar(tag="useLocale")]},
-        hooks={"const i18nLocale = useLocale()": None},
-        app_wraps=((_PROVIDER_PRIORITY, _provider()),),
-    )
-
-
-# ``useFormat`` destructures to ``[fmtNumber, fmtDate]``; each takes the value
-# to format and an ``Intl`` options object, and returns the formatted string.
+# ``useFormat`` destructures to ``[fmtNumber, fmtDate, fmtLanguage]``; the first
+# two take the value to format and an ``Intl`` options object, and return the
+# formatted string.
+_USE_FORMAT = ("useFormat", "[ fmtNumber, fmtDate, fmtLanguage ]")
 _Formatter = ReflexCallable[[Any, Mapping[str, Any]], str]
-
-
-@functools.cache
-def _fmt_number() -> FunctionVar[_Formatter]:
-    """The client-side number formatter for the active locale.
-
-    Returns:
-        The ``fmtNumber`` hook function as a callable Var.
-    """
-    return FunctionStringVar.create(
-        "fmtNumber", _var_type=_Formatter, _var_data=_format_var_data()
-    )
-
-
-@functools.cache
-def _fmt_date() -> FunctionVar[_Formatter]:
-    """The client-side date formatter for the active locale.
-
-    Returns:
-        The ``fmtDate`` hook function as a callable Var.
-    """
-    return FunctionStringVar.create(
-        "fmtDate", _var_type=_Formatter, _var_data=_format_var_data()
-    )
-
-
-@functools.cache
-def _fmt_language() -> FunctionVar[ReflexCallable[[str], str]]:
-    """The client-side language namer for the active locale.
-
-    Returns:
-        The ``fmtLanguage`` hook function as a callable Var.
-    """
-    return FunctionStringVar.create(
-        "fmtLanguage",
-        _var_type=ReflexCallable[[str], str],
-        _var_data=_format_var_data(),
-    )
+_Namer = ReflexCallable[[str], str]
 
 
 # Without an I18nPlugin there is no client runtime: format inline in the
@@ -120,14 +55,12 @@ _SOURCE_FMT_DATE: FunctionVar[_Formatter] = FunctionStringVar.create(
 )
 
 
-_SOURCE_FMT_LANGUAGE: FunctionVar[ReflexCallable[[str], str]] = (
-    FunctionStringVar.create(
-        "((tag) => { try { "
-        f'return new Intl.DisplayNames(["{UNCONFIGURED_LOCALE}"], '
-        '{ type: "language", languageDisplay: "standard" }).of(tag) ?? tag; '
-        "} catch { return tag; } })",
-        _var_type=ReflexCallable[[str], str],
-    )
+_SOURCE_FMT_LANGUAGE: FunctionVar[_Namer] = FunctionStringVar.create(
+    "((tag) => { try { "
+    f'return new Intl.DisplayNames(["{UNCONFIGURED_LOCALE}"], '
+    '{ type: "language", languageDisplay: "standard" }).of(tag) ?? tag; '
+    "} catch { return tag; } })",
+    _var_type=_Namer,
 )
 
 
@@ -137,7 +70,7 @@ def _number_formatter() -> FunctionVar[_Formatter]:
     Returns:
         The formatter as a callable Var.
     """
-    return _SOURCE_FMT_NUMBER if get_active_i18n_config() is None else _fmt_number()
+    return runtime_or_source("fmtNumber", _Formatter, *_USE_FORMAT, _SOURCE_FMT_NUMBER)
 
 
 def _date_formatter() -> FunctionVar[_Formatter]:
@@ -146,7 +79,7 @@ def _date_formatter() -> FunctionVar[_Formatter]:
     Returns:
         The formatter as a callable Var.
     """
-    return _SOURCE_FMT_DATE if get_active_i18n_config() is None else _fmt_date()
+    return runtime_or_source("fmtDate", _Formatter, *_USE_FORMAT, _SOURCE_FMT_DATE)
 
 
 def _number_options(
@@ -400,16 +333,6 @@ def datetime(
     return _date_formatter().call(value, opts).to(str)
 
 
-@functools.cache
-def _locale_var() -> StringVar:
-    """Build the active-locale var (cached singleton).
-
-    Returns:
-        A StringVar resolving to the active locale code.
-    """
-    return Var(_js_expr="i18nLocale", _var_data=_locale_var_data()).to(str)
-
-
 def locale_var() -> StringVar:
     """The active locale as a client-side var (``rx.i18n.locale``).
 
@@ -419,7 +342,7 @@ def locale_var() -> StringVar:
     """
     if get_active_i18n_config() is None:
         return LiteralVar.create(UNCONFIGURED_LOCALE).to(str)
-    return _locale_var()
+    return hook_value("i18nLocale", "useLocale", "i18nLocale").to(str)
 
 
 def language_name(locale: Var[str] | str) -> StringVar:
@@ -432,11 +355,7 @@ def language_name(locale: Var[str] | str) -> StringVar:
         A StringVar resolving to the language's name, or the tag itself for a
         language the browser does not know.
     """
-    namer = (
-        _fmt_language()
-        if get_active_i18n_config() is not None
-        else _SOURCE_FMT_LANGUAGE
-    )
+    namer = runtime_or_source("fmtLanguage", _Namer, *_USE_FORMAT, _SOURCE_FMT_LANGUAGE)
     return namer.call(locale).to(str)
 
 
