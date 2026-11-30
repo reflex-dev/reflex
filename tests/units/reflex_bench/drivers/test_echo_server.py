@@ -108,9 +108,11 @@ def test_the_handshake_is_copied_from_reflex(monkeypatch: pytest.MonkeyPatch):
     namespace = event_namespace.WebsocketEventNamespace(events.NAMESPACE, app)
     socket = _Socket()
     asyncio.run(namespace.handle_websocket(cast(WebSocket, socket)))
-    # A socket without a session cookie gets a credential to exchange first.
-    (credential_name, _), (reflex_name, reflex_settings) = socket.sent
-    assert credential_name == "session_token"
+    # Under enforce, a socket without a session cookie first gets a new client
+    # token, as no session owns the one it presented, then a credential to
+    # exchange for the session cookie.
+    *controls, (reflex_name, reflex_settings) = socket.sent
+    assert [name for name, _ in controls] == ["new_token", "session_token"]
     sent = _Sent()
     server = EchoServer(delta_key=STATE, seq_var=SEQ_VAR)
     asyncio.run(server.on_connect(cast(ServerConnection, sent), "sid"))
