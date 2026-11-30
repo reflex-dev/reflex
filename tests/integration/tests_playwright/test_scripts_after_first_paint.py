@@ -124,7 +124,6 @@ def test_prerendered_head_preloads_no_script(scripts_app: AppHarness):
         f"{own_styles}"
         f'<link as="style" href="{stylesheet}" rel="preload"/>'
         "<title>Index</title>"
-        '<meta content="favicon.ico" property="og:image"/>'
         f"<script>{theme_script}</script>"
         f'<link href="{stylesheet}" rel="stylesheet" type="text/css"/></head>'
     )

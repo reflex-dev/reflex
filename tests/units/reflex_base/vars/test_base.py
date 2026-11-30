@@ -17,7 +17,7 @@ import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, ClassVar, Literal, Self, TypedDict, TypeVar
+from typing import Any, ClassVar, Generic, Literal, Self, TypedDict, TypeVar
 from unittest import mock
 
 import pytest
@@ -2699,6 +2699,48 @@ def test_state_var_type_check_depth_follows_env_mode(
     with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
         state.items = "not a list"  # pyright: ignore[reportAttributeAccessIssue]
     assert any(f"{name}.items" in r.getMessage() for r in caplog.records)
+
+
+_ValueT = TypeVar("_ValueT")
+
+
+class _GenericValue(TypedDict, Generic[_ValueT]):
+    value: _ValueT
+
+
+@pytest.mark.usefixtures("restore_env_mode")
+@pytest.mark.parametrize("env_mode", [constants.Env.DEV, constants.Env.PROD])
+def test_assign_specialized_generic_typed_dict_var(
+    caplog: pytest.LogCaptureFixture, env_mode: constants.Env
+):
+    """A specialized generic TypedDict var takes a valid dict and reports a non-dict.
+
+    Args:
+        caplog: Pytest log capture fixture.
+        env_mode: The REFLEX_ENV_MODE value.
+    """
+
+    class GenericTypedDictState(BaseState):
+        text: _GenericValue[str] = {"value": "a"}
+        number: _GenericValue[int] = {"value": 1}
+
+    environment.REFLEX_ENV_MODE.set(env_mode)
+    state = GenericTypedDictState()
+
+    with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
+        state.text = {"value": "b"}
+        state.number = {"value": 2}
+        assert state.text == {"value": "b"}
+        assert state.number == {"value": 2}
+        assert {"text", "number"} <= state.dirty_vars
+        assert caplog.messages == []
+
+        state.number = ["c"]  # pyright: ignore[reportAttributeAccessIssue]
+    expected = (
+        f"Expected field '{GenericTypedDictState.__name__}.number' to receive type"
+        f" '{_GenericValue[int]}', but got ['c'] of type '{list}'."
+    )
+    assert caplog.messages == [expected]
 
 
 @pytest.mark.asyncio
