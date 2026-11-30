@@ -113,6 +113,7 @@ def _compile_stateless_app(
     enable_state: bool = False,
     head_components: list[rx.Component] | None = None,
     hydrate_fallback: rx.Component | None = None,
+    style: dict | None = None,
 ) -> None:
     """Compile a one-page app without writing it.
 
@@ -124,6 +125,7 @@ def _compile_stateless_app(
         enable_state: Whether the app has state.
         head_components: The components of the document head.
         hydrate_fallback: The component shown while a page hydrates.
+        style: The app style.
     """
     monkeypatch.chdir(tmp_path)
     config = rx.Config(app_name="transport_guard", plugins=[])
@@ -132,6 +134,7 @@ def _compile_stateless_app(
         enable_state=enable_state,
         head_components=head_components or [],
         hydrate_fallback=hydrate_fallback,
+        style=style or {},
     )
     app.add_page(lambda: page, route="files")
     mocker.patch.object(app, "_get_frontend_packages")
@@ -176,6 +179,37 @@ def test_stateless_app_rejects_backend_imports_in_memos(
             tmp_path, monkeypatch, mocker, download_link(name="Download")
         )
     definition = next(d for d in MEMOS.values() if d.python_name == "download_link")
+    assert isinstance(definition, MemoComponentDefinition)
+    symbol = memo_paths.library_and_symbol(
+        definition.source_module, definition.export_name
+    )[1]
+    assert str(error.value) == _backend_imports_error(f"memo {symbol!r}: getBackendURL")
+
+
+@pytest.mark.usefixtures("clean_registration_context", "preserve_memo_registries")
+def test_stateless_app_rejects_backend_imports_the_app_style_adds_to_memos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """The check covers the styled memo body the compile emits.
+
+    Args:
+        tmp_path: The temporary application directory.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+    """
+
+    @rx.memo
+    def banner(title: rx.Var[str]) -> rx.Component:
+        return rx.el.div(rx.el.img(alt=title))
+
+    style = {
+        rx.el.img: {"background_image": f"url({rx.get_upload_url('background.png')})"}
+    }
+    with pytest.raises(ReflexRuntimeError) as error:
+        _compile_stateless_app(
+            tmp_path, monkeypatch, mocker, banner(title="Banner"), style=style
+        )
+    definition = next(d for d in MEMOS.values() if d.python_name == "banner")
     assert isinstance(definition, MemoComponentDefinition)
     symbol = memo_paths.library_and_symbol(
         definition.source_module, definition.export_name

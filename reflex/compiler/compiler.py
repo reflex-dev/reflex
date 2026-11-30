@@ -6,7 +6,7 @@ import collections
 import dataclasses
 import json
 import logging
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from inspect import getattr_static, getmodule
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -527,7 +527,9 @@ _MEMO_BASE_IMPORTS: dict[str, list[ImportVar]] = {
 
 def _compile_memo_components(
     memos: Iterable[MemoDefinition] = (),
-) -> tuple[list[tuple[str, str]], dict[str, list[ImportVar]]]:
+) -> tuple[
+    list[tuple[str, str]], dict[str, list[ImportVar]], dict[int, ParsedImportDict]
+]:
     """Compile memos grouped by their source module's mirrored output path.
 
     Memos that captured a source module land in a single combined file at
@@ -540,11 +542,13 @@ def _compile_memo_components(
         memos: The memos to compile.
 
     Returns:
-        A list of ``(path, code)`` pairs to write and the aggregated imports
-        across all memo modules.
+        A list of ``(path, code)`` pairs to write, the aggregated imports
+        across all memo modules, and the imports of each compiled memo body
+        by the ``id`` of its memo.
     """
     output_files: list[tuple[str, str]] = []
     aggregate_imports: dict[str, list[ImportVar]] = {}
+    body_imports: dict[int, ParsedImportDict] = {}
     unmirrored_files: list[tuple[str, str]] = []
     unmirrored_base_dir = utils.get_memo_components_dir()
     groups: collections.defaultdict[tuple[str, ...], _MemoGroup] = (
@@ -582,6 +586,9 @@ def _compile_memo_components(
                 )
             else:
                 groups[segments].add_function(memo_render, memo_imports)
+        else:
+            continue
+        body_imports[id(memo)] = memo_imports
 
     if groups:
         _extend_imports_in_place(aggregate_imports, _MEMO_BASE_IMPORTS)
@@ -621,7 +628,7 @@ def _compile_memo_components(
         output_files.append((module_path, code))
         _extend_imports_in_place(aggregate_imports, group.imports)
 
-    return [*unmirrored_files, *output_files], aggregate_imports
+    return [*unmirrored_files, *output_files], aggregate_imports, body_imports
 
 
 def _compile_single_memo_component(
@@ -845,7 +852,8 @@ def compile_memo_components(
         A list of ``(path, code)`` pairs (one per memo module) alongside the
         aggregated imports across all memo modules.
     """
-    return _compile_memo_components(memos)
+    files, imports, _ = _compile_memo_components(memos)
+    return files, imports
 
 
 def purge_web_pages_dir():
@@ -1285,28 +1293,21 @@ def _read_stateful_pages_marker() -> list[str] | None:
         raise
 
 
-def _memo_symbol_and_imports(
-    memo: MemoDefinition,
-) -> tuple[str, ParsedImportDict]:
-    """Get the symbol modules import a memo by and the imports of its body.
+def _memo_symbol(memo: MemoDefinition) -> str:
+    """Get the symbol modules import a memo by.
 
     Args:
         memo: The memo.
 
     Returns:
-        The symbol and the body's imports.
+        The symbol.
     """
-    if isinstance(memo, MemoComponentDefinition):
-        name, imports = memo.export_name, memo.component._get_all_imports()
-    elif isinstance(memo, MemoFunctionDefinition):
-        var_data = memo.function._get_all_var_data()
-        name = memo.python_name
-        imports = (
-            {lib: list(fields) for lib, fields in var_data.imports} if var_data else {}
-        )
-    else:
-        name, imports = memo.python_name, {}
-    return memo_paths.library_and_symbol(memo.source_module, name)[1], imports
+    name = (
+        memo.export_name
+        if isinstance(memo, MemoComponentDefinition)
+        else memo.python_name
+    )
+    return memo_paths.library_and_symbol(memo.source_module, name)[1]
 
 
 def _backend_imports(
@@ -1314,6 +1315,7 @@ def _backend_imports(
     app_root_imports: ParsedImportDict,
     document_imports: ParsedImportDict,
     memos: Iterable[MemoDefinition],
+    body_imports: Mapping[int, ParsedImportDict],
     hydrate_fallback: MemoDefinition | None = None,
 ) -> list[str]:
     """List the compiled modules that import the backend transport.
@@ -1327,6 +1329,8 @@ def _backend_imports(
         app_root_imports: The imports of the app root.
         document_imports: The imports of the document head components.
         memos: Every memo the compile emits.
+        body_imports: The imports of each compiled memo body, styled as
+            emitted, by the ``id`` of its memo.
         hydrate_fallback: The memo the app root re-exports as its hydrate
             fallback, which no import names.
 
@@ -1350,7 +1354,7 @@ def _backend_imports(
         unreached.pop(id(hydrate_fallback), None)
         modules.append((
             "the hydrate fallback",
-            _memo_symbol_and_imports(hydrate_fallback)[1],
+            body_imports.get(id(hydrate_fallback), {}),
         ))
     checked = 0
     while checked < len(modules):
@@ -1362,10 +1366,9 @@ def _backend_imports(
         }
         checked = len(modules)
         for key, memo in list(unreached.items()):
-            symbol, imports = _memo_symbol_and_imports(memo)
-            if symbol in imported:
+            if (symbol := _memo_symbol(memo)) in imported:
                 del unreached[key]
-                modules.append((f"memo {symbol!r}", imports))
+                modules.append((f"memo {symbol!r}", body_imports.get(key, {})))
     return [
         f"{module}: {', '.join(sorted({var.tag for var in imports[transport] if var.tag}))}"
         for module, imports in modules
@@ -1586,11 +1589,9 @@ def compile_app(
         else memo
         for memo in tuple(MEMOS.values())
     ]
-    memo_component_files, memo_components_imports = compile_memo_components(
-        (
-            *memos,
-            *compile_ctx.auto_memo_components.values(),
-        ),
+    compiled_memos = (*memos, *compile_ctx.auto_memo_components.values())
+    memo_component_files, memo_components_imports, memo_body_imports = (
+        _compile_memo_components(compiled_memos)
     )
     compile_results.extend(memo_component_files)
     all_imports = utils.merge_imports(all_imports, memo_components_imports)
@@ -1604,7 +1605,8 @@ def compile_app(
             utils.merge_imports(
                 *(component._get_all_imports() for component in app.head_components)
             ),
-            (*memos, *compile_ctx.auto_memo_components.values()),
+            compiled_memos,
+            memo_body_imports,
             hydrate_fallback_definition,
         )
     ):
