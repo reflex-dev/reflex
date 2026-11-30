@@ -40,5 +40,7 @@ export function ReflexUIScoped({ rxAs, rxIds, rxScope, ...props }) {
     for (const prop in rxIds) props[prop] = id + rxIds[prop];
   }
   const element = createElement(rxAs, props);
-  return rxScope ? createElement(Scope.Provider, { value: own }, element) : element;
+  return rxScope
+    ? createElement(Scope.Provider, { value: own }, element)
+    : element;
 }
