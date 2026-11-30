@@ -2592,6 +2592,12 @@ def test_rename_imports_and_app_name_preserves_line_endings(
             "from . import (  # pages (and state)\n    helper,\n    foo,\n)\n",
             "from . import (  # pages (and state)\n    helper,\n    bar as foo,\n)\n",
         ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from . import (\n    foo  # the app\n    as  # renamed\n    main,\n    foo  # again\n    ,\n)\n",
+            "from . import (\n    bar  # the app\n    as  # renamed\n    main,\n    bar as foo  # again\n    ,\n)\n",
+        ),
     ],
 )
 def test_rename_imports_of_the_app_module(

@@ -101,7 +101,9 @@ def rename_app(new_app_name: str, loglevel: constants.LogLevel):
 _DOTTED_NAME = r"\w+(?:\.\w+)*"
 # Whitespace inside a statement, including lines continued with a backslash.
 _GAP = r"(?:[ \t]|\\\r?\n)"
-_ALIAS = r"(?:\s|\\\r?\n)+as(?:\s|\\\r?\n)+\w+"
+# Inside parentheses, an alias can be on another line, after a comment.
+_ALIAS_GAP = r"(?:\s|\\\r?\n|#[^\n]*+\n)++"
+_ALIAS = rf"{_ALIAS_GAP}as{_ALIAS_GAP}\w+"
 _IMPORT_ITEM = rf"{_DOTTED_NAME}(?:{_ALIAS})?"
 _IMPORT_STATEMENT = re.compile(
     rf"(?<![\w.])(?:from{_GAP}+(?P<dots>\.*)(?P<module>{_DOTTED_NAME})?{_GAP}+)?import{_GAP}+"
