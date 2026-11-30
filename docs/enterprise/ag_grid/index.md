@@ -511,7 +511,7 @@ config = rx.Config(
 
 When the page loads, the `load_countries` event handler fills the table from a CSV file if it is empty, then loads the rows into state.
 
-When a cell value is changed, the grid passes the change to the `cell_value_changed` event handler as one dictionary with `rowIndex`, `field` and `newValue` keys. The handler updates that row in the database and in state.
+When a cell value is changed, the grid passes the change to the `cell_value_changed` event handler as one dictionary with `node_id`, `field` and `newValue` keys. Because the grid sets `row_id_key="id"`, `node_id` is the row's database id, which stays the same when the grid is sorted or filtered, unlike its displayed position (`rowIndex`). The handler updates that country in the database and in state.
 
 ```python
 import asyncio
