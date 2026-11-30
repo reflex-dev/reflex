@@ -784,3 +784,32 @@ def test_unserialized_property_on_sqlalchemy_model():
 
     assert is_unserialized_property(User, "double")
     assert not is_unserialized_property(User, "first")
+
+
+class _ExtensionsUserInfo(TypedDict, total=False):
+    """A TypedDict from typing_extensions, which typing.is_typeddict rejects."""
+
+    sub: str
+    name: str
+
+
+@pytest.mark.parametrize(
+    ("value", "nested", "expected"),
+    [
+        ({"sub": "123", "name": "John"}, 2, True),
+        ({"sub": 123}, 2, False),
+        ({"sub": 123}, 0, True),
+        ("not a dict", 1, False),
+    ],
+)
+def test_isinstance_typing_extensions_typed_dict(
+    value: Any, nested: int, expected: bool
+) -> None:
+    """A typing_extensions TypedDict is checked as a TypedDict, not with isinstance.
+
+    Args:
+        value: The value to check.
+        nested: How many levels deep to check.
+        expected: Whether the value matches the TypedDict.
+    """
+    assert _isinstance(value, _ExtensionsUserInfo, nested=nested) is expected

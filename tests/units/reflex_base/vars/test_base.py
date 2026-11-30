@@ -21,6 +21,7 @@ from typing import Any, ClassVar, Literal, Self, TypedDict, TypeVar
 from unittest import mock
 
 import pytest
+import typing_extensions
 from reflex_base import constants
 from reflex_base.components.component import LiteralComponentVar
 from reflex_base.constants import RouteArgType
@@ -2036,6 +2037,36 @@ def test_mistyped_backend_field_value_logs_repr(caplog: pytest.LogCaptureFixture
         model.count = Model._secret  # pyright: ignore[reportAttributeAccessIssue]
     assert "but got Field(default=42" in caplog.text
     assert model.__dict__["count"] is Model._secret
+
+
+def test_typing_extensions_typed_dict_field_assignment(
+    caplog: pytest.LogCaptureFixture,
+):
+    """A field typed with a typing_extensions TypedDict is assigned and checked.
+
+    Args:
+        caplog: The log capture fixture.
+    """
+
+    class Point(typing_extensions.TypedDict):
+        x: int
+        name: str
+
+    class Model(EvenMoreBasicBaseState):
+        point: Point = {"x": 1, "name": "a"}
+
+    model = Model()  # pyright: ignore[reportCallIssue]
+    with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
+        model.point = {"x": 2, "name": "b"}
+        assert caplog.messages == []
+        model.point = {"x": 3}  # pyright: ignore[reportAttributeAccessIssue]
+    assert caplog.messages == [
+        (
+            f"Expected field 'Model.point' to receive type '{Point}', but got "
+            "{'x': 3} of type '<class 'dict'>'."
+        )
+    ]
+    assert model.point == {"x": 3}
 
 
 def test_classvar_over_inherited_field_is_not_a_field():
