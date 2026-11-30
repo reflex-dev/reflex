@@ -474,7 +474,11 @@ def update_directory_tree(
         if item.is_dir():
             # Recursively copy subdirectories
             update_directory_tree(item, dest_item, on_copy=on_copy)
-        elif item.is_file() and copy_file_if_newer(item, dest_item) and on_copy:
+        elif (
+            item.is_file()
+            and copy_file_if_newer(item, dest_item)
+            and on_copy is not None
+        ):
             on_copy(dest_item)
 
 

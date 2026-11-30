@@ -1298,7 +1298,10 @@ def _sync_app_assets() -> None:
         if scan_errors:
             raise scan_errors[0]
     unlinked = {
-        relative: Path(source) for relative, source in _unlinked_shared_assets.items()
+        relative: path
+        for relative, source in _unlinked_shared_assets.items()
+        # An app reloaded in place keeps the records of sources deleted since.
+        if (path := Path(source)).is_file()
     }
     current.update(unlinked)
     # Prune before copying to allow a removed file to become a directory.
