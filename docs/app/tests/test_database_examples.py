@@ -533,14 +533,21 @@ async def test_ag_grid_database_example(monkeypatch, tmp_path):
     events = [
         event
         async for event in module.AGGridDatabaseState.cell_value_changed.fn(
-            state, {"rowIndex": 1, "field": "population", "newValue": 30000000}
+            state,
+            # Row 0 on screen after sorting by population, Peru by its row id.
+            {
+                "rowIndex": 0,
+                "node_id": "2",
+                "field": "population",
+                "newValue": 30000000,
+            },
         )
     ]
     assert len(events) == 1
     ignored = [
         event
         async for event in module.AGGridDatabaseState.cell_value_changed.fn(
-            state, {"rowIndex": 1, "field": "id", "newValue": 7}
+            state, {"rowIndex": 1, "node_id": "2", "field": "id", "newValue": 7}
         )
     ]
     assert ignored == []

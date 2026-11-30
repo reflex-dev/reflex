@@ -569,21 +569,26 @@ class AGGridDatabaseState(rx.State):
     # Update the database when a cell value is changed
     @rx.event
     async def cell_value_changed(self, change: dict):
-        row = change["rowIndex"]
+        # The grid identifies rows by their database id (`row_id_key="id"`),
+        # which stays the same when the grid is sorted or filtered.
+        country_id = int(change["node_id"])
         col_field = change["field"]
         new_value = change["newValue"]
         # The event comes from the browser: accept only the editable columns.
         if col_field not in EDITABLE_COLUMNS:
             return
         async with Session() as session:
-            country = await session.get(Country, self.countries[row]["id"])
+            country = await session.get(Country, country_id)
             if country is None:
                 return
             setattr(country, col_field, new_value)
             await session.commit()
-        self.countries[row] = dataclasses.asdict(country)
+        self.countries = [
+            dataclasses.asdict(country) if row["id"] == country_id else row
+            for row in self.countries
+        ]
         yield rx.toast(
-            f"Cell value changed, Row: {row}, Column: {col_field}, New Value: {new_value}"
+            f"Cell value changed, Country: {country.country}, Column: {col_field}, New Value: {new_value}"
         )
 
 
@@ -610,6 +615,7 @@ def index():
     return rxe.ag_grid(
         id="ag_grid_basic_editing",
         row_data=AGGridDatabaseState.countries,
+        row_id_key="id",
         column_defs=column_defs,
         on_cell_value_changed=AGGridDatabaseState.cell_value_changed,
         width="100%",
