@@ -1486,17 +1486,20 @@ class MutableInitialValueState(BaseState):
         """Append to the values it reads, as is safe at runtime for fresh values.
 
         Returns:
-            Both sources, each with an item appended.
+            Both sources, each with an item appended, the cached one read again.
         """
-        items = self.cached_items
-        items.append(3)
+        self.cached_items.append(3)
         more = self.uncached_items
         more.append(4)
-        return items + more
+        return self.cached_items + more
 
 
 def test_initial_dict_does_not_share_mutable_initial_values() -> None:
-    """A getter that mutates an initial value it reads does not change the default."""
+    """A getter that mutates an initial value it reads does not change the default.
+
+    Within one build, every read of a cached var yields the same copy, as reads of
+    its cached value do at runtime.
+    """
     for _ in range(2):
         d = MutableInitialValueState().dict(initial=True)
         state_vars = d[MutableInitialValueState.get_full_name()]

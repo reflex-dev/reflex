@@ -3030,11 +3030,10 @@ class ComputedVar(Var[RETURN_TYPE]):
         if owner_cls is not None and type(instance) is not owner_cls:
             instance = _owner_state(instance, owner_cls)
         if not self._cache:
-            if _initial_dict_cache.get() is not None and not isinstance(
-                initial_value := self._initial_value, types.Unset
+            if (initial_cache := _initial_dict_cache.get()) is not None and not (
+                isinstance(self._initial_value, types.Unset)
             ):
-                # A copy, so a getter that mutates it leaves the default intact.
-                return copy.deepcopy(initial_value)
+                return self._initial_dict_value(instance, initial_cache)
             value = self.fget(instance)
             self._check_deprecated_return_type(instance, value)
             return value
@@ -3062,23 +3061,26 @@ class ComputedVar(Var[RETURN_TYPE]):
     def _initial_dict_value(
         self, instance: BaseState, initial_cache: dict[tuple[int, str], Any]
     ) -> RETURN_TYPE:
-        """Get the value of a cached computed var while the initial state dict is built.
+        """Get the value of a computed var while the initial state dict is built.
 
         Args:
             instance: The instance of the owning state.
             initial_cache: The values already computed for the initial dict.
 
         Returns:
-            The initial value if one was given, otherwise the value computed
-            once for the initial dict.
+            A copy of the initial value if one was given, otherwise the value
+            computed from initial values; either is made once per build.
         """
-        if not isinstance(initial_value := self._initial_value, types.Unset):
-            return copy.deepcopy(initial_value)
         key = (id(instance), self._cache_attr)
         value = initial_cache.get(key, _NOT_CACHED)
         if value is _NOT_CACHED:
-            value = initial_cache[key] = self.fget(instance)
-            self._check_deprecated_return_type(instance, value)
+            if not isinstance(initial_value := self._initial_value, types.Unset):
+                # A copy, so a getter that mutates it leaves the default intact.
+                value = copy.deepcopy(cast("RETURN_TYPE", initial_value))
+            else:
+                value = self.fget(instance)
+                self._check_deprecated_return_type(instance, value)
+            initial_cache[key] = value
         return value
 
     def __set_name__(self, owner: type[BaseState], name: str) -> None:
