@@ -12,6 +12,7 @@ from .component import memo_per_locale
 from .config import (
     LOCALE_COOKIE_NAME,
     I18nConfig,
+    active_i18n_config,
     configured_locales,
     content_locale,
     normalize_locale,
@@ -87,6 +88,7 @@ __all__ = [
     "I18nPlugin",
     "I18nState",
     "PathPrefixRouting",
+    "active_i18n_config",
     "alternate_url",
     "configured_locales",
     "content_locale",

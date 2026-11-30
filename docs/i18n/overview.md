@@ -207,6 +207,20 @@ def monthly_report_title(user_locale: str, month: datetime.date) -> str:
 `rx.i18n.current_locale()` returns the default locale there instead, the
 locale `gettext` translates into.
 
+A test runs such code without an app, so no plugin has configured the locales
+and catalogs yet; `active_i18n_config` activates a configuration for a block,
+with its `catalog_dir` relative to the working directory:
+
+```python
+from reflex_i18n import I18nConfig, active_i18n_config
+
+
+def test_report_title_in_german():
+    with active_i18n_config(I18nConfig(locales=["en", "de"])):
+        title = monthly_report_title("de", datetime.date(2026, 1, 31))
+    assert title == "Bericht für 31.01.2026"
+```
+
 ## Translated data
 
 Some text is data rather than part of your app: a product name or a
