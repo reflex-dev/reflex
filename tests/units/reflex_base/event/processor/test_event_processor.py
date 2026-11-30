@@ -198,6 +198,19 @@ async def _gated_logging_handler(value: str = "default"):
     _CALL_LOG.append({"value": value})
 
 
+async def _gated_error_handler(value: str = "default"):
+    """Wait for the gate named ``value``, then raise.
+
+    Args:
+        value: The name of the gate to wait for.
+
+    Raises:
+        RuntimeError: Always, once the gate opens.
+    """
+    await _GATES[value].wait()
+    raise RuntimeError(value)
+
+
 async def _gated_delta_handler(value: str = "default"):
     """Emit a delta, wait for the gate named ``value``, then emit another.
 
@@ -406,6 +419,7 @@ background_slow_logging_event = EventHandler(fn=_background_slow_logging_handler
 background_then_normal_event = EventHandler(fn=_background_then_normal_handler)
 error_then_logging_event = EventHandler(fn=_error_then_logging_handler)
 gated_logging_event = EventHandler(fn=_gated_logging_handler)
+gated_error_event = EventHandler(fn=_gated_error_handler)
 gated_delta_event = EventHandler(fn=_gated_delta_handler)
 cancellable_load_event = EventHandler(fn=_cancellable_load_handler)
 resurrecting_load_event = EventHandler(fn=_resurrecting_load_handler)
@@ -448,6 +462,7 @@ def _register_handlers(forked_registration_context: RegistrationContext):
         background_then_normal_event,
         error_then_logging_event,
         gated_logging_event,
+        gated_error_event,
         gated_delta_event,
         cancellable_load_event,
         resurrecting_load_event,
@@ -933,26 +948,43 @@ async def test_cancel_future_before_task_starts(
     assert ep._tasks == {}
 
 
+@pytest.mark.parametrize(
+    ("blocker", "release", "expected_log"),
+    [
+        (gated_logging_event, "open", [{"value": "blocker"}, {"value": "after"}]),
+        (gated_error_event, "open", [{"value": "after"}]),
+        (gated_logging_event, "cancel", [{"value": "after"}]),
+    ],
+    ids=["blocker_finishes", "blocker_raises", "blocker_cancelled"],
+)
 async def test_cancelled_sequential_backlog_does_not_stall_the_token(
-    processor: EventProcessor,
     token: str,
+    blocker: EventHandler,
+    release: str,
+    expected_log: list[dict[str, str]],
 ):
     """A long run of cancelled same-token events is skipped, and the token keeps going.
 
     The skip runs in the finished task's done callback, so it must not recurse
     per cancelled entry: a RecursionError there leaves the queue's head stuck
-    and every later event for the token waiting behind it forever.
+    and every later event for the token waiting behind it forever. Each way the
+    blocking event can end goes through that callback.
 
     Args:
-        processor: The event processor fixture.
         token: The client token.
+        blocker: The handler of the event the backlog queues behind.
+        release: "open" to open the blocker's gate, "cancel" to cancel it.
+        expected_log: The handler calls the processor must have logged.
     """
     _GATES["blocker"] = asyncio.Event()
     backlog = sys.getrecursionlimit() + 100
-    processor.configure()
-    async with processor as ep:
-        await ep.enqueue(
-            token, Event.from_event_type(gated_logging_event("blocker"))[0]
+    ep = EventProcessor(
+        backend_exception_handler=lambda ex: None, graceful_shutdown_timeout=2
+    )
+    ep.configure()
+    async with ep:
+        blocker_future = await ep.enqueue(
+            token, Event.from_event_type(blocker("blocker"))[0]
         )
         cancelled = [
             await ep.enqueue(token, Event.from_event_type(logging_event(str(i)))[0])
@@ -961,14 +993,17 @@ async def test_cancelled_sequential_backlog_does_not_stall_the_token(
         await ep.join(timeout=5)
         for future in cancelled:
             future.cancel()
-        _GATES["blocker"].set()
+        if release == "open":
+            _GATES["blocker"].set()
+        else:
+            blocker_future.cancel()
 
         after = await ep.enqueue(
             token, Event.from_event_type(logging_event("after"))[0]
         )
         await asyncio.wait_for(after, timeout=5)
 
-    assert _CALL_LOG == [{"value": "blocker"}, {"value": "after"}]
+    assert expected_log == _CALL_LOG
     assert ep._token_queues == {}
 
 
