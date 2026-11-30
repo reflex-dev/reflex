@@ -39,14 +39,21 @@ def create_config(app_name: str):
     constants.Config.FILE.write_text(templates.rxconfig_template(app_name=app_name))
 
 
-def _copy_if_missing(src: str | Path, dest: str | Path) -> None:
-    """Copy a file unless the destination already exists, and say when it does.
+def _copy_if_missing(src: Path, dest: Path) -> None:
+    """Copy a file or folder into place, keeping and naming whatever is already there.
+
+    A folder is added to an existing one. Anything else in the way is kept,
+    including a file where the template has a folder.
 
     Args:
-        src: The file to copy.
+        src: The file or folder to copy.
         dest: Where to copy it.
     """
-    if os.path.lexists(dest):
+    if src.is_dir() and (dest.is_dir() or not os.path.lexists(dest)):
+        dest.mkdir(exist_ok=True)
+        for child in src.iterdir():
+            _copy_if_missing(child, dest / child.name)
+    elif os.path.lexists(dest):
         logger.warning(
             f"Kept the existing {dest}; the template's copy was not written."
         )
@@ -110,14 +117,8 @@ def initialize_app_directory(
             # init has just written a lockfile for the bare frontend; the
             # template's own lockfile is the one that matches its packages.
             path_ops.cp(str(file), file.name)
-        elif file.is_dir():
-            # Add the template's files to a directory that may already hold the
-            # user's, keeping any the user has.
-            shutil.copytree(
-                file, file.name, copy_function=_copy_if_missing, dirs_exist_ok=True
-            )
         else:
-            _copy_if_missing(file, file.name)
+            _copy_if_missing(file, Path(file.name))
 
     # Rename the template app to the app name.
     path_ops.mv(
