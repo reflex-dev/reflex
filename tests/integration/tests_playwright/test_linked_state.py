@@ -6,7 +6,7 @@ import time
 import uuid
 from collections.abc import Callable, Generator
 
-import httpx
+import httpx2
 import pytest
 from playwright.sync_api import Browser, Page, expect
 from reflex_base.config import get_config
@@ -230,10 +230,15 @@ def LinkedStateApp():
 
     @api.get("/api/set-counter/{shared_token}/{value}")
     async def set_counter_api(shared_token: str, value: int):
+        from reflex_base.session import SessionToken
+
         from reflex.istate.manager.token import BaseStateToken
 
+        # A shared token belongs to no browser session, so this trusted route
+        # names its authority.
         async with app.modify_state(
-            BaseStateToken(ident=shared_token, cls=SharedState)
+            BaseStateToken(ident=shared_token, cls=SharedState),
+            session_token=SessionToken.SYSTEM,
         ) as state:
             shared = await state.get_state(SharedState)
             shared.counter = value
@@ -460,7 +465,7 @@ def test_modify_shared_state_by_shared_token(
     shared_token = f"api-test-{uuid.uuid4()}"
     page1 = _open_linked_page(linked_state, tab_factory, shared_token)
     page2 = _open_linked_page(linked_state, tab_factory, shared_token)
-    response = httpx.get(f"{get_config().api_url}/api/set-counter/{shared_token}/42")
+    response = httpx2.get(f"{get_config().api_url}/api/set-counter/{shared_token}/42")
     assert response.status_code == 200
     for page in (page1, page2):
         expect(page.locator("#counter-button")).to_have_text("42")
