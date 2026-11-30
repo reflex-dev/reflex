@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from reflex_base.config import get_config
 from reflex_i18n import (
     I18nConfig,
     PathPrefixRouting,
@@ -16,6 +17,12 @@ from reflex_i18n import (
 from reflex_i18n.catalog import compile_index_module
 from reflex_i18n.component import LocaleRoute
 from reflex_i18n.plugin import I18nPlugin, _catalog_ident, _catalog_var, _localized_page
+from reflex_i18n.routing import (
+    frontend_prefix,
+    route_path,
+    split_frontend_path,
+    split_locale,
+)
 
 import reflex as rx
 
@@ -999,3 +1006,47 @@ def test_expand_routes_rejects_bare_locale_app_route():
     ctx = _fake_context([_page("fr")])
     with pytest.raises(RouteValueError, match="reserved"):
         plugin.expand_routes(add_page=ctx["add_page"], pages=ctx["pages"])  # pyright: ignore[reportCallIssue]
+
+
+@pytest.mark.parametrize(
+    ("route", "expected"),
+    [("index", "/"), ("", "/"), ("/", "/"), ("pricing", "/pricing"), ("/a/b", "/a/b")],
+)
+def test_route_path(route: str, expected: str):
+    assert route_path(route) == expected
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("/de/pricing", ("de", "pricing")),
+        ("/DE/pricing/", ("de", "pricing/")),
+        ("/de", ("de", "")),
+        ("/pricing", (None, "")),
+        ("/", (None, "")),
+    ],
+)
+def test_split_locale(path: str, expected: tuple[str | None, str]):
+    assert split_locale(path, LOCALES) == expected
+
+
+@pytest.mark.parametrize(
+    ("frontend_path", "path", "expected"),
+    [
+        ("", "/de/x", ("", "/de/x")),
+        ("/", "/de/x", ("", "/de/x")),
+        ("app", "/app/de/x", ("/app", "/de/x")),
+        ("/app/", "/app", ("/app", "/")),
+        ("/app", "/application", None),
+        ("/app", "/other", None),
+    ],
+)
+def test_split_frontend_path(
+    monkeypatch: pytest.MonkeyPatch,
+    frontend_path: str,
+    path: str,
+    expected: tuple[str, str] | None,
+):
+    monkeypatch.setattr(get_config(), "frontend_path", frontend_path)
+    assert split_frontend_path(path) == expected
+    assert frontend_prefix() == ("" if frontend_path in ("", "/") else "/app")

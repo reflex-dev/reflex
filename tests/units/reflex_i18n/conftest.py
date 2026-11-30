@@ -4,20 +4,22 @@ from collections.abc import Iterator
 
 import pytest
 from reflex_i18n import I18nConfig, active_i18n_config
+from reflex_i18n.config import set_active_i18n_config
 from reflex_i18n.registry import clear_messages
 
 
 @pytest.fixture
 def clean_registry() -> Iterator[None]:
-    """Isolate the message registry and the active i18n config per test.
+    """Isolate the message registry per test, with no i18n config active around it.
 
     Yields:
         None
     """
     clear_messages()
-    with active_i18n_config(None):
-        yield
+    set_active_i18n_config(None)
+    yield
     clear_messages()
+    set_active_i18n_config(None)
 
 
 @pytest.fixture

@@ -8,7 +8,11 @@ from pytest_mock import MockerFixture
 from reflex_base.components.memo import MemoComponent, MemoComponentDefinition
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.format import format_event_handler
+from reflex_base.utils.imports import ImportVar
+from reflex_base.vars.base import VarData
+from reflex_base.vars.function import FunctionStringVar, ReflexCallable
 from reflex_i18n import (
+    I18nConfig,
     I18nPlugin,
     PathPrefixRouting,
     gettext,
@@ -17,7 +21,14 @@ from reflex_i18n import (
     t,
     use_locale,
 )
-from reflex_i18n.component import I18nProvider, _provider
+from reflex_i18n.component import (
+    _PROVIDER_PRIORITY,
+    I18nProvider,
+    _provider,
+    hook_value,
+    hook_var_data,
+    runtime_or_source,
+)
 from reflex_i18n.config import active_i18n_config, set_active_i18n_config
 from reflex_i18n.plugin import _reset_provider
 from reflex_i18n.registry import clear_messages
@@ -197,3 +208,28 @@ def test_memo_per_locale_refuses_a_locale_configured_after_it():
     I18nPlugin(locales=["en", "de"], default_locale="de")
     with use_locale("en"), pytest.raises(RuntimeError, match="'en'"):
         _late_footer()
+
+
+def test_hook_var_data_calls_the_hook_inside_the_provider():
+    assert hook_var_data("useLocale", "i18nLocale") == VarData(
+        imports={"$/utils/i18n": [ImportVar(tag="useLocale")]},
+        hooks={"const i18nLocale = useLocale()": None},
+        app_wraps=((_PROVIDER_PRIORITY, _provider()),),
+    )
+
+
+def test_hook_value_reads_what_the_hook_binds():
+    var = hook_value("i18nLocale", "useLocale", "i18nLocale")
+    assert str(var) == "i18nLocale"
+    assert var._get_all_var_data() == hook_var_data("useLocale", "i18nLocale")
+
+
+def test_runtime_or_source_picks_the_runtime_only_with_a_plugin():
+    source = FunctionStringVar.create("((tag) => tag)")
+    args = ("fmtLanguage", ReflexCallable[[str], str], "useFormat", "[ fmtLanguage ]")
+    with active_i18n_config(None):
+        assert runtime_or_source(*args, source) is source
+    with active_i18n_config(I18nConfig(locales=["en", "de"])):
+        function = runtime_or_source(*args, source)
+    assert str(function) == "fmtLanguage"
+    assert function._get_all_var_data() == hook_var_data("useFormat", "[ fmtLanguage ]")
