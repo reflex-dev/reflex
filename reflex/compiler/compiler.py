@@ -468,6 +468,34 @@ def _has_stylesheet_namesake(stylesheet: Path) -> bool:
     )
 
 
+def _compiled_stylesheet_name(stylesheet: Path) -> str:
+    """Name the CSS file a stylesheet compiles to in the styles directory.
+
+    A sass file with a namesake keeps its suffix and gets ``.css`` appended, as
+    often as it takes to pass every name a stylesheet next to it compiles to.
+
+    Args:
+        stylesheet: The stylesheet file.
+
+    Returns:
+        A file name no other stylesheet in the same directory compiles to.
+    """
+    if stylesheet.suffix == ".css":
+        return stylesheet.name
+    if not _has_stylesheet_namesake(stylesheet):
+        return stylesheet.with_suffix(".css").name
+    # Compiling to the namesake's file would overwrite its CSS. theme.scss next
+    # to theme.css can't take theme.scss.css either while theme.scss.css or
+    # theme.scss.scss exists, as those compile to it.
+    name = stylesheet.name
+    while any(
+        stylesheet.with_name(f"{name}.{ext}").is_file()
+        for ext in constants.Reflex.STYLESHEETS_SUPPORTED
+    ):
+        name += ".css"
+    return name + ".css"
+
+
 def _compile_stylesheet_files(files: Iterable[Path]) -> list[str]:
     """Copy stylesheet asset files into the styles directory, compiling sass.
 
@@ -482,12 +510,9 @@ def _compile_stylesheet_files(files: Iterable[Path]) -> list[str]:
     target_paths = []
 
     for stylesheet in files:
-        target_path = stylesheet.relative_to(assets_app_path)
-        if stylesheet.suffix != ".css" and _has_stylesheet_namesake(stylesheet):
-            # Compiling to the namesake's file would overwrite its CSS.
-            target_path = target_path.with_name(target_path.name + ".css")
-        else:
-            target_path = target_path.with_suffix(".css")
+        target_path = stylesheet.relative_to(assets_app_path).with_name(
+            _compiled_stylesheet_name(stylesheet)
+        )
         target = get_web_dir() / constants.Dirs.STYLES / target_path
 
         target.parent.mkdir(parents=True, exist_ok=True)
