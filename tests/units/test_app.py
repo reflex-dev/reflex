@@ -5072,9 +5072,11 @@ def test_overlapping_compiles_restore_the_thresholds_once(mocker: MockerFixture)
 
     first.__enter__()
     second.__enter__()
-    first.__exit__(None, None, None)
-    assert calls == [deferred]
-    second.__exit__(None, None, None)
+    try:
+        first.__exit__(None, None, None)
+        assert calls == [deferred]
+    finally:
+        second.__exit__(None, None, None)
 
     assert calls == [deferred, original]
     assert gc.get_threshold() == original
