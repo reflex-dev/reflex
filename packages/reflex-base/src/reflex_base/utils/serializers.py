@@ -769,18 +769,35 @@ def _serialize_sqlalchemy_model(
                     getattr(m, key), uselist, seen
                 )
 
-        # Use the serialized relationship so a proxy cannot trigger a lazy load.
-        for key, source, target in layout.scalar_proxies:
-            if source in result:
-                related = result[source]
-                if isinstance(related, Mapping) and target in related:
-                    result[key] = related[target]
-                elif related is None and values.get(source) is None:
-                    result[key] = None
-
+        _add_sqlalchemy_scalar_proxies(result, values, layout.scalar_proxies)
         return result
     finally:
         seen.remove(id(m))
+
+
+def _add_sqlalchemy_scalar_proxies(
+    result: dict[str, Any],
+    values: Mapping[str, Any],
+    proxies: tuple[tuple[str, str, str], ...],
+) -> None:
+    """Copy each scalar proxy's value from its serialized relationship.
+
+    Reading the serialized relationship means a proxy never triggers a lazy load.
+    A proxy is None when its relationship is unset, and omitted when its
+    relationship or the target attribute was not serialized.
+
+    Args:
+        result: The serialized model, updated in place.
+        values: The loaded attribute values of the model instance.
+        proxies: The scalar proxies with their relationship and target attribute.
+    """
+    for key, source, target in proxies:
+        if source in result:
+            related = result[source]
+            if isinstance(related, Mapping) and target in related:
+                result[key] = related[target]
+            elif related is None and values.get(source) is None:
+                result[key] = None
 
 
 def _serialize_sqlalchemy_relationship(
