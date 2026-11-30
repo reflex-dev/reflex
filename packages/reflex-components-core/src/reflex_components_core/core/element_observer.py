@@ -77,7 +77,7 @@ class ElementObserver(Fragment):
                 that renders an element to observe.
         """
         generated_id = False
-        if "target" not in props:
+        if props.get("target") is None:
             if len(children) != 1 or not isinstance(children[0], Component):
                 msg = "rx.element_observer needs a `target` id or exactly one child component to observe."
                 raise ValueError(msg)

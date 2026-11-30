@@ -92,18 +92,24 @@ def test_element_observer_without_handlers_observes_nothing():
     ],
     ids=["own id", "id from useId"],
 )
+@pytest.mark.parametrize(
+    "target_props", [{}, {"target": None}], ids=["no target", "target None"]
+)
 def test_element_observer_observes_its_only_child(
     monkeypatch: pytest.MonkeyPatch,
     child: rx.Component,
     observed_id: str,
     child_props: list[str],
     declaration: str | None,
+    target_props: dict[str, None],
 ):
     """Without a target the child is observed, by its own id or one from useId."""
     monkeypatch.setattr(special, "get_unique_variable_name", lambda: "abc")
     shown = rx.client_state(False, name="shown")
     observer = ElementObserver.create(
-        child, on_intersect=lambda visible, ratio: shown.set(visible)
+        child.__copy__(),
+        on_intersect=lambda visible, ratio: shown.set(visible),
+        **target_props,
     )
 
     [hook] = observer.add_hooks()
