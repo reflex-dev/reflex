@@ -35,7 +35,13 @@ from .catalog import (
     load_catalog,
 )
 from .component import HreflangLinks, LocalePage, LocaleRoute, _provider
-from .config import I18nConfig, get_active_catalog_dirs, set_active_i18n_config
+from .config import (
+    DEFAULT_CATALOG_DIR,
+    UNCONFIGURED_LOCALE,
+    I18nConfig,
+    get_active_catalog_dirs,
+    set_active_i18n_config,
+)
 from .format import (
     _fmt_date,
     _fmt_language,
@@ -336,15 +342,17 @@ class I18nPlugin(Plugin):
     """
 
     locales: Sequence[str]
-    default_locale: str = "en"
+    default_locale: str = UNCONFIGURED_LOCALE
     fallback_locale: str | None = None
-    catalog_dir: str | os.PathLike[str] = "locales"
+    catalog_dir: str | os.PathLike[str] = DEFAULT_CATALOG_DIR
     catalog_packages: Sequence[str] = ()
     routing: PathPrefixRouting | None = None
     # The width ``reflex i18n`` wraps catalog lines at; 0 keeps each on one line.
     catalog_width: int = 76
     catalog_locations: CatalogLocations = "line"
     content_locale: str | None = None
+    # The validated configuration built from the fields above.
+    _i18n_config: I18nConfig = dataclasses.field(init=False, repr=False, compare=False)
     # The base path of every app page, in the order the app added them.
     _page_base_paths: list[str] = dataclasses.field(
         default_factory=list, init=False, repr=False, compare=False
@@ -371,21 +379,6 @@ class I18nPlugin(Plugin):
         default_factory=set, init=False, repr=False, compare=False
     )
 
-    def _config(self) -> I18nConfig:
-        """Build the i18n configuration from the plugin's fields.
-
-        Returns:
-            The validated configuration.
-        """
-        return I18nConfig(
-            locales=self.locales,
-            default_locale=self.default_locale,
-            catalog_dir=self.catalog_dir,
-            fallback_locale=self.fallback_locale,
-            catalog_packages=self.catalog_packages,
-            content_locale=self.content_locale,
-        )
-
     def __post_init__(self):
         """Activate the i18n config and register framework state.
 
@@ -408,7 +401,15 @@ class I18nPlugin(Plugin):
                 "strategies are not supported by the client runtime yet."
             )
             raise TypeError(msg)
-        set_active_i18n_config(self._config())
+        self._i18n_config = I18nConfig(
+            locales=self.locales,
+            default_locale=self.default_locale,
+            catalog_dir=self.catalog_dir,
+            fallback_locale=self.fallback_locale,
+            catalog_packages=self.catalog_packages,
+            content_locale=self.content_locale,
+        )
+        set_active_i18n_config(self._i18n_config)
         # A provider built for another plugin may disagree on its routing.
         _reset_provider()
         # Registers I18nState (substate) and the event-scope locale provider.
@@ -822,14 +823,11 @@ class I18nPlugin(Plugin):
         """
         from reflex_base.config import get_config
 
-        config = self._config()
+        config = self._i18n_config
         used_messages = collected_messages()
-        # The absolute directories captured when the app was constructed: the
+        # The absolute directory captured when the app was constructed: the
         # process cwd is not guaranteed to still be the app root at compile.
-        catalog_dirs = get_active_catalog_dirs()
-        app_catalog_dir = (
-            catalog_dirs[0] if catalog_dirs else Path.cwd() / self.catalog_dir
-        )
+        app_catalog_dir = get_active_catalog_dirs()[0]
         default_at_root = self.routing is None or self.routing.default_at_root
         deploy_url = get_config().deploy_url or ""
 

@@ -15,8 +15,11 @@ from pathlib import Path
 LOCALE_COOKIE_NAME = "reflex_locale"
 
 # The locale an app without an I18nPlugin renders and formats in, server-side
-# and client-side alike.
+# and client-side alike, and the source locale an I18nPlugin assumes unless set.
 UNCONFIGURED_LOCALE = "en"
+
+# An app's catalog directory, relative to its root, unless configured.
+DEFAULT_CATALOG_DIR = "locales"
 
 # The directory inside a package holding the catalogs it ships.
 PACKAGE_CATALOG_DIR = "locales"
@@ -55,29 +58,29 @@ class I18nConfig:
     locales: tuple[str, ...]
 
     # The locale the source-text msgids are written in.
-    default_locale: str = "en"
+    default_locale: str
 
     # Directory containing {locale}.po catalogs, relative to the app root (the
     # working directory reflex runs in) unless absolute.
-    catalog_dir: str = "locales"
+    catalog_dir: str
 
     # The locale for a visitor whose browser asks for none of the configured
     # ones (Accept-Language negotiation); the default locale unless set.
-    fallback_locale: str = "en"
+    fallback_locale: str
 
     # The locale the app's own content, e.g. texts stored in a database, is
     # written in; the default locale unless set.
-    content_locale: str = "en"
+    content_locale: str
 
     # Installed packages whose own catalogs (<package>/locales/{locale}.po)
     # translate their messages; the app's catalogs take precedence.
-    catalog_packages: tuple[str, ...] = ()
+    catalog_packages: tuple[str, ...]
 
     def __init__(
         self,
         locales: Sequence[str],
-        default_locale: str = "en",
-        catalog_dir: str | os.PathLike[str] = "locales",
+        default_locale: str = UNCONFIGURED_LOCALE,
+        catalog_dir: str | os.PathLike[str] = DEFAULT_CATALOG_DIR,
         fallback_locale: str | None = None,
         catalog_packages: Sequence[str] = (),
         content_locale: str | None = None,

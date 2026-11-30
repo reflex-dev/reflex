@@ -208,7 +208,6 @@ _MAPPING: lazy_loader.SubmodAttrsType = {
         "window_alert",
     ],
     "i18n": [
-        "I18nConfig",
         "I18nPlugin",
         "I18nState",
         "gettext",
