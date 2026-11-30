@@ -100,7 +100,7 @@ class RadioGroupRoot(GroupRoot):
 
     def _bind(self) -> None:
         """Name the group: the browser takes radio buttons for one by it."""
-        self._name = radio_name(self, self.name, "radio")
+        self._name = radio_name(self, self.name)
 
     def _exclude_props(self) -> list[str]:
         """Keep the props that are the ones of the items off the element.

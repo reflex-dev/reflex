@@ -84,7 +84,7 @@ class RadioCardsRoot(CardsRoot):
 
     def _bind(self) -> None:
         """Name the group: the browser takes radio buttons for one by it."""
-        self._name = radio_name(self, self.name, "radio-cards")
+        self._name = radio_name(self, self.name)
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
         """Render the group.

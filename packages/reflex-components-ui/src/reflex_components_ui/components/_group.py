@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import dataclasses
 import itertools
 from collections.abc import Iterator
 from typing import Any, ClassVar, TypeVar
 
 from reflex_base.components.component import BaseComponent, Component
 from reflex_base.components.tags import CommonTag
-from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import LiteralVar, Var, VarData
 
 from reflex_components_ui.base import UIComponent
+from reflex_components_ui.constants import WEB_DIR
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.control import GROUP_ITEM, GROUP_ITEM_INNER
 from reflex_components_ui.typography.text import Text
@@ -21,6 +20,9 @@ T = TypeVar("T")
 
 # Numbers the groups that are given no name of their own.
 _names = itertools.count(1)
+
+# What names the radio buttons of a group given no name.
+RADIO_NAME = f"$/{WEB_DIR}/radio-name.js"
 
 
 def group_name(name: Var | None, kind: str) -> Var:
@@ -58,8 +60,6 @@ class GroupRoot(UIComponent):
             *args: Args to initialize the component.
             **kwargs: Kwargs to initialize the component.
         """
-        # The hook that names the radio buttons of a group given no name.
-        self._name_hook: Var | None = None
         super()._post_init(*args, **kwargs)
         self._bind()
         for member in descendants(self, GroupMember):
@@ -68,43 +68,35 @@ class GroupRoot(UIComponent):
     def _bind(self) -> None:
         """Work out what the items of the group are given, before they join."""
 
-    def add_hooks(self) -> list[str | Var]:
-        """Define the name of a group given none, in the component it renders in.
 
-        Returns:
-            The hook that defines it, if any.
-        """
-        return [] if self._name_hook is None else [self._name_hook]
+class RadioNameScope(Component):
+    """What names the radio buttons of a group given no name, below it."""
+
+    library = RADIO_NAME
+
+    tag = "ReflexUIRadioName"
 
 
-def radio_name(group: GroupRoot, name: Var | None, kind: str) -> Var:
+def radio_name(group: GroupRoot, name: Var | None) -> Var | None:
     """Get the name of the radio buttons of a group, one for each rendered group.
 
     The browser takes radio buttons for one group by their name. A group
-    given none takes one from React's ``useId``, the same on the server and
-    in the browser, in a component of its own: each group a list renders
-    has its own.
+    given none names them from React's ``useId``, the same on the server and
+    in the browser: what the group holds is put under a scope that takes the
+    name, and its buttons read it, whichever component renders them, so each
+    group a list renders has its own.
 
     Args:
-        group: The root of the group, which defines the name.
+        group: The root of the group.
         name: The name the group was created with, or None.
-        kind: What the group holds, such as ``radio``.
 
     Returns:
-        The name of the inputs.
+        The name of the inputs, or None when the scope names them.
     """
     if name is not None:
         return name
-    ident = f"rx_{kind.replace('-', '_')}_name_{next(_names)}"
-    group._name_hook = Var(
-        _js_expr=f"const {ident} = useId();",
-        _var_data=VarData(imports={"react": [ImportVar(tag="useId")]}),
-    )
-    # Its items render in that component, where the name is defined.
-    group._memoization_mode = dataclasses.replace(
-        group._memoization_mode, recursive=False
-    )
-    return Var(_js_expr=ident, _var_type=str)
+    group.children = [RadioNameScope.create(*group.children)]
+    return None
 
 
 def descendants(
@@ -228,7 +220,12 @@ class GroupInput(GroupMember, UIComponent):
         self._size = group.size
         self._variant = self._variant_of(group)
         self._high_contrast = group.high_contrast
-        attributes: dict[str, Any] = {"name": group._name}
+        attributes: dict[str, Any] = {}
+        if group._name is None:
+            # A radio button the group's scope names.
+            self.tag, self.library = "ReflexUIRadioInput", RADIO_NAME
+        else:
+            attributes["name"] = group._name
         disabled = either(group.disabled, getattr(self, "disabled", None))
         if disabled is not None:
             attributes["disabled"] = disabled

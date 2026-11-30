@@ -1,11 +1,9 @@
 """Tests for reflex_components_ui.components.radio_cards."""
 
-import itertools
 from collections.abc import Callable
 from typing import Any
 
 import pytest
-from reflex_components_ui.components import _group
 from reflex_components_ui.plugin import UIPlugin
 
 import reflex as rx
@@ -577,24 +575,29 @@ def test_radio_cards_unknown_variant(ui_plugin: UIPlugin):
     )
 
 
-def test_radio_cards_without_a_name_take_one_from_use_id(
-    ui_plugin: UIPlugin, monkeypatch: pytest.MonkeyPatch
-):
-    """Cards without a name name their inputs from useId, in a component of their own; a given name is kept."""
-    monkeypatch.setattr(_group, "_names", itertools.count(3))
+def test_radio_cards_without_a_name_are_named_by_their_scope(ui_plugin: UIPlugin):
+    """Cards without a name put their items under the scope that names them; a given name is kept."""
     cards = rx.ui.radio_cards
-    groups = (
-        cards.root(cards.item("Tea", value="tea")),
-        cards.root(cards.item("Tea", value="tea"), name="drink"),
-    )
+    unnamed = cards.root(cards.item("Tea", value="tea"))
+    named = cards.root(cards.item("Tea", value="tea"), name="drink")
+    scope = unnamed.children[0]
+    radio = scope.children[0].children[0]
     assert [
-        (
-            [str(hook) for hook in group.add_hooks()],
-            group._memoization_mode.recursive,
-            group._name._js_expr,  # pyright: ignore[reportAttributeAccessIssue]
-        )
-        for group in groups
+        (scope.tag, scope.library),
+        (radio.tag, radio.library),
+        radio.render()["props"],
     ] == [
-        (["const rx_radio_cards_name_3 = useId();"], False, "rx_radio_cards_name_3"),
-        ([], True, '"drink"'),
+        ("ReflexUIRadioName", "$/reflex-ui/radio-name.js"),
+        ("ReflexUIRadioInput", "$/reflex-ui/radio-name.js"),
+        ["className:sx_8e51139181_c", 'type:"radio"', 'value:"tea"'],
+    ]
+    named_radio = named.children[0].children[0]
+    assert [named_radio.tag, named_radio.render()["props"]] == [
+        "input",
+        [
+            "className:sx_8e51139181_c",
+            'name:"drink"',
+            'type:"radio"',
+            'value:"tea"',
+        ],
     ]

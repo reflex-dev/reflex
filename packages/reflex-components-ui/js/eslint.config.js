@@ -53,6 +53,23 @@ const NO_COMPONENTS = {
   ],
 };
 
+// The rule for the one module of `src` that renders elements: the context
+// that names the radio buttons of a group given no name, from React's
+// `useId`, for each group rendered. It names native inputs and does nothing
+// else, so `createElement` is all it is allowed beyond the hooks.
+const RADIO_NAME_COMPONENTS = {
+  paths: NO_COMPONENTS.paths.map((path) =>
+    "importNames" in path
+      ? {
+          ...path,
+          importNames: path.importNames.filter(
+            (name) => name !== "createElement",
+          ),
+        }
+      : path,
+  ),
+};
+
 export default [
   js.configs.recommended,
   {
@@ -88,6 +105,10 @@ export default [
       "@stylexjs/valid-shorthands": "error",
       "@stylexjs/valid-styles": "error",
     },
+  },
+  {
+    files: ["src/radio-name.js"],
+    rules: { "no-restricted-imports": ["error", RADIO_NAME_COMPONENTS] },
   },
   {
     // The build files at the top of `src` run in node.
