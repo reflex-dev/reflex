@@ -9,6 +9,7 @@ prefixed case for both dev and prod modes via ``app_harness_env``.
 from __future__ import annotations
 
 import json
+import secrets
 from collections.abc import Generator
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -116,6 +117,9 @@ def backend_path_app(
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
+        # Sessions survive a backend restart only with a configured key, as
+        # in a deployment. A generated key lasts one `reflex run`.
+        mp.setenv("REFLEX_SECRET_KEY", secrets.token_hex(32))
         mp.setenv("REFLEX_UPLOADED_FILES_DIR", str(tmp_path_factory.mktemp("uploads")))
         if backend_path:
             mp.setenv("REFLEX_BACKEND_PATH", backend_path)
