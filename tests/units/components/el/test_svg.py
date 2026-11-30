@@ -197,7 +197,6 @@ def test_presentation_props_render_as_attributes():
         Marker,
         Mask,
         Path,
-        Pattern,
         Polygon,
         Polyline,
         Rect,
@@ -231,6 +230,18 @@ def test_presentation_props(element: type[SvgPresentationProps]):
         ],
         "children": [],
     }
+
+
+def test_pattern_transform():
+    """A pattern applies a transform as its patternTransform, the attribute browsers read."""
+    pattern = Pattern.create(fill="none", transform="scale(2)").render()
+    assert pattern == {
+        "name": '"pattern"',
+        "props": ['fill:"none"', 'patternTransform:"scale(2)"'],
+        "children": [],
+    }
+    with pytest.raises(ValueError, match="not both"):
+        Pattern.create(transform="scale(2)", pattern_transform="rotate(45)")
 
 
 def test_responsive_presentation_props_style_the_element():

@@ -788,6 +788,30 @@ class Pattern(SvgPresentationProps):
 
     href: Var[str] = field(doc="Reference to another pattern to inherit from.")
 
+    @classmethod
+    def create(cls, *children, **props) -> Component:
+        """Create the pattern, applying a transform as its patternTransform.
+
+        Browsers ignore a transform attribute on a pattern.
+
+        Args:
+            *children: The children of the component.
+            **props: The props of the component.
+
+        Returns:
+            The component.
+
+        Raises:
+            ValueError: If both transform and pattern_transform are given.
+        """
+        transform = props.get("transform")
+        if transform is not None and not isinstance(transform, (list, Breakpoints)):
+            if "pattern_transform" in props:
+                msg = "Pass a pattern's transform as transform or pattern_transform, not both."
+                raise ValueError(msg)
+            props["pattern_transform"] = props.pop("transform")
+        return super().create(*children, **props)
+
 
 class ClipPath(SvgPresentationProps):
     """The SVG clipPath component for defining clipping paths."""
