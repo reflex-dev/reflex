@@ -1,1 +1,1 @@
-Prevent Redis state managers from accumulating idle locks after local state leases end.
+With `REFLEX_OPLOCK_ENABLED`, Redis state managers no longer keep a lock in memory for every token after its local state lease ends.
