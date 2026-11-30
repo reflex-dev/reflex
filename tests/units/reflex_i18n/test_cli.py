@@ -1,8 +1,11 @@
 """Tests for the reflex i18n CLI helpers and command discovery."""
 
+import asyncio
+import dataclasses
 import logging
 import sys
 import types
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,21 +17,29 @@ from reflex_base.utils import log
 from reflex_base.utils.exceptions import ConfigError
 from reflex_i18n import I18nPlugin
 from reflex_i18n.cli import (
+    DraftStats,
     LocaleStats,
     _app_source_dir,
     _catalog_stats,
+    _incomplete_messages,
     _report,
     _resolve_plugin,
     _write_catalog,
     check_command,
+    draft_translations,
     extract_catalog,
     extract_command,
     i18n_cli,
     init_command,
     merge_into_locale,
     scan_sources,
+    translate_command,
 )
 from reflex_i18n.config import set_active_i18n_config
+from reflex_i18n.machine_translation import (
+    MachineTranslationError,
+    PrefixTranslationProvider,
+)
 from reflex_i18n.registry import MessageKey
 
 
@@ -290,7 +301,7 @@ def test_locale_stats_incomplete():
 
 def test_cli_group_registered():
     # The command group and its subcommands are wired up.
-    assert set(i18n_cli.commands) == {"extract", "init", "check"}
+    assert set(i18n_cli.commands) == {"extract", "init", "translate", "check"}
 
 
 def test_cli_group_discovered_by_reflex():
@@ -305,7 +316,9 @@ def test_cli_group_discovered_by_reflex():
     assert "i18n" in cli.list_commands(ctx)
 
 
-@pytest.mark.parametrize("command", [extract_command, init_command, check_command])
+@pytest.mark.parametrize(
+    "command", [extract_command, init_command, translate_command, check_command]
+)
 def test_commands_are_click_commands(command):
     import click
 
@@ -742,7 +755,12 @@ def test_plugin_rejects_unknown_catalog_locations():
     )
 
 
-def test_extraction_leaves_a_catalog_alone_when_no_message_changes(tmp_path: Path):
+def test_extraction_keeps_a_catalogs_header(tmp_path: Path):
+    """Only the template records when it was extracted.
+
+    A translation tool stamps the revision date on the line below, so a header
+    changed by both an extraction and a translator conflicts on every merge.
+    """
     import datetime
 
     app_dir = tmp_path / "myapp"
@@ -768,10 +786,14 @@ def test_extraction_leaves_a_catalog_alone_when_no_message_changes(tmp_path: Pat
         ]
         return header
 
-    assert extract(1) == '"POT-Creation-Date: 2026-11-01 00:00+0000\\n"'
-    assert extract(2) == '"POT-Creation-Date: 2026-11-01 00:00+0000\\n"'
+    first = extract(1)
+    assert extract(2) == first
     (app_dir / "app.py").write_text('x = _("Server hello again")\n', encoding="utf-8")
-    assert extract(3) == '"POT-Creation-Date: 2026-11-03 00:00+0000\\n"'
+    assert extract(3) == first
+    with po_path.open("rb") as f:
+        assert [message.id for message in read_po(f) if message.id] == [
+            "Server hello again"
+        ]
 
 
 def test_catalog_write_ignores_only_the_header_creation_date(tmp_path: Path):
@@ -784,3 +806,244 @@ def test_catalog_write_ignores_only_the_header_creation_date(tmp_path: Path):
         catalog.add(f"Built\nPOT-Creation-Date: {build}")
         _write_catalog(catalog, po_path)
     assert '"POT-Creation-Date: 2"' in po_path.read_text(encoding="utf-8")
+
+
+@dataclasses.dataclass
+class _AnsweringProvider:
+    """Translates by a fixed table and records what it was asked."""
+
+    answers: dict[str, str]
+    calls: list[tuple[list[str], str, str]] = dataclasses.field(default_factory=list)
+
+    async def translate(
+        self, texts: Sequence[str], *, source: str, target: str
+    ) -> list[str]:
+        self.calls.append((list(texts), source, target))
+        return [self.answers[text] for text in texts]
+
+
+async def test_draft_translations_fills_only_missing_entries_flagged_fuzzy():
+    from babel.messages.catalog import Catalog
+
+    catalog = Catalog(locale="de")
+    catalog.add("Refill")
+    catalog.add("Removal", "Entnahme")
+    catalog.add("Show your ID", "Ausweis zeigen", flags=["fuzzy"])
+    catalog.add("Imprint", "", flags=["read-only"])
+    catalog.add(("{count} item", "{count} items"), ("", ""))
+    catalog.add(("{count} slot", "{count} slots"), ("{count} Fach", ""))
+
+    stats = await draft_translations(
+        catalog, PrefixTranslationProvider(), source="en", locale="de"
+    )
+
+    assert stats == DraftStats("de", drafted=3)
+    strings = {
+        message.id: (message.string, message.fuzzy) for message in catalog if message.id
+    }
+    assert strings == {
+        "Refill": ("[de] Refill", True),
+        "Removal": ("Entnahme", False),
+        "Show your ID": ("Ausweis zeigen", True),
+        "Imprint": ("", False),
+        ("{count} item", "{count} items"): (
+            ("[de] {count} item", "[de] {count} items"),
+            True,
+        ),
+        ("{count} slot", "{count} slots"): (
+            ("{count} Fach", "[de] {count} slots"),
+            True,
+        ),
+    }
+
+
+async def test_draft_translations_asks_once_per_text():
+    from babel.messages.catalog import Catalog
+
+    catalog = Catalog(locale="de")
+    catalog.add("Save")
+    catalog.add("Save", context="verb")
+    provider = _AnsweringProvider({"Save": "Speichern"})
+
+    await draft_translations(catalog, provider, source="en", locale="de")
+
+    assert provider.calls == [(["Save"], "en", "de")]
+    assert [message.string for message in catalog if message.id] == [
+        "Speichern",
+        "Speichern",
+    ]
+
+
+async def test_draft_translations_fills_a_single_plural_form_from_the_plural():
+    from babel.messages.catalog import Catalog
+
+    catalog = Catalog(locale="zh_Hant")
+    catalog.add(("{count} item", "{count} items"), ("",))
+
+    await draft_translations(
+        catalog, PrefixTranslationProvider(), source="en", locale="zh-Hant"
+    )
+
+    assert catalog.get("{count} item").string == ("[zh-Hant] {count} items",)  # pyright: ignore[reportOptionalMemberAccess]
+
+
+async def test_draft_translations_leaves_out_a_draft_that_changes_a_placeholder():
+    from babel.messages.catalog import Catalog
+
+    catalog = Catalog(locale="de")
+    catalog.add("Hello, {name}!")
+    catalog.add("{count} left")
+    provider = _AnsweringProvider({
+        "Hello, {name}!": "Hallo, {Name}!",
+        "{count} left": "{count} übrig",
+    })
+
+    stats = await draft_translations(catalog, provider, source="en", locale="de")
+
+    assert stats == DraftStats("de", drafted=1, rejected=["Hello, {name}!"])
+    hello = catalog.get("Hello, {name}!")
+    assert hello is not None
+    assert (hello.string, hello.fuzzy) == (None, False)
+
+
+async def test_draft_translations_rejects_a_wrong_number_of_translations():
+    from babel.messages.catalog import Catalog
+
+    class _Short:
+        async def translate(
+            self, texts: Sequence[str], *, source: str, target: str
+        ) -> list[str]:
+            return []
+
+    catalog = Catalog(locale="de")
+    catalog.add("Refill")
+
+    with pytest.raises(MachineTranslationError):
+        await draft_translations(catalog, _Short(), source="en", locale="de")
+
+
+def test_translate_drafts_and_check_lists_what_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    from click.testing import CliRunner
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path / "src"))
+    package_dir = _write_package(
+        tmp_path / "src",
+        'from reflex_i18n import N_\nA = N_("Refill")\nB = N_("Removal")\n',
+    ).resolve()
+    po_path = package_dir / "locales" / "de.po"
+    runner = CliRunner()
+    assert runner.invoke(i18n_cli, ["init", "de", "--package", "mylib"]).exit_code == 0
+
+    result = runner.invoke(i18n_cli, ["translate", "--package", "mylib"])
+    assert result.exit_code == 1
+    assert result.output == (
+        "Error: No machine translation configured. Add a provider as "
+        "I18nPlugin(machine_translation=...) in rxconfig.py.\n"
+    )
+
+    plugin = I18nPlugin(
+        locales=["en", "de"], machine_translation=PrefixTranslationProvider()
+    )
+    monkeypatch.setattr(get_config(), "plugins", [plugin])
+    try:
+        result = runner.invoke(
+            i18n_cli, ["translate", "--package", "mylib", "--locale", "fr"]
+        )
+        assert result.exit_code == 1
+        assert result.output == (
+            f"Error: No catalog for 'fr' in {package_dir / 'locales'}.\n"
+        )
+
+        result = runner.invoke(i18n_cli, ["translate", "--package", "mylib"])
+        assert result.exit_code == 0, result.output
+        with po_path.open("rb") as f:
+            drafts = {m.id: (m.string, m.fuzzy) for m in read_po(f) if m.id}
+        assert drafts == {
+            "Refill": ("[de] Refill", True),
+            "Removal": ("[de] Removal", True),
+        }
+
+        po_path.write_text(
+            po_path.read_text(encoding="utf-8").replace(
+                '#, fuzzy\nmsgid "Removal"', 'msgid "Removal"'
+            ),
+            encoding="utf-8",
+        )
+        caplog.set_level(logging.INFO)
+        result = runner.invoke(i18n_cli, ["check", "--package", "mylib"])
+    finally:
+        set_active_i18n_config(None)
+
+    assert result.exit_code == 1
+    assert result.output == (
+        "Error: Some locales have untranslated or fuzzy messages: translate "
+        "them, and remove a fuzzy entry's flag once its translation is right. "
+        "`reflex i18n translate` drafts the missing ones.\n"
+    )
+    assert "    fuzzy: 'Refill'" in caplog.messages
+    assert "    fuzzy: 'Removal'" not in caplog.messages
+
+
+@dataclasses.dataclass
+class _LoopRecordingProvider:
+    """Prefixes like the stand-in and records the event loop of every call."""
+
+    loops: set[asyncio.AbstractEventLoop] = dataclasses.field(default_factory=set)
+
+    async def translate(
+        self, texts: Sequence[str], *, source: str, target: str
+    ) -> list[str]:
+        self.loops.add(asyncio.get_running_loop())
+        return [f"[{target}] {text}" for text in texts]
+
+
+def test_translate_drafts_every_locale_in_one_event_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A provider keeping an async client needs the loop it was first used in."""
+    from click.testing import CliRunner
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path / "src"))
+    package_dir = _write_package(
+        tmp_path / "src", 'from reflex_i18n import N_\nA = N_("Refill")\n'
+    ).resolve()
+    runner = CliRunner()
+    for locale in ("de", "fr"):
+        result = runner.invoke(i18n_cli, ["init", locale, "--package", "mylib"])
+        assert result.exit_code == 0, result.output
+    provider = _LoopRecordingProvider()
+    plugin = I18nPlugin(locales=["en", "de", "fr"], machine_translation=provider)
+    monkeypatch.setattr(get_config(), "plugins", [plugin])
+    try:
+        result = runner.invoke(i18n_cli, ["translate", "--package", "mylib"])
+    finally:
+        set_active_i18n_config(None)
+
+    assert result.exit_code == 0, result.output
+    assert len(provider.loops) == 1
+    drafts = {}
+    for locale in ("de", "fr"):
+        with (package_dir / "locales" / f"{locale}.po").open("rb") as f:
+            drafts[locale] = [(m.id, m.string) for m in read_po(f) if m.id]
+    assert drafts == {
+        "de": [("Refill", "[de] Refill")],
+        "fr": [("Refill", "[fr] Refill")],
+    }
+
+
+def test_check_lists_at_most_ten_messages():
+    from babel.messages.catalog import Catalog
+
+    catalog = Catalog(locale="de")
+    for index in range(12):
+        catalog.add(f"Message {index}")
+    catalog.add("Save", "Speichern", flags=["fuzzy"], context="verb")
+
+    lines = _incomplete_messages(catalog)
+
+    assert lines[:2] == ["    missing: 'Message 0'", "    missing: 'Message 1'"]
+    assert lines[10:] == ["    ... and 3 more"]

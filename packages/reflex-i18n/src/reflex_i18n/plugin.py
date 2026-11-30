@@ -43,6 +43,7 @@ from .config import (
     get_active_catalog_dirs,
     set_active_i18n_config,
 )
+from .machine_translation import MachineTranslationProvider
 from .registry import collected_messages, format_message_list, untranslated_messages
 from .routing import (
     PathPrefixRouting,
@@ -332,6 +333,8 @@ class I18nPlugin(Plugin):
     catalog_width: int = 76
     catalog_locations: CatalogLocations = "line"
     content_locale: str | None = None
+    # Drafts missing translations for ``reflex i18n translate``.
+    machine_translation: MachineTranslationProvider | None = None
     # The validated configuration built from the fields above.
     _i18n_config: I18nConfig = dataclasses.field(init=False, repr=False, compare=False)
     # The app's absolute catalog directory, resolved when the config was activated.

@@ -1,4 +1,4 @@
-"""The ``reflex i18n`` command group: extract, init, and check catalogs.
+"""The ``reflex i18n`` command group: extract, init, translate and check catalogs.
 
 Registered lazily as ``reflex i18n`` by ``reflex.reflex`` when this package is
 installed.
@@ -7,6 +7,7 @@ installed.
 from __future__ import annotations
 
 import ast
+import asyncio
 import dataclasses
 import io
 import logging
@@ -15,7 +16,7 @@ import re
 import sys
 from collections.abc import Collection, Iterator, Sequence
 from pathlib import Path
-from typing import IO, TYPE_CHECKING
+from typing import IO, TYPE_CHECKING, Literal
 
 import click
 from reflex_base.config import get_config
@@ -24,11 +25,16 @@ from reflex_base.utils import log
 
 from .catalog import is_left_untranslated, is_translated, new_catalog, read_po_file
 from .config import PACKAGE_CATALOG_DIR, find_package_dir, validate_locale
+from .machine_translation import (
+    MachineTranslationError,
+    MachineTranslationProvider,
+    keeps_placeholders,
+)
 from .plugin import I18nPlugin
-from .registry import MessageKey, collected_messages
+from .registry import MessageKey, capped_lines, collected_messages
 
 if TYPE_CHECKING:
-    from babel.messages.catalog import Catalog
+    from babel.messages.catalog import Catalog, Message
     from babel.messages.extract import _ExtractionResult, _PyOptions
 
 logger = logging.getLogger(__name__)
@@ -124,22 +130,20 @@ def _resolve_plugin() -> I18nPlugin:
     return plugin
 
 
-def _extract_template() -> tuple[I18nPlugin, Catalog, Path]:
+def _extract_template() -> Catalog:
     """Dry-compile the app and extract every message into a template catalog.
 
     Returns:
-        The plugin, the extracted template, and the catalog directory.
+        The extracted template.
     """
     from reflex.utils import prerequisites
 
     prerequisites.get_compiled_app(dry_run=True, use_rich=False)
-    plugin = _resolve_plugin()
-    template = extract_catalog(
+    return extract_catalog(
         _app_source_dir(),
         collected_messages(),
-        [_package_dir(package) for package in plugin.catalog_packages],
+        [_package_dir(package) for package in _resolve_plugin().catalog_packages],
     )
-    return plugin, template, Path.cwd() / plugin.catalog_dir
 
 
 def _package_dir(package: str) -> Path:
@@ -411,8 +415,26 @@ def _singular(message_id: str | Sequence[str]) -> str:
     return message_id if isinstance(message_id, str) else message_id[0]
 
 
+def _read_catalog(po_path: Path, locale: str) -> Catalog:
+    """A locale's catalog as its ``.po`` file holds it, or an empty one.
+
+    Args:
+        po_path: The locale's ``.po`` file path, which need not exist yet.
+        locale: The locale identifier.
+
+    Returns:
+        The catalog.
+    """
+    return read_po_file(po_path, locale) if po_path.exists() else new_catalog(locale)
+
+
 def _merged_catalog(template: Catalog, po_path: Path, locale: str) -> Catalog:
     """A locale's catalog with the template merged in, its translations kept.
+
+    The header keeps its creation date, as ``pybabel update
+    --ignore-pot-creation-date`` does: only the template records the
+    extraction, so a new message touches no header line a translation tool,
+    which stamps the revision date next to it, edits as well.
 
     Args:
         template: The freshly extracted message template.
@@ -422,8 +444,8 @@ def _merged_catalog(template: Catalog, po_path: Path, locale: str) -> Catalog:
     Returns:
         The merged catalog.
     """
-    catalog = read_po_file(po_path, locale) if po_path.exists() else new_catalog(locale)
-    catalog.update(template)
+    catalog = _read_catalog(po_path, locale)
+    catalog.update(template, update_creation_date=False)
     return catalog
 
 
@@ -490,13 +512,58 @@ def _catalog_stats(catalog: Catalog, locale: str) -> LocaleStats:
     for message in catalog:
         if not message.id:  # the header entry
             continue
-        if message.fuzzy:
+        status = _message_status(message)
+        if status == "fuzzy":
             stats.fuzzy += 1
-        elif is_left_untranslated(message):
+        elif status == "left_untranslated":
             stats.left_untranslated += 1
-        elif not is_translated(message):
+        elif status == "missing":
             stats.missing += 1
     return stats
+
+
+MessageStatus = Literal["translated", "missing", "fuzzy", "left_untranslated"]
+
+
+def _message_status(message: Message) -> MessageStatus:
+    """Whether a catalog entry is translated, and if not, why.
+
+    Args:
+        message: The catalog entry.
+
+    Returns:
+        ``fuzzy`` for an entry flagged for review, ``left_untranslated`` for
+        one flagged read-only, ``missing`` for one lacking a form, else
+        ``translated``.
+    """
+    if message.fuzzy:
+        return "fuzzy"
+    if is_left_untranslated(message):
+        return "left_untranslated"
+    if not is_translated(message):
+        return "missing"
+    return "translated"
+
+
+def _incomplete_messages(catalog: Catalog) -> list[str]:
+    """List a catalog's missing and fuzzy messages for the console, at most ten.
+
+    Args:
+        catalog: The catalog to inspect.
+
+    Returns:
+        One indented line per message, then a count of the ones left out.
+    """
+    return capped_lines(
+        [
+            f"    {status}: {_singular(message.id)!r}"
+            + (f" (context {message.context!r})" if message.context else "")
+            for message in catalog
+            if message.id
+            and (status := _message_status(message)) in ("missing", "fuzzy")
+        ],
+        "    ",
+    )
 
 
 def _report(stats: LocaleStats, *, is_source: bool = False) -> None:
@@ -547,34 +614,48 @@ def _app_source_dir() -> Path:
     return Path.cwd() / config.app_name
 
 
-def _managed_catalogs(
-    package: str | None,
-) -> tuple[Catalog, Path, tuple[str, ...], str | None]:
-    """The catalogs a command manages: the app's, or a package's own.
+def _catalog_set(package: str | None) -> tuple[Path, tuple[str, ...], str | None]:
+    """Where a command's catalogs are: the app's, or a package's own.
 
     Args:
         package: The package whose catalogs to manage, or None for the app's.
 
     Returns:
-        The message template, the catalog directory, the locales it holds
-        catalogs for, and the source locale (the app's default; a package has
-        no source catalog).
+        The catalog directory, the locales it holds catalogs for, and the
+        source locale (the app's default; a package has no source catalog).
 
     Raises:
         click.ClickException: If a package catalog is not named after a locale.
     """
     if package is None:
-        plugin, template, catalog_dir = _extract_template()
-        return template, catalog_dir, tuple(plugin.locales), plugin.default_locale
-    package_dir = _package_dir(package)
-    catalog_dir = package_dir / PACKAGE_CATALOG_DIR
+        plugin = _resolve_plugin()
+        catalog_dir = Path.cwd() / plugin.catalog_dir
+        return catalog_dir, tuple(plugin.locales), plugin.default_locale
+    catalog_dir = _package_dir(package) / PACKAGE_CATALOG_DIR
     locales = tuple(sorted(path.stem for path in catalog_dir.glob("*.po")))
     for locale in locales:
         try:
             validate_locale(locale)
         except ValueError as exc:
             raise click.ClickException(str(exc)) from exc
-    return scan_sources(package_dir), catalog_dir, locales, None
+    return catalog_dir, locales, None
+
+
+def _managed_catalogs(
+    package: str | None,
+) -> tuple[Catalog, Path, tuple[str, ...], str | None]:
+    """The catalogs a command manages, with the message template they follow.
+
+    Args:
+        package: The package whose catalogs to manage, or None for the app's.
+
+    Returns:
+        The message template, then what :func:`_catalog_set` returns.
+    """
+    template = (
+        _extract_template() if package is None else scan_sources(_package_dir(package))
+    )
+    return template, *_catalog_set(package)
 
 
 @click.group()
@@ -665,9 +746,201 @@ def check_command(package: str | None):
         catalog = _merged_catalog(template, catalog_dir / f"{locale}.po", locale)
         stats = _catalog_stats(catalog, locale)
         _report(stats)
-        incomplete = incomplete or stats.incomplete
+        if stats.incomplete:
+            incomplete = True
+            for line in _incomplete_messages(catalog):
+                logger.warning(line)
 
     if incomplete:
-        msg = "Some locales have untranslated or fuzzy messages."
+        msg = (
+            "Some locales have untranslated or fuzzy messages: translate them, "
+            "and remove a fuzzy entry's flag once its translation is right."
+        )
+        plugin = get_plugin(I18nPlugin)
+        if plugin is not None and plugin.machine_translation is not None:
+            msg += " `reflex i18n translate` drafts the missing ones."
         raise click.ClickException(msg)
     logger.log(log.SUCCESS, "All locales are complete.")
+
+
+def _forms(message: Message) -> tuple[str, ...]:
+    """A message's source texts: its id, and its plural if it has one.
+
+    Args:
+        message: The catalog entry.
+
+    Returns:
+        The singular, then the plural.
+    """
+    return (message.id,) if isinstance(message.id, str) else tuple(message.id)
+
+
+@dataclasses.dataclass
+class DraftStats:
+    """What ``reflex i18n translate`` did to a locale's catalog."""
+
+    locale: str
+    drafted: int = 0
+    # Drafts that changed a placeholder, so were left out.
+    rejected: list[str] = dataclasses.field(default_factory=list)
+
+
+async def draft_translations(
+    catalog: Catalog,
+    provider: MachineTranslationProvider,
+    *,
+    source: str,
+    locale: str,
+) -> DraftStats:
+    """Fill a catalog's missing translations with machine drafts, flagged fuzzy.
+
+    A fuzzy entry is someone's to review already and one flagged read-only is
+    untranslated on purpose, so both stay as they are. A plural fills its
+    first form from the singular and the others from the plural (its only
+    form, in a language with one). A draft that loses or invents a placeholder
+    is left out.
+
+    Args:
+        catalog: The locale's catalog, changed in place.
+        provider: The machine translation provider.
+        source: The language the message ids are written in.
+        locale: The catalog's locale, the language to translate into.
+
+    Returns:
+        The number of drafts, and the messages whose drafts were left out.
+
+    Raises:
+        MachineTranslationError: When the provider fails, or answers with
+            another number of translations than it was asked for.
+    """
+    entries = [
+        message
+        for message in catalog
+        if message.id and _message_status(message) == "missing"
+    ]
+    texts = list(dict.fromkeys(text for message in entries for text in _forms(message)))
+    stats = DraftStats(locale=locale)
+    if not texts:
+        return stats
+    translations = await provider.translate(texts, source=source, target=locale)
+    if len(translations) != len(texts):
+        msg = f"Asked for {len(texts)} translations, got {len(translations)}."
+        raise MachineTranslationError(msg)
+    drafts = dict(zip(texts, translations, strict=True))
+    for message in entries:
+        forms = _forms(message)
+        if not all(keeps_placeholders(text, drafts[text]) for text in forms):
+            stats.rejected.append(forms[0])
+            continue
+        if len(forms) == 1:
+            message.string = drafts[forms[0]]
+        else:
+            singular, plural = forms
+            existing = list(message.string) if message.string else []
+            existing += [""] * (catalog.num_plurals - len(existing))
+            message.string = tuple(
+                string
+                or drafts[singular if index == 0 and len(existing) > 1 else plural]
+                for index, string in enumerate(existing)
+            )
+        message.flags.add("fuzzy")
+        stats.drafted += 1
+    return stats
+
+
+@i18n_cli.command(name="translate")
+@click.option(
+    "--locale",
+    "only_locales",
+    multiple=True,
+    help="Draft only this locale's catalog; repeat for several. Default: all.",
+)
+@click.option(
+    "--source",
+    default=None,
+    help=(
+        "The language the message ids are written in. Default: the "
+        "I18nPlugin's default_locale."
+    ),
+)
+@_PACKAGE_OPTION
+def translate_command(
+    only_locales: tuple[str, ...], source: str | None, package: str | None
+):
+    """Draft the missing translations with the configured machine translation.
+
+    Run it after ``reflex i18n extract``. The drafts are flagged fuzzy, so
+    ``reflex i18n check`` fails until someone reviewed each one and removed
+    its flag.
+
+    Args:
+        only_locales: The locales to draft, or all of them.
+        source: The language of the message ids, or the plugin's default.
+        package: The package whose catalogs to draft, or None for the app's.
+
+    Raises:
+        ClickException: If no provider is configured, a locale has no
+            catalog, or the provider fails.
+    """
+    catalog_dir, locales, _ = _catalog_set(package)
+    plugin = get_plugin(I18nPlugin)
+    if plugin is None or plugin.machine_translation is None:
+        msg = (
+            "No machine translation configured. Add a provider as "
+            "I18nPlugin(machine_translation=...) in rxconfig.py."
+        )
+        raise click.ClickException(msg)
+    provider = plugin.machine_translation
+    source = source or plugin.default_locale
+    for locale in only_locales:
+        if locale not in locales:
+            msg = f"No catalog for {locale!r} in {catalog_dir}."
+            raise click.ClickException(msg)
+
+    targets = [locale for locale in only_locales or locales if locale != source]
+    # One event loop for every locale, so a provider may keep its async client.
+    if asyncio.run(_draft_catalogs(provider, catalog_dir, targets, source)):
+        logger.log(
+            log.SUCCESS,
+            "Drafts written, flagged fuzzy: review them and remove the flag.",
+        )
+
+
+async def _draft_catalogs(
+    provider: MachineTranslationProvider,
+    catalog_dir: Path,
+    locales: Sequence[str],
+    source: str,
+) -> int:
+    """Draft and write the missing translations of each locale's catalog.
+
+    Args:
+        provider: The machine translation provider.
+        catalog_dir: The directory holding the ``{locale}.po`` catalogs.
+        locales: The locales to draft.
+        source: The language the message ids are written in.
+
+    Returns:
+        The number of drafts written.
+
+    Raises:
+        ClickException: If the provider fails.
+    """
+    drafted = 0
+    for locale in locales:
+        po_path = catalog_dir / f"{locale}.po"
+        catalog = _read_catalog(po_path, locale)
+        try:
+            stats = await draft_translations(
+                catalog, provider, source=source, locale=locale
+            )
+        except MachineTranslationError as exc:
+            msg = f"Machine translation into {locale!r} failed: {exc}"
+            raise click.ClickException(msg) from exc
+        if stats.drafted:
+            _write_catalog(catalog, po_path)
+        drafted += stats.drafted
+        logger.info(f"  {locale}: {stats.drafted} drafted")
+        for message in stats.rejected:
+            logger.warning(f"    left out, it changed a placeholder: {message!r}")
+    return drafted

@@ -586,7 +586,7 @@ You don't write these by hand — the CLI generates and maintains them.
 
 ## The `reflex i18n` CLI
 
-Once the plugin is configured, three commands manage your catalogs:
+Once the plugin is configured, four commands manage your catalogs:
 
 ```bash
 # Scan the app for rx.t and gettext calls and update every locale's .po file
@@ -597,8 +597,13 @@ reflex i18n extract
 # Create a fresh catalog for a new locale.
 reflex i18n init es
 
+# Draft the missing translations by machine, flagged fuzzy for review
+# (needs a machine translation provider, see below).
+reflex i18n translate
+
 # Fail (non-zero exit) if any non-default locale has untranslated or fuzzy
-# messages (the default locale holds the source msgids). Useful as a CI check.
+# messages (the default locale holds the source msgids), listing them.
+# Useful as a CI check.
 reflex i18n check
 ```
 
@@ -639,7 +644,43 @@ I18nPlugin(
 ```
 
 A translation tool writing the same catalogs should use the same wrapping
-(Weblate: the component's "Long lines wrapping" setting).
+(Weblate: the component's "Long lines wrapping" setting). `extract` leaves a
+`.po` file's header as it is, only `messages.pot` records when messages were
+extracted, so a new message never conflicts with the revision date a
+translation tool stamps into the header.
+
+### Machine translation drafts
+
+`reflex i18n translate` fills each catalog's missing translations with drafts
+from a machine translation provider, configured on the plugin:
+
+```python
+class MyTranslationService:
+    async def translate(self, texts, *, source, target):
+        # Ask your translation service; one translation per text, in order.
+        return await my_service.translate(texts, source=source, target=target)
+
+
+I18nPlugin(
+    locales=["en", "de"],
+    machine_translation=MyTranslationService(),
+)
+```
+
+Run it after `extract`. Every draft is flagged fuzzy, so `check` keeps failing
+until someone has read it, corrected it where needed and removed the flag:
+the translation ships with the change, and a person has seen it. Entries that
+are fuzzy already or flagged `read-only` stay as they are, and a draft that
+loses or changes a `{name}` placeholder is left out and reported. `--locale de`
+drafts one locale only, `--source` names the language of the msgids if it is
+not the plugin's `default_locale`.
+
+A provider is any object with an async
+`translate(texts, *, source, target) -> list[str]` method that raises
+`rx.i18n.MachineTranslationError` when it fails
+(`rx.i18n.MachineTranslationProvider` is the protocol).
+`rx.i18n.PrefixTranslationProvider` marks texts as `[de] Text` instead, for
+tests and demos.
 
 ## Translating a library
 

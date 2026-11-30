@@ -13,7 +13,11 @@ worker), so entries never outlive the source they were collected from.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import NamedTuple
+
+# The most lines a console listing of messages shows.
+_LISTED_LINES = 10
 
 # gettext's msgctxt separator, used to build unique catalog keys.
 CONTEXT_SEPARATOR = "\x04"
@@ -109,7 +113,7 @@ def untranslated_messages() -> tuple[MessageKey, ...]:
     return tuple(_untranslated)
 
 
-def format_message_list(keys: tuple[MessageKey, ...] | list[MessageKey]) -> str:
+def format_message_list(keys: Sequence[MessageKey]) -> str:
     """List messages for a console warning, at most ten of them.
 
     Args:
@@ -118,10 +122,23 @@ def format_message_list(keys: tuple[MessageKey, ...] | list[MessageKey]) -> str:
     Returns:
         One indented line per message, then a count of the ones left out.
     """
-    lines = [f"  {key.message!r}" for key in keys[:10]]
-    if len(keys) > 10:
-        lines.append(f"  ... and {len(keys) - 10} more")
-    return "\n".join(lines)
+    return "\n".join(capped_lines([f"  {key.message!r}" for key in keys], "  "))
+
+
+def capped_lines(lines: Sequence[str], indent: str) -> list[str]:
+    """Cut a console listing to its first ten lines.
+
+    Args:
+        lines: The lines to list.
+        indent: The indent of the count line.
+
+    Returns:
+        The first ten lines, then a count of the ones left out.
+    """
+    shown = list(lines[:_LISTED_LINES])
+    if len(lines) > _LISTED_LINES:
+        shown.append(f"{indent}... and {len(lines) - _LISTED_LINES} more")
+    return shown
 
 
 def clear_messages() -> None:

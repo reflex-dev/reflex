@@ -27,6 +27,11 @@ from .format import currency, language_name, number, percent, weekday
 from .format import date as date
 from .format import datetime as datetime
 from .format import time as time
+from .machine_translation import (
+    MachineTranslationError,
+    MachineTranslationProvider,
+    PrefixTranslationProvider,
+)
 from .nav import (
     alternate_url,
     language_switcher,
@@ -87,7 +92,10 @@ __all__ = [
     "I18nConfig",
     "I18nPlugin",
     "I18nState",
+    "MachineTranslationError",
+    "MachineTranslationProvider",
     "PathPrefixRouting",
+    "PrefixTranslationProvider",
     "active_i18n_config",
     "alternate_url",
     "configured_locales",

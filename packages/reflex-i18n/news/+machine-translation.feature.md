@@ -1,0 +1,1 @@
+`reflex i18n translate` drafts the catalogs' missing translations with the machine translation provider configured as `I18nPlugin(machine_translation=...)` (`rx.i18n.MachineTranslationProvider`), flagged fuzzy for review, and `reflex i18n check` lists the messages it fails on.
