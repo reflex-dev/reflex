@@ -43,7 +43,7 @@ function Component() {
 
 
   return (
-    jsx(Fragment,{},jsx("main",{},jsx("section",{className:sx_7e30cd30d8_c},"ruby"),jsx("section",{className:sx_7e30cd30d8_c},"again"),jsx("div",{className:sx_f17eb59c2d_c},"jade")),jsx("title",{}," | Index"),jsx("meta",{content:"",property:"og:image"},))
+    jsx(Fragment,{},jsx("main",{},jsx("section",{className:sx_7e30cd30d8_c},"ruby"),jsx("section",{className:sx_7e30cd30d8_c},"again"),jsx("div",{className:sx_f17eb59c2d_c},"jade")),jsx("title",{}," | Index"))
   )
 }
 Component.displayName = "Component(/)";
@@ -63,7 +63,7 @@ function Component() {
 
 
   return (
-    jsx(Fragment,{},jsx(Button_button_f1bbe1600e526de2c75f843fcd30a1d1,{},"hello"),jsx("title",{}," | Index"),jsx("meta",{content:"",property:"og:image"},))
+    jsx(Fragment,{},jsx(Button_button_f1bbe1600e526de2c75f843fcd30a1d1,{},"hello"),jsx("title",{}," | Index"))
   )
 }
 Component.displayName = "Component(/)";
@@ -873,7 +873,7 @@ function Component() {
 const ref_gray = useRegisteredRef("ref_gray");
 
   return (
-    jsx(Fragment,{},jsx("main",{},jsx("span",{className:sx_8f99169642_c},"theme"),jsx("span",{className:"p-8 " + sx_8f99169642_c + " " + reflexUIClasses_01ac7ed29f},"red"),jsx("span",{className:sx_8f99169642_c + " " + reflexUIClasses_01ac7ed29f},"red again"),jsx("span",{className:sx_8f99169642_c + " " + reflexUIClasses_fe8edd03f8,id:"gray",ref:ref_gray},"gray"),jsx(Chip_span_a1f191971c1d0b090104807deb864e69,{},"bound")),jsx("title",{}," | Index"),jsx("meta",{content:"",property:"og:image"},))
+    jsx(Fragment,{},jsx("main",{},jsx("span",{className:sx_8f99169642_c},"theme"),jsx("span",{className:"p-8 " + sx_8f99169642_c + " " + reflexUIClasses_01ac7ed29f},"red"),jsx("span",{className:sx_8f99169642_c + " " + reflexUIClasses_01ac7ed29f},"red again"),jsx("span",{className:sx_8f99169642_c + " " + reflexUIClasses_fe8edd03f8,id:"gray",ref:ref_gray},"gray"),jsx(Chip_span_a1f191971c1d0b090104807deb864e69,{},"bound")),jsx("title",{}," | Index"))
   )
 }
 Component.displayName = "Component(/)";
@@ -1271,7 +1271,7 @@ function Component() {
 
 
   return (
-    jsx(Fragment,{},jsx("span",{className:sx_95585a7173_c},"new"),jsx("title",{}," | Index"),jsx("meta",{content:"",property:"og:image"},))
+    jsx(Fragment,{},jsx("span",{className:sx_95585a7173_c},"new"),jsx("title",{}," | Index"))
   )
 }
 Component.displayName = "Component(/)";
