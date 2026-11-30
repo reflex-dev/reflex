@@ -59,8 +59,8 @@ Before you deploy the upgrade:
   Without it, every restart resets the state of all tabs, and replicas reject
   each other's sessions.
 - Route `/_reflex/session` to the backend in your reverse proxy, as you route
-  `/_event` and `/_upload`. Without it, the browser never stores the session
-  cookie, so each reload starts with fresh state.
+  `/_event`, `/_event/*` and `/_upload`. Without it, the browser never stores
+  the session cookie, so each reload starts with fresh state.
 
 After the upgrade:
 
@@ -177,6 +177,20 @@ To create a session, send a JSON `POST` with an empty object to
 the session cookie and returns `client_token`, `expires_in`, and `refresh_in`.
 Send that cookie and client token on later requests. To keep an existing
 client token, send it in the `Reflex-Client-Token` header.
+
+The event socket reads the session cookie from its upgrade request and the
+client token from the `token` query parameter. Where it listens depends on the
+transport:
+
+- `transport="websocket"` (the default) serves a plain WebSocket at `/_event/`,
+  for example `wss://api.example.com/_event/?token=<client_token>`. Its
+  messages are JSON arrays such as `["new_token", "<client_token>"]`.
+- `transport="socketio"` and `"polling"` serve Socket.IO with the path
+  `/_event` and the namespace `/_event`.
+
+Under `enforce`, on both transports, a socket whose session does not own the
+client token gets a `new_token` message with a token that the session owns,
+before the backend acknowledges the connect. Use that token from then on.
 
 ## Troubleshooting
 
