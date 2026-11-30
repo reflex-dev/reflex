@@ -466,150 +466,84 @@ def _deny_symlinks(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Path, "symlink_to", denied_symlink)
 
 
-def test_link_shared_asset_copies_when_symlinks_unavailable(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize("existing", [None, "symlink_to_decoy", "regular_file"])
+def test_link_shared_asset_reports_unavailable_symlinks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    existing: str | None,
 ) -> None:
-    """The asset is copied when a symlink cannot be created, and the fallback is logged.
+    """Without symlinks nothing is placed, and a leftover destination is removed.
 
     Args:
         tmp_path: A temporary directory provided by pytest.
         monkeypatch: A pytest fixture for patching.
         caplog: Pytest log capture fixture.
+        existing: What a previous run left at the destination.
     """
     src_file, dst_file = _staged_link_fixture(tmp_path)
+    if existing == "symlink_to_decoy":
+        decoy = tmp_path / "decoy.js"
+        decoy.write_text("decoy")
+        dst_file.symlink_to(decoy)
+    elif existing == "regular_file":
+        dst_file.write_text("stale")
     _deny_symlinks(monkeypatch)
 
     with caplog.at_level(logging.DEBUG, logger=assets_module.logger.name):
-        _link_shared_asset(dst_file, src_file)
+        linked = _link_shared_asset(dst_file, src_file)
 
+    assert linked is False
     assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
         (
             logging.DEBUG,
             (
-                f"Copying {src_file} to {dst_file}, as a symlink cannot be created: "
+                f"Copying {src_file} into the build, as a symlink cannot be "
+                f"created at {dst_file}: "
                 "[Errno 1314] A required privilege is not held by the client"
             ),
         )
     ]
-    assert not dst_file.is_symlink()
-    assert dst_file.read_text() == "script"
-    assert [p.name for p in dst_file.parent.iterdir()] == ["custom_script.js"]
+    assert list(dst_file.parent.iterdir()) == []
 
 
-def test_link_shared_asset_keeps_up_to_date_copy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """An up to date copy is left alone, so file watchers see no change.
+def test_link_shared_asset_reports_link(tmp_path: Path) -> None:
+    """A created symlink is reported, and so is one already in place.
 
     Args:
         tmp_path: A temporary directory provided by pytest.
-        monkeypatch: A pytest fixture for patching.
-        caplog: Pytest log capture fixture.
-    """
-    src_file, dst_file = _staged_link_fixture(tmp_path)
-    _deny_symlinks(monkeypatch)
-    _link_shared_asset(dst_file, src_file)
-    inode = dst_file.stat().st_ino
-
-    def unexpected_replace(self: Path, target) -> Path:
-        msg = "An up to date copy should not be replaced"
-        raise AssertionError(msg)
-
-    monkeypatch.setattr(Path, "replace", unexpected_replace)
-
-    with caplog.at_level(logging.DEBUG, logger=assets_module.logger.name):
-        _link_shared_asset(dst_file, src_file)
-
-    assert caplog.records == []
-    assert dst_file.stat().st_ino == inode
-    assert [p.name for p in dst_file.parent.iterdir()] == ["custom_script.js"]
-
-
-def test_link_shared_asset_refreshes_stale_copy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A copy is rewritten once the source asset changes.
-
-    Args:
-        tmp_path: A temporary directory provided by pytest.
-        monkeypatch: A pytest fixture for patching.
-    """
-    src_file, dst_file = _staged_link_fixture(tmp_path)
-    _deny_symlinks(monkeypatch)
-    _link_shared_asset(dst_file, src_file)
-
-    src_file.write_text("updated script")
-    _link_shared_asset(dst_file, src_file)
-
-    assert not dst_file.is_symlink()
-    assert dst_file.read_text() == "updated script"
-    assert [p.name for p in dst_file.parent.iterdir()] == ["custom_script.js"]
-
-
-def test_link_shared_asset_refreshes_copy_with_same_size_and_mtime(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A rewrite that keeps the source's size and mtime still refreshes the copy.
-
-    Args:
-        tmp_path: A temporary directory provided by pytest.
-        monkeypatch: A pytest fixture for patching.
-    """
-    src_file, dst_file = _staged_link_fixture(tmp_path)
-    _deny_symlinks(monkeypatch)
-    _link_shared_asset(dst_file, src_file)
-    _link_shared_asset(dst_file, src_file)
-    stat_result = src_file.stat()
-
-    src_file.write_text("SCRIPT")
-    os.utime(src_file, ns=(stat_result.st_atime_ns, stat_result.st_mtime_ns))
-    _link_shared_asset(dst_file, src_file)
-
-    assert dst_file.read_text() == "SCRIPT"
-
-
-def test_link_shared_asset_concedes_denied_replace_to_copy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A denied link concedes to a process that copied the same asset.
-
-    Args:
-        tmp_path: A temporary directory provided by pytest.
-        monkeypatch: A pytest fixture for patching.
     """
     src_file, dst_file = _staged_link_fixture(tmp_path)
 
-    def denied_replace(self: Path, target) -> Path:
-        shutil.copyfile(src_file, dst_file)
-        msg = "Access is denied"
-        raise PermissionError(13, msg)
-
-    monkeypatch.setattr(Path, "replace", denied_replace)
-
-    _link_shared_asset(dst_file, src_file)
-
-    assert not dst_file.is_symlink()
-    assert dst_file.read_text() == "script"
-    assert [p.name for p in dst_file.parent.iterdir()] == ["custom_script.js"]
+    assert _link_shared_asset(dst_file, src_file) is True
+    assert _link_shared_asset(dst_file, src_file) is True
+    assert dst_file.resolve() == src_file.resolve()
 
 
-def test_shared_asset_copies_when_symlinks_unavailable(
+def test_shared_asset_without_symlinks_is_recorded_for_the_build(
     mock_asset_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A shared asset is copied into the app when a symlink cannot be created.
+    """A shared asset that cannot be linked is recorded, not written to the app.
 
     Args:
         mock_asset_path: The tmp cwd used for assets.
         monkeypatch: A pytest fixture for patching.
     """
+    monkeypatch.setattr(assets_module, "_unlinked_shared_assets", {})
     _deny_symlinks(monkeypatch)
     source_file = Path(__file__).parent / "custom_script.js"
 
-    rx.asset(path="custom_script.js", shared=True)
+    url = rx.asset(path="custom_script.js", shared=True)
 
-    result_file = mock_asset_path / "assets" / "external" / "test_assets"
-    assert not (result_file / "custom_script.js").is_symlink()
-    assert (result_file / "custom_script.js").read_bytes() == source_file.read_bytes()
+    assert url == (
+        f"/external/test_assets/custom_script.js?v={_asset_hash(source_file)}"
+    )
+    assert (
+        list((mock_asset_path / "assets" / "external" / "test_assets").iterdir()) == []
+    )
+    assert assets_module._unlinked_shared_assets == {
+        "external/test_assets/custom_script.js": str(source_file)
+    }
 
 
 @pytest.mark.parametrize(

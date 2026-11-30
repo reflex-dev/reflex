@@ -98,7 +98,7 @@ def my_component_with_image():
 
 When using `shared=True`, the asset is symlinked from its original location to your app's external assets directory. This allows you to keep assets alongside their related code.
 
-Where a symlink cannot be created, such as on Windows without Developer Mode, the asset is copied instead. The copy is refreshed when its source changes, but it is not removed when its source is deleted: delete `assets/external/` to clear old copies. The next run recreates only the shared assets your app still uses.
+Where a symlink cannot be created, such as on Windows without Developer Mode, the asset is copied from its original location straight into the app's build instead, and nothing is placed in `assets/external/` for it.
 ```
 
 ## Favicon
