@@ -77,6 +77,7 @@ from reflex.app import (
     EventNamespace,
     _cors_allowed_origins,
     _decode_asgi_headers,
+    _defer_full_collections,
     _DrainOversizedBodyMiddleware,
     _RootMiddleware,
     _sio_dumps,
@@ -5049,6 +5050,33 @@ def test_compile_defers_full_collections(
     )
     assert seen == [[expected]]
     assert calls == [expected, original]
+    assert gc.get_threshold() == original
+
+
+def test_overlapping_compiles_restore_the_thresholds_once(mocker: MockerFixture):
+    """Compiles that overlap in threads defer once and restore once, when the last leaves."""
+    mocker.patch("reflex.app._INCREMENTAL_GC", False)
+    original = gc.get_threshold()
+    threshold0, threshold1, _ = original
+    set_threshold = gc.set_threshold
+    calls = []
+
+    def record(*thresholds: int) -> None:
+        calls.append(thresholds)
+        set_threshold(*thresholds)
+
+    mocker.patch("reflex.app.gc.set_threshold", side_effect=record)
+    first = _defer_full_collections()
+    second = _defer_full_collections()
+    deferred = (threshold0, threshold1, _DEFERRED_FULL_COLLECTION_THRESHOLD)
+
+    first.__enter__()
+    second.__enter__()
+    first.__exit__(None, None, None)
+    assert calls == [deferred]
+    second.__exit__(None, None, None)
+
+    assert calls == [deferred, original]
     assert gc.get_threshold() == original
 
 
