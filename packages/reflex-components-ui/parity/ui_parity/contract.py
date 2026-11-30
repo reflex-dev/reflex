@@ -223,8 +223,10 @@ class Step:
 
 
 # Records each element a script adds to or removes from the document between
-# the end of parsing and the end of hydration: what changed where React then
-# hydrates, which a hydration error of React's production build does not name.
+# the end of parsing and the end of hydration, and each error the console
+# reports meanwhile, in the order they happen: what changed where React then
+# hydrates, and when it failed, which a hydration error of React's production
+# build does not say.
 _RECORD_CHANGES = f"""(() => {{
     const changes = window.__parityChanges = [];
     const name = node => node.nodeName.toLowerCase()
@@ -243,6 +245,14 @@ _RECORD_CHANGES = f"""(() => {{
     }});
     document.addEventListener('DOMContentLoaded', () =>
         observer.observe(document, {{childList: true, subtree: true}}));
+    // Where among the changes React reported an error.
+    const error = console.error;
+    console.error = (...args) => {{
+        if (!({IS_HYDRATED}) && changes.length < 80) {{
+            changes.push('! console.error: ' + String(args[0]).slice(0, 60));
+        }}
+        error.apply(console, args);
+    }};
 }})();"""
 
 
