@@ -377,6 +377,59 @@ def test_initialize_app_directory_keeps_existing_files(
     }
 
 
+def test_initialize_app_directory_keeps_a_clashing_file_or_folder(
+    tmp_working_dir, tmp_path, caplog: pytest.LogCaptureFixture
+):
+    """A file in a template folder's place, or the reverse, is kept and init finishes.
+
+    Args:
+        tmp_working_dir: a new directory that is the current working directory
+            for the duration of the test.
+        tmp_path: pytest tmp_path fixture, which holds the template.
+        caplog: The log capture fixture.
+    """
+    template = tmp_path / "template"
+    (template / "code").mkdir(parents=True)
+    (template / "code" / "__init__.py").write_text("")
+    (template / "code" / "tmpl.py").write_text("from tmpl import x\n")
+    (template / "assets" / "icons").mkdir(parents=True)
+    (template / "assets" / "icons" / "a.svg").write_text("template icon")
+    (template / "assets" / "favicon.ico").write_text("template icon")
+    (template / "docs").mkdir()
+    (template / "docs" / "index.md").write_text("template docs")
+    (template / "README.md").write_text("template readme")
+
+    (tmp_working_dir / "assets").mkdir()
+    (tmp_working_dir / "assets" / "icons").write_text("my file")
+    (tmp_working_dir / "docs").write_text("my file")
+    (tmp_working_dir / "README.md").mkdir()
+
+    templates.initialize_app_directory(
+        "shop",
+        template_name="tmpl",
+        template_code_dir_name="code",
+        template_dir=template,
+    )
+
+    assert {p.name: p.read_text() for p in (tmp_working_dir / "assets").iterdir()} == {
+        "icons": "my file",
+        "favicon.ico": "template icon",
+    }
+    assert (tmp_working_dir / "docs").read_text() == "my file"
+    assert list((tmp_working_dir / "README.md").iterdir()) == []
+    assert sorted(
+        r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
+    ) == [
+        "Kept the existing README.md; the template's copy was not written.",
+        f"Kept the existing {Path('assets', 'icons')}; the template's copy was not written.",
+        "Kept the existing docs; the template's copy was not written.",
+    ]
+    assert {p.name: p.read_text() for p in (tmp_working_dir / "shop").iterdir()} == {
+        "__init__.py": "",
+        "shop.py": "from shop import x\n",
+    }
+
+
 def test_initialize_app_directory_uses_the_template_lockfile(tmp_working_dir, tmp_path):
     """The template's lockfile replaces the one init wrote for the bare frontend.
 
