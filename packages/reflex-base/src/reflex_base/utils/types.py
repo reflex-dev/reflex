@@ -1548,6 +1548,20 @@ def _isinstance(
             treat_mutable_obj_as_immutable=treat_mutable_obj_as_immutable,
         )
 
+    if type(origin) is not type and is_typeddict(origin):
+        # A specialized generic TypedDict (``P[str]``) carries the generic's
+        # type arguments, not a Mapping's key and value types, and rejects
+        # isinstance checks.
+        if nested:
+            return does_obj_satisfy_typed_dict(
+                obj,
+                cls,
+                nested=nested - 1,
+                treat_var_as_type=treat_var_as_type,
+                treat_mutable_obj_as_immutable=treat_mutable_obj_as_immutable,
+            )
+        return isinstance(obj, dict)
+
     if nested > 0 and args:
         if origin is list:
             expected_class = Sequence if treat_mutable_obj_as_immutable else list
@@ -1568,16 +1582,6 @@ def _isinstance(
                     return False
             return True
         if safe_issubclass(origin, Mapping):
-            if origin is not dict and typing_extensions.is_typeddict(origin):
-                # A specialized generic TypedDict (``P[str]``) carries the
-                # generic's type arguments, not a Mapping's key and value types.
-                return does_obj_satisfy_typed_dict(
-                    obj,
-                    cls,
-                    nested=nested - 1,
-                    treat_var_as_type=treat_var_as_type,
-                    treat_mutable_obj_as_immutable=treat_mutable_obj_as_immutable,
-                )
             expected_class = (
                 dict
                 if origin is dict and not treat_mutable_obj_as_immutable
@@ -1619,9 +1623,6 @@ def _isinstance(
         if typing_extensions.is_protocol(origin):
             # A subscripted protocol without @runtime_checkable cannot be checked.
             return True
-        if typing_extensions.is_typeddict(origin):
-            # A specialized generic TypedDict rejects isinstance checks.
-            return isinstance(obj, dict)
         raise
 
 
