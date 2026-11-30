@@ -975,6 +975,10 @@ def run_granian_backend(host: str, port: int, loglevel: LogLevel):
         reload_paths=get_reload_paths(),
         reload_ignore_worker_failure=True,
         reload_ignore_patterns=HOTRELOAD_IGNORE_PATTERNS,
+        # Only a compile writes shared assets here, so a write is never a reason to reload.
+        reload_ignore_paths=[
+            Path.cwd() / constants.Dirs.APP_ASSETS / constants.Dirs.EXTERNAL_APP_ASSETS
+        ],
         reload_tick=100,
         workers_kill_timeout=2,
     )

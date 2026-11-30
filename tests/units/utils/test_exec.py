@@ -274,6 +274,59 @@ def test_run_granian_backend_sets_reload_env_var_and_clears_marker(
     assert seen["value"] == "True"
 
 
+def test_run_granian_backend_ignores_external_assets(
+    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+):
+    """Writes to assets/external/ during a compile do not reload the backend again.
+
+    A shared asset copied where symlinks are unavailable is rewritten when its
+    source changes, which would otherwise reload the backend a second time.
+    """
+    watchfiles = pytest.importorskip("watchfiles")
+    granian_server = pytest.importorskip("granian.server")
+    monkeypatch.chdir(tmp_path)
+    mocker.patch.object(exec_utils, "reset_dev_backend_reload_marker")
+    mocker.patch.object(
+        exec_utils, "get_app_instance_from_file", return_value="app:app"
+    )
+    mocker.patch.object(exec_utils, "get_reload_paths", return_value=[])
+    seen: dict[str, Any] = {}
+
+    class FakeGranian:
+        def __init__(self, *_args, **kwargs):
+            seen.update(kwargs)
+
+        def on_reload(self, _callback):
+            pass
+
+        def serve(self):
+            pass
+
+    mocker.patch.object(granian_server, "Server", FakeGranian)
+
+    exec_utils.run_granian_backend(
+        host="0.0.0.0", port=8000, loglevel=exec_utils.LogLevel.INFO
+    )
+
+    reload_filter = watchfiles.DefaultFilter(
+        ignore_paths=seen.get("reload_ignore_paths", ())
+    )
+    assets = Path.cwd() / "assets"
+    changes = {
+        path: reload_filter(watchfiles.Change.modified, str(path))
+        for path in (
+            assets / "external" / "lib" / "lib.css",
+            assets / "local.css",
+            Path.cwd() / "app" / "app.py",
+        )
+    }
+    assert changes == {
+        assets / "external" / "lib" / "lib.css": False,
+        assets / "local.css": True,
+        Path.cwd() / "app" / "app.py": True,
+    }
+
+
 @pytest.mark.parametrize(
     ("strict", "default_method", "expected"),
     [
