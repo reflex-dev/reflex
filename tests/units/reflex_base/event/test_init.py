@@ -1,14 +1,21 @@
-"""Tests for the trigger-argument placeholders ``parse_args_spec`` hands out."""
+"""Tests for the event specs and argument placeholders of ``reflex_base.event``."""
 
+from collections.abc import Callable
 from typing import cast
 
+import pytest
 from reflex_base.event import (
     EventArgVar,
+    EventSpec,
+    blur_focus,
     event_arg_placeholder,
     event_args_signature,
     parse_args_spec,
     passthrough_event_spec,
+    set_focus,
+    set_value,
 )
+from reflex_base.utils import format
 from reflex_base.vars.base import Var
 from reflex_base.vars.number import NumberVar
 
@@ -59,3 +66,41 @@ def test_event_args_signature_reaches_into_a_nested_lambda() -> None:
         args_names=("item",), return_expr=field + cast("NumberVar", arg)
     )
     assert event_args_signature(nested) == ("_ev_0",)
+
+
+@pytest.mark.parametrize(
+    ("func", "qualname"), [(set_focus, "_set_focus"), (blur_focus, "_blur_focus")]
+)
+def test_focus_id_built_from_a_var(
+    func: Callable[[str | Var[str]], EventSpec], qualname: str
+):
+    """An id built from a Var is sent as the id it evaluates to.
+
+    Regression for reflex-dev/reflex#7838: the Var was dropped from the ref
+    name, so every row of an ``rx.foreach`` named the same ref. The id is sent
+    as ``id``, apart from the ``ref`` name of a registered ref, so it cannot be
+    taken for one spelled the same.
+
+    Args:
+        func: The event function.
+        qualname: The sig qual name passed to JS.
+    """
+    item = Var(_js_expr="item").to(str)
+    assert (
+        format.format_event(func(f"row-{item}"))
+        == f'ReflexEvent("{qualname}", {{id:("row-"+item)}})'
+    )
+    assert format.format_event(func(item)) == f'ReflexEvent("{qualname}", {{id:item}})'
+
+
+def test_set_value_id_built_from_a_var():
+    """An id built from a Var is sent as the id it evaluates to."""
+    item = Var(_js_expr="item").to(str)
+    assert (
+        format.format_event(set_value(f"row-{item}", item))
+        == 'ReflexEvent("_set_value", {id:("row-"+item),value:item})'
+    )
+    assert (
+        format.format_event(set_value(item, ""))
+        == 'ReflexEvent("_set_value", {id:item,value:""})'
+    )
