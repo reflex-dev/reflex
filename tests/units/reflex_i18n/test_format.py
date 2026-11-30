@@ -2,7 +2,7 @@
 
 import pytest
 from reflex_base.vars.base import Var
-from reflex_i18n import I18nConfig, currency, date, datetime, number, percent, time
+from reflex_i18n import currency, date, datetime, number, percent, time
 from reflex_i18n.component import I18nProvider
 from reflex_i18n.config import set_active_i18n_config
 from reflex_i18n.format import (
@@ -13,17 +13,7 @@ from reflex_i18n.format import (
     weekday,
 )
 
-
-@pytest.fixture(autouse=True)
-def active_config():
-    """Activate an i18n config for the formatting vars.
-
-    Yields:
-        None
-    """
-    set_active_i18n_config(I18nConfig(locales=["en", "de"], default_locale="en"))
-    yield
-    set_active_i18n_config(None)
+pytestmark = pytest.mark.usefixtures("en_de_config")
 
 
 def _num() -> Var:

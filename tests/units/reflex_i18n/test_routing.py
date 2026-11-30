@@ -8,13 +8,13 @@ import pytest
 from reflex_i18n import (
     I18nConfig,
     PathPrefixRouting,
+    active_i18n_config,
     get_locale,
     gettext,
     pgettext_noop,
 )
 from reflex_i18n.catalog import compile_index_module
 from reflex_i18n.component import LocaleRoute
-from reflex_i18n.config import set_active_i18n_config
 from reflex_i18n.plugin import I18nPlugin, _catalog_ident, _catalog_var, _localized_page
 
 import reflex as rx
@@ -29,9 +29,8 @@ def active_config():
     Yields:
         None
     """
-    set_active_i18n_config(I18nConfig(locales=LOCALES, default_locale="en"))
-    yield
-    set_active_i18n_config(None)
+    with active_i18n_config(I18nConfig(locales=LOCALES, default_locale="en")):
+        yield
 
 
 def test_path_prefix_localize_default_at_root():

@@ -1,7 +1,6 @@
 """Tests for the I18nPlugin: config activation and catalog emission."""
 
 import json
-import logging
 import re
 import shutil
 import subprocess
@@ -18,7 +17,6 @@ from reflex_i18n.config import (
 )
 from reflex_i18n.format import _SOURCE_FMT_DATE, _SOURCE_FMT_NUMBER
 from reflex_i18n.plugin import _RTL_LANGUAGES, _RUNTIME_SOURCE, _set_document_locale
-from reflex_i18n.registry import clear_messages
 from reflex_i18n.runtime import (
     WeekdayLength,
     fallback_chain,
@@ -29,6 +27,8 @@ from reflex_i18n.runtime import (
 )
 from reflex_i18n.state import _resolve_locale
 from reflex_i18n.vars import _SOURCE_PICK_LOCALE
+
+from tests.units.reflex_i18n.helpers import logged_warnings, write_po
 
 requires_node = pytest.mark.skipif(shutil.which("node") is None, reason="node missing")
 
@@ -130,16 +130,7 @@ process.stdout.write(
 """
 
 
-def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
-    """The warnings logged so far.
-
-    Args:
-        caplog: The log capture.
-
-    Returns:
-        Their messages.
-    """
-    return [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+pytestmark = pytest.mark.usefixtures("clean_registry")
 
 
 def _render_runtime(
@@ -236,37 +227,6 @@ def _render_runtime(
     return json.loads(result.stdout)
 
 
-@pytest.fixture(autouse=True)
-def clean_registry():
-    """Isolate the message registry and global config per test.
-
-    Yields:
-        None
-    """
-    clear_messages()
-    set_active_i18n_config(None)
-    yield
-    clear_messages()
-    set_active_i18n_config(None)
-
-
-def _write_po(catalog_dir: Path, locale: str, body: str) -> None:
-    """Write a .po file with a two-form plural header.
-
-    Args:
-        catalog_dir: The catalog directory, created if missing.
-        locale: The file's locale.
-        body: The messages after the header.
-    """
-    catalog_dir.mkdir(parents=True, exist_ok=True)
-    header = (
-        'msgid ""\nmsgstr ""\n'
-        '"Content-Type: text/plain; charset=UTF-8\\n"\n'
-        '"Plural-Forms: nplurals=2; plural=(n != 1);\\n"\n\n'
-    )
-    (catalog_dir / f"{locale}.po").write_text(header + body, encoding="utf-8")
-
-
 def test_plugin_activates_config():
     I18nPlugin(locales=["en", "de"], default_locale="en")
     # rx.t requires an active config; constructing the plugin provides it.
@@ -290,7 +250,7 @@ def test_plugin_ships_client_runtime():
 
 def test_plugin_emits_index_and_locale_modules(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    _write_po(tmp_path / "locales", "de", 'msgid "Hello"\nmsgstr "Hallo"\n')
+    write_po(tmp_path / "locales", "de", 'msgid "Hello"\nmsgstr "Hallo"\n')
 
     plugin = I18nPlugin(locales=["en", "de"], default_locale="en")
     t("Hello")
@@ -341,7 +301,7 @@ def test_pre_compile_warns_about_messages_built_before_the_plugin(
     plugin.pre_compile(add_save_task=save_tasks.append)  # pyright: ignore[reportCallIssue]
 
     assert save_tasks == [plugin._compile_catalogs]
-    assert _warnings(caplog) == [
+    assert logged_warnings(caplog) == [
         (
             "1 rx.t message(s) were built before I18nPlugin was configured and "
             "always render their source text:\n"
@@ -366,7 +326,7 @@ def test_plugin_missing_catalog_file_still_emits_module(
         "export const messages = new Map([\n\n]);\n"
     )
     po_path = tmp_path.resolve() / "locales" / "de.po"
-    assert _warnings(caplog) == [
+    assert logged_warnings(caplog) == [
         f"No translation catalog found for locale 'de' (expected {po_path}).",
         (
             "1 translation(s) missing for locale 'de' (falling back to the default "

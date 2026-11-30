@@ -34,6 +34,8 @@ from reflex_i18n.runtime import (
     use_locale,
 )
 
+from tests.units.reflex_i18n.helpers import write_po
+
 
 @pytest.fixture(autouse=True)
 def clean_state():
@@ -49,33 +51,13 @@ def clean_state():
     set_active_i18n_config(None)
 
 
-def _write_po(
-    catalog_dir: Path, locale: str, body: str, plural: str = "(n != 1)"
-) -> None:
-    """Write a .po file with a two-form plural header.
-
-    Args:
-        catalog_dir: The catalog directory, created if missing.
-        locale: The file's locale.
-        body: The messages after the header.
-        plural: The plural expression.
-    """
-    catalog_dir.mkdir(parents=True, exist_ok=True)
-    header = (
-        'msgid ""\nmsgstr ""\n'
-        '"Content-Type: text/plain; charset=UTF-8\\n"\n'
-        f'"Plural-Forms: nplurals=2; plural={plural};\\n"\n\n'
-    )
-    (catalog_dir / f"{locale}.po").write_text(header + body, encoding="utf-8")
-
-
 def test_gettext_without_locale_returns_source():
     assert gettext("Hello") == "Hello"
 
 
 def test_gettext_translates_active_locale(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    _write_po(tmp_path / "locales", "de", 'msgid "Hello"\nmsgstr "Hallo"\n')
+    write_po(tmp_path / "locales", "de", 'msgid "Hello"\nmsgstr "Hallo"\n')
     set_active_i18n_config(I18nConfig(locales=["en", "de"], default_locale="en"))
 
     with use_locale("de"):
@@ -109,7 +91,7 @@ def test_current_locale_falls_back_to_the_source_locale():
 
 def test_gettext_noop_leaves_message_untranslated(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    _write_po(tmp_path / "locales", "de", 'msgid "Hello"\nmsgstr "Hallo"\n')
+    write_po(tmp_path / "locales", "de", 'msgid "Hello"\nmsgstr "Hallo"\n')
     set_active_i18n_config(I18nConfig(locales=["en", "de"], default_locale="en"))
 
     with use_locale("de"):
@@ -124,8 +106,8 @@ def test_gettext_reads_catalog_package_translations(tmp_path: Path, monkeypatch)
     package_dir.mkdir(parents=True)
     (package_dir / "__init__.py").write_text("", encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path / "site"))
-    _write_po(tmp_path / "locales", "de", 'msgid "Save"\nmsgstr "Sichern"\n')
-    _write_po(
+    write_po(tmp_path / "locales", "de", 'msgid "Save"\nmsgstr "Sichern"\n')
+    write_po(
         package_dir / "locales",
         "de",
         'msgid "Save"\nmsgstr "Speichern"\n\nmsgid "Cancel"\nmsgstr "Abbrechen"\n',
@@ -142,12 +124,12 @@ def test_set_active_config_drops_stale_translators(tmp_path: Path, monkeypatch):
     """Re-activating a config (hot reload) picks up edited .po catalogs."""
     monkeypatch.chdir(tmp_path)
     config = I18nConfig(locales=["en", "de"], default_locale="en")
-    _write_po(tmp_path / "locales", "de", 'msgid "Hello"\nmsgstr "Hallo"\n')
+    write_po(tmp_path / "locales", "de", 'msgid "Hello"\nmsgstr "Hallo"\n')
     set_active_i18n_config(config)
     with use_locale("de"):
         assert gettext("Hello") == "Hallo"
 
-    _write_po(tmp_path / "locales", "de", 'msgid "Hello"\nmsgstr "Servus"\n')
+    write_po(tmp_path / "locales", "de", 'msgid "Hello"\nmsgstr "Servus"\n')
     set_active_i18n_config(config)
     with use_locale("de"):
         assert gettext("Hello") == "Servus"
@@ -155,7 +137,7 @@ def test_set_active_config_drops_stale_translators(tmp_path: Path, monkeypatch):
 
 def test_gettext_missing_translation_falls_back(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    _write_po(tmp_path / "locales", "de", 'msgid "Hello"\nmsgstr "Hallo"\n')
+    write_po(tmp_path / "locales", "de", 'msgid "Hello"\nmsgstr "Hallo"\n')
     set_active_i18n_config(I18nConfig(locales=["en", "de"], default_locale="en"))
 
     with use_locale("de"):
@@ -164,7 +146,7 @@ def test_gettext_missing_translation_falls_back(tmp_path: Path, monkeypatch):
 
 def test_ngettext_plural(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    _write_po(
+    write_po(
         tmp_path / "locales",
         "de",
         'msgid "{n} item"\nmsgid_plural "{n} items"\n'
@@ -182,7 +164,7 @@ def test_partially_translated_plural_falls_back_to_the_source(
 ):
     """A plural with an empty form stays untranslated, as the browser catalog keeps it."""
     monkeypatch.chdir(tmp_path)
-    _write_po(
+    write_po(
         tmp_path / "locales",
         "de",
         'msgid "{n} item"\nmsgid_plural "{n} items"\n'
@@ -208,7 +190,7 @@ def test_untranslated_plural_follows_the_default_locale_rule(
     # picks one by that locale's rule, as the client does: French treats 0 as
     # singular, unlike the English rule gettext falls back to.
     monkeypatch.chdir(tmp_path)
-    _write_po(tmp_path / "locales", "de", 'msgid "Hello"\nmsgstr "Hallo"\n')
+    write_po(tmp_path / "locales", "de", 'msgid "Hello"\nmsgstr "Hallo"\n')
     set_active_i18n_config(I18nConfig(locales=["fr", "de"], default_locale="fr"))
 
     with use_locale(locale):
@@ -224,7 +206,7 @@ def test_unparsable_plural_rule_falls_back_to_the_generic_one(
     # as on the client, rather than every lookup raising.
     monkeypatch.chdir(tmp_path)
     for code in ("en", "de"):
-        _write_po(tmp_path / "locales", code, "", plural="(n !== 1)")
+        write_po(tmp_path / "locales", code, "", plural="(n !== 1)")
     set_active_i18n_config(I18nConfig(locales=["en", "de"], default_locale="en"))
 
     with use_locale(locale):
@@ -238,7 +220,7 @@ def test_plural_rule_of_a_locale_babel_lacks_comes_from_its_catalog(
     # Babel writes no Plural-Forms into the .mo for a tag it has no data for;
     # the catalog's own rule still picks the form, as on the client.
     monkeypatch.chdir(tmp_path)
-    _write_po(
+    write_po(
         tmp_path / "locales",
         "qq-ZZ",
         'msgid "{n} item"\nmsgid_plural "{n} items"\n'
@@ -254,7 +236,7 @@ def test_plural_rule_of_a_locale_babel_lacks_comes_from_its_catalog(
 
 def test_pgettext_context(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    _write_po(
+    write_po(
         tmp_path / "locales",
         "de",
         'msgctxt "menu"\nmsgid "Open"\nmsgstr "Öffnen"\n',
@@ -268,7 +250,7 @@ def test_pgettext_context(tmp_path: Path, monkeypatch):
 def test_translate_marked_messages(tmp_path: Path, monkeypatch):
     """A message pgettext_noop marks is translated in its context, others as gettext."""
     monkeypatch.chdir(tmp_path)
-    _write_po(
+    write_po(
         tmp_path / "locales",
         "de",
         'msgid "Open"\nmsgstr "Öffnen"\n\n'

@@ -8,17 +8,7 @@ from reflex_i18n.registry import (
     register,
 )
 
-
-@pytest.fixture(autouse=True)
-def clean_registry():
-    """Isolate the message registry per test.
-
-    Yields:
-        None
-    """
-    clear_messages()
-    yield
-    clear_messages()
+pytestmark = pytest.mark.usefixtures("clean_registry")
 
 
 def test_register_same_key_twice_is_idempotent():

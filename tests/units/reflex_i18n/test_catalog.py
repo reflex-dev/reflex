@@ -1,6 +1,5 @@
 """Tests for compiling .po catalogs into per-locale JS modules."""
 
-import logging
 from pathlib import Path
 
 import pytest
@@ -17,17 +16,7 @@ from reflex_i18n.catalog import (
 from reflex_i18n.config import I18nConfig, set_active_i18n_config
 from reflex_i18n.registry import MessageKey
 
-
-def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
-    """The warnings logged so far.
-
-    Args:
-        caplog: The log capture.
-
-    Returns:
-        Their messages.
-    """
-    return [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+from tests.units.reflex_i18n.helpers import logged_warnings, write_po
 
 
 def _catalog(locale: str = "de") -> Catalog:
@@ -172,7 +161,7 @@ def test_compile_catalog_warns_only_about_messages_missing_by_accident(
         "export const plural = (n) => Number((n != 1));\n"
         "export const messages = new Map([\n\n]);\n"
     )
-    assert _warnings(caplog) == [
+    assert logged_warnings(caplog) == [
         (
             "1 translation(s) missing for locale 'de' (falling back to the "
             "default locale):\n  'Privacy'"
@@ -227,32 +216,16 @@ def test_default_plural_expr_from_babel_table():
     assert default_plural_expr_js(None, "en") == "(n != 1)"
 
 
-def _write_po(tmp_path: Path, locale: str, header_lines: str = "") -> Path:
-    """Write a .po file holding only a header.
-
-    Args:
-        tmp_path: The directory to write it to.
-        locale: The file's locale.
-        header_lines: Header lines after the Content-Type.
-
-    Returns:
-        The written file.
-    """
-    po_path = tmp_path / f"{locale}.po"
-    po_path.write_text(
-        'msgid ""\nmsgstr ""\n'
-        '"Content-Type: text/plain; charset=UTF-8\\n"\n'
-        f"{header_lines}\n",
-        encoding="utf-8",
-    )
-    return po_path
-
-
 def test_default_plural_expr_prefers_catalog_header(tmp_path: Path):
     # An expression the CLDR table would never produce for "fr", so the test
     # fails if the catalog's own Plural-Forms header stops being preferred.
     catalog = read_po_catalog(
-        _write_po(tmp_path, "fr", '"Plural-Forms: nplurals=2; plural=(n > 2);\\n"'),
+        write_po(
+            tmp_path,
+            "fr",
+            plural=None,
+            header_lines='"Plural-Forms: nplurals=2; plural=(n > 2);\\n"',
+        ),
         "fr",
     )
     assert default_plural_expr_js(catalog, "fr") == "(n > 2)"
@@ -261,9 +234,12 @@ def test_default_plural_expr_prefers_catalog_header(tmp_path: Path):
 def test_read_po_catalog_uses_locale_plural_rules(tmp_path: Path):
     # No Plural-Forms header: the locale supplies Babel's CLDR rule rather than
     # the generic English one.
-    catalog = read_po_catalog(_write_po(tmp_path, "fr"), "fr")
+    catalog = read_po_catalog(write_po(tmp_path, "fr", plural=None), "fr")
     assert catalog.plural_expr == "(n > 1)"
-    assert read_po_catalog(_write_po(tmp_path, "pt-BR"), "pt-BR").locale is not None
+    assert (
+        read_po_catalog(write_po(tmp_path, "pt-BR", plural=None), "pt-BR").locale
+        is not None
+    )
 
 
 @pytest.mark.parametrize("expr", ["alert('xss')", "(n !== 1)", "n/10 == 1", "n == 010"])
@@ -275,9 +251,9 @@ def test_read_po_catalog_replaces_an_unsupported_plural_rule(
     # differently (float division, a leading-zero literal), gives way to the
     # generic rule for both.
     header = f'"Plural-Forms: nplurals=2; plural={expr};\\n"'
-    po_path = _write_po(tmp_path, "de", header)
+    po_path = write_po(tmp_path, "de", plural=None, header_lines=header)
     catalog = read_po_catalog(po_path, "de")
-    assert _warnings(caplog) == [
+    assert logged_warnings(caplog) == [
         (
             f"Ignoring unsupported Plural-Forms expression {expr!r} in {po_path}; "
             "falling back to 'n != 1'."
@@ -294,7 +270,9 @@ def test_read_po_catalog_replaces_an_unsupported_plural_rule(
 
 def test_read_po_catalog_tolerates_unknown_locale(tmp_path: Path):
     # A well-formed tag Babel has no CLDR data for must not break compilation.
-    assert read_po_catalog(_write_po(tmp_path, "qq-ZZ"), "qq-ZZ") is not None
+    assert (
+        read_po_catalog(write_po(tmp_path, "qq-ZZ", plural=None), "qq-ZZ") is not None
+    )
 
 
 def test_default_plural_expr_invalid_locale_falls_back():

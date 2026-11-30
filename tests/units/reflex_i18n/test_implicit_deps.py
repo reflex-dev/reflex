@@ -12,7 +12,7 @@ from reflex_base.vars.dep_tracking import (
 
 
 @pytest.fixture(autouse=True)
-def clean_registry():
+def isolated_dependencies():
     """Isolate the implicit-dependency registry and framework dep edges.
 
     Defining a state whose computed var depends on ``I18nState.locale``
@@ -105,7 +105,7 @@ def test_format_computed_var_gains_locale_dependency():
 
 
 def test_get_locale_computed_var_gains_locale_dependency(
-    clean_registry: dict[object, Callable[[], Var | None]],
+    isolated_dependencies: dict[object, Callable[[], Var | None]],
 ):
     # Through reflex-i18n's own registration: a getter branching on the
     # locale must recompute when it changes, like one calling gettext.
@@ -114,7 +114,7 @@ def test_get_locale_computed_var_gains_locale_dependency(
 
     import reflex as rx
 
-    _implicit_dependency_providers.update(clean_registry)
+    _implicit_dependency_providers.update(isolated_dependencies)
 
     class LocaleBranchState(rx.State):
         @rx.var
@@ -131,14 +131,14 @@ def test_get_locale_computed_var_gains_locale_dependency(
 
 
 def test_current_locale_computed_var_gains_locale_dependency(
-    clean_registry: dict[object, Callable[[], Var | None]],
+    isolated_dependencies: dict[object, Callable[[], Var | None]],
 ):
     from reflex_i18n import current_locale
     from reflex_i18n.state import I18nState
 
     import reflex as rx
 
-    _implicit_dependency_providers.update(clean_registry)
+    _implicit_dependency_providers.update(isolated_dependencies)
 
     class CurrentLocaleBranchState(rx.State):
         @rx.var
@@ -157,7 +157,7 @@ def test_current_locale_computed_var_gains_locale_dependency(
 
 
 def test_translate_computed_var_gains_locale_dependency(
-    clean_registry: dict[object, Callable[[], Var | None]],
+    isolated_dependencies: dict[object, Callable[[], Var | None]],
 ):
     # A message marked with pgettext_noop and translated in a cached getter
     # must follow a locale switch, like one calling gettext.
@@ -166,7 +166,7 @@ def test_translate_computed_var_gains_locale_dependency(
 
     import reflex as rx
 
-    _implicit_dependency_providers.update(clean_registry)
+    _implicit_dependency_providers.update(isolated_dependencies)
     label = pgettext_noop("button", "Open")
 
     class MarkedLabelState(rx.State):

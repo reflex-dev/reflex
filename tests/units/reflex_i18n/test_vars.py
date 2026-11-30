@@ -7,30 +7,13 @@ import subprocess
 import pytest
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import LiteralVar, Var
-from reflex_i18n import I18nConfig, pick, pick_locale, t
+from reflex_i18n import pick, pick_locale, t
 from reflex_i18n.component import I18nProvider
 from reflex_i18n.config import set_active_i18n_config
-from reflex_i18n.registry import (
-    MessageKey,
-    clear_messages,
-    collected_messages,
-    untranslated_messages,
-)
+from reflex_i18n.registry import MessageKey, collected_messages, untranslated_messages
 from reflex_i18n.vars import _SOURCE_PICK, _SOURCE_PICK_LOCALE
 
-
-@pytest.fixture(autouse=True)
-def clean_registry():
-    """Isolate the message registry and activate a config for ``t``.
-
-    Yields:
-        None
-    """
-    clear_messages()
-    set_active_i18n_config(I18nConfig(locales=["en", "de"], default_locale="en"))
-    yield
-    clear_messages()
-    set_active_i18n_config(None)
+pytestmark = pytest.mark.usefixtures("clean_registry", "en_de_config")
 
 
 def test_t_simple_message():
