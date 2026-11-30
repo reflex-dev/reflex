@@ -676,6 +676,55 @@ def test_compile_stylesheets_sharing_a_name(tmp_path: Path, mocker: MockerFixtur
     assert (styles / "theme.sass.css").read_text() == ".theme{color:green}\n"
 
 
+@pytest.mark.parametrize(
+    ("neighbor", "compiled_neighbor"),
+    [
+        ("theme.scss.css", ".theme { color: green; }"),
+        ("theme.scss.scss", ".theme{color:green}\n"),
+    ],
+)
+def test_compile_stylesheets_named_like_a_suffixed_output(
+    tmp_path: Path, mocker: MockerFixture, neighbor: str, compiled_neighbor: str
+):
+    """A sass stylesheet with a namesake skips the outputs of the stylesheets next to it.
+
+    theme.scss next to theme.css would compile to theme.scss.css, which is
+    where the neighbor compiles to.
+
+    Args:
+        tmp_path: The test directory.
+        mocker: Pytest mocker object.
+        neighbor: The stylesheet that compiles to theme.scss.css.
+        compiled_neighbor: The CSS the neighbor compiles to.
+    """
+    if importlib.util.find_spec("sass") is None:
+        pytest.skip(
+            'The `libsass` package is required to compile sass/scss stylesheet files. Run `pip install "libsass>=0.23.0"`.'
+        )
+    assets_dir = tmp_path / "assets"
+    assets_dir.mkdir()
+    (assets_dir / "theme.css").write_text(".theme { color: red; }")
+    (assets_dir / "theme.scss").write_text(".theme { color: blue; }")
+    (assets_dir / neighbor).write_text(".theme { color: green; }")
+    styles = tmp_path / constants.Dirs.WEB / "styles"
+    mocker.patch("reflex.compiler.compiler.Path.cwd", return_value=tmp_path)
+    mocker.patch("reflex.compiler.compiler.get_web_dir", return_value=tmp_path / ".web")
+
+    _, code = compiler.compile_root_stylesheet(
+        ["/theme.css", "/theme.scss", f"/{neighbor}"], reset_style=False
+    )
+
+    assert code == (
+        "@layer __reflex_base;\n"
+        "@import url('./theme.css');\n"
+        "@import url('./theme.scss.css.css');\n"
+        "@import url('./theme.scss.css');"
+    )
+    assert (styles / "theme.css").read_text() == ".theme { color: red; }"
+    assert (styles / "theme.scss.css.css").read_text() == ".theme{color:blue}\n"
+    assert (styles / "theme.scss.css").read_text() == compiled_neighbor
+
+
 def test_compile_stylesheets_nested_import_uses_posix_separators(
     tmp_path: Path, mocker: MockerFixture
 ):
