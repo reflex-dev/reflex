@@ -27,7 +27,7 @@ from pathlib import Path
 import pytest
 from reflex_base.utils.process_tree import descendant_pids
 
-from reflex.utils.processes import is_process_on_port
+from reflex.utils.processes import handle_port
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX signal delivery")
 
@@ -97,11 +97,13 @@ def _free_ports(count: int) -> list[int]:
         Ports that were free, the way the CLI checks them, when picked.
     """
     ports: list[int] = []
-    while len(ports) < count:
-        port = random.randrange(10_000, 32_768)
-        if port not in ports and not is_process_on_port(port):
-            ports.append(port)
-    return ports
+    for port in random.sample(range(10_000, 32_768), 100):
+        # The CLI's own check, which exits when the port is in use.
+        with contextlib.suppress(SystemExit):
+            ports.append(handle_port("test", port, auto_increment=False))
+            if len(ports) == count:
+                return ports
+    pytest.fail(f"no {count} free ports among 100 tried")
 
 
 def _alive(pid: int) -> bool:
