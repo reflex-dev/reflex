@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 import httpx
 import pytest
-from playwright.sync_api import Browser, Page, Route, expect
+from playwright.sync_api import Browser, Locator, Page, Route, expect
 from reflex_base.config import get_config
 
 from reflex.testing import AppHarness, AppHarnessProd
@@ -547,6 +547,26 @@ def _upload(page: Page, content: bytes) -> None:
     page.click("#upload-btn")
 
 
+def _upload_error(page: Page) -> Locator:
+    """Get the description of the toast for a failed upload.
+
+    A failing exchange can show a connection toast at the same time, so the
+    upload toast is picked by its title.
+
+    Args:
+        page: The browser page.
+
+    Returns:
+        The description element of the upload toast.
+    """
+    return (
+        page
+        .locator("[data-sonner-toast]")
+        .filter(has=page.locator("[data-title]", has_text="Upload failed."))
+        .locator("[data-description]")
+    )
+
+
 def _rejected_upload(harness: AppHarness) -> str:
     """Get the message that the page shows for an upload without a session.
 
@@ -647,9 +667,7 @@ def test_session_lifecycle(backend_path_app: AppHarness, page: Page, browser: Br
         with page.expect_response(lambda r: r.url.endswith("/_upload")) as upload:
             _upload(page, b"without a cookie")
         assert upload.value.status == 403
-        expect(page.locator("[data-sonner-toast] [data-description]")).to_have_text(
-            rejected
-        )
+        expect(_upload_error(page)).to_have_text(rejected)
         expect(page.locator("#uploaded")).to_have_text("")
 
         # A reload starts a new session. It does not own the old client token,
@@ -802,9 +820,7 @@ def test_session_exchange_failure(
         _upload(page, b"without a session cookie")
     assert upload.value.status == 403
     assert len(attempts) >= (3 if failure == "lasting" else 1)
-    expect(page.locator("[data-sonner-toast] [data-description]")).to_have_text(
-        _rejected_upload(backend_path_app)
-    )
+    expect(_upload_error(page)).to_have_text(_rejected_upload(backend_path_app))
     expect(page.locator("#uploaded")).to_have_text("")
 
     page.click("#bump-btn")
