@@ -40,13 +40,17 @@ def create_config(app_name: str):
 
 
 def _copy_if_missing(src: str | Path, dest: str | Path) -> None:
-    """Copy a file unless the destination already exists.
+    """Copy a file unless the destination already exists, and say when it does.
 
     Args:
         src: The file to copy.
         dest: Where to copy it.
     """
-    if not os.path.lexists(dest):
+    if os.path.lexists(dest):
+        logger.warning(
+            f"Kept the existing {dest}; the template's copy was not written."
+        )
+    else:
         shutil.copy2(src, dest)
 
 
@@ -113,7 +117,7 @@ def initialize_app_directory(
                 file, file.name, copy_function=_copy_if_missing, dirs_exist_ok=True
             )
         else:
-            shutil.copyfile(file, file.name)
+            _copy_if_missing(file, file.name)
 
     # Rename the template app to the app name.
     path_ops.mv(
