@@ -1056,12 +1056,13 @@ def _get_mapped_annotation(
             break
     else:
         return None
-    namespace = getattr(sys.modules.get(klass.__module__), "__dict__", None)
-    if relationship_target is not None:
-        target_name = relationship_target.__name__
-        if namespace is None or namespace.get(target_name) is not relationship_target:
-            namespace = {**(namespace or {}), target_name: relationship_target}
-    hint = _resolve_annotation(annotations[name], namespace)
+    hint = _resolve_annotation(
+        annotations[name],
+        getattr(sys.modules.get(klass.__module__), "__dict__", None),
+        None
+        if relationship_target is None
+        else {relationship_target.__name__: relationship_target},
+    )
     origin = get_origin(hint)
     if not (isinstance(origin, type) and issubclass(origin, Mapped)):
         return None
@@ -1137,30 +1138,33 @@ def _get_column_access_type(cls: type, name: str) -> GenericType | None:
 
 
 @lru_cache(maxsize=1024)
-def _has_required_foreign_key(relationship: Relationship[Any]) -> bool:
-    """Check whether a scalar relationship joins on a non-null foreign key.
+def _is_required_relationship(relationship: Relationship[Any]) -> bool:
+    """Check whether the schema requires a related row for a scalar relationship.
 
     Args:
         relationship: The configured SQLAlchemy relationship.
 
     Returns:
-        Whether the join follows a complete, non-nullable foreign key constraint.
+        Whether the ``Mapped[...]`` annotation excludes None and the join follows
+        a complete, non-nullable foreign key constraint.
     """
     from sqlalchemy import and_
     from sqlalchemy.orm import MANYTOONE
 
-    pairs = relationship.local_remote_pairs
-    if (
-        relationship.direction is not MANYTOONE
-        or not pairs
-        or any(
-            getattr(column, "nullable", True) for column in relationship.local_columns
-        )
+    if relationship.direction is not MANYTOONE or any(
+        getattr(column, "nullable", True) for column in relationship.local_columns
     ):
+        return False
+    declared = _get_mapped_annotation(
+        relationship.parent.class_,
+        relationship.key,
+        relationship_target=relationship.mapper.class_,
+    )
+    if declared is None or is_optional(declared):
         return False
 
     # Extra join predicates can exclude the referenced row despite a non-null key.
-    source, _ = pairs[0]
+    source, _ = relationship.local_remote_pairs[0]
     return any(
         relationship.primaryjoin.compare(
             and_(*(key.parent == key.column for key in constraint.elements))
@@ -1234,18 +1238,9 @@ def get_attribute_access_type(
                         type_ = prop.mapper.class_
                         if prop.uselist:
                             return list[type_]
-                        if (
-                            _has_required_foreign_key(prop)
-                            and (
-                                declared := _get_mapped_annotation(
-                                    cls, name, relationship_target=type_
-                                )
-                            )
-                            is not None
-                            and not is_optional(declared)
-                        ):
-                            return type_
-                        return type_ | None
+                        return (
+                            type_ if _is_required_relationship(prop) else type_ | None
+                        )
                 if isinstance(attr, AssociationProxyInstance):
                     return list[
                         get_attribute_access_type(
@@ -1983,13 +1978,18 @@ def typehint_issubclass(
 
 
 def _resolve_annotation(
-    value: Any, base_globals: dict[str, Any] | None, *, strict: bool = False
+    value: Any,
+    base_globals: dict[str, Any] | None,
+    localns: dict[str, Any] | None = None,
+    *,
+    strict: bool = False,
 ) -> Any:
     """Resolve a string or ForwardRef annotation into a type object if possible.
 
     Args:
         value: The raw annotation to resolve.
         base_globals: The globals of the module declaring the annotation.
+        localns: Names that take precedence over the module globals.
         strict: Whether an annotation naming an undefined symbol raises,
             unless it is a ClassVar.
 
@@ -2003,8 +2003,8 @@ def _resolve_annotation(
         value = ForwardRef(value, is_argument=False, is_class=True)
     try:
         if sys.version_info >= (3, 13):
-            return _eval_type(value, base_globals, None, type_params=())
-        return _eval_type(value, base_globals, None)
+            return _eval_type(value, base_globals, localns, type_params=())
+        return _eval_type(value, base_globals, localns)
     except NameError:
         if strict and not is_classvar(value):
             raise
