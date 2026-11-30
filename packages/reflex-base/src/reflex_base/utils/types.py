@@ -1423,9 +1423,6 @@ def _isinstance(
     Returns:
         Whether the object is an instance of the class.
     """
-    if type(cls) is _AnnotatedAlias:
-        cls = cls.__origin__
-
     if cls is Any:
         return True
 
@@ -1434,11 +1431,19 @@ def _isinstance(
 
     if cls is _Var:
         return isinstance(obj, _Var)
-    if isinstance(obj, _LiteralVar):
-        return treat_var_as_type and _isinstance(
-            obj._var_value, cls, nested=nested, treat_var_as_type=True
-        )
     if isinstance(obj, _Var):
+        if type(cls) is _AnnotatedAlias:
+            return _isinstance(
+                obj,
+                cls.__origin__,
+                nested=nested,
+                treat_var_as_type=treat_var_as_type,
+                treat_mutable_obj_as_immutable=treat_mutable_obj_as_immutable,
+            )
+        if isinstance(obj, _LiteralVar):
+            return treat_var_as_type and _isinstance(
+                obj._var_value, cls, nested=nested, treat_var_as_type=True
+            )
         return treat_var_as_type and typehint_issubclass(
             obj._var_type,
             cls,
@@ -1529,6 +1534,15 @@ def _isinstance(
                 # A protocol without @runtime_checkable cannot be checked.
                 return True
             raise
+
+    if type(cls) is _AnnotatedAlias:
+        return _isinstance(
+            obj,
+            origin,
+            nested=nested,
+            treat_var_as_type=treat_var_as_type,
+            treat_mutable_obj_as_immutable=treat_mutable_obj_as_immutable,
+        )
 
     args = _get_args_cached(cls)
 
