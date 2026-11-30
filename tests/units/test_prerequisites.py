@@ -2560,7 +2560,7 @@ def test_rename_imports_and_app_name_preserves_line_endings(
             ("foo", "foo"),
             (),
             "from foo import helper, foo\nfrom other import helper, foo\nimport os, foo.foo\n",
-            "from bar import helper, bar\nfrom other import helper, foo\nimport os, bar.bar\n",
+            "from bar import helper, bar as foo\nfrom other import helper, foo\nimport os, bar.bar\n",
         ),
         (
             ("foo", "foo"),
@@ -2572,13 +2572,25 @@ def test_rename_imports_and_app_name_preserves_line_endings(
             ("foo", "pkg", "foo"),
             ("foo",),
             "from .pkg.foo import app\nfrom .pkg import helper, foo\nfrom .pkg.other import x\n",
-            "from .pkg.bar import app\nfrom .pkg import helper, bar\nfrom .pkg.other import x\n",
+            "from .pkg.bar import app\nfrom .pkg import helper, bar as foo\nfrom .pkg.other import x\n",
         ),
         (
             ("foo", "pkg", "foo"),
             ("tests",),
             "from foo.pkg import helper, foo\nfrom foo.pkg.foo import app\n",
-            "from bar.pkg import helper, bar\nfrom bar.pkg.bar import app\n",
+            "from bar.pkg import helper, bar as foo\nfrom bar.pkg.bar import app\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from foo.foo \\\n    import app\nfrom . import helper, \\\r\n    foo \\\n    as main\nimport os, \\\n    foo.foo\n",
+            "from bar.bar \\\n    import app\nfrom . import helper, \\\r\n    bar \\\n    as main\nimport os, \\\n    bar.bar\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from . import (  # pages (and state)\n    helper,\n    foo,\n)\n",
+            "from . import (  # pages (and state)\n    helper,\n    bar as foo,\n)\n",
         ),
     ],
 )
@@ -2587,13 +2599,13 @@ def test_rename_imports_of_the_app_module(
 ):
     """Imports of the app module and its submodules follow its rename from any package."""
     file_path = temp_directory / "example.py"
-    file_path.write_text(source)
+    file_path.write_bytes(source.encode())
 
     rename_imports_and_app_name(
         file_path, "foo", "bar", package=package, main_module=main_module
     )
 
-    assert file_path.read_text() == expected
+    assert file_path.read_bytes() == expected.encode()
 
 
 def test_rename_app_module_import_in_config(temp_directory):
@@ -2747,7 +2759,7 @@ from ..foo_utils import helper
     )
     assert (foo_dir / "bar" / "pages.py").read_text() == (
         """
-from . import bar
+from . import bar as foo
 from .bar import State
 from bar.bar import app
 import bar.bar as main
@@ -2756,7 +2768,7 @@ import bar.bar as main
     assert (foo_dir / "tests" / "test_app.py").read_text() == (
         """
 from bar.bar import app
-from bar import bar
+from bar import bar as foo
 """
     )
     assert (foo_dir / "bar" / "bar.py").exists()
