@@ -13,9 +13,9 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import random
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import textwrap
@@ -26,6 +26,8 @@ from pathlib import Path
 
 import pytest
 from reflex_base.utils.process_tree import descendant_pids
+
+from reflex.utils.processes import is_process_on_port
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX signal delivery")
 
@@ -81,15 +83,25 @@ def app_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return root
 
 
-def _free_port() -> int:
-    """Pick a free TCP port.
+def _free_ports(count: int) -> list[int]:
+    """Pick distinct TCP ports that ``reflex run`` finds free.
+
+    The ports lie below every platform's ephemeral range, from which outgoing
+    connections take their local ports: a port the OS handed out there can be
+    taken again before the CLI binds it, and the CLI then exits at once.
+
+    Args:
+        count: How many ports to pick.
 
     Returns:
-        A port that was free when checked.
+        Ports that were free, the way the CLI checks them, when picked.
     """
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+    ports: list[int] = []
+    while len(ports) < count:
+        port = random.randrange(10_000, 32_768)
+        if port not in ports and not is_process_on_port(port):
+            ports.append(port)
+    return ports
 
 
 def _alive(pid: int) -> bool:
@@ -142,6 +154,7 @@ class _RunningApp:
         env = {**os.environ, "REFLEX_USE_NPM": "1" if npm else ""}
         if json_mode:
             env["REFLEX_LOG_JSON"] = "true"
+        frontend_port, backend_port = _free_ports(2)
         self.process = subprocess.Popen(
             [
                 sys.executable,
@@ -149,9 +162,9 @@ class _RunningApp:
                 "reflex",
                 "run",
                 "--frontend-port",
-                str(_free_port()),
+                str(frontend_port),
                 "--backend-port",
-                str(_free_port()),
+                str(backend_port),
             ],
             cwd=app_dir,
             env=env,

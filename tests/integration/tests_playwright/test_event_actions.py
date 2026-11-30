@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from collections.abc import Generator
 
 import pytest
@@ -291,29 +290,21 @@ def test_event_actions_throttle_debounce(
     Args:
         event_page: Playwright page.
     """
-    btn_throttle = event_page.locator("#btn-throttle")
-    btn_debounce = event_page.locator("#btn-debounce")
-
-    exp_events = 10
-    throttle_duration = exp_events * 0.2  # 200ms throttle
-    throttle_start = time.time()
-    while time.time() - throttle_start < throttle_duration:
-        btn_throttle.click()
-        btn_debounce.click()
-
-    # Wait until the debounce event shows up
-    expect(event_page.locator("#event_order p").last).to_have_text("on_click_debounce")
-
-    # This test is inherently racy, so ensure the `on_click_throttle` event is fired approximately the expected number of times.
-    final_event_order = event_page.locator("#event_order p").all_text_contents()
-    n_on_click_throttle_received = final_event_order.count("on_click_throttle")
-    print(
-        f"Expected ~{exp_events} on_click_throttle events, received {n_on_click_throttle_received}"
-    )
-    assert exp_events - 2 <= n_on_click_throttle_received <= exp_events + 1
-    assert final_event_order == ["on_click_throttle"] * n_on_click_throttle_received + [
-        "on_click_debounce"
-    ]
+    events = event_page.locator("#event_order p")
+    for burst in (1, 2):
+        # Clicks in one task all land inside both 200ms windows, however slow the
+        # runner: the throttle lets the first through and the debounce the last.
+        event_page.evaluate(
+            """() => {
+                for (let i = 0; i < 5; i++) {
+                    document.getElementById('btn-throttle').click();
+                    document.getElementById('btn-debounce').click();
+                }
+            }"""
+        )
+        # The debounce fires after the throttle window, which opened first, has
+        # closed again, so the next burst is let through once more.
+        expect(events).to_have_text(["on_click_throttle", "on_click_debounce"] * burst)
 
 
 @pytest.mark.usefixtures("token")

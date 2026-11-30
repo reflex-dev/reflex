@@ -319,7 +319,7 @@ jobs:
       - name: Run non-browser integration tests
         env:
           REFLEX_REDIS_URL: ${{ matrix.state_manager == 'redis' && 'redis://localhost:6379' || '' }}
-        run: uv run pytest tests/integration --ignore=tests/integration/tests_playwright --reruns 3 -rs -v --maxfail=5
+        run: uv run pytest tests/integration --ignore=tests/integration/tests_playwright --reruns 3 --rerun-show-tracebacks -rs -v --maxfail=5
 
   app-harness-playwright:
     needs: changes
@@ -357,7 +357,7 @@ jobs:
       - name: Run Playwright integration tests
         env:
           REFLEX_REDIS_URL: ${{ matrix.state_manager == 'redis' && 'redis://localhost:6379' || '' }}
-        run: uv run pytest tests/integration/tests_playwright --reruns 3 -rs -v --maxfail=5 --splits 2 --group ${{ matrix.split_index }}
+        run: uv run pytest tests/integration/tests_playwright --reruns 3 --rerun-show-tracebacks -rs -v --maxfail=5 --splits 2 --group ${{ matrix.split_index }}
 
   bun-only-startup:
     needs: changes
