@@ -1,1 +1,1 @@
-State vars typed with a `typing_extensions.TypedDict` now get typed key access and an error for unknown keys, and assignments to them are checked against the field types, same as `typing.TypedDict`.
+Assigning a state var typed with a `typing_extensions.TypedDict` no longer raises `TypeError: TypedDict does not support instance and class checks`, and its keys are typed, with an error for unknown keys, as for a `typing.TypedDict`.

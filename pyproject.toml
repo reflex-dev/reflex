@@ -271,6 +271,7 @@ lint.flake8-bugbear.extend-immutable-calls = [
   "reflex_base.utils.types.Unset",
   "reflex_base.vars.base.Var.create",
 ]
+lint.flake8-tidy-imports.banned-api."typing.is_typeddict".msg = "Use `typing_extensions.is_typeddict`, which also recognizes `typing_extensions.TypedDict` classes."
 preview = true
 
 [tool.ruff.lint.per-file-ignores]
