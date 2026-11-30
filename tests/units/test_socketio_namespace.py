@@ -1292,14 +1292,16 @@ async def event_namespace_with_processor_mock(
     await token_manager.disconnect_all()
 
 
-@pytest.mark.parametrize("mode", ["off", "warn", "enforce"])
+@pytest.mark.parametrize(
+    "mode", ["off", "warn", "enforce", pytest.param(None, id="default")]
+)
 @pytest.mark.parametrize("cookie", ["missing", "invalid", "valid"])
 @pytest.mark.parametrize("client", ["missing", "bound", "foreign"])
 async def test_connect_session_authorization(
     event_namespace_with_processor_mock: EventNamespace,
     monkeypatch: pytest.MonkeyPatch,
     mocker: MockerFixture,
-    mode: str,
+    mode: str | None,
     cookie: str,
     client: str,
 ):
@@ -1309,11 +1311,15 @@ async def test_connect_session_authorization(
         event_namespace_with_processor_mock: The connected namespace fixture.
         monkeypatch: Environment fixture.
         mocker: Mock fixture.
-        mode: The authorization policy.
+        mode: The authorization policy, or None to leave the default.
         cookie: The cookie validity.
         client: The incoming client token's binding.
     """
-    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", mode)
+    if mode is None:
+        monkeypatch.delenv("REFLEX_SESSION_TOKEN_MODE", raising=False)
+        mode = "enforce"
+    else:
+        monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", mode)
     namespace = event_namespace_with_processor_mock
     manager = namespace.app._session_token_manager
     browser_session = manager.create()

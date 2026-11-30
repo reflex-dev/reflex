@@ -797,14 +797,16 @@ async def serve_behind_session_middleware(
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("attached_mock_event_context")
-@pytest.mark.parametrize("mode", ["off", "warn", "enforce"])
+@pytest.mark.parametrize(
+    "mode", ["off", "warn", "enforce", pytest.param(None, id="default")]
+)
 @pytest.mark.parametrize("cookie", ["missing", "invalid", "valid"])
 @pytest.mark.parametrize("client", ["missing", "bound", "foreign"])
 async def test_connect_session_authorization(
     namespace: WebsocketEventNamespace,
     namespace_app: Mock,
     monkeypatch: pytest.MonkeyPatch,
-    mode: str,
+    mode: str | None,
     cookie: str,
     client: str,
 ):
@@ -818,11 +820,15 @@ async def test_connect_session_authorization(
         namespace: The namespace.
         namespace_app: The mock app.
         monkeypatch: Environment fixture.
-        mode: The authorization policy.
+        mode: The authorization policy, or None to leave the default.
         cookie: The cookie validity.
         client: The incoming client token's binding.
     """
-    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", mode)
+    if mode is None:
+        monkeypatch.delenv("REFLEX_SESSION_TOKEN_MODE", raising=False)
+        mode = "enforce"
+    else:
+        monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", mode)
     manager = namespace_app._session_token_manager
     browser_session = manager.create()
     incoming = (
