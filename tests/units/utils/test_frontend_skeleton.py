@@ -209,7 +209,8 @@ def test_write_package_json_failed_replace_keeps_original(
         raise OSError(msg)
 
     monkeypatch.setattr(Path, "replace", fail_replace)
-    with pytest.raises(OSError, match="simulated replace failure"):
+    with pytest.raises(OSError) as exc_info:
         frontend_skeleton._write_package_json(package_json_path, "{}\n")
+    assert str(exc_info.value) == "simulated replace failure"
     assert package_json_path.read_bytes() == original
     assert list(package_json_path.parent.glob(f".{package_json_path.name}.*.tmp")) == []

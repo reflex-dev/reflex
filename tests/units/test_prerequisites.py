@@ -1024,9 +1024,10 @@ def test_sync_web_lockfile_to_root_preserves_old_file_if_replace_fails(
 
     monkeypatch.setattr(Path, "replace", fail_root_replace)
 
-    with pytest.raises(OSError, match="simulated replace failure"):
+    with pytest.raises(OSError) as exc_info:
         frontend_skeleton.sync_web_lockfile_to_root(constants.Bun.LOCKFILE_PATH)
 
+    assert exc_info.value is error
     assert env.root_lock.read_text() == "old-lock"
     assert list(env.root_lock.parent.glob(f".{env.root_lock.name}.*.tmp")) == []
 

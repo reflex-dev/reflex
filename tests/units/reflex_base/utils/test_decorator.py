@@ -120,7 +120,8 @@ def test_cached_procedure_propagates_cache_io_errors(
 
     monkeypatch.setattr(Path, "open", deny_cache_read)
 
-    with pytest.raises(PermissionError, match="cache access denied"):
+    with pytest.raises(PermissionError) as exc_info:
         procedure()
 
+    assert exc_info.value is error
     assert call_count == 0
