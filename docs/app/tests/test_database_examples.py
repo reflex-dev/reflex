@@ -514,6 +514,8 @@ async def test_ag_grid_database_example(monkeypatch, tmp_path):
         "\n# Add state and page to the app."
     )
     module = load(monkeypatch, source)
+    # Building the page binds the handler to the grid's one-argument event.
+    module.index()
     (tmp_path / "data").mkdir()
     (tmp_path / "data" / "gapminder2007.csv").write_text(
         "country,pop,continent\nNorway,4627926,Europe\nPeru,28674757,Americas\n"
@@ -531,14 +533,14 @@ async def test_ag_grid_database_example(monkeypatch, tmp_path):
     events = [
         event
         async for event in module.AGGridDatabaseState.cell_value_changed.fn(
-            state, 1, "population", 30000000
+            state, {"rowIndex": 1, "field": "population", "newValue": 30000000}
         )
     ]
     assert len(events) == 1
     ignored = [
         event
         async for event in module.AGGridDatabaseState.cell_value_changed.fn(
-            state, 1, "id", 7
+            state, {"rowIndex": 1, "field": "id", "newValue": 7}
         )
     ]
     assert ignored == []

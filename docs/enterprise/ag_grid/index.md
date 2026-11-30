@@ -511,10 +511,11 @@ config = rx.Config(
 
 When the page loads, the `load_countries` event handler fills the table from a CSV file if it is empty, then loads the rows into state.
 
-When a cell value is changed, the `cell_value_changed` event handler updates that row in the database and in state.
+When a cell value is changed, the grid passes the change to the `cell_value_changed` event handler as one dictionary with `rowIndex`, `field` and `newValue` keys. The handler updates that row in the database and in state.
 
 ```python
 import asyncio
+import dataclasses
 
 import pandas as pd
 import reflex as rx
@@ -544,7 +545,8 @@ EDITABLE_COLUMNS = {"population", "continent"}
 
 
 class AGGridDatabaseState(rx.State):
-    countries: list[Country] = []
+    # AG Grid takes its rows as dictionaries.
+    countries: list[dict] = []
 
     # Seed the table from the CSV on first load, then load its rows into state.
     @rx.event
@@ -562,21 +564,24 @@ class AGGridDatabaseState(rx.State):
                 )
                 await session.commit()
             result = await session.scalars(select(Country).order_by(Country.id))
-            self.countries = list(result)
+            self.countries = [dataclasses.asdict(country) for country in result]
 
     # Update the database when a cell value is changed
     @rx.event
-    async def cell_value_changed(self, row: int, col_field: str, new_value):
+    async def cell_value_changed(self, change: dict):
+        row = change["rowIndex"]
+        col_field = change["field"]
+        new_value = change["newValue"]
         # The event comes from the browser: accept only the editable columns.
         if col_field not in EDITABLE_COLUMNS:
             return
         async with Session() as session:
-            country = await session.get(Country, self.countries[row].id)
+            country = await session.get(Country, self.countries[row]["id"])
             if country is None:
                 return
             setattr(country, col_field, new_value)
             await session.commit()
-        self.countries[row] = country
+        self.countries[row] = dataclasses.asdict(country)
         yield rx.toast(
             f"Cell value changed, Row: {row}, Column: {col_field}, New Value: {new_value}"
         )
