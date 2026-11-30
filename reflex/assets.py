@@ -298,12 +298,12 @@ def _link_shared_asset(dst_file: Path, src_file: Path) -> None:
         try:
             tmp_file.symlink_to(src_file)
         except OSError as err:
-            logger.debug(
-                f"Copying {src_file} to {dst_file}, as a symlink cannot be created: {err}"
-            )
             if _copies(dst_file, src_file):
                 # Already up to date: leave it alone so file watchers see no change.
                 return
+            logger.debug(
+                f"Copying {src_file} to {dst_file}, as a symlink cannot be created: {err}"
+            )
             shutil.copyfile(src_file, tmp_file)
         for attempt in range(_MAX_LINK_ATTEMPTS):
             try:

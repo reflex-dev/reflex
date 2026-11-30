@@ -497,13 +497,14 @@ def test_link_shared_asset_copies_when_symlinks_unavailable(
 
 
 def test_link_shared_asset_keeps_up_to_date_copy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """An up to date copy is left alone, so file watchers see no change.
 
     Args:
         tmp_path: A temporary directory provided by pytest.
         monkeypatch: A pytest fixture for patching.
+        caplog: Pytest log capture fixture.
     """
     src_file, dst_file = _staged_link_fixture(tmp_path)
     _deny_symlinks(monkeypatch)
@@ -516,8 +517,10 @@ def test_link_shared_asset_keeps_up_to_date_copy(
 
     monkeypatch.setattr(Path, "replace", unexpected_replace)
 
-    _link_shared_asset(dst_file, src_file)
+    with caplog.at_level(logging.DEBUG, logger=assets_module.logger.name):
+        _link_shared_asset(dst_file, src_file)
 
+    assert caplog.records == []
     assert dst_file.stat().st_ino == inode
     assert [p.name for p in dst_file.parent.iterdir()] == ["custom_script.js"]
 
