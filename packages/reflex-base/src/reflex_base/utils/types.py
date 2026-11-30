@@ -1191,12 +1191,13 @@ def get_attribute_access_type(
                         # TODO: check for nullable?
                         return list[type_] if prop.uselist else type_ | None
                 if isinstance(attr, AssociationProxyInstance):
-                    return list[
-                        get_attribute_access_type(
-                            attr.target_class,
-                            attr.remote_attr.key,  # pyright: ignore [reportAttributeAccessIssue]
-                        )
-                    ]
+                    proxied_type = get_attribute_access_type(
+                        attr.target_class,
+                        attr.remote_attr.key,  # pyright: ignore [reportAttributeAccessIssue]
+                    )
+                    # A scalar proxy exposes the proxied value itself; a
+                    # collection proxy exposes a list of them.
+                    return proxied_type if attr.scalar else list[proxied_type]
         elif (
             sqlmodel_type is not None
             and not is_generic_alias(cls)

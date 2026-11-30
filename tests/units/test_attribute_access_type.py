@@ -24,6 +24,7 @@ import pydantic
 import sqlalchemy
 import sqlmodel
 from sqlalchemy import JSON, TypeDecorator
+from sqlalchemy.ext.associationproxy import association_proxy
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import (
     DeclarativeBase,
@@ -468,6 +469,31 @@ def test_get_attribute_access_type_sqlalchemy_synonyms() -> None:
     assert get_attribute_access_type(SynonymMember, "author") == SynonymWriter | None
     assert get_attribute_access_type(SynonymMember, "status_size") is int
     assert get_attribute_access_type(SynonymMember, "shout") is str
+
+
+def test_get_attribute_access_type_sqlalchemy_association_proxy() -> None:
+    """A scalar association proxy has the proxied type; a collection proxy is a list."""
+
+    class ProxyBase(DeclarativeBase):
+        pass
+
+    class ProxyItem(ProxyBase):
+        __tablename__: str = "proxy_item"
+        id: Mapped[int] = mapped_column(primary_key=True)
+        note: Mapped[str]
+        tag_id: Mapped[int] = mapped_column(sqlalchemy.ForeignKey("proxy_tag.id"))
+        tag: Mapped[ProxyTag] = relationship(back_populates="items")
+        tag_label = association_proxy("tag", "label")
+
+    class ProxyTag(ProxyBase):
+        __tablename__: str = "proxy_tag"
+        id: Mapped[int] = mapped_column(primary_key=True)
+        label: Mapped[str]
+        items: Mapped[list[ProxyItem]] = relationship(back_populates="tag")
+        item_notes = association_proxy("items", "note")
+
+    assert get_attribute_access_type(ProxyItem, "tag_label") is str
+    assert get_attribute_access_type(ProxyTag, "item_notes") == list[str]
 
 
 class UnresolvableRefClass:

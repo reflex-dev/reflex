@@ -1,0 +1,1 @@
+SQLAlchemy `association_proxy` attributes backed by a scalar relationship now report the proxied value's type instead of `list[...]`. State vars for a scalar proxy therefore accept the operations of the underlying value (for example `.upper()` on a proxied string), while collection proxies keep their `list[...]` type.
