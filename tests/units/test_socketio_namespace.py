@@ -1634,8 +1634,9 @@ async def test_failed_token_link_leaves_no_socket_session(
 ):
     """A connect that fails while linking its token keeps no session record.
 
-    A refused connect never reaches on_disconnect, so nothing else removes it,
-    its ASGI scope, or its count as an open connection.
+    on_connect undoes it at once, its ASGI scope and its count as an open
+    connection included, and the disconnect Socket.IO still runs once the
+    socket closes undoes nothing a second time.
 
     Args:
         event_namespace_with_processor_mock: The namespace fixture.
@@ -1651,6 +1652,11 @@ async def test_failed_token_link_leaves_no_socket_session(
     assert str(error.value) == "link failed"
     assert namespace._sessions == {}
     assert namespace._scopes == {}
+    (connections,) = metric_points(otel_metrics, otel.METRIC_WEBSOCKET_CONNECTIONS)
+    assert connections.value == 0
+
+    assert namespace.on_disconnect("sid") is None
+    assert namespace._undone == set()
     (connections,) = metric_points(otel_metrics, otel.METRIC_WEBSOCKET_CONNECTIONS)
     assert connections.value == 0
 

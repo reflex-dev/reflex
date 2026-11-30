@@ -92,6 +92,10 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
         self._scopes: dict[str, MutableMapping[str, Any]] = {}
         # Sessions whose boot event on_event is handling, which raises its failure.
         self._booting: set[str] = set()
+        # Sessions on_connect undid when their connect raised. Socket.IO keeps
+        # such a connect registered and runs its disconnect handler once the
+        # socket closes, which then has nothing left to undo.
+        self._undone: set[str] = set()
 
     async def on_connect(
         self, sid: str, environ: dict, auth: Any = None
@@ -119,8 +123,10 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
                 scope.get("reflex.session") if scope is not None else None,
             )
         except Exception:
-            # Socket.IO runs no disconnect handler for a connect that raised.
+            # Undone at once rather than when the socket closes, which may take
+            # until the client gives up on the connect.
             self.on_disconnect(sid)
+            self._undone.add(sid)
             raise
         # A failed boot event refuses the connect rather than raising, which
         # would keep the connect registered yet unanswered, or disconnecting,
@@ -159,6 +165,9 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
         Returns:
             An asyncio Task for cleaning up the token, or None.
         """
+        if sid in self._undone:
+            self._undone.discard(sid)
+            return None
         self._scopes.pop(sid, None)
         return self.handle_disconnect(sid)
 
