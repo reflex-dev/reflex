@@ -1,1 +1,1 @@
-A computed var that raises no longer breaks page loads for every page in the browser tab: hydration leaves that var out, reports its error to the backend exception handler, and still runs the page's `on_load` handlers.
+A frontend computed var that raises no longer breaks page loads for every page in the browser tab: hydration leaves that var out, reports the error once to the backend exception handler, and still runs the page's `on_load` handlers. An uncached var, or one that reads `is_hydrated`, still stops the page load when it raises.

@@ -50,10 +50,11 @@ _replay_client_storage: ContextVar[bool] = ContextVar(
 )
 
 
-# Collects the errors of frontend computed vars that raise while a hydration
-# snapshot is built, so that the snapshot leaves them out instead of failing as
-# a whole; None outside of one. A computed var of any state is evaluated there,
-# so one that raises would otherwise break hydration of every page.
+# Collects the errors of frontend computed vars that raise while hydration
+# builds its snapshot and follow-up deltas, so that those leave them out instead
+# of failing as a whole; None outside of hydration. A computed var of any state
+# is evaluated there, so one that raises would otherwise break hydration of
+# every page.
 _snapshot_errors: ContextVar[list[Exception] | None] = ContextVar(
     "_snapshot_errors", default=None
 )
@@ -334,8 +335,12 @@ def build_delta(state: BaseState) -> Delta:
                 )
                 if value is _DROP_FROM_DELTA:
                     continue
-        else:
-            value = values[prop] if prop in values else state.get_value(prop)
+        elif prop in values:
+            value = values[prop]
+        elif (errors := _snapshot_errors.get()) is None:
+            value = state.get_value(prop)
+        elif (value := _snapshot_value(state, prop, errors)) is _DROP_FROM_DELTA:
+            continue
         subdelta[key] = value
 
     if subdelta:

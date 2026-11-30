@@ -37,10 +37,13 @@ Here, `upper_text` is a computed var that always holds the upper case version of
 
 We recommend always using type annotations for computed vars.
 
-A page load computes every computed var of every state, not only those the page
-uses. A computed var that raises is left out, and its error goes to the
+A page load computes every frontend computed var of every state, not only those
+the page uses. A cached computed var that raises is left out of the page load,
+and its error goes to the
 [backend exception handler](/docs/utility-methods/exception-handlers/) on every
-page load until its inputs change. Return a fallback value instead, for example
+page load until its inputs change. An uncached var, or one that reads
+`is_hydrated`, is also computed by the events that finish the page load, so one
+that raises still stops it. Return a fallback value instead, for example
 `self._data.get("user", "")`.
 
 ## Cached Vars
