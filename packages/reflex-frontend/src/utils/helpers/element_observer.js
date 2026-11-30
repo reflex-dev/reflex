@@ -429,7 +429,9 @@ const observeElement = (element, handlers, watched, thresholds, rootMargin) => {
   if (names.includes("onTransitionEnd")) {
     /** @param {TransitionEvent} event */
     const ended = (event) => {
-      if (event.target === element) {
+      // A transition of a pseudo-element such as ::before targets the
+      // element too and names the pseudo-element.
+      if (event.target === element && !event.pseudoElement) {
         handlers.current.onTransitionEnd?.(event.propertyName);
       }
     };

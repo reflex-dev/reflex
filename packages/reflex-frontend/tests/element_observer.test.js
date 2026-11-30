@@ -392,19 +392,23 @@ describe("on_intersect", () => {
 });
 
 describe("on_transition_end", () => {
-  test("reports transitions of the element itself, not of its descendants", () => {
+  test("reports transitions of the element itself, not of its descendants or pseudo-elements", () => {
     const names = [];
     const { box } = mount(() => ({
       handlers: { onTransitionEnd: (name) => names.push(name) },
       options: {},
     }));
     const child = box().appendChild(document.createElement("span"));
-    const ended = (name) => {
+    const ended = (name, pseudoElement = "") => {
       const event = new Event("transitionend", { bubbles: true });
-      Object.defineProperty(event, "propertyName", { value: name });
+      Object.defineProperties(event, {
+        propertyName: { value: name },
+        pseudoElement: { value: pseudoElement },
+      });
       return event;
     };
     child.dispatchEvent(ended("opacity"));
+    box().dispatchEvent(ended("width", "::before"));
     box().dispatchEvent(ended("height"));
     expect(names).toEqual(["height"]);
   });
