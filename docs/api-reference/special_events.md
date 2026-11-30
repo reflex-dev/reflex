@@ -122,7 +122,7 @@ rx.hstack(
 
 With this event, you can modify the value of a particular HTML element, typically an input field or another form element.
 
-The id can be built from a Var, such as the item of an `rx.foreach`, so each row targets its own input. The same holds for `rx.set_focus` and `rx.blur_focus`.
+The id can be built from a Var, such as the item of an `rx.foreach`, so each row targets its own input. The same holds for `rx.set_focus` and `rx.event.blur_focus`. Give each element a unique id: when two elements share one, the event acts on the first.
 
 ```python
 rx.foreach(
