@@ -734,6 +734,8 @@ def test_api_transformer_routes_get_cors_headers(
             assert response.headers.get_list("access-control-allow-origin") == [
                 "http://example.com"
             ]
+            # Each CORS layer appends to Vary, so one value means one layer.
+            assert response.headers.get_list("vary") == ["Origin"]
 
 
 @pytest.mark.parametrize("transformer", [None, "starlette", "callable"])
@@ -770,6 +772,7 @@ def test_unhandled_route_error_gets_cors_headers(
     assert response.headers.get_list("access-control-allow-origin") == [
         "http://example.com"
     ]
+    assert response.headers.get_list("vary") == ["Origin"]
 
 
 @pytest.mark.asyncio
