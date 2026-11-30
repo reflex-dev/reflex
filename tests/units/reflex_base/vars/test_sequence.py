@@ -89,10 +89,7 @@ _STRING_OPERATIONS: list[tuple[Callable[[StringVar], Var], str]] = [
     (lambda string: string.lower(), "{}.toLowerCase()"),
     (lambda string: string.upper(), "{}.toUpperCase()"),
     (lambda string: string.title(), "pyTitle({})"),
-    (
-        lambda string: string.capitalize(),
-        "(((s) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase())({}))",
-    ),
+    (lambda string: string.capitalize(), "pyCapitalize({})"),
     (lambda string: string.strip(), "pyStrip({}, null)"),
     (lambda string: string.lstrip("-"), 'pyLstrip({}, "-")'),
     (lambda string: string.rstrip(_SEP), "pyRstrip({}, state.sep)"),
@@ -210,6 +207,22 @@ def test_date_array_ordering_passes_compare_datetime(items: list, expected: str)
     assert dict(var_data.imports) == {
         "$/utils/helpers/array.js": (_COMPARE_ARRAYS,),
         "$/utils/helpers/datetime.js": (_COMPARE_DATETIME,),
+    }
+
+
+def test_capitalize_compiles_to_python_capitalize_semantics():
+    """Python's str.capitalize title-cases the first character, which is not always upper-casing it."""
+    capitalized = LiteralStringVar.create("hello WORLD").capitalize()
+    var_data = capitalized._get_all_var_data()
+
+    assert str(capitalized) == 'pyCapitalize("hello WORLD")'
+    assert (
+        str(Var(_js_expr="state.name").to(str).capitalize())
+        == "pyCapitalize(state.name)"
+    )
+    assert var_data is not None
+    assert dict(var_data.imports) == {
+        f"$/{Dirs.STATE_PATH}": (ImportVar(tag="pyCapitalize"),)
     }
 
 
