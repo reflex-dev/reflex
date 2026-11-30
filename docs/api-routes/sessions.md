@@ -12,17 +12,32 @@ authentication and authorization still belong in your app or AuthPlugin.
 
 ## Modes
 
-Session ownership is enforced by default. To change it, set
-`REFLEX_SESSION_TOKEN_MODE` in the environment of every backend worker and
-replica, for example `REFLEX_SESSION_TOKEN_MODE=warn reflex run`:
+Session ownership is enforced by default, and every app should keep the
+default. Only `enforce` stops a client that knows a client token from reading
+and changing that tab's state. `warn` and `off` are escape hatches: they turn
+that protection off. Use one only to keep a broken deployment running while
+you fix the code that fails under `enforce`, then remove it. The mode is read
+from `REFLEX_SESSION_TOKEN_MODE` in the environment of every backend worker
+and replica.
 
 | Mode | Behavior |
 | --- | --- |
 | `enforce` (default) | Requires session ownership for event contexts and uploads. A socket presenting a client token that its session does not own receives a new token and fresh state. |
-| `warn` | Issues sessions and warns about unauthorized state access, while allowing it for compatibility. A tab keeps a client token that its session does not own. |
-| `off` | Disables ownership enforcement. Fresh tabs receive a client token; existing legacy tokens remain usable. |
+| `warn` | Escape hatch. Issues sessions, but allows state access that the session does not own and logs a warning that names the call site. A tab keeps a client token that its session does not own. |
+| `off` | Escape hatch. Disables ownership checks. Fresh tabs receive a client token; existing legacy tokens remain usable. |
 
 ## Upgrading
+
+Before you deploy the upgrade, do these two steps:
+
+- Set `REFLEX_SECRET_KEY` on every backend (see [Signing keys](#signing-keys)).
+  Without it, each `reflex run` generates its own key. Under `enforce`, every
+  restart then resets the state of all tabs, and replicas reject the sessions
+  of the other replicas.
+- Route `/_reflex/session` to the backend in your reverse proxy, as you route
+  `/_event` and `/_upload`. If the proxy does not forward it, the browser does
+  not store the session cookie. Under `enforce`, each reload then starts with
+  fresh state, and uploads return 403.
 
 Under `enforce`, an app that upgrades can see these changes:
 
@@ -43,9 +58,14 @@ Under `enforce`, an app that upgrades can see these changes:
 - A cached old frontend cannot persist a session cookie, so it loses state on
   reconnect until the page reloads.
 
-Set `REFLEX_SESSION_TOKEN_MODE=warn` while you update server code, integration
-clients, and reflex-enterprise. `warn` allows each of these cases and logs a
-warning that names the call site.
+Test the upgrade under `enforce` and fix your server code and clients before
+you deploy: pass `SessionToken.SYSTEM` from trusted server code, let
+integration clients use the client token that the backend sends, and update
+reflex-enterprise. If a deployment breaks on code that you cannot fix at once,
+`warn` keeps it
+running and logs a warning that names the call site. It is an escape hatch, not
+a migration step: until you return to `enforce`, a client that knows a client
+token can use that tab's state.
 
 ## Startup and refresh
 
@@ -144,8 +164,7 @@ production app served over plain HTTP on another host, or a development server
 opened through a LAN address while `api_url` is a loopback URL, therefore has
 no persistent session. The default `enforce` mode gives the tab a new token and
 fresh state on each new connection, so use HTTPS, or set `api_url` to the
-address that the browser uses. `warn` and `off` keep the tab token, so such an
-app works as before.
+address that the browser uses.
 
 All ports of the backend host share the cookie, because cookies are not scoped
 by port. A page on another port of that host can therefore open a socket in

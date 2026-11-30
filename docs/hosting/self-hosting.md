@@ -55,6 +55,12 @@ seconds, it stops the server. Set `GRANIAN_RESPAWN_FAILED_WORKERS=false` to stop
 server when any worker dies instead, for example when a process supervisor restarts it.
 Only the worker's exit is logged by default; set `GRANIAN_LOG_LEVEL=info` to see the respawn too.
 
+Set `REFLEX_SECRET_KEY` to the same random value on every backend, and keep it
+across deploys. It signs the browser session cookies. Without it, each
+`reflex run` generates a temporary key, so all browser sessions and their state
+reset on every restart, and servers with different keys reject each other's
+sessions. See [browser sessions](/docs/api-routes/sessions/#signing-keys).
+
 When using Granian on Linux, backend workers are forked from a supervisor
 process that has already imported the app, so they share its memory instead of
 each importing the app again. Set `REFLEX_BACKEND_START_METHOD=spawn` (or
