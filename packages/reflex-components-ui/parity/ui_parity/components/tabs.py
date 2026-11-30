@@ -57,9 +57,18 @@ def _tabs(namespace: Any, props: Mapping[str, Any]) -> Any:
     )
 
 
+# UI SDK selects the first tab of tabs whose value names none once its tabs
+# have registered, after the page has hydrated: the page the server sends
+# selects none. The cells are read once every tabs of UI SDK has selected one.
+READY = (
+    "[...document.querySelectorAll('[data-slot=tabs]')]"
+    ".every(tabs => tabs.querySelector('[role=tab][aria-selected=true]'))"
+)
+
 MATRIX = Matrix(
     component="tabs",
     render=_tabs,
+    ready=READY,
     base={"default_value": "account"},
     cross={"size": SIZES, "orientation": ORIENTATIONS},
     sweep={
