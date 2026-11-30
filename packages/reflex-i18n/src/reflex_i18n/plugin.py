@@ -35,7 +35,7 @@ from .catalog import (
     default_plural_expr_js,
     load_catalog,
 )
-from .component import HreflangLinks, LocalePage, LocaleRoute, _provider
+from .component import HreflangLinks, LocalePage, LocaleRoute, _provider, hook_var_data
 from .config import (
     DEFAULT_CATALOG_DIR,
     UNCONFIGURED_LOCALE,
@@ -138,12 +138,13 @@ def _catalog_var(locale: str) -> Var:
 
 
 def _reset_provider() -> None:
-    """Drop the cached provider, which the vars needing it carry.
+    """Drop the cached provider and the hook VarData carrying it.
 
     It is rebuilt on first use for the plugin configured then, whose routing
     decides whether the provider reports a switch to the server.
     """
     _provider.cache_clear()
+    hook_var_data.cache_clear()
 
 
 def _localized_page(
@@ -333,6 +334,8 @@ class I18nPlugin(Plugin):
     content_locale: str | None = None
     # The validated configuration built from the fields above.
     _i18n_config: I18nConfig = dataclasses.field(init=False, repr=False, compare=False)
+    # The app's absolute catalog directory, resolved when the config was activated.
+    _catalog_dir: Path = dataclasses.field(init=False, repr=False, compare=False)
     # The base path of every app page, in the order the app added them.
     _page_base_paths: list[str] = dataclasses.field(
         default_factory=list, init=False, repr=False, compare=False
@@ -390,6 +393,7 @@ class I18nPlugin(Plugin):
             content_locale=self.content_locale,
         )
         set_active_i18n_config(self._i18n_config)
+        self._catalog_dir = get_active_catalog_dirs()[0]
         # A provider built for another plugin may disagree on its routing.
         _reset_provider()
         # Registers I18nState (substate) and the event-scope locale provider.
@@ -800,9 +804,6 @@ class I18nPlugin(Plugin):
         """
         config = self._i18n_config
         used_messages = collected_messages()
-        # The absolute directory captured when the app was constructed: the
-        # process cwd is not guaranteed to still be the app root at compile.
-        app_catalog_dir = get_active_catalog_dirs()[0]
         default_at_root = self.routing is None or self.routing.default_at_root
         deploy_url = get_config().deploy_url or ""
 
@@ -831,7 +832,7 @@ class I18nPlugin(Plugin):
                 if catalog is None:
                     logger.warning(
                         f"No translation catalog found for locale {locale!r} "
-                        f"(expected {app_catalog_dir / f'{locale}.po'})."
+                        f"(expected {self._catalog_dir / f'{locale}.po'})."
                     )
             results.append((
                 f"{_I18N_WEB_DIR}/{locale}.js",

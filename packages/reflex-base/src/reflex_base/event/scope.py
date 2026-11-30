@@ -128,6 +128,6 @@ async def resolve_delta_in_scope(
         The delta, or an empty one if a provider suppressed a resolution error.
     """
     async with event_scope(root_state):
-        return await (state or root_state)._get_resolved_delta()
+        return await (root_state if state is None else state)._get_resolved_delta()
     # A provider suppressed the resolution error: there is nothing to send.
     return {}

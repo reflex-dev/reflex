@@ -79,6 +79,7 @@ def _provider() -> I18nProvider:
     )
 
 
+@functools.cache
 def hook_var_data(hook: str, target: str) -> VarData:
     """VarData calling a client runtime hook, with the provider in the app shell.
 
