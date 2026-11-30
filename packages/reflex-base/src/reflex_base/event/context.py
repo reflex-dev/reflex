@@ -12,11 +12,14 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from reflex_base import otel
 from reflex_base.context.base import BaseContext
+from reflex_base.session import SessionToken, authorize
+from reflex_base.utils.compat import MISSING_TYPE
 from reflex_base.utils.format import to_snake_case
 
 if TYPE_CHECKING:
     from opentelemetry.context import Context
 
+    from reflex.app_mixins.middleware import MiddlewareMixin
     from reflex.istate.manager import StateManager
     from reflex.state import BaseState
     from reflex_base.event import Event
@@ -100,6 +103,9 @@ class EventContext(BaseContext):
     # Identifies the client session.
     token: str
 
+    # Validated browser session, or SYSTEM for trusted server-side work.
+    session_token: SessionToken | None = dataclasses.field(default=None, repr=False)
+
     # Manages persistence of state across events.
     state_manager: StateManager = dataclasses.field(repr=False)
 
@@ -119,6 +125,9 @@ class EventContext(BaseContext):
     emit_event_impl: EmitEventProtocol | None = dataclasses.field(
         default=None, repr=False
     )
+    # The app middleware an event passes through before its handler runs,
+    # whether it is queued or awaited inline.
+    middleware: MiddlewareMixin | None = dataclasses.field(default=None, repr=False)
     # The root of the state tree this task holds the token's state lock on,
     # while it does: set by the event processor around a foreground handler,
     # by ``async with self`` in a background handler, and by
@@ -140,26 +149,43 @@ class EventContext(BaseContext):
     # event a handler yields resolves against the view that produced it.
     router_data: dict[str, Any] = dataclasses.field(default_factory=dict, repr=False)
 
+    def __post_init__(self) -> None:
+        """Validate the requested client state against the session.
+
+        Raises:
+            SessionAuthorizationError: If enforcement rejects the client token.
+        """
+        authorize(self.session_token, self.token)
+
     def fork(
-        self, token: str | None = None, router_data: dict[str, Any] | None = None
+        self,
+        token: str | None = None,
+        router_data: dict[str, Any] | None = None,
+        *,
+        session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
     ) -> EventContext:
         """Return a new EventContext with the specified fields replaced.
 
         Args:
             token: The client token for the new context.
             router_data: The routing data for the new context, inherited from this context if empty.
+            session_token: The session to use, or omitted to inherit this context's session.
 
         Returns:
             A new EventContext with the specified fields replaced.
         """
         return type(self)(
-            token=token or self.token,
+            token=self.token if token is None else token,
+            session_token=self.session_token
+            if session_token is dataclasses.MISSING
+            else session_token,
             # Forks of a context without a txid are top-level events.
             parent_txid=self.txid or None,
             state_manager=self.state_manager,
             enqueue_impl=self.enqueue_impl,
             emit_delta_impl=self.emit_delta_impl,
             emit_event_impl=self.emit_event_impl,
+            middleware=self.middleware,
             router_data=router_data or self.router_data,
             otel_context=otel.capture_context(),
         )
