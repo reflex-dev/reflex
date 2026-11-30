@@ -3,6 +3,8 @@
 import subprocess
 import sys
 
+import pytest
+
 import reflex as rx
 
 
@@ -85,3 +87,19 @@ def test_reflex_i18n_exposes_the_page_paths_key():
     import reflex.i18n
 
     assert reflex.i18n.PAGE_PATHS_KEY == "i18n_paths"
+
+
+def test_reflex_i18n_forwards_only_the_api():
+    # A forwarded __path__ would make reflex.i18n a package whose submodules
+    # load reflex_i18n's a second time, registering a second I18nState.
+    import reflex_i18n
+
+    assert not hasattr(rx.i18n, "__path__")
+    assert {*reflex_i18n.__all__, "_", "date", "datetime", "locale", "time"} <= set(
+        dir(rx.i18n)
+    )
+    with pytest.raises(AttributeError) as exc_info:
+        rx.i18n.does_not_exist
+    assert str(exc_info.value) == (
+        "module 'reflex.i18n' has no attribute 'does_not_exist'"
+    )

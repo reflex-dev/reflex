@@ -29,14 +29,33 @@ if TYPE_CHECKING:
 __all__ = []
 __all__ += reflex_i18n.__all__
 
+# The API: its exports, plus the names it keeps out of ``import *`` (the stdlib
+# shadowing date/datetime/time, the plugin-dependent locale, the ``_`` alias).
+_FORWARDED = frozenset({*__all__, "_", "date", "datetime", "locale", "time"})
+
 
 def __getattr__(name: str) -> Any:
-    """Resolve every name from ``reflex_i18n``, which defers some of them.
+    """Resolve a name of the API from ``reflex_i18n``, which defers some of them.
 
     Args:
         name: The attribute name.
 
     Returns:
         The attribute of ``reflex_i18n``.
+
+    Raises:
+        AttributeError: If the name is not part of the API.
     """
-    return getattr(reflex_i18n, name)
+    if name in _FORWARDED:
+        return getattr(reflex_i18n, name)
+    msg = f"module {__name__!r} has no attribute {name!r}"
+    raise AttributeError(msg)
+
+
+def __dir__() -> list[str]:
+    """List the module's names, the forwarded API included.
+
+    Returns:
+        The names.
+    """
+    return sorted({*globals(), *_FORWARDED})
