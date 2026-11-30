@@ -57,6 +57,11 @@ def BackendPathApp():
 
         @rx.event
         def set_target(self, value: str):
+            """Set the client token that the poke buttons target.
+
+            Args:
+                value: The client token.
+            """
             self.target = value
 
         @rx.event(background=True)
@@ -360,7 +365,11 @@ def test_upload_waits_through_failed_exchange(
     uploads = []
 
     def exchange(route: Route):
-        """Hold the first exchange and allow its retries."""
+        """Hold the first exchange and allow its retries.
+
+        Args:
+            route: The intercepted exchange request.
+        """
         if not held:
             held.append(route)
         else:
@@ -797,7 +806,11 @@ def test_session_exchange_failure(
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
 
     def exchange(route: Route):
-        """Fail every exchange the way the failure under test does."""
+        """Fail every exchange the way the failure under test does.
+
+        Args:
+            route: The intercepted exchange request.
+        """
         attempts.append(route.request.url)
         if failure == "lasting":
             route.abort()
