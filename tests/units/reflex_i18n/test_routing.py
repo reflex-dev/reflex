@@ -69,18 +69,16 @@ def test_path_prefix_matches_locale_segments_case_insensitively():
     assert r.delocalize("/DE/pricing", ["en", "pt-BR"]) == "/DE/pricing"
     assert r.delocalize("/PT-br/pricing", ["en", "pt-BR"]) == "/pricing"
     assert r.locale_of("/PT-br/pricing", ["en", "pt-BR"], "en") == "pt-BR"
-    assert r.alternates("/PT-br/pricing", ["en", "pt-BR"], "en") == {
+
+
+def test_plugin_alternates_name_the_page_in_every_locale():
+    plugin = I18nPlugin(
+        locales=["en", "pt-BR"], default_locale="en", routing=PathPrefixRouting()
+    )
+    assert plugin._alternates("/PT-br/pricing") == {
         "en": "/pricing",
         "pt-BR": "/pt-BR/pricing",
-    }
-
-
-def test_path_prefix_alternates():
-    r = PathPrefixRouting()
-    assert r.alternates("/de/pricing", LOCALES, "en") == {
-        "en": "/pricing",
-        "de": "/de/pricing",
-        "fr": "/fr/pricing",
+        "x-default": "/pricing",
     }
 
 
@@ -959,46 +957,8 @@ def test_compile_page_noop_without_routing():
 
 
 def test_plugin_rejects_custom_routing():
-    from reflex_i18n.routing import LocaleRouting
-
-    class DomainRouting(LocaleRouting):
-        def localize(self, path, locale, default_locale):
-            """Leave the path unchanged.
-
-            Args:
-                path: The path.
-                locale: The locale to localize it for.
-                default_locale: The default locale.
-
-            Returns:
-                The path.
-            """
-            return path
-
-        def delocalize(self, path, locales):
-            """Leave the path unchanged.
-
-            Args:
-                path: The path.
-                locales: The configured locales.
-
-            Returns:
-                The path.
-            """
-            return path
-
-        def locale_of(self, path, locales, default_locale):
-            """Report the default locale for every path.
-
-            Args:
-                path: The path.
-                locales: The configured locales.
-                default_locale: The default locale.
-
-            Returns:
-                The default locale.
-            """
-            return default_locale
+    class DomainRouting:
+        pass
 
     with pytest.raises(TypeError, match="PathPrefixRouting"):
         I18nPlugin(locales=LOCALES, routing=DomainRouting())  # pyright: ignore[reportArgumentType]
@@ -1025,7 +985,7 @@ def test_expand_routes_rejects_a_locale_prefix_in_any_case():
     with pytest.raises(RouteValueError) as exc_info:
         plugin.expand_routes(add_page=ctx["add_page"], pages=ctx["pages"])  # pyright: ignore[reportCallIssue]
     assert str(exc_info.value) == (
-        "App route '/DE/pricing' starts with configured locale 'DE'; "
+        "App route '/DE/pricing' starts with configured locale 'de'; "
         "locale-prefixed URLs are reserved by I18nPlugin routing. Rename the "
         "route or drop the locale."
     )

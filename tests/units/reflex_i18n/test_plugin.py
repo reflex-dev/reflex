@@ -958,10 +958,11 @@ def test_hreflang_links_match_server_routing(
         action="return rendered.children.slice(0, -1).map((link) => link.props.href);",
     )
     routing = PathPrefixRouting()
-    alternates = routing.alternates(pathname, locales, "en")
+    alternates = I18nPlugin(
+        locales=locales, default_locale="en", routing=routing
+    )._alternates(pathname)
     server = [
         *alternates.values(),
-        alternates["en"],
         alternates[routing.locale_of(pathname, locales, "en")],
     ]
     assert rendered["result"] == server == expected

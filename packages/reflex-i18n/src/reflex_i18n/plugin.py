@@ -45,7 +45,7 @@ from .format import (
     _locale_var_data,
 )
 from .registry import collected_messages, format_message_list, untranslated_messages
-from .routing import PathPrefixRouting, segment_locale
+from .routing import PathPrefixRouting, split_locale
 from .runtime import active_locale, translate
 from .vars import (
     _i18n_var_data,
@@ -455,13 +455,12 @@ class I18nPlugin(Plugin):
         self._sitemap_paths = set()
         for page in context["pages"]:
             base_path = "/" if page.route == "index" else f"/{page.route}"
-            head = base_path.lstrip("/").partition("/")[0]
-            if segment_locale(head, self.locales) is not None:
+            if (locale := split_locale(base_path, self.locales)[0]) is not None:
                 # Such a route would be indistinguishable from the localized
                 # URLs this plugin generates (and shadow or collide with them).
                 msg = (
                     f"App route {base_path!r} starts with configured locale "
-                    f"{head!r}; locale-prefixed URLs are reserved by "
+                    f"{locale!r}; locale-prefixed URLs are reserved by "
                     f"I18nPlugin routing. Rename the route or drop the locale."
                 )
                 raise RouteValueError(msg)
@@ -831,7 +830,7 @@ class I18nPlugin(Plugin):
         app_catalog_dir = (
             catalog_dirs[0] if catalog_dirs else Path.cwd() / self.catalog_dir
         )
-        default_at_root = bool(getattr(self.routing, "default_at_root", True))
+        default_at_root = self.routing is None or self.routing.default_at_root
         deploy_url = get_config().deploy_url or ""
 
         default_catalog = load_catalog(config.default_locale)
