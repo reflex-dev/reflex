@@ -95,12 +95,14 @@ def mount_target_app(
     Yields:
         Running harness.
     """
-    with AppHarnessProd.create(
-        root=tmp_path_factory.mktemp("mount_target_app"),
-        app_source=MountTargetApp,
-    ) as harness:
-        assert harness.app_instance is not None, "app is not running"
-        yield harness
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
+        with AppHarnessProd.create(
+            root=tmp_path_factory.mktemp("mount_target_app"),
+            app_source=MountTargetApp,
+        ) as harness:
+            assert harness.app_instance is not None, "app is not running"
+            yield harness
 
 
 def _static_dir(harness: AppHarnessProd) -> Path:
@@ -201,3 +203,40 @@ def test_page_stylesheets_in_widget(mount_target_app: AppHarnessProd, page: Page
 
     page.locator("#reflex-root #link-home").click()
     expect(styled).to_have_css("color", "rgb(255, 0, 0)")
+
+
+def test_embedded_session_cookie_preserves_state_on_reload(
+    mount_target_app: AppHarnessProd, page: Page
+):
+    """Persist the embedded widget's state through its HTTP-only session cookie.
+
+    Args:
+        mount_target_app: The running embedded app.
+        page: The browser page hosting the widget.
+    """
+    _write_host(_static_dir(mount_target_app))
+    base = mount_target_app.frontend_url
+    assert base is not None
+    with page.expect_response(
+        lambda response: response.url.endswith("/_reflex/session")
+    ) as exchanged:
+        page.goto(f"{base.rstrip('/')}/host.html")
+    assert exchanged.value.status == 200
+    cookies = [
+        cookie
+        for cookie in page.context.cookies()
+        if "reflex_session_" in cookie.get("name", "")
+    ]
+    assert len(cookies) == 1
+    assert cookies[0].get("httpOnly") is True
+    assert cookies[0].get("secure") is True
+    assert cookies[0].get("sameSite") == "None"
+    cookie_value = cookies[0].get("value")
+    assert cookie_value
+    assert cookie_value not in page.evaluate("document.cookie")
+
+    expect(page.locator("#reflex-root #count")).to_have_text("count: 0")
+    page.locator("#reflex-root #inc").click()
+    expect(page.locator("#reflex-root #count")).to_have_text("count: 1")
+    page.reload()
+    expect(page.locator("#reflex-root #count")).to_have_text("count: 1")
