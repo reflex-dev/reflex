@@ -493,12 +493,60 @@ def test_sqlalchemy_scalar_relationships_that_can_be_absent() -> None:
             ),
             viewonly=True,
         )
+        unresolved_profile: Mapped[UndefinedProfile] = relationship(  # noqa: F821 # pyright: ignore[reportUndefinedVariable]
+            Profile, foreign_keys=[profile_id], viewonly=True
+        )
 
     assert get_attribute_access_type(Member, "profile") is Profile
     assert get_attribute_access_type(Member, "backup_profile") == Profile | None
     assert get_attribute_access_type(Member, "optional_profile") == Profile | None
     assert get_attribute_access_type(Member, "filtered_profile") == Profile | None
+    assert get_attribute_access_type(Member, "unresolved_profile") == Profile | None
     assert get_attribute_access_type(Profile, "member") == Member | None
+
+
+def test_sqlalchemy_relationship_on_composite_foreign_key() -> None:
+    """A relationship is required only when every column of its key is non-null."""
+
+    class Base(DeclarativeBase):
+        """Base for models joined on a composite foreign key."""
+
+    class Region(Base):
+        """A model with a composite primary key."""
+
+        __tablename__ = "relationship_type_region"
+        country: Mapped[str] = mapped_column(primary_key=True)
+        code: Mapped[str] = mapped_column(primary_key=True)
+
+    class Office(Base):
+        """A model with a required and a partly nullable composite foreign key."""
+
+        __tablename__ = "relationship_type_office"
+        __table_args__ = (
+            sqlalchemy.ForeignKeyConstraint(
+                ["country", "code"], [Region.country, Region.code]
+            ),
+            sqlalchemy.ForeignKeyConstraint(
+                ["country", "backup_code"], [Region.country, Region.code]
+            ),
+        )
+        id: Mapped[int] = mapped_column(primary_key=True)
+        country: Mapped[str] = mapped_column()
+        code: Mapped[str] = mapped_column()
+        backup_code: Mapped[str | None] = mapped_column()
+        region: Mapped[Region] = relationship(foreign_keys=[country, code])
+        backup_region: Mapped[Region] = relationship(
+            foreign_keys=[country, backup_code], viewonly=True
+        )
+        code_region: Mapped[Region] = relationship(
+            primaryjoin=lambda: Office.code == Region.code,
+            foreign_keys=lambda: [Office.code],
+            viewonly=True,
+        )
+
+    assert get_attribute_access_type(Office, "region") is Region
+    assert get_attribute_access_type(Office, "backup_region") == Region | None
+    assert get_attribute_access_type(Office, "code_region") == Region | None
 
 
 def test_get_attribute_access_type_sqlalchemy_synonyms() -> None:
