@@ -12,6 +12,9 @@ from reflex_components_core.el.elements.inline import ReferrerPolicy
 
 from .base import BaseHTML, RawTextBaseHTML, VoidBaseHTML
 
+_TRANSFORM_PROP = "transform"
+_PATTERN_TRANSFORM_PROP = "pattern_transform"
+
 
 class Area(VoidBaseHTML):
     """Display the area element."""
@@ -804,12 +807,12 @@ class Pattern(SvgPresentationProps):
         Raises:
             ValueError: If both transform and pattern_transform are given.
         """
-        transform = props.get("transform")
+        transform = props.get(_TRANSFORM_PROP)
         if transform is not None and not isinstance(transform, (list, Breakpoints)):
-            if "pattern_transform" in props:
+            if _PATTERN_TRANSFORM_PROP in props:
                 msg = "Pass a pattern's transform as transform or pattern_transform, not both."
                 raise ValueError(msg)
-            props["pattern_transform"] = props.pop("transform")
+            props[_PATTERN_TRANSFORM_PROP] = props.pop(_TRANSFORM_PROP)
         return super().create(*children, **props)
 
 
