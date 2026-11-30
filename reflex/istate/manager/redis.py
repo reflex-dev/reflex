@@ -1523,16 +1523,13 @@ class _Lease:
         """
         manager = self.manager
         lock_key = self.token.lock_key
-        if (state_lock := manager._cached_states_locks.get(lock_key)) is None:
-            # If we lost the lock, we can't write the state, something went wrong.
-            logger.warning(f"State lock for {lock_key} missing while finalizing lease.")
-            return
         # Whoever holds or waits for the cached state goes before the flush, and
         # the write takes its time as well, so keep the lock alive meanwhile: it
         # could expire under them, and the flush would then drop their changes.
         keep_alive = asyncio.create_task(self.keep_lock_alive())
         try:
-            async with state_lock:
+            # Only this write-back unregisters the lease, so its lock is registered.
+            async with manager._cached_states_locks[lock_key]:
                 # Write the state to redis while no one else can modify the
                 # cached copy. A lease cancelled before it started can flush
                 # after the next lease took over, whose copy is not its to write.
