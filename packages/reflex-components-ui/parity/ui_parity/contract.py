@@ -75,14 +75,16 @@ class ServerElement:
 class _ElementFinder(HTMLParser):
     """Find the element with an id, and collect its text."""
 
-    def __init__(self, element_id: str):
+    def __init__(self, element_id: str, ending: bool = False):
         """Start a search.
 
         Args:
             element_id: The id of the element to find.
+            ending: Whether the id only ends the one of the element.
         """
         super().__init__()
         self.element_id = element_id
+        self.ending = ending
         self.found: ServerElement | None = None
         # How many elements are open inside the found one, itself included.
         self.depth = 0
@@ -96,9 +98,24 @@ class _ElementFinder(HTMLParser):
         """
         if self.depth:
             self.depth += tag not in _VOID
-        elif self.found is None and dict(attrs).get("id") == self.element_id:
+        elif self.found is None and self._matches(dict(attrs).get("id")):
             self.found = ServerElement(tag=tag, attributes=dict(attrs))
             self.depth = int(tag not in _VOID)
+
+    def _matches(self, element_id: str | None) -> bool:
+        """Say whether an element has the id searched for.
+
+        Args:
+            element_id: The id of the element, if any.
+
+        Returns:
+            Whether it is the id, or ends with it.
+        """
+        if element_id is None:
+            return False
+        if self.ending:
+            return element_id.endswith(self.element_id)
+        return element_id == self.element_id
 
     def handle_endtag(self, tag: str):
         """Leave an element.
@@ -129,11 +146,13 @@ class ServerHtml:
 
     text: str
 
-    def element(self, element_id: str) -> ServerElement:
+    def element(self, element_id: str, ending: bool = False) -> ServerElement:
         """Find an element by its id.
 
         Args:
             element_id: The id of the element.
+            ending: Whether the id only ends the one of the element, as an
+                id React's useId starts does.
 
         Returns:
             The element.
@@ -141,10 +160,11 @@ class ServerHtml:
         Raises:
             AssertionError: If the server did not render the element.
         """
-        finder = _ElementFinder(element_id)
+        finder = _ElementFinder(element_id, ending)
         finder.feed(self.text)
         if finder.found is None:
-            msg = f'the server HTML has no element with id "{element_id}"'
+            which = "an id ending" if ending else "id"
+            msg = f'the server HTML has no element with {which} "{element_id}"'
             raise AssertionError(msg)
         return finder.found
 

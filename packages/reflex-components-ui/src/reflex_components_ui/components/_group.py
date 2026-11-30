@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import itertools
 from collections.abc import Iterator
 from typing import Any, ClassVar, TypeVar
 
@@ -10,37 +9,12 @@ from reflex_base.components.component import BaseComponent, Component
 from reflex_base.components.tags import CommonTag
 from reflex_base.vars.base import LiteralVar, Var, VarData
 
-from reflex_components_ui.base import UIComponent
-from reflex_components_ui.constants import WEB_DIR
+from reflex_components_ui.base import UIComponent, own_scope, scope_ids
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.control import GROUP_ITEM, GROUP_ITEM_INNER
 from reflex_components_ui.typography.text import Text
 
 T = TypeVar("T")
-
-# Numbers the groups that are given no name of their own.
-_names = itertools.count(1)
-
-# What names the radio buttons of a group given no name.
-RADIO_NAME = f"$/{WEB_DIR}/radio-name.js"
-
-
-def group_name(name: Var | None, kind: str) -> Var:
-    """Get the name the checkboxes of a group share.
-
-    A group without one is given a name no other group of the app has, under
-    which a form submits its checked items.
-
-    Args:
-        name: The name the group was created with, or None.
-        kind: What the group holds, such as ``radio``.
-
-    Returns:
-        The name of the inputs.
-    """
-    if name is not None:
-        return name
-    return LiteralVar.create(f"rx-{kind}-{next(_names)}")
 
 
 class GroupRoot(UIComponent):
@@ -69,22 +43,13 @@ class GroupRoot(UIComponent):
         """Work out what the items of the group are given, before they join."""
 
 
-class RadioNameScope(Component):
-    """What names the radio buttons of a group given no name, below it."""
+def group_name(group: GroupRoot, name: Var | None) -> Var | None:
+    """Get the name the inputs of a group share, one for each rendered group.
 
-    library = RADIO_NAME
-
-    tag = "ReflexUIRadioName"
-
-
-def radio_name(group: GroupRoot, name: Var | None) -> Var | None:
-    """Get the name of the radio buttons of a group, one for each rendered group.
-
-    The browser takes radio buttons for one group by their name. A group
-    given none names them from React's ``useId``, the same on the server and
-    in the browser: what the group holds is put under a scope that takes the
-    name, and its buttons read it, whichever component renders them, so each
-    group a list renders has its own.
+    The browser takes radio buttons for one group by their name, and a form
+    hands over the checked items of a group under it. A group given none
+    owns a scope, whose id its inputs take as their name: one of its own for
+    each group a page renders, each row of a list included.
 
     Args:
         group: The root of the group.
@@ -95,7 +60,7 @@ def radio_name(group: GroupRoot, name: Var | None) -> Var | None:
     """
     if name is not None:
         return name
-    group.children = [RadioNameScope.create(*group.children)]
+    own_scope(group)
     return None
 
 
@@ -222,8 +187,7 @@ class GroupInput(GroupMember, UIComponent):
         self._high_contrast = group.high_contrast
         attributes: dict[str, Any] = {}
         if group._name is None:
-            # A radio button the group's scope names.
-            self.tag, self.library = "ReflexUIRadioInput", RADIO_NAME
+            scope_ids(self, {"name": ""})
         else:
             attributes["name"] = group._name
         disabled = either(group.disabled, getattr(self, "disabled", None))

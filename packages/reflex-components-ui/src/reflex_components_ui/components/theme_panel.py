@@ -21,7 +21,7 @@ from reflex_base.vars.base import Var
 from reflex_components_core.el import elements
 
 from reflex_components_ui import _radix_tokens, tokens
-from reflex_components_ui.base import UIComponent
+from reflex_components_ui.base import UIComponent, own_scope, scope_ids
 from reflex_components_ui.components._script import listen, script
 from reflex_components_ui.components.button import button
 from reflex_components_ui.components.icon_button import IconButton
@@ -414,6 +414,20 @@ def _glyph(
     )
 
 
+def _scoped(component: Component, **ids: str) -> Component:
+    """Set props of an element from the id of the panel's scope.
+
+    Args:
+        component: The element.
+        **ids: Each prop, and what follows the id in it.
+
+    Returns:
+        The element.
+    """
+    scope_ids(component, ids)
+    return component
+
+
 def _title_text(label: str, id_: str, **props) -> Component:
     """Create the title of a group of choices.
 
@@ -425,10 +439,10 @@ def _title_text(label: str, id_: str, **props) -> Component:
     Returns:
         The text.
     """
-    # An attribute rather than a prop: the id of a component asks for a ref.
-    return text(
-        label, as_="p", size="2", weight="medium", custom_attrs={"id": id_}, **props
-    )
+    title = text(label, as_="p", size="2", weight="medium", **props)
+    # The id of the panel's scope: each panel a page renders has its own.
+    scope_ids(title, {"id": f"-{id_}"})
+    return title
 
 
 def _group(title_id: str, *children: Component, columns: str) -> Component:
@@ -442,14 +456,15 @@ def _group(title_id: str, *children: Component, columns: str) -> Component:
     Returns:
         The grid, labelled by the title.
     """
-    return grid(
+    group = grid(
         *children,
         columns=columns,
         spacing="2",
         margin_top=tokens.space[3],
         role="group",
-        aria_labelledby=title_id,
     )
+    scope_ids(group, {"aria-labelledby": f"-{title_id}"})
+    return group
 
 
 def _radio(
@@ -630,7 +645,7 @@ def _radii(theme: Theme) -> Component:
         Returns:
             The card and its name.
         """
-        input_id = f"theme-panel-radius-{value}"
+        input_id = f"-radius-{value}"
         corner = ThemeElement.create(
             radius=value,
             margin=tokens.space[3],
@@ -643,21 +658,21 @@ def _radii(theme: Theme) -> Component:
         )
         return flex(
             _Card.create(
-                _radio(
-                    _CardRadio,
-                    "radius",
-                    value,
-                    value == theme.radius,
-                    custom_attrs={"id": input_id},
+                _scoped(
+                    _radio(_CardRadio, "radius", value, value == theme.radius),
+                    id=input_id,
                 ),
                 corner,
             ),
-            text(
-                elements.label(_title(value), html_for=input_id),
-                as_child=True,
-                size="1",
-                color_scheme="gray",
-                padding_top=tokens.space[2],
+            _scoped(
+                text(
+                    elements.label(_title(value)),
+                    as_child=True,
+                    size="1",
+                    color_scheme="gray",
+                    padding_top=tokens.space[2],
+                ),
+                htmlFor=input_id,
             ),
             direction="column",
             align="center",
@@ -927,13 +942,16 @@ class ThemePanel(UIComponent):
             "data-rx-theme-panel": "panel",
             **props.pop("custom_attrs", {}),
         }
-        return _PanelRoot.create(
+        panel = _PanelRoot.create(
             scroll_area(content),
             radius="medium",
             scaling="100%",
             custom_attrs=custom_attrs,
             **props,
         )
+        # What its titles, groups and cards are named by.
+        own_scope(panel)
+        return panel
 
 
 theme_panel = ThemePanel.create

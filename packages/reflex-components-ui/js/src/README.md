@@ -10,10 +10,13 @@ is overwritten.
   and the font faces the typography tokens name.
 - `class-name.js` joins the class names of compiled styles where StyleX
   cannot fold them into a string: on an element that carries a theme.
-- `radio-name.js` names the radio buttons of a group given no name, from
-  React's `useId`, through a context: each group a page renders, each row of a
-  list included, has a name of its own. It names native inputs and does
-  nothing else; it is the one module here that renders an element.
+- `scoped-id.js` gives an rx.ui component the ids, names and values it needs
+  one of for each time it is rendered (the id of a field's control and the
+  label that points at it, the name of a group's radio buttons, the value of
+  an accordion item, the ids of a theme panel), from React's `useId`, through
+  a context: each instance a page renders, each row of a list included, has
+  its own. It sets those props and does nothing else; it is the one module
+  here that renders an element.
 - `colors/`, `tokens/` and `themes/` are the design tokens and the themes, as
   StyleX modules: a module adds its CSS when a page imports it.
 - `behaviors/theme-panel.js` is the script of the theme panel: it swaps the

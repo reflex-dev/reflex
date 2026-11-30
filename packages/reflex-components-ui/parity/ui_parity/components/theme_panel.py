@@ -115,6 +115,10 @@ FOCUS_SWATCH = "focus-swatch"
 FOCUS_CARD = "focus-card"
 FOCUS_KEY = "focus-key"
 HOVER_COPY = "hover-copy"
+# The title of the accent colors. Radix gives it an id, and rx.ui one that
+# the id of the panel starts: each panel a page renders has its own.
+_TITLE = '[id$="accent-color-title"]'
+
 STATES = {
     FOCUS_SWATCH: _in(f"{_INPUT['accentColor']}[value=blue]", _focus),
     FOCUS_CARD: _in(f"{_INPUT['radius']}[value=large]", _focus),
@@ -151,7 +155,7 @@ MATRIX = Matrix(
         "scroll": (".rt-ScrollAreaRoot", "[data-rx-theme-panel=panel] > div"),
         "key": ("button.rt-Kbd", "[data-rx-theme-panel=toggle]"),
         "heading": ("h3", "h3"),
-        "title": ("#accent-color-title", "#accent-color-title"),
+        "title": (_TITLE, _TITLE),
         "swatch": (".rt-ThemePanelSwatch", f"label:has(> {_INPUT['accentColor']})"),
         "swatch-input": (_INPUT["accentColor"], _INPUT["accentColor"]),
         "chosen-swatch": (
@@ -169,8 +173,8 @@ MATRIX = Matrix(
             f"label:has(> {_INPUT['radius']}) > div",
         ),
         "radius-name": (
-            "label[for^=theme-panel-radius]",
-            "label[for^=theme-panel-radius]",
+            "label[for*='radius-']",
+            "label[for*='radius-']",
         ),
         "scaling-text": (
             f"label:has(> {_INPUT['scaling']}) span",
@@ -200,7 +204,7 @@ _THEMES = {"rx": ".radix-themes", "rx.ui": ".reflex-ui-theme"}
 # appended to it: the accent, the gray, the radius, the scaling and the panel
 # background, as computed values.
 _READ = """(selector) => {
-    const panel = document.querySelector('#accent-color-title')
+    const panel = document.querySelector('[id$="accent-color-title"]')
         .closest('[style*="z-index"], [data-rx-theme-panel=panel]');
     const theme = panel.parentElement.closest(selector);
     const probe = document.createElement('div');
@@ -337,7 +341,7 @@ def _hidden(run: Run) -> bool:
     Returns:
         Whether it is inert, out of the viewport.
     """
-    return run.page.locator("#accent-color-title").evaluate(
+    return run.page.locator(_TITLE).evaluate(
         "(title) => title.closest('[inert]') !== null"
     )
 
@@ -346,7 +350,7 @@ def _hidden(run: Run) -> bool:
 def _server_render(run: Run) -> None:
     for radius in ("none", "small", "medium", "large", "full"):
         chosen = (
-            "checked" in run.server.element(f"theme-panel-radius-{radius}").attributes
+            "checked" in run.server.element(f"radius-{radius}", ending=True).attributes
         )
         assert chosen == (radius == "medium")
 
@@ -354,7 +358,7 @@ def _server_render(run: Run) -> None:
 @CONTRACT.step("shows its controls with JavaScript disabled", on=NO_JAVASCRIPT)
 def _without_javascript(run: Run) -> None:
     assert run.page.get_by_text("Accent color").is_visible()
-    assert run.page.locator("#theme-panel-radius-medium").is_checked()
+    assert run.page.locator('[id$="radius-medium"]').is_checked()
     assert not _hidden(run)
 
 
@@ -363,13 +367,13 @@ def _key(run: Run) -> None:
     run.page.keyboard.press("t")
     wait_for_value(
         run.page,
-        "!!document.querySelector('#accent-color-title').closest('[inert]')",
+        f"!!document.querySelector('{_TITLE}').closest('[inert]')",
         True,
     )
     run.page.keyboard.press("T")
     wait_for_value(
         run.page,
-        "!!document.querySelector('#accent-color-title').closest('[inert]')",
+        f"!!document.querySelector('{_TITLE}').closest('[inert]')",
         False,
     )
     run.page.keyboard.press("Shift+T")
@@ -384,7 +388,7 @@ def _press(run: Run) -> None:
     run.page.get_by_role("button", name="T", exact=True).click()
     wait_for_value(
         run.page,
-        "!!document.querySelector('#accent-color-title').closest('[inert]')",
+        f"!!document.querySelector('{_TITLE}').closest('[inert]')",
         True,
     )
 

@@ -905,6 +905,40 @@ def UIComponentsApp(radix: bool = False):
                 ),
                 id="row-alone",
             ),
+            # Fields, accordion items and menu checkbox items for each row of
+            # a list, given no id or value: each row has its own.
+            rx.ui.form.root(
+                rx.foreach(
+                    ["one", "two"],
+                    lambda row: rx.ui.form.field(
+                        rx.ui.form.label("Email " + row),
+                        rx.ui.form.control(rx.el.input(required=True)),
+                        rx.ui.form.message("Needed " + row, match="valueMissing"),
+                        name="email-" + row,
+                    ),
+                ),
+                rx.el.button("Check", id="check"),
+                id="rows-form",
+            ),
+            rx.ui.accordion.root(
+                rx.foreach(
+                    ["Ships", "Returns"],
+                    lambda topic: rx.ui.accordion.item(
+                        header=topic, content="About " + topic
+                    ),
+                ),
+                type="multiple",
+                id="topics",
+            ),
+            rx.ui.context_menu.root(
+                rx.ui.context_menu.trigger(rx.el.div("Views", id="views")),
+                rx.ui.context_menu.content(
+                    rx.foreach(
+                        ["Grid", "Rulers"],
+                        lambda view: rx.ui.context_menu.checkbox(view),
+                    ),
+                ),
+            ),
             # Typing waits for the page to be hydrated.
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
             rx.el.span(ControlState.name, id="name-value"),
@@ -2083,6 +2117,63 @@ def test_groups_without_a_name_in_a_list_are_chosen_apart(
         ],
         [["up", True], ["down", False]],
     ]
+
+
+def _goto_controls(harness: AppHarness, page: Page) -> None:
+    """Open the page of the form controls, once it is hydrated.
+
+    Args:
+        harness: The running app.
+        page: The page.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/controls")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_fields_in_a_list_are_told_apart(ui_app: AppHarness, page: Page):
+    """Each row of a list renders its own field, though its control is given no id: its label and its message are its own."""
+    _goto_controls(ui_app, page)
+    form = page.locator("#rows-form")
+    one, two = form.get_by_role("textbox").all()
+    form.get_by_text("Email two", exact=True).click()
+    expect(two).to_be_focused()
+    form.get_by_text("Email one", exact=True).click()
+    expect(one).to_be_focused()
+    assert one.get_attribute("id") != two.get_attribute("id")
+    one.fill("ada@reflex.dev")
+    page.locator("#check").click()
+    expect(form.get_by_text("Needed two", exact=True)).to_be_visible()
+    expect(form.get_by_text("Needed one", exact=True)).to_be_hidden()
+
+
+def test_accordion_items_in_a_list_open_alone(ui_app: AppHarness, page: Page):
+    """Each item a list renders in one accordion opens alone, though none is given a value."""
+    _goto_controls(ui_app, page)
+    topics = page.locator("#topics")
+    topics.get_by_role("button", name="Ships").click()
+    expect(topics.get_by_role("button", name="Ships")).to_have_attribute(
+        "aria-expanded", "true"
+    )
+    expect(topics.get_by_role("button", name="Returns")).to_have_attribute(
+        "aria-expanded", "false"
+    )
+
+
+def test_menu_checkbox_items_in_a_list_are_checked_alone(
+    ui_app: AppHarness, page: Page
+):
+    """Each checkbox item a list renders in one menu is checked alone, though none is given a value."""
+    _goto_controls(ui_app, page)
+    page.locator("#views").click(button="right")
+    page.get_by_role("menuitemcheckbox", name="Grid").click()
+    page.locator("#views").click(button="right")
+    expect(page.get_by_role("menuitemcheckbox", name="Grid")).to_have_attribute(
+        "aria-checked", "true"
+    )
+    expect(page.get_by_role("menuitemcheckbox", name="Rulers")).to_have_attribute(
+        "aria-checked", "false"
+    )
 
 
 def test_overlays_and_disclosure_work_in_an_app(ui_app: AppHarness, page: Page):

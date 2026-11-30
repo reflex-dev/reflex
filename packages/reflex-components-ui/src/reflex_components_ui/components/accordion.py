@@ -7,7 +7,6 @@ keys, and mounts the panel of an item while it is open, as Radix does.
 
 from __future__ import annotations
 
-import itertools
 from collections.abc import Iterator, Sequence
 from typing import Any, ClassVar, Literal
 
@@ -17,6 +16,7 @@ from reflex_base.event import EventHandler
 from reflex_base.vars.base import LiteralVar, Var, VarData
 from reflex_components_lucide.icon import Icon
 
+from reflex_components_ui.base import own_scope, scope_ids
 from reflex_components_ui.components._group import choose, descendants, literal
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.props import style_before
@@ -43,9 +43,6 @@ LiteralRadius = Literal["none", "small", "medium", "large", "full"]
 
 DEFAULT_ANIMATION_DURATION = 250
 DEFAULT_ANIMATION_EASING = "cubic-bezier(0.87, 0, 0.13, 1)"
-
-# Numbers the items of an app that are given no value.
-_ids = itertools.count(1)
 
 
 def _is_one_of(values: Sequence[Var | None], wanted: tuple[str, ...]) -> Var | bool:
@@ -376,11 +373,7 @@ class AccordionItem(AccordionComponent):
         header = props.pop("header", None)
         content = props.pop("content", None)
 
-        # The item requires a value to toggle (a name no other item of the
-        # app has if not provided).
         value = props.pop("value", None)
-        if value is None:
-            value = f"rx-accordion-item-{next(_ids)}"
 
         if "AccordionItem" not in (
             cls_name := props.pop("class_name", "AccordionItem")
@@ -421,7 +414,13 @@ class AccordionItem(AccordionComponent):
                 for child in children
             ]
 
-        return super().create(*children, value=value, **props, class_name=cls_name)
+        item = super().create(*children, value=value, **props, class_name=cls_name)
+        if value is None:
+            # UI SDK toggles an item by its value: one given none takes the id
+            # of a scope of its own, one for each item rendered.
+            own_scope(item)
+            scope_ids(item, {"value": ""})
+        return item
 
     def _post_init(self, *args, **kwargs):
         """Initialize the item, as one of an accordion without props.

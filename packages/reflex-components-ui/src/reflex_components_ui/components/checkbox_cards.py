@@ -89,7 +89,7 @@ class CheckboxCardsRoot(CardsRoot):
 
     def _bind(self) -> None:
         """Name the group: a change says which checkboxes it is about by it."""
-        self._name = group_name(self.name, "checkbox-cards")
+        self._name = group_name(self, self.name)
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
         """Render the group.

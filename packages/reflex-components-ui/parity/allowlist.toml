@@ -659,8 +659,7 @@ reason = "An rx.theme(gray_color=\"gray\") inside another theme keeps the gray o
 [[look]]
 component = "theme_panel"
 check = "a11y"
-cells = "base"
-reason = "Both panels name the radio buttons of the radius by labels that point at the fixed ids Radix Themes gives them, theme-panel-radius-none and so on. A page with several panels has those ids several times, and every label names the first radio button of the page with its id, so only the panel that comes first has names for them, whichever system it is of. In a page with one panel each radio button of the radius is named by its label in both."
+reason = "Both panels name the radio buttons of the radius by labels that point at their ids. Radix Themes gives every panel the same fixed ids, theme-panel-radius-none and so on: a page with several panels has each of them several times, and every label names the first radio button of the page with its id, so only the first rx.theme_panel of a page has names for its radio buttons. The ids of rx.ui.theme_panel are its own, from React's useId, so the labels of every panel name its radio buttons. In a page with one panel each radio button of the radius is named by its label in both."
 
 [[look]]
 component = "tabs"

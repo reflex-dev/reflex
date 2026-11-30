@@ -7,6 +7,7 @@ import pytest
 from reflex_components_ui.plugin import UIPlugin
 
 import reflex as rx
+from tests.units.reflex_components_ui.render import tree
 
 
 class CheckboxGroupState(rx.State):
@@ -725,4 +726,33 @@ def test_checkbox_group_unknown_variant(ui_plugin: UIPlugin):
     assert (
         str(error.value)
         == "Invalid var passed for prop CheckboxGroupRoot.variant, expected type typing.Literal['classic', 'surface', 'soft'], got value 'solid' of type <class 'str'>."
+    )
+
+
+def test_checkbox_group_without_a_name_is_named_by_its_scope(ui_plugin: UIPlugin):
+    """A group without a name owns a scope, whose id its checkboxes take as their name: the rows of a list hand over their checked items apart."""
+    group = rx.ui.checkbox_group.root(rx.ui.checkbox_group.item("Ham", value="ham"))
+    assert tree(group.render()) == (
+        "ReflexUIScoped",
+        ["className:sx_a088d40a93_c", 'role:"group"', 'rxAs:"div"', "rxScope:true"],
+        [
+            (
+                '"label"',
+                ["className:sx_d1083f6dbf_c"],
+                [
+                    (
+                        "ReflexUIScoped",
+                        [
+                            "className:sx_b87bd44530_c",
+                            'rxAs:"input"',
+                            'rxIds:({ ["name"] : "" })',
+                            'type:"checkbox"',
+                            'value:"ham"',
+                        ],
+                        [],
+                    ),
+                    ('"span"', ["className:sx_1107ef58c5_c"], ['"Ham"']),
+                ],
+            )
+        ],
     )

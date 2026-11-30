@@ -242,7 +242,7 @@ class ThemeElement(UIComponent):
         declarations = self._theme_styles().declarations
         return [*declarations] if declaration is None else [declaration, *declarations]
 
-    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
+    def _render_styled(self, props: dict[str, Any] | None = None) -> CommonTag:
         """Render the element with its themes and its style.
 
         Args:

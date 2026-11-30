@@ -593,29 +593,30 @@ def test_radio_group_bound_to_state(ui_plugin: UIPlugin):
 
 
 def test_radio_group_without_a_name(ui_plugin: UIPlugin):
-    """A group without a name puts its items under the scope that names them, and its radio buttons read it; a given name is kept."""
+    """A group without a name owns a scope, whose id its radio buttons take as their name; a given name is kept."""
     unnamed = rx.ui.radio.root(rx.ui.radio.item(value="1"), rx.ui.radio.item(value="2"))
     named = rx.ui.radio.root(rx.ui.radio.item(value="1"), name="pick")
     assert tree(unnamed.render()) == (
-        '"div"',
-        ["className:sx_a088d40a93_c", 'role:"radiogroup"'],
+        "ReflexUIScoped",
+        [
+            "className:sx_a088d40a93_c",
+            'role:"radiogroup"',
+            'rxAs:"div"',
+            "rxScope:true",
+        ],
         [
             (
-                "ReflexUIRadioName",
-                [],
+                "ReflexUIScoped",
                 [
-                    (
-                        "ReflexUIRadioInput",
-                        [
-                            "className:sx_8f60d95144_c",
-                            'type:"radio"',
-                            f'value:"{value}"',
-                        ],
-                        [],
-                    )
-                    for value in "12"
+                    "className:sx_8f60d95144_c",
+                    'rxAs:"input"',
+                    'rxIds:({ ["name"] : "" })',
+                    'type:"radio"',
+                    f'value:"{value}"',
                 ],
+                [],
             )
+            for value in "12"
         ],
     )
     assert tree(named.render()) == (
@@ -637,14 +638,9 @@ def test_radio_group_without_a_name(ui_plugin: UIPlugin):
     assert {
         module: names
         for module, names in unnamed._get_all_imports().items()
-        if "radio-name" in module
-    } == {
-        "$/reflex-ui/radio-name.js": [
-            ImportVar(tag="ReflexUIRadioName"),
-            ImportVar(tag="ReflexUIRadioInput"),
-        ]
-    }
-    assert "$/reflex-ui/radio-name.js" not in named._get_all_imports()
+        if "scoped" in module
+    } == {"$/reflex-ui/scoped-id.js": [ImportVar(tag="ReflexUIScoped")]}
+    assert "$/reflex-ui/scoped-id.js" not in named._get_all_imports()
 
 
 def _normalized(code: str) -> str:
@@ -673,26 +669,22 @@ def test_radio_group_without_a_name_in_a_list_is_named_for_each_row(
             ),
         )
     )
-    wrapper = "Radiogroupitem_reflexuiradioinput"
     assert _normalized(wrappers.partition("\nimport ")[0]) == (
-        f"{wrapper} = /*#__PURE__*/ (() => {{\n"
-        f"const {wrapper} = memo(({{children, rowRxState:row_rx_state_, ...rest}}) => {{\n"
+        "Radiogroupitem_input = /*#__PURE__*/ (() => {\n"
+        "const Radiogroupitem_input = memo(({children, rowRxState:row_rx_state_, ...rest}) => {\n"
         "    \n"
         "                useEffect(() => {\n"
-        '                    ((...args) => (addEvents([(ReflexEvent("_call_function", '
-        '({ ["function"] : (() => (console?.["log"](row_rx_state_))), '
-        '["callback"] : null }), ({  })))], args, ({  }))))()\n'
+        '                    ((...args) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : (() => (console?.["log"](row_rx_state_))), ["callback"] : null }), ({  })))], args, ({  }))))()\n'
         "                    return () => {\n"
         "                        \n"
         "                    }\n"
         "                }, []);\n"
         "    return(\n"
-        "        jsx(ReflexUIRadioInput,{...mergeSlotProps(rest, ({ "
-        'className:sx_8f60d95144_c, type:"radio", value:"up" }))},)\n'
+        '        jsx(ReflexUIScoped,{...mergeSlotProps(rest, ({ className:sx_8f60d95144_c, rxAs:"input", rxIds:({ ["name"] : "" }), type:"radio", value:"up" }))},)\n'
         "    )\n"
         "});\n"
-        f'{wrapper}.displayName = "RadioGroupItem";\n'
-        f"return {wrapper};\n"
+        'Radiogroupitem_input.displayName = "RadioGroupItem";\n'
+        "return Radiogroupitem_input;\n"
         "})();\n"
     )
     assert _normalized(foreach) == (
@@ -700,11 +692,7 @@ def test_radio_group_without_a_name_in_a_list_is_named_for_each_row(
         "const Foreach_comp = memo(({children}) => {\n"
         "    \n"
         "    return(\n"
-        '        Array.prototype.map.call(["one", "two"] ?? [],((row_rx_state_,INDEX)=>'
-        '(jsx("div",{className:sx_a088d40a93_c,key:INDEX,role:"radiogroup"},'
-        f"jsx(ReflexUIRadioName,{{}},jsx({wrapper},{{rowRxState:row_rx_state_}},),"
-        'jsx(ReflexUIRadioInput,{className:sx_8f60d95144_c,type:"radio",'
-        'value:"down"},))))))\n'
+        '        Array.prototype.map.call(["one", "two"] ?? [],((row_rx_state_,INDEX)=>(jsx(ReflexUIScoped,{className:sx_a088d40a93_c,key:INDEX,role:"radiogroup",rxAs:"div",rxScope:true},jsx(Radiogroupitem_input,{rowRxState:row_rx_state_},),jsx(ReflexUIScoped,{className:sx_8f60d95144_c,rxAs:"input",rxIds:({ ["name"] : "" }),type:"radio",value:"down"},)))))\n'
         "    )\n"
         "});\n"
         'Foreach_comp.displayName = "Foreach";\n'
@@ -727,28 +715,22 @@ def test_radio_group_without_a_name_names_items_of_a_loop_inside_it(
             )
         )
     )
-    wrapper = "Radiogroupitem_reflexuiradioinput"
     assert _normalized(wrappers.partition("\nimport ")[0]) == (
-        f"{wrapper} = /*#__PURE__*/ (() => {{\n"
-        f"const {wrapper} = memo(({{children, optionRxState:option_rx_state_, "
-        "INDEX:INDEX, ...rest}) => {\n"
+        "Radiogroupitem_input = /*#__PURE__*/ (() => {\n"
+        "const Radiogroupitem_input = memo(({children, optionRxState:option_rx_state_, INDEX:INDEX, ...rest}) => {\n"
         "    \n"
         "                useEffect(() => {\n"
-        '                    ((...args) => (addEvents([(ReflexEvent("_call_function", '
-        '({ ["function"] : (() => (console?.["log"](option_rx_state_))), '
-        '["callback"] : null }), ({  })))], args, ({  }))))()\n'
+        '                    ((...args) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : (() => (console?.["log"](option_rx_state_))), ["callback"] : null }), ({  })))], args, ({  }))))()\n'
         "                    return () => {\n"
         "                        \n"
         "                    }\n"
         "                }, []);\n"
         "    return(\n"
-        "        jsx(ReflexUIRadioInput,{...mergeSlotProps(rest, ({ "
-        'className:sx_8f60d95144_c, key:INDEX, type:"radio", '
-        "value:option_rx_state_ }))},)\n"
+        '        jsx(ReflexUIScoped,{...mergeSlotProps(rest, ({ className:sx_8f60d95144_c, key:INDEX, rxAs:"input", rxIds:({ ["name"] : "" }), type:"radio", value:option_rx_state_ }))},)\n'
         "    )\n"
         "});\n"
-        f'{wrapper}.displayName = "RadioGroupItem";\n'
-        f"return {wrapper};\n"
+        'Radiogroupitem_input.displayName = "RadioGroupItem";\n'
+        "return Radiogroupitem_input;\n"
         "})();\n"
     )
     assert _normalized(foreach) == (
@@ -756,8 +738,7 @@ def test_radio_group_without_a_name_names_items_of_a_loop_inside_it(
         "const Foreach_comp = memo(({children}) => {\n"
         "    \n"
         "    return(\n"
-        '        Array.prototype.map.call(["x", "y"] ?? [],((option_rx_state_,INDEX)=>'
-        f"(jsx({wrapper},{{INDEX:INDEX,key:INDEX,optionRxState:option_rx_state_}},))))\n"
+        '        Array.prototype.map.call(["x", "y"] ?? [],((option_rx_state_,INDEX)=>(jsx(Radiogroupitem_input,{INDEX:INDEX,key:INDEX,optionRxState:option_rx_state_},))))\n'
         "    )\n"
         "});\n"
         'Foreach_comp.displayName = "Foreach";\n'

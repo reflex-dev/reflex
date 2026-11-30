@@ -39,6 +39,16 @@ def test_server_html_fails_for_an_element_the_server_did_not_render():
     assert str(error.value) == 'the server HTML has no element with id "missing"'
 
 
+def test_server_html_finds_an_element_by_the_end_of_its_id():
+    """An id that React's useId starts is found by what follows it."""
+    assert DOCUMENT.element("ner", ending=True) == ServerElement(
+        tag="span", attributes={"id": "inner"}, text="inside"
+    )
+    with pytest.raises(AssertionError) as error:
+        DOCUMENT.element("inn", ending=True)
+    assert str(error.value) == 'the server HTML has no element with an id ending "inn"'
+
+
 def test_contract_starts_with_the_hydration_step_and_keeps_declared_order():
     contract = Contract(component="switch", render=lambda namespace: None)
 

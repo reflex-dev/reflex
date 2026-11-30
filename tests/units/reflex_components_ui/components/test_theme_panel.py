@@ -103,7 +103,8 @@ def test_panel_is_a_theme_fixed_to_the_viewport(
     """An open panel, a theme of the medium radius at the scaling of 100%."""
     panel = compiled(rx.ui.theme_panel())
     rendered = panel.render()
-    assert rendered["name"] == '"div"'
+    # The panel owns the scope its titles, groups and cards are named by.
+    assert rendered["name"] == "ReflexUIScoped"
     assert rendered["props"] == [
         "className:reflexUIClasses_671aaa73d7",
         '"data-rx-theme-panel":"panel"',
@@ -111,6 +112,8 @@ def test_panel_is_a_theme_fixed_to_the_viewport(
         "onChange:themePanelEvent",
         "onClick:themePanelEvent",
         'ref:((panel) => themePanel(panel, reflexUIThemePanel, "auto"))',
+        'rxAs:"div"',
+        "rxScope:true",
     ]
     assert declared_styles(panel)[0] == PANEL_STYLE
     style = (
@@ -128,6 +131,46 @@ def test_panel_is_a_theme_fixed_to_the_viewport(
         ),
         *theme_panel_tables().declarations,
     ]
+
+
+def test_panel_names_its_titles_and_cards_from_its_scope(ui_plugin: UIPlugin):
+    """The ids of the titles and of the radius cards are the panel's: each panel a page renders has its own."""
+    scoped: list[list[str]] = []
+
+    def walk(rendered: dict[str, Any]) -> None:
+        if rendered.get("name") == "ReflexUIScoped":
+            scoped.append([
+                prop for prop in rendered["props"] if prop.startswith(("rxAs", "rxIds"))
+            ])
+        for child in rendered.get("children", []):
+            walk(child)
+
+    walk(rx.ui.theme_panel().render())
+    titled = [
+        title
+        for name in ("accent-color", "gray-color", "appearance", "radius")
+        for title in (
+            ['rxAs:"p"', f'rxIds:({{ ["id"] : "-{name}-title" }})'],
+            ['rxAs:"div"', f'rxIds:({{ ["aria-labelledby"] : "-{name}-title" }})'],
+        )
+    ]
+    cards = [
+        card
+        for radius in ("none", "small", "medium", "large", "full")
+        for card in (
+            ['rxAs:"input"', f'rxIds:({{ ["id"] : "-radius-{radius}" }})'],
+            ['rxAs:"label"', f'rxIds:({{ ["htmlFor"] : "-radius-{radius}" }})'],
+        )
+    ]
+    last = [
+        title
+        for name in ("scaling", "panel-background")
+        for title in (
+            ['rxAs:"p"', f'rxIds:({{ ["id"] : "-{name}-title" }})'],
+            ['rxAs:"div"', f'rxIds:({{ ["aria-labelledby"] : "-{name}-title" }})'],
+        )
+    ]
+    assert scoped == [['rxAs:"div"'], *titled, *cards, *last]
 
 
 def test_panel_imports_every_theme(ui_plugin: UIPlugin):

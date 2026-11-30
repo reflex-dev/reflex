@@ -7,7 +7,6 @@ as Radix does.
 
 from __future__ import annotations
 
-import itertools
 from collections.abc import Iterator
 from typing import Any, ClassVar, Literal
 
@@ -25,7 +24,7 @@ from reflex_components_core.core.debounce import DebounceInput
 from reflex_components_core.el.elements.forms import BaseInput, Select, Textarea
 from reflex_components_core.el.elements.forms import Form as HTMLForm
 
-from reflex_components_ui.base import UIComponent
+from reflex_components_ui.base import UIComponent, own_scope, scope_ids
 from reflex_components_ui.components._group import literal
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.style import ComponentStyles
@@ -37,8 +36,8 @@ _FORM_CONTROL_CHILD_TYPES = (BaseInput, Select, Textarea, DebounceInput)
 
 _LIBRARY = entry("field")
 
-# Numbers the fields whose control is given no id of its own.
-_ids = itertools.count(1)
+# What follows the id of a field in the id of a control given none.
+_CONTROL = "-control"
 
 # The ref of a field the server finds invalid: the first control of the form
 # that is not valid takes the focus, as in Radix.
@@ -176,17 +175,20 @@ class FormField(SDKPart):
         """
         super()._post_init(*args, **kwargs)
         control_id: Any = None
+        scoped = False
         for control in _find(self, Component):
             if not getattr(control, "_is_field_control", False):
                 continue
             if self.name is not None:
                 _give(control, "name", self.name)
-            if control_id is None:
+            if control_id is None and not scoped:
                 control_id = control.id
                 if control_id is None:
-                    control_id = control.id = LiteralVar.create(
-                        f"rx-form-field-{next(_ids)}"
-                    )
+                    # The id of a scope the field owns, one for each field
+                    # rendered, each row of a list included.
+                    own_scope(self)
+                    scope_ids(control, {"id": _CONTROL})
+                    scoped = True
             if self.server_invalid is not None:
                 control.custom_attrs.setdefault(
                     "aria-invalid",
@@ -195,9 +197,13 @@ class FormField(SDKPart):
                         _var_data=self.server_invalid._get_all_var_data(),
                     ),
                 )
-        if control_id is not None:
-            for label in _find(self, FormLabel):
-                label.custom_attrs.setdefault("htmlFor", control_id)
+        for label in _find(self, FormLabel):
+            if "htmlFor" in label.custom_attrs:
+                continue
+            if scoped:
+                scope_ids(label, {"htmlFor": _CONTROL})
+            elif control_id is not None:
+                label.custom_attrs["htmlFor"] = control_id
 
     def _exclude_props(self) -> list[str]:
         """Keep what UI SDK is given otherwise off the field.

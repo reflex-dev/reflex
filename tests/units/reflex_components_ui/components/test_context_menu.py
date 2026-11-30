@@ -3,6 +3,7 @@
 from typing import Any, Literal
 
 import pytest
+from reflex_base.components.component import Component
 from reflex_base.utils.imports import ImportVar
 from reflex_components_ui.components.radio_group import RadioGroupRoot
 from reflex_components_ui.plugin import UIPlugin
@@ -246,9 +247,18 @@ def test_context_menu_checkbox_bound_to_state(ui_plugin: UIPlugin):
 
 
 def test_context_menu_checkbox_items_keep_their_own_state(ui_plugin: UIPlugin):
-    """Each checkbox item given no value has one of its own: UI SDK keeps an item's state under its value."""
+    """Each checkbox item given no value has one of its own, and the item of a list one for its row: UI SDK keeps an item's state under its value, at the root of the menu, while the item unmounts with the closed menu."""
     first, second = (rx.ui.context_menu.checkbox(text) for text in ("Grid", "Rulers"))
     assert first._key != second._key  # pyright: ignore[reportAttributeAccessIssue]
+    listed = rx.foreach(["Grid", "Rulers"], rx.ui.context_menu.checkbox).children[0]
+    assert isinstance(listed, Component)
+    key = listed.key
+    assert listed.render()["props"] == [
+        "className:sx_b9894c01e4_c",
+        "closeOnSelect:true",
+        f"key:{key!s}",
+        f'value:("{listed._key}-" + {key!s})',  # pyright: ignore[reportAttributeAccessIssue]
+    ]
 
 
 def test_context_menu_radio_is_a_radio_group(ui_plugin: UIPlugin):

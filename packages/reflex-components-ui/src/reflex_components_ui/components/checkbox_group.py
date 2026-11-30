@@ -108,7 +108,7 @@ class CheckboxGroupRoot(GroupRoot):
 
     def _bind(self) -> None:
         """Name the group: a change says which checkboxes it is about by it."""
-        self._name = group_name(self.name, "checkbox")
+        self._name = group_name(self, self.name)
 
     def _exclude_props(self) -> list[str]:
         """Keep the props that are the ones of the items off the element.

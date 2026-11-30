@@ -1,23 +1,15 @@
 """Tests for reflex_components_ui.components.accordion."""
 
-import itertools
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 from reflex_base.utils.imports import ImportVar
-from reflex_components_ui.components import accordion as accordion_module
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import StyleError
 
 import reflex as rx
 from tests.units.reflex_components_ui.render import tree
-
-
-@pytest.fixture(autouse=True)
-def ids(monkeypatch: pytest.MonkeyPatch):
-    """Number the items of each test that are given no value from one."""
-    monkeypatch.setattr(accordion_module, "_ids", itertools.count(1))
 
 
 def _chevron() -> tuple[str, list[str], list[Any]]:
@@ -192,14 +184,23 @@ def test_accordion_single_hands_over_the_value_of_its_open_item(ui_plugin: UIPlu
 
 
 def test_accordion_item_without_a_value_is_given_one(ui_plugin: UIPlugin):
-    """An item given no value has one no other item of the app has: UI SDK tells the items apart by it."""
-    first, second = (
-        rx.ui.accordion.item(header=text, content=text) for text in ("One", "Two")
+    """An item given no value takes the id of a scope of its own, one for each item rendered: UI SDK tells the items apart by it."""
+    item = rx.ui.accordion.item(header="One", content="One")
+    assert (item.render()["name"], item.render()["props"]) == (
+        "ReflexUIScoped",
+        [
+            'className:"AccordionItem " + sx_db76c28d53_c',
+            '"data-rx-accordion-item":""',
+            "rxAs:UISDKAccordionItem",
+            'rxIds:({ ["value"] : "" })',
+            "rxScope:true",
+        ],
     )
-    assert [first.render()["props"][-1], second.render()["props"][-1]] == [
-        'value:"rx-accordion-item-1"',
-        'value:"rx-accordion-item-2"',
-    ]
+    assert {
+        module: names
+        for module, names in item._get_all_imports().items()
+        if "scoped" in module
+    } == {"$/reflex-ui/scoped-id.js": [ImportVar(tag="ReflexUIScoped")]}
 
 
 def test_accordion_imports_ui_sdk(ui_plugin: UIPlugin):

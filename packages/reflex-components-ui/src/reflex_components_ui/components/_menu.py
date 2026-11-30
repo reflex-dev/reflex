@@ -320,8 +320,10 @@ class MenuCheckboxItem(MenuItemPart):
             **kwargs: Kwargs to initialize the component.
         """
         super()._post_init(*args, **kwargs)
-        # UI SDK keeps whether an item is checked under its value: one of its
-        # own where it is given none, as each item of Radix is checked alone.
+        # UI SDK keeps whether an item is checked under its value, at the
+        # root of the menu, while the item unmounts with the closed menu: an
+        # item given none has one of its own that stays the same when it
+        # mounts again, as each item of Radix is checked alone.
         self._key = get_unique_variable_name()
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
@@ -336,7 +338,18 @@ class MenuCheckboxItem(MenuItemPart):
         tag = super()._render(props).add_props(closeOnSelect=True)
         if getattr(self, "value", None) is not None:
             return tag
-        return tag.add_props(value=self._key)
+        if self.key is None:
+            return tag.add_props(value=self._key)
+        # The item of a list: its key, the index of its row, tells it apart
+        # from the items the other rows render.
+        key = Var.create(self.key)
+        return tag.add_props(
+            value=Var(
+                _js_expr=f'("{self._key}-" + {key!s})',
+                _var_type=str,
+                _var_data=key._get_all_var_data(),
+            )
+        )
 
     def _exclude_props(self) -> list[str]:
         """Keep the props of a checkbox that an item has no use for off it.

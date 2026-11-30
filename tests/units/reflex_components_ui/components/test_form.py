@@ -1,12 +1,10 @@
 """Tests for reflex_components_ui.components.form."""
 
-import itertools
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 from reflex_base.utils.imports import ImportVar
-from reflex_components_ui.components import form as form_module
 from reflex_components_ui.plugin import UIPlugin
 
 import reflex as rx
@@ -471,42 +469,86 @@ def test_form_message_unknown_match(ui_plugin: UIPlugin):
     )
 
 
-def test_form_field_names_its_control(
-    ui_plugin: UIPlugin, monkeypatch: pytest.MonkeyPatch
-):
-    """A field names its control unless the control has a name, gives it an id its label points at in the page the server sends, and a field the server finds invalid is invalid to UI SDK."""
-    monkeypatch.setattr(form_module, "_ids", itertools.count(4))
+def test_form_field_names_its_control(ui_plugin: UIPlugin):
+    """A field names its control unless the control has a name, points its label at the control's id in the page the server sends, and a field the server finds invalid is invalid to UI SDK.
+
+    A control given no id takes one from a scope the field owns, one for each
+    field rendered; a given id is kept, and the label points at it.
+    """
     field = rx.ui.form.field(
         rx.ui.form.label("Age"),
         rx.ui.form.control(name="years"),
         name="age",
         server_invalid=True,
     )
-    assert tree(field.render()) == (
-        "UISDKField",
-        [
-            "className:sx_7fb5ccb001_c",
-            "invalid:true",
-            'name:"age"',
-            f"ref:{FOCUS_INVALID}",
-        ],
-        [
-            (
-                '"label"',
-                ["className:sx_3f1c4be050_c", 'htmlFor:"rx-form-field-4"'],
-                ['"Age"'],
-            ),
-            (
-                "UISDKFieldControl",
-                [
-                    '"aria-invalid":(true || undefined)',
-                    'id:"rx-form-field-4"',
-                    'name:"years"',
-                ],
-                [],
-            ),
-        ],
+    given = rx.ui.form.field(
+        rx.ui.form.label("Email"),
+        rx.ui.form.control(rx.el.input(id="mine")),
+        name="email",
     )
+    assert [tree(field.render()), tree(given.render())] == [
+        (
+            "ReflexUIScoped",
+            [
+                "className:sx_7fb5ccb001_c",
+                "invalid:true",
+                'name:"age"',
+                f"ref:{FOCUS_INVALID}",
+                "rxAs:UISDKField",
+                "rxScope:true",
+            ],
+            [
+                (
+                    "ReflexUIScoped",
+                    [
+                        "className:sx_3f1c4be050_c",
+                        'rxAs:"label"',
+                        'rxIds:({ ["htmlFor"] : "-control" })',
+                    ],
+                    ['"Age"'],
+                ),
+                (
+                    "ReflexUIScoped",
+                    [
+                        '"aria-invalid":(true || undefined)',
+                        'name:"years"',
+                        "rxAs:UISDKFieldControl",
+                        'rxIds:({ ["id"] : "-control" })',
+                    ],
+                    [],
+                ),
+            ],
+        ),
+        (
+            "UISDKField",
+            ["className:sx_7fb5ccb001_c", 'name:"email"'],
+            [
+                (
+                    '"label"',
+                    ["className:sx_3f1c4be050_c", 'htmlFor:"mine"'],
+                    ['"Email"'],
+                ),
+                ('"input"', ['id:"mine"', 'name:"email"', "ref:ref_mine"], []),
+            ],
+        ),
+    ]
+
+
+def test_form_field_names_a_native_control_through_its_scope(ui_plugin: UIPlugin):
+    """A native input given no id reads its id from the field's scope, and imports the scope."""
+    field = rx.ui.form.field(
+        rx.ui.form.label("Email"), rx.ui.form.control(rx.el.input()), name="email"
+    )
+    assert tree(field.render())[2][1] == (
+        "ReflexUIScoped",
+        ['name:"email"', 'rxAs:"input"', 'rxIds:({ ["id"] : "-control" })'],
+        [],
+    )
+    assert {
+        module: names
+        for module, names in field._get_all_imports().items()
+        if "scoped" in module
+    } == {"$/reflex-ui/scoped-id.js": [ImportVar(tag="ReflexUIScoped")]}
 
 
 def test_form_imports_ui_sdk(ui_plugin: UIPlugin):

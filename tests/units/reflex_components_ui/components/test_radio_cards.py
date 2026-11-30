@@ -7,6 +7,7 @@ import pytest
 from reflex_components_ui.plugin import UIPlugin
 
 import reflex as rx
+from tests.units.reflex_components_ui.render import tree
 
 
 class CardsState(rx.State):
@@ -576,28 +577,62 @@ def test_radio_cards_unknown_variant(ui_plugin: UIPlugin):
 
 
 def test_radio_cards_without_a_name_are_named_by_their_scope(ui_plugin: UIPlugin):
-    """Cards without a name put their items under the scope that names them; a given name is kept."""
+    """Cards without a name own a scope, whose id their radio buttons take as their name; a given name is kept."""
     cards = rx.ui.radio_cards
     unnamed = cards.root(cards.item("Tea", value="tea"))
     named = cards.root(cards.item("Tea", value="tea"), name="drink")
-    scope = unnamed.children[0]
-    radio = scope.children[0].children[0]
-    assert [
-        (scope.tag, scope.library),
-        (radio.tag, radio.library),
-        radio.render()["props"],
-    ] == [
-        ("ReflexUIRadioName", "$/reflex-ui/radio-name.js"),
-        ("ReflexUIRadioInput", "$/reflex-ui/radio-name.js"),
-        ["className:sx_8e51139181_c", 'type:"radio"', 'value:"tea"'],
-    ]
-    named_radio = named.children[0].children[0]
-    assert [named_radio.tag, named_radio.render()["props"]] == [
-        "input",
-        [
-            "className:sx_8e51139181_c",
-            'name:"drink"',
-            'type:"radio"',
-            'value:"tea"',
-        ],
+    item = ["className:sx_a4bbfb9e0c_c", '"data-rx-cards-item":""']
+    assert [tree(unnamed.render()), tree(named.render())] == [
+        (
+            "ReflexUIScoped",
+            [
+                "className:sx_a11baf901a_c",
+                'role:"radiogroup"',
+                'rxAs:"div"',
+                "rxScope:true",
+            ],
+            [
+                (
+                    '"label"',
+                    item,
+                    [
+                        (
+                            "ReflexUIScoped",
+                            [
+                                "className:sx_8e51139181_c",
+                                'rxAs:"input"',
+                                'rxIds:({ ["name"] : "" })',
+                                'type:"radio"',
+                                'value:"tea"',
+                            ],
+                            [],
+                        ),
+                        '"Tea"',
+                    ],
+                )
+            ],
+        ),
+        (
+            '"div"',
+            ["className:sx_a11baf901a_c", 'role:"radiogroup"'],
+            [
+                (
+                    '"label"',
+                    item,
+                    [
+                        (
+                            '"input"',
+                            [
+                                "className:sx_8e51139181_c",
+                                'name:"drink"',
+                                'type:"radio"',
+                                'value:"tea"',
+                            ],
+                            [],
+                        ),
+                        '"Tea"',
+                    ],
+                )
+            ],
+        ),
     ]

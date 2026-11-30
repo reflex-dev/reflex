@@ -30,6 +30,7 @@ from reflex_components_core.base.fragment import Fragment
 from reflex_components_core.core.cond import Cond
 from reflex_components_core.core.foreach import Foreach
 
+from reflex_components_ui.constants import WEB_DIR
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.props import literal_value
 from reflex_components_ui.style import (
@@ -51,6 +52,51 @@ MISSING_PLUGIN_ERROR = (
 # What starts a keyword argument that is never a style: an event trigger, or
 # an attribute that is passed to the element as it is.
 _NOT_A_STYLE = ("on_", *SPECIAL_ATTRS)
+
+
+# What renders an element with the ids its scope gives it, and its module.
+SCOPED = "ReflexUIScoped"
+SCOPED_ID = f"$/{WEB_DIR}/scoped-id.js"
+
+
+def scope_ids(component: Component, ids: Mapping[str, str]) -> None:
+    """Set props of an element from the id of the scope it is rendered in.
+
+    The id comes from React's ``useId`` in the component that owns the
+    scope: the same on the server and in the browser, and one of its own for
+    each instance a page renders, each row of a list included, whichever
+    component renders the element.
+
+    Args:
+        component: The element. An rx.ui component renders through the
+            scope when it renders; another component, such as the native
+            input of a form control, is made to now.
+        ids: Each prop to set, and what follows the id in it.
+    """
+    if isinstance(component, UIComponent):
+        component._scoped_ids = {**component._scoped_ids, **ids}
+        return
+    attrs = component.custom_attrs
+    if "rxAs" not in attrs:
+        imports = (
+            {component.library: [component.import_var]}
+            if component.library is not None
+            else None
+        )
+        attrs["rxAs"] = Var(
+            _js_expr=component._render().name, _var_data=VarData(imports=imports)
+        )
+        component.tag, component.library, component.alias = SCOPED, SCOPED_ID, None
+    attrs["rxIds"] = {**typing.cast(Mapping[str, str], attrs.get("rxIds", {})), **ids}
+
+
+def own_scope(component: UIComponent) -> None:
+    """Give an element a scope of its own, which what it renders reads.
+
+    Args:
+        component: The element.
+    """
+    component._owns_scope = True
 
 
 def _consulted(styles: Mapping[str, Any]) -> dict[str, None]:
@@ -400,6 +446,10 @@ class UIComponent(Component):
             ThemeError: If the ``color_scheme`` is not an accent color, or the
                 ``radius`` not one a theme takes.
         """
+        # The props the element sets from the id of its scope, and whether it
+        # owns a scope: see `scope_ids`.
+        self._scoped_ids: dict[str, str] = {}
+        self._owns_scope = False
         fields = self.get_fields()
         triggers = self.get_event_triggers()
         layout_props, _ = self._style_props()
@@ -667,7 +717,7 @@ class UIComponent(Component):
         return super()._get_imports()
 
     def add_imports(self) -> ImportDict | list[ImportDict]:
-        """Import StyleX, which the build compiles away, and the CSS of tokens.
+        """Import StyleX, which the build compiles away, the CSS of tokens, and the scope the element reads.
 
         Returns:
             The imports, or nothing for code that never reaches the build.
@@ -676,6 +726,8 @@ class UIComponent(Component):
             return {}
         emitted = self._emit()
         imports: ImportDict = {}
+        if self._scoped_ids or self._owns_scope:
+            imports[SCOPED_ID] = ImportVar(tag=SCOPED)
         if emitted.declaration is not None:
             # The plugin installs it as a development dependency.
             imports["@stylexjs/stylex"] = ImportVar(
@@ -738,6 +790,30 @@ class UIComponent(Component):
         ]
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
+        """Render the element with its style, through its scope when it reads one.
+
+        Args:
+            props: The props to render (if None, then use get_props).
+
+        Returns:
+            The tag, with the class names of its style, or with an inline
+            style in code that never reaches the build.
+        """
+        tag = self._render_styled(props)
+        if (
+            not self._scoped_ids and not self._owns_scope
+        ) or is_rendering_dynamic_component():
+            # Code evaluated in the browser imports no module: an element
+            # rendered from state is rendered as it is.
+            return tag
+        scoped: dict[str, Any] = {"rxAs": Var(_js_expr=tag.name)}
+        if self._scoped_ids:
+            scoped["rxIds"] = LiteralVar.create(self._scoped_ids)
+        if self._owns_scope:
+            scoped["rxScope"] = LiteralVar.create(True)
+        return tag.set(name=SCOPED).add_props(**scoped)
+
+    def _render_styled(self, props: dict[str, Any] | None = None) -> CommonTag:
         """Render the element with its style.
 
         Args:
