@@ -11,7 +11,7 @@ from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 
 from reflex_components_ui.components._cards import CardsItem, CardsRoot
-from reflex_components_ui.components._group import GroupInput, group_name, is_value
+from reflex_components_ui.components._group import GroupInput, is_value, radio_name
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.cards import CARD_INPUT, RADIO_CARDS, RADIO_CARDS_ITEM
 from reflex_components_ui.themes import LiteralAccentColor
@@ -84,7 +84,7 @@ class RadioCardsRoot(CardsRoot):
 
     def _bind(self) -> None:
         """Name the group: the browser takes radio buttons for one by it."""
-        self._name = group_name(self.name, "radio-cards")
+        self._name = radio_name(self, self.name, "radio-cards")
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
         """Render the group.

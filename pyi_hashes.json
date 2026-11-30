@@ -122,7 +122,7 @@
   "packages/reflex-components-ui/src/reflex_components_ui/base.pyi": "80d9f33c5a73df61e18ee58f80b9f0e7",
   "packages/reflex-components-ui/src/reflex_components_ui/components/_cards.pyi": "2e639571eea0f8788a8186355444332a",
   "packages/reflex-components-ui/src/reflex_components_ui/components/_dialog.pyi": "c3dfb4f69cf5cb12eb5320fd788c23a4",
-  "packages/reflex-components-ui/src/reflex_components_ui/components/_group.pyi": "817a2b853123734c7e200bc54a55c47a",
+  "packages/reflex-components-ui/src/reflex_components_ui/components/_group.pyi": "f84fbfe17f8b5aaaf5c615dde2d60adf",
   "packages/reflex-components-ui/src/reflex_components_ui/components/_menu.pyi": "07aa9d141c1c4a57fa4e2926a10ef838",
   "packages/reflex-components-ui/src/reflex_components_ui/components/_sdk.pyi": "555998b790703a343fa967893b0f775f",
   "packages/reflex-components-ui/src/reflex_components_ui/components/accordion.pyi": "c899c6feec8ef54c7e6f5b772b58ee2f",

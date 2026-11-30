@@ -438,6 +438,24 @@ CONTROLS_MEMO_DECLARATIONS = [
     "const sx_345c25de08_c = stylex.props(sx_345c25de08.s).className;",
     'const sx_5073704993 = stylex.create({ s: {"width": "100%"} });',
     "const sx_5073704993_c = stylex.props(sx_5073704993.s).className;",
+    # The radio groups of each row of a list: each is a component of its own,
+    # which names its radio buttons.
+    'const sx_a088d40a93 = stylex.create({ s: {"boxSizing": "border-box", "display": "flex", "flexDirection": "column", "rowGap": "var(--space-1)", "columnGap": "var(--space-1)"} });',
+    "const sx_a088d40a93_c = stylex.props(sx_a088d40a93.s).className;",
+    'const sx_9da8de0129 = stylex.create({ s: {"boxSizing": "border-box", "display": "flex", "justifyContent": "flex-start", "flexDirection": "row", "rowGap": "var(--space-2)", "columnGap": "var(--space-2)"} });',
+    "const sx_9da8de0129_c = stylex.props(sx_9da8de0129.s).className;",
+    'const sx_d1083f6dbf = stylex.create({ s: {"marginTop": "0", "marginRight": "0", "marginBottom": "0", "marginLeft": "0", "lineHeight": "var(--line-height, var(--default-line-height))", "letterSpacing": "var(--letter-spacing, inherit)", "fontSize": "var(--font-size-2)", "--line-height": "var(--line-height-2)", "--letter-spacing": "var(--letter-spacing-2)", "WebkitTapHighlightColor": {"@media (pointer: coarse)": "transparent"}, "outlineWidth": {"@media (pointer: coarse)": {":active": "0.75em"}}, "outlineStyle": {"@media (pointer: coarse)": {":active": "solid"}}, "outlineColor": {"@media (pointer: coarse)": {":active": "var(--gray-a4)"}}, "outlineOffset": {"@media (pointer: coarse)": {":active": "-0.6em"}}} });',
+    "const sx_d1083f6dbf_c = stylex.props(sx_d1083f6dbf.s).className;",
+    'const sx_1362d43b5f = stylex.create({ s: {"boxSizing": "border-box", "display": "flex", "justifyContent": "flex-start", "rowGap": "var(--space-2)", "columnGap": "var(--space-2)"} });',
+    "const sx_1362d43b5f_c = stylex.props(sx_1362d43b5f.s).className;",
+    'const sx_8f60d95144 = stylex.create({ s: {"appearance": "none", "marginTop": "0", "marginRight": "0", "marginBottom": "0", "marginLeft": "0", "paddingTop": "0", "paddingRight": "0", "paddingBottom": "0", "paddingLeft": "0", "borderTopWidth": "0", "borderRightWidth": "0", "borderBottomWidth": "0", "borderLeftWidth": "0", "borderTopStyle": "none", "borderRightStyle": "none", "borderBottomStyle": "none", "borderLeftStyle": "none", "backgroundColor": {"default": "transparent", "::before": {"default": "var(--color-surface)", ":checked:not(:disabled)": "var(--accent-indicator)", ":disabled": "var(--gray-a3)"}, "::after": {"default": "var(--accent-contrast)", ":disabled": "var(--gray-a8)"}}, "backgroundImage": {"default": "none", "::before": {"default": "none", ":checked:not(:disabled)": "linear-gradient(to bottom, var(--white-a3), transparent, var(--black-a3))"}}, "boxSizing": "border-box", "color": "inherit", "fontSize": "inherit", "lineHeight": "inherit", "letterSpacing": "inherit", "fontWeight": "normal", "fontStyle": "normal", "textIndent": "initial", "outlineStyle": {"default": "none", "::before": {":focus-visible": "solid"}}, "outlineWidth": {"default": "medium", "::before": {":focus-visible": "2px"}}, "outlineColor": {"default": "currentcolor", "::before": {":focus-visible": "var(--focus-8)"}}, "outlineOffset": {"default": "0", "::before": {":focus-visible": "2px"}}, "WebkitTapHighlightColor": "transparent", "position": {"default": "relative", "::after": "absolute"}, "display": {"default": "inline-flex", "::before": "block"}, "alignItems": "center", "justifyContent": "center", "verticalAlign": "top", "flexShrink": 0, "cursor": {"default": "var(--cursor-radio)", ":disabled": "var(--cursor-disabled)"}, "height": {"default": "var(--line-height, var(--radio-size))", "::before": "var(--radio-size)", "::after": "var(--radio-size)"}, "content": {"::before": "\'\'", "::after": {":checked": "\'\'"}}, "width": {"::before": "var(--radio-size)", "::after": "var(--radio-size)"}, "borderTopLeftRadius": {"::before": "100%", "::after": "100%"}, "borderTopRightRadius": {"::before": "100%", "::after": "100%"}, "borderBottomRightRadius": {"::before": "100%", "::after": "100%"}, "borderBottomLeftRadius": {"::before": "100%", "::after": "100%"}, "pointerEvents": {"::after": "none"}, "transform": {"::after": "scale(0.4)"}, "--radio-size": "var(--space-4)", "boxShadow": {"::before": {"default": "inset 0 0 0 1px var(--gray-7), var(--shadow-1)", ":checked:not(:disabled)": "inset 0 0.5px 0.5px var(--white-a4), inset 0 -0.5px 0.5px var(--black-a4)", ":disabled": "var(--shadow-1)"}}} });',
+    "const sx_8f60d95144_c = stylex.props(sx_8f60d95144.s).className;",
+    'const sx_a11baf901a = stylex.create({ s: {"boxSizing": "border-box", "display": "grid", "alignItems": "stretch", "justifyContent": "flex-start", "gridTemplateColumns": "repeat(auto-fit, minmax(160px, 1fr))", "gridTemplateRows": "none", "rowGap": "var(--space-4)", "columnGap": "var(--space-4)", "lineHeight": "var(--line-height)", "letterSpacing": "var(--letter-spacing)", "cursor": "default", "fontSize": "var(--font-size-2)", "--line-height": "var(--line-height-2)", "--letter-spacing": "var(--letter-spacing-2)", "--radio-cards-item-padding-x": "var(--space-4)", "--radio-cards-item-padding-y": "calc(var(--space-4) * 0.875)", "--radio-cards-item-border-radius": "var(--radius-3)"} });',
+    "const sx_a11baf901a_c = stylex.props(sx_a11baf901a.s).className;",
+    'const sx_a4bbfb9e0c = stylex.create({ s: {"display": "flex", "alignItems": "center", "rowGap": "var(--space-2)", "columnGap": "var(--space-2)", "position": {"default": "relative", "::before": "absolute", "::after": "absolute"}, "overflowX": "hidden", "overflowY": "hidden", "borderRadius": {"default": "var(--radio-cards-item-border-radius)", "::before": "calc(var(--radio-cards-item-border-radius) - 1px)", "::after": "calc(var(--radio-cards-item-border-radius) - 1px)"}, "fontFamily": "var(--default-font-family)", "fontStyle": "normal", "textAlign": "start", "paddingTop": "var(--radio-cards-item-padding-y)", "paddingRight": "var(--radio-cards-item-padding-x)", "paddingBottom": "var(--radio-cards-item-padding-y)", "paddingLeft": "var(--radio-cards-item-padding-x)", "boxSizing": "border-box", "contain": "paint", "--inset-border-width": "1px", "--inset-border-radius": "var(--radio-cards-item-border-radius)", "--inset-padding-top": "calc(var(--radio-cards-item-padding-y) - 1px)", "--inset-padding-right": "calc(var(--radio-cards-item-padding-x) - 1px)", "--inset-padding-bottom": "calc(var(--radio-cards-item-padding-y) - 1px)", "--inset-padding-left": "calc(var(--radio-cards-item-padding-x) - 1px)", "WebkitTapHighlightColor": "transparent", "cursor": {"default": "var(--cursor-button)", ":has(:disabled)": "var(--cursor-disabled)"}, "justifyContent": "center", "color": {"default": "inherit", ":has(:disabled)": "var(--gray-a9)"}, "borderTopWidth": "0", "borderRightWidth": "0", "borderBottomWidth": "0", "borderLeftWidth": "0", "borderTopStyle": "none", "borderRightStyle": "none", "borderBottomStyle": "none", "borderLeftStyle": "none", "content": {"::before": "\'\'", "::after": "\'\'"}, "pointerEvents": {"::before": "none", "::after": "none"}, "transitionProperty": {"::before": "inherit", "::after": "inherit"}, "transitionDuration": {"::before": "inherit", "::after": "inherit"}, "transitionTimingFunction": {"::before": "inherit", "::after": "inherit"}, "transitionDelay": {"::before": "inherit", "::after": "inherit"}, "top": {"::before": "1px", "::after": "1px"}, "right": {"::before": "1px", "::after": "1px"}, "bottom": {"::before": "1px", "::after": "1px"}, "left": {"::before": "1px", "::after": "1px"}, "zIndex": {"::before": -1}, "backgroundColor": {"::before": "var(--color-surface)"}, "backgroundImage": {"::before": {":has(:checked):has(:focus-visible)": "linear-gradient(var(--focus-a3), var(--focus-a3))", ":has(:disabled)": "linear-gradient(var(--gray-a2), var(--gray-a2))"}}, "outlineOffset": {"::after": "-1px"}, "outlineStyle": {"::after": {":has(:checked)": "solid", ":has(:focus-visible)": "solid"}}, "outlineWidth": {"::after": {":has(:checked)": "2px", ":has(:focus-visible)": "2px"}}, "outlineColor": {"::after": {":has(:checked):not(:has(:focus-visible), :has(:disabled))": "var(--accent-indicator)", ":has(:focus-visible):not(:has(:checked))": "var(--focus-8)", ":has(:checked):has(:focus-visible)": "var(--focus-10)", ":has(:disabled)": "var(--gray-8)"}}, "boxShadow": {"::after": {"default": "0 0 0 1px color-mix(in oklab, var(--gray-a5), var(--gray-5) 25%)", "@media (hover: hover)": {":hover:not(:has(:checked), :has(:disabled))": "0 0 0 1px color-mix(in oklab, var(--gray-a7), var(--gray-7) 25%)"}}}} });',
+    "const sx_a4bbfb9e0c_c = stylex.props(sx_a4bbfb9e0c.s).className;",
+    'const sx_8e51139181 = stylex.create({ s: {"appearance": "none", "position": "absolute", "top": "0", "right": "0", "bottom": "0", "left": "0", "marginTop": "0", "marginRight": "0", "marginBottom": "0", "marginLeft": "0", "opacity": 0, "pointerEvents": "none"} });',
+    "const sx_8e51139181_c = stylex.props(sx_8e51139181.s).className;",
 ]
 
 
@@ -848,6 +866,18 @@ def UIComponentsApp(radix: bool = False):
                 rx.el.button("Send", id="send"),
                 on_submit=ControlState.submit,
                 id="form",
+            ),
+            # A group with no name for each row of a list: a choice in one row
+            # leaves the others as they are.
+            rx.foreach(
+                ["one", "two"],
+                lambda row: rx.el.div(
+                    rx.ui.radio(["Yes", "No"]),
+                    cards.root(
+                        cards.item("Tea", value="tea"), cards.item("Milk", value="milk")
+                    ),
+                    id="row-" + row,
+                ),
             ),
             # Typing waits for the page to be hydrated.
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
@@ -1974,6 +2004,28 @@ def test_form_controls_work_in_an_app(ui_app: AppHarness, page: Page):
         '{"name":"Ada L","plan":"Pro","notes":"None","agree":true,"alerts":true,'
         '"letter":"b","toppings":"egg","size":"s","extras":"gift","volume":"31"}'
     )
+
+
+def test_groups_without_a_name_in_a_list_are_chosen_apart(
+    ui_app: AppHarness, page: Page
+):
+    """Each row of a list renders its own radio group, though none is given a name."""
+    assert ui_app.frontend_url is not None
+    page.goto(ui_app.frontend_url.rstrip("/") + "/controls")
+    expect(page.locator("#ready")).to_have_text("ready")
+    one, two = page.locator("#row-one"), page.locator("#row-two")
+    one.get_by_role("radio", name="Yes").check()
+    two.get_by_role("radio", name="No").check()
+    one.get_by_text("Tea", exact=True).click()
+    two.get_by_text("Milk", exact=True).click()
+    checked = (
+        "row => [...row.querySelectorAll('input[type=radio]')]"
+        ".map(input => [input.value, input.checked])"
+    )
+    assert [one.evaluate(checked), two.evaluate(checked)] == [
+        [["Yes", True], ["No", False], ["tea", True], ["milk", False]],
+        [["Yes", False], ["No", True], ["tea", False], ["milk", True]],
+    ]
 
 
 def test_overlays_and_disclosure_work_in_an_app(ui_app: AppHarness, page: Page):

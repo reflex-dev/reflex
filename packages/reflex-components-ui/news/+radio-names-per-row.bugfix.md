@@ -1,0 +1,1 @@
+An `rx.ui.radio` or `rx.ui.radio_cards` given no `name` now names its radio buttons for each rendered group, with React's `useId`: the groups of a list, such as `rx.foreach(State.rows, lambda row: rx.ui.radio(["Yes", "No"]))`, are chosen apart instead of clearing one another.

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 from collections.abc import Iterator
 from typing import Any, ClassVar, TypeVar
 
 from reflex_base.components.component import BaseComponent, Component
 from reflex_base.components.tags import CommonTag
+from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import LiteralVar, Var, VarData
 
 from reflex_components_ui.base import UIComponent
@@ -22,10 +24,10 @@ _names = itertools.count(1)
 
 
 def group_name(name: Var | None, kind: str) -> Var:
-    """Get the name the inputs of a group share.
+    """Get the name the checkboxes of a group share.
 
-    The browser takes radio buttons for one group by their name, so a group
-    without one is given a name no other group of the app has.
+    A group without one is given a name no other group of the app has, under
+    which a form submits its checked items.
 
     Args:
         name: The name the group was created with, or None.
@@ -56,6 +58,8 @@ class GroupRoot(UIComponent):
             *args: Args to initialize the component.
             **kwargs: Kwargs to initialize the component.
         """
+        # The hook that names the radio buttons of a group given no name.
+        self._name_hook: Var | None = None
         super()._post_init(*args, **kwargs)
         self._bind()
         for member in descendants(self, GroupMember):
@@ -63,6 +67,44 @@ class GroupRoot(UIComponent):
 
     def _bind(self) -> None:
         """Work out what the items of the group are given, before they join."""
+
+    def add_hooks(self) -> list[str | Var]:
+        """Define the name of a group given none, in the component it renders in.
+
+        Returns:
+            The hook that defines it, if any.
+        """
+        return [] if self._name_hook is None else [self._name_hook]
+
+
+def radio_name(group: GroupRoot, name: Var | None, kind: str) -> Var:
+    """Get the name of the radio buttons of a group, one for each rendered group.
+
+    The browser takes radio buttons for one group by their name. A group
+    given none takes one from React's ``useId``, the same on the server and
+    in the browser, in a component of its own: each group a list renders
+    has its own.
+
+    Args:
+        group: The root of the group, which defines the name.
+        name: The name the group was created with, or None.
+        kind: What the group holds, such as ``radio``.
+
+    Returns:
+        The name of the inputs.
+    """
+    if name is not None:
+        return name
+    ident = f"rx_{kind.replace('-', '_')}_name_{next(_names)}"
+    group._name_hook = Var(
+        _js_expr=f"const {ident} = useId();",
+        _var_data=VarData(imports={"react": [ImportVar(tag="useId")]}),
+    )
+    # Its items render in that component, where the name is defined.
+    group._memoization_mode = dataclasses.replace(
+        group._memoization_mode, recursive=False
+    )
+    return Var(_js_expr=ident, _var_type=str)
 
 
 def descendants(

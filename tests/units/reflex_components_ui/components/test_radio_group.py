@@ -10,6 +10,7 @@ from reflex_components_ui.components import _group
 from reflex_components_ui.plugin import UIPlugin
 
 import reflex as rx
+from tests.units.compiler.test_memoize_plugin import _foreach_memo_parts
 
 
 class RadioState(rx.State):
@@ -594,27 +595,97 @@ def test_radio_group_bound_to_state(ui_plugin: UIPlugin):
 def test_radio_group_without_a_name(
     ui_plugin: UIPlugin, monkeypatch: pytest.MonkeyPatch
 ):
-    """Each group without a name is given one of its own: it is what groups its items."""
+    """Each group without a name takes one from useId, in a component of its own; a given name is kept."""
     monkeypatch.setattr(_group, "_names", itertools.count(7))
-    names = [
-        [item.render()["props"] for item in group.children]
-        for group in (
-            rx.ui.radio.root(rx.ui.radio.item(value="1"), rx.ui.radio.item(value="2")),
-            rx.ui.radio.root(rx.ui.radio.item(value="1")),
-        )
-    ]
-    assert names == [
+    groups = (
+        rx.ui.radio.root(rx.ui.radio.item(value="1"), rx.ui.radio.item(value="2")),
+        rx.ui.radio.root(rx.ui.radio.item(value="1")),
+        rx.ui.radio.root(rx.ui.radio.item(value="1"), name="pick"),
+    )
+    assert [
+        [item.render()["props"] for item in group.children] for group in groups
+    ] == [
         [
             [
                 "className:sx_8f60d95144_c",
-                f'name:"rx-radio-{number}"',
+                f"name:{name}",
                 'type:"radio"',
                 f'value:"{value}"',
             ]
             for value in values
         ]
-        for number, values in ((7, "12"), (8, "1"))
+        for name, values in (
+            ("rx_radio_name_7", "12"),
+            ("rx_radio_name_8", "1"),
+            ('"pick"', "1"),
+        )
     ]
+    assert [
+        ([str(hook) for hook in group.add_hooks()], group._memoization_mode.recursive)
+        for group in groups
+    ] == [
+        (["const rx_radio_name_7 = useId();"], False),
+        (["const rx_radio_name_8 = useId();"], False),
+        ([], True),
+    ]
+
+
+def _normalized(code: str) -> str:
+    """Name the generated identifiers of compiled code by what they are.
+
+    Args:
+        code: The code.
+
+    Returns:
+        The code, with the hash of each index and wrapper replaced.
+    """
+    code = re.sub(r"index_?[0-9a-f]{32}", "INDEX", code)
+    return re.sub(r"(Radiogrouproot_div|Foreach_comp)_[0-9a-f]{32}", r"\1", code)
+
+
+def test_radio_group_without_a_name_in_a_list_is_named_for_each_row(
+    ui_plugin: UIPlugin, monkeypatch: pytest.MonkeyPatch
+):
+    """Each row of a list calls useId in a wrapper of its own, the same on the server and in the browser."""
+    monkeypatch.setattr(_group, "_names", itertools.count(7))
+    wrappers, foreach = _foreach_memo_parts(
+        lambda: rx.foreach(["one", "two"], lambda row: rx.ui.radio(["Yes", "No"]))
+    )
+    value = (
+        '(((typeof(value_rx_state_))?.valueOf?.() === "string"?.valueOf?.()) '
+        "? value_rx_state_ : (JSON.stringify(value_rx_state_)))"
+    )
+    assert _normalized(wrappers.partition("\nimport ")[0]) == (
+        "Radiogrouproot_div = /*#__PURE__*/ (() => {\n"
+        "const Radiogrouproot_div = memo(({children, INDEX:INDEX, ...rest}) => {\n"
+        "    const rx_radio_name_7 = useId();\n"
+        "    return(\n"
+        '        jsx("div",{...mergeSlotProps(rest, ({ className:sx_a088d40a93_c, '
+        'key:INDEX, role:"radiogroup" }))},jsx("div",{className:sx_9da8de0129_c},'
+        'Array.prototype.map.call(["Yes", "No"] ?? [],((value_rx_state_,INDEX)=>('
+        'jsx("label",{className:sx_d1083f6dbf_c,key:INDEX},jsx("div",'
+        '{className:sx_1362d43b5f_c},jsx("input",{className:sx_8f60d95144_c,'
+        f'defaultChecked:("" === {value}),disabled:false,name:rx_radio_name_7,'
+        f'type:"radio",value:{value}}},),{value})))))))\n'
+        "    )\n"
+        "});\n"
+        'Radiogrouproot_div.displayName = "RadioGroupRoot";\n'
+        "return Radiogrouproot_div;\n"
+        "})();\n"
+    )
+    assert _normalized(foreach) == (
+        "Foreach_comp = /*#__PURE__*/ (() => {\n"
+        "const Foreach_comp = memo(({children}) => {\n"
+        "    \n"
+        "    return(\n"
+        '        Array.prototype.map.call(["one", "two"] ?? [],((row_rx_state_,INDEX)=>'
+        "(jsx(Radiogrouproot_div,{INDEX:INDEX,key:INDEX},))))\n"
+        "    )\n"
+        "});\n"
+        'Foreach_comp.displayName = "Foreach";\n'
+        "return Foreach_comp;\n"
+        "})();\n"
+    )
 
 
 def test_radio_group_inside_another(ui_plugin: UIPlugin):

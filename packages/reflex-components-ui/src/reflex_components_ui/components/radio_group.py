@@ -19,9 +19,9 @@ from reflex_components_ui.base import UIComponent
 from reflex_components_ui.components._group import (
     GroupInput,
     GroupRoot,
-    group_name,
     is_value,
     literal,
+    radio_name,
 )
 from reflex_components_ui.layout.flex import Flex
 from reflex_components_ui.props import LiteralSpacing
@@ -100,7 +100,7 @@ class RadioGroupRoot(GroupRoot):
 
     def _bind(self) -> None:
         """Name the group: the browser takes radio buttons for one by it."""
-        self._name = group_name(self.name, "radio")
+        self._name = radio_name(self, self.name, "radio")
 
     def _exclude_props(self) -> list[str]:
         """Keep the props that are the ones of the items off the element.
