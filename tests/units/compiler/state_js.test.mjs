@@ -953,6 +953,38 @@ test("window.onerror preserves the original Error message", async () => {
   assert.equal(event.payload.component_stack, "");
 });
 
+test("window.onerror does not report an error report the transport dropped", async () => {
+  const { harness, effects, sent } = await mountEventLoop();
+  for (const effect of effects) effect();
+  // What the transport reports for an event over the backend's limit.
+  const droppedError = (event) =>
+    Object.assign(new Error(`Message "${event}" is too big`), { event });
+  assert.equal(
+    harness.window.onerror(
+      "ignored",
+      null,
+      null,
+      null,
+      droppedError("exception.handle_frontend_exception"),
+    ),
+    false,
+  );
+  harness.window.onerror(
+    "ignored",
+    null,
+    null,
+    null,
+    droppedError("state.big"),
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    sent
+      .filter((e) => e.name === "exception.handle_frontend_exception")
+      .map((e) => e.payload.info.split("\n")[0]),
+    ['Error: Message "state.big" is too big'],
+  );
+});
+
 test("a storage event syncs every synced var that shares the storage name", async () => {
   const clientStorage = {
     local_storage: {

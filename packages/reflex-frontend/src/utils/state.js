@@ -2115,9 +2115,16 @@ export const useEventLoop = (
       return;
     }
 
+    const reportEvent = `${app.exception_state_name}.handle_frontend_exception`;
     window.onerror = function (msg, url, lineNo, columnNo, error) {
+      // The transport dropped an error report for its size. Reporting that
+      // would send another report through the same check, which a URL over
+      // the limit fails every time.
+      if (error && "event" in error && error.event === reportEvent) {
+        return false;
+      }
       addEvents([
-        ReflexEvent(`${app.exception_state_name}.handle_frontend_exception`, {
+        ReflexEvent(reportEvent, {
           // Some error events (e.g. a ResizeObserver loop) have no Error object.
           info: error
             ? error.name + ": " + error.message + "\n" + error.stack
@@ -2132,7 +2139,7 @@ export const useEventLoop = (
     //https://github.com/mknichel/javascript-errors?tab=readme-ov-file#promise-rejection-events
     window.onunhandledrejection = function (event) {
       addEvents([
-        ReflexEvent(`${app.exception_state_name}.handle_frontend_exception`, {
+        ReflexEvent(reportEvent, {
           info:
             event.reason?.name +
             ": " +

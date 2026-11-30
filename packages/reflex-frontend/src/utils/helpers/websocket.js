@@ -541,12 +541,16 @@ export const disableChannels = (reason) => {
  * @param name The event name.
  * @param frame The serialized frame.
  * @param limit The limit in bytes.
- * @returns The error.
+ * @returns The error, naming the event it dropped in `event`.
  */
-const oversizedEventError = (name, frame, limit) =>
-  new Error(
+const oversizedEventError = (name, frame, limit) => {
+  /** @type {Error & { event?: string }} */
+  const error = new Error(
     oversizedMessage(`Message "${name}"`, frame, limit) + "; it was not sent.",
   );
+  error.event = name;
+  return error;
+};
 
 /**
  * Report a queued frame dropped for being over the backend's limit: to its

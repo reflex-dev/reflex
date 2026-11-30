@@ -479,6 +479,7 @@ test("an event queued before the handshake is checked against the limit it bring
     app.reported[0].message,
     /"state\.big" is \d+ bytes, over the 100/,
   );
+  assert.equal(app.reported[0].event, "state.big");
 });
 
 test("a channel message queued on a closing socket is checked against the next backend's limit", async () => {
