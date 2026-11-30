@@ -1,1 +1,1 @@
-Reading a computed var declared with `initial_value` from another computed var's getter now yields the initial value while the initial state dict is built, instead of running its getter.
+Reading a computed var declared with `initial_value` from a synchronous computed var's getter now yields a copy of the initial value while the initial state dict is built, instead of running its getter.
