@@ -19,7 +19,6 @@ import reflex.constants as constants
 from reflex.assets import (
     AssetPathStr,
     _link_shared_asset,
-    _record_external_copy,
     remove_stale_external_asset_symlinks,
 )
 
@@ -468,19 +467,30 @@ def _deny_symlinks(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_link_shared_asset_copies_when_symlinks_unavailable(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The asset is copied when a symlink cannot be created.
+    """The asset is copied when a symlink cannot be created, and the fallback is logged.
 
     Args:
         tmp_path: A temporary directory provided by pytest.
         monkeypatch: A pytest fixture for patching.
+        caplog: Pytest log capture fixture.
     """
     src_file, dst_file = _staged_link_fixture(tmp_path)
     _deny_symlinks(monkeypatch)
 
-    _link_shared_asset(dst_file, src_file)
+    with caplog.at_level(logging.DEBUG, logger=assets_module.logger.name):
+        _link_shared_asset(dst_file, src_file)
 
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+        (
+            logging.DEBUG,
+            (
+                f"Copying {src_file} to {dst_file}, as a symlink cannot be created: "
+                "[Errno 1314] A required privilege is not held by the client"
+            ),
+        )
+    ]
     assert not dst_file.is_symlink()
     assert dst_file.read_text() == "script"
     assert [p.name for p in dst_file.parent.iterdir()] == ["custom_script.js"]
@@ -573,17 +583,17 @@ def test_link_shared_asset_concedes_denied_replace_to_copy(
 
     monkeypatch.setattr(Path, "replace", denied_replace)
 
-    assert _link_shared_asset(dst_file, src_file) is True
+    _link_shared_asset(dst_file, src_file)
 
     assert not dst_file.is_symlink()
     assert dst_file.read_text() == "script"
     assert [p.name for p in dst_file.parent.iterdir()] == ["custom_script.js"]
 
 
-def test_shared_asset_records_copy(
+def test_shared_asset_copies_when_symlinks_unavailable(
     mock_asset_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A shared asset copied in place of a symlink records its source.
+    """A shared asset is copied into the app when a symlink cannot be created.
 
     Args:
         mock_asset_path: The tmp cwd used for assets.
@@ -597,14 +607,6 @@ def test_shared_asset_records_copy(
     result_file = mock_asset_path / "assets" / "external" / "test_assets"
     assert not (result_file / "custom_script.js").is_symlink()
     assert (result_file / "custom_script.js").read_bytes() == source_file.read_bytes()
-    record = (
-        mock_asset_path
-        / constants.Dirs.WEB
-        / assets_module._EXTERNAL_COPY_RECORDS_DIR
-        / "test_assets"
-        / "custom_script.js"
-    )
-    assert record.read_text(encoding="utf-8") == str(source_file.resolve())
 
 
 @pytest.mark.parametrize(
@@ -959,161 +961,6 @@ def test_remove_stale_external_asset_symlinks(mock_asset_path: Path) -> None:
     # Valid symlink should be preserved.
     assert valid_symlink.is_symlink()
     assert valid_symlink.resolve().exists()
-
-
-def test_remove_stale_external_asset_copies(
-    mock_asset_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Copies whose source was removed are cleaned up with their records.
-
-    Args:
-        mock_asset_path: The tmp cwd used for assets.
-        monkeypatch: A pytest fixture for patching.
-    """
-    _deny_symlinks(monkeypatch)
-    external_dir = (
-        mock_asset_path / constants.Dirs.APP_ASSETS / constants.Dirs.EXTERNAL_APP_ASSETS
-    )
-    records_dir = (
-        mock_asset_path / constants.Dirs.WEB / assets_module._EXTERNAL_COPY_RECORDS_DIR
-    )
-    library = mock_asset_path / "library"
-    library.mkdir()
-    copies = {}
-    for name in ("old_module", "valid_module"):
-        src_file = library / f"{name}.js"
-        src_file.write_text(name)
-        dst_file = external_dir / name / f"{name}.js"
-        dst_file.parent.mkdir(parents=True)
-        assert _link_shared_asset(dst_file, src_file) is True
-        _record_external_copy(dst_file, src_file)
-        copies[name] = dst_file
-
-    (library / "old_module.js").unlink()
-    remove_stale_external_asset_symlinks()
-
-    assert not (external_dir / "old_module").exists()
-    assert not (records_dir / "old_module" / "old_module.js").exists()
-    assert copies["valid_module"].read_text() == "valid_module"
-    assert (records_dir / "valid_module" / "valid_module.js").read_text(
-        encoding="utf-8"
-    ) == str((library / "valid_module.js").resolve())
-
-
-def _stage_recorded_copy(mock_asset_path: Path, name: str) -> tuple[Path, Path, Path]:
-    """Copy a source asset into assets/external/ and record it.
-
-    Args:
-        mock_asset_path: The tmp cwd used for assets.
-        name: The module name the copy is placed under.
-
-    Returns:
-        The source asset, its copy, and the copy's record.
-    """
-    src_file = mock_asset_path / "library" / f"{name}.js"
-    src_file.parent.mkdir(exist_ok=True)
-    src_file.write_text(name)
-    dst_file = (
-        mock_asset_path
-        / constants.Dirs.APP_ASSETS
-        / constants.Dirs.EXTERNAL_APP_ASSETS
-        / name
-        / f"{name}.js"
-    )
-    dst_file.parent.mkdir(parents=True)
-    shutil.copyfile(src_file, dst_file)
-    _record_external_copy(dst_file, src_file)
-    record = (
-        mock_asset_path
-        / constants.Dirs.WEB
-        / assets_module._EXTERNAL_COPY_RECORDS_DIR
-        / name
-        / f"{name}.js"
-    )
-    return src_file, dst_file, record
-
-
-def test_record_external_copy_concedes_denied_replace(
-    mock_asset_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A record replace denied by a compile recording the same source is fine.
-
-    Args:
-        mock_asset_path: The tmp cwd used for assets.
-        monkeypatch: A pytest fixture for patching.
-    """
-    src_file, dst_file, record = _stage_recorded_copy(mock_asset_path, "module")
-    other_src = src_file.with_name("other.js")
-    other_src.write_text("other")
-
-    def denied_replace(self: Path, target) -> Path:
-        Path(target).write_text(str(other_src.resolve()), encoding="utf-8")
-        msg = "Access is denied"
-        raise PermissionError(13, msg)
-
-    monkeypatch.setattr(Path, "replace", denied_replace)
-
-    _record_external_copy(dst_file, other_src)
-
-    assert record.read_text(encoding="utf-8") == str(other_src.resolve())
-    assert [p.name for p in record.parent.iterdir()] == ["module.js"]
-
-
-def test_remove_stale_external_copies_handles_tmp_named_assets(
-    mock_asset_path: Path,
-) -> None:
-    """A copied asset named like a temporary file is cleaned up like any other.
-
-    Args:
-        mock_asset_path: The tmp cwd used for assets.
-    """
-    src_file, dst_file, record = _stage_recorded_copy(mock_asset_path, "module")
-    tmp_src = src_file.with_name("data.tmp")
-    tmp_src.write_text("data")
-    tmp_copy = dst_file.with_name("data.tmp")
-    shutil.copyfile(tmp_src, tmp_copy)
-    _record_external_copy(tmp_copy, tmp_src)
-    staging_dir = (
-        mock_asset_path
-        / constants.Dirs.WEB
-        / assets_module._EXTERNAL_COPY_RECORDS_STAGING_DIR
-    )
-
-    tmp_src.unlink()
-    remove_stale_external_asset_symlinks()
-
-    assert [p.name for p in dst_file.parent.iterdir()] == ["module.js"]
-    assert [p.name for p in record.parent.iterdir()] == ["module.js"]
-    assert list(staging_dir.iterdir()) == []
-
-
-def test_remove_stale_external_copies_keeps_concurrent_replacement(
-    mock_asset_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A copy re-recorded by a concurrent compile during cleanup is kept.
-
-    Args:
-        mock_asset_path: The tmp cwd used for assets.
-        monkeypatch: A pytest fixture for patching.
-    """
-    src_file, dst_file, record = _stage_recorded_copy(mock_asset_path, "module")
-    new_src = src_file.with_name("renamed.js")
-    new_src.write_text("module")
-    src_file.unlink()
-    real_exists = Path.exists
-
-    def exists_during_concurrent_copy(self: Path, *args, **kwargs) -> bool:
-        if self == src_file:
-            # Another compile copies the asset from its new source meanwhile.
-            _record_external_copy(dst_file, new_src)
-        return real_exists(self, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "exists", exists_during_concurrent_copy)
-
-    remove_stale_external_asset_symlinks()
-
-    assert dst_file.read_text() == "module"
-    assert record.read_text(encoding="utf-8") == str(new_src.resolve())
 
 
 def test_remove_stale_symlinks_no_external_dir(mock_asset_path: Path) -> None:
