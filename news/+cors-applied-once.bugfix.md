@@ -1,0 +1,1 @@
+Apply the CORS middleware once per request. Backend responses now carry a single `Vary: Origin`, where an app with an `api_transformer` repeated it for each CORS layer, and Reflex no longer adds CORS middleware to the Starlette or FastAPI app passed as `api_transformer`.

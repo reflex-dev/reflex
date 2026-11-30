@@ -7284,7 +7284,7 @@ def test_cors_allowed_origins_from_env_is_explicit(
     assert _cors_allowed_origins() == ["*"]
 
 
-def test_add_cors_and_socketio_use_resolved_origins(
+def test_cors_and_socketio_use_resolved_origins(
     mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
 ):
     """Both the HTTP middleware and the Socket.IO server use the resolved origins.
@@ -7298,9 +7298,12 @@ def test_add_cors_and_socketio_use_resolved_origins(
     mocker.patch("reflex.app.get_config", return_value=config)
     mocker.patch("reflex.app.is_prod_mode", return_value=True)
 
-    api = Starlette()
-    App._add_cors(api)
-    assert api.user_middleware[0].kwargs["allow_origins"] == ["https://example.com"]
+    assert App._cors_options() == {
+        "allow_credentials": True,
+        "allow_methods": ["*"],
+        "allow_headers": ["*"],
+        "allow_origins": ["https://example.com"],
+    }
 
     app = App(_state=rx.State)
     app._setup_state()
@@ -7338,8 +7341,9 @@ def test_cors_middleware_enforces_resolved_origins(
     mocker.patch("reflex.app.is_prod_mode", return_value=True)
 
     api = Starlette(routes=[Route("/ping", lambda request: PlainTextResponse("pong"))])
-    App._add_cors(api)
-    response = TestClient(api).options(
+    options = App._cors_options()
+    assert options is not None
+    response = TestClient(CORSMiddleware(api, **options)).options(
         "/ping",
         headers={"Origin": origin, "Access-Control-Request-Method": "GET"},
     )
@@ -7371,9 +7375,7 @@ def test_cors_left_unconfigured_in_prod_without_deploy_url(
     mocker.patch("reflex.app.get_config", return_value=config)
     mocker.patch("reflex.app.is_prod_mode", return_value=True)
 
-    api = Starlette()
-    App._add_cors(api)
-    assert api.user_middleware == []
+    assert App._cors_options() is None
 
     app = App(_state=rx.State)
     app._setup_state()

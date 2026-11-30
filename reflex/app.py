@@ -1089,7 +1089,6 @@ class App(MiddlewareMixin, LifespanMixin):
 
         # Set up the API.
         self._api = Starlette()
-        App._add_cors(self._api)
         self._add_default_endpoints()
 
         for clz in App.__mro__:
@@ -1375,7 +1374,6 @@ class App(MiddlewareMixin, LifespanMixin):
                     if asgi_app is not api:
                         lifespan_apps.append(asgi_app)
                     # Mount the api to the starlette app.
-                    App._add_cors(api_transformer)
                     api_transformer.add_exception_handler(
                         exceptions.SessionAuthorizationError,
                         session_authorization_error,
@@ -1510,18 +1508,6 @@ class App(MiddlewareMixin, LifespanMixin):
             "allow_headers": ["*"],
             "allow_origins": allow_origins,
         }
-
-    @staticmethod
-    def _add_cors(api: Starlette):
-        """Add CORS middleware to the app.
-
-        Args:
-            api: The Starlette app to add CORS middleware to.
-        """
-        options = App._cors_options()
-        if options is None:
-            return
-        api.add_middleware(cors.CORSMiddleware, **options)
 
     @property
     def state_manager(self) -> StateManager:
