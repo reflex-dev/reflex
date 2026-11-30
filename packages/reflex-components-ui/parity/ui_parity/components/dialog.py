@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -11,7 +12,7 @@ import reflex as rx
 from ui_parity.contract import NO_JAVASCRIPT, SERVER, Contract, Run
 from ui_parity.look import Point, State
 from ui_parity.matrix import DARK, FOCUS_VISIBLE, HOVER, LIGHT, Matrix, in_page
-from ui_parity.samples import PARAGRAPH, focused, wait_for_text
+from ui_parity.samples import PARAGRAPH, focused, wait_for_text, wait_for_value
 
 SIZES = ["1", "2", "3", "4"]
 OPEN = "open"
@@ -330,6 +331,39 @@ def _wait_for_closed(run: Run, panel: str) -> None:
     run.page.locator(f"#{panel}").wait_for(state="hidden")
 
 
+# Whether a dialog knows another is open over it, which is when Escape is
+# the other's. Radix learns it a render after the other dialog has taken the
+# focus, when it takes the pointer off the dialog below; UI SDK marks the
+# dialog below at once.
+#
+# Radix's handler of Escape reads that render only once its effects have
+# run, after the frame: pressed a task after the mark, Escape still closed
+# both dialogs; a frame and a task after, only the one over it.
+_COVERED = """panel => {
+    const element = document.getElementById(panel);
+    return element.style.pointerEvents === "none"
+        || element.hasAttribute("data-nested-open");
+}"""
+
+
+def _wait_for_covered(run: Run, panel: str, covered: bool) -> None:
+    """Wait until a dialog knows whether another is open over it.
+
+    Escape closes the dialog that takes itself for the topmost: pressed
+    before the dialog below has learned of the one over it, it closes both
+    in Radix, and pressed before it has learned the other closed, neither.
+
+    Args:
+        run: The run, on a page.
+        panel: The id of the panel of the dialog below.
+        covered: Whether another dialog is open over it.
+    """
+    wait_for_value(run.page, f"({_COVERED})({json.dumps(panel)})", covered)
+    run.page.evaluate(
+        "() => new Promise(done => requestAnimationFrame(() => setTimeout(done)))"
+    )
+
+
 def _wait_for_focus(run: Run, element: str) -> None:
     """Wait until an element has the focus.
 
@@ -493,19 +527,18 @@ def _nested(run: Run) -> None:
     page = run.page
     _open(run, "outer-open", "outer-panel")
     _open(run, "inner-open", "inner-panel")
-    # Once the focus is in the dialog it is the topmost, to both systems.
     _wait_for_focus(run, "inner-close")
-    page.locator("#outer-panel").wait_for()
+    _wait_for_covered(run, "outer-panel", True)
     page.keyboard.press("Escape")
     _wait_for_closed(run, "inner-panel")
     page.locator("#outer-panel").wait_for()
     _wait_for_focus(run, "inner-open")
     _open(run, "inner-open", "inner-panel")
-    # Once the focus is in the dialog it is the topmost, to both systems.
     _wait_for_focus(run, "inner-close")
     page.locator("#inner-close").click()
     _wait_for_closed(run, "inner-panel")
     page.locator("#outer-panel").wait_for()
+    _wait_for_covered(run, "outer-panel", False)
     page.keyboard.press("Escape")
     _wait_for_closed(run, "outer-panel")
     _wait_for_focus(run, "outer-open")
