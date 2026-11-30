@@ -19,7 +19,7 @@ except ImportError as e:  # pragma: no cover
     raise ImportError(msg) from e
 
 if TYPE_CHECKING:
-    from reflex_i18n import *
+    from reflex_i18n import *  # pyright: ignore[reportWildcardImportFromLibrary]
     from reflex_i18n import _ as _
     from reflex_i18n import date as date
     from reflex_i18n import datetime as datetime
