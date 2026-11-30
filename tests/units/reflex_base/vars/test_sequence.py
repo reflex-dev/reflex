@@ -67,6 +67,15 @@ def test_optional_array_operation_results():
 
 
 def _string(var_type: Any, js_expr: str = "state.maybe") -> StringVar:
+    """Create a string var of the given type.
+
+    Args:
+        var_type: The type of the var, such as ``str`` or ``str | None``.
+        js_expr: The JS expression the var reads.
+
+    Returns:
+        The string var.
+    """
     var = Var(_js_expr=js_expr, _var_type=var_type).guess_type()
     assert isinstance(var, StringVar)
     return var
@@ -107,7 +116,12 @@ _STRING_OPERATIONS: list[tuple[Callable[[StringVar], Var], str]] = [
 def test_optional_string_operations_treat_none_as_empty(
     operation: Callable[[StringVar], Var], expected: str
 ):
-    """Every operation on an optional string reads a null value as an empty string."""
+    """Every operation on an optional string reads a null value as an empty string.
+
+    Args:
+        operation: The string operation to apply.
+        expected: The compiled JS, with ``{}`` for the string it reads.
+    """
     assert str(operation(_string(str | None))) == expected.format('(state.maybe ?? "")')
 
 
@@ -115,7 +129,12 @@ def test_optional_string_operations_treat_none_as_empty(
 def test_string_operations_do_not_guard_a_required_string(
     operation: Callable[[StringVar], Var], expected: str
 ):
-    """A string that cannot be None compiles without the null guard."""
+    """A string that cannot be None compiles without the null guard.
+
+    Args:
+        operation: The string operation to apply.
+        expected: The compiled JS, with ``{}`` for the string it reads.
+    """
     assert str(operation(_string(str))) == expected.format("state.maybe")
 
 
