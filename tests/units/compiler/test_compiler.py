@@ -281,6 +281,30 @@ def test_stateless_app_ignores_memos_it_does_not_render(
     _compile_stateless_app(tmp_path, monkeypatch, mocker, rx.el.p("No downloads"))
 
 
+@pytest.mark.usefixtures("clean_registration_context", "preserve_memo_registries")
+def test_stateless_app_ignores_unrendered_memos_named_like_an_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """A memo no page renders stays unchecked when an import from another library shares its name.
+
+    A memo defined in ``__main__`` exports its plain name, so ``text`` exports
+    ``Text`` like the Radix component ``rx.text`` renders.
+
+    Args:
+        tmp_path: The temporary application directory.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+    """
+
+    def text(name: rx.Var[str]) -> rx.Component:
+        return rx.el.a(name, href=rx.get_upload_url("report.pdf"))
+
+    text.__module__ = "__main__"
+    rx.memo(text)
+
+    _compile_stateless_app(tmp_path, monkeypatch, mocker, rx.text("No downloads"))
+
+
 @pytest.mark.parametrize("enable_state", [False, True])
 @pytest.mark.usefixtures("clean_registration_context", "preserve_memo_registries")
 def test_backend_imports_need_only_be_absent_without_state(

@@ -1293,21 +1293,21 @@ def _read_stateful_pages_marker() -> list[str] | None:
         raise
 
 
-def _memo_symbol(memo: MemoDefinition) -> str:
-    """Get the symbol modules import a memo by.
+def _memo_library_and_symbol(memo: MemoDefinition) -> tuple[str, str]:
+    """Get the library and symbol modules import a memo by.
 
     Args:
         memo: The memo.
 
     Returns:
-        The symbol.
+        The library and the symbol.
     """
     name = (
         memo.export_name
         if isinstance(memo, MemoComponentDefinition)
         else memo.python_name
     )
-    return memo_paths.library_and_symbol(memo.source_module, name)[1]
+    return memo_paths.library_and_symbol(memo.source_module, name)
 
 
 def _backend_imports(
@@ -1359,16 +1359,19 @@ def _backend_imports(
     checked = 0
     while checked < len(modules):
         imported = {
-            var.tag
+            (library, var.tag)
             for _, imports in modules[checked:]
-            for fields in imports.values()
+            for library, fields in imports.items()
             for var in fields
         }
         checked = len(modules)
         for key, memo in list(unreached.items()):
-            if (symbol := _memo_symbol(memo)) in imported:
+            if (memo_import := _memo_library_and_symbol(memo)) in imported:
                 del unreached[key]
-                modules.append((f"memo {symbol!r}", body_imports.get(key, {})))
+                modules.append((
+                    f"memo {memo_import[1]!r}",
+                    body_imports.get(key, {}),
+                ))
     return [
         f"{module}: {', '.join(sorted({var.tag for var in imports[transport] if var.tag}))}"
         for module, imports in modules
