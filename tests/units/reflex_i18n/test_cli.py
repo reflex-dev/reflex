@@ -164,6 +164,31 @@ def test_merge_into_locale_accepts_a_tag_babel_cannot_parse(tmp_path: Path):
     stats = merge_into_locale(template, po_path, "en-u-ca-gregory")
 
     assert stats == LocaleStats(locale="en-u-ca-gregory", missing=1)
+    with po_path.open("rb") as po_file:
+        catalog = read_po(po_file)
+    assert (catalog.locale_identifier, catalog.plural_forms) == (
+        None,
+        "nplurals=2; plural=(n != 1);",
+    )
+    assert [(m.id, m.string) for m in catalog if m.id] == [("Static hello", "")]
+
+
+def test_merge_into_locale_keeps_a_catalog_in_its_declared_charset(tmp_path: Path):
+    template = extract_catalog(tmp_path, (MessageKey("Close"),))
+    po_path = tmp_path / "locales" / "de.po"
+    po_path.parent.mkdir()
+    po_path.write_bytes(
+        b'msgid ""\nmsgstr ""\n'
+        b'"Content-Type: text/plain; charset=ISO-8859-1\\n"\n\n'
+        b'msgid "Close"\nmsgstr "Schlie\xdfen"\n'
+    )
+
+    stats = merge_into_locale(template, po_path, "de")
+
+    assert stats == LocaleStats(locale="de")
+    with po_path.open("rb") as po_file:
+        catalog = read_po(po_file)
+    assert [(m.id, m.string) for m in catalog if m.id] == [("Close", "Schließen")]
 
 
 def test_catalog_stats_counts_missing_and_obsolete(tmp_path: Path):

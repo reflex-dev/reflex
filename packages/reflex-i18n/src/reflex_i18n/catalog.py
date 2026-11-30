@@ -54,6 +54,29 @@ def _is_portable_plural_expr(expr: str) -> bool:
     return _JS_DIVERGENT_PLURAL_RE.search(expr) is None
 
 
+def _babel_tag(locale: str) -> str | None:
+    """The locale as a Babel catalog takes it, None for a tag Babel cannot parse.
+
+    Args:
+        locale: A language tag.
+
+    Returns:
+        Babel's spelling, or None for a valid tag Babel rejects, e.g. one with an
+        extension; its catalog then goes without CLDR data.
+    """
+    from babel import Locale, UnknownLocaleError
+
+    tag = babel_locale(locale)
+    try:
+        Locale.parse(tag)
+    except UnknownLocaleError:
+        # A catalog takes a locale Babel has no data for.
+        return tag
+    except ValueError:
+        return None
+    return tag
+
+
 def new_catalog(locale: str) -> Catalog:
     """An empty catalog for a locale.
 
@@ -61,20 +84,16 @@ def new_catalog(locale: str) -> Catalog:
         locale: The catalog's locale.
 
     Returns:
-        The catalog, with the locale's CLDR plural rules where Babel parses the
-        tag, else the generic rule.
+        The catalog, with the locale's CLDR plural rules where Babel knows them,
+        else the generic rule.
     """
     from babel.messages.catalog import Catalog
 
-    try:
-        return Catalog(locale=babel_locale(locale))
-    except ValueError:
-        # A valid tag Babel cannot parse, e.g. one with an extension.
-        return Catalog()
+    return Catalog(locale=_babel_tag(locale))
 
 
 def read_po_file(path: Path, locale: str | None = None) -> Catalog:
-    """Parse a ``.po`` file as it is.
+    """Parse a ``.po`` file as it is, decoded in the charset it declares.
 
     Args:
         path: The path of the ``.po`` file.
@@ -86,14 +105,8 @@ def read_po_file(path: Path, locale: str | None = None) -> Catalog:
     """
     from babel.messages.pofile import read_po
 
-    with path.open("r", encoding="utf-8") as po_file:
-        try:
-            return read_po(po_file, locale=locale and babel_locale(locale))
-        except ValueError:
-            # A tag Babel cannot parse; the catalog's own header (or the generic
-            # rule) decides the plural forms. read_po builds the Catalog before
-            # reading, so nothing was consumed.
-            return read_po(po_file)
+    with path.open("rb") as po_file:
+        return read_po(po_file, locale=locale and _babel_tag(locale))
 
 
 def read_po_catalog(path: Path, locale: str | None = None) -> Catalog:
