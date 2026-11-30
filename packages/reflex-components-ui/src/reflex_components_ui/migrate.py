@@ -2188,6 +2188,16 @@ def _migrate_config(config: _Config, analyses: Sequence[_Analysis]) -> None:
         return
     analysis, call, keyword = app_theme
     source = analysis.source
+    if config.ui:
+        # The theme was not read into the UIPlugin the app already has.
+        source.report(
+            keyword,
+            "theme",
+            "rxconfig.py already has UIPlugin, which the migration leaves as it "
+            "is: App(theme=...) stays. Give UIPlugin an rx.ui.Theme(...) with the "
+            "same options yourself, then remove it.",
+        )
+        return
     value = keyword.value
     if (
         isinstance(value, ast.Call)
