@@ -174,7 +174,7 @@ def radar_dynamic():
             rx.recharts.polar_grid(),
             rx.recharts.polar_angle_axis(data_key="trait"),
             data=RadarChartState.traits,
-            outer_radius="50%",
+            outer_radius="35%",
             width="100%",
             height=300,
         ),
