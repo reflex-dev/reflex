@@ -917,6 +917,16 @@ def UIComponentsApp(radix: bool = False):
                         name="email-" + row,
                     ),
                 ),
+                # A control bound to state renders through a debounce input.
+                rx.ui.form.field(
+                    rx.ui.form.label("Nickname"),
+                    rx.ui.form.control(
+                        rx.ui.input(
+                            value=ControlState.name, on_change=ControlState.set_name
+                        )
+                    ),
+                    name="nickname",
+                ),
                 rx.el.button("Check", id="check"),
                 id="rows-form",
             ),
@@ -2135,7 +2145,7 @@ def test_fields_in_a_list_are_told_apart(ui_app: AppHarness, page: Page):
     """Each row of a list renders its own field, though its control is given no id: its label and its message are its own."""
     _goto_controls(ui_app, page)
     form = page.locator("#rows-form")
-    one, two = form.get_by_role("textbox").all()
+    one, two = (form.locator(f"input[name=email-{row}]") for row in ("one", "two"))
     form.get_by_text("Email two", exact=True).click()
     expect(two).to_be_focused()
     form.get_by_text("Email one", exact=True).click()
@@ -2145,6 +2155,20 @@ def test_fields_in_a_list_are_told_apart(ui_app: AppHarness, page: Page):
     page.locator("#check").click()
     expect(form.get_by_text("Needed two", exact=True)).to_be_visible()
     expect(form.get_by_text("Needed one", exact=True)).to_be_hidden()
+
+
+def test_field_of_a_control_bound_to_state_points_its_label_at_it(
+    ui_app: AppHarness, page: Page
+):
+    """The label of a field whose control is bound to state gives it the focus, and typing reaches the state."""
+    _goto_controls(ui_app, page)
+    form = page.locator("#rows-form")
+    nickname = form.locator("input[name=nickname]")
+    form.get_by_text("Nickname", exact=True).click()
+    expect(nickname).to_be_focused()
+    nickname.press("End")
+    nickname.press_sequentially("!")
+    expect(page.locator("#name-value")).to_have_text("Ada!")
 
 
 def test_accordion_items_in_a_list_open_alone(ui_app: AppHarness, page: Page):
