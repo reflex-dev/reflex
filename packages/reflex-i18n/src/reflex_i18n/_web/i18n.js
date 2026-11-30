@@ -199,6 +199,17 @@ export function switchLocale(locale, options) {
   }
 }
 
+// Whether a locale can be switched to; logs the supported ones if not.
+const checkLocale = (nextLocale) => {
+  if (locales.includes(nextLocale)) {
+    return true;
+  }
+  console.error(
+    `Invalid locale "${nextLocale}". Supported locales: ${locales.join(", ")}.`,
+  );
+  return false;
+};
+
 // Publish a setter as the one `switchLocale` (a Reflex event) drives, without
 // clobbering another provider's on unmount.
 const usePublishedSetter = (setLocale) => {
@@ -229,7 +240,7 @@ const useLocaleNavigate = () => {
 
 export function I18nProvider({ children, onLocaleChange, serverLocale }) {
   const { pathname } = useLocation();
-  const navigateLocale = useLocaleNavigate();
+  const setUrlLocale = useUrlLocaleSetter(useLocaleNavigate());
   // The compiled event binding (cookie mode only) may change identity between
   // renders; reading it through a ref keeps setLocale stable.
   const onLocaleChangeRef = useRef(onLocaleChange);
@@ -327,16 +338,13 @@ export function I18nProvider({ children, onLocaleChange, serverLocale }) {
 
   const setLocale = useCallback(
     (nextLocale, { notifyServer = true } = {}) => {
-      if (!locales.includes(nextLocale)) {
-        console.error(
-          `Invalid locale "${nextLocale}". Supported locales: ${locales.join(", ")}.`,
-        );
-        return;
-      }
       if (urlRouting) {
         // The URL owns the locale in this mode: switch by navigating to the
         // localized address (the cookie is not consulted).
-        navigateLocale(nextLocale);
+        setUrlLocale(nextLocale);
+        return;
+      }
+      if (!checkLocale(nextLocale)) {
         return;
       }
       // The cookie is the source of truth for a chosen locale; only an
@@ -350,7 +358,7 @@ export function I18nProvider({ children, onLocaleChange, serverLocale }) {
         onLocaleChangeRef.current?.(nextLocale);
       }
     },
-    [navigateLocale],
+    [setUrlLocale],
   );
 
   usePublishedSetter(setLocale);
@@ -516,13 +524,9 @@ export function useTranslation() {
 const useUrlLocaleSetter = (navigateLocale) =>
   useCallback(
     (nextLocale) => {
-      if (!locales.includes(nextLocale)) {
-        console.error(
-          `Invalid locale "${nextLocale}". Supported locales: ${locales.join(", ")}.`,
-        );
-        return;
+      if (checkLocale(nextLocale)) {
+        navigateLocale(nextLocale);
       }
-      navigateLocale(nextLocale);
     },
     [navigateLocale],
   );
