@@ -1513,6 +1513,7 @@ def test_get_reload_paths_ignores_missing_exclude_path(
         ("reflex.lock", ["other.lock", "site", "site.lock"]),
         ("site.lock", ["other.lock", "reflex.lock", "site"]),
         ("site/reflex.lock", ["other.lock", "reflex.lock", "site", "site.lock"]),
+        ("site/../site.lock", ["other.lock", "reflex.lock", "site"]),
     ],
 )
 def test_get_reload_paths_skips_the_configured_lockfile_dir(

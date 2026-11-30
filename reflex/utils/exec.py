@@ -709,7 +709,7 @@ def get_reload_paths() -> Sequence[Path]:
         if path.exists()
     )
 
-    lockfile_dir = Path.cwd() / config.lockfile_dir
+    lockfile_dir = (Path.cwd() / config.lockfile_dir).resolve()
 
     def is_excluded_by_default(path: Path) -> bool:
         if path.is_dir():
@@ -720,7 +720,7 @@ def get_reload_paths() -> Sequence[Path]:
                 # ignore things like __pycache__
                 return True
         return path.name in (".gitignore", "uploaded_files") or (
-            path.absolute() == lockfile_dir
+            path.resolve() == lockfile_dir
         )
 
     reload_paths = (
