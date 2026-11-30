@@ -1293,6 +1293,29 @@ def _read_stateful_pages_marker() -> list[str] | None:
         raise
 
 
+# What utils/transport.js exports. utils/state.js re-exports all of it, and
+# component packages written before the transport had a module of its own
+# still import these names from there.
+_TRANSPORT_EXPORTS = frozenset({
+    "applyDelta",
+    "applyEvent",
+    "applyRestEvent",
+    "connect",
+    "evalReactComponent",
+    "getBackendURL",
+    "getToken",
+    "hydrateClientStorage",
+    "isBackendDisabled",
+    "isStateful",
+    "processEvent",
+    "queueEventIfSocketExists",
+    "queueEvents",
+    "useEventLoop",
+    "waitForSession",
+    "warmUpTransport",
+})
+
+
 def _memo_library_and_symbol(memo: MemoDefinition) -> tuple[str, str]:
     """Get the library and symbol modules import a memo by.
 
@@ -1322,7 +1345,8 @@ def _backend_imports(
 
     Memos register for the whole process, so only those the pages, the app
     root, the document head and the hydrate fallback import, directly or
-    through another memo, are checked.
+    through another memo, are checked. A transport name imported through the
+    re-exports of utils/state.js counts as well.
 
     Args:
         compile_ctx: The compile context holding the compiled pages.
@@ -1338,6 +1362,7 @@ def _backend_imports(
         One line per module, naming it and what it imports from the transport.
     """
     transport = f"$/{constants.Dirs.TRANSPORT_PATH}"
+    state = f"$/{constants.Dirs.STATE_PATH}"
     modules = [
         (
             f"page {route!r}",
@@ -1372,11 +1397,18 @@ def _backend_imports(
                     f"memo {memo_import[1]!r}",
                     body_imports.get(key, {}),
                 ))
-    return [
-        f"{module}: {', '.join(sorted({var.tag for var in imports[transport] if var.tag}))}"
-        for module, imports in modules
-        if transport in imports
-    ]
+    lines = []
+    for module, imports in modules:
+        names = {
+            tag
+            for var in imports.get(state, ())
+            if (tag := var.tag) and tag in _TRANSPORT_EXPORTS
+        }
+        if transport not in imports and not names:
+            continue
+        names.update(tag for var in imports.get(transport, ()) if (tag := var.tag))
+        lines.append(f"{module}: {', '.join(sorted(names))}")
+    return lines
 
 
 def compile_app(
@@ -1619,8 +1651,9 @@ def compile_app(
             "(`rx.App(enable_state=False)`) does not have:\n  "
             + "\n  ".join(backend_imports)
             + f"\nThey import these names from $/{constants.Dirs.TRANSPORT_PATH}, "
-            "for example through `rx.get_upload_url`. Remove `enable_state=False` "
-            "or the components and vars that use the backend."
+            f"directly or through $/{constants.Dirs.STATE_PATH}, for example with "
+            "`rx.get_upload_url`. Remove `enable_state=False` or the components "
+            "and vars that use the backend."
         )
         raise ReflexRuntimeError(msg)
     progress.advance(task)

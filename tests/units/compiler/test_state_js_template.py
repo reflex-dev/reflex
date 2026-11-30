@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 from reflex_base.constants import Templates
 
+from reflex.compiler import compiler
+
 STATE_JS_TEMPLATE = Templates.Dirs.WEB_TEMPLATE / "utils" / "state.js"
 RUNTIME_JS_TEMPLATE = Templates.Dirs.WEB_TEMPLATE / "utils" / "runtime.js"
 TRANSPORT_JS_TEMPLATE = Templates.Dirs.WEB_TEMPLATE / "utils" / "transport.js"
@@ -421,3 +423,16 @@ assert.deepEqual(protoNext.y, [2]);
         capture_output=True,
         text=True,
     )
+
+
+def test_compiler_knows_every_transport_export() -> None:
+    """The stateless app check names exactly what transport.js exports.
+
+    It finds transport names imported through state.js by this list.
+    """
+    exports = re.findall(
+        r"^export (?:async )?(?:const|let|function\*?|class) (\w+)",
+        TRANSPORT_JS_TEMPLATE.read_text(),
+        re.MULTILINE,
+    )
+    assert sorted(exports) == sorted(compiler._TRANSPORT_EXPORTS)

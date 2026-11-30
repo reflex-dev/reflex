@@ -28,7 +28,7 @@ from reflex_base.utils.exceptions import (
     RouteValueError,
 )
 from reflex_base.utils.imports import ImportVar, ParsedImportDict
-from reflex_base.vars.base import Var
+from reflex_base.vars.base import Var, VarData
 from reflex_base.vars.sequence import LiteralStringVar
 from reflex_components_core.base import Description, document
 from reflex_components_core.base.document import Links, Scripts
@@ -98,9 +98,9 @@ def _backend_imports_error(*modules: str) -> str:
         "These modules use the backend, which an app with state disabled "
         "(`rx.App(enable_state=False)`) does not have:\n  "
         + "\n  ".join(modules)
-        + "\nThey import these names from $/utils/transport, for example through "
-        "`rx.get_upload_url`. Remove `enable_state=False` or the components and "
-        "vars that use the backend."
+        + "\nThey import these names from $/utils/transport, directly or through "
+        "$/utils/state, for example with `rx.get_upload_url`. Remove "
+        "`enable_state=False` or the components and vars that use the backend."
     )
 
 
@@ -153,6 +153,35 @@ def test_stateless_app_rejects_backend_imports(
         mocker: Fixture for avoiding frontend dependency installation.
     """
     page = rx.el.a("Download", href=rx.get_upload_url("report.pdf"))
+    with pytest.raises(ReflexRuntimeError) as error:
+        _compile_stateless_app(tmp_path, monkeypatch, mocker, page)
+    assert str(error.value) == _backend_imports_error("page 'files': getBackendURL")
+
+
+@pytest.mark.usefixtures("clean_registration_context", "preserve_memo_registries")
+def test_stateless_app_rejects_backend_imports_through_the_state_module(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """A transport name imported through the re-exports of $/utils/state fails the compile too.
+
+    Component packages written before the transport had a module of its own
+    import it from there.
+
+    Args:
+        tmp_path: The temporary application directory.
+        monkeypatch: Fixture for selecting the application directory.
+        mocker: Fixture for avoiding frontend dependency installation.
+    """
+    url = Var(
+        _js_expr="getBackendURL(env.UPLOAD)",
+        _var_data=VarData(
+            imports={
+                f"$/{constants.Dirs.STATE_PATH}": [ImportVar(tag="getBackendURL")],
+                "$/env.json": [ImportVar(tag="env", is_default=True)],
+            }
+        ),
+    )
+    page = rx.el.a("Download", href=url)
     with pytest.raises(ReflexRuntimeError) as error:
         _compile_stateless_app(tmp_path, monkeypatch, mocker, page)
     assert str(error.value) == _backend_imports_error("page 'files': getBackendURL")
