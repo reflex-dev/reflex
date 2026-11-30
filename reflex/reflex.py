@@ -293,6 +293,15 @@ def _init(
 
     # Validate the app name.
     app_name = prerequisites.validate_app_name(name)
+    if not constants.Config.FILE.exists() and os.path.lexists(app_name):
+        # The app's code goes there and init rewrites its imports, so stop
+        # before anything is written.
+        logger.error(
+            f"Cannot initialize {app_name}: {app_name} already exists in this "
+            "directory. Move it aside, or pass --name to choose another app name."
+        )
+        raise SystemExit(1)
+
     console.rule(f"[bold]Initializing {app_name}")
 
     # Check prerequisites.

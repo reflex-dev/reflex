@@ -1090,7 +1090,6 @@ class App(MiddlewareMixin, LifespanMixin):
 
         # Set up the API.
         self._api = Starlette()
-        App._add_cors(self._api)
         self._add_default_endpoints()
 
         for clz in App.__mro__:
@@ -1376,7 +1375,6 @@ class App(MiddlewareMixin, LifespanMixin):
                     if asgi_app is not api:
                         lifespan_apps.append(asgi_app)
                     # Mount the api to the starlette app.
-                    App._add_cors(api_transformer)
                     api_transformer.add_exception_handler(
                         exceptions.SessionAuthorizationError,
                         session_authorization_error,
@@ -1512,18 +1510,6 @@ class App(MiddlewareMixin, LifespanMixin):
             "allow_origins": allow_origins,
         }
 
-    @staticmethod
-    def _add_cors(api: Starlette):
-        """Add CORS middleware to the app.
-
-        Args:
-            api: The Starlette app to add CORS middleware to.
-        """
-        options = App._cors_options()
-        if options is None:
-            return
-        api.add_middleware(cors.CORSMiddleware, **options)
-
     @property
     def state_manager(self) -> StateManager:
         """The state manager.
@@ -1593,7 +1579,7 @@ class App(MiddlewareMixin, LifespanMixin):
             route: The route to display the component at.
             title: The title of the page.
             description: The description of the page.
-            image: The image to display on the page.
+            image: The URL of the page's og:image preview, none if empty.
             on_load: The event handler(s) that will be called each time the page load.
             meta: The metadata of the page.
             context: Values passed to page for custom page-specific logic.
@@ -1639,7 +1625,7 @@ class App(MiddlewareMixin, LifespanMixin):
             route: The route to display the component at.
             title: The title of the page.
             description: The description of the page.
-            image: The image to display on the page.
+            image: The URL of the page's og:image preview, none if empty.
             on_load: The event handler(s) called each time the page loads.
             meta: The metadata of the page.
             context: Values passed to page for custom page-specific logic.
@@ -1671,7 +1657,6 @@ class App(MiddlewareMixin, LifespanMixin):
                 title = constants.Page404.TITLE
             if not is_page_meta_set(description):
                 description = constants.Page404.DESCRIPTION
-            image = image or constants.Page404.IMAGE
         else:
             if component is None:
                 msg = "Component must be set for a non-404 page."
