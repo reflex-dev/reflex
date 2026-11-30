@@ -262,7 +262,7 @@ class Source(VoidBaseHTML):
 
     tag = "source"
 
-    height: Var[str | int] = field(
+    height: Var[int] = field(
         doc="Intrinsic height of the image in pixels, for a source of a picture element"
     )
 
@@ -282,7 +282,7 @@ class Source(VoidBaseHTML):
 
     type: Var[str] = field(doc="Media type of the source")
 
-    width: Var[str | int] = field(
+    width: Var[int] = field(
         doc="Intrinsic width of the image in pixels, for a source of a picture element"
     )
 

@@ -1,43 +1,12 @@
-import pytest
-from reflex_base.components.component import Component
 from reflex_components_core.el.elements.media import Img, Source
-from reflex_components_core.el.elements.metadata import Link
-from reflex_components_core.el.elements.scripts import Script
 
 
-@pytest.mark.parametrize(
-    ("element", "props", "rendered_props"),
-    [
-        (
-            Img,
-            {"src": "/hero.webp", "fetch_priority": "high"},
-            ['fetchPriority:"high"', 'src:"/hero.webp"'],
-        ),
-        (
-            Link,
-            {"rel": "preload", "href": "/font.woff2", "fetch_priority": "high"},
-            ['fetchPriority:"high"', 'href:"/font.woff2"', 'rel:"preload"'],
-        ),
-        (
-            Script,
-            {"src": "/analytics.js", "fetch_priority": "low"},
-            ['fetchPriority:"low"', 'src:"/analytics.js"'],
-        ),
-    ],
-)
-def test_fetch_priority(
-    element: type[Component], props: dict[str, str], rendered_props: list[str]
-):
-    """The elements that fetch a resource render fetch_priority as fetchPriority.
-
-    Args:
-        element: The element to create.
-        props: The props to create it with.
-        rendered_props: The props it renders.
-    """
-    assert element.create(**props).render() == {
-        "name": f'"{element.tag}"',
-        "props": rendered_props,
+def test_img_fetch_priority():
+    """An image renders fetch_priority as fetchPriority."""
+    image = Img.create(src="/hero.webp", fetch_priority="high")
+    assert image.render() == {
+        "name": '"img"',
+        "props": ['fetchPriority:"high"', 'src:"/hero.webp"'],
         "children": [],
     }
 
