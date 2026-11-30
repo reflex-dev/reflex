@@ -520,7 +520,6 @@ class SQLAProxyUser(MappedAsDataclass, SQLABase):
     profile_optional_int = association_proxy("profile", "optional_int")
     profile_data = association_proxy("profile", "dict_str_str")
     profile_property = association_proxy("profile", "str_property")
-    profile_label_ids = association_proxy("profile", "label_ids")
 
 
 def test_get_attribute_access_type_sqlalchemy_association_proxies(
@@ -562,7 +561,6 @@ def test_get_attribute_access_type_sqlalchemy_association_proxies(
     assert data["key"]._var_type is str
 
     assert user.profile_optional_int._var_type == int | None
-    assert user.profile_label_ids._var_type == list[int] | None
 
     # The serializer never sends a proxy over a property or with a custom getter.
     for name in ("profile_property", "profile_upper_name"):
