@@ -98,7 +98,7 @@ def initialize_app_directory(
     ]:
         shutil.rmtree(pycache_dir, ignore_errors=True)
 
-    # initialize_app made sure nothing has the app's name yet.
+    # reflex init made sure nothing has the app's name yet.
     shutil.copytree(template_dir / template_code_dir_name, app_name)
     for file in template_dir.iterdir():
         if file.name == template_code_dir_name or (
@@ -324,13 +324,6 @@ def initialize_app(app_name: str, template: str | None = None) -> str | None:
     if constants.Config.FILE.exists():
         telemetry.send("reinit", properties=init_environment)
         return None
-
-    if os.path.lexists(app_name):
-        logger.error(
-            f"Cannot initialize {app_name}: {app_name} already exists in this "
-            "directory. Move it aside, or pass --name to choose another app name."
-        )
-        raise SystemExit(1)
 
     if template is None:
         template = prompt_for_template_options(get_init_cli_prompt_options())
