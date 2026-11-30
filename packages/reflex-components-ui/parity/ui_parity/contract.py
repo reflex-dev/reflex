@@ -222,13 +222,48 @@ class Step:
     on: str = HYDRATED
 
 
+# Records each element a script adds to or removes from the document between
+# the end of parsing and the end of hydration: what changed where React then
+# hydrates, which a hydration error of React's production build does not name.
+_RECORD_CHANGES = f"""(() => {{
+    const changes = window.__parityChanges = [];
+    const name = node => node.nodeName.toLowerCase()
+        + (node.id ? '#' + node.id : '')
+        + (node.getAttribute?.('data-slot') ? '[' + node.getAttribute('data-slot') + ']' : '');
+    const observer = new MutationObserver(records => {{
+        if ({IS_HYDRATED} || changes.length >= 80) return;
+        for (const record of records) {{
+            for (const [sign, nodes] of [['+', record.addedNodes], ['-', record.removedNodes]]) {{
+                for (const node of nodes) {{
+                    // The bundler preloads the modules of the page.
+                    if (node.nodeType === 1 && node.nodeName !== 'LINK') changes.push(sign + ' ' + name(node) + ' in ' + name(record.target));
+                }}
+            }}
+        }}
+    }});
+    document.addEventListener('DOMContentLoaded', () =>
+        observer.observe(document, {{childList: true, subtree: true}}));
+}})();"""
+
+
 def _no_problems(run: Run) -> None:
-    """Assert that hydrating the page reported nothing.
+    """Check that hydrating the page reported nothing.
 
     Args:
         run: The run, on a hydrated page.
+
+    Raises:
+        AssertionError: If it reported a problem, with what the page's scripts
+            changed before it hydrated.
     """
-    assert run.problems == []
+    if run.problems:
+        changes = run.page.evaluate("window.__parityChanges ?? []")
+        msg = "\n".join([
+            *run.problems,
+            "changed before hydration:",
+            *(f"  {change}" for change in changes),
+        ])
+        raise AssertionError(msg)
 
 
 @dataclasses.dataclass
@@ -323,6 +358,8 @@ def _check(
         # enough for a page under load. Loading the page keeps those 30.
         page.set_default_timeout(STEP_TIMEOUT)
         page.set_default_navigation_timeout(NAVIGATION_TIMEOUT)
+        if step.on == HYDRATED:
+            page.add_init_script(_RECORD_CHANGES)
         page.on("console", lambda message: _record(run.problems, message))
         page.on("pageerror", lambda error: run.problems.append(f"error: {error}"))
         page.goto(url)

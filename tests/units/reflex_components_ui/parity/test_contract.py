@@ -88,13 +88,37 @@ def test_contract_rejects_a_duplicate_step_and_an_unknown_page():
     assert str(error.value) == "switch: a step cannot run on 'offline'."
 
 
+class _ChangedPage:
+    """A page whose scripts changed the document before it hydrated."""
+
+    def evaluate(self, expression: str) -> list[str]:
+        """Read what was recorded.
+
+        Args:
+            expression: The expression the step reads.
+
+        Returns:
+            The changes, for the expression of the record.
+        """
+        assert expression == "window.__parityChanges ?? []"
+        return ["+ style#ui-sdk-hidden in head", "- div#S:0 in body"]
+
+
 def test_hydration_step_fails_on_what_the_browser_reported():
+    """The step says what the page's scripts changed before it hydrated."""
     (step,) = Contract(component="box", render=lambda namespace: None).steps
     run = Run(component="box", system=CANDIDATE, engine="chromium", server=DOCUMENT)
     step.check(run)
+    run._page = _ChangedPage()  # pyright: ignore[reportAttributeAccessIssue]
     run.problems.append("console error: Minified React error #418")
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError) as error:
         step.check(run)
+    assert str(error.value) == (
+        "console error: Minified React error #418\n"
+        "changed before hydration:\n"
+        "  + style#ui-sdk-hidden in head\n"
+        "  - div#S:0 in body"
+    )
 
 
 def test_server_step_has_no_page():
