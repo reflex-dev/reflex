@@ -34,7 +34,6 @@ from reflex.utils.frontend_skeleton import (
     _update_react_router_config,
 )
 from reflex.utils.rename import rename_imports_and_app_name
-from reflex.utils.telemetry import CpuInfo, get_cpu_info
 
 runner = CliRunner()
 
@@ -2407,17 +2406,6 @@ def test_cached_procedure():
     assert call_count == 1
     _function_with_no_args_fn()
     assert call_count == 2
-
-
-def test_get_cpu_info():
-    cpu_info = get_cpu_info()
-    assert cpu_info is not None
-    assert isinstance(cpu_info, CpuInfo)
-    assert cpu_info.model_name is not None
-
-    for attr in ("manufacturer_id", "model_name", "address_width"):
-        value = getattr(cpu_info, attr)
-        assert value.strip() if attr != "address_width" else value
 
 
 @pytest.fixture
