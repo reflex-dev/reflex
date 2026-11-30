@@ -294,3 +294,22 @@ def test_compact_props_table_lists_props_without_triggers():
         ["size", 'Literal["1", "2"]', 'Button size. Defaults to "2".'],
         ["loading", "bool", ""],
     ]
+
+
+def test_ui_api_reference_lists_each_component_in_the_toc():
+    from reflex_components_ui.components.button import Button
+    from reflex_components_ui.components.icon_button import IconButton
+
+    from reflex_docs.pages.docs.component import ui_api_reference
+
+    toc, section = ui_api_reference([
+        (Button, "rx.ui.button"),
+        (IconButton, "rx.ui.icon_button"),
+    ])
+    assert toc == [
+        (2, "API Reference"),
+        (3, "rx.ui.button"),
+        (3, "rx.ui.icon_button"),
+    ]
+    assert len(section) == 2
+    assert ui_api_reference([]) == ([], [])

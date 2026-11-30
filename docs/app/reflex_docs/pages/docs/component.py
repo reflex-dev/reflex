@@ -1,5 +1,6 @@
 """Utility functions for the component docs page."""
 
+import functools
 import hashlib
 import os
 import re
@@ -121,6 +122,17 @@ _PROPS_TABLE_COMPACT_CELL_CLASS = (
     "[mask-image:linear-gradient(to_bottom,black_82%,transparent)] "
     "[-webkit-mask-image:linear-gradient(to_bottom,black_82%,transparent)]"
 )
+# A page documents each component several times over (shared props, plainness
+# and its own section), so generate each component's documentation once.
+component_documentation = functools.cache(generate_documentation)
+
+# Display names for components whose class name is a Python keyword.
+_COMPONENT_DISPLAY_NAMES = {"rx.el.Del": "rx.el.del"}
+
+_DEFAULT_EVENT_TRIGGERS_URL = "https://reflex.dev/docs/api-reference/event-triggers/"
+
+OTHER_ELEMENTS_TITLE = "Other elements"
+
 _API_HEADING_CLASS = (
     "docs-heading font-heading text-lg font-medium leading-tight "
     "tracking-[-0.015em] text-foreground"
@@ -505,7 +517,7 @@ def props_table(
     """Render the reference table for a component's props.
 
     Args:
-        props: The props to list, in display order. Event triggers are skipped.
+        props: The props to list, in display order.
         component: The component the props belong to.
 
     Returns:
@@ -513,8 +525,6 @@ def props_table(
     """
     rows: list[rx.Component] = []
     for prop in props:
-        if prop.name.startswith("on_"):  # ignore event trigger props
-            continue
         cells, is_long_row, expanded_name, expanded = prop_docs(prop, component)
         row_props = {
             "class_name": ui.cn(
@@ -840,7 +850,7 @@ def generate_event_triggers(
             rx.heading("Event Triggers", as_="h4", class_name=_API_HEADING_CLASS),
             rx.link(
                 "See the full list of default event triggers",
-                href="https://reflex.dev/docs/api-reference/event-triggers/",
+                href=_DEFAULT_EVENT_TRIGGERS_URL,
                 class_name=_API_LINK_CLASS,
                 is_external=True,
             ),
@@ -851,7 +861,7 @@ def generate_event_triggers(
         rx.heading("Event Triggers", as_="h4", class_name=_API_HEADING_CLASS),
         rx.link(
             "See the full list of default event triggers",
-            href="https://reflex.dev/docs/api-reference/event-triggers/",
+            href=_DEFAULT_EVENT_TRIGGERS_URL,
             class_name=_API_LINK_CLASS,
             is_external=True,
         ),
@@ -923,7 +933,7 @@ def shared_html_props(
     if len(components) < 2:
         return ()
     props_by_component = [
-        {prop.name: prop for prop in generate_documentation(component).props}
+        {prop.name: prop for prop in component_documentation(component).props}
         for component in components
     ]
     return tuple(
@@ -956,25 +966,22 @@ def split_props(
         for name in vars(cls).get("_own_fields", ()):
             owners.setdefault(name, index)
 
-    def rank(prop: PropDocumentation) -> tuple[bool, int]:
-        """Rank a prop by the class that declares it.
-
-        Args:
-            prop: The prop to rank.
-
-        Returns:
-            Whether an HTML ancestor of the component declares it, then that
-            class's MRO index, so the nearest non-HTML declarations sort first.
-        """
-        owner = owners[prop.name]
-        return mro[owner] is not component and issubclass(mro[owner], BaseHTML), owner
-
-    own = sorted(
-        (prop for prop in props if mro[owners[prop.name]] is not BaseHTML), key=rank
-    )
-    return tuple(own), tuple(
-        prop for prop in props if mro[owners[prop.name]] is BaseHTML
-    )
+    ranked: list[tuple[bool, int, PropDocumentation]] = []
+    global_props: list[PropDocumentation] = []
+    for prop in props:
+        index = owners[prop.name]
+        owner = mro[index]
+        if owner is BaseHTML:
+            global_props.append(prop)
+        else:
+            # HTML ancestors' attributes follow the nearest non-HTML declarations.
+            ranked.append((
+                owner is not component and issubclass(owner, BaseHTML),
+                index,
+                prop,
+            ))
+    ranked.sort(key=lambda entry: entry[:2])
+    return tuple(prop for _, _, prop in ranked), tuple(global_props)
 
 
 def html_attributes_disclosure(
@@ -1023,14 +1030,8 @@ def component_docs(
         The component's heading, description, props, children and triggers.
     """
     component = component_tuple[0]
-    doc = generate_documentation(component)
-
-    # Map for component display name overrides (e.g., for Python reserved keywords)
-    component_display_name_map = {
-        "rx.el.Del": "rx.el.del",
-    }
-
-    comp_display_name = component_display_name_map.get(
+    doc = component_documentation(component)
+    comp_display_name = _COMPONENT_DISPLAY_NAMES.get(
         component_tuple[1], component_tuple[1]
     )
 
@@ -1044,7 +1045,7 @@ def component_docs(
         h3_comp(text=comp_display_name),
         rx.box(render_markdown(doc.description or ""), class_name="pb-2"),
         props,
-        html_attributes_disclosure("Inherited HTML attributes", inherited_props),
+        html_attributes_disclosure("Global HTML attributes", inherited_props),
         rx.el.p(
             "Also accepts the ",
             rx.el.a(
@@ -1122,7 +1123,7 @@ def compact_component_docs(
         attributes it takes.
     """
     component, name = component_tuple
-    doc = generate_documentation(component)
+    doc = component_documentation(component)
     own, global_props = split_props(component, doc.props)
     return rx.el.div(
         h3_comp(text=name),
@@ -1140,25 +1141,204 @@ def compact_component_docs(
     )
 
 
-def api_reference_toc(names: Sequence[str], has_shared: bool) -> list[tuple[int, str]]:
+def api_reference_toc(
+    names: Sequence[str], has_shared: bool, has_other_elements: bool = False
+) -> list[tuple[int, str]]:
     """List the on-page TOC entries of a library page's API reference.
 
-    Each component, and the shared HTML props section, nests under the
-    "API Reference" heading, matching the h2/h3 levels they render with.
+    Each component, the shared HTML props section and the other elements table
+    nest under the "API Reference" heading, matching the h2/h3 levels they
+    render with.
 
     Args:
-        names: The public names of the documented components.
+        names: The public names of the components documented in full.
         has_shared: Whether the page lists shared HTML props.
+        has_other_elements: Whether the page lists plain HTML elements in one
+            table.
 
     Returns:
         ``(level, text)`` entries, empty when no component is documented.
     """
-    if not names:
+    if not names and not has_other_elements:
         return []
     return [
         (2, "API Reference"),
         *((3, name) for name in names),
         *([(3, "Shared HTML props")] if has_shared else []),
+        *([(3, OTHER_ELEMENTS_TITLE)] if has_other_elements else []),
+    ]
+
+
+def is_plain_html_element(
+    component: type[Component], shared_props: tuple[PropDocumentation, ...]
+) -> bool:
+    """Whether an HTML element has nothing to document beyond its description.
+
+    Args:
+        component: The component class.
+        shared_props: HTML props documented once for the whole page.
+
+    Returns:
+        True for an HTML element with no props beyond the page's shared HTML
+        props, and no event triggers or valid-children rules of its own.
+    """
+    if not shared_props or not issubclass(component, BaseHTML):
+        return False
+    doc = component_documentation(component)
+    own_props, global_props = split_props(component, doc.props)
+    return (
+        not own_props
+        and not component._valid_children
+        and all(prop in shared_props for prop in global_props)
+        and all(handler.is_inherited for handler in doc.event_handlers)
+    )
+
+
+def other_elements_table(component_list: list) -> rx.Component:
+    """List plain HTML elements in one table instead of a section apiece.
+
+    Each row keeps the anchor the element's own heading used to have.
+
+    Args:
+        component_list: ``(component, name)`` pairs of plain HTML elements.
+
+    Returns:
+        The section, or an empty fragment when there are no elements.
+    """
+    if not component_list:
+        return rx.fragment()
+    rows = []
+    for component, name in component_list:
+        display_name = _COMPONENT_DISPLAY_NAMES.get(name, name)
+        rows.append(
+            rx.el.tr(
+                docs_api_cell(
+                    rx.el.code(
+                        display_name, class_name="code-style text-nowrap leading-normal"
+                    ),
+                    "w-[30%]",
+                ),
+                docs_api_cell(
+                    render_inline_markdown(
+                        component_documentation(component).description or "",
+                        class_name="text-sm font-normal text-muted-foreground whitespace-normal leading-6 break-words",
+                    ),
+                    "w-[70%]",
+                ),
+                id=display_name.lower(),
+                class_name="scroll-mt-32",
+            )
+        )
+    return rx.el.div(
+        h3_comp(text=OTHER_ELEMENTS_TITLE),
+        rx.el.p(
+            "These elements add no props or event triggers of their own. Each "
+            "accepts the ",
+            rx.el.a(
+                "shared HTML props",
+                href="#shared-html-props",
+                class_name="docs-text-link underline underline-offset-4",
+            ),
+            " and the ",
+            rx.el.a(
+                "default event triggers",
+                href=_DEFAULT_EVENT_TRIGGERS_URL,
+                class_name="docs-text-link underline underline-offset-4",
+            ),
+            ".",
+            class_name="mb-4 text-sm leading-6 text-muted-foreground",
+        ),
+        docs_api_table(
+            *rows, headers=("Element", "Description"), widths=("w-[30%]", "w-[70%]")
+        ),
+    )
+
+
+def shared_reference(props: tuple[PropDocumentation, ...]) -> rx.Component:
+    """Render the common reference once, retaining it in prerendered HTML.
+
+    Args:
+        props: The HTML props shared by the page's components.
+
+    Returns:
+        The shared props section, or an empty fragment when there are none.
+    """
+    if not props:
+        return rx.fragment()
+    return rx.el.div(
+        h3_comp(text="Shared HTML props"),
+        rx.el.p(
+            "Components linked to this section accept these HTML props. "
+            "Component-specific additions and overrides are listed with each "
+            "component.",
+            class_name="mb-2 text-sm leading-6 text-muted-foreground",
+        ),
+        html_attributes_disclosure("Shared HTML attributes", props),
+    )
+
+
+def api_reference(
+    component_list: list, previews: dict[str, str]
+) -> tuple[list[tuple[int, str]], list[rx.Component]]:
+    """Build a page's API reference and its table of contents entries.
+
+    HTML elements with nothing of their own to document share one table, so a
+    page of many such elements is not a heading apiece.
+
+    Args:
+        component_list: The ``(component, name)`` pairs the page documents.
+        previews: Interactive previews keyed by component name.
+
+    Returns:
+        The table of contents entries and the section's components, both empty
+        when the page documents no components.
+    """
+    if not component_list:
+        return [], []
+    shared = shared_html_props([component for component, _ in component_list])
+    detailed, plain = [], []
+    for item in component_list:
+        (plain if is_plain_html_element(item[0], shared) else detailed).append(item)
+    toc = api_reference_toc(
+        [_COMPONENT_DISPLAY_NAMES.get(name, name) for _, name in detailed],
+        bool(shared),
+        bool(plain),
+    )
+    return toc, [
+        h2_comp(text="API Reference"),
+        rx.box(
+            *(component_docs(item, previews, shared) for item in detailed),
+            class_name="flex flex-col",
+        ),
+        shared_reference(shared),
+        other_elements_table(plain),
+    ]
+
+
+def ui_api_reference(
+    component_list: list,
+) -> tuple[list[tuple[int, str]], list[rx.Component]]:
+    """Build an rx.ui page's API reference and its table of contents entries.
+
+    The props are the rx components', which the parity tests hold equal but
+    for the differences the page lists, so each component's own props are
+    listed in a compact table, without the controls of ``api_reference``.
+
+    Args:
+        component_list: The ``(component, name)`` pairs the page documents.
+
+    Returns:
+        The table of contents entries and the section's components, both empty
+        when the page documents no components.
+    """
+    if not component_list:
+        return [], []
+    return api_reference_toc([name for _, name in component_list], False), [
+        h2_comp(text="API Reference"),
+        rx.el.div(
+            *(compact_component_docs(item) for item in component_list),
+            class_name="flex flex-col",
+        ),
     ]
 
 
@@ -1241,29 +1421,6 @@ non_active_class_name = "flex min-h-10 w-28 items-center justify-center rounded-
 link_class_name = "rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 
 
-def shared_reference(props: tuple[PropDocumentation, ...]) -> rx.Component:
-    """Render the common reference once, retaining it in prerendered HTML.
-
-    Args:
-        props: The HTML props two or more components of the page share.
-
-    Returns:
-        The section, or an empty fragment when there are none.
-    """
-    if not props:
-        return rx.fragment()
-    return rx.el.div(
-        h3_comp(text="Shared HTML props"),
-        rx.el.p(
-            "Components linked to this section accept these HTML props. "
-            "Component-specific additions and overrides are listed with each "
-            "component.",
-            class_name="mb-2 text-sm leading-6 text-muted-foreground",
-        ),
-        html_attributes_disclosure("Shared HTML attributes", props),
-    )
-
-
 UI_DIFFERENCES_HEADING = "Differences from Radix"
 
 
@@ -1316,18 +1473,14 @@ def library_page(
     Returns:
         A function that renders the page, for ``docpage``.
     """
-    names = [item[1] for item in component_list[1:]]
     if current == "ui":
-        # The props are the rx components', which the parity tests hold equal
-        # but for the listed differences: list them without controls.
-        shared: tuple[PropDocumentation, ...] = ()
-        components = [compact_component_docs(item) for item in component_list[1:]]
+        differences, differences_toc = ui_differences_section([
+            name for _, name in component_list[1:]
+        ])
+        api_toc, api_ref_section = ui_api_reference(component_list[1:])
     else:
-        shared = shared_html_props([item[0] for item in component_list[1:]])
-        components = [
-            component_docs(component_tuple, previews, shared)
-            for component_tuple in component_list[1:]
-        ]
+        differences, differences_toc = [], []
+        api_toc, api_ref_section = api_reference(component_list[1:], previews)
 
     def page():
         toc = get_docgen_toc(actual_path)
@@ -1336,20 +1489,8 @@ def library_page(
             if source is not None
             else Path(actual_path).read_text(encoding="utf-8")
         )
-        differences, differences_toc = (
-            ui_differences_section(names) if current == "ui" else ([], [])
-        )
         toc.extend(differences_toc)
-        toc.extend(api_reference_toc(names, bool(shared)))
-        api_ref_section = (
-            [
-                h2_comp(text="API Reference"),
-                rx.box(*components, class_name="flex flex-col"),
-                shared_reference(shared),
-            ]
-            if components
-            else []
-        )
+        toc.extend(api_toc)
         body, faq_script = render_docgen_document(
             virtual_filepath=virtual_path, actual_filepath=actual_path
         )
