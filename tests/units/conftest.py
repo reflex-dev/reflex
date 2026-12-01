@@ -16,6 +16,7 @@ from unittest import mock
 
 import pytest
 import pytest_asyncio
+import reflex_base.config
 from opentelemetry import trace
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
@@ -60,6 +61,36 @@ def _isolate_app_in_context() -> Generator[None, None, None]:
     yield
     object.__setattr__(ctx, "_app", None)
     object.__setattr__(ctx, "_config", None)
+
+
+@pytest.fixture
+def clean_config_modules() -> Generator[None, None, None]:
+    """Drop the modules and dep records a real rxconfig load leaves behind.
+
+    Yields:
+        None, once the module table is clean.
+    """
+    names = (
+        "rxconfig",
+        "side_module",
+        "chdir_dep_module",
+        "reload_dep_module",
+        "shared_helper",
+        "config_reload_state_module",
+        "failing_dep_module",
+        "kept_helper",
+        "failed_only_helper",
+        "initial_dep_module",
+        "later_dep_module",
+    )
+    try:
+        yield
+    finally:
+        for name in names:
+            sys.modules.pop(name, None)
+        reflex_base.config._config_module_deps.clear()
+        reflex_base.config._config_module_deps_root = None
+        reflex_base.config._loaded_config_module = None
 
 
 @pytest.fixture(autouse=True)

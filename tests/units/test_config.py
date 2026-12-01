@@ -8,7 +8,6 @@ import sys
 import textwrap
 import threading
 import time
-from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
@@ -1274,35 +1273,6 @@ def test_get_config_accepts_explicit_project_root(
     monkeypatch.chdir(elsewhere)
 
     assert reflex_base.config._get_config(project).app_name == "explicit"
-
-
-@pytest.fixture
-def clean_config_modules() -> Generator[None, None, None]:
-    """Drop the modules and dep records a real rxconfig load leaves behind.
-
-    Yields:
-        None, once the module table is clean.
-    """
-    names = (
-        "rxconfig",
-        "side_module",
-        "chdir_dep_module",
-        "reload_dep_module",
-        "shared_helper",
-        "config_reload_state_module",
-        "failing_dep_module",
-        "kept_helper",
-        "failed_only_helper",
-        "initial_dep_module",
-        "later_dep_module",
-    )
-    try:
-        yield
-    finally:
-        for name in names:
-            sys.modules.pop(name, None)
-        reflex_base.config._config_module_deps.clear()
-        reflex_base.config._config_module_deps_root = None
 
 
 # Reruns: taking the prepended entry back out is itself a sys.path shrink, so

@@ -29,7 +29,6 @@ from unittest.mock import AsyncMock, Mock
 import httpx2
 import pytest
 import pytest_asyncio
-import reflex_base.config
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -142,13 +141,14 @@ class EmptyState(BaseState):
 
 
 def test_app_reuses_preloaded_config_with_state(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
 ):
     """Creating an app does not re-execute a config that registered state.
 
     Args:
         tmp_path: The pytest temporary project directory.
         monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig module the load leaves behind.
     """
     (tmp_path / base_constants.Config.FILE).write_text(
         "import reflex as rx\n\n"
@@ -162,31 +162,27 @@ def test_app_reuses_preloaded_config_with_state(
     config_module_name = base_constants.Config.MODULE
     monkeypatch.delitem(sys.modules, config_module_name, raising=False)
 
-    try:
-        with RegistrationContext():
-            config = get_config()
-            state = sys.modules[config_module_name].ConfigState
-            instance = sys.modules[config_module_name].ConfigClass()
+    with RegistrationContext():
+        config = get_config()
+        state = sys.modules[config_module_name].ConfigState
+        instance = sys.modules[config_module_name].ConfigClass()
 
-            App(enable_state=False)
+        App(enable_state=False)
 
-            assert get_config() is config
-            assert sys.modules[config_module_name].ConfigState is state
-            assert type(pickle.loads(pickle.dumps(instance))) is type(instance)
-    finally:
-        sys.modules.pop(config_module_name, None)
-        reflex_base.config._config_module_deps.clear()
-        reflex_base.config._config_module_deps_root = None
+        assert get_config() is config
+        assert sys.modules[config_module_name].ConfigState is state
+        assert type(pickle.loads(pickle.dumps(instance))) is type(instance)
 
 
 def test_app_reuses_config_module_imported_by_app(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
 ):
     """An app module that imports rxconfig before creating the App keeps its classes.
 
     Args:
         tmp_path: The pytest temporary project directory.
         monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig module the app imports.
     """
     (tmp_path / base_constants.Config.FILE).write_text(
         "import reflex as rx\n\n"
@@ -199,18 +195,13 @@ def test_app_reuses_config_module_imported_by_app(
     config_module_name = base_constants.Config.MODULE
     monkeypatch.delitem(sys.modules, config_module_name, raising=False)
 
-    try:
-        with RegistrationContext():
-            rxconfig = importlib.import_module(config_module_name)
+    with RegistrationContext():
+        rxconfig = importlib.import_module(config_module_name)
 
-            App(_state=rxconfig.DirectConfigState)
+        App(_state=rxconfig.DirectConfigState)
 
-            assert sys.modules[config_module_name] is rxconfig
-            assert get_config() is rxconfig.config
-    finally:
-        sys.modules.pop(config_module_name, None)
-        reflex_base.config._config_module_deps.clear()
-        reflex_base.config._config_module_deps_root = None
+        assert sys.modules[config_module_name] is rxconfig
+        assert get_config() is rxconfig.config
 
 
 @pytest.fixture
