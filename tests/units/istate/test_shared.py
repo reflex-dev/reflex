@@ -6,13 +6,18 @@ from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+from reflex_base.event.context import EventContext
+from reflex_base.registry import RegistrationContext
+from reflex_base.session import SessionToken
 
+import reflex as rx
+from reflex.istate.manager.token import BaseStateToken
 from reflex.istate.shared import (
-    SharedState,
     SharedStateBaseInternal,
     _do_update_other_tokens,
+    _patch_state,
 )
-from reflex.state import State
+from reflex.state import BaseState, State
 from reflex.utils.token_manager import (
     LocalTokenManager,
     RedisTokenManager,
@@ -57,7 +62,8 @@ def _mock_app(token_manager) -> tuple[Mock, list[str]]:
     modified_tokens: list[str] = []
 
     @asynccontextmanager
-    async def modify_state(token, previous_dirty_vars=None):
+    async def modify_state(token, previous_dirty_vars=None, *, session_token):
+        assert session_token is SessionToken.SYSTEM
         modified_tokens.append(token.ident)
         yield Mock()
 
@@ -115,41 +121,129 @@ async def test_update_other_tokens_redis_cross_instance(redis_manager, mock_redi
     assert local_key not in [call.args[0] for call in mock_redis.get.call_args_list]
 
 
-@pytest.mark.parametrize("held_lock", [False, True], ids=["direct", "linked"])
-async def test_shared_updates_with_shadowed_touched_method(
-    clean_registration_context, monkeypatch: pytest.MonkeyPatch, held_lock: bool
+async def test_no_fan_out_without_linked_clients():
+    """An event with nothing linked does not reach for the registered App.
+
+    Defining any ``SharedState`` subclass routes every event in the process
+    through ``_modify_linked_states``. Apps that never link pay that path on
+    each event with no client to fan out to, so it must not do the work -- nor
+    require an App to be registered -- when there is nothing to propagate.
+    """
+    root_state = State.get_root_state()(_reflex_internal_init=True)
+    root_state._reflex_internal_links = {}
+    shared_base = root_state.substates[SharedStateBaseInternal.get_name()]
+    assert isinstance(shared_base, SharedStateBaseInternal)
+
+    with patch("reflex.istate.shared._do_update_other_tokens") as do_update:
+        async with shared_base._modify_linked_states():
+            pass
+
+    do_update.assert_not_called()
+
+
+async def test_modify_linked_states_releases_locks_when_cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context: RegistrationContext,
+    mock_root_event_context: EventContext,
 ):
-    """Notify linked clients when a backend var shadows the touched-state method.
+    """Cancelling an event waiting on a linked lock frees the ones it took.
+
+    Waiting for a second linked token's lock is where a superseded or
+    disconnected event gets cancelled; the first token's lock must not leak,
+    or every client linked to that token hangs on it.
 
     Args:
-        clean_registration_context: A fresh, empty registration context.
-        monkeypatch: Restore shared-state defaults after the test.
-        held_lock: Whether to collect the shared state from held locks.
+        monkeypatch: Restore root metadata changed by defining shared states.
+        clean_registration_context: Isolate the temporary shared state classes.
+        mock_root_event_context: Provides the memory state manager.
     """
-    monkeypatch.setitem(State.backend_vars, "_reflex_internal_links", {})
+    links = State.get_fields()["_reflex_internal_links"]
+    monkeypatch.setattr(links, "default", links.default)
+    monkeypatch.setattr(links, "default_factory", links.default_factory)
     monkeypatch.setattr(
         State, "_always_dirty_substates", State._always_dirty_substates.copy()
     )
 
-    class ShadowState(SharedState):
-        """State with an intentional framework-method collision."""
+    class HeldState(rx.SharedState):
+        value: int = 0
 
-        _get_was_touched: int = 7
+    class ContendedState(rx.SharedState):
+        value: int = 0
 
-    root = State()
-    parent = await root.get_state(SharedStateBaseInternal)
-    state = await root.get_state(ShadowState)
-    state._linked_from = {"other-client"}
-    root._clean()
-    state._was_touched = False
-    state._previous_dirty_vars.clear()
+    held_token = BaseStateToken(ident="held", cls=HeldState)
+    contended_token = BaseStateToken(ident="contended", cls=ContendedState)
+    state_manager = mock_root_event_context.state_manager
+    context_token = EventContext.set(mock_root_event_context)
+    try:
+        root_state = State.get_root_state()(_reflex_internal_init=True)
+        original_held = await root_state.get_state(HeldState)
+        held_parent = original_held.parent_state
+        assert held_parent is not None
+        await root_state.get_state(ContendedState)
+        root_state._reflex_internal_links = {
+            HeldState.get_full_name(): held_token.ident,
+            ContendedState.get_full_name(): contended_token.ident,
+        }
+        shared_base = root_state.substates[SharedStateBaseInternal.get_name()]
+        assert isinstance(shared_base, SharedStateBaseInternal)
 
-    with patch("reflex.istate.shared._do_update_other_tokens") as update:
-        async with parent._modify_linked_states():
-            if held_lock:
-                parent._held_locks = {"shared": {ShadowState: state}}
-            state._get_was_touched = 8
+        async def run_event():
+            async with shared_base._modify_linked_states():
+                pytest.fail("The event must not run without its linked states.")
 
-    update.assert_called_once()
-    assert update.call_args.kwargs["affected_tokens"] == {"other-client"}
-    assert state._get_was_touched == 8
+        async with state_manager.modify_state(contended_token):
+            event = asyncio.create_task(run_event())
+            done, _ = await asyncio.wait({event}, timeout=0.1)
+            # The held token is patched in and the event waits on the contended lock.
+            assert not done
+            assert held_parent.substates[HeldState.get_name()] is not original_held
+            event.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await event
+
+        assert held_parent.substates[HeldState.get_name()] is original_held
+        assert shared_base._exit_stack is None
+        assert shared_base._held_locks is None
+        async with asyncio.timeout(1), state_manager.modify_state(held_token):
+            pass
+    finally:
+        EventContext.reset(context_token)
+
+
+class PatchRoot(BaseState):
+    """The root of a tree a state is patched into."""
+
+
+class PatchSource(PatchRoot):
+    """A state swapped for another instance while patched."""
+
+    who: str = "private"
+
+
+class PatchReader(PatchRoot):
+    """A state with a computed var reading the patched state."""
+
+    @rx.var
+    async def greeting(self) -> str:
+        """Read the patched state.
+
+        Returns:
+            Its value.
+        """
+        return (await self.get_state(PatchSource)).who
+
+
+@pytest.mark.asyncio
+async def test_patch_state_recomputes_readers_after_restoring():
+    """Computed vars read from a patched state are recomputed once it is swapped back."""
+    root = PatchRoot(_reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+    original = root.get_substate([PatchSource.get_name()])
+    reader = root.get_substate([PatchReader.get_name()])
+    # The state of another client, in a tree of its own.
+    linked_root = PatchRoot(_reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+    linked = linked_root.get_substate([PatchSource.get_name()])
+    linked.who = "linked"  # pyright: ignore[reportAttributeAccessIssue]
+
+    async with _patch_state(original_state=original, linked_state=linked):
+        assert await reader.greeting == "linked"  # pyright: ignore[reportAttributeAccessIssue]
+    assert await reader.greeting == "private"  # pyright: ignore[reportAttributeAccessIssue]

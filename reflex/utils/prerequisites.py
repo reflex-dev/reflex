@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from os import getcwd
 from pathlib import Path
 from types import ModuleType
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from packaging import version
 from reflex_base import constants
@@ -25,7 +25,7 @@ from reflex_base.constants.base import RunningMode
 from reflex_base.environment import environment
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.decorator import once
-from rich.markup import escape
+from reflex_base.utils.exceptions import EnvironmentVarValueError
 
 from reflex.utils import net, path_ops
 from reflex.utils.misc import get_module_path
@@ -332,15 +332,19 @@ def get_compiled_app(
     Returns:
         The compiled app based on the default config.
     """
-    app, app_module = get_and_validate_app(
-        reload=reload, check_if_schema_up_to_date=check_if_schema_up_to_date
-    )
+    app, app_module = get_and_validate_app(reload=reload)
+    # The marker only lets the backend worker of a dev run skip its own compile.
+    # A run stopped before that worker loaded the app leaves it behind.
+    (get_web_dir() / constants.NOCOMPILE_FILE).unlink(missing_ok=True)
     app._compile(
         prerender_routes=prerender_routes,
         dry_run=dry_run,
         use_rich=use_rich,
         trigger=trigger,
     )
+    # After the compile, so that models the pages import lazily are compared too.
+    if check_if_schema_up_to_date:
+        check_schema_up_to_date()
     return app_module
 
 
@@ -443,24 +447,72 @@ def compile_or_validate_app(
         return True
 
 
+def _redis_pool_limits() -> tuple[int, float] | None:
+    """Read the optional redis pool cap and its wait time.
+
+    Returns:
+        The max connections and the pool timeout in seconds, or None if uncapped.
+
+    Raises:
+        EnvironmentVarValueError: If the cap or the pool timeout is out of range.
+    """
+    if (max_connections := environment.REFLEX_REDIS_MAX_CONNECTIONS.get()) is None:
+        return None
+    # The token manager keeps two pub/sub listeners on this separate client;
+    # leave at least one connection for ordinary commands.
+    if max_connections < 3:
+        msg = "REFLEX_REDIS_MAX_CONNECTIONS must be at least 3 when set."
+        raise EnvironmentVarValueError(msg)
+    timeout = environment.REFLEX_REDIS_POOL_TIMEOUT.get().total_seconds()
+    # A state lock defaults to ten seconds. Do not wait longer for a pool
+    # connection while holding that lock; reserve time for the state write.
+    if not 0 < timeout < get_config().redis_lock_expiration / 1000:
+        msg = (
+            "REFLEX_REDIS_POOL_TIMEOUT must be greater than 0 and shorter than "
+            "the configured redis_lock_expiration."
+        )
+        raise EnvironmentVarValueError(msg)
+    return max_connections, timeout
+
+
+def _redis_client_kwargs() -> dict[str, Any]:
+    """Keyword arguments every redis client Reflex builds is created with.
+
+    Returns:
+        The retry policy and no socket timeout.
+    """
+    from redis.exceptions import RedisError
+
+    # A socket timeout makes redis-py send every command through
+    # asyncio.wait_for. On Python 3.11 wait_for drops a cancellation that lands
+    # as the send completes, so a cancelled task can run on forever (#7026).
+    return {"retry_on_error": [RedisError], "socket_timeout": None}
+
+
 def get_redis() -> Redis | None:
     """Get the asynchronous redis client.
+
+    When REFLEX_REDIS_MAX_CONNECTIONS is set, the client uses a blocking pool of
+    that size, so callers wait for a free connection instead of opening more.
 
     Returns:
         The asynchronous redis client.
     """
     try:
-        from redis.asyncio import Redis
-        from redis.exceptions import RedisError
+        from redis.asyncio import BlockingConnectionPool, Redis
     except ImportError:
         logger.debug("Redis package not installed.")
         return None
-    if (redis_url := parse_redis_url()) is not None:
-        return Redis.from_url(
-            redis_url,
-            retry_on_error=[RedisError],
-        )
-    return None
+    if (redis_url := parse_redis_url()) is None:
+        return None
+    kwargs = _redis_client_kwargs()
+    if (limits := _redis_pool_limits()) is None:
+        return Redis.from_url(redis_url, **kwargs)
+    max_connections, timeout = limits
+    pool = BlockingConnectionPool.from_url(
+        redis_url, max_connections=max_connections, timeout=timeout, **kwargs
+    )
+    return Redis.from_pool(pool)
 
 
 def get_redis_sync() -> RedisSync | None:
@@ -471,15 +523,11 @@ def get_redis_sync() -> RedisSync | None:
     """
     try:
         from redis import Redis as RedisSync
-        from redis.exceptions import RedisError
     except ImportError:
         logger.debug("Redis package not installed.")
         return None
     if (redis_url := parse_redis_url()) is not None:
-        return RedisSync.from_url(
-            redis_url,
-            retry_on_error=[RedisError],
-        )
+        return RedisSync.from_url(redis_url, **_redis_client_kwargs())
     return None
 
 
@@ -501,17 +549,44 @@ def parse_redis_url() -> str | None:
     return config.redis_url
 
 
+# The long-lived redis client shared by health checks, closed on app shutdown.
+_health_redis: Redis | None = None
+
+
+def _get_health_redis() -> Redis | None:
+    """Get the long-lived redis client used by health checks.
+
+    Each health probe pings this one client so it reuses an established
+    connection instead of opening and closing a new TCP connection per probe.
+
+    Returns:
+        The asynchronous redis client, or None if redis is not configured.
+    """
+    global _health_redis
+    if _health_redis is None:
+        _health_redis = get_redis()
+    return _health_redis
+
+
+async def close_health_redis() -> None:
+    """Close the cached health-check redis client, if one was created."""
+    global _health_redis
+    if _health_redis is not None:
+        await _health_redis.aclose(close_connection_pool=True)
+        _health_redis = None
+
+
 async def get_redis_status() -> dict[str, bool | None]:
     """Checks the status of the Redis connection.
 
-    Attempts to connect to Redis and send a ping command to verify connectivity.
+    Sends a ping command over the cached health-check client to verify connectivity.
 
     Returns:
         The status of the Redis connection.
     """
     try:
         status = True
-        redis_client = get_redis()
+        redis_client = _get_health_redis()
         if redis_client is not None:
             ping_command = redis_client.ping()
             if inspect.isawaitable(ping_command):
@@ -769,45 +844,54 @@ def check_db_initialized() -> bool:
     """Check if the database migrations are initialized.
 
     Returns:
-        True if alembic is initialized (or if database is not used).
+        True if the database is configured and the migration environment exists.
     """
-    if (
-        get_config().db_url is not None
-        and not environment.ALEMBIC_CONFIG.get().exists()
-    ):
+    if get_config().db_url is None:
+        logger.error(
+            "db_url is not configured in rxconfig.py, so there is no database to "
+            "migrate.",
+            extra={"dedupe": True},
+        )
+        return False
+    if not environment.ALEMBIC_CONFIG.get().exists():
         logger.error(
             "Database is not initialized. Run [bold]reflex db init[/bold] first.",
             extra={"dedupe": True, "rich": True},
         )
         return False
+    from reflex.utils import migrations
+
+    backup = migrations.update_legacy_env()
+    if backup is not None:
+        logger.info(migrations.UPDATED_ENV_MESSAGE.format(backup=backup))
     return True
 
 
 def check_schema_up_to_date():
-    """Check if the sqlmodel metadata matches the current database schema."""
+    """Warn when the models and the database schema differ (alembic check)."""
     if get_config().db_url is None or not environment.ALEMBIC_CONFIG.get().exists():
         return
-    from reflex import model
+    from alembic.util.exc import AutogenerateDiffsDetected, CommandError
 
-    with model.get_engine().connect() as connection:
-        from alembic.util.exc import CommandError
+    from reflex.utils import migrations
 
-        try:
-            if model.alembic_autogenerate(
-                connection=connection,
-                write_migration_scripts=False,
-            ):
-                logger.error(
-                    "Detected database schema changes. Run [bold]reflex db makemigrations[/bold] "
-                    "to generate migration scripts.",
-                    extra={"rich": True},
-                )
-        except CommandError as command_error:
-            if "Target database is not up to date." in str(command_error):
-                logger.error(
-                    f"{escape(str(command_error))} Run [bold]reflex db migrate[/bold] to update database.",
-                    extra={"rich": True},
-                )
+    if migrations.check_env() == "legacy":
+        logger.error(migrations.LEGACY_ENV_HINT, extra={"dedupe": True, "rich": True})
+        return
+    try:
+        migrations.run("--quiet", "check")
+    except AutogenerateDiffsDetected:
+        logger.error(
+            "Detected database schema changes. Run [bold]reflex db makemigrations[/bold] "
+            "to generate migration scripts.",
+            extra={"rich": True},
+        )
+    except CommandError as command_error:
+        logger.error(migrations.describe_error(command_error), extra={"rich": True})
+    except Exception as error:
+        # Reported, not raised: the app starts without the check, as it did when
+        # earlier releases never ran env.py.
+        migrations.report_failure(error)
 
 
 @once

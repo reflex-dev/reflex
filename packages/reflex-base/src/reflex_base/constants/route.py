@@ -11,9 +11,29 @@ class RouteArgType(SimpleNamespace):
     LIST = "arg_list"
 
 
-# the name of the backend var containing path and client information
+# the name of the state attribute exposing path and client information
 ROUTER = "router"
 ROUTER_DATA = "router_data"
+
+# The names of the per-field base vars holding router data on the root state.
+# Session and headers are constant for the lifetime of a websocket connection,
+# while page, url, and route_id change on every navigation; keeping them in
+# separate vars means a navigation delta only re-sends the navigation fields.
+# The `rx_` prefix keeps them from colliding with a field an app already
+# defines; `router` itself stays unprefixed as the public switchboard.
+ROUTER_SESSION = "rx_router_session"
+ROUTER_HEADERS = "rx_router_headers"
+ROUTER_PAGE = "rx_router_page"
+ROUTER_URL = "rx_router_url"
+ROUTER_ROUTE_ID = "rx_router_route_id"
+
+ROUTER_VARS = (
+    ROUTER_SESSION,
+    ROUTER_HEADERS,
+    ROUTER_PAGE,
+    ROUTER_URL,
+    ROUTER_ROUTE_ID,
+)
 
 
 class RouteVar(SimpleNamespace):
@@ -75,8 +95,8 @@ class DefaultPage(SimpleNamespace):
     TITLE = "{} | {}"
     # The default description to show for Reflex apps.
     DESCRIPTION = ""
-    # The default image to show for Reflex apps.
-    IMAGE = "favicon.ico"
+    # The default og:image URL: none, so a page without an image gets no og:image tag.
+    IMAGE = ""
     # The default meta list to show for Reflex apps.
     META_LIST = []
 
@@ -87,7 +107,6 @@ class Page404(SimpleNamespace):
 
     SLUG = "404"
     TITLE = "404 - Not Found"
-    IMAGE = "favicon.ico"
     DESCRIPTION = "The page was not found"
 
 

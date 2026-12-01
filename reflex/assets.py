@@ -19,6 +19,11 @@ _MAX_HASH_ATTEMPTS = 3
 _MAX_LINK_ATTEMPTS = 3
 _LINK_RETRY_DELAY = 0.01
 
+# Shared assets that could not be symlinked into assets/external/, as their
+# public path mapped to their source file. The asset sync copies them straight
+# into the build, so nothing is written into the app for them.
+_unlinked_shared_assets: dict[str, str] = {}
+
 if TYPE_CHECKING:
     from typing_extensions import Buffer
 
@@ -229,7 +234,7 @@ def _links_to(dst_file: Path, src_file: Path) -> bool:
     return resolved == src_file.resolve()
 
 
-def _link_shared_asset(dst_file: Path, src_file: Path) -> None:
+def _link_shared_asset(dst_file: Path, src_file: Path) -> bool:
     """Point dst_file at src_file with a symlink, regardless of what is there.
 
     Several processes routinely compile into the same assets/external/
@@ -245,16 +250,24 @@ def _link_shared_asset(dst_file: Path, src_file: Path) -> None:
     there, conceding as soon as the other process turns out to have linked the
     same asset.
 
+    Where a symlink cannot be created, such as on Windows without the symlink
+    privilege or on a filesystem that does not support them, nothing is placed
+    and whatever an earlier run left at dst_file is removed, so the caller can
+    have the asset copied into the build instead.
+
     Args:
         dst_file: The symlink to create in the app's external assets directory.
         src_file: The asset file the symlink should point at.
+
+    Returns:
+        Whether dst_file now links to src_file.
 
     Raises:
         PermissionError: If the destination could not be replaced.
     """
     if _links_to(dst_file, src_file):
         # Already correct: leave it alone so file watchers see no change.
-        return
+        return True
 
     # The staged name deliberately does not derive from the asset name: that
     # would have to be truncated to fit the filesystem's limit on a path
@@ -262,22 +275,32 @@ def _link_shared_asset(dst_file: Path, src_file: Path) -> None:
     # character is more machinery than a transient name is worth.
     tmp_file = dst_file.with_name(f".{uuid.uuid4().hex}.tmp")
     try:
-        tmp_file.symlink_to(src_file)
+        try:
+            tmp_file.symlink_to(src_file)
+        except OSError as err:
+            logger.debug(
+                f"Copying {src_file} into the build, as a symlink cannot be "
+                f"created at {dst_file}: {err}"
+            )
+            # A leftover would be synced into the build over the copied source.
+            dst_file.unlink(missing_ok=True)
+            return False
         for attempt in range(_MAX_LINK_ATTEMPTS):
             try:
                 tmp_file.replace(dst_file)
-            except PermissionError:  # noqa: PERF203  # bounded, and dwarfed by the syscall
+            except PermissionError:  # bounded, and dwarfed by the syscall
                 if _links_to(dst_file, src_file):
                     # The process that denied us wanted the same link.
-                    return
+                    break
                 if attempt == _MAX_LINK_ATTEMPTS - 1:
                     raise
                 time.sleep(_LINK_RETRY_DELAY * (attempt + 1))
             else:
-                return
+                break
     finally:
         # A no-op once the rename succeeded, and the cleanup if it did not.
         tmp_file.unlink(missing_ok=True)
+    return True
 
 
 def asset(
@@ -364,7 +387,10 @@ def asset(
         asset_folder = Path.cwd() / assets / external / subfolder
         asset_folder.mkdir(parents=True, exist_ok=True)
 
-        _link_shared_asset(asset_folder / path, src_file_shared)
+        if not _link_shared_asset(asset_folder / path, src_file_shared):
+            _unlinked_shared_assets[f"{external}/{subfolder}/{path}"] = str(
+                src_file_shared
+            )
 
     return _versioned_asset_path(
         f"/{external}/{subfolder}/{path}",

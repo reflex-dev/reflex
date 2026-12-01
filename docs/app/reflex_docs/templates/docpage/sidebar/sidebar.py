@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+
 import reflex as rx
 from reflex_site_shared.components.docs_shell import (
     docs_sidebar_category as sidebar_category,
@@ -11,6 +13,8 @@ from reflex_site_shared.components.docs_shell import (
     docs_sidebar_section,
 )
 from reflex_site_shared.components.docs_shell import docs_sidebar_leaf as sidebar_leaf
+
+from reflex_docs import sections
 
 from .sidebar_items.ai import (
     agent_toolkit_items,
@@ -25,37 +29,10 @@ from .sidebar_items.enterprise import (
     enterprise_items,
     enterprise_usage_items,
 )
-from .sidebar_items.learn import backend, frontend, hosting, learn
+from .sidebar_items.learn import backend, frontend, hosting, learn, workflows
 from .sidebar_items.recipes import recipes
 from .sidebar_items.reference import api_reference, changelog_items
 from .state import SideBarBase, SideBarItem
-
-SIDEBAR_ICON_MAP = {
-    "Getting Started": "rocket",
-    "Tutorials": "graduation-cap",
-    "Advanced Onboarding": "newspaper",
-    "Components": "layers",
-    "Pages": "sticky-note",
-    "Styling": "palette",
-    "Assets": "folder-open-dot",
-    "Wrapping React": "atom",
-    "Vars": "variable",
-    "Events": "arrow-left-right",
-    "State Structure": "boxes",
-    "API Routes": "route",
-    "Client Storage": "package-open",
-    "Database": "database",
-    "Authentication": "lock-keyhole",
-    "Utility Methods": "cog",
-    "Deploy Quick Start": "earth",
-    "CLI Reference": "square-terminal",
-    "App": "blocks",
-    "Project": "server",
-    "Self Hosting": "server",
-    "Custom Components": "blocks",
-    "Usage": "chart-column",
-    "Testing": "beaker",
-}
 
 Scrollable_SideBar = """
 function scrollToActiveSidebarLink() {
@@ -79,13 +56,15 @@ function scrollToActiveSidebarLink() {
     const linkRect = activeLink.getBoundingClientRect();
     const containerRect = scrollableParent.getBoundingClientRect();
 
-    // Calculate the scroll position to center the link
-    const scrollTop = scrollableParent.scrollTop + (linkRect.top - containerRect.top) - (containerRect.height / 2) + (linkRect.height / 2);
-
-    scrollableParent.scrollTo({
-      top: scrollTop,
-      behavior: 'instant'
-    });
+    let offset = 0;
+    if (linkRect.top < containerRect.top) {
+      offset = linkRect.top - containerRect.top;
+    } else if (linkRect.bottom > containerRect.bottom) {
+      offset = linkRect.bottom - containerRect.bottom;
+    }
+    if (offset !== 0) {
+      scrollableParent.scrollBy({ top: offset, behavior: 'instant' });
+    }
   }
 }
 
@@ -93,13 +72,6 @@ setTimeout(scrollToActiveSidebarLink, 100);
 
 window.addEventListener("popstate", () => {
   setTimeout(scrollToActiveSidebarLink, 100);
-});
-
-document.addEventListener('click', (e) => {
-  const link = e.target.closest('#sidebar-container a[href]');
-  if (link && !link.getAttribute('href')?.startsWith('http')) {
-    setTimeout(scrollToActiveSidebarLink, 200);
-  }
 });
 """
 
@@ -130,8 +102,8 @@ def sidebar_leaf_outer(
                     width="100%",
                     class_name=rx.cond(
                         is_active,
-                        "m-0 transition-color text-primary-10",
-                        "m-0 transition-color text-secondary-11 hover:text-secondary-12",
+                        "m-0 transition-color text-primary-hover",
+                        "m-0 transition-color text-muted-foreground hover:text-foreground",
                     ),
                 ),
             ),
@@ -147,7 +119,7 @@ def sidebar_item_comp(
     item: SideBarItem,
     index: rx.vars.ArrayVar[list[int]],
     url: rx.vars.StringVar[str],
-    guide_margin_class: str = "ml-[3rem]",
+    guide_margin_class: str = "ml-[2.5rem]",
 ) -> rx.Component:
     """Render an item in the sidebar, recursing into its children."""
     if not item.children:
@@ -166,11 +138,23 @@ def sidebar_item_comp(
                 guide_margin_class=guide_margin_class,
             )
 
+    if len(item.children) == 1 and not item.children[0].children:
+        child = item.children[0]
+        return rx.el.li(
+            sidebar_link(
+                rx.el.p(
+                    item.names,
+                    class_name="docs-sidebar-group-label m-0 text-sm font-[475] text-foreground",
+                ),
+                href=child.link,
+                aria_current=rx.cond(url == child.link, "page", "false"),
+                class_name="flex min-h-8 w-full items-center rounded-lg py-1 pl-[2.5rem] text-foreground hover:!text-foreground transition-colors [&[aria-current=page]]:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+            ),
+            class_name="m-0 p-0 w-full list-none",
+        )
+
     is_open = (index.length() > 0) & (index[0] == item_index)
     nested_index = rx.cond(is_open, index[1:], []).to(list[int])
-    child_guide_margin_class = (
-        "ml-[3rem]" if has_sidebar_icon(item.names) else "ml-[2.5rem]"
-    )
     return docs_sidebar_group(
         item.names,
         *(
@@ -179,17 +163,12 @@ def sidebar_item_comp(
                 item=child,
                 index=nested_index,
                 url=url,
-                guide_margin_class=child_guide_margin_class,
+                guide_margin_class="ml-[2.5rem]",
             )
             for child_index, child in enumerate(item.children)
         ),
-        icon=SIDEBAR_ICON_MAP.get(item.names),
         open_=is_open,
     )
-
-
-def has_sidebar_icon(name):
-    return name in SIDEBAR_ICON_MAP
 
 
 def calculate_index(sidebar_items, url: str) -> list[int]:
@@ -227,6 +206,7 @@ append_to_items(
     learn
     + frontend
     + backend
+    + workflows
     + hosting
     + component_lib
     + graphing_libs
@@ -255,6 +235,31 @@ def get_prev_next(url):
     return None, None
 
 
+@functools.cache
+def _labels_by_route() -> dict[str, str]:
+    """Map each sidebar link, without slashes, to its first sidebar label.
+
+    Returns:
+        The label of each linked page.
+    """
+    labels: dict[str, str] = {}
+    for item in flat_items:
+        labels.setdefault(item.link.strip("/"), item.names)
+    return labels
+
+
+def sidebar_label(url: str) -> str | None:
+    """Get the sidebar label of a docs page.
+
+    Args:
+        url: The page's app-relative route.
+
+    Returns:
+        The label the sidebar shows for the page, or None if it has no entry.
+    """
+    return _labels_by_route().get(url.strip("/"))
+
+
 def filter_out_non_sidebar_items(items: list[SideBarBase]) -> list[SideBarItem]:
     """Filter out non-sidebar items making sure only SideBarItems are present.
 
@@ -274,6 +279,7 @@ def create_sidebar_section(
     index: rx.vars.ArrayVar[list[int]],
     url: rx.vars.StringVar[str],
     connected_line: bool = False,
+    guide_margin_class: str = "ml-[2.5rem]",
 ) -> rx.Component:
     """Render a titled section of the sidebar."""
     return docs_sidebar_section(
@@ -285,6 +291,7 @@ def create_sidebar_section(
                 item=item,
                 index=index,
                 url=url,
+                guide_margin_class=guide_margin_class,
             )
             for item_index, item in enumerate(items)
         ),
@@ -312,10 +319,12 @@ def normalize_url(url: str | None) -> str:
 @rx.memo
 def sidebar_comp(
     url: rx.vars.StringVar[str],
+    section: rx.vars.StringVar[str],
     learn_index: rx.vars.ArrayVar[list[int]],
     component_lib_index: rx.vars.ArrayVar[list[int]],
     frontend_index: rx.vars.ArrayVar[list[int]],
     backend_index: rx.vars.ArrayVar[list[int]],
+    workflows_index: rx.vars.ArrayVar[list[int]],
     hosting_index: rx.vars.ArrayVar[list[int]],
     html_lib_index: rx.vars.ArrayVar[list[int]],
     graphing_libs_index: rx.vars.ArrayVar[list[int]],
@@ -335,18 +344,17 @@ def sidebar_comp(
     The function is decorated with ``rx.memo`` so the rendered tree compiles
     to a single React component that receives the runtime ``url`` and per-section
     indices as props. ``url`` is expected to be pre-normalized by the caller
-    (see ``sidebar`` below).
+    (see ``sidebar`` below), which also computes the route's ``section`` (see
+    ``reflex_docs.sections``).
     """
     from reflex_docs.pages.docs import ai_builder as ai_builder_pages
-    from reflex_docs.pages.docs import enterprise, getting_started, state, ui
-    from reflex_docs.pages.docs import hosting as hosting_page
-    from reflex_docs.pages.docs.apiref import pages
-    from reflex_docs.pages.docs.custom_components import custom_components
+    from reflex_docs.pages.docs import cloud, enterprise, getting_started, state, ui
+    from reflex_docs.pages.docs import workflows as workflows_pages
     from reflex_docs.pages.docs.library import library
     from reflex_docs.pages.docs.recipes_overview import overview
 
-    is_docs_hosting = url.startswith("/hosting/")
-    is_docs_ai_builder = url.startswith("/ai/")
+    is_docs_hosting = section == sections.CLOUD
+    is_docs_ai_builder = section == sections.AI
     is_ai_mcp_or_skills = (
         url.startswith("/ai/integrations/agent-toolkit/")
         | url.startswith("/ai/integrations/skills/")
@@ -354,24 +362,15 @@ def sidebar_comp(
         | url.startswith("/ai/integrations/mcp")
     )
 
-    is_library = url.contains("library") | url.contains("/mcp-")
-    is_api_reference = url.contains("api-reference") | url.startswith("/changelog/")
-    is_enterprise = url.contains("enterprise")
-    is_default_docs = ~is_library & ~is_api_reference & ~is_enterprise
+    is_library = section == sections.COMPONENTS
+    is_api_reference = section == sections.API_REFERENCE
+    is_enterprise = section == sections.ENTERPRISE
+    is_default_docs = section == sections.FRAMEWORK
 
-    hosting_categories = rx.el.ul(
-        sidebar_category(
-            "Cloud",
-            hosting_page.deploy_quick_start.path,
-            "cloud",
-            True,
-        ),
-        class_name="flex flex-col items-start gap-2 w-full list-none",
-    )
     hosting_content = rx.el.ul(
         create_sidebar_section(
             "Cloud",
-            hosting_page.deploy_quick_start.path,
+            cloud.overview.path,
             hosting,
             hosting_index,
             url,
@@ -380,16 +379,17 @@ def sidebar_comp(
     )
 
     ai_builder_categories = rx.el.ul(
+        sidebar_category("Build with AI", "/ai/", None, url == "/ai/"),
         sidebar_category(
             "AI Builder",
             ai_builder_pages.overview.best_practices.path,
-            "bot",
-            ~is_ai_mcp_or_skills,
+            None,
+            ~is_ai_mcp_or_skills & (url != "/ai/"),
         ),
         sidebar_category(
             "Agent Toolkit",
             ai_builder_pages.integrations.agent_toolkit.path,
-            "plug",
+            None,
             is_ai_mcp_or_skills,
         ),
         class_name="flex flex-col items-start gap-2 w-full list-none",
@@ -445,7 +445,7 @@ def sidebar_comp(
 
     docs_categories = rx.el.ul(
         sidebar_category(
-            "Learn",
+            "Framework",
             getting_started.introduction.path,
             "graduation-cap",
             is_default_docs,
@@ -458,15 +458,15 @@ def sidebar_comp(
         ),
         sidebar_category(
             "API Reference",
-            pages[0].path,
+            api_reference[0].link,
             "book-text",
-            ~is_library & is_api_reference,
+            is_api_reference,
         ),
         sidebar_category(
             "Enterprise",
             enterprise.overview.path,
             "building-2",
-            ~is_library & ~is_api_reference & is_enterprise,
+            is_enterprise,
         ),
         class_name="flex flex-col items-start gap-2 w-full list-none",
     )
@@ -492,35 +492,16 @@ def sidebar_comp(
             html_lib_index,
             url,
         ),
-        rx.link(  # pyright: ignore [reportCallIssue]
-            rx.box(  # pyright: ignore [reportCallIssue]
-                rx.box(  # pyright: ignore [reportCallIssue]
-                    rx.icon("atom", size=16),  # pyright: ignore [reportCallIssue]
-                    rx.el.h5(
-                        "Custom Components",
-                        class_name="font-smbold text-[0.875rem] text-secondary-12 leading-5 tracking-[-0.01313rem] transition-color",
-                    ),
-                    class_name="flex flex-row items-center gap-3 text-secondary-12",
-                ),
-                rx.text(  # pyright: ignore [reportCallIssue]
-                    "See what components people have made with Reflex!",
-                    class_name="font-small text-secondary-11",
-                ),
-                class_name="flex flex-col gap-2 border-secondary-5 bg-secondary-1 hover:bg-secondary-3 shadow-large px-3.5 py-2 border rounded-xl transition-bg",
-            ),
-            underline="none",
-            href=custom_components.path,
-            class_name="w-fit lg:ml-[2.5rem]",
-        ),
         class_name="m-0 p-0 flex flex-col items-start gap-8  w-full list-none list-style-none",
     )
     api_reference_content = rx.el.ul(
         create_sidebar_section(
             "Reference",
-            pages[0].path,
+            api_reference[0].link,
             api_reference,
             api_reference_index,
             url,
+            guide_margin_class="ml-[1.5rem] [&_.pointer-events-none]:hidden",
         ),
         create_sidebar_section(
             "Changelog",
@@ -528,7 +509,7 @@ def sidebar_comp(
             changelog_items,
             changelog_index,
             url,
-            connected_line=True,
+            guide_margin_class="ml-[1.5rem] [&_.pointer-events-none]:hidden",
         ),
         class_name="m-0 p-0 flex flex-col items-start gap-8  w-full list-none list-style-none",
     )
@@ -572,6 +553,13 @@ def sidebar_comp(
             url,
         ),
         create_sidebar_section(
+            "Workflows",
+            workflows_pages.overview.path,
+            filter_out_non_sidebar_items(workflows),
+            workflows_index,
+            url,
+        ),
+        create_sidebar_section(
             "Recipes",
             overview.path,
             recipes,
@@ -596,7 +584,7 @@ def sidebar_comp(
 
     categories = rx.cond(
         is_docs_hosting,
-        hosting_categories,
+        rx.fragment(),
         rx.cond(is_docs_ai_builder, ai_builder_categories, docs_categories),
     )
     content = rx.cond(
@@ -631,10 +619,12 @@ def sidebar(url=None, width: str = "100%") -> rx.Component:
     return rx.box(
         sidebar_comp(
             url=normalized_url,
+            section=sections.docs_section(normalized_url),
             learn_index=calculate_index(learn, normalized_url),
             component_lib_index=calculate_index(component_lib, normalized_url),
             frontend_index=calculate_index(frontend, normalized_url),
             backend_index=calculate_index(backend, normalized_url),
+            workflows_index=calculate_index(workflows, normalized_url),
             hosting_index=calculate_index(hosting, normalized_url),
             html_lib_index=calculate_index(html_lib, normalized_url),
             graphing_libs_index=calculate_index(graphing_libs, normalized_url),

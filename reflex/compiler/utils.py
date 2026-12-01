@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextlib
 import copy
 import json
 import operator
@@ -11,12 +12,17 @@ import os
 import tempfile
 import traceback
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import MISSING
 from datetime import datetime
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, TypedDict, get_args, get_origin
 from urllib.parse import urlparse
 
 from reflex_base import constants
+from reflex_base.components.client_state_context import (
+    local_client_state_names,
+    scoped_memo_wrapper,
+)
 from reflex_base.components.component import BaseComponent, Component, ComponentStyle
 from reflex_base.components.dynamic import _bundle_imports
 from reflex_base.components.memo import (
@@ -28,7 +34,8 @@ from reflex_base.components.memo import (
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.registry import RegistrationContext
 from reflex_base.style import Style
-from reflex_base.utils import format, imports, memo_paths, serializers
+from reflex_base.utils import format, imports, memo_paths, serializers, types
+from reflex_base.utils.exceptions import VarTypeError
 from reflex_base.utils.imports import ImportVar, ParsedImportDict
 from reflex_base.vars.base import Field, Var, VarData
 from reflex_base.vars.function import DestructuredArg
@@ -39,10 +46,21 @@ from reflex_components_core.el.elements.metadata import Head, Link, Meta, Title
 from reflex_components_core.el.elements.other import Html
 from reflex_components_core.el.elements.sectioning import Body
 
-from reflex.istate.storage import Cookie, LocalStorage, SessionStorage
-from reflex.state import BaseState, _resolve_delta
+from reflex.assets import _unlinked_shared_assets
+from reflex.istate.delta import _resolve_delta
+from reflex.istate.storage import (
+    ClientStorageBase,
+    Cookie,
+    LocalStorage,
+    SessionStorage,
+)
+from reflex.state import BaseState, cache_initial_snapshot
 from reflex.utils import path_ops
+from reflex.utils.exec import is_prod_mode
 from reflex.utils.prerequisites import get_web_dir
+
+if TYPE_CHECKING:
+    from reflex_base.components.memo import _MemoBodyAnalysis
 
 # To re-export this function.
 merge_imports = imports.merge_imports
@@ -225,16 +243,16 @@ def compile_state(state: type[BaseState]) -> dict:
     try:
         _ = asyncio.get_running_loop()
     except RuntimeError:
-        pass
+        # Normally the compile runs before any event loop starts, we asyncio.run is available for calling.
+        resolved_initial_state = asyncio.run(_resolve_delta(initial_state))
     else:
         with concurrent.futures.ThreadPoolExecutor() as pool:
             resolved_initial_state = pool.submit(
                 asyncio.run, _resolve_delta(initial_state)
             ).result()
-            return _sorted_keys(resolved_initial_state)
-
-    # Normally the compile runs before any event loop starts, we asyncio.run is available for calling.
-    return _sorted_keys(asyncio.run(_resolve_delta(initial_state)))
+    # A backend in this process diffs first hydrates against these exact values.
+    cache_initial_snapshot(state, resolved_initial_state)
+    return _sorted_keys(resolved_initial_state)
 
 
 def _compile_initial_state(
@@ -283,25 +301,44 @@ def _compile_bundled_libraries() -> tuple[str, str]:
     return constants.Dirs.BUNDLED_LIBRARIES, format.json_dumps(bundled_libraries)
 
 
-def _restore_bundled_libraries() -> None:
-    """Restore the registry emitted by the most recent frontend compile."""
+def _restore_bundled_libraries() -> bool:
+    """Restore the registry saved by the most recent compile.
+
+    Returns:
+        Whether a valid registry was restored.
+    """
     path = get_web_dir() / constants.Dirs.BUNDLED_LIBRARIES
     try:
         bundled_libraries = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return
+        return False
     if not isinstance(bundled_libraries, list) or not all(
         isinstance(library, str) for library in bundled_libraries
     ):
-        return
+        return False
     context = RegistrationContext.ensure_context()
     context.bundled_libraries[:] = list(
         dict.fromkeys([*bundled_libraries, *context.bundled_libraries])
     )
+    return True
+
+
+def _save_bundled_libraries() -> None:
+    """Save a registry derived by a backend start so later starts restore it."""
+    path = get_web_dir() / constants.Dirs.BUNDLED_LIBRARIES
+    # The registry only saves work: when a concurrent reader blocks the
+    # replacement (Windows), the next start derives the libraries again.
+    with contextlib.suppress(OSError):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path_ops._write_json_file(
+            path, RegistrationContext.ensure_context().bundled_libraries
+        )
 
 
 def _compile_client_storage_field(
     field: Field,
+    *,
+    check_factory: bool = True,
 ) -> (
     tuple[
         type[Cookie] | type[LocalStorage] | type[SessionStorage],
@@ -313,6 +350,8 @@ def _compile_client_storage_field(
 
     Args:
         field: The possible cookie field to compile.
+        check_factory: Whether to call a default_factory to reject one that
+            produces browser storage. Only the compile needs to check.
 
     Returns:
         A dictionary of the compiled cookie or None if the field is not cookie-like.
@@ -321,15 +360,74 @@ def _compile_client_storage_field(
         if isinstance(field.default, field_type):
             cs_obj = field.default
         elif isinstance(field.type_, type) and issubclass(field.type_, field_type):
+            if field.default is MISSING:
+                _raise_factory_storage(field, field.type_)
             cs_obj = field.type_()
         else:
             continue
         return field_type, cs_obj.options()
+    if (
+        check_factory
+        and not field._backend
+        and field.default is MISSING
+        and field.default_factory is not None
+        and _may_hold_str(field.outer_type_)
+    ):
+        # A factory that only works at runtime declares no storage.
+        try:
+            produced = field.default_factory()
+        except Exception:
+            return None, None
+        if isinstance(produced, ClientStorageBase):
+            _raise_factory_storage(field, type(produced))
     return None, None
+
+
+def _may_hold_str(type_: Any) -> bool:
+    """Whether a value of the type can be a browser storage value, a str subclass.
+
+    Args:
+        type_: The field's annotated type.
+
+    Returns:
+        Whether the type accepts a str or a str subclass.
+    """
+    type_ = types.resolve_type_alias(type_)
+    if type_ is Any:
+        return True
+    if types.is_union(type_):
+        return any(_may_hold_str(arg) for arg in get_args(type_))
+    if get_origin(type_) is Literal:
+        return any(isinstance(arg, str) for arg in get_args(type_))
+    return types.safe_issubclass(str, type_) or types.safe_issubclass(type_, str)
+
+
+def _raise_factory_storage(field: Field, storage_type: type) -> None:
+    """Reject a browser storage default produced by a default_factory.
+
+    The storage name and options must be known when the app compiles, so a
+    storage var declares them with a storage value as its default.
+
+    Args:
+        field: The field with a default_factory.
+        storage_type: The browser storage type the field declares or produces.
+
+    Raises:
+        VarTypeError: Always.
+    """
+    owner = field._owner.__name__ if field._owner is not None else ""
+    msg = (
+        f"Browser storage var '{owner}.{field._name}' cannot use a default_factory."
+        " Declare the storage as the default value instead, such as"
+        f' `{field._name}: str = rx.{storage_type.__name__}("", name={field._name!r})`.'
+    )
+    raise VarTypeError(msg)
 
 
 def _compile_client_storage_recursive(
     state: type[BaseState],
+    *,
+    check_factories: bool = True,
 ) -> tuple[
     dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]
 ]:
@@ -337,6 +435,8 @@ def _compile_client_storage_recursive(
 
     Args:
         state: The app state object.
+        check_factories: Whether to call the default factories to reject those
+            that produce browser storage.
 
     Returns:
         A tuple of the compiled client-side storage info: (cookies, local_storage, session_storage).
@@ -346,11 +446,13 @@ def _compile_client_storage_recursive(
     session_storage: dict[str, dict[str, Any]] = {}
     state_name = state.get_full_name()
     for name, field in state.__fields__.items():
-        if name in state.inherited_vars:
+        if field._owner is not state:
             # only include vars defined in this state
             continue
         state_key = f"{state_name}.{name}" + FIELD_MARKER
-        field_type, options = _compile_client_storage_field(field)
+        field_type, options = _compile_client_storage_field(
+            field, check_factory=check_factories
+        )
         if field_type is None or options is None:
             continue
         if field_type is Cookie:
@@ -366,7 +468,7 @@ def _compile_client_storage_recursive(
             substate_cookies,
             substate_local_storage,
             substate_session_storage,
-        ) = _compile_client_storage_recursive(substate)
+        ) = _compile_client_storage_recursive(substate, check_factories=check_factories)
         cookies.update(substate_cookies)
         local_storage.update(substate_local_storage)
         session_storage.update(substate_session_storage)
@@ -440,6 +542,48 @@ def _app_style() -> ComponentStyle | Style:
     return app.style if app is not None else {}
 
 
+def _splice_transparent_root_props(
+    rest_name: str | None,
+    rendered: dict,
+    imports: ParsedImportDict,
+    ref_prop: str | None = None,
+) -> str:
+    """Make a memo wrapper transparent to props its parent injects at runtime.
+
+    The wrapper's rest param collects everything the parent passes but the
+    signature does not name, including ``ref`` under React 19 ref-as-prop. The
+    root renders ``mergeSlotProps(rest, {...own})``, which applies Radix
+    ``Slot`` semantics (own props win, ``on*`` handlers and refs compose,
+    ``className`` concatenates, object-valued props deep-merge), so a Slot
+    parent cloning the wrapper behaves as if it had cloned the root element.
+
+    Args:
+        rest_name: The rest param the definition declares, or ``None`` to
+            synthesize one.
+        rendered: The root's rendered tag, whose ``props`` are replaced in place.
+        imports: The memo module's imports, extended with the helper import.
+        ref_prop: The JS prop carrying the root's DOM ref when the root does
+            not accept ``ref`` directly (e.g. DebounceInput's ``inputRef``);
+            ``mergeSlotProps`` routes an injected ref there.
+
+    Returns:
+        The rest param name the wrapper signature must declare.
+    """
+    if rest_name is None:
+        rest_name = "rest"
+    ref_prop_arg = f', "{ref_prop}"' if ref_prop is not None else ""
+    own_props = ", ".join(rendered["props"])
+    rendered["props"] = [
+        f"...mergeSlotProps({rest_name}, ({{ {own_props} }}){ref_prop_arg})"
+    ]
+    # The call is spliced into the rendered props rather than carried by any
+    # Var, so its import is merged explicitly.
+    imports.setdefault(f"$/{constants.Dirs.STATE_PATH}", []).append(
+        ImportVar(tag="mergeSlotProps")
+    )
+    return rest_name
+
+
 def compile_experimental_component_memo(
     definition: MemoComponentDefinition,
 ) -> tuple[dict, ParsedImportDict]:
@@ -462,11 +606,22 @@ def compile_experimental_component_memo(
         render = copy.copy(definition.component)
         _apply_root_style(render)
 
-        hooks = _root_only_hooks(render)
-        custom_code = _root_only_custom_code(render)
-        dynamic_imports = _root_only_dynamic_imports(render)
+        analysis = None
+        if (key := definition.component.__dict__.get("_memo_analysis_key")) is not None:
+            analysis = RegistrationContext.ensure_context()._memo_body_analyses.get(key)
+            if analysis is not None and not analysis.can_reuse(render):
+                analysis = None
+        hooks = _root_only_hooks(render, analysis=analysis)
+        custom_code = _root_only_custom_code(render, analysis=analysis)
+        if analysis is None:
+            dynamic_imports = _root_only_dynamic_imports(render)
+        else:
+            dynamic_imports = (
+                {analysis.dynamic_import} if analysis.dynamic_import else set()
+            )
+            render._imports_cache = analysis.imports
         # Strings returned by the root's ``add_hooks`` can reference symbols
-        # (``refs``, ``StateContexts``, etc.) that normally reach this module
+        # (``refs``, ``EventLoopContext``, etc.) that normally reach this module
         # through descendants' ``_get_hooks_imports`` / ``_get_imports``. JS
         # imports are side-effect-free and dedup cleanly, so pulling the
         # whole subtree's imports here is safe even when some go unused.
@@ -477,7 +632,13 @@ def compile_experimental_component_memo(
         # Swap children for JSX render: the memo body template emits a
         # ``{children}`` hole in place of the real descendants.
         render.children = [hole_child]
-        rendered = render.render()
+        if analysis is None:
+            rendered = render.render()
+        else:
+            rendered = analysis.rendered
+            if definition.forward_root_props:
+                # Prop forwarding replaces the root props during emission.
+                rendered = rendered.copy()
     else:
         render = _apply_component_style_for_compile(copy.deepcopy(definition.component))
         hooks = render._get_all_hooks()
@@ -500,9 +661,32 @@ def compile_experimental_component_memo(
     # var itself, so a custom wrapper brings its own imports and ``None``
     # pulls in nothing.
     wrapper = definition.wrapper
+    if definition.is_instance_boundary and (
+        f"$/{constants.Dirs.CLIENT_STATE_PATH}" in imports
+        or definition.scoped_client_state_names
+    ):
+        # This memo is a real component instance boundary and its body uses
+        # client state, so wrap it in a client state scope: names it declares are
+        # owned per instance, and its descendants resolve to the same slots.
+        # Gated on actual usage so pages don't pay a provider per memo.
+        owns = local_client_state_names(hooks)
+        if definition.scoped_client_state_names:
+            # The wrappers generated inside the body took their hooks with
+            # them, but their names still belong to this scope.
+            owns = sorted({*owns, *definition.scoped_client_state_names})
+        wrapper = scoped_memo_wrapper(wrapper, owns)
     if wrapper is not None and (wrapper_var_data := wrapper._get_all_var_data()):
         for lib, fields in wrapper_var_data.imports:
             imports.setdefault(lib, []).extend(fields)
+
+    rest_param = next(
+        (p for p in definition.params if p.kind is MemoParamKind.REST), None
+    )
+    rest_name = rest_param.placeholder_name if rest_param is not None else None
+    if definition.forward_root_props:
+        rest_name = _splice_transparent_root_props(
+            rest_name, rendered, imports, definition.root_ref_prop
+        )
 
     signature_fields = [
         field
@@ -513,10 +697,6 @@ def compile_experimental_component_memo(
     if any(p.kind is MemoParamKind.CHILDREN for p in definition.params):
         signature_fields.insert(0, "children")
 
-    rest_param = next(
-        (p for p in definition.params if p.kind is MemoParamKind.REST), None
-    )
-
     return (
         {
             "kind": "component",
@@ -526,7 +706,7 @@ def compile_experimental_component_memo(
             "display_name": definition.display_name or definition.export_name,
             "signature": DestructuredArg(
                 fields=tuple(signature_fields),
-                rest=rest_param.placeholder_name if rest_param is not None else None,
+                rest=rest_name,
             ).to_javascript(),
             "wrapper": str(wrapper) if wrapper is not None else None,
             "pure_wrapper": wrapper is not None
@@ -540,7 +720,9 @@ def compile_experimental_component_memo(
     )
 
 
-def _root_only_hooks(component: Component) -> dict[str, VarData | None]:
+def _root_only_hooks(
+    component: Component, *, analysis: _MemoBodyAnalysis | None = None
+) -> dict[str, VarData | None]:
     """Return hooks contributed by ``component`` itself, not its subtree.
 
     Used by the passthrough memo compile path where descendants render in the
@@ -549,34 +731,52 @@ def _root_only_hooks(component: Component) -> dict[str, VarData | None]:
 
     Args:
         component: The root component whose own hooks to collect.
+        analysis: Previously collected artifacts for an unchanged root.
 
     Returns:
         The root-level hook map, keyed by hook source string.
     """
-    code: dict[str, VarData | None] = {}
-    code.update(component._get_hooks_internal())
-    explicit = component._get_hooks()
+    if analysis is None:
+        internal = component._get_hooks_internal()
+        explicit = component._get_hooks()
+        added = component._get_added_hooks()
+    else:
+        internal = analysis.internal_hooks
+        explicit = analysis.hook
+        added = analysis.added_hooks
+    code: dict[str, VarData | None] = dict(internal)
     if explicit is not None:
         code[explicit] = None
-    code.update(component._get_added_hooks())
+    code.update(added)
     return code
 
 
-def _root_only_custom_code(component: Component) -> dict[str, None]:
+def _root_only_custom_code(
+    component: Component, *, analysis: _MemoBodyAnalysis | None = None
+) -> dict[str, None]:
     """Return custom code contributed by ``component`` itself, not its subtree.
 
     Args:
         component: The root component whose own custom code to collect.
+        analysis: Previously collected artifacts for an unchanged root.
 
     Returns:
         The root-level custom code snippets.
     """
     code: dict[str, None] = {}
-    own = component._get_custom_code()
+    if analysis is None:
+        own = component._get_custom_code()
+        additions = (
+            clz.add_custom_code(component)
+            for clz in component._iter_parent_classes_with_method("add_custom_code")
+        )
+    else:
+        own = analysis.custom_code
+        additions = analysis.added_custom_code
     if own is not None:
         code[own] = None
-    for clz in component._iter_parent_classes_with_method("add_custom_code"):
-        for item in clz.add_custom_code(component):
+    for items in additions:
+        for item in items:
             code[item] = None
     return code
 
@@ -708,11 +908,21 @@ def create_document_root(
             }
         ),
     )
-    # Always include the framework meta and link tags.
+    # Always include the framework meta and link tags. The preload hint is a
+    # production-only optimization: in dev, Vite's css-update swaps the first
+    # link matching the stylesheet path, so it must be the stylesheet link.
     always_head_components = [
         ReactMeta.create(),
-        Link.create(
-            rel="preload", custom_attrs={"as": "style"}, href=global_styles_href
+        *(
+            [
+                Link.create(
+                    rel="preload",
+                    custom_attrs={"as": "style"},
+                    href=global_styles_href,
+                )
+            ]
+            if is_prod_mode()
+            else []
         ),
         Link.create(
             rel="stylesheet",
@@ -896,31 +1106,34 @@ def get_memo_module_path(segments: tuple[str, ...]) -> str:
 
 def add_meta(
     page: Component,
-    title: str,
+    title: str | Var,
     image: str,
     meta: Sequence[Mapping[str, Any] | Component],
-    description: str | None = None,
+    description: str | Var | None = None,
 ) -> Component:
     """Add metadata to a page.
 
     Args:
         page: The component for the page.
         title: The title of the page.
-        image: The image for the page.
+        image: The URL of the page's og:image preview, none if empty.
         meta: The metadata list.
         description: The description of the page.
 
     Returns:
         The component with the metadata added.
     """
+    from reflex.utils.misc import is_page_meta_set
+
     meta_tags = [
         item if isinstance(item, Component) else Meta.create(**item) for item in meta
     ]
 
     children: list[Any] = [Title.create(title)]
-    if description:
+    if is_page_meta_set(description):
         children.append(Description.create(content=description))
-    children.append(Image.create(content=image))
+    if is_page_meta_set(image):
+        children.append(Image.create(content=image))
 
     page.children.extend(children)
     page.children.extend(meta_tags)
@@ -945,41 +1158,52 @@ def resolve_path_of_web_dir(path: str | Path) -> Path:
 
 
 _MEMO_MANIFEST_FILENAME = ".memo-manifest.json"
+_ASSET_MANIFEST_FILENAME = ".asset-manifest.json"
 
 
-def _read_memo_manifest(web_dir: Path) -> set[str]:
-    """Read the previous compile's memo file manifest.
+def _read_file_manifest(manifest_path: Path) -> dict[str, str | None]:
+    """Read relative file paths owned by the previous compile.
 
     Args:
-        web_dir: The project's ``.web`` directory.
+        manifest_path: The manifest to read.
 
     Returns:
-        The set of paths (relative to ``.web``) recorded by the previous
-        compile, or an empty set if the manifest is absent or invalid.
+        Relative paths and optional fingerprints, or an empty mapping if invalid.
     """
-    manifest_path = web_dir / _MEMO_MANIFEST_FILENAME
-    if not manifest_path.exists():
-        return set()
     try:
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return set()
-    if not isinstance(data, list):
-        return set()
-    return {entry for entry in data if isinstance(entry, str)}
+        return {}
+    entries: Iterable[tuple[object, object]]
+    if isinstance(data, list):
+        entries = ((entry, None) for entry in data)
+    elif isinstance(data, dict):
+        entries = data.items()
+    else:
+        return {}
+    return {
+        entry: fingerprint
+        for entry, fingerprint in entries
+        if isinstance(entry, str)
+        and (fingerprint is None or isinstance(fingerprint, str))
+        and (path := Path(entry)).parts
+        and not path.is_absolute()
+        and ".." not in path.parts
+    }
 
 
-def _write_memo_manifest(web_dir: Path, relative_paths: set[str]) -> None:
-    """Atomically write the new memo file manifest.
+def _write_file_manifest(
+    manifest_path: Path, relative_paths: list[str] | dict[str, str]
+) -> None:
+    """Atomically write the new file manifest.
 
     Args:
-        web_dir: The project's ``.web`` directory.
-        relative_paths: Paths emitted this run, relative to ``.web``.
+        manifest_path: The manifest to write.
+        relative_paths: Sorted relative paths or a mapping to their fingerprints.
     """
-    manifest_path = web_dir / _MEMO_MANIFEST_FILENAME
-    web_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
-        prefix=".memo-manifest.", suffix=".json.tmp", dir=str(web_dir)
+        prefix=manifest_path.stem + ".", suffix=".json.tmp", dir=manifest_path.parent
     )
     # Close the raw fd immediately and reopen the file by path. Wrapping the
     # fd via os.fdopen() would leak it if the wrap itself raised.
@@ -987,12 +1211,132 @@ def _write_memo_manifest(web_dir: Path, relative_paths: set[str]) -> None:
     tmp_path = Path(tmp_name)
     try:
         with tmp_path.open("w", encoding="utf-8") as fh:
-            json.dump(sorted(relative_paths), fh)
+            json.dump(relative_paths, fh, sort_keys=True)
         tmp_path.replace(manifest_path)
     except Exception:
         # Best-effort cleanup; manifest write is recoverable on the next run.
         tmp_path.unlink(missing_ok=True)
         raise
+
+
+def _asset_file_fingerprint(path: Path) -> str:
+    """Identify an asset copy by its modification time and size.
+
+    Args:
+        path: The file to fingerprint.
+
+    Returns:
+        The modification time and size of the file.
+    """
+    stat_result = path.stat()
+    return f"{stat_result.st_mtime_ns}:{stat_result.st_size}"
+
+
+def _prune_stale_files(
+    directory: Path,
+    relative_paths: set[str],
+    *,
+    fingerprints: Mapping[str, str | None] | None = None,
+) -> None:
+    """Remove owned files and their empty parents within an output directory.
+
+    Args:
+        directory: The root containing the owned files.
+        relative_paths: Validated relative paths to remove.
+        fingerprints: If provided, only remove copies matching their saved fingerprint.
+    """
+    resolved_directory = directory.resolve()
+    for relative in relative_paths:
+        target = resolved_directory / relative
+        # A replaced parent symlink no longer identifies the owned file.
+        if target.parent.resolve() != target.parent:
+            continue
+        if target.is_file() or target.is_symlink():
+            if fingerprints is not None and (
+                target.is_symlink()
+                or fingerprints[relative] is None
+                or _asset_file_fingerprint(target) != fingerprints[relative]
+            ):
+                continue
+            target.unlink()
+            parent = target.parent
+            while parent != resolved_directory:
+                try:
+                    parent.rmdir()
+                except OSError:
+                    break
+                parent = parent.parent
+
+
+def _sync_app_assets() -> None:
+    """Copy app assets and remove previously copied files absent from the source.
+
+    Track ownership outside ``public`` so plugin and generated files are kept
+    and the manifest itself is never served. Follow source directory symlinks
+    just like ``update_directory_tree`` does, and copy shared assets that could
+    not be symlinked into the assets directory straight from their source.
+
+    Raises:
+        OSError: If the source cannot be scanned or the output cannot be updated.
+    """
+    assets = Path(constants.Dirs.APP_ASSETS)
+    web_dir = get_web_dir()
+    public = web_dir / constants.Dirs.PUBLIC
+    manifest_path = web_dir / _ASSET_MANIFEST_FILENAME
+    previous = _read_file_manifest(manifest_path)
+    has_assets = assets.is_dir()
+    current: set[str] = set()
+    if has_assets:
+        scan_errors: list[OSError] = []
+        current = {
+            path.relative_to(assets).as_posix()
+            for directory, _, filenames in os.walk(
+                assets, followlinks=True, onerror=scan_errors.append
+            )
+            for filename in filenames
+            if (path := Path(directory) / filename).is_file()
+        }
+        if scan_errors:
+            raise scan_errors[0]
+    unlinked = {
+        relative: path
+        for relative, source in _unlinked_shared_assets.items()
+        # An app reloaded in place keeps the records of sources deleted since.
+        if (path := Path(source)).is_file()
+    }
+    current.update(unlinked)
+    # Prune before copying to allow a removed file to become a directory.
+    _prune_stale_files(public, previous.keys() - current, fingerprints=previous)
+    fingerprints = {
+        relative: fingerprint
+        for relative in current
+        if (fingerprint := previous.get(relative)) is not None
+    }
+
+    def record_copy(path: Path) -> None:
+        """Record the fingerprint only after an asset is actually copied.
+
+        Args:
+            path: The destination file that was just copied.
+        """
+        fingerprints[path.relative_to(public).as_posix()] = _asset_file_fingerprint(
+            path
+        )
+
+    if has_assets:
+        path_ops.update_directory_tree(assets, public, on_copy=record_copy)
+    for relative, source in unlinked.items():
+        destination = public / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if path_ops.copy_file_if_newer(source, destination):
+            record_copy(destination)
+    # Adopt old copies from their source, never from skipped plugin output.
+    for relative in current - fingerprints.keys():
+        fingerprints[relative] = _asset_file_fingerprint(
+            unlinked.get(relative) or assets / relative
+        )
+    if fingerprints != previous:
+        _write_file_manifest(manifest_path, fingerprints)
 
 
 def prune_stale_memo_files(emitted_paths: Iterable[str | Path]) -> None:
@@ -1017,21 +1361,11 @@ def prune_stale_memo_files(emitted_paths: Iterable[str | Path]) -> None:
         for path in emitted_paths
     }
 
-    previous = _read_memo_manifest(web_dir)
-    for relative in previous - emitted_relative:
-        target = web_dir / relative
-        if target.is_file():
-            target.unlink()
-            parent = target.parent
-            while parent != web_dir and parent.is_relative_to(web_dir):
-                try:
-                    parent.rmdir()
-                except OSError:
-                    break
-                parent = parent.parent
-
+    manifest_path = web_dir / _MEMO_MANIFEST_FILENAME
+    previous = set(_read_file_manifest(manifest_path))
+    _prune_stale_files(web_dir, previous - emitted_relative)
     if emitted_relative != previous:
-        _write_memo_manifest(web_dir, emitted_relative)
+        _write_file_manifest(manifest_path, sorted(emitted_relative))
 
 
 def empty_dir(path: str | Path, keep_files: list[str] | None = None):

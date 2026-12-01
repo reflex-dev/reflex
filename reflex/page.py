@@ -10,20 +10,23 @@ from reflex_base.config import get_config
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import console
 
+from reflex.utils.misc import is_page_meta_set
+
 if TYPE_CHECKING:
     from collections.abc import Callable
     from typing import Any
 
     from reflex_base.event import EventType
+    from reflex_base.vars import Var
 
     DECORATED_PAGES: defaultdict[str, list[tuple[Callable, dict[str, Any]]]]
 
 
 def page(
     route: str | None = None,
-    title: str | None = None,
+    title: str | Var | None = None,
     image: str | None = None,
-    description: str | None = None,
+    description: str | Var | None = None,
     meta: list[Any] | None = None,
     script_tags: list[Any] | None = None,
     on_load: EventType[()] | None = None,
@@ -40,7 +43,7 @@ def page(
     Args:
         route: The route to reach the page.
         title: The title of the page.
-        image: The favicon of the page.
+        image: The URL of the page's og:image preview.
         description: The description of the page.
         meta: Additional meta to add to the page.
         on_load: The event handler(s) called when the page load.
@@ -54,11 +57,11 @@ def page(
         kwargs: dict[str, Any] = {}
         if route:
             kwargs["route"] = route
-        if title:
+        if is_page_meta_set(title):
             kwargs["title"] = title
         if image:
             kwargs["image"] = image
-        if description:
+        if is_page_meta_set(description):
             kwargs["description"] = description
         if meta:
             kwargs["meta"] = meta
@@ -121,9 +124,9 @@ class PageNamespace(metaclass=PageNamespaceMeta):
     def __new__(
         cls,
         route: str | None = None,
-        title: str | None = None,
+        title: str | Var | None = None,
         image: str | None = None,
-        description: str | None = None,
+        description: str | Var | None = None,
         meta: list[Any] | None = None,
         script_tags: list[Any] | None = None,
         on_load: EventType[()] | None = None,
@@ -140,7 +143,7 @@ class PageNamespace(metaclass=PageNamespaceMeta):
         Args:
             route: The route to reach the page.
             title: The title of the page.
-            image: The favicon of the page.
+            image: The URL of the page's og:image preview.
             description: The description of the page.
             meta: Additional meta to add to the page.
             on_load: The event handler(s) called when the page load.
