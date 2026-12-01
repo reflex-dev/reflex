@@ -111,6 +111,23 @@ class _SubmitState(rx.State):
         pass
 
 
+def _id_only_warning(control_id: str) -> str:
+    """Build the whole warning for a control with a static id but no name.
+
+    Args:
+        control_id: The control's id.
+
+    Returns:
+        The complete warning message.
+    """
+    return (
+        f"The form control with id {control_id!r} has no `name`, so its value is "
+        f"not included in the form data. Set `name={control_id!r}` to submit it; a "
+        "checkbox or switch then submits 'on' or nothing rather than True or False, "
+        "so read it as a `bool` field of a TypedDict to get a bool."
+    )
+
+
 def test_on_submit_warns_for_controls_with_only_an_id(caplog):
     """A control with a static id but no name is no longer submitted, so warn."""
     with caplog.at_level(logging.WARNING):
@@ -119,12 +136,10 @@ def test_on_submit_warns_for_controls_with_only_an_id(caplog):
             rx.checkbox(id="only_id_checkbox"),
             on_submit=_SubmitState.on_submit,
         )
-    assert "only_id_input" in caplog.text
-    assert "only_id_checkbox" in caplog.text
-    assert "`name`" in caplog.text
-    # The fix changes a checkbox's value from a bool, which the warning says.
-    assert "'on'" in caplog.text
-    assert "TypedDict" in caplog.text
+    assert [record.getMessage() for record in caplog.records] == [
+        _id_only_warning("only_id_input"),
+        _id_only_warning("only_id_checkbox"),
+    ]
 
 
 def _native_control(tag: str) -> Component:
@@ -194,7 +209,8 @@ def test_on_submit_warns_for_custom_controls_with_only_an_id(
     """Custom, memoized and debounced controls count as form controls."""
     with caplog.at_level(logging.WARNING):
         HTMLForm.create(control(), on_submit=_SubmitState.on_submit)
-    assert repr(control_id) in caplog.text
+    (record,) = caplog.records
+    assert record.getMessage() == _id_only_warning(control_id)
 
 
 @pytest.mark.parametrize(
@@ -223,14 +239,190 @@ def test_on_submit_does_not_warn_for_submitted_or_valueless_controls(control, ca
     """Named, disabled and value-less controls and dynamic ids need no warning."""
     with caplog.at_level(logging.WARNING):
         HTMLForm.create(control(), on_submit=_SubmitState.on_submit)
-    assert "`name`" not in caplog.text
+    assert caplog.records == []
 
 
 def test_form_without_form_data_handler_does_not_warn(caplog):
     """A form whose submit handler takes no form data has nothing to miss."""
     with caplog.at_level(logging.WARNING):
         HTMLForm.create(Input.create(id="unsubmitted_input"))
-    assert "unsubmitted_input" not in caplog.text
+    assert caplog.records == []
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        lambda: rx.form.control(rx.input(id="field_input"), as_child=True),
+        # Without a child, the form control renders the input itself.
+        lambda: rx.form.control(id="field_control"),
+        lambda: rx.form.control(
+            rx.debounce_input(rx.input(id="field_debounced", on_change=rx.console_log)),
+            as_child=True,
+        ),
+        lambda: rx.form.control(
+            rx.input(id="named_control_input"), name="other", as_child=True
+        ),
+    ],
+)
+def test_on_submit_does_not_warn_for_controls_named_by_form_field(control, caplog):
+    """A form control submits under the name of its form field."""
+    with caplog.at_level(logging.WARNING):
+        Form.create(
+            rx.form.field(
+                rx.flex(rx.form.label("Field"), control()),
+                name="field",
+            ),
+            on_submit=_SubmitState.on_submit,
+        )
+    assert caplog.records == []
+
+
+@pytest.mark.parametrize(
+    ("control", "control_id"),
+    [
+        # Only a form control takes the form field's name.
+        (
+            lambda: rx.form.field(rx.checkbox(id="stray_checkbox"), name="field"),
+            "stray_checkbox",
+        ),
+        (
+            lambda: rx.form.field(
+                rx.form.control(rx.input(id="unnamed_field_input"), as_child=True)
+            ),
+            "unnamed_field_input",
+        ),
+        (lambda: rx.form.control(id="bare_control"), "bare_control"),
+        # The form control names the input it renders, not one nested in it.
+        (
+            lambda: rx.form.field(
+                rx.form.control(
+                    rx.input(
+                        rx.input.slot(rx.el.input(id="slot_input", type="hidden"))
+                    ),
+                    as_child=True,
+                ),
+                name="field",
+            ),
+            "slot_input",
+        ),
+    ],
+)
+def test_on_submit_warns_for_controls_not_named_by_a_form_field(
+    control, control_id, caplog
+):
+    """A form field names nothing but the controls its form controls render."""
+    with caplog.at_level(logging.WARNING):
+        Form.create(control(), on_submit=_SubmitState.on_submit)
+    (record,) = caplog.records
+    assert record.getMessage() == _id_only_warning(control_id)
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        lambda: rx.input(),
+        lambda: rx.input(
+            value=Var(_js_expr="typed", _var_type=str), on_change=rx.console_log
+        ),
+        lambda: rx.debounce_input(rx.input(on_change=rx.console_log)),
+        lambda: rx.text_area(),
+        lambda: rx.el.input(),
+        lambda: rx.el.textarea(),
+        lambda: rx.el.select(rx.el.option("Apple", value="apple")),
+    ],
+)
+@pytest.mark.parametrize("props", [{}, {"as_child": True}, {"as_child": False}])
+def test_form_control_renders_native_controls_as_child(control, props):
+    """A form control renders a component backed by a native form control."""
+    form_control = rx.form.control(control(), **props)
+    assert form_control.render()["props"] == ["asChild:true", 'className:"Control "']
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        lambda: rx.checkbox(),
+        lambda: rx.select(["apple"]),
+        lambda: rx.switch(),
+        lambda: rx.box(),
+    ],
+)
+def test_form_control_rejects_other_components(control):
+    """A form control composes with nothing but native form controls."""
+    child = control()
+    with pytest.raises(TypeError) as excinfo:
+        rx.form.control(child)
+    assert str(excinfo.value) == (
+        "The child of rx.form.control must render a native form control: "
+        "rx.input, rx.text_area, rx.debounce_input, rx.el.input, rx.el.select or "
+        f"rx.el.textarea, not {type(child).__name__}. Radix forms do not compose "
+        "with other controls such as rx.checkbox or rx.select; give those a "
+        "`name` and place them under rx.form.root or rx.form.field instead."
+    )
+
+
+def test_form_control_name_is_passed_to_radix_and_names_its_child():
+    """A form control's own name reaches Radix and replaces the field's name."""
+
+    class OtherData(TypedDict):
+        other: str
+
+    class OtherState(rx.State):
+        @rx.event
+        def on_submit(self, form_data: OtherData):
+            pass
+
+    control = rx.form.control(rx.input(), name="other", as_child=True)
+    assert control.render()["props"] == [
+        "asChild:true",
+        'className:"Control "',
+        'name:"other"',
+    ]
+    assert control.style == {}
+    Form.create(
+        rx.form.field(control, name="email"),
+        on_submit=OtherState.on_submit,
+    )
+
+
+def test_on_submit_typed_dict_accepts_form_field_name():
+    """A form field's name fills a TypedDict field for the control it names."""
+
+    class EmailData(TypedDict):
+        email: str
+
+    class EmailState(rx.State):
+        @rx.event
+        def on_submit(self, form_data: EmailData):
+            pass
+
+    def email_form(field_name: str | Var) -> Component:
+        return Form.create(
+            rx.form.field(
+                rx.form.control(rx.input(type="email"), as_child=True),
+                name=field_name,
+            ),
+            on_submit=EmailState.on_submit,
+        )
+
+    email_form("email")
+    # A dynamic field name could resolve to "email" at runtime.
+    email_form(Var(_js_expr="dynamic_name", _var_type=str))
+    with pytest.raises(EventHandlerValueError) as excinfo:
+        email_form("wrong_field")
+    assert str(excinfo.value) == (
+        "Form field mismatch for on_submit handler "
+        "`test_on_submit_typed_dict_accepts_form_field_name.<locals>.EmailState"
+        ".on_submit`.\n\n"
+        "The handler expects form data matching `EmailData` with required fields:\n"
+        '  - "email"\n\n'
+        "Fields missing from the form:\n"
+        '  - "email"\n\n'
+        "Matching fields present in the form:\n"
+        '  - "(none)"\n\n'
+        "Hint: Add controls with matching static `name` values, or make the "
+        "TypedDict fields optional."
+    )
 
 
 def test_on_submit_accepts_typed_dict_with_unresolvable_field_types():
