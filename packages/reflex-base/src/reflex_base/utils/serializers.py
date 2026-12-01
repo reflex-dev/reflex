@@ -47,6 +47,15 @@ _REGISTRY_VALUE = TypeVar("_REGISTRY_VALUE")
 _CACHE_VALUE = TypeVar("_CACHE_VALUE")
 
 
+class _CacheInfo(NamedTuple):
+    """Cache statistics matching ``functools.lru_cache``."""
+
+    hits: int
+    misses: int
+    maxsize: int | None
+    currsize: int
+
+
 class _WeakTypeCache(Generic[_CACHE_VALUE]):
     """Unbounded type-keyed cache that lets unreferenced classes be collected."""
 
@@ -60,6 +69,8 @@ class _WeakTypeCache(Generic[_CACHE_VALUE]):
         self._cache: weakref.WeakKeyDictionary[type, _CACHE_VALUE] = (
             weakref.WeakKeyDictionary()
         )
+        self._hits = 0
+        self._misses = 0
         functools.update_wrapper(self, func)
 
     def __call__(self, type_: type) -> _CACHE_VALUE:
@@ -72,17 +83,39 @@ class _WeakTypeCache(Generic[_CACHE_VALUE]):
             The cached or newly computed value.
         """
         try:
-            return self._cache[type_]
+            cached = self._cache[type_]
         except TypeError:
+            self._misses += 1
             return self._func(type_)
         except KeyError:
+            self._misses += 1
             value = self._func(type_)
             self._cache[type_] = value
             return value
+        self._hits += 1
+        return cached
+
+    def cache_info(self) -> _CacheInfo:
+        """Return cache hit, miss, maxsize, and current-size statistics.
+
+        Returns:
+            A named tuple of cache statistics.
+        """
+        return _CacheInfo(self._hits, self._misses, None, len(self._cache))
+
+    def cache_parameters(self) -> dict[str, Any]:
+        """Return the cache configuration parameters.
+
+        Returns:
+            Dictionary matching ``functools.cache`` parameters.
+        """
+        return {"maxsize": None, "typed": False}
 
     def cache_clear(self) -> None:
-        """Clear all cached entries."""
+        """Clear all cached entries and reset hit/miss counters."""
         self._cache.clear()
+        self._hits = 0
+        self._misses = 0
 
 
 deserializers = {

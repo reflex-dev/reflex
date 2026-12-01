@@ -1071,11 +1071,20 @@ def test_serializer_caches_do_not_evict_above_128_types():
     )
 
     try:
+        for fn in cached_fns:
+            fn.cache_clear()
+            assert fn.cache_parameters() == {"maxsize": None, "typed": False}
+            assert fn.cache_info() == (0, 0, None, 0)
+
         for cls in record_types:
             assert serializers.serialize(cls(1), get_type=True) == ({"x": 1}, dict)
         for cls in date_types:
             assert serializers.get_serializer(cls) is serializers.serialize_datetime
             assert serializers.get_serializer_type(cls) is str
+
+        assert serializers.get_serializer.cache_info() == (0, 300, None, 300)
+        assert serializers.get_serializer_type.cache_info() == (0, 150, None, 150)
+        assert serializers._dataclass_serializer.cache_info() == (0, 150, None, 150)
 
         with (
             mock.patch.object(
@@ -1097,9 +1106,14 @@ def test_serializer_caches_do_not_evict_above_128_types():
 
         assert find_spy.call_count == 0
         assert fields_spy.call_count == 0
+        assert serializers.get_serializer.cache_info() == (2, 300, None, 300)
+        assert serializers.get_serializer_type.cache_info() == (1, 150, None, 150)
+        assert serializers._dataclass_serializer.cache_info() == (1, 150, None, 150)
     finally:
         for fn in cached_fns:
             fn.cache_clear()
+        for fn in cached_fns:
+            assert fn.cache_info() == (0, 0, None, 0)
 
 
 def test_serializer_caches_do_not_retain_temporary_classes():
