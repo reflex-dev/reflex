@@ -22,7 +22,6 @@ from __future__ import annotations
 import enum
 from collections.abc import Sequence
 from hashlib import md5
-from typing import TYPE_CHECKING
 
 from reflex_base.components.component import BaseComponent, Component
 from reflex_base.constants import EventTriggers
@@ -32,9 +31,6 @@ from reflex_base.utils.imports import ImportVar
 from reflex_base.vars import VarData
 from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.sequence import ArrayVar
-
-if TYPE_CHECKING:
-    from reflex_base.plugins.compiler import PageContext
 
 
 class MemoizationStrategy(enum.Enum):
@@ -180,9 +176,7 @@ def _var_data_key(data: VarData | None) -> tuple | None:
     )
 
 
-def fix_event_triggers_for_memo(
-    component: Component, page_context: PageContext
-) -> Component:
+def fix_event_triggers_for_memo(component: Component) -> Component:
     """Return a component whose event triggers reference memoized ``useCallback``s.
 
     Replaces each (non-lifecycle) event-trigger value with a ``Var`` naming a
@@ -191,8 +185,6 @@ def fix_event_triggers_for_memo(
 
     Args:
         component: The component whose event triggers to memoize.
-        page_context: The active page context (unused; retained for API
-            compatibility with downstream callers).
 
     Returns:
         Either ``component`` (when nothing needed rewriting) or a new frozen

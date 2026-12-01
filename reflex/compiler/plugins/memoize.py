@@ -626,7 +626,7 @@ class MemoizeStatefulPlugin(Plugin):
             The wrapper instance, or ``None`` if the component's render is
             empty and has no meaningful tag, or it reads a reserved name.
         """
-        comp = fix_event_triggers_for_memo(comp, page_context)
+        comp = fix_event_triggers_for_memo(comp)
         if _is_structural_memoization_child(comp):
             # A loop seals its subtree, so give each descendant with hooks of
             # its own a wrapper that is called inside the loop body.

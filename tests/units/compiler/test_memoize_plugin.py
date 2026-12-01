@@ -1252,7 +1252,7 @@ def test_passthrough_memo_definitions_are_not_shared_globally(monkeypatch) -> No
     monkeypatch.setattr(
         memoize_plugin,
         "fix_event_triggers_for_memo",
-        lambda comp, page_context: comp,
+        lambda comp: comp,
     )
 
     def fake_create_passthrough_component_memo(
