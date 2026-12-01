@@ -2096,14 +2096,19 @@ class App(MiddlewareMixin, LifespanMixin):
             and any(tag.install for tag in tags)
         }
         frontend_packages = get_config().frontend_packages
-        # An unpinned import of a package pinned elsewhere would make the
-        # package manager also fetch it by name, so only the pin is installed.
-        pinned = {
-            i.rpartition("@")[0]
-            for i in (*page_imports, *frontend_packages)
-            if "@" in i
+        name = js_runtimes._extract_package_name
+        # A package frontend_packages pins installs only by that pin, and an
+        # import of a package pinned elsewhere only by a pin: the package
+        # manager would also fetch any other specifier, and of two pins keep
+        # whichever came first.
+        config_pins = {name(i) for i in frontend_packages if name(i) != i}
+        pinned = config_pins | {name(i) for i in page_imports if name(i) != i}
+        page_imports = {
+            i
+            for i in page_imports
+            if i in frontend_packages
+            or name(i) not in (pinned if name(i) == i else config_pins)
         }
-        page_imports = {i for i in page_imports if i not in pinned}
 
         filtered_frontend_packages = []
         for package in frontend_packages:
