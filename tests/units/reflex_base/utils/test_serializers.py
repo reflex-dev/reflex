@@ -1,10 +1,13 @@
 """Tests for reflex_base.utils.serializers."""
 
+import dataclasses
+import datetime
 import gc
 import json
 import subprocess
 import sys
 import weakref
+from unittest import mock
 
 import pytest
 from reflex_base.utils import serializers
@@ -1053,3 +1056,66 @@ def test_serialize_sqlalchemy_transient_unloaded_relationship():
     assert "children" in inspect(parent).unloaded
 
     assert serialize(parent) == {"id": None, "children": []}
+
+
+def test_serializer_caches_do_not_evict_above_128_types():
+    """Live types remain cached past 128 distinct types without re-scanning."""
+    record_types = [
+        dataclasses.make_dataclass(f"ManyRecord{i}", [("x", int)]) for i in range(150)
+    ]
+    date_types = [type(f"ManyDate{i}", (datetime.date,), {}) for i in range(150)]
+    cached_fns = (
+        serializers.get_serializer,
+        serializers.get_serializer_type,
+        serializers._dataclass_serializer,
+    )
+
+    try:
+        for cls in record_types:
+            assert serializers.serialize(cls(1), get_type=True) == ({"x": 1}, dict)
+        for cls in date_types:
+            assert serializers.get_serializer(cls) is serializers.serialize_datetime
+            assert serializers.get_serializer_type(cls) is str
+
+        with (
+            mock.patch.object(
+                serializers, "_find_serializer", wraps=serializers._find_serializer
+            ) as find_spy,
+            mock.patch.object(
+                dataclasses, "fields", wraps=dataclasses.fields
+            ) as fields_spy,
+        ):
+            assert serializers.serialize(record_types[0](1), get_type=True) == (
+                {"x": 1},
+                dict,
+            )
+            assert (
+                serializers.get_serializer(date_types[0])
+                is serializers.serialize_datetime
+            )
+            assert serializers.get_serializer_type(date_types[0]) is str
+
+        assert find_spy.call_count == 0
+        assert fields_spy.call_count == 0
+    finally:
+        for fn in cached_fns:
+            fn.cache_clear()
+
+
+def test_serializer_caches_do_not_retain_temporary_classes():
+    """Weak-key serializer caches allow temporary classes to be collected."""
+
+    def resolve_temporary_types() -> tuple[weakref.ref[type], weakref.ref[type]]:
+        temp_record = dataclasses.make_dataclass("TempRecord", [("x", int)])
+        temp_date = type("TempDate", (datetime.date,), {})
+
+        assert serializers.serialize(temp_record(1), get_type=True) == ({"x": 1}, dict)
+        assert serializers.get_serializer(temp_date) is serializers.serialize_datetime
+        assert serializers.get_serializer_type(temp_date) is str
+        return weakref.ref(temp_record), weakref.ref(temp_date)
+
+    record_ref, date_ref = resolve_temporary_types()
+    gc.collect()
+
+    assert record_ref() is None
+    assert date_ref() is None

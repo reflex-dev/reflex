@@ -20,7 +20,7 @@ from datetime import date, datetime, time, timedelta
 from enum import Enum
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Any, Literal, NamedTuple, TypeVar, get_type_hints, overload
+from typing import Any, Generic, Literal, NamedTuple, TypeVar, get_type_hints, overload
 from uuid import UUID
 
 from reflex_base.constants.colors import Color
@@ -44,6 +44,45 @@ _OPTIONAL_SERIALIZER_MODULES: dict[str, tuple[str, ...]] = {}
 
 SERIALIZED_FUNCTION = TypeVar("SERIALIZED_FUNCTION", bound=Serializer)
 _REGISTRY_VALUE = TypeVar("_REGISTRY_VALUE")
+_CACHE_VALUE = TypeVar("_CACHE_VALUE")
+
+
+class _WeakTypeCache(Generic[_CACHE_VALUE]):
+    """Unbounded type-keyed cache that lets unreferenced classes be collected."""
+
+    def __init__(self, func: Callable[[type], _CACHE_VALUE]) -> None:
+        """Initialize the weak-key cache wrapper.
+
+        Args:
+            func: Function computing the cached value for a type.
+        """
+        self._func = func
+        self._cache: weakref.WeakKeyDictionary[type, _CACHE_VALUE] = (
+            weakref.WeakKeyDictionary()
+        )
+        functools.update_wrapper(self, func)
+
+    def __call__(self, type_: type) -> _CACHE_VALUE:
+        """Look up or compute the cached value for ``type_``.
+
+        Args:
+            type_: The type to look up.
+
+        Returns:
+            The cached or newly computed value.
+        """
+        try:
+            return self._cache[type_]
+        except TypeError:
+            return self._func(type_)
+        except KeyError:
+            value = self._func(type_)
+            self._cache[type_] = value
+            return value
+
+    def cache_clear(self) -> None:
+        """Clear all cached entries."""
+        self._cache.clear()
 
 
 deserializers = {
@@ -163,7 +202,7 @@ def serializer(
     return wrapper
 
 
-@functools.cache
+@_WeakTypeCache
 def _dataclass_serializer(type_: type) -> Serializer | None:
     """Get the fallback serializer of a dataclass type.
 
@@ -312,7 +351,7 @@ def _find_serializer(
     return best
 
 
-@functools.cache
+@_WeakTypeCache
 def get_serializer(type_: type) -> Serializer | None:
     """Get the serializer for the type.
 
@@ -325,7 +364,7 @@ def get_serializer(type_: type) -> Serializer | None:
     return _find_serializer(type_, SERIALIZERS, _OPTIONAL_SERIALIZERS)
 
 
-@functools.cache
+@_WeakTypeCache
 def get_serializer_type(type_: type) -> type | None:
     """Get the converted type for the type after serializing.
 

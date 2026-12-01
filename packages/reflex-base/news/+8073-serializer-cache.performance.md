@@ -1,1 +1,1 @@
-Keep resolved serializers cached without a 128-entry LRU eviction limit so apps with many serialized types do not re-run the `issubclass` scan on subsequent state deltas.
+Keep resolved serializers weakly cached by type without a 128-entry LRU eviction limit so live apps with many serialized types do not re-run the `issubclass` scan on subsequent state deltas while temporary classes remain collectable.
