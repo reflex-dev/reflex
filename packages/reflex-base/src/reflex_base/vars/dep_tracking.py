@@ -296,6 +296,50 @@ class DependencyTracker:
                 instruction.argval
             )
 
+    def _load_fast_pair(self, instruction: dis.Instruction) -> None:
+        """Handle an instruction loading two locals (or storing one, loading one).
+
+        Every loaded name may be an inline-imported function that implies a
+        dependency, as for a single load. The first name of STORE_FAST_LOAD_FAST
+        is a store, not a load.
+
+        Args:
+            instruction: The dis instruction to process.
+        """
+        loaded = instruction.argval[instruction.opname == "STORE_FAST_LOAD_FAST" :]
+        for name in loaded:
+            if name in self.tracked_locals:
+                self._add_implicit_dependency(self.tracked_locals[name])
+        if instruction.argval[-1] in self.tracked_locals:
+            # The last loaded value is the top of the stack, so the next load
+            # instruction is an attribute of it.
+            self.top_of_stack = instruction.argval[-1]
+            self.scan_status = ScanStatus.GETTING_ATTR
+
+    def _track_load(
+        self, instruction: dis.Instruction, attr_base: ModuleType | None
+    ) -> None:
+        """Track a global, closure or module attribute load the scan has no state for.
+
+        The loaded name may be a function implying a dependency (e.g. a gettext
+        helper reading the active locale), or a module such a helper is then
+        loaded from (``pkg.mod.helper``).
+
+        Args:
+            instruction: A LOAD_GLOBAL, LOAD_DEREF, LOAD_ATTR or LOAD_METHOD.
+            attr_base: The module the previous instruction loaded, if any.
+        """
+        if instruction.opname in ("LOAD_ATTR", "LOAD_METHOD"):
+            if attr_base is not None:
+                self._track_ref(getattr(attr_base, instruction.argval, None))
+        elif self.scan_status == ScanStatus.SCANNING:
+            names = (
+                self._get_globals()
+                if instruction.opname == "LOAD_GLOBAL"
+                else self._get_closure()
+            )
+            self._track_ref(names.get(instruction.argval))
+
     def _track_ref(self, obj: object) -> None:
         """Track what a load resolved to: a helper implying a dependency, or a module.
 
@@ -574,31 +618,20 @@ class DependencyTracker:
                 "LOAD_FAST_BORROW_LOAD_FAST_BORROW",
                 "STORE_FAST_LOAD_FAST",
             ):
-                # Every loaded name (the first one is a store, not a load, in
-                # STORE_FAST_LOAD_FAST) may be an inline-imported function
-                # that implies a dependency, same as the single-load case.
-                loaded_from = 1 if instruction.opname == "STORE_FAST_LOAD_FAST" else 0
-                for name in instruction.argval[loaded_from:]:
-                    if name in self.tracked_locals:
-                        self._add_implicit_dependency(self.tracked_locals[name])
-                if instruction.argval[-1] in self.tracked_locals:
-                    # Double LOAD_FAST family instructions load multiple values onto the stack,
-                    # the last value in the argval list is the top of the stack.
-                    self.top_of_stack = instruction.argval[-1]
-                    self.scan_status = ScanStatus.GETTING_ATTR
+                self._load_fast_pair(instruction)
             elif self.scan_status == ScanStatus.GETTING_ATTR and instruction.opname in (
                 "LOAD_ATTR",
                 "LOAD_METHOD",
             ):
                 self.load_attr_or_method(instruction)
                 self.top_of_stack = None
-            elif attr_base is not None and instruction.opname in (
+            elif instruction.opname in (
                 "LOAD_ATTR",
                 "LOAD_METHOD",
+                "LOAD_GLOBAL",
+                "LOAD_DEREF",
             ):
-                # `pkg.mod.helper(...)`: walk the attribute chain off a module
-                # so a module-qualified helper reference is detected too.
-                self._track_ref(getattr(attr_base, instruction.argval, None))
+                self._track_load(instruction, attr_base)
             elif instruction.opname == "LOAD_CONST" and isinstance(
                 instruction.argval, CodeType
             ):
@@ -614,19 +647,6 @@ class DependencyTracker:
                         _seen=self._seen,
                     )
                 )
-            elif (
-                instruction.opname in ("LOAD_GLOBAL", "LOAD_DEREF")
-                and self.scan_status == ScanStatus.SCANNING
-            ):
-                # A referenced global or closure-captured name may be a function
-                # that implies a dependency (e.g. a gettext helper reading the
-                # active locale), or a module such a helper is then loaded from.
-                names = (
-                    self._get_globals()
-                    if instruction.opname == "LOAD_GLOBAL"
-                    else self._get_closure()
-                )
-                self._track_ref(names.get(instruction.argval))
             elif instruction.opname == "IMPORT_NAME":
                 if instruction.argval is None:
                     continue
