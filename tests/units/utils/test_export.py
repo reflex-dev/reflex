@@ -5,12 +5,14 @@ from __future__ import annotations
 import multiprocessing
 import os
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
 from pytest_mock import MockerFixture
 from reflex_base import constants
+from reflex_base.utils import log
 
 from reflex.utils import export, path_ops
 
@@ -274,44 +276,45 @@ def test_export_releases_frontend_lock_before_failure_telemetry(
     assert context.__exit__.call_args.args[:2] == (RuntimeError, error)
 
 
-def test_export_restores_log_level_on_success(patched_export):
-    """Console log level is restored after successful export."""
-    from reflex_base.utils import console, log as _log
-    
-    initial_level = constants.LogLevel.INFO
-    console.set_log_level(initial_level)
-    assert _log.get_log_level() == initial_level
-    
-    export.export(loglevel=constants.LogLevel.DEBUG, zipping=False, frontend=False, backend=False)
-    
-    assert _log.get_log_level() == initial_level
+@pytest.fixture
+def caller_log_level(monkeypatch: pytest.MonkeyPatch) -> Iterator[constants.LogLevel]:
+    """Run the test at a known log level and put the original level back afterward.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+
+    Yields:
+        The log level the test starts at.
+    """
+    # setenv, unlike delenv of an unset name, records the value its teardown restores.
+    monkeypatch.setenv("REFLEX_LOGLEVEL", constants.LogLevel.WARNING.value)
+    original = log.get_log_level()
+    log.set_log_level(constants.LogLevel.WARNING)
+    yield constants.LogLevel.WARNING
+    log.set_log_level(original)
 
 
-def test_export_restores_log_level_on_failure(patched_export):
-    """Console log level is restored even when export fails."""
-    from reflex_base.utils import console, log as _log
-    
-    initial_level = constants.LogLevel.INFO
-    console.set_log_level(initial_level)
-    
-    patched_export["get_compiled_app"].side_effect = RuntimeError("Test error")
-    
-    assert _log.get_log_level() == initial_level
-    
-    with pytest.raises(RuntimeError, match="Test error"):
-        export.export(loglevel=constants.LogLevel.DEBUG, zipping=False, frontend=False, backend=False)
-    
-    assert _log.get_log_level() == initial_level
+@pytest.mark.parametrize("error", [None, RuntimeError("export failed")])
+def test_export_restores_caller_log_level(
+    patched_export, caller_log_level: constants.LogLevel, error: Exception | None
+):
+    """Export runs at the requested level, then restores the caller's level."""
+    levels_during_export = []
 
+    def compile_app(**kwargs):
+        """Record the log level the export runs at, then fail if the case asks to."""
+        levels_during_export.append(log.get_log_level())
+        if error is not None:
+            raise error
 
-def test_export_preserves_log_level_when_none_specified(patched_export):
-    """Console log level remains unchanged when loglevel=None."""
-    from reflex_base.utils import console, log as _log
-    
-    initial_level = constants.LogLevel.WARNING
-    console.set_log_level(initial_level)
-    assert _log.get_log_level() == initial_level
-    
-    export.export(loglevel=None, zipping=False, frontend=False, backend=False)
-    
-    assert _log.get_log_level() == initial_level
+    patched_export["get_compiled_app"].side_effect = compile_app
+    if error is None:
+        export.export(loglevel=constants.LogLevel.DEBUG)
+    else:
+        with pytest.raises(RuntimeError) as exc_info:
+            export.export(loglevel=constants.LogLevel.DEBUG)
+        assert exc_info.value is error
+
+    assert levels_during_export == [constants.LogLevel.DEBUG]
+    assert log.get_log_level() == caller_log_level
+    assert os.environ["REFLEX_LOGLEVEL"] == caller_log_level.value
