@@ -6,6 +6,7 @@ import asyncio
 import dataclasses
 import functools
 import inspect
+import json
 import logging
 import sys
 import warnings
@@ -39,6 +40,7 @@ from reflex_base.utils.form import form_data_as_dict, transform_form_data
 from reflex_base.utils.format import format_event_handler
 from reflex_base.utils.serializers import deserializers
 from reflex_base.utils.types import is_non_string_sequence
+from reflex_base.vars import Var
 
 logger = logging.getLogger(__name__)
 
@@ -347,8 +349,13 @@ def _decode_event_callback(value: dict) -> EventSpec:
 
     try:
         # Bind by the registered handler's parameter names, never by forwarding
-        # arbitrary keys to the JavaScript callback generator.
-        spec = registered.handler(**payload)
+        # arbitrary keys to the JavaScript callback generator. Values are bound
+        # as JSON so browser data is never parsed as Var markup; escaping "<"
+        # keeps it out of the markup parser when call_script embeds the callback.
+        spec = registered.handler(**{
+            key: Var(_js_expr=json.dumps(arg).replace("<", "\\u003c"))
+            for key, arg in payload.items()
+        })
     except TypeError as exc:
         msg = f"Invalid bound arguments for event callback {name!r}."
         raise _InvalidEventCallbackError(msg) from exc

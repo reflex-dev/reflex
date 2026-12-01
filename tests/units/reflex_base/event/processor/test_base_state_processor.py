@@ -2558,6 +2558,32 @@ def test_prepare_event_payload_restores_only_registered_callback_arguments():
         assert error.value.args == (message,)
 
 
+def test_event_callback_binds_browser_strings_as_data():
+    """A string bound by the browser stays data and is never parsed as Var markup."""
+
+    class MarkupState(BaseState):
+        @event
+        def save(self, prefix: str, result: str):
+            """Accept a prefix and the eventual callback result.
+
+            Args:
+                prefix: The bound prefix.
+                result: The response from the browser.
+            """
+
+    name = format_event_handler(MarkupState.event_handlers["save"])
+    markup = "<reflex.Var>hello</reflex.Var>"
+    callback = _transform_event_arg(
+        {"name": name, "payload": {"prefix": markup}}, EventSpec
+    )
+    assert callback._to_event().payload == {"prefix": markup}
+    script_args = dict(rx.call_script("1", callback=callback)._to_event().payload)
+    assert script_args["callback"] == (
+        f'(_result) => {{addEvents([ReflexEvent("{name}", '
+        '{prefix:"\\u003creflex.Var>hello\\u003c/reflex.Var>",result:_result})])}'
+    )
+
+
 def test_prepare_event_payload_falls_back_to_form_data_dict(caplog):
     """When an arg cannot be transformed, form data still arrives as a dict."""
 
