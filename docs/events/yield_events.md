@@ -153,7 +153,9 @@ can be passed to a React prop that expects an async callback. See
 - Events are still events, not values: a backend event, event handler, or a list of them is queued, and a frontend-only event like `rx.redirect` is sent to the browser to run. A list that mixes events with other values raises a `TypeError`, and so does a coroutine the handler did not await.
 - An empty list is a value, not an empty list of events.
 - An `async` generator cannot `return` a value; `yield` the last one instead.
+- A value of a type Reflex has no serializer for arrives as `null`. Convert it to a supported type, or register a serializer with `rx.serializer`.
 - The stream ends when the handler finishes. It does not include values from the events the handler chains, and does not wait for them.
+- The stream resolves together with the handler's last state changes, before the backend saves the state. If the save then fails, for example because a Redis lock expired, the backend reports the error but the stream has already resolved.
 - A handler run with `await` from another handler gives its value to that handler, not to the frontend.
 - When the handler is cancelled, the stream ends normally with the values sent so far. When the connection drops before the handler finishes, the stream rejects.
 - In production, a rejected stream says only "Contact the website administrator."; the details are in the backend logs.
