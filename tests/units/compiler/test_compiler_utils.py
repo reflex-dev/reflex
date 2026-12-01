@@ -11,7 +11,10 @@ from typing import Annotated, Literal, TypedDict
 import pytest
 from reflex_base import constants
 from reflex_base.components.component import Component
-from reflex_base.components.memo import create_passthrough_component_memo
+from reflex_base.components.memo import (
+    create_component_memo,
+    create_passthrough_component_memo,
+)
 from reflex_base.registry import RegistrationContext
 from reflex_components_core.base.fragment import Fragment
 from reflex_components_core.base.script import Script
@@ -897,3 +900,17 @@ def test_document_root_literalizes_component_prop_ids():
     assert "ref_prop_probe" not in str(result.render())
     assert script._get_all_hooks()
     assert "ref_prop_probe" in str(head.render())
+
+
+def test_standalone_memo_emission_applies_app_style(monkeypatch) -> None:
+    """A standalone memo, like the hydrate fallback, is styled when it is emitted."""
+    monkeypatch.setattr(utils, "_app_style", lambda: {rx.heading: {"color": "green"}})
+    with RegistrationContext.ensure_context().fork():
+        definition = create_component_memo(rx.heading("Loading"), "hydrate_fallback")
+        compiled, _ = utils.compile_experimental_component_memo(definition)
+
+    assert compiled["render"] == {
+        "name": "RadixThemesHeading",
+        "props": ['css:({ ["color"] : "green" })'],
+        "children": [{"contents": '"Loading"'}],
+    }

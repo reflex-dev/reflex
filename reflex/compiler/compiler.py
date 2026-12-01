@@ -1478,9 +1478,9 @@ def compile_app(
     hydrate_fallback = app._resolve_hydrate_fallback()
     hydrate_fallback_export = None
     if hydrate_fallback is not None:
-        hydrate_fallback._add_style_recursive(app.style)
         # Compile the fallback through the memo pipeline so it lands in its own
-        # JS module; root.jsx then re-exports it as HydrateFallback.
+        # JS module, styled at emission; root.jsx then re-exports it as
+        # HydrateFallback.
         hydrate_fallback_definition = create_component_memo(
             hydrate_fallback, "hydrate_fallback"
         )
