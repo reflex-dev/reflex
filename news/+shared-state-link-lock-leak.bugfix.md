@@ -1,0 +1,1 @@
+Fixed a hang with `rx.SharedState`: an event cancelled or failing while taking the locks of its linked states no longer leaves the locks it already took held. With the in-memory state manager this blocked every client linked to that token until restart; the disk and Redis managers freed the lock only later, through garbage collection or lock expiry.
