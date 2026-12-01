@@ -499,6 +499,10 @@ def pricing():
     return rx.heading(_("Pricing"))  # "Preise" on /de/pricing
 ```
 
+Without URL routing, one route serves every locale, so the page function runs
+in none: `gettext` there returns the source text, as does a page's `title` or
+`description`. Use `rx.t` for the text of such a page.
+
 A `@rx.memo` component is compiled once for all locales, outside any page:
 use `rx.t` inside it, or pass the translated text and `localized_url` links in
 as props. A part every page of a locale shows the same way, such as a footer,
