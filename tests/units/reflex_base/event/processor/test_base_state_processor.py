@@ -5897,12 +5897,20 @@ async def test_request_with_an_invalid_return_fails_after_its_delta(
         future = await processor.enqueue(
             token, Event.from_event_type(MixedReturnState.handler())[0], request_id="r"
         )
-        with pytest.raises(TypeError, match="must only return/yield"):
+        with pytest.raises(TypeError) as raised:
             await future
 
+    message = (
+        "Your handler test_request_with_an_invalid_return_fails_after_its_delta."
+        "<locals>.MixedReturnState.handler must only return/yield: None, Events or"
+        " other EventHandlers referenced by their class (i.e. using `type(self)` or"
+        " other class references), or a result value; not events mixed with other"
+        " values, nor coroutines it did not await. Returned events of types"
+        " <class 'str'>, <class 'reflex_base.event.EventHandler'>."
+    )
+    assert str(raised.value) == message
     records = _records(wire_log, "r")
-    assert len(records) == 1
-    assert records[0]["error"].startswith("TypeError: ")
+    assert records == [{"id": "r", "error": f"TypeError: {message}"}]
     error_at = wire_log.index(("result", records[0]))
     key = f"value{FIELD_MARKER}"
     assert any(
