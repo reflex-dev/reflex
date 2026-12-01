@@ -6,8 +6,12 @@ from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+from reflex_base.event.context import EventContext
+from reflex_base.registry import RegistrationContext
+from reflex_base.session import SessionToken
 
 import reflex as rx
+from reflex.istate.manager.token import BaseStateToken
 from reflex.istate.shared import (
     SharedStateBaseInternal,
     _do_update_other_tokens,
@@ -58,7 +62,8 @@ def _mock_app(token_manager) -> tuple[Mock, list[str]]:
     modified_tokens: list[str] = []
 
     @asynccontextmanager
-    async def modify_state(token, previous_dirty_vars=None):
+    async def modify_state(token, previous_dirty_vars=None, *, session_token):
+        assert session_token is SessionToken.SYSTEM
         modified_tokens.append(token.ident)
         yield Mock()
 
@@ -134,6 +139,75 @@ async def test_no_fan_out_without_linked_clients():
             pass
 
     do_update.assert_not_called()
+
+
+async def test_modify_linked_states_releases_locks_when_cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context: RegistrationContext,
+    mock_root_event_context: EventContext,
+):
+    """Cancelling an event waiting on a linked lock frees the ones it took.
+
+    Waiting for a second linked token's lock is where a superseded or
+    disconnected event gets cancelled; the first token's lock must not leak,
+    or every client linked to that token hangs on it.
+
+    Args:
+        monkeypatch: Restore root metadata changed by defining shared states.
+        clean_registration_context: Isolate the temporary shared state classes.
+        mock_root_event_context: Provides the memory state manager.
+    """
+    links = State.get_fields()["_reflex_internal_links"]
+    monkeypatch.setattr(links, "default", links.default)
+    monkeypatch.setattr(links, "default_factory", links.default_factory)
+    monkeypatch.setattr(
+        State, "_always_dirty_substates", State._always_dirty_substates.copy()
+    )
+
+    class HeldState(rx.SharedState):
+        value: int = 0
+
+    class ContendedState(rx.SharedState):
+        value: int = 0
+
+    held_token = BaseStateToken(ident="held", cls=HeldState)
+    contended_token = BaseStateToken(ident="contended", cls=ContendedState)
+    state_manager = mock_root_event_context.state_manager
+    context_token = EventContext.set(mock_root_event_context)
+    try:
+        root_state = State.get_root_state()(_reflex_internal_init=True)
+        original_held = await root_state.get_state(HeldState)
+        held_parent = original_held.parent_state
+        assert held_parent is not None
+        await root_state.get_state(ContendedState)
+        root_state._reflex_internal_links = {
+            HeldState.get_full_name(): held_token.ident,
+            ContendedState.get_full_name(): contended_token.ident,
+        }
+        shared_base = root_state.substates[SharedStateBaseInternal.get_name()]
+        assert isinstance(shared_base, SharedStateBaseInternal)
+
+        async def run_event():
+            async with shared_base._modify_linked_states():
+                pytest.fail("The event must not run without its linked states.")
+
+        async with state_manager.modify_state(contended_token):
+            event = asyncio.create_task(run_event())
+            done, _ = await asyncio.wait({event}, timeout=0.1)
+            # The held token is patched in and the event waits on the contended lock.
+            assert not done
+            assert held_parent.substates[HeldState.get_name()] is not original_held
+            event.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await event
+
+        assert held_parent.substates[HeldState.get_name()] is original_held
+        assert shared_base._exit_stack is None
+        assert shared_base._held_locks is None
+        async with asyncio.timeout(1), state_manager.modify_state(held_token):
+            pass
+    finally:
+        EventContext.reset(context_token)
 
 
 class PatchRoot(BaseState):

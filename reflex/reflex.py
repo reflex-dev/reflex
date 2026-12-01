@@ -20,6 +20,7 @@ import click
 from reflex_base import constants
 from reflex_base.config import get_config, reload_config
 from reflex_base.environment import environment
+from reflex_base.session import ensure_secret_key
 from reflex_base.utils import console, log, supervisor
 from reflex_base.utils.process_tree import (
     descendant_pids,
@@ -292,6 +293,15 @@ def _init(
 
     # Validate the app name.
     app_name = prerequisites.validate_app_name(name)
+    if not constants.Config.FILE.exists() and os.path.lexists(app_name):
+        # The app's code goes there and init rewrites its imports, so stop
+        # before anything is written.
+        logger.error(
+            f"Cannot initialize {app_name}: {app_name} already exists in this "
+            "directory. Move it aside, or pass --name to choose another app name."
+        )
+        raise SystemExit(1)
+
     console.rule(f"[bold]Initializing {app_name}")
 
     # Check prerequisites.
@@ -697,6 +707,10 @@ def _run(
 
     # Set env mode in the environment
     environment.REFLEX_ENV_MODE.set(env)
+
+    if running_mode.has_backend():
+        # Backend workers and reloads inherit the environment, so they share one key.
+        ensure_secret_key()
 
     # Preview serves a real (but readable) frontend bundle: disable JS/CSS
     # minification by default for readable output and to speed up rebuilds.
