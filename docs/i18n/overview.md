@@ -132,6 +132,12 @@ class DashboardState(rx.State):
         return _("You have {n} new messages").format(n=self.unread)
 ```
 
+The computed var may also call `gettext` through a helper function of your
+app's package, such as `def status_label(status): return _(status)`. A helper
+from another package is not followed: call `gettext` in the computed var
+itself, or declare the dependency with
+`@rx.var(deps=[rx.i18n.I18nState.locale])`.
+
 You can also translate at the moment you produce a one-off message, such as in
 an event handler:
 

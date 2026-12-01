@@ -59,6 +59,36 @@ def get_cell_value(cell: CellType) -> Any:
         return CellEmpty
 
 
+def _closure_vars(func: FunctionType) -> dict[str, Any]:
+    """Get the closure of a function, with unbound values omitted.
+
+    Args:
+        func: The function.
+
+    Returns:
+        The var names and values in the closure of the function.
+    """
+    return {
+        var_name: value
+        for var_name, cell in zip(
+            func.__code__.co_freevars, func.__closure__ or (), strict=False
+        )
+        if (value := get_cell_value(cell)) is not CellEmpty
+    }
+
+
+def _top_package(namespace: dict[str, Any]) -> str:
+    """Get the top-level package of the module owning a global namespace.
+
+    Args:
+        namespace: A function's globals.
+
+    Returns:
+        The first component of the module's name.
+    """
+    return namespace.get("__name__", "").partition(".")[0]
+
+
 class ScanStatus(enum.Enum):
     """State of the dis instruction scanning loop."""
 
@@ -146,6 +176,9 @@ class DependencyTracker:
     # code object (comprehension, lambda), which carries neither itself.
     _globals: dict[str, Any] | None = dataclasses.field(default=None)
     _closure: dict[str, Any] | None = dataclasses.field(default=None)
+    # Code of the helper functions already followed, shared by the nested
+    # scans, so a helper that calls itself is scanned once.
+    _seen: set[CodeType] = dataclasses.field(default_factory=set)
 
     INVALID_NAMES: ClassVar[list[str]] = ["parent_state", "substates", "get_substate"]
 
@@ -278,6 +311,11 @@ class DependencyTracker:
     def _add_implicit_dependency(self, obj: object) -> None:
         """Record an implied dependency if ``obj`` is a registered function.
 
+        A plain function of the getter's own top-level package is followed into
+        its body, so a registered function it calls (e.g. gettext in an app's
+        own helper) is found too. A library's functions are not followed: a
+        library registers its own.
+
         Args:
             obj: The object a load instruction resolved to (may be anything).
         """
@@ -288,6 +326,10 @@ class DependencyTracker:
         except TypeError:
             return  # unhashable objects can't be registered functions
         if provider is None:
+            if isinstance(obj, FunctionType) and _top_package(
+                obj.__globals__
+            ) == _top_package(self._get_globals()):
+                self._follow_helper(obj)
             return
         dep_var = provider()
         if dep_var is None:
@@ -296,6 +338,33 @@ class DependencyTracker:
         if var_data is None or not var_data.state:
             return
         self.dependencies.setdefault(var_data.state, set()).add(var_data.field_name)
+
+    def _follow_helper(self, helper: FunctionType) -> None:
+        """Merge the dependencies a plain function's body implies.
+
+        The body is scanned as a code object, so its first argument is not
+        taken for the state. A body the scan cannot read (e.g. a relative
+        import inside it) implies nothing, as before helpers were followed,
+        and leaves the getter's own dependencies intact.
+
+        Args:
+            helper: A function the getter references.
+        """
+        code = helper.__code__
+        if code in self._seen:
+            return
+        self._seen.add(code)
+        try:
+            tracker = type(self)(
+                func=code,
+                state_cls=self.state_cls,
+                _globals=helper.__globals__,
+                _closure=_closure_vars(helper),
+                _seen=self._seen,
+            )
+        except Exception:
+            return
+        self._merge_deps(tracker)
 
     def _get_globals(self) -> dict[str, Any]:
         """Get the globals of the function.
@@ -315,15 +384,7 @@ class DependencyTracker:
         """
         if isinstance(self.func, CodeType):
             return self._closure or {}
-        return {
-            var_name: get_cell_value(cell)
-            for var_name, cell in zip(
-                self.func.__code__.co_freevars,  # pyright: ignore[reportAttributeAccessIssue]
-                self.func.__closure__ or (),
-                strict=False,
-            )
-            if get_cell_value(cell) is not CellEmpty
-        }
+        return _closure_vars(cast(FunctionType, self.func))
 
     def handle_getting_state(self, instruction: dis.Instruction) -> None:
         """Handle bytecode analysis when `get_state` was called in the function.
@@ -550,6 +611,7 @@ class DependencyTracker:
                         tracked_locals=self.tracked_locals,
                         _globals=self._get_globals(),
                         _closure=self._get_closure(),
+                        _seen=self._seen,
                     )
                 )
             elif (
