@@ -116,11 +116,10 @@ async def _patch_state(
             )
             linked_state.dirty_vars.update(linked_state.computed_vars)
             linked_state._mark_dirty()
-        # Apply the updates into the existing state tree for rehydrate.
+        # Recompute what reads the router for this client's tree. The router
+        # itself is unchanged, so it stays out of the delta.
         root_state = original_state._get_root_state()
-        root_state.dirty_vars.update(ROUTER_VARS)
-        root_state.dirty_vars.add(ROUTER_DATA)
-        root_state._mark_dirty()
+        root_state._mark_dirty_computed_vars((*ROUTER_VARS, ROUTER_DATA))
         # The delta is discarded: it is only resolved to refresh computed vars,
         # so its values must not count as sent to the client.
         with _suppress_delta_recording():
