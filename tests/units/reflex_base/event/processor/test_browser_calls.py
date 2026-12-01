@@ -45,7 +45,7 @@ def grace_expired(grace_period: float) -> str:
     """
     return (
         "The browser tab did not reconnect to this backend worker within "
-        f"browser_call_grace_period ({grace_period} seconds), so the script's "
+        f"browser_call_grace_period ({grace_period} s), so the script's "
         "result is lost: the tab was closed, lost its connection for longer, or "
         "reconnected to another backend worker, which cannot pass the result "
         "on. Catch BrowserDisconnectedError where the user may close the tab, "
@@ -301,8 +301,8 @@ async def test_call_times_out():
     with pytest.raises(TimeoutError) as exc_info:
         await calls.call(TOKEN, P1, EVENT, 0.01, Browser().emit)
     assert str(exc_info.value) == (
-        "The browser did not return a result for `_call_script` within 0.01 "
-        "seconds. If the script needs longer, pass a longer `timeout=` to the call (or "
+        "The browser did not return a result for `_call_script` within 0.01 s. "
+        "If the script needs longer, pass a longer `timeout=` to the call (or "
         "`timeout=None` to wait without a limit) or raise `browser_call_timeout` "
         "in rxconfig.py; if it returns a promise, make sure the promise settles."
     )

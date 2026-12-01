@@ -216,7 +216,7 @@ Each error below gives its exact message, with the values of an example call, an
     nested objects and arrays.``
   - ``The browser sent a result the backend cannot read (...). The page runs a frontend built for another version of
     Reflex: rebuild the frontend (restart `reflex run`, or export the app again) and reload the page.``
-- `TimeoutError`: ``The browser did not return a result for `_call_script` within 30.0 seconds. If the script needs longer,
+- `TimeoutError`: ``The browser did not return a result for `_call_script` within 30.0 s. If the script needs longer,
   pass a longer `timeout=` to the call (or `timeout=None` to wait without a limit) or raise `browser_call_timeout` in
   rxconfig.py; if it returns a promise, make sure the promise settles.``
 - `BrowserDisconnectedError`, a `ConnectionError`: the tab cannot return the result.
@@ -227,7 +227,7 @@ Each error below gives its exact message, with the values of an example call, an
     the page runs a frontend built by an older version of Reflex, which cannot return a result. Rebuild the frontend
     (restart `reflex run`, or export the app again) and reload the page. ``
   - After the grace period: ``The browser tab did not reconnect to this backend worker within
-    browser_call_grace_period (5.0 seconds), so the script's result is lost: the tab was closed, lost its connection for
+    browser_call_grace_period (5.0 s), so the script's result is lost: the tab was closed, lost its connection for
     longer, or reconnected to another backend worker, which cannot pass the result on. Catch BrowserDisconnectedError
     where the user may close the tab, raise `browser_call_grace_period` in rxconfig.py if connections drop for longer,
     and with several backend workers route each tab to one worker (sticky sessions).``

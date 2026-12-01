@@ -108,8 +108,8 @@ class BrowserCalls:
             except TimeoutError:
                 msg = (
                     f"The browser did not return a result for `{event.name}` "
-                    f"within {timeout} seconds. If the script needs longer, pass "
-                    "a longer `timeout=` to the call (or `timeout=None` to wait "
+                    f"within {timeout} s. If the script needs longer, pass a "
+                    "longer `timeout=` to the call (or `timeout=None` to wait "
                     "without a limit) or raise `browser_call_timeout` in "
                     "rxconfig.py; if it returns a promise, make sure the "
                     "promise settles."
@@ -183,9 +183,9 @@ class BrowserCalls:
 
         Its tab may reconnect to this worker within it, and its results then
         still arrive; a tab that reconnects to another worker sends its result
-        there, and this worker never hears of it. A refused connect disconnects it again without restarting the grace
-        period: a tab whose connects keep failing would otherwise hold its
-        calls forever.
+        there, and this worker never hears of it. A refused connect disconnects
+        it again without restarting the grace period: a tab whose connects keep
+        failing would otherwise hold its calls forever.
 
         Args:
             token: The disconnected client token.
@@ -195,7 +195,7 @@ class BrowserCalls:
             return
         msg = (
             "The browser tab did not reconnect to this backend worker within "
-            f"browser_call_grace_period ({grace_period} seconds), so the script's "
+            f"browser_call_grace_period ({grace_period} s), so the script's "
             "result is lost: the tab was closed, lost its connection for longer, "
             "or reconnected to another backend worker, which cannot pass the "
             "result on. Catch BrowserDisconnectedError where the user may close "

@@ -629,7 +629,7 @@ def test_await_call_script(call_script: AppHarness, call_script_page: Page):
         ),
         (
             "TimeoutError: The browser did not return a result for `_call_script` "
-            "within 0.5 seconds. If the script needs longer, pass a longer `timeout=` "
+            "within 0.5 s. If the script needs longer, pass a longer `timeout=` "
             "to the call (or `timeout=None` to wait without a limit) or raise "
             "`browser_call_timeout` in rxconfig.py; if it returns a promise, make "
             "sure the promise settles."
@@ -730,7 +730,7 @@ def test_awaited_call_fails_when_the_tab_stays_away_past_the_grace_period(
     expect(call_script_page.locator("#awaited")).to_have_value(
         "BrowserDisconnectedError: The browser tab did not reconnect to this "
         "backend worker within browser_call_grace_period "
-        f"({GRACE_PERIOD} seconds), so the script's result is lost: the tab was "
+        f"({GRACE_PERIOD} s), so the script's result is lost: the tab was "
         "closed, lost its connection for longer, or reconnected to another "
         "backend worker, which cannot pass the result on. Catch "
         "BrowserDisconnectedError where the user may close the tab, raise "
