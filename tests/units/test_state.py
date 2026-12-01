@@ -8525,7 +8525,7 @@ def test_dynamic_is_deprecated(caplog: pytest.LogCaptureFixture) -> None:
 
     assert _deprecation_warnings(caplog) == [
         (
-            "@rx.dynamic has been deprecated in version 0.11.1. It has no replacement. "
+            "@rx.dynamic has been deprecated. "
             "It will be completely removed in 1.0. (<location>)"
         )
     ]

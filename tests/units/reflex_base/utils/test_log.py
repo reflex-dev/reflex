@@ -429,6 +429,47 @@ def test_deprecate_json_extras(monkeypatch, capsys):
     assert record["kind"] == "deprecation"
 
 
+@pytest.mark.parametrize(
+    ("reason", "deprecation_version", "expected"),
+    [
+        (
+            "",
+            "0.1.0",
+            "Feature has been deprecated in version 0.1.0. It will be completely removed in 1.0.",
+        ),
+        (
+            "Use x.",
+            "",
+            "Feature has been deprecated. Use x. It will be completely removed in 1.0.",
+        ),
+        ("", "", "Feature has been deprecated. It will be completely removed in 1.0."),
+    ],
+)
+def test_deprecate_omits_empty_reason_and_version(
+    monkeypatch, capsys, reason: str, deprecation_version: str, expected: str
+):
+    """An empty reason or deprecation version is left out of the message.
+
+    Args:
+        monkeypatch: pytest monkeypatch fixture.
+        capsys: pytest stdout/stderr capture fixture.
+        reason: The reason passed to the deprecation.
+        deprecation_version: The deprecation version passed to the deprecation.
+        expected: The message without its call-site suffix.
+    """
+    monkeypatch.setenv("REFLEX_LOG_JSON", "true")
+    log.configure()
+    log.deprecate(
+        feature_name="Feature",
+        reason=reason,
+        deprecation_version=deprecation_version,
+        removal_version="1.0",
+    )
+    out, _ = capsys.readouterr()
+    record = json.loads(out)
+    assert record["message"] == f"{expected} ({record['location']})"
+
+
 def test_timing_logs_at_debug(capsys):
     """The timing context manager emits a debug record with the duration."""
     log.set_log_level(LogLevel.DEBUG)

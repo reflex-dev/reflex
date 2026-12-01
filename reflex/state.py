@@ -3014,7 +3014,7 @@ def _load_events_for_page(
 if TYPE_CHECKING:
     from typing_extensions import deprecated
 
-    @deprecated("@rx.dynamic is deprecated and has no replacement")
+    @deprecated("@rx.dynamic is deprecated and will be removed in 1.0")
     def dynamic(func: Callable[[T], Component]) -> Callable[[], Component]:
         """Create a dynamically generated component from a state class (deprecated).
 
@@ -3039,8 +3039,6 @@ else:
         """
         console.deprecate(
             feature_name="@rx.dynamic",
-            reason="It has no replacement",
-            deprecation_version="0.11.1",
             removal_version="1.0",
         )
         number_of_parameters = len(inspect.signature(func).parameters)
