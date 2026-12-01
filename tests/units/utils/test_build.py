@@ -215,6 +215,37 @@ def test_zip_walks_external_directory_symlink_loop_once(tmp_path: Path):
         assert sorted(archive.namelist()) == ["a.py", "ext/b.py"]
 
 
+@pytest.mark.skipif(constants.IS_WINDOWS, reason="Requires directory symlinks")
+def test_zip_warns_when_second_symlink_reaches_archived_directory(
+    tmp_path: Path, mocker: MockerFixture
+):
+    """A second symlink to an already archived outside directory is skipped with a warning."""
+    root = tmp_path / "app"
+    root.mkdir()
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "mod.py").write_text("X = 1")
+    (root / "a_shared").symlink_to(shared, target_is_directory=True)
+    (root / "b_shared").symlink_to(shared, target_is_directory=True)
+    target = tmp_path / "backend.zip"
+    warn = mocker.patch("reflex.utils.build.console.warn")
+
+    build._zip(
+        component_name=constants.ComponentName.BACKEND,
+        target=target,
+        root_directory=root.resolve(),
+        exclude_venv_directories=True,
+    )
+
+    with zipfile.ZipFile(target) as archive:
+        (archived_name,) = archive.namelist()
+    archived_link = archived_name.split("/")[0]
+    skipped_link = "b_shared" if archived_link == "a_shared" else "a_shared"
+    warn.assert_called_once_with(
+        f"Skipping directory {skipped_link}, already archived as {archived_link}"
+    )
+
+
 @pytest.mark.skipif(constants.IS_WINDOWS, reason="Requires symlinks")
 def test_zip_skips_looping_file_symlink_with_warning(
     tmp_path: Path, mocker: MockerFixture

@@ -121,7 +121,7 @@ def _zip(
             excluded_file_ids.add((stat.st_dev, stat.st_ino))
 
     files_to_zip: list[Path] = []
-    visited_directory_ids: set[tuple[int, int]] = set()
+    visited_directories: dict[tuple[int, int], Path] = {}
     # Traverse the root directory in a top-down manner. In this traversal order,
     # we can modify the dirs list in-place to remove directories we don't want to include.
     for directory_path, subdirectories_names, subfiles_names in os.walk(
@@ -130,10 +130,17 @@ def _zip(
         directory_path = Path(directory_path)
         directory_stat = directory_path.stat()
         directory_id = (directory_stat.st_dev, directory_stat.st_ino)
-        if directory_id in visited_directory_ids:
+        archived_path = visited_directories.get(directory_id)
+        if archived_path is not None:
             subdirectories_names.clear()
+            # A link back into an ancestor is a loop; skip it without warning.
+            if not directory_path.is_relative_to(archived_path):
+                console.warn(
+                    f"Skipping directory {directory_path.relative_to(root_directory)}, "
+                    f"already archived as {archived_path.relative_to(root_directory)}"
+                )
             continue
-        visited_directory_ids.add(directory_id)
+        visited_directories[directory_id] = directory_path
         # Modify the dirs in-place so excluded and hidden directories are skipped in next traversal.
         subdirectories_names[:] = [
             subdirectory_name
