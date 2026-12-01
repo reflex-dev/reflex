@@ -1,0 +1,1 @@
+String methods of an optional string var (`str | None`) holding `None`, such as `split(" ")`, `strip`, `lower` and `contains`, no longer crash the page: the var acts as an empty string, so `lower` gives `""` and `contains("a")` gives `False`. Concatenation with `+` and f-strings still render `None` as `null`.
