@@ -61,6 +61,8 @@ def _is_excluded_archive_path(
 ) -> bool:
     """Check whether an archive path has an excluded file identity.
 
+    Skips the stat call when nothing is excluded.
+
     Args:
         path: The path being considered for the archive.
         excluded_file_ids: Device and inode pairs that must be excluded.
@@ -68,6 +70,8 @@ def _is_excluded_archive_path(
     Returns:
         Whether the path refers to an excluded file or directory.
     """
+    if not excluded_file_ids:
+        return False
     stat = path.stat()
     return (stat.st_dev, stat.st_ino) in excluded_file_ids
 
@@ -118,11 +122,8 @@ def _zip(
             subdirectory_name
             for subdirectory_name in subdirectories_names
             if subdirectory_name not in directory_names_to_exclude
-            and (
-                not excluded_file_ids
-                or not _is_excluded_archive_path(
-                    directory_path / subdirectory_name, excluded_file_ids
-                )
+            and not _is_excluded_archive_path(
+                directory_path / subdirectory_name, excluded_file_ids
             )
             and not subdirectory_name.startswith(".")
             and (
@@ -140,8 +141,7 @@ def _zip(
         files_to_zip += [
             directory_path / subfile_name
             for subfile_name in subfiles_names
-            if not excluded_file_ids
-            or not _is_excluded_archive_path(
+            if not _is_excluded_archive_path(
                 directory_path / subfile_name, excluded_file_ids
             )
         ]
