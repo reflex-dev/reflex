@@ -104,18 +104,17 @@ class TextArea(RadixThemesComponent, elements.Textarea):
             return DebounceInput.create(super().create(*children, **props))
         return super().create(*children, **props)
 
-    def add_style(self):
-        """Add the style to the component.
+    def _post_init(self, *args, **kwargs):
+        """Move the padding to the inner textarea before the component freezes.
 
-        Returns:
-            The style of the component.
+        Args:
+            *args: The args to pass to the component.
+            **kwargs: The kwargs to pass to the component.
         """
-        added_style: dict[str, dict] = {}
-        added_style.setdefault("& textarea", {})
-        padding = self.style.get("padding")
-        if padding is not None:
-            added_style["& textarea"]["padding"] = padding
-        return added_style
+        super()._post_init(*args, **kwargs)
+        padding = self.style.pop("padding", None)
+        if padding is not None and "& textarea" not in self.style:
+            self.style["& textarea"] = {"padding": padding}
 
 
 text_area = TextArea.create
