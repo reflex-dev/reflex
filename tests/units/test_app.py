@@ -5990,6 +5990,36 @@ async def _disconnected(task: asyncio.Task[Any]) -> tuple[type[BaseException], s
 
 
 @pytest.mark.asyncio
+async def test_a_frontend_without_a_page_id_fails_browser_calls_at_once():
+    """A tab whose frontend predates awaited calls sends no page id, and a call to it fails at once.
+
+    That frontend runs the script but never sends its result back, so the call
+    would otherwise wait out its whole timeout.
+    """
+    namespace, processor = _namespace_with_browser_calls()
+    assert processor._root_context is not None
+    call_frontend = processor._root_context.call_frontend_impl
+    assert call_frontend is not None
+    async with processor:
+        await namespace.on_connect("sid1", BROWSER_CALL_ENVIRON, {})
+        emit = cast(AsyncMock, namespace.emit)
+        emit.reset_mock()
+        call = call_frontend(
+            ClientToken("tok"), Event(name="_call_script", payload={}), None
+        )
+        with pytest.raises(exceptions.BrowserDisconnectedError) as exc_info:
+            await asyncio.wait_for(call, 1)
+    assert str(exc_info.value) == (
+        "`_call_script` cannot run in the browser tab: the page runs a frontend "
+        "built by an older version of Reflex, which cannot return a result. "
+        "Rebuild the frontend (restart `reflex run`, or export the app again) "
+        "and reload the page."
+    )
+    emit.assert_not_awaited()
+    assert processor._browser_calls._futures == {}
+
+
+@pytest.mark.asyncio
 async def test_a_refused_reconnect_keeps_browser_calls_waiting_for_their_page():
     """A connect whose boot event fails counts as a disconnect for the tab's calls.
 

@@ -302,12 +302,9 @@ async def test_call_times_out():
         await calls.call(TOKEN, P1, EVENT, 0.01, Browser().emit)
     assert str(exc_info.value) == (
         "The browser did not return a result for `_call_script` within 0.01 "
-        "seconds. If the script needs longer, pass a longer `timeout=` to the "
-        "call (or `timeout=None` to wait without a limit) or raise "
-        "`browser_call_timeout` in rxconfig.py; if it returns a promise, make "
-        "sure the promise settles. A frontend built by an older version of "
-        "Reflex never returns a result: rebuild the frontend (restart `reflex "
-        "run`, or export the app again) and reload the page."
+        "seconds. If the script needs longer, pass a longer `timeout=` to the call (or "
+        "`timeout=None` to wait without a limit) or raise `browser_call_timeout` "
+        "in rxconfig.py; if it returns a promise, make sure the promise settles."
     )
     _assert_forgotten(calls)
 

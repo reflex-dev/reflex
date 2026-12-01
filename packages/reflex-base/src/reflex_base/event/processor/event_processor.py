@@ -235,7 +235,8 @@ class EventProcessor:
                     The value the browser sent back.
 
                 Raises:
-                    BrowserDisconnectedError: If the client is not connected to this backend.
+                    BrowserDisconnectedError: If the client is not connected to
+                        this backend, or runs a frontend that cannot return a result.
                 """
                 if (page := event_namespace._page_of(token)) is None:
                     msg = (
@@ -245,6 +246,16 @@ class EventProcessor:
                         "worker. Catch BrowserDisconnectedError where the tab may "
                         "be gone; with several backend workers, route each tab "
                         "to one worker (sticky sessions)."
+                    )
+                    raise BrowserDisconnectedError(msg)
+                # Only a frontend that returns results sends a page id.
+                if not page:
+                    msg = (
+                        f"`{event.name}` cannot run in the browser tab: the page "
+                        "runs a frontend built by an older version of Reflex, "
+                        "which cannot return a result. Rebuild the frontend "
+                        "(restart `reflex run`, or export the app again) and "
+                        "reload the page."
                     )
                     raise BrowserDisconnectedError(msg)
                 return await self._browser_calls.call(
