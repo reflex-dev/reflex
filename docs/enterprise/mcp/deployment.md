@@ -94,7 +94,12 @@ Override the store explicitly with `MCPPlugin(auth_store=...)` (or
 
 ## Signing key
 
-Each API token and MCP grant is bound to a
+```md alert warning
+# Changed in reflex-enterprise v0.9.14.
+Tokens and MCP grants issued by earlier versions stop verifying after the upgrade. Clients request a new token or re-run the authorization flow once.
+```
+
+Since reflex-enterprise v0.9.14, each API token and MCP grant is bound to a
 [signed Reflex session](/docs/api-routes/sessions/), signed with
 `REFLEX_SECRET_KEY`. Set the same key on every backend process. Without it,
 Reflex generates a temporary key, so a restart invalidates every stored token

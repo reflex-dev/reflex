@@ -530,9 +530,10 @@ and are referenced from every operation's `parameters` list.
 - **Configure Redis for multi-worker deployments.** The default in-process
   token store does not survive a restart and is not shared across workers, so
   clients would have to re-authenticate whenever they land on a different one.
-- **Set the same `REFLEX_SECRET_KEY` on every backend.** Each token is bound
-  to a signed Reflex session, so a process with a different or generated key
-  rejects it, even with Redis. See
+- **Set the same `REFLEX_SECRET_KEY` on every backend.** Since
+  reflex-enterprise v0.9.14, each token is bound to a signed Reflex session,
+  so a process with a different or generated key rejects it, even with Redis.
+  See
   [Signing key](/docs/enterprise/mcp/deployment/#signing-key).
 - **Handlers that return `rx.redirect(...)` work over the API**, but the
   redirect is emitted as a state delta rather than an HTTP 3xx — the client
