@@ -293,23 +293,30 @@ def _linked_trees() -> tuple[LinkedPatchRoot, LinkedPatchShared, LinkedPatchShar
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("full_delta", [False, True])
-async def test_linked_state_event_delta_omits_unchanged_router(full_delta: bool):
+@pytest.mark.parametrize(("full_delta", "counter"), [(False, 1), (True, 0)])
+async def test_linked_state_event_delta_omits_unchanged_router(
+    full_delta: bool, counter: int
+):
     """A linked-state event sends its change and router readers, not the router.
+
+    An event sets the counter. A link changes nothing, and sends the unchanged
+    counter because it sends all the vars of the linked state.
 
     Args:
         full_delta: Whether the patch links the state, sending all its vars.
+        counter: The counter the delta sends.
     """
     private_tree, private_state, linked_state = _linked_trees()
 
     async with _patch_state(private_state, linked_state, full_delta=full_delta):
-        linked_state.counter = 1
+        if not full_delta:
+            linked_state.counter = counter
         delta = await private_tree._get_resolved_delta()
 
     assert delta == {
         linked_state.get_full_name(): {
             "client_token" + FIELD_MARKER: "private",
-            "counter" + FIELD_MARKER: 1,
+            "counter" + FIELD_MARKER: counter,
         }
     }
 
