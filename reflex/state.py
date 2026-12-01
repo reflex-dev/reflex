@@ -3011,6 +3011,51 @@ def _load_events_for_page(
     ]
 
 
+def _dynamic(func: Callable[[T], Component]) -> Callable[[], Component]:
+    """Create a dynamically generated component from a state class (deprecated).
+
+    Args:
+        func: The function to generate the component.
+
+    Returns:
+        The dynamically generated component.
+
+    Raises:
+        DynamicComponentInvalidSignatureError: If the function does not have exactly one parameter or a type hint for the state class.
+    """
+    console.deprecate(
+        feature_name="@rx.dynamic",
+        removal_version="1.0",
+    )
+    number_of_parameters = len(inspect.signature(func).parameters)
+
+    func_signature = get_type_hints(func)
+
+    if "return" in func_signature:
+        func_signature.pop("return")
+
+    values = list(func_signature.values())
+
+    if number_of_parameters != 1:
+        msg = "The function must have exactly one parameter, which is the state class."
+        raise DynamicComponentInvalidSignatureError(msg)
+
+    if len(values) != 1:
+        msg = "You must provide a type hint for the state class in the function."
+        raise DynamicComponentInvalidSignatureError(msg)
+
+    state_class: type[T] = values[0]
+
+    def wrapper() -> Component:
+        from reflex_components_core.base.fragment import fragment
+
+        return fragment(state_class._evaluate(lambda state: func(state)))
+
+    return wrapper
+
+
+# A rebinding like `dynamic = deprecated(...)(_dynamic)` is not reported by
+# pyright, so the type checker sees a deprecated stub instead.
 if TYPE_CHECKING:
     from typing_extensions import deprecated
 
@@ -3024,48 +3069,7 @@ if TYPE_CHECKING:
         ...
 
 else:
-
-    def dynamic(func: Callable[[T], Component]) -> Callable[[], Component]:
-        """Create a dynamically generated component from a state class (deprecated).
-
-        Args:
-            func: The function to generate the component.
-
-        Returns:
-            The dynamically generated component.
-
-        Raises:
-            DynamicComponentInvalidSignatureError: If the function does not have exactly one parameter or a type hint for the state class.
-        """
-        console.deprecate(
-            feature_name="@rx.dynamic",
-            removal_version="1.0",
-        )
-        number_of_parameters = len(inspect.signature(func).parameters)
-
-        func_signature = get_type_hints(func)
-
-        if "return" in func_signature:
-            func_signature.pop("return")
-
-        values = list(func_signature.values())
-
-        if number_of_parameters != 1:
-            msg = "The function must have exactly one parameter, which is the state class."
-            raise DynamicComponentInvalidSignatureError(msg)
-
-        if len(values) != 1:
-            msg = "You must provide a type hint for the state class in the function."
-            raise DynamicComponentInvalidSignatureError(msg)
-
-        state_class: type[T] = values[0]
-
-        def wrapper() -> Component:
-            from reflex_components_core.base.fragment import fragment
-
-            return fragment(state_class._evaluate(lambda state: func(state)))
-
-        return wrapper
+    dynamic = _dynamic
 
 
 # sessionStorage key holding the ms timestamp of the last reload on error
