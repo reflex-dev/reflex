@@ -402,6 +402,9 @@ Apps whose Content Security Policy forbids `unsafe-eval` can use them.
   directory, and the frontend must be built where the package is, as
   `reflex export` does. A symbolic link in the package is read where the
   import names it, so the files it imports are found from there.
+- For an app that imports a module, the bundler reads every symbolic link in
+  `.web` where it is, not at its target, so such an app cannot use bun's
+  isolated linker (`linker = "isolated"` in `bunfig.toml`).
 - Reflex writes a type stub (`party.pyi`) next to the module when it compiles
   the app, so type checkers resolve the import.
 

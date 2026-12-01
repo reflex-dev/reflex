@@ -9,6 +9,7 @@ from typing import Literal
 from reflex_base import constants
 from reflex_base.config import Config, get_config
 from reflex_base.environment import environment
+from reflex_base.js.modules import _app_modules
 from reflex_base.plugins.embed import get_embed_plugin
 
 from reflex.compiler import templates
@@ -648,6 +649,7 @@ def _compile_vite_config(config: Config):
         sourcemap=environment.VITE_SOURCEMAP.get(),
         minify=environment.VITE_MINIFY.get(),
         allowed_hosts=config.vite_allowed_hosts,
+        preserve_symlinks=bool(_app_modules()),
     )
 
 
