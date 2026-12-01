@@ -5,7 +5,6 @@ import type { Options } from "options-types";
 import { type Shape } from "shape-types";
 import "./party.css";
 import message from "./message.txt?raw";
-import "./missing";
 
 export function celebrate(count: number) {
   confetti({ particleCount: count });

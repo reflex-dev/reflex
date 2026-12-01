@@ -837,7 +837,7 @@ def script_app(
     clean_registration_context._set_config(rx.Config(app_name="app"))
     monkeypatch.setattr(utils, "get_web_dir", lambda: tmp_path / ".web")
     monkeypatch.syspath_prepend(str(tmp_path))
-    report: dict = {"loops": []}
+    report: dict = {"loops": [], "missing": []}
     runs: list[list[Path]] = []
 
     def read_script_modules(paths: list[Path]) -> dict:
@@ -1137,6 +1137,34 @@ def test_compile_script_modules_rejects_a_link_loop(
     )
 
 
+def test_compile_script_modules_rejects_a_missing_import(
+    script_app: tuple[Path, dict, list[list[Path]]],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A relative import of a file that does not exist names the import and the fix.
+
+    Args:
+        script_app: the app package, the stand-in script's output and its runs.
+        monkeypatch: pytest monkeypatch fixture.
+    """
+    package, report, _ = script_app
+    party = package / "scripts" / "party.js"
+    _import_script_module(monkeypatch, "app.scripts.party", party, {"celebrate"})
+    report.update({
+        "modules": {str(party): _script_exports([party], ["celebrate"])},
+        "imports": {},
+        "errors": [],
+        "missing": [{"importer": str(party), "specifier": "./helpers.js"}],
+    })
+    with pytest.raises(ReflexRuntimeError) as error:
+        utils.compile_script_modules(_app_modules())
+    assert str(error.value) == (
+        f"The JavaScript file {party} imports './helpers.js', which names no file "
+        f"relative to {party.parent}, so the bundler cannot build it. Create the "
+        "file, or correct the path in the import."
+    )
+
+
 @pytest.mark.parametrize("linked", ["module", "import"])
 def test_compile_script_modules_reads_links_where_they_are(
     script_app: tuple[Path, dict, list[list[Path]]],
@@ -1302,7 +1330,7 @@ def test_read_script_modules(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     _write_stand_in(
         web_dir,
         "JSON.stringify({ format: 1, modules: {}, errors: [], loops: [],\n"
-        "  imports: { [process.cwd()]: process.argv.slice(2) } })",
+        "  missing: [], imports: { [process.cwd()]: process.argv.slice(2) } })",
     )
     paths = [Path("/app/a.js"), Path("/app/b.ts")]
     assert utils._read_script_modules(paths) == {
@@ -1311,6 +1339,7 @@ def test_read_script_modules(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         "imports": {str(web_dir): [str(path) for path in paths]},
         "errors": [],
         "loops": [],
+        "missing": [],
     }
     (web_dir / "script-modules.js").write_text(
         'process.stderr.write("Error: boom\\n"); process.exit(3);\n'
@@ -1335,20 +1364,26 @@ def test_read_script_modules(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         "JSON.stringify({ modules: {}, imports: {}, errors: [] })",
         "JSON.stringify({ format: 2, modules: {}, imports: {}, errors: [] })",
         # The right version, of another shape.
-        "JSON.stringify({ format: 1, modules: {}, imports: {}, loops: [] })",
-        "JSON.stringify({ format: 1, modules: {}, imports: {}, errors: [] })",
+        "JSON.stringify({ format: 1, modules: {}, imports: {}, loops: [], missing: [] })",
+        "JSON.stringify({ format: 1, modules: {}, imports: {}, errors: [], missing: [] })",
+        "JSON.stringify({ format: 1, modules: {}, imports: {}, errors: [], loops: [] })",
         (
             "JSON.stringify({ format: 1, imports: {}, errors: [], loops: [],\n"
-            '  modules: { "/app/a.js": { files: [1], functions: [], values: [],\n'
-            "    exportsAll: false } } })"
+            '  missing: [], modules: { "/app/a.js": { files: [1], functions: [],\n'
+            "    values: [], exportsAll: false } } })"
         ),
         (
             "JSON.stringify({ format: 1, modules: {}, imports: {}, loops: [],\n"
-            '  errors: [{ file: "/app/a.js", line: "3", column: 1, message: "" }] })'
+            '  missing: [], errors: [{ file: "/app/a.js", line: "3", column: 1,\n'
+            '    message: "" }] })'
         ),
         (
             "JSON.stringify({ format: 1, modules: {}, imports: {}, errors: [],\n"
-            '  loops: [{ importer: "/app/a.js", file: "/app/l/a.js" }] })'
+            '  missing: [], loops: [{ importer: "/app/a.js", file: "/app/l/a.js" }] })'
+        ),
+        (
+            "JSON.stringify({ format: 1, modules: {}, imports: {}, errors: [],\n"
+            '  loops: [], missing: [{ importer: "/app/a.js" }] })'
         ),
     ],
     ids=[
@@ -1357,9 +1392,11 @@ def test_read_script_modules(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         "format-2",
         "no-errors",
         "no-loops",
+        "no-missing",
         "file-not-a-string",
         "line-not-a-number",
         "loop-without-link",
+        "missing-without-specifier",
     ],
 )
 def test_read_script_modules_rejects_output_of_another_shape(
@@ -1417,6 +1454,7 @@ def test_read_script_modules_contract(tmp_path: Path, monkeypatch: pytest.Monkey
         {"file": str(broken), "line": 1, "column": 14, "message": "Unexpected token"}
     ]
     assert report["loops"] == []
+    assert report["missing"] == []
 
 
 def test_read_script_modules_reports_a_link_loop(
@@ -1454,7 +1492,28 @@ def test_read_script_modules_reports_a_link_loop(
         "loops": [
             {"importer": str(party), "file": str(link / "party.js"), "link": str(link)}
         ],
+        "missing": [],
     }
+
+
+def test_read_script_modules_reports_a_missing_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The real script reports a relative import of a file that does not exist.
+
+    Args:
+        tmp_path: pytest tmp_path fixture.
+        monkeypatch: pytest monkeypatch fixture.
+    """
+    _require_node(packages=True)
+    monkeypatch.setattr(
+        utils, "get_web_dir", lambda: constants.Templates.Dirs.WEB_TEMPLATE
+    )
+    party = tmp_path.resolve() / "party.js"
+    party.write_text('import "./missing.js";\nexport function go() {}\n')
+    assert utils._read_script_modules([party])["missing"] == [
+        {"importer": str(party), "specifier": "./missing.js"}
+    ]
 
 
 def test_link_directory(tmp_path: Path, windows_platform: bool):

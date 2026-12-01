@@ -119,6 +119,7 @@ test("lists each module's files, its exports, and what each script imports", asy
     },
     errors: [],
     loops: [],
+    missing: [],
   });
 });
 
@@ -182,6 +183,7 @@ test("reports a file that reaches itself again through a directory link", async 
     imports: { "party.js": [] },
     errors: [],
     loops: [{ importer: "party.js", file: "link/party.js", link: "link" }],
+    missing: [],
   });
 });
 
@@ -361,7 +363,9 @@ test("lists the packages a stylesheet imports", async () => {
     ].join("\n"),
     "local.css": "",
   });
-  const { modules, imports } = await readModules(directory, ["party.js"]);
+  const { modules, imports, missing } = await readModules(directory, [
+    "party.js",
+  ]);
   expect(modules["party.js"].files).toEqual([
     "party.js",
     "theme.css",
@@ -372,6 +376,34 @@ test("lists the packages a stylesheet imports", async () => {
     "theme.css": ["normalize.css", "bootstrap/dist/css/bootstrap.css"],
     "local.css": [],
   });
+  // The bundler fails on a relative `@import` of no file, and leaves a `url()`
+  // of no file for the browser.
+  expect(missing).toEqual([
+    { importer: "theme.css", specifier: "./missing.css" },
+  ]);
+});
+
+test("reports each relative import of a file that does not exist", async () => {
+  // The bundler fails on each: static, re-exported and dynamic.
+  const directory = writeFiles({
+    "party.js": [
+      'import "./gone.js";',
+      'import { a } from "./lib/nothing";',
+      'import "./here.js";',
+      'export * from "./absent.ts";',
+      'const later = () => import("./later.js");',
+      "export function go() {}",
+    ].join("\n"),
+    "here.js": "",
+  });
+  const { modules, missing } = await readModules(directory, ["party.js"]);
+  expect(modules["party.js"].files).toEqual(["party.js", "here.js"]);
+  expect(missing).toEqual([
+    { importer: "party.js", specifier: "./gone.js" },
+    { importer: "party.js", specifier: "./lib/nothing" },
+    { importer: "party.js", specifier: "./absent.ts" },
+    { importer: "party.js", specifier: "./later.js" },
+  ]);
 });
 
 test("reports the position of a file's first syntax error", async () => {

@@ -338,6 +338,13 @@ class _ScriptLinkLoop(TypedDict):
     link: str
 
 
+class _ScriptMissingImport(TypedDict):
+    """A relative import of a file that does not exist."""
+
+    importer: str
+    specifier: str
+
+
 class _ScriptModulesReport(TypedDict):
     """What ``script-modules.js`` prints."""
 
@@ -348,6 +355,7 @@ class _ScriptModulesReport(TypedDict):
     imports: dict[str, list[str]]
     errors: list[_ScriptSyntaxError]
     loops: list[_ScriptLinkLoop]
+    missing: list[_ScriptMissingImport]
 
 
 def _read_script_modules(paths: Sequence[Path]) -> _ScriptModulesReport:
@@ -358,8 +366,9 @@ def _read_script_modules(paths: Sequence[Path]) -> _ScriptModulesReport:
 
     Returns:
         Each module's files and exports, each script's and stylesheet's
-        imports, the first syntax error of each file, and each import of a
-        file that reaches itself again through a directory link.
+        imports, the first syntax error of each file, each import of a file
+        that reaches itself again through a directory link, and each relative
+        import of a file that does not exist.
 
     Raises:
         FileNotFoundError: If neither Node.js nor Bun is installed to run it.
@@ -518,8 +527,9 @@ def compile_script_modules(
         install.
 
     Raises:
-        ReflexRuntimeError: If a file does not parse, or reaches itself again
-            through a directory link, and as the checks this calls do, if
+        ReflexRuntimeError: If a file does not parse, imports a relative path
+            of no file, or reaches itself again through a directory link, and
+            as the checks this calls do, if
             Python uses a name a module does not export as a function, or a
             module reaches a file outside the app's package.
     """
@@ -540,6 +550,15 @@ def compile_script_modules(
             f"Syntax error at {error['file']}:{error['line']}:{error['column']}: "
             f"{error['message']}. Fix the code there: the app imports this file "
             "from Python, directly or through another JavaScript module."
+        )
+        raise ReflexRuntimeError(msg)
+    if report["missing"]:
+        missing = report["missing"][0]
+        importer = Path(missing["importer"])
+        msg = (
+            f"The JavaScript file {importer} imports {missing['specifier']!r}, "
+            f"which names no file relative to {importer.parent}, so the bundler "
+            "cannot build it. Create the file, or correct the path in the import."
         )
         raise ReflexRuntimeError(msg)
     if report["loops"]:
