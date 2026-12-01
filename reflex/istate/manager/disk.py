@@ -177,28 +177,17 @@ class StateManagerDisk(StateManager):
             self._next_disk_purge,
         ) = await run_in_thread(self._purge_expired_states)
 
-    def token_path(self, token: StateToken) -> Path:
+    def token_path(self, token: StateToken | str) -> Path:
         """Get the path for a token.
 
         Args:
-            token: The token to get the path for.
+            token: The state token or its string storage key.
 
         Returns:
             The path for the token.
         """
-        return self._state_file(str(token))
-
-    def _state_file(self, key: str) -> Path:
-        """Find the pickle file for a storage key.
-
-        Args:
-            key: The state storage key.
-
-        Returns:
-            The absolute path of its pickle file.
-        """
         return (
-            self.states_directory / f"{md5(key.encode()).hexdigest()}.pkl"
+            self.states_directory / f"{md5(str(token).encode()).hexdigest()}.pkl"
         ).absolute()
 
     async def load_state(self, token: StateToken[TOKEN_TYPE]) -> TOKEN_TYPE | None:
@@ -342,7 +331,7 @@ class StateManagerDisk(StateManager):
                 now = time.time()
                 for key in session_keys:
                     with contextlib.suppress(FileNotFoundError):
-                        os.utime(self._state_file(key), (now, now))
+                        os.utime(self.token_path(key), (now, now))
 
     def _is_locked(self, token: StateToken) -> bool:
         """Check whether a token's lock is currently held.
