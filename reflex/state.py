@@ -107,7 +107,7 @@ from reflex.istate.delta import (
 from reflex.istate.proxy import ImmutableMutableProxy as ImmutableMutableProxy
 from reflex.istate.proxy import MutableProxy
 from reflex.istate.storage import ClientStorageBase
-from reflex.utils import console, format, types
+from reflex.utils import console, format, telemetry, types
 from reflex.utils.exec import is_testing_env
 
 
@@ -2815,11 +2815,12 @@ class State(BaseState):
 def _report_hydration_error(
     errors: list[Exception],
 ) -> list[Event | EventSpec | event.EventCallback]:
-    """Pass the first error hydration recorded to the backend exception handler.
+    """Report the first error hydration recorded as the event processor reports an event's error.
 
     A var reading a raising var raises for the same cause, and hydration computes
     such vars again for its follow-up deltas, so one error is reported, as for an
-    event that raises.
+    event that raises. The error goes to telemetry and to the backend exception
+    handler; a handler that raises is logged, so that it cannot stop the page load.
 
     Args:
         errors: The errors of the computed vars hydration left out.
@@ -2829,7 +2830,15 @@ def _report_hydration_error(
     """
     if not errors:
         return []
-    handled = RegistrationContext.get().app.backend_exception_handler(errors[0])
+    telemetry.send_error(errors[0], context="backend")
+    try:
+        handled = RegistrationContext.get().app.backend_exception_handler(errors[0])
+    except Exception:
+        logger.exception(
+            "The backend exception handler raised while reporting a computed var "
+            "that hydration left out:"
+        )
+        return []
     if handled is None:
         return []
     return [*handled] if isinstance(handled, list) else [handled]
