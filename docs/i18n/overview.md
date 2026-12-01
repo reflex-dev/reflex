@@ -13,8 +13,9 @@ two kinds of text in an app:
 - **Dynamic content** — strings produced by your state (messages, formatted
   values), translated on the server with `gettext`.
 
-Only the visitor's active language is ever sent to the browser, so adding more
-locales does not bloat what each user downloads.
+Besides the default locale's catalog, which pages in it render from, only the
+visitor's active language is sent to the browser, so adding more locales does
+not bloat what each user downloads.
 
 ## Installation
 

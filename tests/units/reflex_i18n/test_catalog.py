@@ -55,6 +55,7 @@ def test_compile_index_module():
         '  "en": () => import("$/i18n/en.js"),\n'
         '  "de": () => import("$/i18n/de.js"),\n'
         "};\n"
+        'export * as defaultCatalog from "$/i18n/en.js";\n'
     )
 
 
@@ -207,6 +208,7 @@ def test_compile_index_emits_default_plural_expr():
         '  "en": () => import("$/i18n/en.js"),\n'
         '  "de": () => import("$/i18n/de.js"),\n'
         "};\n"
+        'export * as defaultCatalog from "$/i18n/en.js";\n'
     )
 
 

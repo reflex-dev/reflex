@@ -312,8 +312,10 @@ def compile_index_module(
 ) -> str:
     """Render the JS module describing the app's locales and catalog loaders.
 
-    The static ``import()`` map lets the bundler code-split one chunk per
-    locale, so clients only ever download the active language.
+    The ``import()`` map lets the bundler code-split one chunk per locale, so
+    clients download only the active language and the default one. The
+    default catalog is a static import, so a page in the default locale
+    renders translated from the start, prerendered HTML included.
 
     Args:
         config: The app's i18n configuration.
@@ -348,4 +350,5 @@ def compile_index_module(
         f"export const defaultPlural = (n) => Number({default_plural_expr});\n"
         f"export const localizedPaths = {json.dumps(page_paths or {})};\n"
         f"export const loaders = {{\n{loaders}\n}};\n"
+        f"export * as defaultCatalog from {json.dumps(f'$/i18n/{config.default_locale}.js')};\n"
     )

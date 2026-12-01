@@ -14,6 +14,7 @@ import { useHref, useLocation, useNavigate } from "react-router";
 import {
   cookieName,
   defaultAtRoot,
+  defaultCatalog,
   defaultLocale,
   defaultPlural,
   deployUrl,
@@ -319,6 +320,12 @@ export function I18nProvider({ children, onLocaleChange, serverLocale }) {
   // formatting and <html lang> change together: neither the source text nor a
   // mix of two languages shows while the catalog downloads.
   const shownLocale = loaded.locale ?? locale;
+  // Until a catalog has loaded, the default locale shows its bundled one, so a
+  // page in it is translated from the start, prerendered HTML included.
+  const catalog =
+    loaded.locale === undefined && locale === defaultLocale
+      ? defaultCatalog
+      : loaded.catalog;
 
   useEffect(() => {
     // With URL routing the routing wrap (on every page) owns <html lang>/dir.
@@ -365,7 +372,7 @@ export function I18nProvider({ children, onLocaleChange, serverLocale }) {
 
   return createElement(
     I18nContext.Provider,
-    { value: { locale: shownLocale, catalog: loaded.catalog, setLocale } },
+    { value: { locale: shownLocale, catalog, setLocale } },
     children,
   );
 }

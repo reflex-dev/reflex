@@ -111,6 +111,7 @@ def test_index_module_exports_routing_config():
         '  "de": () => import("$/i18n/de.js"),\n'
         '  "fr": () => import("$/i18n/fr.js"),\n'
         "};\n"
+        'export * as defaultCatalog from "$/i18n/en.js";\n'
     )
 
 
