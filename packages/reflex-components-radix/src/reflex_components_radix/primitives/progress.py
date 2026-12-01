@@ -33,15 +33,23 @@ class ProgressRoot(ProgressComponent):
         doc='Override theme radius for progress bar: "none" | "small" | "medium" | "large" | "full"'
     )
 
+    def _post_init(self, *args, **kwargs):
+        """Expose the radius as a data attribute.
+
+        Args:
+            *args: The args to pass to the component.
+            **kwargs: The kwargs to pass to the component.
+        """
+        super()._post_init(*args, **kwargs)
+        if self.radius is not None:
+            self.custom_attrs["data-radius"] = self.radius
+
     def add_style(self) -> dict[str, Any] | None:
         """Add style to the component.
 
         Returns:
             The style of the component.
         """
-        if self.radius is not None:
-            self.custom_attrs["data-radius"] = self.radius
-
         return {
             "position": "relative",
             "overflow": "hidden",
@@ -71,15 +79,23 @@ class ProgressIndicator(ProgressComponent):
         doc="The color scheme of the progress indicator."
     )
 
+    def _post_init(self, *args, **kwargs):
+        """Expose the color scheme as a data attribute.
+
+        Args:
+            *args: The args to pass to the component.
+            **kwargs: The kwargs to pass to the component.
+        """
+        super()._post_init(*args, **kwargs)
+        if self.color_scheme is not None:
+            self.custom_attrs["data-accent-color"] = self.color_scheme
+
     def add_style(self) -> dict[str, Any] | None:
         """Add style to the component.
 
         Returns:
             The style of the component.
         """
-        if self.color_scheme is not None:
-            self.custom_attrs["data-accent-color"] = self.color_scheme
-
         return {
             "background_color": color("accent", 9),
             "width": "100%",

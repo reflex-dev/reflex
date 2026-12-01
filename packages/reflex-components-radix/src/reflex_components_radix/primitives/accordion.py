@@ -61,8 +61,14 @@ class AccordionComponent(RadixPrimitiveComponent):
 
     variant: Var[LiteralAccordionVariant] = field(doc="The variant of the component.")
 
-    def add_style(self):
-        """Add style to the component."""
+    def _post_init(self, *args, **kwargs):
+        """Expose the color scheme and variant as data attributes.
+
+        Args:
+            *args: The args to pass to the component.
+            **kwargs: The kwargs to pass to the component.
+        """
+        super()._post_init(*args, **kwargs)
         if self.color_scheme is not None:
             self.custom_attrs["data-accent-color"] = self.color_scheme
         if self.variant is not None:
@@ -142,18 +148,25 @@ class AccordionRoot(AccordionComponent):
             "show_dividers",
         ]
 
+    def _post_init(self, *args, **kwargs):
+        """Expose the radius and the default classic variant as data attributes.
+
+        Args:
+            *args: The args to pass to the component.
+            **kwargs: The kwargs to pass to the component.
+        """
+        super()._post_init(*args, **kwargs)
+        if self.radius is not None:
+            self.custom_attrs["data-radius"] = self.radius
+        if self.variant is None:
+            self.custom_attrs["data-variant"] = "classic"
+
     def add_style(self):
         """Add style to the component.
 
         Returns:
             The style of the component.
         """
-        if self.radius is not None:
-            self.custom_attrs["data-radius"] = self.radius
-        if self.variant is None:
-            # The default variant is classic
-            self.custom_attrs["data-variant"] = "classic"
-
         style = {
             "border_radius": "var(--radius-4)",
             "box_shadow": f"0 2px 10px {color('black', 1, alpha=True)}",

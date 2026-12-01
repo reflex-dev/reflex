@@ -51,3 +51,23 @@ def test_progress_forwards_defaults_to_root_and_indicator() -> None:
         props = part._render().props
         assert props["value"]._js_expr == "0"
         assert props["max"]._js_expr == "100"
+
+
+def test_progress_data_attributes_are_set_at_creation() -> None:
+    """The data attributes come from the props, not from the style pass."""
+    component = progress(radius="small", color_scheme="blue")
+    indicator = component.children[0]
+    assert isinstance(indicator, ProgressIndicator)
+
+    assert {k: str(v) for k, v in component.custom_attrs.items()} == {
+        "data-radius": '"small"'
+    }
+    assert {k: str(v) for k, v in indicator.custom_attrs.items()} == {
+        "data-accent-color": '"blue"'
+    }
+
+    component._add_style_recursive({})
+
+    assert {k: str(v) for k, v in component.custom_attrs.items()} == {
+        "data-radius": '"small"'
+    }
