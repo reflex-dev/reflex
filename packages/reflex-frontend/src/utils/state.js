@@ -92,12 +92,12 @@ export const useRegisteredRef = (name) => {
  * An id built from state or a loop variable is only known when the event runs,
  * so the event carries it as `id` and the element is looked up by it: such an
  * id never names a registered ref, even one spelled the same.
- * @param {{ref?: any, id?: string}} payload The payload of the event.
+ * @param {{ref?: any, id?: string | null}} payload The payload of the event.
  * @returns The registered ref, a ref to the element with that id, or `ref`
  *     itself when no ref is registered under it.
  */
 const resolveRef = ({ ref, id }) => {
-  if (id !== undefined) {
+  if (id != null) {
     return { current: document.getElementById(id) };
   }
   return ref in refs ? refs[ref] : ref;
