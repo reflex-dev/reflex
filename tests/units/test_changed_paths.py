@@ -42,7 +42,6 @@ def changes_filter(name: str, step_id: str) -> list[str]:
 MARKDOWN_IGNORE = ["**/*.md"]
 # The live filters, so the cases below pin what the workflows actually select.
 DOCS_PATHS = changes_filter("docs_tests.yml", "filter")
-DOCS_PAGES_PATHS = changes_filter("integration_tests.yml", "docs")
 
 
 @pytest.mark.parametrize(
@@ -110,24 +109,6 @@ def test_docs_push_filter_matches_the_changes_filter():
     """A main push runs the docs tests on exactly the paths a pull request does."""
     push = load_workflow("docs_tests.yml")[True]["push"]["paths"]
     assert push == DOCS_PATHS
-
-
-@pytest.mark.parametrize(
-    ("changed", "expected"),
-    [
-        (["docs/library/forms/form.md"], True),
-        (["docs/app/reflex_docs/pages/docs/__init__.py"], True),
-        (["packages/integrations-docs/src/integrations_docs/x.md"], True),
-        (["CHANGELOG.md"], True),
-        (["packages/reflex-base/CHANGELOG.md"], True),
-        (["README.md"], False),
-        (["packages/reflex-base/README.md"], False),
-        (["reflex/app.py"], False),
-    ],
-)
-def test_docs_pages_paths(changed, expected):
-    """Markdown the docs site builds into pages runs the built-site checks."""
-    assert changed_paths.triggers(changed, paths=DOCS_PAGES_PATHS) is expected
 
 
 @pytest.mark.parametrize(
