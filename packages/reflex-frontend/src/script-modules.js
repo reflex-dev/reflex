@@ -22,6 +22,8 @@
  *     "loops": [{"importer", "file", "link"}]  each import of a file that
  *                                              reaches itself again, one
  *                                              directory link deeper
+ *     "missing": [{"importer", "specifier"}]  each relative import, or
+ *                                             stylesheet `@import`, of no file
  *   }
  *
  * Files are absolute paths, each by the path its import names, without
@@ -298,23 +300,27 @@ const readExports = (program, module) => {
 /**
  * Parse a script.
  * @param {string} file The script.
- * @returns {any} Its local references, imports and exports, and its first
- * syntax error, if it has one.
+ * @returns {any} Its local references, imports and exports, the relative
+ * imports of no file, and its first syntax error, if it has one.
  */
 const readScript = (file) => {
   const source = readFileSync(file, "utf-8");
   const { program, module, errors } = parseSync(file, source);
   const { specifiers, urls } = readImports(program, module);
+  const local = specifiers
+    .filter((specifier) => specifier.startsWith("."))
+    .map((specifier) => ({
+      specifier,
+      file: resolveImport(dirname(file), specifier),
+    }));
   const script = {
     references: [
-      ...specifiers
-        .filter((specifier) => specifier.startsWith("."))
-        .flatMap((specifier) => {
-          const reference = resolveImport(dirname(file), specifier);
-          return reference
-            ? [{ file: reference, read: !loadedAsIs(specifier) }]
-            : [];
-        }),
+      ...local
+        .filter(({ file }) => file)
+        .map(({ specifier, file }) => ({
+          file,
+          read: !loadedAsIs(specifier),
+        })),
       // A URL names its file exactly, without the extensions an import may omit.
       ...[...urls]
         .filter(([path]) => path.startsWith("."))
@@ -325,6 +331,9 @@ const readScript = (file) => {
         .filter(({ file }) => isFile(file)),
     ],
     imports: specifiers.filter((specifier) => !specifier.startsWith(".")),
+    missing: local
+      .filter(({ file }) => !file)
+      .map(({ specifier }) => specifier),
     exports: readExports(program, module),
     error: undefined,
   };
@@ -344,13 +353,16 @@ const readScript = (file) => {
  * Find the local files a stylesheet references with `@import` and `url(...)`,
  * and the packages it imports. Absolute paths, URLs, data URIs and fragments
  * are neither. Vite resolves an `@import` from the stylesheet first, so a bare
- * name with no file beside it, such as `normalize.css`, names a package.
+ * name with no file beside it, such as `normalize.css`, names a package, and
+ * a relative one names no file. A `url()` of no file is left for the browser.
  * @param {string} file The stylesheet.
- * @returns {{references: Reference[], imports: string[]}} The files and packages.
+ * @returns {{references: Reference[], imports: string[], missing: string[]}}
+ * The files, the packages, and the relative `@import`s of no file.
  */
 const readStylesheet = (file) => {
   const references = [];
   const imports = [];
+  const missing = [];
   const source = readFileSync(file, "utf-8").replace(CSS_COMMENT, "");
   for (const match of source.matchAll(CSS_REFERENCE)) {
     const reference = match[1] ?? match[2] ?? match[3];
@@ -358,11 +370,11 @@ const readStylesheet = (file) => {
     const path = resolve(dirname(file), stripQuery(reference));
     if (isFile(path)) {
       references.push({ file: path, read: true });
-    } else if (match[0].startsWith("@import") && !reference.startsWith(".")) {
-      imports.push(reference);
+    } else if (match[0].startsWith("@import")) {
+      (reference.startsWith(".") ? missing : imports).push(reference);
     }
   }
-  return { references, imports };
+  return { references, imports, missing };
 };
 
 /**
@@ -472,10 +484,14 @@ for (const module of process.argv.slice(2)) {
 }
 const imports = {};
 const errors = [];
-for (const [file, { imports: specifiers, error }] of files) {
-  if (specifiers) imports[file] = specifiers;
-  if (error) errors.push(error);
+const missing = [];
+for (const [file, read] of files) {
+  if (read.imports) imports[file] = read.imports;
+  if (read.error) errors.push(read.error);
+  for (const specifier of read.missing ?? []) {
+    missing.push({ importer: file, specifier });
+  }
 }
 process.stdout.write(
-  JSON.stringify({ format: 1, modules, imports, errors, loops }),
+  JSON.stringify({ format: 1, modules, imports, errors, loops, missing }),
 );

@@ -45,7 +45,7 @@ _TYPE_MODULES = {
     "builtins": ("bool", "float", "str", "tuple"),
     "collections.abc": ("Mapping", "Sequence"),
     "typing": ("Any", "Literal", "overload"),
-    "reflex_base.event": ("EventCallback", "EventSpec"),
+    "reflex_base.event": ("EventCallback", "EventHandler", "EventSpec"),
     "reflex_base.vars.base": ("Var",),
 }
 _ALIASES = frozenset(f"_{name}" for names in _TYPE_MODULES.values() for name in names)
@@ -361,14 +361,14 @@ def _annotation(type_: JsonType, used: set[str]) -> str:
     return _value_or_var(type_, used)
 
 
-def _render_signature(name: str, signature: Signature, used: set[str]) -> str:
-    """Render one signature of an export as a ``def``.
+def _render_signature(signature: Signature, used: set[str]) -> str:
+    """Render one signature of an export as the ``__call__`` of its event handler.
 
     Arguments are positional-only, since JavaScript passes them by position,
-    so a parameter name that is not a Python identifier is renamed safely.
+    so a parameter name that is not a Python identifier, or is ``self``, is
+    renamed safely.
 
     Args:
-        name: The export name.
         signature: The signature.
         used: The names the stub uses, which this adds to.
 
@@ -390,7 +390,9 @@ def _render_signature(name: str, signature: Signature, used: set[str]) -> str:
     names = {
         parameter["name"]
         for parameter in parameters
-        if parameter["name"].isidentifier() and not keyword.iskeyword(parameter["name"])
+        if parameter["name"].isidentifier()
+        and not keyword.iskeyword(parameter["name"])
+        and parameter["name"] != "self"
     }
     params: list[str] = []
     rest = ""
@@ -407,10 +409,10 @@ def _render_signature(name: str, signature: Signature, used: set[str]) -> str:
             break
         default = " = ..." if index >= omittable else ""
         params.append(f"{param_name}: {annotation}{default}")
-    rendered = [*params, "/"] if params else []
+    rendered = ["self", *params, "/"] if params else ["self"]
     if rest:
         rendered.append(rest)
-    return f"def {name}({', '.join(rendered)}) -> {_use('EventSpec', used)}: ..."
+    return f"def __call__({', '.join(rendered)}) -> {_use('EventSpec', used)}: ..."
 
 
 def _importable(name: str) -> bool:
@@ -456,10 +458,13 @@ def _render_stub(
 ) -> str:
     """Render the stub of a module.
 
-    It declares the functions the module exports that Python can import. One
-    TypeScript has no signature for, such as one of unknown type or of a module
-    whose types could not be read, takes any arguments; one with several gets
-    an overload each.
+    It declares the functions the module exports that Python can import, each
+    an event handler, as it is at runtime, so it has the event actions, such as
+    ``debounce``. One with signatures is a private subclass of ``EventHandler``
+    whose ``__call__`` has them, an overload each if it has several; the
+    action returns that subclass, so the call stays typed. One TypeScript has
+    no signature for, such as one of unknown type or of a module whose types
+    could not be read, is an ``EventHandler``, whose call takes any arguments.
 
     Args:
         path: The module.
@@ -475,10 +480,8 @@ def _render_stub(
     for name in filter(_importable, functions):
         overloads = signatures.get(name, [])
         if not overloads:
-            any_ = _use("Any", used)
-            definitions.append(
-                f"def {name}(*args: {any_}) -> {_use('EventSpec', used)}: ..."
-            )
+            definitions.append(f"{name}: {_use('EventHandler', used)}")
+            continue
         # Parameters are positional-only, so overloads whose types are the same
         # in Python, whatever their names, are one: a type checker rejects the
         # second. The first is kept, as TypeScript tries overloads in order.
@@ -491,13 +494,16 @@ def _render_stub(
                 ]
             }
             unique.setdefault(
-                _render_signature(name, anonymous, used),
-                _render_signature(name, signature, used),
+                _render_signature(anonymous, used),
+                _render_signature(signature, used),
             )
+        # No export starts with "__", so the class's name is no export's.
+        definitions.append(f"class __{name}({_use('EventHandler', used)}):")
         for definition in unique.values():
             if len(unique) > 1:
-                definitions.append(f"@{_use('overload', used)}")
-            definitions.append(definition)
+                definitions.append(f"    @{_use('overload', used)}")
+            definitions.append(f"    {definition}")
+        definitions.append(f"{name}: __{name}")
     lines = [_HEADER.format(name=path.name), *_TOOL_DIRECTIVES]
     if definitions:
         lines.extend([*_render_imports(used), "", *definitions])

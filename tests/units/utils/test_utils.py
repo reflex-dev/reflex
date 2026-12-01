@@ -1,8 +1,10 @@
 import logging
 import os
+import sys
 import typing
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from types import ModuleType
 from typing import Any, List, Literal, NoReturn  # noqa: UP035
 
 import pytest
@@ -10,9 +12,12 @@ from packaging import version
 from pytest_mock import MockerFixture
 from reflex_base import constants
 from reflex_base.event import EventHandler
+from reflex_base.js.modules import _load_module
+from reflex_base.registry import RegistrationContext
 from reflex_base.utils.exceptions import ReflexError, SystemPackageMissingError
 from reflex_base.vars.base import Var
 
+import reflex as rx
 from reflex.environment import environment
 from reflex.plugins import RadixThemesPlugin
 from reflex.state import BaseState
@@ -1045,12 +1050,48 @@ def test_vite_config_template_pins_preview_host() -> None:
     assert 'host: "127.0.0.1",' in config
 
 
-def test_vite_config_template_preserves_symlinks() -> None:
-    """Vite resolves imports from the link to the app's package, not its target.
+_VITE_RESOLVE_ALIASES = (
+    '    mainFields: ["browser", "module", "jsnext"],\n'
+    "    alias: [\n"
+    "      {\n"
+    '        find: "$",\n'
+    '        replacement: fileURLToPath(new URL("./", import.meta.url)),\n'
+    "      },\n"
+    "      {\n"
+    '        find: "@",\n'
+    '        replacement: fileURLToPath(new URL("./public", import.meta.url)),\n'
+    "      },\n"
+    "    ],\n"
+)
+
+
+_VITE_PRESERVE_SYMLINKS = (
+    "    // utils/script_modules/<package> links to the app's package: its files\n"
+    "    // resolve their imports from there, so packages come from .web. Not\n"
+    "    // scoped to that link: Vite resolves stylesheet imports and dependencies\n"
+    "    // without plugins, so it applies to links in node_modules too.\n"
+    "    preserveSymlinks: true,\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("preserve_symlinks", "resolve_tail"),
+    [(False, ""), (True, _VITE_PRESERVE_SYMLINKS)],
+    ids=["without-modules", "with-modules"],
+)
+def test_vite_config_template_preserves_symlinks(
+    preserve_symlinks: bool, resolve_tail: str
+) -> None:
+    """Vite resolves imports from the link to the app's package only when asked.
 
     The app's JavaScript modules are read through
     ``utils/script_modules/<package>``, so their npm imports resolve from
-    ``.web/node_modules``.
+    ``.web/node_modules``. Without them, Vite resolves links as it does by
+    default, which a package manager that links its packages needs.
+
+    Args:
+        preserve_symlinks: Whether the app imports a JavaScript module.
+        resolve_tail: The end of the ``resolve`` block.
     """
     from reflex.compiler import templates as compiler_templates
 
@@ -1060,26 +1101,44 @@ def test_vite_config_template_preserves_symlinks() -> None:
         force_full_reload=False,
         experimental_hmr=False,
         sourcemap=False,
+        preserve_symlinks=preserve_symlinks,
     )
     assert config.partition("\n  resolve: {\n")[2] == (
-        '    mainFields: ["browser", "module", "jsnext"],\n'
-        "    alias: [\n"
-        "      {\n"
-        '        find: "$",\n'
-        '        replacement: fileURLToPath(new URL("./", import.meta.url)),\n'
-        "      },\n"
-        "      {\n"
-        '        find: "@",\n'
-        '        replacement: fileURLToPath(new URL("./public", import.meta.url)),\n'
-        "      },\n"
-        "    ],\n"
-        "    // utils/script_modules/<package> links to the app's package: its files\n"
-        "    // resolve their imports from there, so packages come from .web. Not\n"
-        "    // scoped to that link: Vite resolves stylesheet imports and dependencies\n"
-        "    // without plugins, so it applies to links in node_modules too.\n"
-        "    preserveSymlinks: true,\n"
-        "  },\n"
-        "}));"
+        _VITE_RESOLVE_ALIASES + resolve_tail + "  },\n}));"
+    )
+
+
+def test_compile_vite_config_preserves_symlinks_for_script_modules(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context: RegistrationContext,
+) -> None:
+    """Only an app that imports a JavaScript module gets ``preserveSymlinks``.
+
+    Args:
+        tmp_path: pytest tmp_path fixture.
+        monkeypatch: pytest monkeypatch fixture.
+        clean_registration_context: a fresh registry for the app's config.
+    """
+    config = rx.Config(app_name="app")
+    clean_registration_context._set_config(config)
+
+    def resolve_block() -> str:
+        """Compile the config, and get its ``resolve`` block to the end.
+
+        Returns:
+            The end of the config, from its ``resolve`` block.
+        """
+        return frontend_skeleton._compile_vite_config(config).partition(
+            "\n  resolve: {\n"
+        )[2]
+
+    assert resolve_block() == _VITE_RESOLVE_ALIASES + "  },\n}));"
+    module = ModuleType("app.party")
+    _load_module(module, tmp_path / "party.js")
+    monkeypatch.setitem(sys.modules, "app.party", module)
+    assert resolve_block() == (
+        _VITE_RESOLVE_ALIASES + _VITE_PRESERVE_SYMLINKS + "  },\n}));"
     )
 
 

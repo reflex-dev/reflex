@@ -772,6 +772,7 @@ def vite_config_template(
     prod_react: bool = False,
     warmup_routes: bool = False,
     react_compiler: bool = False,
+    preserve_symlinks: bool = False,
 ):
     """Template for vite.config.js.
 
@@ -788,6 +789,8 @@ def vite_config_template(
         warmup_routes: Pre-transform every route module when the dev server
             starts, so the first visit to a page does not wait on Vite.
         react_compiler: Enable React Compiler for generated components.
+        preserve_symlinks: Resolve imports from a link rather than its target,
+            for an app that imports JavaScript modules from Python.
 
     Returns:
         Rendered vite.config.js content as string.
@@ -798,6 +801,19 @@ def vite_config_template(
         allowed_hosts_line = f"\n    allowedHosts: {json.dumps(allowed_hosts)},"
     else:
         allowed_hosts_line = ""
+    # Only for an app that imports a module: a package manager that links its
+    # packages, as bun's isolated linker does, needs links resolved to their
+    # targets.
+    preserve_symlinks_str = (
+        """
+    // utils/script_modules/<package> links to the app's package: its files
+    // resolve their imports from there, so packages come from .web. Not
+    // scoped to that link: Vite resolves stylesheet imports and dependencies
+    // without plugins, so it applies to links in node_modules too.
+    preserveSymlinks: true,"""
+        if preserve_symlinks
+        else ""
+    )
     # Dev-only: prebundle the browser's React from React's production files
     # so the dev server renders with production React (no per-element dev
     # validation, no StrictMode double-render). This is scoped to the
@@ -1018,12 +1034,7 @@ export default defineConfig((config) => ({{
         find: "@",
         replacement: fileURLToPath(new URL("./public", import.meta.url)),
       }},
-    ],
-    // utils/script_modules/<package> links to the app's package: its files
-    // resolve their imports from there, so packages come from .web. Not
-    // scoped to that link: Vite resolves stylesheet imports and dependencies
-    // without plugins, so it applies to links in node_modules too.
-    preserveSymlinks: true,
+    ],{preserve_symlinks_str}
   }},
 }}));"""
 

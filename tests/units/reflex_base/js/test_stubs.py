@@ -32,9 +32,29 @@ IMPORTS = (
     "from builtins import str as _str, tuple as _tuple\n"
     "from typing import Any as _Any\n"
     "\n"
-    "from reflex_base.event import EventCallback as _EventCallback, EventSpec as _EventSpec\n"
+    "from reflex_base.event import EventCallback as _EventCallback, EventHandler as _EventHandler, EventSpec as _EventSpec\n"
     "from reflex_base.vars.base import Var as _Var\n"
 )
+
+
+def handler(name: str, *calls: str) -> str:
+    """Render the lines that declare an export as an event handler with typed calls.
+
+    Args:
+        name: The export.
+        calls: The parameters of each ``__call__`` after ``self``; two or more
+            are overloads.
+
+    Returns:
+        The export's private class and its annotation.
+    """
+    decorator = "    @_overload\n" if len(calls) > 1 else ""
+    methods = "".join(
+        f"{decorator}    def __call__(self{', ' * bool(params)}{params}) "
+        "-> _EventSpec: ...\n"
+        for params in calls
+    )
+    return f"class __{name}(_EventHandler):\n{methods}{name}: __{name}\n"
 
 
 # The functions of each fixture, as script-modules.js lists them for the compiler.
@@ -61,7 +81,8 @@ def _fixture_stub(name: str) -> str:
 def test_render_stub_from_jsdoc():
     """JSDoc types, an optional and a rest parameter, a type from a JSDoc import.
 
-    Untyped arguments are Any; an export of unknown type takes any arguments.
+    Untyped arguments are Any; an export of unknown type is a bare event
+    handler, whose call takes any arguments.
     """
     shape = '_Literal["circle", "square"]'
     assert _fixture_stub("jsdoc.js") == (
@@ -72,15 +93,23 @@ def test_render_stub_from_jsdoc():
         "from builtins import bool as _bool, float as _float, str as _str, tuple as _tuple\n"
         "from typing import Any as _Any, Literal as _Literal\n"
         "\n"
-        "from reflex_base.event import EventCallback as _EventCallback, EventSpec as _EventSpec\n"
+        "from reflex_base.event import EventCallback as _EventCallback, EventHandler as _EventHandler, EventSpec as _EventSpec\n"
         "from reflex_base.vars.base import Var as _Var\n"
         "\n"
-        f"def celebrate(count: {FLOAT}, elementId: {STR}, "
+        "class __celebrate(_EventHandler):\n"
+        f"    def __call__(self, count: {FLOAT}, elementId: {STR}, "
         "loud: _bool | _Var[_bool] = ..., /) -> _EventSpec: ...\n"
-        f"def many(*names: {STR}) -> _EventSpec: ...\n"
-        "def untyped(a: _Any, b: _Any, /) -> _EventSpec: ...\n"
-        "def anything(*args: _Any) -> _EventSpec: ...\n"
-        f"def draw(shape: {shape} | _Var[{shape}], /) -> _EventSpec: ...\n"
+        "celebrate: __celebrate\n"
+        "class __many(_EventHandler):\n"
+        f"    def __call__(self, *names: {STR}) -> _EventSpec: ...\n"
+        "many: __many\n"
+        "class __untyped(_EventHandler):\n"
+        "    def __call__(self, a: _Any, b: _Any, /) -> _EventSpec: ...\n"
+        "untyped: __untyped\n"
+        "anything: _EventHandler\n"
+        "class __draw(_EventHandler):\n"
+        f"    def __call__(self, shape: {shape} | _Var[{shape}], /) -> _EventSpec: ...\n"
+        "draw: __draw\n"
     )
 
 
@@ -101,23 +130,34 @@ def test_render_stub_from_typescript():
         "from collections.abc import Sequence as _Sequence\n"
         "from typing import Any as _Any, Literal as _Literal, overload as _overload\n"
         "\n"
-        "from reflex_base.event import EventCallback as _EventCallback, EventSpec as _EventSpec\n"
+        "from reflex_base.event import EventCallback as _EventCallback, EventHandler as _EventHandler, EventSpec as _EventSpec\n"
         "from reflex_base.vars.base import Var as _Var\n"
         "\n"
-        f"def pick(mode: {literal} | _Var[{literal}], "
-        f"maybe: _str | None | _Var[_str | None] | {HANDLER}, /) -> _EventSpec: ...\n"
-        "@_overload\n"
-        f"def overloaded(n: {FLOAT}, /) -> _EventSpec: ...\n"
-        "@_overload\n"
-        "def overloaded() -> _EventSpec: ...\n"
-        "def tupleRest(*args: _Any) -> _EventSpec: ...\n"
-        f"def defaultFirst(prefix: {STR}, count: {FLOAT}, /) -> _EventSpec: ...\n"
-        "def optionalItems("
-        f"pair: _Sequence[_str | None | _Var[_str | None] | {HANDLER}] "
-        "| _Var[_Sequence[_str | None]], "
-        f"picks: _Sequence[{picks} | _Var[{picks}]] | _Var[_Sequence[{picks}]], /) "
-        "-> _EventSpec: ...\n"
+        + handler(
+            "pick",
+            f"mode: {literal} | _Var[{literal}], "
+            f"maybe: _str | None | _Var[_str | None] | {HANDLER}, /",
+        )
+        + handler("overloaded", f"n: {FLOAT}, /", "")
+        + handler("tupleRest", "*args: _Any")
+        + handler("defaultFirst", f"prefix: {STR}, count: {FLOAT}, /")
+        + handler(
+            "optionalItems",
+            f"pair: _Sequence[_str | None | _Var[_str | None] | {HANDLER}] "
+            "| _Var[_Sequence[_str | None]], "
+            f"picks: _Sequence[{picks} | _Var[{picks}]] | _Var[_Sequence[{picks}]], /",
+        )
     )
+
+
+def test_type_checking_example_is_the_rendered_stub():
+    """``tests/type_checking/jsdoc.pyi`` is the stub Reflex renders for the jsdoc fixture.
+
+    The assert_type examples in ``tests/type_checking/js.py`` check that file,
+    so it must change with the renderer.
+    """
+    stub = Path(__file__).parents[3] / "type_checking" / "jsdoc.pyi"
+    assert stub.read_text(encoding="utf-8") == _fixture_stub("jsdoc.js")
 
 
 def test_render_stub_is_left_alone_by_ruff(tmp_path: Path):
@@ -184,33 +224,41 @@ def test_render_stub_maps_types_without_json_form_to_any():
         "from collections.abc import Mapping as _Mapping, Sequence as _Sequence\n"
         "from typing import Any as _Any, Literal as _Literal\n"
         "\n"
-        "from reflex_base.event import EventCallback as _EventCallback, EventSpec as _EventSpec\n"
+        "from reflex_base.event import EventCallback as _EventCallback, EventHandler as _EventHandler, EventSpec as _EventSpec\n"
         "from reflex_base.vars.base import Var as _Var\n"
         "\n"
-        "def aliased() -> _EventSpec: ...\n"
-        "def literals("
-        f"color: {color}, "
-        f"level: {var('_Literal[0, 1]')}, "
-        f"mode: {mode}, "
-        f"ratio: {FLOAT}, "
-        f"flag: {var('_Literal[True]')}, "
-        f"shape: {shape}, /) -> _EventSpec: ...\n"
-        "def containers("
-        f"names: {container('_Sequence[{}]', '_str', handler=True)}, "
-        f"pair: {container('_Sequence[{}]', '_float | _str', handler=True)}, "
-        f"empty: {var('_Sequence[_Any]')}, "
-        f"counts: {container('_Mapping[_str, {}]', '_float')}, "
-        f"options: {var('_Mapping[_str, _Any]')}, "
-        f"inline: {var('_Mapping[_str, _Any]')}, "
-        f"partial: {var('_Mapping[_str, _Any]')}, "
-        f"keyed: {var('_Mapping[_str, _Any]')}, "
-        f"nested: {container('_Sequence[{}]', '_str | None', handler=True)}, /) -> _EventSpec: ...\n"
-        "def noJsonForm(tags: _Any, lookup: _Any, big: _Any, later: _Any, "
-        "make: _Any, element: _Any, widget: _Any, anything: _Any, both: _Any, "
-        "either: _Any, /) "
-        "-> _EventSpec: ...\n"
-        f"def maybe(value: _str | None | _Var[_str | None] | {HANDLER} = ..., /, "
-        "*rest: _Any) -> _EventSpec: ...\n"
+        + handler("aliased", "")
+        + handler(
+            "literals",
+            f"color: {color}, "
+            f"level: {var('_Literal[0, 1]')}, "
+            f"mode: {mode}, "
+            f"ratio: {FLOAT}, "
+            f"flag: {var('_Literal[True]')}, "
+            f"shape: {shape}, /",
+        )
+        + handler(
+            "containers",
+            f"names: {container('_Sequence[{}]', '_str', handler=True)}, "
+            f"pair: {container('_Sequence[{}]', '_float | _str', handler=True)}, "
+            f"empty: {var('_Sequence[_Any]')}, "
+            f"counts: {container('_Mapping[_str, {}]', '_float')}, "
+            f"options: {var('_Mapping[_str, _Any]')}, "
+            f"inline: {var('_Mapping[_str, _Any]')}, "
+            f"partial: {var('_Mapping[_str, _Any]')}, "
+            f"keyed: {var('_Mapping[_str, _Any]')}, "
+            f"nested: {container('_Sequence[{}]', '_str | None', handler=True)}, /",
+        )
+        + handler(
+            "noJsonForm",
+            "tags: _Any, lookup: _Any, big: _Any, later: _Any, "
+            "make: _Any, element: _Any, widget: _Any, anything: _Any, both: _Any, "
+            "either: _Any, /",
+        )
+        + handler(
+            "maybe",
+            f"value: _str | None | _Var[_str | None] | {HANDLER} = ..., /, *rest: _Any",
+        )
     )
 
 
@@ -291,8 +339,10 @@ def test_render_stub_renames_parameters_python_cannot_name():
     )
     assert _render_stub(Path("send.js"), ["send"], {"send": send}) == (
         "# Generated by Reflex from send.js; do not edit.\n"
-        "# fmt: off\n# isort: skip_file\n# ruff: noqa\n" + IMPORTS + "\n"
-        f"def send(arg0__: {STR}, arg0: {STR}, arg0_: {STR}, /) -> _EventSpec: ...\n"
+        "# fmt: off\n# isort: skip_file\n# ruff: noqa\n"
+        + IMPORTS
+        + "\n"
+        + handler("send", f"arg0__: {STR}, arg0: {STR}, arg0_: {STR}, /")
     )
 
 
@@ -320,14 +370,11 @@ def test_render_stub_keeps_one_of_the_overloads_python_cannot_tell_apart():
         "from builtins import float as _float\n"
         "from typing import Any as _Any, overload as _overload\n"
         "\n"
-        "from reflex_base.event import EventSpec as _EventSpec\n"
+        "from reflex_base.event import EventHandler as _EventHandler, EventSpec as _EventSpec\n"
         "from reflex_base.vars.base import Var as _Var\n"
         "\n"
-        "@_overload\n"
-        "def when(value: _Any, /) -> _EventSpec: ...\n"
-        "@_overload\n"
-        f"def when(count: {FLOAT}, /) -> _EventSpec: ...\n"
-        "def only(value: _Any, /) -> _EventSpec: ...\n"
+        + handler("when", "value: _Any, /", f"count: {FLOAT}, /")
+        + handler("only", "value: _Any, /")
     )
 
 
@@ -346,15 +393,14 @@ def test_render_stub_only_trailing_optional_parameters_have_defaults():
         "from builtins import float as _float, str as _str, tuple as _tuple\n"
         "from typing import Any as _Any\n"
         "\n"
-        "from reflex_base.event import EventCallback as _EventCallback, EventSpec as _EventSpec\n"
+        "from reflex_base.event import EventCallback as _EventCallback, EventHandler as _EventHandler, EventSpec as _EventSpec\n"
         "from reflex_base.vars.base import Var as _Var\n"
-        "\n"
-        f"def send(prefix: {STR}, count: {FLOAT}, suffix: {STR} = ..., /) -> _EventSpec: ...\n"
+        "\n" + handler("send", f"prefix: {STR}, count: {FLOAT}, suffix: {STR} = ..., /")
     )
 
 
 def test_render_stub_declares_the_importable_functions():
-    """The stub declares each function Python can import; one with no signature takes any arguments.
+    """The stub declares each function Python can import; one with no signature is a bare event handler.
 
     Python cannot import a keyword, a non-identifier, a special name or a name
     the stub uses for a type. An export named like a builtin type, such as
@@ -372,30 +418,29 @@ def test_render_stub_declares_the_importable_functions():
     functions = ["str", "class", "$private", "_str", "__init__", "unknown", "constant"]
     assert _render_stub(Path("m.js"), functions, signatures) == (
         "# Generated by Reflex from m.js; do not edit.\n"
-        "# fmt: off\n# isort: skip_file\n# ruff: noqa\n" + IMPORTS + "\n"
-        f"def str(value: {STR}, /) -> _EventSpec: ...\n"
-        "def unknown(*args: _Any) -> _EventSpec: ...\n"
-        "def constant(*args: _Any) -> _EventSpec: ...\n"
+        "# fmt: off\n# isort: skip_file\n# ruff: noqa\n"
+        + IMPORTS
+        + "\n"
+        + handler("str", f"value: {STR}, /")
+        + "unknown: _EventHandler\n"
+        "constant: _EventHandler\n"
     )
     assert _render_stub(Path("party.ts"), ["go", "class"], {}) == (
         "# Generated by Reflex from party.ts; do not edit.\n"
         "# fmt: off\n"
         "# isort: skip_file\n"
         "# ruff: noqa\n"
-        "from typing import Any as _Any\n"
+        "from reflex_base.event import EventHandler as _EventHandler\n"
         "\n"
-        "from reflex_base.event import EventSpec as _EventSpec\n"
-        "\n"
-        "def go(*args: _Any) -> _EventSpec: ...\n"
+        "go: _EventHandler\n"
     )
     assert _render_stub(Path("go.js"), ["go"], {"go": _signature()}) == (
         "# Generated by Reflex from go.js; do not edit.\n"
         "# fmt: off\n"
         "# isort: skip_file\n"
         "# ruff: noqa\n"
-        "from reflex_base.event import EventSpec as _EventSpec\n"
-        "\n"
-        "def go() -> _EventSpec: ...\n"
+        "from reflex_base.event import EventHandler as _EventHandler, EventSpec as _EventSpec\n"
+        "\n" + handler("go", "")
     )
     # A module with no function to declare gets a stub with only its header.
     assert _render_stub(Path("empty.js"), [], {}) == (

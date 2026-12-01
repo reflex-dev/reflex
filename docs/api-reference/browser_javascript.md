@@ -410,6 +410,9 @@ Apps whose Content Security Policy forbids `unsafe-eval` can use them.
   directory, and the frontend must be built where the package is, as
   `reflex export` does. A symbolic link in the package is read where the
   import names it, so the files it imports are found from there.
+- For an app that imports a module, the bundler reads every symbolic link in
+  `.web` where it is, not at its target, so such an app cannot use bun's
+  isolated linker (`linker = "isolated"` in `bunfig.toml`).
 
 ### Type Stubs
 
@@ -433,18 +436,26 @@ as `_float`, as the name it stands for:
 
 ```python
 # my_app/scripts/party.pyi
-def celebrate(
-    count: float | Var[float],
-    elementId: str | Var[str] | EventCallback[*tuple[Any, ...]],
-    side: Literal["left", "right"] | Var[Literal["left", "right"]] = ...,
-    /,
-) -> EventSpec: ...
+class __celebrate(EventHandler):
+    def __call__(
+        self,
+        count: float | Var[float],
+        elementId: str | Var[str] | EventCallback[*tuple[Any, ...]],
+        side: Literal["left", "right"] | Var[Literal["left", "right"]] = ...,
+        /,
+    ) -> EventSpec: ...
+
+
+celebrate: __celebrate
 ```
 
-so `celebrate("lots", "results")` is a type error. Arguments are positional,
-as JavaScript passes them, and each also takes a var, as does each item of a
-list and each value of a mapping. A function reads its arguments as JSON, so
-each type becomes the type of the JSON value Python sends:
+so `celebrate("lots", "results")` is a type error. Each function is an event
+handler, as it is at runtime, so it also has the event actions:
+`celebrate.debounce(300)` is the same handler, and its call is still checked.
+Arguments are positional, as JavaScript passes them, and each also takes a var,
+as does each item of a list and each value of a mapping. A function reads its
+arguments as JSON, so each type becomes the type of the JSON value Python
+sends:
 
 | TypeScript or JSDoc | Python |
 | --- | --- |
@@ -478,8 +489,8 @@ rules above count them; the names an `export * from "./more"` adds are not
 among them, so re-export those by name (`export { go } from "./more"`) to
 import them in a type-checked file. An overloaded function gets one
 `@overload` per signature. A function TypeScript has no signature for, such as
-`export const run = makeRunner()` when `makeRunner` has no types, takes any
-arguments: `def run(*args: Any)`.
+`export const run = makeRunner()` when `makeRunner` has no types, is a plain
+event handler, whose call takes any arguments: `run: EventHandler`.
 
 - Commit the stubs, so your editor and type checks in CI see them without
   running the app. A stub only changes when its text does: Reflex reads the
@@ -568,6 +579,10 @@ The compile stops with these errors:
   functions.`` Export a function that uses the value instead.
 - `Syntax error at .../party.js:3:7: Unexpected token.` Fix the code at that
   line and column, in the module or in a file it imports.
+- `The file .../party.js imports './helpers.js', which names no file relative
+  to .../scripts, so the bundler cannot build it.` Create the file, or correct
+  the path in the import. A stylesheet's relative `@import` is checked the same
+  way.
 - `The JavaScript module my_app.scripts.party imports .../shared.js, which is
   outside .../my_app, the directory of the app's package, and only that
   directory is linked into the compiled app.` Move the file into your app's
