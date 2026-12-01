@@ -421,10 +421,10 @@ The compile stops with these errors:
   functions.`` Export a function that uses the value instead.
 - `Syntax error at .../party.js:3:7: Unexpected token.` Fix the code at that
   line and column, in the module or in a file it imports.
-- `The JavaScript file .../party.js imports './helpers.js', which names no file
-  relative to .../scripts, so the bundler cannot build it.` Create the file, or
-  correct the path in the import. A stylesheet's relative `@import` is checked
-  the same way.
+- `The file .../party.js imports './helpers.js', which names no file relative
+  to .../scripts, so the bundler cannot build it.` Create the file, or correct
+  the path in the import. A stylesheet's relative `@import` is checked the same
+  way.
 - `The JavaScript module my_app.scripts.party imports .../shared.js, which is
   outside .../my_app, the directory of the app's package, and only that
   directory is linked into the compiled app.` Move the file into your app's

@@ -1159,9 +1159,9 @@ def test_compile_script_modules_rejects_a_missing_import(
     with pytest.raises(ReflexRuntimeError) as error:
         utils.compile_script_modules(_app_modules())
     assert str(error.value) == (
-        f"The JavaScript file {party} imports './helpers.js', which names no file "
-        f"relative to {party.parent}, so the bundler cannot build it. Create the "
-        "file, or correct the path in the import."
+        f"The file {party} imports './helpers.js', which names no file relative "
+        f"to {party.parent}, so the bundler cannot build it. Create the file, or "
+        "correct the path in the import."
     )
 
 

@@ -556,9 +556,9 @@ def compile_script_modules(
         missing = report["missing"][0]
         importer = Path(missing["importer"])
         msg = (
-            f"The JavaScript file {importer} imports {missing['specifier']!r}, "
-            f"which names no file relative to {importer.parent}, so the bundler "
-            "cannot build it. Create the file, or correct the path in the import."
+            f"The file {importer} imports {missing['specifier']!r}, which names no "
+            f"file relative to {importer.parent}, so the bundler cannot build it. "
+            "Create the file, or correct the path in the import."
         )
         raise ReflexRuntimeError(msg)
     if report["loops"]:
