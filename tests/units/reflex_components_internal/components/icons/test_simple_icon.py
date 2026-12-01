@@ -14,8 +14,10 @@ def test_simple_icon_renders_and_imports_requested_icon(icon_name: str):
     icon = SimpleIcon.create(icon_name, color="red", size=24)
     rendered = icon.render()
 
-    assert rendered["name"] == icon_name
-    assert 'color:"red"' in rendered["props"]
-    assert "size:24" in rendered["props"]
+    assert rendered == {
+        "name": icon_name,
+        "props": ['color:"red"', "size:24"],
+        "children": [],
+    }
     assert icon.add_imports()[icon.library].tag == icon_name
     assert SimpleIcon.tag == "SiReact"

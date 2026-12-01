@@ -1,5 +1,7 @@
 """Tests for clipboard target selection with immutable children."""
 
+import re
+
 import pytest
 from reflex_base.vars.base import Var
 from reflex_components_core.core.clipboard import Clipboard
@@ -22,11 +24,21 @@ def test_clipboard_assigns_missing_ids_without_mutating_children():
     assert generated is not unnamed
     assert isinstance(generated, Input)
     assert isinstance(generated.id, str)
-    assert generated.id.startswith("clipboard_")
+    assert re.fullmatch(r"clipboard_[a-z]+", generated.id)
     assert preserved is named
     assert clipboard._render().props["key"].equals(Var.create([generated.id, named.id]))
-    assert f'id:"{generated.id}"' in generated.render()["props"]
-    assert "usePasteHandler" in " ".join(str(hook) for hook in clipboard.add_hooks())
+    assert generated.render()["props"] == [
+        f'id:"{generated.id}"',
+        f"ref:ref_{generated.id}",
+    ]
+    assert [str(hook) for hook in clipboard.add_hooks()] == [
+        (
+            f'usePasteHandler(["{generated.id}", "existing-target"], ({{  }}), '
+            '((_ev_0) => (addEvents([(ReflexEvent("_call_function", ({ ["function"] : '
+            '(() => (console?.["log"]("paste"))), ["callback"] : null }), ({  })))], '
+            "[_ev_0], ({  })))))"
+        )
+    ]
 
 
 def test_clipboard_reused_child_gets_independent_targets():

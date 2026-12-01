@@ -2685,8 +2685,8 @@ def test_bare_add_style_recursive_threads_var_components():
     rebuilt_embedded = new_components[0]
     assert rebuilt_embedded is not embedded
     assert isinstance(rebuilt_embedded, Component)
-    assert "color" in rebuilt_embedded.style
-    assert "color" not in embedded.style
+    assert rebuilt_embedded.render()["props"] == ['css:({ ["color"] : "red" })']
+    assert embedded.render()["props"] == []
 
 
 def test_component_equality_compares_fields():

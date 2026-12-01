@@ -896,10 +896,27 @@ def test_document_root_literalizes_component_prop_ids():
     result = utils._without_static_id_refs(head)
 
     assert not result._get_all_hooks()
-    assert 'id:"prop-probe"' in str(result.render())
-    assert "ref_prop_probe" not in str(result.render())
+    assert result.render() == {
+        "name": "HeadContainer",
+        "props": [
+            (
+                'content:(jsx(Helmet, ({defer:false}), (jsx("script", '
+                '({id:"prop-probe",src:"/probe.js"})))))'
+            )
+        ],
+        "children": [],
+    }
     assert script._get_all_hooks()
-    assert "ref_prop_probe" in str(head.render())
+    assert head.render() == {
+        "name": "HeadContainer",
+        "props": [
+            (
+                'content:(jsx(Helmet, ({defer:false}), (jsx("script", '
+                '({id:"prop-probe",ref:ref_prop_probe,src:"/probe.js"})))))'
+            )
+        ],
+        "children": [],
+    }
 
 
 def test_standalone_memo_emission_applies_app_style(monkeypatch) -> None:
