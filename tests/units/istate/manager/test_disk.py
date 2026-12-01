@@ -42,6 +42,59 @@ class DiskFailureChild(DiskFailureRoot):
     child_value: str = ""
 
 
+class DiskFailureSibling(DiskFailureRoot):
+    """An independently persisted sibling."""
+
+    sibling_value: str = ""
+
+
+@pytest.mark.parametrize("debounce", [0, 10])
+async def test_active_disk_session_keeps_untouched_substates(disk_clock, debounce):
+    """Activity on one branch preserves a saved sibling beyond its old deadline.
+
+    Args:
+        disk_clock: A controllable wall and monotonic clock.
+        debounce: The debounce used to write the active session's change.
+    """
+    manager = StateManagerDisk(token_expiration=100, _write_debounce_seconds=0)
+    sibling_token = BaseStateToken(ident="active", cls=DiskFailureSibling)
+    child_token = sibling_token.with_cls(DiskFailureChild)
+    idle_token = BaseStateToken(ident="idle", cls=DiskFailureSibling)
+    for token in (sibling_token, idle_token):
+        async with manager.modify_state(token) as root:
+            sibling = await root.get_state(DiskFailureSibling)
+            sibling.sibling_value = "saved"
+        os.utime(manager.token_path(token), (1000, 1000))
+
+    sibling_path = manager.token_path(sibling_token)
+    child_path = manager.token_path(child_token)
+    saved_sibling = sibling_path.read_bytes()
+    manager._write_debounce_seconds = debounce
+    disk_clock[0] = 1095
+    async with manager.modify_state(child_token) as root:
+        child = await root.get_state(DiskFailureChild)
+        child.child_value = "recent"
+
+    disk_clock[0] = 1101
+    await manager._maybe_purge_expired_states()
+    await manager.close()
+    assert not manager.token_path(idle_token).exists()
+    assert sibling_path.read_bytes() == saved_sibling
+    assert sibling_path.stat().st_mtime == child_path.stat().st_mtime
+
+    fresh = StateManagerDisk(token_expiration=100)
+    try:
+        root = await fresh.get_state(child_token)
+        assert (await root.get_state(DiskFailureChild)).child_value == "recent"
+        assert (await root.get_state(DiskFailureSibling)).sibling_value == "saved"
+        disk_clock[0] += 101
+        await fresh._maybe_purge_expired_states()
+        assert not sibling_path.exists()
+        assert not child_path.exists()
+    finally:
+        await fresh.close()
+
+
 def test_states_directory_survives_chdir(tmp_path: Path, monkeypatch):
     """The states directory must not move when the process cwd changes.
 
