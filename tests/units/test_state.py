@@ -1382,6 +1382,16 @@ class InitialValueDependencyState(BaseState):
         self.getter_calls.append("no_initial_source")
         return self.cached_source + 100
 
+    @rx.var(cache=False)
+    def uncached_no_initial_source(self) -> int:
+        """An uncached computed var without an initial value, reading one that has it.
+
+        Returns:
+            The uncached source plus 1000.
+        """
+        self.getter_calls.append("uncached_no_initial_source")
+        return self.uncached_source + 1000
+
     @rx.var
     def total(self) -> int:
         """Depends on every source.
@@ -1389,7 +1399,12 @@ class InitialValueDependencyState(BaseState):
         Returns:
             The sum of the sources.
         """
-        return self.cached_source + self.uncached_source + self.no_initial_source
+        return (
+            self.cached_source
+            + self.uncached_source
+            + self.no_initial_source
+            + self.uncached_no_initial_source
+        )
 
 
 class InitialValueDependencyChildState(InitialValueDependencyState):
@@ -1402,15 +1417,20 @@ class InitialValueDependencyChildState(InitialValueDependencyState):
         Returns:
             The sum of the inherited sources.
         """
-        return self.cached_source + self.uncached_source + self.no_initial_source
+        return (
+            self.cached_source
+            + self.uncached_source
+            + self.no_initial_source
+            + self.uncached_no_initial_source
+        )
 
 
 def test_initial_dict_uses_initial_value_of_computed_var_dependencies() -> None:
     """A computed var read by another one yields its initial value in the initial dict.
 
     The getter of a computed var with an initial value does not run while the
-    initial dict is built, and a cached one without an initial value runs once,
-    even when a substate reads it too.
+    initial dict is built, and one without an initial value, cached or not, runs
+    once per build, even when a substate reads it too.
     Nothing computed from initial values is cached on the state: a regular read
     afterwards runs the getters.
     """
@@ -1427,21 +1447,29 @@ def test_initial_dict_uses_initial_value_of_computed_var_dependencies() -> None:
             "cached_source" + FIELD_MARKER: 10,
             "uncached_source" + FIELD_MARKER: 20,
             "no_initial_source" + FIELD_MARKER: 110,
-            "total" + FIELD_MARKER: 140,
+            "uncached_no_initial_source" + FIELD_MARKER: 1020,
+            "total" + FIELD_MARKER: 1160,
         },
         InitialValueDependencyChildState.get_full_name(): {
-            "child_total" + FIELD_MARKER: 140,
+            "child_total" + FIELD_MARKER: 1160,
         },
     }
-    assert InitialValueDependencyState.getter_calls == ["no_initial_source"]
+    assert InitialValueDependencyState.getter_calls == [
+        "no_initial_source",
+        "uncached_no_initial_source",
+    ]
     InitialValueDependencyState.getter_calls.clear()
 
-    assert s.total == 104
-    assert child.child_total == 104
+    assert s.total == 1106
+    assert child.child_total == 1106
     assert InitialValueDependencyState.getter_calls == [
         "cached_source",
         "uncached_source",
         "no_initial_source",
+        "uncached_no_initial_source",
+        "uncached_source",
+        "uncached_source",
+        "uncached_no_initial_source",
         "uncached_source",
     ]
     d = s.dict()
@@ -1453,10 +1481,11 @@ def test_initial_dict_uses_initial_value_of_computed_var_dependencies() -> None:
             "cached_source" + FIELD_MARKER: 1,
             "uncached_source" + FIELD_MARKER: 2,
             "no_initial_source" + FIELD_MARKER: 101,
-            "total" + FIELD_MARKER: 104,
+            "uncached_no_initial_source" + FIELD_MARKER: 1002,
+            "total" + FIELD_MARKER: 1106,
         },
         InitialValueDependencyChildState.get_full_name(): {
-            "child_total" + FIELD_MARKER: 104,
+            "child_total" + FIELD_MARKER: 1106,
         },
     }
 

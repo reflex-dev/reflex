@@ -3041,9 +3041,7 @@ class ComputedVar(Var[RETURN_TYPE]):
         if owner_cls is not None and type(instance) is not owner_cls:
             instance = _owner_state(instance, owner_cls)
         if not self._cache:
-            if (initial_cache := _initial_dict_cache.get()) is not None and not (
-                isinstance(self._initial_value, types.Unset)
-            ):
+            if (initial_cache := _initial_dict_cache.get()) is not None:
                 return self._initial_dict_value(instance, initial_cache)
             value = self.fget(instance)
             self._check_deprecated_return_type(instance, value)
