@@ -23,14 +23,13 @@ import types
 from collections.abc import Callable, Coroutine, Sequence
 from importlib.util import find_spec
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, TypeVar
 
 from reflex_base.components.memo import MEMOS
 from reflex_base.config import get_config, reload_config
 from reflex_base.environment import environment
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.types import ASGIApp
-from typing_extensions import Self
 
 import reflex
 import reflex.reflex
@@ -41,8 +40,7 @@ import reflex.utils.prerequisites
 import reflex.utils.processes
 from reflex.istate.shared import SharedState as SharedState  # To register it.
 from reflex.state import reload_state_module
-from reflex.utils import js_runtimes
-from reflex.utils.exec import _with_development_condition
+from reflex.utils.exec import _frontend_dev_command, _with_development_condition
 from reflex.utils.export import export
 from reflex.utils.token_manager import TokenManager
 
@@ -321,8 +319,15 @@ class AppHarness:
             self.app_asgi = self.app_instance()
 
     def _reload_state_module(self):
-        """Reload the rx.State module to avoid conflict when reloading."""
-        reload_state_module(module=f"{self.app_name}.{self.app_name}")
+        """Forget the states of every module of the app's package, so they never reach the next app."""
+        package = (
+            self.app_module.__name__ if self.app_module else self.app_name
+        ).partition(".")[0]
+        prefix = f"{package}."
+        for module in [
+            name for name in sys.modules if name == package or name.startswith(prefix)
+        ]:
+            reload_state_module(module=module)
 
     def _get_backend_shutdown_handler(self):
         if self.backend is None:
@@ -391,9 +396,8 @@ class AppHarness:
         with chdir(self.app_path):
             config = get_config()
             print("Polling for servers...")  # for pytest diagnosis #noqa: T201
-            config.api_url = "http://{}:{}".format(
-                *self._poll_for_servers(timeout=30).getsockname(),
-            )
+            # Match the dev frontend's hostname so browser cookies are same-site.
+            config.api_url = f"http://localhost:{self._poll_for_servers(timeout=30).getsockname()[1]}"
             print("Building frontend...")  # for pytest diagnosis #noqa: T201
             reflex.utils.build.setup_frontend(self.app_path)
 
@@ -401,11 +405,7 @@ class AppHarness:
 
         # Start the frontend.
         self.frontend_process = reflex.utils.processes.new_process(
-            [
-                *js_runtimes.get_js_package_executor(raise_on_none=True)[0],
-                "run",
-                "dev",
-            ],
+            _frontend_dev_command(),
             cwd=self.app_path / reflex.utils.prerequisites.get_web_dir(),
             # The development condition lets react-router's dev CLI skip the
             # relaunch it otherwise needs to enable that condition.
@@ -917,7 +917,12 @@ class AppHarnessProd(AppHarness):
         ) + config.prepend_frontend_path("/")
         config.deploy_url = self.frontend_url
 
-    def _start_backend(self):
+    def _start_backend(self, port: int = 0):
+        """Start a production backend with its worker settings on the requested port.
+
+        Args:
+            port: Backend port, or zero to choose an available port.
+        """
         if self.app_asgi is None:
             msg = "App was not initialized."
             raise RuntimeError(msg)
@@ -927,7 +932,7 @@ class AppHarnessProd(AppHarness):
             uvicorn.Config(
                 app=self.app_asgi,
                 host="127.0.0.1",
-                port=0,
+                port=port,
                 workers=reflex.utils.processes.get_num_workers(),
             ),
         )

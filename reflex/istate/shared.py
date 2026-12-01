@@ -5,18 +5,19 @@ import contextlib
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import MISSING
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, Self, TypeVar
 
 from reflex_base.constants import ROUTER_DATA, ROUTER_VARS
 from reflex_base.event import Event, get_hydrate_event
+from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
+from reflex_base.session import SessionToken, authorize, is_client_token
 from reflex_base.utils.exceptions import ReflexRuntimeError
 from reflex_base.vars.base import _owner_state
-from typing_extensions import Self
 
 from reflex.istate.delta import _suppress_delta_recording
 from reflex.istate.manager.token import BaseStateToken
-from reflex.state import BaseState, State, _override_base_method
+from reflex.state import BaseState, OnLoadInternalState, State, _override_base_method
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +71,7 @@ def _do_update_other_tokens(
         async with app.modify_state(
             BaseStateToken(ident=token, cls=state_type),
             previous_dirty_vars=previous_dirty_vars,
+            session_token=SessionToken.SYSTEM,
         ):
             pass
 
@@ -189,7 +191,7 @@ class SharedStateBaseInternal(State):
             Event(
                 name=get_hydrate_event(self._get_root_state()),
             ),
-            State.set_is_hydrated(True),
+            OnLoadInternalState.set_is_hydrated(True),
         ]
 
     async def _resolve_linked_state(
@@ -248,6 +250,10 @@ class SharedStateBaseInternal(State):
             raise ReflexRuntimeError(msg)
         if self._linked_to == token:
             return self  # already linked to this token
+        if is_client_token(token):
+            # A link to a client token reaches that client's own state. Check
+            # before the earlier link changes, so a rejected link keeps it.
+            authorize(EventContext.get().session_token, token)
         if self._linked_to and self._linked_to != token:
             # Disassociate from previous linked token since unlink will not be called.
             self._linked_from.discard(self.rx_router_session.client_token)
@@ -424,28 +430,35 @@ class SharedStateBaseInternal(State):
         current_dirty_vars: dict[str, set[str]] = {}
         affected_tokens: set[str] = set()
         try:
-            # Go through all linked states and patch them in if they are present in the tree
-            for linked_state_name, linked_token in self._reflex_internal_links.items():
-                linked_state_cls: type[SharedState] = (
-                    self.get_root_state().get_class_substate(  # pyright: ignore[reportAssignmentType]
-                        linked_state_name
-                    )
-                )
-                try:
-                    original_state = self._get_state_from_cache(linked_state_cls)
-                except ValueError:
-                    # This state wasn't required for processing the event.
-                    continue
-                linked_state = await original_state._internal_patch_linked_state(
-                    linked_token
-                )
-                if (
-                    previous_dirty_vars
-                    and (dv := previous_dirty_vars.get(linked_state_name)) is not None
-                ):
-                    linked_state.dirty_vars.update(dv)
-                    linked_state._mark_dirty()
+            # Entered before any lock is taken, so a failure (or a cancellation
+            # while waiting on a later linked token's lock) releases the locks
+            # and reverts the patches taken so far.
             async with exit_stack:
+                # Go through all linked states and patch them in if they are present in the tree
+                for (
+                    linked_state_name,
+                    linked_token,
+                ) in self._reflex_internal_links.items():
+                    linked_state_cls: type[SharedState] = (
+                        self.get_root_state().get_class_substate(  # pyright: ignore[reportAssignmentType]
+                            linked_state_name
+                        )
+                    )
+                    try:
+                        original_state = self._get_state_from_cache(linked_state_cls)
+                    except ValueError:
+                        # This state wasn't required for processing the event.
+                        continue
+                    linked_state = await original_state._internal_patch_linked_state(
+                        linked_token
+                    )
+                    if (
+                        previous_dirty_vars
+                        and (dv := previous_dirty_vars.get(linked_state_name))
+                        is not None
+                    ):
+                        linked_state.dirty_vars.update(dv)
+                        linked_state._mark_dirty()
                 yield None
                 # Collect dirty vars and other affected clients that need to be updated.
                 for linked_state in self._held_locks_linked_states():
@@ -479,7 +492,10 @@ class SharedStateBaseInternal(State):
                         affected_tokens, current_dirty_vars
                     )
         finally:
+            # Both reset together: one is never set without the other, and the
+            # held states belong to other clients' trees.
             holder._exit_stack = None
+            holder._held_locks = None
 
         # Only propagate dirty vars when we are not already propagating from
         # another state, and only when some other client is linked: every event

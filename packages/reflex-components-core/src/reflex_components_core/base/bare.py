@@ -243,13 +243,12 @@ class Bare(Component):
             return new_self
 
         new_var_data = VarData(
-            state=var_data.state,
-            field_name=var_data.field_name,
             imports=var_data.old_school_imports(),
             hooks=dict.fromkeys(var_data.hooks),
             deps=list(var_data.deps),
-            position=var_data.position,
-            components=tuple(rebuilt),
+            components=rebuilt,
+            app_wraps=var_data.app_wraps,
+            field_dependencies=var_data.field_dependencies,
         )
         new_contents = dataclasses.replace(
             self.contents,
