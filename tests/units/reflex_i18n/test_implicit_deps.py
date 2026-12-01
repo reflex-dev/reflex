@@ -508,6 +508,27 @@ def _unscannable(text: str) -> str:
     return text
 
 
+def _make_label(translate: Callable[[str], str]) -> Callable[[str], str]:
+    """Build a label helper around a translation function.
+
+    Args:
+        translate: Turns the source text into the label.
+
+    Returns:
+        The helper, a closure over ``translate``.
+    """
+
+    def label(text: str) -> str:
+        return translate(text)
+
+    return label
+
+
+# One factory's closures share their code, but only the second translates.
+_plain_label = _make_label(str)
+_gettext_label = _make_label(reflex_i18n.gettext)
+
+
 def test_module_level_helper_function_gains_locale_dependency():
     from reflex_i18n.state import I18nState
 
@@ -554,6 +575,15 @@ def test_module_level_helper_function_gains_locale_dependency():
             """
             return _unscannable(self.raw)
 
+        @rx.var
+        def via_closures_of_one_factory(self) -> str:
+            """A translation from the second of two closures sharing their code.
+
+            Returns:
+                The plain and the translated text.
+            """
+            return _plain_label(self.raw) + _gettext_label(self.raw)
+
     i18n_name = I18nState.get_full_name()
     state_name = FunctionHelperState.get_full_name()
     translated = {i18n_name: {"locale"}, state_name: {"raw"}}
@@ -566,6 +596,7 @@ def test_module_level_helper_function_gains_locale_dependency():
             "via_helper_chain",
             "via_recursive_helper",
             "via_unscannable_helper",
+            "via_closures_of_one_factory",
         )
     }
     assert deps == {
@@ -573,4 +604,5 @@ def test_module_level_helper_function_gains_locale_dependency():
         "via_helper_chain": translated,
         "via_recursive_helper": translated,
         "via_unscannable_helper": {state_name: {"raw"}},
+        "via_closures_of_one_factory": translated,
     }

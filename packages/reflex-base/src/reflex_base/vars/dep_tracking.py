@@ -176,9 +176,10 @@ class DependencyTracker:
     # code object (comprehension, lambda), which carries neither itself.
     _globals: dict[str, Any] | None = dataclasses.field(default=None)
     _closure: dict[str, Any] | None = dataclasses.field(default=None)
-    # Code of the helper functions already followed, shared by the nested
-    # scans, so a helper that calls itself is scanned once.
-    _seen: set[CodeType] = dataclasses.field(default_factory=set)
+    # The helper functions already followed, shared by the nested scans, so a
+    # helper that calls itself is scanned once. Keyed by function, not code:
+    # closures from one factory share their code but not what they call.
+    _seen: set[FunctionType] = dataclasses.field(default_factory=set)
 
     INVALID_NAMES: ClassVar[list[str]] = ["parent_state", "substates", "get_substate"]
 
@@ -394,13 +395,12 @@ class DependencyTracker:
         Args:
             helper: A function the getter references.
         """
-        code = helper.__code__
-        if code in self._seen:
+        if helper in self._seen:
             return
-        self._seen.add(code)
+        self._seen.add(helper)
         try:
             tracker = type(self)(
-                func=code,
+                func=helper.__code__,
                 state_cls=self.state_cls,
                 _globals=helper.__globals__,
                 _closure=_closure_vars(helper),
