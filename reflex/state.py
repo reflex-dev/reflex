@@ -3018,7 +3018,7 @@ def _dynamic(func: Callable[[T], Component]) -> Callable[[], Component]:
         func: The function to generate the component.
 
     Returns:
-        The dynamically generated component.
+        A callable that takes no arguments and builds the component.
 
     Raises:
         DynamicComponentInvalidSignatureError: If the function does not have exactly one parameter or a type hint for the state class.
@@ -3065,6 +3065,9 @@ if TYPE_CHECKING:
 
         Args:
             func: The function to generate the component.
+
+        Returns:
+            A callable that takes no arguments and builds the component.
         """
         ...
 
