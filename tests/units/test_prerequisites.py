@@ -1185,6 +1185,31 @@ def test_install_frontend_packages_unpinned_already_present_makes_no_add_call(
     assert add_calls == []
 
 
+def test_install_frontend_packages_without_prune_keeps_unrequested_packages(
+    install_packages_env: InstallPackagesEnv,
+):
+    """An install that does not prune keeps packages it was not asked for.
+
+    The compiler installs before reading the app's JavaScript modules, without
+    the packages only they import: pruning those would drop their saved pins.
+    A later pruning install with the same packages still removes them.
+
+    Args:
+        install_packages_env: The isolated install environment.
+    """
+    env = install_packages_env
+    env.root_package_json.write_text(
+        json.dumps({"dependencies": {"canvas-confetti": "1.2.3"}})
+    )
+    calls = _record_calls(env)
+
+    js_runtimes.install_frontend_packages(set(), env.config, prune=False)
+    assert calls == []
+
+    env.install()
+    assert calls == [["bun", "remove", "--legacy-peer-deps", "canvas-confetti"]]
+
+
 def test_install_frontend_packages_moves_misplaced_unpinned_dep_to_deps(
     install_packages_env: InstallPackagesEnv,
 ):

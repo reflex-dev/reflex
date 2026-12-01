@@ -2076,11 +2076,13 @@ class App(MiddlewareMixin, LifespanMixin):
     def _get_frontend_packages(
         self,
         imports: Mapping[str, Collection[ImportVar]],
+        prune: bool = True,
     ) -> None:
         """Gets the frontend packages to be installed and filters out the unnecessary ones.
 
         Args:
             imports: A dictionary containing the imports used in the current page.
+            prune: Whether installed packages the imports no longer use are removed.
 
         Example:
             >>> _get_frontend_packages({"react": "16.14.0", "react-dom": "16.14.0"})
@@ -2114,7 +2116,7 @@ class App(MiddlewareMixin, LifespanMixin):
                 continue
             filtered_frontend_packages.append(package)
         page_imports.update(filtered_frontend_packages)
-        js_runtimes.install_frontend_packages(page_imports, get_config())
+        js_runtimes.install_frontend_packages(page_imports, get_config(), prune=prune)
 
     @staticmethod
     def _get_frontend_package_name(import_name: str) -> str | None:
