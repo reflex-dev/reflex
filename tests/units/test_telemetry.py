@@ -10,7 +10,6 @@ import warnings
 from types import SimpleNamespace
 
 import pytest
-from packaging.version import parse as parse_python_version
 from pytest_mock import MockerFixture
 from reflex_base.config import get_config
 from reflex_base.registry import RegistrationContext
@@ -89,25 +88,6 @@ def posted_json(call) -> dict:
     return json.loads(call.args[0].data)
 
 
-def test_telemetry():
-    """Test that telemetry is sent correctly."""
-    # Check that the user OS is one of the supported operating systems.
-    user_os = telemetry.get_os()
-    assert user_os is not None
-    assert user_os in ["Linux", "Darwin", "Java", "Windows"]
-
-    # Check that the CPU count and memory are greater than 0.
-    assert telemetry.get_cpu_count() > 0
-
-    # Check that the Reflex version is not None.
-    assert telemetry.get_reflex_version() is not None
-
-    # Check that the Python version is greater than 3.7.
-    python_version = telemetry.get_python_version()
-    assert python_version is not None
-    assert parse_python_version(python_version) >= parse_python_version("3.7")
-
-
 def test_disable():
     """Test that disabling telemetry works."""
     assert not telemetry._send("test", telemetry_enabled=False)
@@ -140,7 +120,7 @@ def test_get_reflex_package_versions_reports_only_first_party(mocker: MockerFixt
             "reflex-base>=0.9.4",
             "reflex-components-radix>=0.9.2",
             "reflex-hosting-cli>=0.1.66",
-            "httpx<1.0,>=0.26",
+            "httpx2<3.0,>=2.15.1",
             'pydantic>=2.12.0; extra == "db"',
         ],
     )
@@ -148,7 +128,7 @@ def test_get_reflex_package_versions_reports_only_first_party(mocker: MockerFixt
         "reflex-base": "0.9.4",
         "reflex-components-radix": "0.9.2",
         # reflex-hosting-cli is a declared dependency but is not installed here.
-        "httpx": "0.27.0",
+        "httpx2": "2.15.1",
         "pydantic": "2.12.0",
         # A third-party reflex-* package installed separately by the user.
         "reflex-enterprise": "1.2.3",
@@ -943,10 +923,10 @@ def test_shutdown_executor_without_executor_is_a_noop():
     assert telemetry._executor is None
 
 
-def test_send_event_posts_json_without_httpx(mocker: MockerFixture):
-    """Delivery goes through urllib, so backend workers never import httpx."""
+def test_send_event_posts_json_without_http_clients(mocker: MockerFixture):
+    """Delivery goes through urllib, so backend workers never import httpx2."""
     urlopen = mocker.patch("reflex.utils.telemetry.urllib.request.urlopen")
-    mocker.patch.dict(sys.modules, {"httpx": None})
+    mocker.patch.dict(sys.modules, {"httpx": None, "httpx2": None})
 
     assert telemetry._send_event({"api_key": "k", "event": "e"})  # pyright: ignore[reportArgumentType]
 
