@@ -25,6 +25,7 @@ from reflex_base.plugins.base import (
 from reflex_base.plugins.sitemap import Constants as SitemapConstants
 from reflex_base.plugins.sitemap import SitemapPlugin
 from reflex_base.utils.exceptions import RouteValueError
+from reflex_base.utils.format import make_default_page_title
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import Var, VarData
 from typing_extensions import Unpack
@@ -441,6 +442,7 @@ class I18nPlugin(Plugin):
         self._base_paths = {}
         self._page_urls = set()
         self._sitemap_paths = set()
+        app_name = get_config().app_name
         for page in context["pages"]:
             base_path = route_path(page.route)
             if (locale := split_locale(base_path, self.locales)[0]) is not None:
@@ -475,7 +477,13 @@ class I18nPlugin(Plugin):
                         getattr(page, "_source_module", None),
                     ),
                     route=localized,
-                    title=page.title,
+                    # Untitled, the page would be titled after its localized
+                    # route, e.g. "De" for the German home page.
+                    title=(
+                        page.title
+                        if page.title is not None
+                        else make_default_page_title(app_name, page.route)
+                    ),
                     description=page.description,
                     image=page.image,
                     on_load=page.on_load,
