@@ -214,8 +214,10 @@ def monthly_report_title(user_locale: str, month: datetime.date) -> str:
 locale `gettext` translates into.
 
 A test runs such code without an app, so no plugin has configured the locales
-and catalogs yet; `active_i18n_config` activates a configuration for a block,
-with its `catalog_dir` relative to the working directory:
+and catalogs yet; `active_i18n_config` activates a configuration for a block.
+Its `catalog_dir` is relative to the working directory, so a test run from the
+app's directory translates with the app's catalogs, here a `locales/de.po`
+translating `Report for {month}` as `Bericht für {month}`:
 
 ```python
 from reflex_i18n import I18nConfig, active_i18n_config
@@ -665,15 +667,28 @@ translation tool stamps into the header.
 from a machine translation provider, configured on the plugin:
 
 ```python
+import httpx2
+
+
 class MyTranslationService:
+    def __init__(self, url: str):
+        self.url = url
+
     async def translate(self, texts, *, source, target):
-        # Ask your translation service; one translation per text, in order.
-        return await my_service.translate(texts, source=source, target=target)
+        async with httpx2.AsyncClient() as client:
+            response = await client.post(
+                self.url,
+                json={"texts": list(texts), "source": source, "target": target},
+            )
+        if response.is_error:
+            raise rx.i18n.MachineTranslationError(response.text)
+        # One translation per text, in order.
+        return response.json()["translations"]
 
 
 I18nPlugin(
     locales=["en", "de"],
-    machine_translation=MyTranslationService(),
+    machine_translation=MyTranslationService("https://translate.example.com"),
 )
 ```
 
