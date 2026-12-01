@@ -2603,9 +2603,8 @@ export const mergeSlotProps = (injectedProps, ownProps, refProp) => {
   return merged;
 };
 
-// Kept for forms compiled by reflex-components-core releases that read field
-// values from refs.
-
+// getRefValue and getRefValues are kept for forms compiled by older
+// reflex-components-core releases, which read field values from refs.
 /**
  * Get the value from a ref.
  * @param ref The ref to get the value from.

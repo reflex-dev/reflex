@@ -2582,15 +2582,31 @@ def test_form_memo_collects_form_data_by_name(form_factory) -> None:
             id="form",
         )
     )
-    forms = [
+    (form,) = [
         definition.component
         for definition in ctx.auto_memo_components.values()
         if isinstance(definition.component, Form)
     ]
-    assert len(forms) == 1
-    form_hooks = "\n".join(forms[0].add_hooks())
-    assert "getFormData($form)" in form_hooks
-    assert "getRefValue" not in form_hooks
+    submit_name = form.handle_submit_unique_name  # pyright: ignore [reportAttributeAccessIssue]
+    prevent_default = (
+        'addEvents([(ReflexEvent("_call_function", ({ ["function"] : (() => null), '
+        '["callback"] : null }), ({ ["preventDefault"] : true })))], args, ({  }))'
+    )
+    assert form.add_hooks() == [
+        f"""
+    const handleSubmit_{submit_name} = useCallback((ev) => {{
+        const $form = ev.target
+        ev.preventDefault()
+        const form_data = getFormData($form);
+
+        (((...args) => ({prevent_default}))(ev));
+
+        if (false) {{
+            $form.reset()
+        }}
+    }})
+    """
+    ]
 
 
 def test_title_memo_body_renders_text_interpolation_not_bare_component() -> None:

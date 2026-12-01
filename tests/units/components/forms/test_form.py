@@ -79,11 +79,24 @@ def test_on_submit_rejects_id_backed_typed_dict_form_data():
         def on_submit(self, form_data: SignupData):
             pass
 
-    with pytest.raises(EventHandlerValueError, match="email_input"):
+    with pytest.raises(EventHandlerValueError) as excinfo:
         HTMLForm.create(
             Input.create(id="email_input"),
             on_submit=SignupState.on_submit,
         )
+    assert str(excinfo.value) == (
+        "Form field mismatch for on_submit handler "
+        "`test_on_submit_rejects_id_backed_typed_dict_form_data.<locals>.SignupState"
+        ".on_submit`.\n\n"
+        "The handler expects form data matching `SignupData` with required fields:\n"
+        '  - "email_input"\n\n'
+        "Fields missing from the form:\n"
+        '  - "email_input"\n\n'
+        "Matching fields present in the form:\n"
+        '  - "(none)"\n\n'
+        "Hint: Add controls with matching static `name` values, or make the "
+        "TypedDict fields optional."
+    )
 
 
 def test_on_submit_rejects_typed_dict_with_unresolved_field_types():
@@ -475,10 +488,21 @@ def test_on_submit_collects_form_data_by_name_only(form_factory):
         Input.create(id="email_input", name="email"),
         on_submit=Var(_js_expr="submit_it", _var_type=EventChain),
     )
-    (hook,) = form.add_hooks()
-    assert "const form_data = getFormData($form);" in hook
-    assert "ref_email_input" not in hook
-    assert "getRefValue" not in hook
+    assert form.add_hooks() == [
+        f"""
+    const handleSubmit_{form.handle_submit_unique_name} = useCallback((ev) => {{
+        const $form = ev.target
+        ev.preventDefault()
+        const form_data = getFormData($form);
+
+        (((...args) => (submit_it(...args)))(ev));
+
+        if (false) {{
+            $form.reset()
+        }}
+    }})
+    """
+    ]
 
 
 def test_on_submit_accepts_typed_dict_with_optional_fields():
