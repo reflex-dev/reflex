@@ -2492,7 +2492,19 @@ def test_install_frontend_packages_reads_modules_after_the_parser_is_installed(
     mocker.patch("reflex.compiler.compiler._app_modules", return_value=modules)
     calls = []
     app = rx.App(enable_state=False)
-    mocker.patch.object(app, "_get_frontend_packages", side_effect=calls.append)
+
+    def get_frontend_packages(imports: dict, prune: bool = True):
+        """Record the imports to install, and whether the install prunes.
+
+        Args:
+            imports: The imports.
+            prune: Whether packages not imported are removed.
+        """
+        calls.append((imports, prune))
+
+    mocker.patch.object(
+        app, "_get_frontend_packages", side_effect=get_frontend_packages
+    )
     outputs = [("utils/scripts.js", "export default {};\n")]
     script_imports = {"canvas-confetti": [ImportVar(tag=None, render=False)]}
 
@@ -2514,8 +2526,10 @@ def test_install_frontend_packages_reads_modules_after_the_parser_is_installed(
     imports = {"react": [ImportVar(tag="useState")]}
 
     assert compiler._install_frontend_packages(app, imports) == outputs
+    # The install before the read keeps the packages only the modules import,
+    # with their saved versions.
     assert calls == [
-        *([imports] if first_install else []),
+        *([(imports, False)] if first_install else []),
         ("read", modules),
-        {**imports, **script_imports},
+        ({**imports, **script_imports}, True),
     ]
