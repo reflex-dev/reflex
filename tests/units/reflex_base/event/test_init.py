@@ -19,6 +19,7 @@ from reflex_base.event import (
     passthrough_event_spec,
 )
 from reflex_base.utils.exceptions import EventFnArgMismatchError
+from reflex_base.utils.format import format_event_handler
 from reflex_base.vars.base import Var
 from reflex_base.vars.number import NumberVar
 
@@ -288,3 +289,46 @@ def test_a_callable_with_a_required_keyword_only_parameter_is_rejected() -> None
         "before the `*` so it takes one of the trigger's arguments.\n"
         "See https://reflex.dev/docs/events/event-arguments/"
     )
+
+
+class ForwardingState(rx.State):
+    """A state whose handlers forward a callback and receive its result."""
+
+    def save(self, prefix: str, result: str):
+        """Take a bound prefix and the result the callback supplies.
+
+        Args:
+            prefix: The bound prefix.
+            result: The result supplied when the callback runs.
+        """
+
+    def relay(self, callback: rx.event.EventCallback[str]):
+        """Take a callback to forward.
+
+        Args:
+            callback: The callback to forward.
+        """
+
+
+def test_an_uncalled_handler_passed_as_an_argument_is_a_partial_event() -> None:
+    """The handler is sent with no arguments bound, as if it had been called."""
+    relay = cast(EventHandler, ForwardingState.relay)
+    save = cast(EventHandler, ForwardingState.save)
+
+    assert [(str(name), str(value)) for name, value in relay(save).args] == [
+        (
+            "callback",
+            f'(ReflexEvent("{format_event_handler(save)}", ({{  }}), ({{  }})))',
+        )
+    ]
+
+
+def test_a_handler_bound_by_keyword_gets_the_trigger_argument_by_name() -> None:
+    """The trigger's value fills the parameter left unbound, not the bound one."""
+    save = cast(EventHandler, ForwardingState.save)
+    spec = call_event_handler(save(result="r"), lambda value: [value], key="on_change")
+
+    assert [(str(name), str(value)) for name, value in spec.args] == [
+        ("result", '"r"'),
+        ("prefix", "_value"),
+    ]
