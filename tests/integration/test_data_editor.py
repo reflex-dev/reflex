@@ -1,13 +1,13 @@
 """Integration test for DataEditor compile-time callback wiring.
 
-The DataEditor derives its ``getCellContent`` callback name deterministically at
-creation and emits the matching hook from ``add_hooks`` without mutating the
-frozen component. This exercises the full compile pipeline to confirm that:
+Each DataEditor's ``getCellContent`` prop is a Var that carries the
+``useCallback`` hook declaring the function it names. This exercises the full
+compile pipeline, which copies frozen components instead of changing them, to
+confirm that:
 
-* identical editors share one callback (their hooks dedupe to a single function),
-* editors with different bindings get distinct callbacks,
-* every ``getCellContent`` prop resolves to a declared function and no name is
-  declared twice, and
+* every editor gets its own callback, even when two editors are identical,
+* every ``getCellContent`` prop names a callback that is declared exactly once,
+  so no copy drops the hook its Var carries, and
 * the resulting bundle is valid JS, so the page actually mounts in a browser.
 """
 
@@ -19,7 +19,7 @@ from selenium.webdriver.common.by import By
 
 from reflex.testing import AppHarness
 
-CALLBACK = r"getData_[0-9a-f]+"
+CALLBACK = r"getData_[a-z]+"
 
 
 def DataEditorCallbackApp():
@@ -36,10 +36,8 @@ def DataEditorCallbackApp():
     def index() -> rx.Component:
         return rx.box(
             rx.data_editor(columns=columns, data=data_a),
-            rx.data_editor(
-                columns=columns, data=data_a
-            ),  # identical -> shared callback
-            rx.data_editor(columns=columns, data=data_b),  # distinct -> own callback
+            rx.data_editor(columns=columns, data=data_a),
+            rx.data_editor(columns=columns, data=data_b),
             id="editors",
         )
 
@@ -65,28 +63,24 @@ def data_editor_app(tmp_path) -> Generator[AppHarness, None, None]:
 
 
 def test_data_editor_callbacks_compile_and_agree(data_editor_app: AppHarness):
-    """Derived callbacks dedupe, stay distinct, and yield a mountable bundle."""
+    """Each editor declares the callback its prop names, and the page mounts."""
     assert data_editor_app.app_instance is not None, "app is not running"
 
     web_sources = "\n".join(
         path.read_text() for path in (data_editor_app.app_path / ".web").rglob("*.jsx")
     )
 
-    referenced = set(re.findall(rf"getCellContent:({CALLBACK})", web_sources))
-    declared = re.findall(rf"function ({CALLBACK})\(", web_sources)
+    referenced = re.findall(rf"getCellContent:({CALLBACK})\b", web_sources)
+    declared = re.findall(rf"const ({CALLBACK}) = useCallback\(", web_sources)
 
-    # Two distinct (columns, data) bindings across three editors: the identical
-    # pair collapses to one callback, the distinct editor gets its own.
-    assert len(referenced) == 2, f"expected 2 distinct callbacks, got {referenced}"
+    # Three editors, three callbacks, each declared once by the hook its prop
+    # Var carries.
+    assert len(referenced) == 3
+    assert len(set(referenced)) == 3
+    assert sorted(declared) == sorted(referenced)
 
-    # Every getCellContent prop resolves to a function declared in the output, and
-    # no name is declared twice (a clash would be conflicting hook bodies).
-    assert referenced <= set(declared), "a getCellContent prop references no function"
-    assert len(declared) == len(set(declared)), "a callback is declared more than once"
-    assert set(declared) == referenced, "an orphan callback was emitted"
-
-    # The page mounts: a duplicate/undeclared callback would crash the bundle and
-    # React would never render the wrapper.
+    # The page mounts: an undeclared or duplicate callback would crash the
+    # bundle and React would never render the wrapper.
     driver = data_editor_app.frontend()
     assert AppHarness.poll_for_or_raise_timeout(
         lambda: driver.find_element(By.ID, "editors")
