@@ -203,7 +203,7 @@ def reflex_api_demo():
 ```
 
 To focus, blur, set or scroll to a component, use the events that already do
-it: `rx.set_focus(id)`, `rx.blur_focus(id)`, `rx.set_value(id, value)` and
+it: `rx.set_focus(id)`, `rx.event.blur_focus(id)`, `rx.set_value(id, value)` and
 `rx.scroll_to(id)`.
 
 ### From a JavaScript Module
@@ -260,6 +260,14 @@ def saved_search():
 `rx.js.ref(id)` builds `reflex.ref(id)` from Python. It returns a var, which
 `rx.run_script` runs whether an event trigger uses it or an event handler
 returns it:
+
+```md alert warning
+# Use `rx.run_script`, not `rx.call_script`
+
+`rx.call_script` takes a var as the code to run, not as a value. So
+`rx.call_script(rx.js.ref("search").current.value)` runs the text in the input
+as JavaScript.
+```
 
 ```python
 class SearchState(rx.State):

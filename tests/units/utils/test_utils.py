@@ -322,6 +322,191 @@ def test_create_config_e2e(tmp_working_dir):
     assert any(isinstance(plugin, RadixThemesPlugin) for plugin in config.plugins)
 
 
+def test_initialize_app_directory_keeps_existing_files(
+    tmp_working_dir, tmp_path, caplog: pytest.LogCaptureFixture
+):
+    """A template is added beside what the directory already holds.
+
+    Args:
+        tmp_working_dir: a new directory that is the current working directory
+            for the duration of the test.
+        tmp_path: pytest tmp_path fixture, which holds the template.
+        caplog: The log capture fixture.
+    """
+    template = tmp_path / "template"
+    (template / "code").mkdir(parents=True)
+    (template / "code" / "__init__.py").write_text("")
+    (template / "code" / "tmpl.py").write_text("from tmpl import x\n")
+    (template / "assets").mkdir()
+    (template / "assets" / "favicon.ico").write_bytes(b"template icon")
+    (template / "assets" / "new.png").write_bytes(b"new")
+    (template / "README.md").write_text("template readme")
+    (template / "requirements.txt").write_text("template requirements")
+
+    (tmp_working_dir / "assets").mkdir()
+    (tmp_working_dir / "assets" / "favicon.ico").write_bytes(b"my icon")
+    (tmp_working_dir / "assets" / "logo.png").write_bytes(b"logo")
+    (tmp_working_dir / "README.md").write_text("my readme")
+    (tmp_working_dir / "code").mkdir()
+    (tmp_working_dir / "code" / "notes.txt").write_text("notes")
+
+    templates.initialize_app_directory(
+        "shop",
+        template_name="tmpl",
+        template_code_dir_name="code",
+        template_dir=template,
+    )
+
+    assert {p.name: p.read_bytes() for p in (tmp_working_dir / "assets").iterdir()} == {
+        "favicon.ico": b"my icon",
+        "logo.png": b"logo",
+        "new.png": b"new",
+    }
+    assert (tmp_working_dir / "README.md").read_text() == "my readme"
+    assert (tmp_working_dir / "requirements.txt").read_text() == "template requirements"
+    assert sorted(
+        r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
+    ) == [
+        "Kept the existing README.md; the template's copy was not written.",
+        f"Kept the existing {Path('assets', 'favicon.ico')}; the template's copy was not written.",
+    ]
+    assert [p.name for p in (tmp_working_dir / "code").iterdir()] == ["notes.txt"]
+    assert {p.name: p.read_text() for p in (tmp_working_dir / "shop").iterdir()} == {
+        "__init__.py": "",
+        "shop.py": "from shop import x\n",
+    }
+
+
+def test_initialize_app_directory_keeps_a_clashing_file_or_folder(
+    tmp_working_dir, tmp_path, caplog: pytest.LogCaptureFixture
+):
+    """A file in a template folder's place, or the reverse, is kept and init finishes.
+
+    Args:
+        tmp_working_dir: a new directory that is the current working directory
+            for the duration of the test.
+        tmp_path: pytest tmp_path fixture, which holds the template.
+        caplog: The log capture fixture.
+    """
+    template = tmp_path / "template"
+    (template / "code").mkdir(parents=True)
+    (template / "code" / "__init__.py").write_text("")
+    (template / "code" / "tmpl.py").write_text("from tmpl import x\n")
+    (template / "assets" / "icons").mkdir(parents=True)
+    (template / "assets" / "icons" / "a.svg").write_text("template icon")
+    (template / "assets" / "favicon.ico").write_text("template icon")
+    (template / "docs").mkdir()
+    (template / "docs" / "index.md").write_text("template docs")
+    (template / "README.md").write_text("template readme")
+
+    (tmp_working_dir / "assets").mkdir()
+    (tmp_working_dir / "assets" / "icons").write_text("my file")
+    (tmp_working_dir / "docs").write_text("my file")
+    (tmp_working_dir / "README.md").mkdir()
+
+    templates.initialize_app_directory(
+        "shop",
+        template_name="tmpl",
+        template_code_dir_name="code",
+        template_dir=template,
+    )
+
+    assert {p.name: p.read_text() for p in (tmp_working_dir / "assets").iterdir()} == {
+        "icons": "my file",
+        "favicon.ico": "template icon",
+    }
+    assert (tmp_working_dir / "docs").read_text() == "my file"
+    assert list((tmp_working_dir / "README.md").iterdir()) == []
+    assert sorted(
+        r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
+    ) == [
+        "Kept the existing README.md; the template's copy was not written.",
+        f"Kept the existing {Path('assets', 'icons')}; the template's copy was not written.",
+        "Kept the existing docs; the template's copy was not written.",
+    ]
+    assert {p.name: p.read_text() for p in (tmp_working_dir / "shop").iterdir()} == {
+        "__init__.py": "",
+        "shop.py": "from shop import x\n",
+    }
+
+
+def test_initialize_app_directory_uses_the_template_lockfile(tmp_working_dir, tmp_path):
+    """The template's lockfile replaces the one init wrote for the bare frontend.
+
+    Args:
+        tmp_working_dir: a new directory that is the current working directory
+            for the duration of the test.
+        tmp_path: pytest tmp_path fixture, which holds the template.
+    """
+    template = tmp_path / "template"
+    (template / "code").mkdir(parents=True)
+    (template / "code" / "tmpl.py").write_text("")
+    (template / constants.Bun.ROOT_LOCKFILE_DIR).mkdir()
+    (template / constants.Bun.ROOT_LOCKFILE_DIR / "package.json").write_text("template")
+    (template / constants.Bun.ROOT_LOCKFILE_DIR / "bun.lock").write_text("template")
+    (tmp_working_dir / constants.Bun.ROOT_LOCKFILE_DIR).mkdir()
+    (tmp_working_dir / constants.Bun.ROOT_LOCKFILE_DIR / "package.json").write_text(
+        "generated"
+    )
+
+    templates.initialize_app_directory(
+        "shop",
+        template_name="tmpl",
+        template_code_dir_name="code",
+        template_dir=template,
+    )
+
+    lockfile_dir = tmp_working_dir / constants.Bun.ROOT_LOCKFILE_DIR
+    assert {p.name: p.read_text() for p in lockfile_dir.iterdir()} == {
+        "package.json": "template",
+        "bun.lock": "template",
+    }
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("app_name", ["assets", "Assets", "readme"])
+def test_initialize_app_directory_named_like_a_template_entry(
+    tmp_working_dir, tmp_path, mocker: MockerFixture, app_name: str, reverse: bool
+):
+    """An app named like a template entry gets only its code there, in either order.
+
+    Args:
+        tmp_working_dir: a new directory that is the current working directory
+            for the duration of the test.
+        tmp_path: pytest tmp_path fixture, which holds the template.
+        mocker: Mocker object.
+        app_name: the app's name, which may match a template entry on this file system.
+        reverse: whether the template's entries are listed in reverse order.
+    """
+    template = tmp_path / "template"
+    (template / "code").mkdir(parents=True)
+    (template / "code" / "__init__.py").write_text("")
+    (template / "code" / "tmpl.py").write_text("from tmpl import x\n")
+    (template / "assets").mkdir()
+    (template / "assets" / "favicon.ico").write_bytes(b"\xa8 not text")
+    (template / "README").write_text("template readme")
+
+    iterdir = Path.iterdir
+
+    def ordered_iterdir(self: Path):
+        entries = list(iterdir(self))
+        return iter(sorted(entries, reverse=reverse) if self == template else entries)
+
+    mocker.patch.object(Path, "iterdir", ordered_iterdir)
+
+    templates.initialize_app_directory(
+        app_name,
+        template_name="tmpl",
+        template_code_dir_name="code",
+        template_dir=template,
+    )
+
+    assert {p.name: p.read_text() for p in (tmp_working_dir / app_name).iterdir()} == {
+        "__init__.py": "",
+        f"{app_name}.py": f"from {app_name} import x\n",
+    }
+
+
 class DataFrame:
     """A Fake pandas DataFrame class."""
 
@@ -489,11 +674,11 @@ def test_initialize_agents_md_refreshes_managed_section(tmp_path, mocker):
 
 def test_initialize_agents_md_warns_on_fetch_failure(tmp_path, mocker, caplog):
     """Test that a failed fetch warns without writing AGENTS.md or the bridge."""
-    import httpx
+    import httpx2
 
     agents_file = tmp_path / "AGENTS.md"
     claude_file = tmp_path / "CLAUDE.md"
-    mocker.patch("reflex.utils.net.get", side_effect=httpx.ConnectError("boom"))
+    mocker.patch("reflex.utils.net.get", side_effect=httpx2.ConnectError("boom"))
 
     frontend_skeleton.initialize_agents_md(
         agents_file=agents_file, claude_file=claude_file
