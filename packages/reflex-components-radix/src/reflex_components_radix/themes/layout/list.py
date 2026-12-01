@@ -172,11 +172,14 @@ class ListItem(Li, MarkdownComponentMap):
         """
         from reflex_components_lucide.icon import Icon
 
-        for child in children:
-            if isinstance(child, Text):
-                child.as_ = "span"  # pyright: ignore[reportAttributeAccessIssue]
-            elif isinstance(child, Icon) and "display" not in child.style:
-                child.style["display"] = "inline"
+        children = tuple(
+            child.copy_with(as_="span")
+            if isinstance(child, Text)
+            else child.copy_with(style=child.style | {"display": "inline"})
+            if isinstance(child, Icon) and "display" not in child.style
+            else child
+            for child in children
+        )
         return super().create(*children, **props)
 
 
