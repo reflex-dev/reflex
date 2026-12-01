@@ -1080,7 +1080,7 @@ def _imported_config(project_root: Path) -> Config | None:
     defines, distinct from the one the app module holds.
 
     Args:
-        project_root: The root the imported module must live under.
+        project_root: The resolved root the imported module must live under.
 
     Returns:
         The imported module's config, or None when project code has not
@@ -1090,9 +1090,13 @@ def _imported_config(project_root: Path) -> Config | None:
     if module is None or module is _loaded_config_module:
         return None
     origin = getattr(module, "__file__", None)
-    if not origin or not Path(origin).is_relative_to(project_root):
+    # Resolve the origin too: a module imported through a symlink to the
+    # project carries the link path, which the resolved root never matches.
+    if not origin or not Path(origin).resolve().is_relative_to(project_root):
         return None
-    return getattr(module, "config", None)
+    # Read directly: a module still mid-import has no config yet, and loading
+    # rxconfig.py again from inside its own import would never finish.
+    return module.config
 
 
 def _get_config(project_root: Path | None = None) -> Config:
