@@ -261,6 +261,14 @@ def saved_search():
 `rx.run_script` runs whether an event trigger uses it or an event handler
 returns it:
 
+```md alert warning
+# Use `rx.run_script`, not `rx.call_script`
+
+`rx.call_script` takes a var as the code to run, not as a value. So
+`rx.call_script(rx.js.ref("search").current.value)` runs the text in the input
+as JavaScript.
+```
+
 ```python
 class SearchState(rx.State):
     query: str = ""
