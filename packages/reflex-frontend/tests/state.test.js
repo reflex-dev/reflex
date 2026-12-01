@@ -353,8 +353,9 @@ describe("refs", () => {
     // Such an id never names a registered ref, even one spelled like it or
     // like a name every object inherits.
     document.body.innerHTML =
-      '<input id="row-a"><input id="ref_named"><input id="toString">';
+      '<input id="row-a"><input id="ref_named"><input id="toString"><input id="null">';
     const rowA = document.getElementById("row-a");
+    const spelledNull = document.getElementById("null");
     const sameName = document.getElementById("ref_named");
     const inherited = document.getElementById("toString");
     const registered = document.createElement("input");
@@ -388,15 +389,26 @@ describe("refs", () => {
 
       await applyEvent({ name: "_set_focus", payload: { id: "row-c" } });
       await applyEvent({ name: "_blur_focus", payload: { ref: "ref_gone" } });
-      // An id that evaluates to undefined, such as a missing key, finds nothing.
+      // An id that evaluates to undefined (a missing key) or null (an unset
+      // state var) finds nothing, not an element whose id is spelled "null".
       await applyEvent({ name: "_set_focus", payload: { id: undefined } });
       await applyEvent({
         name: "_set_value",
         payload: { id: undefined, value: "lost" },
       });
+      await applyEvent({ name: "_set_focus", payload: { id: null } });
+      await applyEvent({
+        name: "_set_value",
+        payload: { id: null, value: "lost" },
+      });
+      expect([document.activeElement, spelledNull.value]).toEqual([
+        document.body,
+        "",
+      ]);
       expect(error.mock.calls).toEqual([
         ["No element found for row-c in _set_focus"],
         ["No element found for ref_gone in _blur_focus"],
+        ["No element found for undefined in _set_focus"],
         ["No element found for undefined in _set_focus"],
       ]);
     } finally {
