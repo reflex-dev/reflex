@@ -101,15 +101,18 @@ def rename_app(new_app_name: str, loglevel: constants.LogLevel):
 _DOTTED_NAME = r"\w+(?:\.\w+)*"
 # Whitespace inside a statement, including lines continued with a backslash.
 _GAP = r"(?:[ \t]|\\\r?\n)"
+_IMPORT_ITEM = rf"{_DOTTED_NAME}(?:{_GAP}+as{_GAP}+\w+)?"
+# Only a `from` import can have its names in parentheses.
+_IMPORT_STATEMENT = re.compile(
+    rf"(?<![\w.])(?:from(?:{_GAP}++|(?=\.))(?P<dots>\.*)(?:(?P<module>{_DOTTED_NAME}){_GAP}+|{_GAP}*))?"
+    rf"import(?:{_GAP}+|(?=[(*]))"
+    rf"(?P<names>(?(dots)\((?:[^)#]|#[^\n]*+)*+\)|(?!))|\*|{_IMPORT_ITEM}(?:{_GAP}*,{_GAP}*{_IMPORT_ITEM})*)"
+)
 # Inside parentheses, an alias can be on another line, after a comment.
 _ALIAS_GAP = r"(?:\s|\\\r?\n|#[^\n]*+\n)++"
-_ALIAS = rf"{_ALIAS_GAP}as{_ALIAS_GAP}\w+"
-_IMPORT_ITEM = rf"{_DOTTED_NAME}(?:{_ALIAS})?"
-_IMPORT_STATEMENT = re.compile(
-    rf"(?<![\w.])(?:from{_GAP}+(?P<dots>\.*)(?P<module>{_DOTTED_NAME})?{_GAP}+)?import{_GAP}+"
-    rf"(?P<names>\((?:[^)#]|#[^\n]*+)*+\)|\*|{_IMPORT_ITEM}(?:{_GAP}*,{_GAP}*{_IMPORT_ITEM})*)"
+_IMPORTED_NAME = re.compile(
+    rf"#[^\n]*|(?P<name>{_DOTTED_NAME})(?P<alias>{_ALIAS_GAP}as{_ALIAS_GAP}\w+)?"
 )
-_IMPORTED_NAME = re.compile(rf"#[^\n]*|(?P<name>{_DOTTED_NAME})(?P<alias>{_ALIAS})?")
 
 
 def _rename_main_module_imports(
@@ -268,12 +271,14 @@ def rename_imports_and_app_name(
         content,
     )
 
-    # Replace `import old_name` with `import new_name`
-    content = re.sub(
-        rf"\bimport {re.escape(old_name)}\b",
-        f"import {new_name}",
-        content,
-    )
+    # Replace `import old_name` with `import new_name`, unless the step above already
+    # did. That one leaves `from .pages import old_name` alone.
+    if main_module[:1] != (old_name,):
+        content = re.sub(
+            rf"\bimport {re.escape(old_name)}\b",
+            f"import {new_name}",
+            content,
+        )
 
     # Replace `app_name="old_name"` in rx.Config
     content = re.sub(

@@ -2598,6 +2598,24 @@ def test_rename_imports_and_app_name_preserves_line_endings(
             "from . import (\n    foo  # the app\n    as  # renamed\n    main,\n    foo  # again\n    ,\n)\n",
             "from . import (\n    bar  # the app\n    as  # renamed\n    main,\n    bar as foo  # again\n    ,\n)\n",
         ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from .foo import(app)\nfrom.foo import other\nfrom .import foo\nfrom . import(foo)\nfrom .foo import*\n",
+            "from .bar import(app)\nfrom.bar import other\nfrom .import bar as foo\nfrom . import(bar as foo)\nfrom .bar import*\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from .pages import foo\nfrom .foo import foo\nfrom..os import helper, foo\nfrom . import foo\nimport foo\n",
+            "from .pages import foo\nfrom .bar import foo\nfrom..os import helper, foo\nfrom . import bar as foo\nimport bar\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            '# import (foo.foo)\nrx.text("import (foo)")\n',
+            '# import (foo.foo)\nrx.text("import (foo)")\n',
+        ),
     ],
 )
 def test_rename_imports_of_the_app_module(
