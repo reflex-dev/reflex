@@ -3,14 +3,18 @@
 import asyncio
 import pickle
 from contextlib import asynccontextmanager
+from typing import cast
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+from reflex_base.constants import ROUTER_VARS
+from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionToken
 
 import reflex as rx
+from reflex.istate.data import RouterData, SessionData
 from reflex.istate.manager.token import BaseStateToken
 from reflex.istate.shared import (
     SharedStateBaseInternal,
@@ -247,3 +251,147 @@ async def test_patch_state_recomputes_readers_after_restoring():
     async with _patch_state(original_state=original, linked_state=linked):
         assert await reader.greeting == "linked"  # pyright: ignore[reportAttributeAccessIssue]
     assert await reader.greeting == "private"  # pyright: ignore[reportAttributeAccessIssue]
+
+
+class LinkedPatchRoot(BaseState):
+    """The root of the trees the linked-state delta tests build."""
+
+
+class LinkedPatchShared(LinkedPatchRoot):
+    """A linked state with a computed var that reads the router."""
+
+    counter: int = 0
+
+    @rx.var
+    def client_token(self) -> str:
+        """Read the token of the client whose tree holds this state.
+
+        Returns:
+            The router session's client token.
+        """
+        return self.router.session.client_token
+
+
+def _linked_trees() -> tuple[LinkedPatchRoot, LinkedPatchShared, LinkedPatchShared]:
+    """Build a client's tree and a linked tree, both clean, with their own tokens.
+
+    Returns:
+        The client's root, its private shared state and the linked shared state,
+        whose cached client_token belongs to the linked tree.
+    """
+    private_tree = LinkedPatchRoot()
+    private_tree.router = RouterData(session=SessionData(client_token="private"))
+    linked_tree = LinkedPatchRoot()
+    linked_tree.router = RouterData(session=SessionData(client_token="linked"))
+    name = LinkedPatchShared.get_name()
+    private_state = cast(LinkedPatchShared, private_tree.substates[name])
+    linked_state = cast(LinkedPatchShared, linked_tree.substates[name])
+    assert linked_state.client_token == "linked"
+    private_tree._clean()
+    linked_tree._clean()
+    return private_tree, private_state, linked_state
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("full_delta", "counter"), [(False, 1), (True, 0)])
+async def test_linked_state_event_delta_omits_unchanged_router(
+    full_delta: bool, counter: int
+):
+    """A linked-state event sends its change and router readers, not the router.
+
+    An event sets the counter. A link changes nothing, and sends the unchanged
+    counter because it sends all the vars of the linked state.
+
+    Args:
+        full_delta: Whether the patch links the state, sending all its vars.
+        counter: The counter the delta sends.
+    """
+    private_tree, private_state, linked_state = _linked_trees()
+
+    async with _patch_state(private_state, linked_state, full_delta=full_delta):
+        if not full_delta:
+            linked_state.counter = counter
+        delta = await private_tree._get_resolved_delta()
+
+    assert delta == {
+        linked_state.get_full_name(): {
+            "client_token" + FIELD_MARKER: "private",
+            "counter" + FIELD_MARKER: counter,
+        }
+    }
+
+
+@pytest.mark.asyncio
+async def test_linked_state_event_delta_keeps_changed_router():
+    """A router change made by the event, such as a navigation, is still sent."""
+    private_tree, private_state, linked_state = _linked_trees()
+    private_tree.router = RouterData(
+        session=SessionData(client_token="private"), route_id="/other"
+    )
+
+    async with _patch_state(private_state, linked_state):
+        delta = await private_tree._get_resolved_delta()
+
+    assert delta == {
+        private_tree.get_full_name(): {
+            name + FIELD_MARKER: getattr(private_tree, name) for name in ROUTER_VARS
+        },
+        linked_state.get_full_name(): {"client_token" + FIELD_MARKER: "private"},
+    }
+    assert delta[private_tree.get_full_name()]["rx_router_route_id" + FIELD_MARKER] == (
+        "/other"
+    )
+
+
+@pytest.mark.asyncio
+async def test_linked_state_event_delta_keeps_synced_storage(
+    clean_registration_context: RegistrationContext,
+):
+    """A storage value synced while the linked state is patched in is sent.
+
+    Args:
+        clean_registration_context: Isolate the storage state classes for this test.
+    """
+
+    class StoragePatchRoot(BaseState):
+        """A root with a computed var that reads the router."""
+
+        @rx.var
+        def router_value(self) -> str:
+            """Read the token from the current router session.
+
+            Returns:
+                The router session's client token.
+            """
+            return self.router.session.client_token
+
+    class StoragePatchSource(StoragePatchRoot):
+        """The linked state writing to the shared storage key."""
+
+        value: str = rx.LocalStorage("", name="shared", sync=True)
+
+    class StoragePatchSibling(StoragePatchRoot):
+        """The sibling receiving the synchronized storage value."""
+
+        value: str = rx.LocalStorage("", name="shared", sync=True)
+
+    private_tree = StoragePatchRoot()
+    linked_tree = StoragePatchRoot()
+    private_state = private_tree.substates[StoragePatchSource.get_name()]
+    linked_state = cast(
+        StoragePatchSource, linked_tree.substates[StoragePatchSource.get_name()]
+    )
+    sibling_state = cast(
+        StoragePatchSibling, private_tree.substates[StoragePatchSibling.get_name()]
+    )
+    private_tree._clean()
+    linked_state.value = "updated"
+
+    async with _patch_state(private_state, linked_state):
+        delta = private_tree.get_delta()
+
+    assert sibling_state.value == "updated"
+    assert delta == {
+        private_tree.get_full_name(): {"router_value" + FIELD_MARKER: ""},
+        sibling_state.get_full_name(): {"value" + FIELD_MARKER: "updated"},
+    }
