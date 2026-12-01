@@ -102,8 +102,16 @@ def is_wrapped(text: str, open: str, close: str | None = None) -> bool:
         Whether the text is wrapped.
     """
     close = get_close_char(open, close)
-    if not (text.startswith(open) and text.endswith(close)):
+    if len(text) < 2 or not (text.startswith(open) and text.endswith(close)):
         return False
+    if open == close:
+        # Ignore delimiters escaped by an odd run of backslashes.
+        escaped = False
+        for ch in text[1:-1]:
+            if ch == open and not escaped:
+                return False
+            escaped = ch == "\\" and not escaped
+        return not escaped
 
     depth = 0
     for ch in text[:-1]:
