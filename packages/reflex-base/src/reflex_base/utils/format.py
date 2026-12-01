@@ -105,7 +105,13 @@ def is_wrapped(text: str, open: str, close: str | None = None) -> bool:
     if len(text) < 2 or not (text.startswith(open) and text.endswith(close)):
         return False
     if open == close:
-        return open not in text[1:-1]
+        # Ignore delimiters escaped by an odd run of backslashes.
+        escaped = False
+        for ch in text[1:-1]:
+            if ch == open and not escaped:
+                return False
+            escaped = ch == "\\" and not escaped
+        return not escaped
 
     depth = 0
     for ch in text[:-1]:

@@ -177,6 +177,9 @@ def test_get_close_char(input: str, output: str):
         ('"wrap"', '"', True),
         ("`wrap`", "`", True),
         ("``", "`", True),
+        ('"a\\"b"', '"', True),
+        ('"a\\\\"b"', '"', False),
+        ('"a\\"', '"', False),
         ('"a" + "b"', '"', False),
     ],
 )
