@@ -173,17 +173,25 @@ class BaseStateToken(StateToken["BaseState"]):
         """
         return f"{self.ident}_{cls.get_full_name()}"
 
-    def _tree_state_keys(self) -> Iterator[str]:
-        """Walk the keys of a session's tree, including branches not loaded in memory.
+    def _tree_state_classes(self) -> Iterator[type[BaseState]]:
+        """Walk the complete state tree, including branches not loaded in memory.
 
         Yields:
-            The storage key of each state class in the tree.
+            Each state class in the tree.
         """
         remaining = [self.cls.get_root_state()]
         while remaining:
             state_cls = remaining.pop()
-            yield self._state_key(state_cls)
+            yield state_cls
             remaining.extend(state_cls.get_substates())
+
+    def _tree_state_keys(self) -> Iterator[str]:
+        """Get the keys to renew together when saving a state tree.
+
+        Returns:
+            An iterator over the storage keys of the full state tree.
+        """
+        return map(self._state_key, self._tree_state_classes())
 
     def __str__(self) -> str:
         """The key used in the underlying StateManager store.
