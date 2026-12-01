@@ -3131,24 +3131,17 @@ class EventNamespace(AsyncNamespace):
             if (path := router_data.get(constants.RouteVar.PATH))
             else "404"
         ).removeprefix("/")
-        # Without an id, call enqueue as before, so an override that predates
-        # request ids keeps working for frontends that send none. The
-        # coroutine runs (and captures its trace context) where it is awaited.
-        processor = self.app.event_processor
-        enqueue = (
-            processor.enqueue(token, event, session_token=session)
-            if request_id is None
-            else processor.enqueue(
+        if not otel.enabled:
+            future = await self.app.event_processor.enqueue(
                 token, event, request_id=request_id, session_token=session
             )
-        )
-        if not otel.enabled:
-            future = await enqueue
         else:
             with otel.remote_context(fields):
-                future = await enqueue
-        # With a request id the value goes back to the frontend caller; only an
-        # id-less event (a frontend predating request ids) drops it.
+                future = await self.app.event_processor.enqueue(
+                    token, event, request_id=request_id, session_token=session
+                )
+        # With a request id the value goes back to the frontend caller. An event
+        # the frontend sends on its own, such as on_load, has none and drops it.
         if request_id is None and self._warn_dropped_results:
             future.add_done_callback(
                 functools.partial(self._warn_dropped_result, event.name)
