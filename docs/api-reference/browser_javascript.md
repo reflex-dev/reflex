@@ -455,6 +455,16 @@ each type becomes the type of the JSON value Python sends:
 | `x?: T`, or a default value | `x: T = ...`, when no required parameter follows |
 | `...rest: T[]` | `*rest: T` |
 
+Two cases a type checker cannot catch, or catches more strictly than you may
+expect:
+
+- A var passed for a literal type must hold that literal type. With
+  `side: str` in your state, `celebrate(1, "results", State.side)` is a type
+  error. Annotate the field as `side: Literal["left", "right"]` instead.
+- In Python a string is a sequence of strings, so a `string[]` parameter also
+  accepts a single string, such as `"abc"`. The function then gets a string
+  where it expects an array.
+
 The stub declares the functions the compile finds the module exports, as the
 rules above count them; the names an `export * from "./more"` adds are not
 among them, so re-export those by name (`export { go } from "./more"`) to
