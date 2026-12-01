@@ -388,6 +388,12 @@ def test_add_page_set_route_nested(app: App, index_page: ComponentCallable):
         ("/Item/[case_arg]", "/item/[case_arg]", "Item/[case_arg]", "item/[case_arg]"),
         ("/Item/[case_id]", "/item/[case_slug]", "Item/[case_id]", "item/[case_slug]"),
         ("/item/[case_arg]", "/item/[case_ARG]", "item/[case_arg]", "item/[case_ARG]"),
+        (
+            "/posts/__SINGLE_SEGMENT__",
+            "/posts/[case_post]",
+            "posts/__SINGLE_SEGMENT__",
+            "posts/[case_post]",
+        ),
     ],
 )
 def test_add_page_rejects_routes_differing_only_in_case(

@@ -361,8 +361,10 @@ def _route_match_key(route: str) -> str:
     """Get the key under which the router tells routes apart.
 
     Dynamic segments collapse to keywords and the letter case of literal
-    segments is folded, so routes sharing a key match the same URLs. Only the
-    exact index route matches ``/``, so it keeps a key of its own.
+    segments is folded, so routes sharing a key match the same URLs. A segment
+    spelled exactly as a keyword is kept as that keyword, because the backend
+    router reads it as a dynamic segment too. Only the exact index route
+    matches ``/``, so it keeps a key of its own.
 
     Args:
         route: A normalized route.
@@ -886,6 +888,7 @@ class App(MiddlewareMixin, LifespanMixin):
     )
 
     # A map from the key the router matches a route by to the registered route.
+    # Must stay in step with _unevaluated_pages; _commit_page writes both.
     _route_spellings: dict[str, str] = dataclasses.field(default_factory=dict)
 
     # Whether the plugins' ``register_route`` hooks have run for this app.
@@ -1747,7 +1750,7 @@ class App(MiddlewareMixin, LifespanMixin):
                 if (twin := route_keys.get(_route_match_key(route_key))) is not None:
                     twin_owner = (
                         "the app"
-                        if twin in app_routes
+                        if twin not in route_owners
                         else f"plugin {route_owners[twin]}"
                     )
                     msg = (
