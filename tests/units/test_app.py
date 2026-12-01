@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock, Mock
 
-import httpx
+import httpx2
 import pytest
 import pytest_asyncio
 from opentelemetry import trace
@@ -114,6 +114,7 @@ from reflex.utils.token_manager import (
     SocketRecord,
 )
 from tests.units.exception_handler_helpers import logged
+from tests.units.field_errors import backend_var_error
 
 from .conftest import active_tracer, chdir, metric_points
 from .mock_redis import mock_redis
@@ -343,6 +344,42 @@ def test_add_page_backend_var_meta_raises_format_error(
         match=r"Backend var 'BackendMetaState\._meta' exists only",
     ):
         app.add_page(index_page, route="/meta", **{key: BackendMetaState._meta})  # pyright: ignore[reportArgumentType]
+
+
+def test_add_page_backend_var_meta_content_raises_format_error(
+    app: App, index_page: ComponentCallable
+):
+    """A backend var in a meta tag's content raises when the page is compiled.
+
+    Args:
+        app: The app to test.
+        index_page: The index page.
+    """
+    app.add_page(
+        index_page,
+        route="/meta",
+        meta=[{"name": "x", "content": BackendMetaState._meta}],
+    )
+    with pytest.raises(exceptions.BackendVarFormatError) as exc_info:
+        app._compile_page("meta")
+    assert str(exc_info.value) == backend_var_error("BackendMetaState._meta")
+
+
+@pytest.mark.parametrize("as_list", [False, True])
+def test_add_page_backend_var_on_load_raises_format_error(
+    app: App, index_page: ComponentCallable, as_list: bool
+):
+    """A backend var passed as on_load raises when the page is added.
+
+    Args:
+        app: The app to test.
+        index_page: The index page.
+        as_list: Whether on_load is given as a list.
+    """
+    on_load = [BackendMetaState._meta] if as_list else BackendMetaState._meta
+    with pytest.raises(exceptions.BackendVarFormatError) as exc_info:
+        app.add_page(index_page, route="/meta", on_load=on_load)  # pyright: ignore[reportArgumentType]
+    assert str(exc_info.value) == backend_var_error("BackendMetaState._meta")
 
 
 def test_add_page_set_route(app: App, index_page: ComponentCallable):
@@ -697,6 +734,8 @@ def test_api_transformer_routes_get_cors_headers(
             assert response.headers.get_list("access-control-allow-origin") == [
                 "http://example.com"
             ]
+            # Each CORS layer appends to Vary, so one value means one layer.
+            assert response.headers.get_list("vary") == ["Origin"]
 
 
 @pytest.mark.parametrize("transformer", [None, "starlette", "callable"])
@@ -733,6 +772,7 @@ def test_unhandled_route_error_gets_cors_headers(
     assert response.headers.get_list("access-control-allow-origin") == [
         "http://example.com"
     ]
+    assert response.headers.get_list("vary") == ["Origin"]
 
 
 @pytest.mark.asyncio
@@ -1747,7 +1787,7 @@ async def _post_failing_upload(
     handler: str,
     token: str,
     processor: BaseStateEventProcessor,
-) -> tuple[httpx.Response, list[tuple[Exception, list[str]]]]:
+) -> tuple[httpx2.Response, list[tuple[Exception, list[str]]]]:
     """POST an upload to a failing handler through a real ASGI app.
 
     The transport re-raises any exception that escapes the app, which the
@@ -1773,8 +1813,8 @@ async def _post_failing_upload(
             Route("/_upload", upload(Mock(event_processor=processor)), methods=["POST"])
         ]
     )
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=api), base_url="http://test"
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=api), base_url="http://test"
     ) as client:
         response = await client.post(
             "/_upload",
@@ -7244,7 +7284,7 @@ def test_cors_allowed_origins_from_env_is_explicit(
     assert _cors_allowed_origins() == ["*"]
 
 
-def test_add_cors_and_socketio_use_resolved_origins(
+def test_cors_and_socketio_use_resolved_origins(
     mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
 ):
     """Both the HTTP middleware and the Socket.IO server use the resolved origins.
@@ -7258,9 +7298,12 @@ def test_add_cors_and_socketio_use_resolved_origins(
     mocker.patch("reflex.app.get_config", return_value=config)
     mocker.patch("reflex.app.is_prod_mode", return_value=True)
 
-    api = Starlette()
-    App._add_cors(api)
-    assert api.user_middleware[0].kwargs["allow_origins"] == ["https://example.com"]
+    assert App._cors_options() == {
+        "allow_credentials": True,
+        "allow_methods": ["*"],
+        "allow_headers": ["*"],
+        "allow_origins": ["https://example.com"],
+    }
 
     app = App(_state=rx.State)
     app._setup_state()
@@ -7298,8 +7341,9 @@ def test_cors_middleware_enforces_resolved_origins(
     mocker.patch("reflex.app.is_prod_mode", return_value=True)
 
     api = Starlette(routes=[Route("/ping", lambda request: PlainTextResponse("pong"))])
-    App._add_cors(api)
-    response = TestClient(api).options(
+    options = App._cors_options()
+    assert options is not None
+    response = TestClient(CORSMiddleware(api, **options)).options(
         "/ping",
         headers={"Origin": origin, "Access-Control-Request-Method": "GET"},
     )
@@ -7331,9 +7375,7 @@ def test_cors_left_unconfigured_in_prod_without_deploy_url(
     mocker.patch("reflex.app.get_config", return_value=config)
     mocker.patch("reflex.app.is_prod_mode", return_value=True)
 
-    api = Starlette()
-    App._add_cors(api)
-    assert api.user_middleware == []
+    assert App._cors_options() is None
 
     app = App(_state=rx.State)
     app._setup_state()

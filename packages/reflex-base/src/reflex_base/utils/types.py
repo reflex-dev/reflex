@@ -34,14 +34,13 @@ from typing import (  # noqa: UP035
     _SpecialGenericAlias,  # pyright: ignore [reportAttributeAccessIssue]
     cast,
     get_args,
-    is_typeddict,
 )
 from typing import Self as Self
 from typing import get_origin as get_origin_og
 from typing import get_type_hints as get_type_hints_og
 
 import typing_extensions
-from typing_extensions import TypeAliasType, TypeIs, TypeVarTuple
+from typing_extensions import TypeAliasType, TypeIs, TypeVarTuple, is_typeddict
 from typing_extensions import override as override
 
 from reflex_base import constants
@@ -1219,6 +1218,9 @@ def get_attribute_access_type(
         return unionize(
             *(get_attribute_access_type(arg, name) for arg in get_args(cls))
         )
+    if is_generic_alias(cls) and typing_extensions.is_typeddict(get_origin_og(cls)):
+        # A specialized generic TypedDict: its fields name the type parameters.
+        return get_typed_dict_field_types(cls).get(name)
     if isinstance(cls, type):
         # Bare class. Skip hint resolution entirely when the name is not
         # annotated anywhere in the MRO: attribute probes (e.g. inspect's
@@ -1270,6 +1272,27 @@ _NO_EXTRA_ITEMS_SENTINELS = tuple(
 )
 
 
+@lru_cache
+def _runtime_typed_dict_field_types(cls: GenericType) -> dict[str, Any]:
+    """Resolve the field types for repeated runtime TypedDict checks.
+
+    Args:
+        cls: The TypedDict class or specialization being checked.
+
+    Returns:
+        The field types used for runtime validation.
+    """
+    if sys.version_info[:2] == (3, 11) and typing.is_typeddict(cls):
+        if "__orig_bases__" not in vars(cls):
+            # Python 3.11 can discard specialized bases of stdlib TypedDicts.
+            # Keep checking the available field hints when they cannot be recovered.
+            return get_type_hints(cls)
+    return get_typed_dict_field_types(cls)
+
+
+_cached_required_typed_dict_keys = lru_cache(get_required_typed_dict_keys)
+
+
 def does_obj_satisfy_typed_dict(
     obj: Any,
     cls: GenericType,
@@ -1293,10 +1316,11 @@ def does_obj_satisfy_typed_dict(
     if not isinstance(obj, Mapping):
         return False
 
-    key_names_to_values = get_type_hints(cls)
-    required_keys: frozenset[str] = getattr(cls, "__required_keys__", frozenset())
-    is_closed = getattr(cls, "__closed__", False)
-    extra_items_type = getattr(cls, "__extra_items__", Any)
+    origin = get_origin_og(cls) or cls
+    key_names_to_values = _runtime_typed_dict_field_types(cls)
+    required_keys = _cached_required_typed_dict_keys(origin)
+    is_closed = getattr(origin, "__closed__", False)
+    extra_items_type = getattr(origin, "__extra_items__", Any)
     if any(extra_items_type is sentinel for sentinel in _NO_EXTRA_ITEMS_SENTINELS):
         # Extra keys of a non-closed TypedDict are unconstrained; a closed
         # one already rejected them above.
@@ -1407,11 +1431,19 @@ def _isinstance(
 
     if cls is _Var:
         return isinstance(obj, _Var)
-    if isinstance(obj, _LiteralVar):
-        return treat_var_as_type and _isinstance(
-            obj._var_value, cls, nested=nested, treat_var_as_type=True
-        )
     if isinstance(obj, _Var):
+        if type(cls) is _AnnotatedAlias:
+            return _isinstance(
+                obj,
+                cls.__origin__,
+                nested=nested,
+                treat_var_as_type=treat_var_as_type,
+                treat_mutable_obj_as_immutable=treat_mutable_obj_as_immutable,
+            )
+        if isinstance(obj, _LiteralVar):
+            return treat_var_as_type and _isinstance(
+                obj._var_value, cls, nested=nested, treat_var_as_type=True
+            )
         return treat_var_as_type and typehint_issubclass(
             obj._var_type,
             cls,
@@ -1445,7 +1477,6 @@ def _isinstance(
     origin = origin_attr if origin_attr is not None else _get_origin_cached(cls)
 
     if origin is None:
-        # cls is a typed dict
         if is_typeddict(cls):
             if nested:
                 return does_obj_satisfy_typed_dict(
@@ -1504,6 +1535,15 @@ def _isinstance(
                 return True
             raise
 
+    if type(cls) is _AnnotatedAlias:
+        return _isinstance(
+            obj,
+            origin,
+            nested=nested,
+            treat_var_as_type=treat_var_as_type,
+            treat_mutable_obj_as_immutable=treat_mutable_obj_as_immutable,
+        )
+
     args = _get_args_cached(cls)
 
     if not args:
@@ -1524,6 +1564,20 @@ def _isinstance(
             treat_var_as_type=treat_var_as_type,
             treat_mutable_obj_as_immutable=treat_mutable_obj_as_immutable,
         )
+
+    if type(origin) is not type and is_typeddict(origin):
+        # A specialized generic TypedDict (``P[str]``) carries the generic's
+        # type arguments, not a Mapping's key and value types, and rejects
+        # isinstance checks.
+        if nested:
+            return does_obj_satisfy_typed_dict(
+                obj,
+                cls,
+                nested=nested - 1,
+                treat_var_as_type=treat_var_as_type,
+                treat_mutable_obj_as_immutable=treat_mutable_obj_as_immutable,
+            )
+        return isinstance(obj, dict)
 
     if nested > 0 and args:
         if origin is list:
