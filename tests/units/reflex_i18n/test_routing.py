@@ -203,6 +203,21 @@ def test_expand_routes_fans_out_non_default_locales():
         assert page_text in str(rendered.children[0])
 
 
+def test_untitled_fanned_page_takes_the_default_title_of_its_own_route(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A localized home page is not titled after its locale prefix."""
+    monkeypatch.setattr(get_config(), "app_name", "shop")
+    plugin = I18nPlugin(locales=["en", "de"], routing=PathPrefixRouting())
+    ctx = _fake_context([_page("index"), _page("pricing")])
+    plugin.expand_routes(add_page=ctx["add_page"], pages=ctx["pages"])  # pyright: ignore[reportCallIssue]
+
+    assert {route: kw["title"] for route, kw in ctx["calls"]} == {
+        "/de": "Shop | Index",
+        "/de/pricing": "Shop | Pricing",
+    }
+
+
 def test_localized_pages_compile_their_memos_next_to_their_own_page():
     """Each page in each locale gets a memo module of its own, not a shared one."""
     from reflex_base.utils import memo_paths
