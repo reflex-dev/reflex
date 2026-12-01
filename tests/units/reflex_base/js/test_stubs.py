@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ from reflex_base.js.stubs import (
     _render_type,
     _renderer_digest,
 )
+from ruff.__main__ import find_ruff_bin
 
 FRONTEND = constants.Templates.Dirs.WEB_TEMPLATE.parent
 # What script-signatures.js prints for the fixtures, which its vitest checks.
@@ -110,6 +112,23 @@ def test_render_stub_from_typescript():
         f"picks: _Sequence[{picks} | _Var[{picks}]] | _Var[_Sequence[{picks}]], /) "
         "-> _EventSpec: ...\n"
     )
+
+
+def test_render_stub_is_left_alone_by_ruff(tmp_path: Path):
+    """A stub opts out of ruff, so a repository's format or lint run never rewrites it.
+
+    The next compile would write a rewritten stub back, so the two would
+    change the committed file in turn.
+    """
+    stub = tmp_path / "typed.pyi"
+    code = _fixture_stub("typed.ts")
+    stub.write_text(code, encoding="utf-8")
+    ruff = find_ruff_bin()
+    for command in ("format",), ("check", "--no-cache", "--select", "ALL", "--fix"):
+        subprocess.run(
+            [ruff, *command, "--isolated", stub], capture_output=True, check=False
+        )
+    assert stub.read_text(encoding="utf-8") == code
 
 
 def test_render_stub_maps_types_without_json_form_to_any():
