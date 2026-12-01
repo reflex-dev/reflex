@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import inspect
 import time
-from collections.abc import Coroutine, Iterator, Mapping
+from collections.abc import Callable, Coroutine, Iterator, Mapping
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
@@ -206,6 +207,22 @@ async def _await_snapshot_value(
         return _DROP_FROM_DELTA
 
 
+def _computed_value_getter(state: BaseState) -> Callable[[str], Any]:
+    """Get the function reading a state's vars for a delta or snapshot.
+
+    Args:
+        state: The state whose vars are read.
+
+    Returns:
+        ``state.get_value``, or while hydration collects errors, a function
+        returning ``_DROP_FROM_DELTA`` for a computed var that raises.
+    """
+    errors = _snapshot_errors.get()
+    if errors is None:
+        return state.get_value
+    return functools.partial(_snapshot_value, state, errors=errors)
+
+
 def _record_or_drop_delta_value(
     cvar: ComputedVar,
     instance: BaseState,
@@ -303,6 +320,7 @@ def build_delta(state: BaseState) -> Delta:
     # Read stored fields straight from the instance dict; computed vars and
     # defaults not stored yet go through `get_value`.
     values = state.__dict__
+    get_value = _computed_value_getter(state)
     subdelta: dict[str, Any] = {}
     for prop in delta_vars:
         key = prop + FIELD_MARKER
@@ -333,13 +351,9 @@ def build_delta(state: BaseState) -> Delta:
                 value = _record_or_drop_delta_value(
                     cvar, state, state.get_value(prop), token, full_name, key, pending
                 )
-                if value is _DROP_FROM_DELTA:
-                    continue
-        elif prop in values:
-            value = values[prop]
-        elif (errors := _snapshot_errors.get()) is None:
-            value = state.get_value(prop)
-        elif (value := _snapshot_value(state, prop, errors)) is _DROP_FROM_DELTA:
+        else:
+            value = values[prop] if prop in values else get_value(prop)
+        if value is _DROP_FROM_DELTA:
             continue
         subdelta[key] = value
 
