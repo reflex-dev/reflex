@@ -6,9 +6,9 @@ _New in reflex-enterprise v0.9.4._
 
 # Deploying MCP to Production
 
-The MCP endpoint is an agent-facing, credential-bearing surface. Four things
+The MCP endpoint is an agent-facing, credential-bearing surface. Five things
 need attention before it faces anything but localhost: TLS, the issuer origin,
-token storage, and the rate limiters.
+token storage, the signing key, and the rate limiters.
 
 ## TLS is required
 
@@ -91,6 +91,22 @@ The store relies on `GETDEL` for single-use authorization codes. The version is 
 
 Override the store explicitly with `MCPPlugin(auth_store=...)` (or
 `EventHandlerAPIPlugin(token_store=...)`) if you need something else.
+
+## Signing key
+
+Each API token and MCP grant is bound to a
+[signed Reflex session](/docs/api-routes/sessions/), signed with
+`REFLEX_SECRET_KEY`. Set the same key on every backend process. Without it,
+Reflex generates a temporary key, so a restart invalidates every stored token
+and grant (even with Redis), and backends started separately, such as several
+pods, reject each other's tokens. Clients then request a new token or re-run
+the authorization flow.
+
+Replacing the key has the same effect. To rotate it without that, keep the old
+key after the new one, as described in
+[Changing the key](/docs/api-routes/sessions/#changing-the-key), until clients
+have refreshed or replaced the tokens it signed. See
+[Signing keys](/docs/api-routes/sessions/#signing-keys) for generating a key.
 
 ## Rate limits
 
