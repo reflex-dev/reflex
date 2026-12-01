@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import functools
 import inspect
 import time
-from collections.abc import Callable, Coroutine, Iterator, Mapping
+from collections.abc import Coroutine, Iterator, Mapping
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
@@ -166,6 +165,27 @@ async def _resolve_delta(delta: Delta) -> Delta:
     return delta
 
 
+def _computed_value(state: BaseState, name: str) -> Any:
+    """Get a frontend computed var's value for ``BaseState.dict``.
+
+    While hydration collects errors, a computed var that raises is recorded and
+    left out instead of failing the whole snapshot. The collector is looked up
+    per computed var, so a state without any pays nothing for it.
+
+    Args:
+        state: The state the computed var belongs to.
+        name: The name of the computed var.
+
+    Returns:
+        The value, a coroutine resolving to it for an async computed var, or
+        ``_DROP_FROM_DELTA`` when computing it raised during hydration.
+    """
+    errors = _snapshot_errors.get()
+    if errors is None:
+        return state.get_value(name)
+    return _snapshot_value(state, name, errors)
+
+
 def _snapshot_value(state: BaseState, name: str, errors: list[Exception]) -> Any:
     """Get a computed var's value for a snapshot, recording an error instead of raising it.
 
@@ -205,22 +225,6 @@ async def _await_snapshot_value(
     except Exception as err:
         errors.append(err)
         return _DROP_FROM_DELTA
-
-
-def _computed_value_getter(state: BaseState) -> Callable[[str], Any]:
-    """Get the function reading a state's vars for a delta or snapshot.
-
-    Args:
-        state: The state whose vars are read.
-
-    Returns:
-        ``state.get_value``, or while hydration collects errors, a function
-        returning ``_DROP_FROM_DELTA`` for a computed var that raises.
-    """
-    errors = _snapshot_errors.get()
-    if errors is None:
-        return state.get_value
-    return functools.partial(_snapshot_value, state, errors=errors)
 
 
 def _record_or_drop_delta_value(
@@ -320,7 +324,6 @@ def build_delta(state: BaseState) -> Delta:
     # Read stored fields straight from the instance dict; computed vars and
     # defaults not stored yet go through `get_value`.
     values = state.__dict__
-    get_value = _computed_value_getter(state)
     subdelta: dict[str, Any] = {}
     for prop in delta_vars:
         key = prop + FIELD_MARKER
@@ -351,8 +354,12 @@ def build_delta(state: BaseState) -> Delta:
                 value = _record_or_drop_delta_value(
                     cvar, state, state.get_value(prop), token, full_name, key, pending
                 )
+        elif prop in values:
+            value = values[prop]
+        elif (errors := _snapshot_errors.get()) is None:
+            value = state.get_value(prop)
         else:
-            value = values[prop] if prop in values else get_value(prop)
+            value = _snapshot_value(state, prop, errors)
         if value is _DROP_FROM_DELTA:
             continue
         subdelta[key] = value

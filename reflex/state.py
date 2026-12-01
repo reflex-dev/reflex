@@ -96,7 +96,7 @@ from reflex.istate.delta import (
     _DROP_FROM_DELTA,
     Delta,
     DeltaMapping,
-    _computed_value_getter,
+    _computed_value,
     _replay_client_storage,
     _resolve_delta,
     _snapshot_errors,
@@ -2229,12 +2229,11 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
             }
         elif include_computed:
             # A hydration snapshot leaves out computed vars that raise.
-            get_value = _computed_value_getter(self)
             computed_vars = {
                 prop_name: value
                 for prop_name, cv in self.computed_vars.items()
                 if not cv._backend
-                and (value := get_value(prop_name)) is not _DROP_FROM_DELTA
+                and (value := _computed_value(self, prop_name)) is not _DROP_FROM_DELTA
             }
         else:
             computed_vars = {}
