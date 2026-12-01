@@ -60,6 +60,7 @@ from reflex.state import (
     _override_base_method,
     state_snapshot_hashes,
 )
+from reflex.utils import telemetry
 from reflex.utils import types as reflex_types
 from tests.units.conftest import metric_points
 from tests.units.mock_redis import mock_redis
@@ -2759,6 +2760,107 @@ async def test_hydrate_and_load_survives_raising_cookie_dependent_var(
     assert [[(e.name, e.payload) for e in events] for _, events in emitted_events] == [
         [(redirect.name, redirect.payload)]
     ]
+
+
+@pytest.mark.parametrize(
+    ("handler_raises", "expected_logs"),
+    [
+        (False, []),
+        (
+            True,
+            [
+                (
+                    "reflex.state",
+                    logging.ERROR,
+                    (
+                        "The backend exception handler raised while reporting a "
+                        "computed var that hydration left out:"
+                    ),
+                    "RuntimeError('handler broke')",
+                )
+            ],
+        ),
+    ],
+    ids=["handler_returns_none", "handler_raises"],
+)
+async def test_hydrate_and_load_reports_raising_var_like_an_event_error(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    emitted_events: list[tuple[str, tuple[Event, ...]]],
+    token: str,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    handler_raises: bool,
+    expected_logs: list[tuple[str, int, str, str]],
+):
+    """A raising var goes to telemetry and the handler, and a page without on_load still hydrates.
+
+    As for an event that raises, a backend exception handler that raises is
+    logged instead of stopping the page load.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        emitted_events: List to capture emitted events.
+        token: The client token.
+        caplog: The pytest log capture fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        handler_raises: Whether the backend exception handler raises.
+        expected_logs: The error records expected in the log.
+    """
+
+    class AuthState(State):
+        auth: str = rx.Cookie("ok")
+
+        @rx.var
+        def user(self) -> str:
+            return {"ok": "alice"}[self.auth]
+
+    wired_app.add_page(lambda: rx.text(AuthState.user), route="/")
+    wired_app._compile_page("index")
+    sent: list[tuple[type, tuple, str]] = []
+    monkeypatch.setattr(
+        telemetry,
+        "send_error",
+        lambda error, context: sent.append((type(error), error.args, context)),
+    )
+    handled: list[Exception] = []
+
+    def handler(ex: Exception) -> None:
+        handled.append(ex)
+        if handler_raises:
+            msg = "handler broke"
+            raise RuntimeError(msg)
+
+    real_base_state_processor.backend_exception_handler = handler
+    wired_app.backend_exception_handler = handler
+    cookie_key = f"{AuthState.get_full_name()}.auth{FIELD_MARKER}"
+    boot = _boot_event(
+        Event.from_event_type(State.hydrate_and_load())[0].name,  # pyright: ignore[reportCallIssue]
+        {"vars": {cookie_key: "expired"}},
+    )
+    with caplog.at_level(logging.ERROR):
+        async with real_base_state_processor as processor:
+            await _send(processor, token, boot)
+
+    assert [(type(e), e.args) for e in handled] == [(KeyError, ("expired",))]
+    assert sent == [(KeyError, ("expired",), "backend")]
+    assert [
+        (r.name, r.levelno, r.getMessage(), repr(r.exc_info and r.exc_info[1]))
+        for r in caplog.records
+    ] == expected_logs
+    state_name = State.get_full_name()
+    hydrated_key = CompileVars.IS_HYDRATED + FIELD_MARKER
+    snapshot = dict(emitted_deltas[0][1])
+    assert snapshot.pop(AuthState.get_full_name()) == {"auth" + FIELD_MARKER: "expired"}
+    assert snapshot[state_name][hydrated_key] is False
+    assert [d for _, d in emitted_deltas[1:]] == [
+        {AuthState.get_full_name(): {"auth" + FIELD_MARKER: "expired"}},
+        {state_name: {hydrated_key: True}},
+    ]
+    assert emitted_events == []
 
 
 async def test_hydrate_and_load_diffs_against_compiled_defaults(
