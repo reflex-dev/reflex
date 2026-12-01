@@ -626,3 +626,30 @@ async def test_feedback_post_clears_sending_when_posting_raises(monkeypatch) -> 
 
     assert not state.sending
     assert state.open_popover == TOC
+
+
+@pytest.mark.parametrize(
+    ("active", "aria_current"),
+    [
+        (False, '(false ? "page" : "false")'),
+        (True, '(true ? "page" : "false")'),
+        (rx.Var("isLanding", _var_type=bool), '(isTrue(isLanding) ? "page" : "false")'),
+    ],
+)
+def test_sidebar_section_heading_announces_its_landing_page(
+    active: rx.Var[bool] | bool, aria_current: str
+) -> None:
+    """The section heading is the current page on a landing page without a leaf."""
+    section = docs_sidebar_section("State", "/state/overview/", active=active)
+
+    assert str(section.children[0]) == (
+        f'jsx(RadixThemesLink,{{"aria-current":{aria_current},asChild:true,'
+        'className:"mb-2 flex h-8 w-full items-center justify-start rounded-lg '
+        "pl-[2.5rem] focus-visible:outline-2 focus-visible:outline-offset-2 "
+        "focus-visible:outline-ring [&[aria-current=page]]:bg-accent "
+        '[&[aria-current=page]_h2]:text-foreground",'
+        'css:({ ["&:hover"] : ({ ["color"] : "var(--accent-8)" }) }),'
+        'underline:"none"},jsx(ReactRouterLink,{to:"/state/overview/"},'
+        'jsx("h2",{className:"m-0 font-mono text-[0.8125rem] font-[450] uppercase '
+        'leading-6 text-muted-foreground hover:text-foreground"},"State")))'
+    )
