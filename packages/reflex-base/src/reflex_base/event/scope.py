@@ -80,20 +80,18 @@ class _EventScope:
         exc_type: type[BaseException] | None,
         exc_value: BaseException | None,
         traceback: TracebackType | None,
-    ) -> bool | None:
+    ) -> None:
         """Exit the providers' scopes in reverse order.
+
+        A provider observes the exception that ended the block but cannot
+        suppress it: the event's failure handling must still see it.
 
         Args:
             exc_type: The type of the exception that ended the block, if any.
             exc_value: The exception that ended the block, if any.
             traceback: Its traceback, if any.
-
-        Returns:
-            Whether a provider suppressed the exception.
         """
-        # Forwarded so a provider's context manager can observe (and suppress)
-        # an exception raised by the handler or by delta resolution.
-        return self._stack.__exit__(exc_type, exc_value, traceback)
+        self._stack.__exit__(exc_type, exc_value, traceback)
 
 
 def event_scope(
@@ -125,9 +123,7 @@ async def resolve_delta_in_scope(
         state: The state whose delta to resolve; the root state by default.
 
     Returns:
-        The delta, or an empty one if a provider suppressed a resolution error.
+        The delta.
     """
     async with event_scope(root_state):
         return await (root_state if state is None else state)._get_resolved_delta()
-    # A provider suppressed the resolution error: there is nothing to send.
-    return {}

@@ -1704,79 +1704,6 @@ async def test_proxy_aexit_cleans_state_when_scope_provider_raises(
         pass
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("entered", ["state", "linked_state", "field"])
-async def test_proxy_block_exception_suppressed_by_scope_provider(
-    token: str,
-    attached_mock_event_context: EventContext,
-    monkeypatch: pytest.MonkeyPatch,
-    entered: str,
-) -> None:
-    """An event-scope provider may suppress an exception raised in a block.
-
-    The handler continues after the block, which persists the state as on a
-    clean exit and releases the lock, whether it entered the proxy, a proxy
-    linked to it, or one of its fields.
-    """
-    from reflex_base.event import scope
-
-    state_manager = attached_mock_event_context.state_manager
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=MutableProxyState)
-    ) as state:
-        proxy = StateProxy(state)
-    async with proxy:
-        linked_proxy = await proxy.get_state(MutableProxyState)
-    block = {"state": proxy, "linked_state": linked_proxy, "field": proxy.data}[entered]
-
-    # Like the disk and redis managers, persist the state only on a clean exit.
-    persisted: list[list[int]] = []
-    modify_state = state_manager.modify_state
-
-    @asynccontextmanager
-    async def modify_state_persisting_on_clean_exit(token, **context):
-        """Modify the state and record its data when the block exits cleanly.
-
-        Args:
-            token: The state token.
-            **context: Passed on to the state manager.
-
-        Yields:
-            The root state.
-        """
-        async with modify_state(token, **context) as root_state:
-            yield root_state
-            state = await root_state.get_state(MutableProxyState)
-            persisted.append(list(state.data["a"]))
-
-    monkeypatch.setattr(
-        state_manager, "modify_state", modify_state_persisting_on_clean_exit
-    )
-
-    async def provider(_root_state):  # noqa: RUF029 - providers are awaited
-        """Suppress a RuntimeError raised inside the scope.
-
-        Args:
-            _root_state: The root state of the event.
-
-        Returns:
-            The suppressing context.
-        """
-        return suppress(RuntimeError)
-
-    scope.register_event_scope_provider(provider)
-    try:
-        async with block:
-            proxy.data["a"].append(3)
-            msg = "suppressed by the provider"
-            raise RuntimeError(msg)
-    finally:
-        scope._providers.remove(provider)
-
-    assert persisted == [[1, 3]]
-    assert not proxy._self_actx_lock.locked()
-
-
 class ExplodingProxyState(BaseState):
     """A test state whose computed var raises once armed."""
 
@@ -1796,47 +1723,6 @@ class ExplodingProxyState(BaseState):
             msg = "boom"
             raise RuntimeError(msg)
         return ""
-
-
-@pytest.mark.asyncio
-async def test_proxy_aexit_drops_delta_suppressed_by_scope_provider(
-    token: str,
-    attached_mock_event_context: EventContext,
-) -> None:
-    """A provider suppressing an exit delta resolution error drops that delta.
-
-    Regression: the delta was left unassigned, so leaving the block raised
-    UnboundLocalError.
-    """
-    from reflex_base.event import scope
-
-    state_manager = attached_mock_event_context.state_manager
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=ExplodingProxyState)
-    ) as state:
-        proxy = StateProxy(await state.get_state(ExplodingProxyState))
-    root_state = proxy.__wrapped__._get_root_state()
-
-    async def provider(_root_state):  # noqa: RUF029 - providers are awaited
-        """Suppress a RuntimeError raised inside the scope.
-
-        Args:
-            _root_state: The root state of the event.
-
-        Returns:
-            The suppressing context.
-        """
-        return suppress(RuntimeError)
-
-    scope.register_event_scope_provider(provider)
-    try:
-        async with proxy:
-            proxy.explode = True
-    finally:
-        scope._providers.remove(provider)
-
-    assert not root_state.dirty_vars
-    assert not proxy._self_actx_lock.locked()
 
 
 class InventoryState(BaseState):

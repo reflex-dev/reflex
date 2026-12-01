@@ -1012,9 +1012,6 @@ class BaseStateEventProcessor(EventProcessor):
                                 root_state, registered_handler.handler.fn.__qualname__
                             )
                             raise
-                if not registered_handler.handler.is_background:
-                    # The scope suppressed the handler's exception.
-                    return None
             finally:
                 await ctx.release_lock()
         # Otherwise drop the state lock and start processing the background task

@@ -157,9 +157,9 @@ async def test_body_exception_is_forwarded_to_providers():
 
 
 @pytest.mark.asyncio
-async def test_provider_can_suppress_a_body_exception():
+async def test_provider_cannot_suppress_a_body_exception():
     async def provider(_root):  # noqa: RUF029 (async required by provider protocol)
-        """Provide a context suppressing RuntimeError.
+        """Provide a context that tries to suppress RuntimeError.
 
         Args:
             _root: The root state of the event.
@@ -171,9 +171,11 @@ async def test_provider_can_suppress_a_body_exception():
 
     scope.register_event_scope_provider(provider)
 
-    async with scope.event_scope(_ROOT):
-        msg = "swallowed"
-        raise RuntimeError(msg)
+    with pytest.raises(RuntimeError) as exc_info:
+        async with scope.event_scope(_ROOT):
+            msg = "kept"
+            raise RuntimeError(msg)
+    assert str(exc_info.value) == "kept"
 
 
 @pytest.mark.asyncio
@@ -207,39 +209,30 @@ async def test_entered_scope_releases_the_root_state():
 class _DeltaState:
     """A stand-in state whose delta records the provider scope it resolved in."""
 
-    def __init__(self, name: str, scopes: list[str], fail: bool = False):
+    def __init__(self, name: str, scopes: list[str]):
         """Name the state and share the record of entered scopes.
 
         Args:
             name: The state's name in the delta.
             scopes: The scopes entered so far, appended to by the provider.
-            fail: Whether resolving the delta raises.
         """
         self.name = name
         self.scopes = scopes
-        self.fail = fail
 
     async def _get_resolved_delta(self) -> dict[str, dict[str, object]]:
         """The delta, naming the scope it was resolved in.
 
         Returns:
             The state's delta.
-
-        Raises:
-            ValueError: If the state was built to fail.
         """
-        if self.fail:
-            msg = "resolution failed"
-            raise ValueError(msg)
         return {self.name: {"scope": self.scopes[-1]}}
 
 
-def _register_scope_provider(scopes: list[str], suppress: bool = False) -> None:
-    """Register a provider recording its scope and optionally suppressing errors.
+def _register_scope_provider(scopes: list[str]) -> None:
+    """Register a provider recording its scope.
 
     Args:
         scopes: Appended "inside" while the scope is entered.
-        suppress: Whether the scope swallows an exception.
     """
 
     @contextlib.contextmanager
@@ -250,11 +243,7 @@ def _register_scope_provider(scopes: list[str], suppress: bool = False) -> None:
             None.
         """
         scopes.append("inside")
-        if suppress:
-            with contextlib.suppress(ValueError):
-                yield
-        else:
-            yield
+        yield
 
     async def provider(_root):  # noqa: RUF029 (async required by provider protocol)
         """Provide the recording context.
@@ -289,12 +278,3 @@ async def test_resolve_delta_in_scope_resolves_a_given_state():
     assert await scope.resolve_delta_in_scope(root, state) == {
         "sub": {"scope": "inside"}
     }
-
-
-@pytest.mark.asyncio
-async def test_resolve_delta_in_scope_is_empty_when_the_scope_suppresses_the_error():
-    scopes = ["outside"]
-    _register_scope_provider(scopes, suppress=True)
-    root = cast("BaseState", _DeltaState("root", scopes, fail=True))
-
-    assert await scope.resolve_delta_in_scope(root) == {}
