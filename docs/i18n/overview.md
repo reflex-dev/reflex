@@ -681,7 +681,8 @@ Run it after `extract`. Every draft is flagged fuzzy, so `check` keeps failing
 until someone has read it, corrected it where needed and removed the flag:
 the translation ships with the change, and a person has seen it. Entries that
 are fuzzy already or flagged `read-only` stay as they are, and a draft that
-loses or changes a `{name}` placeholder is left out and reported. `--locale de`
+loses or changes a placeholder (`{name}`, `{count:,}`, `%(name)s`) is left out
+and reported. `--locale de`
 drafts one locale only, `--source` names the language of the msgids if it is
 not the plugin's `default_locale`.
 

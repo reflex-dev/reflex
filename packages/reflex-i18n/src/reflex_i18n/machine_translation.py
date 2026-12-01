@@ -8,12 +8,17 @@ from __future__ import annotations
 
 import dataclasses
 import re
+import string
 from collections import Counter
 from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
-# The runtime's {name} placeholders and gettext's %(name)s ones.
-_PLACEHOLDER_RE = re.compile(r"\{\w+\}|%\(\w+\)[a-z]")
+# gettext's %(name)s fields, with their flags, width and precision.
+_PERCENT_FIELD_RE = re.compile(
+    r"%%|%\([^)]*\)[#0 +-]*(?:\*|\d+)?(?:\.(?:\*|\d+))?[diouxXeEfFgGcrsa]"
+)
+# The {name} fields the client runtime interpolates.
+_BARE_FIELD_RE = re.compile(r"\{\w+\}")
 
 
 class MachineTranslationError(Exception):
@@ -63,11 +68,36 @@ class PrefixTranslationProvider:
         return [f"[{target}] {text}" for text in texts]
 
 
+def _placeholders(text: str) -> Counter[str]:
+    """The placeholders of a text, each with its conversion and format spec.
+
+    Args:
+        text: A source text or a translation.
+
+    Returns:
+        How often each placeholder occurs.
+    """
+    fields = Counter(
+        field for field in _PERCENT_FIELD_RE.findall(text) if field != "%%"
+    )
+    try:
+        parsed = list(string.Formatter().parse(text))
+    except ValueError:
+        # Not a str.format template, but the client runtime still
+        # interpolates its {name} fields.
+        fields.update(_BARE_FIELD_RE.findall(text))
+        return fields
+    for _, name, spec, conversion in parsed:
+        if name is not None:
+            fields[f"{name}!{conversion or ''}:{spec}"] += 1
+    return fields
+
+
 def keeps_placeholders(text: str, translation: str) -> bool:
     """Whether a translation has exactly the placeholders of its text.
 
-    A machine translation may translate or drop a ``{name}``, which the runtime
-    would then not interpolate.
+    A machine translation may translate, drop or reformat a ``{name}``, which
+    would then not be interpolated, or not as the text formats it.
 
     Args:
         text: The source text.
@@ -76,9 +106,7 @@ def keeps_placeholders(text: str, translation: str) -> bool:
     Returns:
         True if both hold the same placeholders, as often each.
     """
-    return Counter(_PLACEHOLDER_RE.findall(text)) == Counter(
-        _PLACEHOLDER_RE.findall(translation)
-    )
+    return _placeholders(text) == _placeholders(translation)
 
 
 __all__ = [

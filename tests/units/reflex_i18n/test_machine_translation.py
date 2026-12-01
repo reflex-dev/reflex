@@ -42,6 +42,17 @@ def test_the_plugin_takes_a_provider():
         ("Hello, %(name)s!", "Hallo, %(Name)s!", False),
         ("50 % off", "50 % Rabatt", True),
         ("Plain", "Einfach", True),
+        ("{count:,} items", "{count:,} Artikel", True),
+        ("{count:,} items", "{count} Artikel", False),
+        ("Hello, {name!r}!", "Hallo, {name}!", False),
+        ("{} of {}", "{} von {}", True),
+        ("{{literal}} {name}", "{{wörtlich}} {name}", True),
+        ("Hello, {name}! }", "Hallo, {name}! }", True),
+        ("Hello, {name}! }", "Hallo! }", False),
+        ("Hello, {name}!", "Hallo, {name}! }", False),
+        ("%(share).1f%% done", "%(share).1f%% fertig", True),
+        ("%(share).1f%% done", "%(share)s%% fertig", False),
+        ("%(count)5d items", "%(count)d Artikel", False),
     ],
 )
 def test_keeps_placeholders(text: str, translation: str, kept: bool):
