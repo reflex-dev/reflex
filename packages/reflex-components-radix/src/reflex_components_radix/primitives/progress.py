@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from reflex_base.components.component import Component, ComponentNamespace, field
+from reflex_base.components.tags.tag import CommonTag
 from reflex_base.vars.base import Var
 from reflex_components_core.core.colors import color
 
@@ -33,16 +34,16 @@ class ProgressRoot(ProgressComponent):
         doc='Override theme radius for progress bar: "none" | "small" | "medium" | "large" | "full"'
     )
 
-    def _post_init(self, *args, **kwargs):
+    def _render(self) -> CommonTag:
         """Expose the radius as a data attribute.
 
-        Args:
-            *args: The args to pass to the component.
-            **kwargs: The kwargs to pass to the component.
+        Returns:
+            The tag to render.
         """
-        super()._post_init(*args, **kwargs)
+        tag = super()._render()
         if self.radius is not None:
-            self.custom_attrs["data-radius"] = self.radius
+            tag = tag.add_props(**{"data-radius": self.radius})
+        return tag
 
     def add_style(self) -> dict[str, Any] | None:
         """Add style to the component.
@@ -79,16 +80,16 @@ class ProgressIndicator(ProgressComponent):
         doc="The color scheme of the progress indicator."
     )
 
-    def _post_init(self, *args, **kwargs):
+    def _render(self) -> CommonTag:
         """Expose the color scheme as a data attribute.
 
-        Args:
-            *args: The args to pass to the component.
-            **kwargs: The kwargs to pass to the component.
+        Returns:
+            The tag to render.
         """
-        super()._post_init(*args, **kwargs)
+        tag = super()._render()
         if self.color_scheme is not None:
-            self.custom_attrs["data-accent-color"] = self.color_scheme
+            tag = tag.add_props(**{"data-accent-color": self.color_scheme})
+        return tag
 
     def add_style(self) -> dict[str, Any] | None:
         """Add style to the component.

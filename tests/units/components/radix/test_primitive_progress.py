@@ -53,21 +53,15 @@ def test_progress_forwards_defaults_to_root_and_indicator() -> None:
         assert props["max"]._js_expr == "100"
 
 
-def test_progress_data_attributes_are_set_at_creation() -> None:
-    """The data attributes come from the props, not from the style pass."""
+def test_progress_data_attributes_follow_the_props() -> None:
+    """The data attributes render from the current props, copies included."""
     component = progress(radius="small", color_scheme="blue")
     indicator = component.children[0]
     assert isinstance(indicator, ProgressIndicator)
 
-    assert {k: str(v) for k, v in component.custom_attrs.items()} == {
-        "data-radius": '"small"'
-    }
-    assert {k: str(v) for k, v in indicator.custom_attrs.items()} == {
-        "data-accent-color": '"blue"'
-    }
-
-    component._add_style_recursive({})
-
-    assert {k: str(v) for k, v in component.custom_attrs.items()} == {
-        "data-radius": '"small"'
-    }
+    assert str(component._render().props["data-radius"]) == '"small"'
+    assert str(indicator._render().props["data-accent-color"]) == '"blue"'
+    moved = indicator.copy_with(color_scheme=Var.create("red"))
+    assert str(moved._render().props["data-accent-color"]) == '"red"'
+    assert component.custom_attrs == {}
+    assert indicator.custom_attrs == {}
