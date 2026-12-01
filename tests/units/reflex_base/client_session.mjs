@@ -5,6 +5,11 @@ import { createQueueRuntime } from "./client_event_queue_runtime.mjs";
 
 const source = fs.readFileSync(process.argv[2], "utf8");
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+/** The console message for a failed exchange that the backend did not deny. */
+const exchangeFailure = (reason) =>
+  `${reason}. The browser has no session cookie until the exchange succeeds; ` +
+  "it is retried in the background. Check that requests to /_reflex/session " +
+  "reach the backend, for example through your reverse proxy.";
 
 /** Create browser storage with Web Storage's missing-value behavior. */
 function storage() {
@@ -382,7 +387,8 @@ test("refresh and duplicate-tab updates preserve a socket with matching identity
   assert.deepEqual(tab.connections, [""]);
 });
 
-test("failed exchange releases the cold-tab lock and surfaces failure", async () => {
+test("failed exchange releases the cold-tab lock and logs the failure", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
   const webLocks = locks();
   const first = await browserSession({
     webLocks,
@@ -394,11 +400,17 @@ test("failed exchange releases the cold-tab lock and surfaces failure", async ()
   await (await first.accept("first-tab", "credential")).exchange;
   await tick();
   assert.deepEqual(second.connections, [""]);
-  assert.equal(first.errors.length, 1);
+  // The socket works, so the failure is logged, not shown as a lost connection.
+  assert.deepEqual(first.errors, []);
+  assert.deepEqual(
+    logged.mock.calls.map((call) => call.arguments),
+    [[exchangeFailure("Session request failed: 503")]],
+  );
   assert.equal(first.runtime.getToken(), "first-tab");
 });
 
-test("stalled exchange times out without holding up hydration", async () => {
+test("stalled exchange times out without holding up hydration", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
   const tab = await browserSession({
     fetch: (_url, { signal }) =>
       new Promise((_resolve, reject) => {
@@ -410,7 +422,11 @@ test("stalled exchange times out without holding up hydration", async () => {
   assert.equal(tab.socket.current.connected, true);
   tab.timeouts.values().next().value();
   await exchange;
-  assert.equal(tab.errors[0].message, "timed out");
+  assert.deepEqual(tab.errors, []);
+  assert.deepEqual(
+    logged.mock.calls.map((call) => call.arguments),
+    [[exchangeFailure("timed out")]],
+  );
 });
 
 test("disconnecting before acceptance releases the cold-tab lock", async () => {
@@ -670,7 +686,8 @@ test("a tab that becomes visible does not repeat an exchange the backend denied"
   assert.equal(tab.emitted.length, emitted);
 });
 
-test("an exchange that keeps failing stops holding HTTP calls after three attempts", async () => {
+test("an exchange that keeps failing stops holding HTTP calls after three attempts", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
   // A proxy that does not forward /_reflex/session answers 404 without end.
   let stall = false;
   const tab = await browserSession({
@@ -697,9 +714,14 @@ test("an exchange that keeps failing stops holding HTTP calls after three attemp
   }
   await readiness;
   assert.equal(tab.requests.length, 3);
-  // The retry continues, and the page keeps showing the failure.
+  // The retry continues. The streak is logged once, and the page shows no
+  // connection error.
   assert.equal(tab.timeouts.size, 1);
-  assert.equal(tab.errors.length, 3);
+  assert.deepEqual(tab.errors, []);
+  assert.deepEqual(
+    logged.mock.calls.map((call) => call.arguments),
+    [[exchangeFailure("Session request failed: 404")]],
+  );
   // A later retry does not hold HTTP calls again while its request is open.
   stall = true;
   const retry = tab.callbacks.get("session_token")("credential");
