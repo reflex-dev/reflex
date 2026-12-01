@@ -203,7 +203,7 @@ def reflex_api_demo():
 ```
 
 To focus, blur, set or scroll to a component, use the events that already do
-it: `rx.set_focus(id)`, `rx.blur_focus(id)`, `rx.set_value(id, value)` and
+it: `rx.set_focus(id)`, `rx.event.blur_focus(id)`, `rx.set_value(id, value)` and
 `rx.scroll_to(id)`.
 
 ### From a JavaScript Module
