@@ -364,7 +364,9 @@ let {_LANGUAGE!s} = match ? match[1] : '';
         # If the children are set as a prop, don't pass them as children.
         children = [_CHILDREN] if props.get("children") is None else []
         # Get the component.
-        return self.component_map[tag](*children, **props).set(special_props=[_PROPS])
+        return self.component_map[tag](*children, **props).copy_with(
+            special_props=[_PROPS]
+        )
 
     def format_component(self, tag: str, **props) -> str:
         """Format a component for rendering in the component map.

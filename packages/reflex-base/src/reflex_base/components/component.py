@@ -36,7 +36,7 @@ from reflex_base.event import (
     pointer_event_spec,
 )
 from reflex_base.style import Style, format_as_emotion
-from reflex_base.utils import format, imports, types
+from reflex_base.utils import console, format, imports, types
 from reflex_base.utils.compat import MISSING_TYPE
 from reflex_base.utils.exceptions import BackendVarFormatError
 from reflex_base.utils.imports import ImportDict, ImportVar, ParsedImportDict
@@ -377,27 +377,39 @@ class BaseComponent(metaclass=BaseComponentMeta):
         d.update(kwargs)
 
     def __setattr__(self, key: str, value: Any) -> None:
-        """Block writes to frozen components, except for cache attributes.
+        """Set an attribute, deprecating writes to a created component.
+
+        During the deprecation a write to a frozen component still applies, and
+        drops the render caches built from the old value.
 
         Args:
             key: The attribute name.
             value: The attribute value.
-
-        Raises:
-            AttributeError: If the component is frozen and the attribute is not a cache.
         """
         if self.__dict__.get("_frozen", False) and key not in type(self)._CACHE_ATTRS:
-            msg = (
-                f"Cannot set {key!r} on frozen {type(self).__name__}; "
-                "use copy_with() to create a modified copy."
+            console.deprecate(
+                feature_name="Setting attributes on a created component",
+                reason="Build a modified copy with copy_with() instead",
+                deprecation_version="0.11.1",
+                removal_version="1.0",
             )
-            raise AttributeError(msg)
+            self._drop_caches(cast("dict[str, Any]", vars(self)))
         super().__setattr__(key, value)
+
+    @classmethod
+    def _drop_caches(cls, attrs: dict[str, Any]) -> None:
+        """Remove the render-path caches from an instance's attributes.
+
+        Args:
+            attrs: The instance ``__dict__`` to clean.
+        """
+        for attr in cls._CACHE_ATTRS & attrs.keys():
+            del attrs[attr]
 
     def _freeze(self) -> None:
         """Mark this component as frozen.
 
-        Subsequent attribute writes outside the cache allowlist will raise.
+        Subsequent attribute writes outside the cache allowlist are deprecated.
         """
         object.__setattr__(self, "_frozen", True)
 
@@ -416,8 +428,7 @@ class BaseComponent(metaclass=BaseComponentMeta):
         new = self.__class__.__new__(self.__class__)
         d = vars(new)
         d.update(vars(self))
-        for cache_attr in type(self)._CACHE_ATTRS & d.keys():
-            del d[cache_attr]
+        self._drop_caches(d)
         if "children" in updates:
             updates["children"] = tuple(updates["children"])
         d.update(updates)
@@ -425,15 +436,19 @@ class BaseComponent(metaclass=BaseComponentMeta):
         return new
 
     def set(self, **kwargs):
-        """Set the component props, returning a new frozen instance.
+        """Set the component props in place.
+
+        On a created component each write is deprecated; use ``copy_with``.
 
         Args:
             **kwargs: The kwargs to set.
 
         Returns:
-            A new component with the updated props.
+            The component with the updated props.
         """
-        return self.copy_with(**kwargs)
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+        return self
 
     def __copy__(self) -> BaseComponent:
         """Return a shallow copy with render-path caches dropped.
@@ -448,8 +463,7 @@ class BaseComponent(metaclass=BaseComponentMeta):
         new = self.__class__.__new__(self.__class__)
         new_dict = vars(new)
         new_dict.update(vars(self))
-        for attr in type(self)._CACHE_ATTRS & new_dict.keys():
-            del new_dict[attr]
+        self._drop_caches(new_dict)
         return new
 
     def __deepcopy__(self, memo: dict[int, Any]) -> BaseComponent:

@@ -5,6 +5,7 @@ from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any, ClassVar, TypedDict
+from unittest.mock import call, patch
 
 import pytest
 from reflex_base.compiler.templates import _render_hooks
@@ -2540,11 +2541,32 @@ def test_ref():
     assert "ref" not in rx.box()._render().props
 
 
-def test_component_frozen_after_create():
-    """A component returned from ``create`` rejects post-construction writes."""
+_SETATTR_DEPRECATION = call(
+    feature_name="Setting attributes on a created component",
+    reason="Build a modified copy with copy_with() instead",
+    deprecation_version="0.11.1",
+    removal_version="1.0",
+)
+
+
+def test_setting_attribute_on_created_component_is_deprecated():
+    """A write to a created component warns, applies, and drops its render cache."""
     c = rx.box()
-    with pytest.raises(AttributeError, match="copy_with"):
-        c.style = Style()
+    assert c.render()["props"] == []
+    with patch("reflex_base.utils.console.deprecate") as deprecate:
+        c.id = "changed"
+    assert deprecate.call_args_list == [_SETATTR_DEPRECATION]
+    assert c.id == "changed"
+    assert c.render()["props"] == ['id:"changed"', "ref:ref_changed"]
+
+
+def test_set_updates_a_created_component_in_place():
+    """``set`` keeps its in-place behavior during the deprecation."""
+    c = rx.box()
+    with patch("reflex_base.utils.console.deprecate") as deprecate:
+        assert c.set(id="a", class_name="b") is c
+    assert deprecate.call_args_list == [_SETATTR_DEPRECATION, _SETATTR_DEPRECATION]
+    assert (c.id, c.class_name) == ("a", "b")
 
 
 def test_children_is_tuple_after_create():
@@ -2562,8 +2584,7 @@ def test_copy_with_returns_new_frozen_instance():
     assert a.id == "orig"
     assert b.id == "new"
     assert a.children is b.children
-    with pytest.raises(AttributeError):
-        b.id = "still_new"
+    assert b._frozen
 
 
 def test_copy_with_drops_render_caches():
@@ -2604,18 +2625,11 @@ def test_cached_property_on_frozen_component():
 
 def test_unsafe_create_returns_frozen():
     """``Bare`` (uses ``_unsafe_create``) returns a frozen instance."""
-    bare = Bare.create("hello")
-    with pytest.raises(AttributeError, match="copy_with"):
-        bare.tag = "div"
+    assert Bare.create("hello")._frozen
 
 
-def test_add_hooks_must_not_mutate_frozen_component():
-    """The freeze has no escape hatch: ``add_hooks`` must derive, not mutate.
-
-    Compile-time-derived props (e.g. ``DataEditor``'s ``get_cell_content``)
-    must be wired in via deterministic derivation, not by assigning to ``self``
-    during hook collection. Assigning still raises so the contract is enforced.
-    """
+def test_add_hooks_writing_to_its_component_is_deprecated():
+    """A hook that writes to its frozen component warns, like any other write."""
 
     class HookMutator(Component):
         tag = "HookMutator"
@@ -2627,8 +2641,9 @@ def test_add_hooks_must_not_mutate_frozen_component():
             return ["function generatedCallback(){ return true; }"]
 
     c = HookMutator.create()
-    with pytest.raises(AttributeError, match="copy_with"):
+    with patch("reflex_base.utils.console.deprecate") as deprecate:
         c._get_added_hooks()
+    assert deprecate.call_args_list == [_SETATTR_DEPRECATION]
 
 
 def test_add_style_recursive_no_op_returns_self():
