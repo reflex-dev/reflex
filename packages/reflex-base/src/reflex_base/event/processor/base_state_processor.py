@@ -14,7 +14,7 @@ from enum import Enum
 from importlib.util import find_spec
 from time import perf_counter
 from types import FunctionType, MethodType
-from typing import TYPE_CHECKING, Any, get_args
+from typing import TYPE_CHECKING, Any, get_args, get_origin
 
 from reflex.istate.manager.token import BaseStateToken
 from reflex.istate.proxy import StateProxy
@@ -25,6 +25,7 @@ from reflex_base.event import (
     _UNDECORATED_STATE_METHOD_HINT,
     _UNDECORATED_STATE_METHOD_MARKER,
     Event,
+    EventCallback,
     EventHandler,
     EventSpec,
     _is_bound_event_handler,
@@ -32,7 +33,8 @@ from reflex_base.event import (
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor.event_processor import EventProcessor, EventQueueEntry
 from reflex_base.event.processor.future import EventFuture
-from reflex_base.registry import RegisteredEventHandler
+from reflex_base.registry import RegisteredEventHandler, RegistrationContext
+from reflex_base.utils.exceptions import EventHandlerTypeError
 from reflex_base.utils.form import form_data_as_dict, transform_form_data
 from reflex_base.utils.format import format_event_handler
 from reflex_base.utils.serializers import deserializers
@@ -291,6 +293,68 @@ def _transform_set_arg(
         return value
 
 
+class _InvalidEventCallbackError(EventHandlerTypeError):
+    """A malformed callback argument received from the browser."""
+
+
+def _is_event_callback_hint(hint: Any) -> bool:
+    """Check whether a payload annotation explicitly describes an event callback.
+
+    Args:
+        hint: The annotation, with any optional wrapper removed.
+
+    Returns:
+        Whether to treat the argument as a callback rather than ordinary data.
+    """
+    if types.is_union(hint):
+        return all(_is_event_callback_hint(arg) for arg in get_args(hint))
+    return (get_origin(hint) or hint) in (EventHandler, EventSpec, EventCallback)
+
+
+def _decode_event_callback(value: dict) -> EventSpec:
+    """Restore a browser event object as a partially bound, registered state event.
+
+    Args:
+        value: The callback emitted by ReflexEvent in the browser.
+
+    Returns:
+        The registered state event with its supplied arguments.
+
+    Raises:
+        _InvalidEventCallbackError: If the callback or its bound arguments are invalid.
+    """
+    name = value.get("name")
+    if (
+        not isinstance(name, str)
+        or (registered := RegistrationContext.get().event_handlers.get(name)) is None
+        or registered.handler.state is None
+        or value.get("handler") is not None
+    ):
+        msg = (
+            "An event callback argument must refer to a registered state event handler."
+        )
+        raise _InvalidEventCallbackError(msg)
+
+    payload = value.get("payload", {})
+    actions = value.get("event_actions", {})
+    if (
+        not isinstance(payload, dict)
+        or not isinstance(actions, dict)
+        or not all(isinstance(action, (bool, int)) for action in actions.values())
+    ):
+        msg = f"Invalid payload or event actions for callback {name!r}."
+        raise _InvalidEventCallbackError(msg)
+
+    try:
+        # Bind by the registered handler's parameter names, never by forwarding
+        # arbitrary keys to the JavaScript callback generator.
+        spec = registered.handler(**payload)
+    except TypeError as exc:
+        msg = f"Invalid bound arguments for event callback {name!r}."
+        raise _InvalidEventCallbackError(msg) from exc
+    return dataclasses.replace(spec, event_actions=actions)
+
+
 def _transform_event_arg(value: Any, hinted_args: Any) -> Any:
     """Transform an event argument based on its type hint.
 
@@ -303,6 +367,7 @@ def _transform_event_arg(value: Any, hinted_args: Any) -> Any:
 
     Raises:
         ValueError: If a string value is received for an int or float type and cannot be converted.
+        _InvalidEventCallbackError: If a callback argument is malformed or unregistered.
     """
     value = transform_form_data(value, hinted_args)
     if hinted_args is Any:
@@ -311,6 +376,8 @@ def _transform_event_arg(value: Any, hinted_args: Any) -> Any:
         if value is None:
             return value
         hinted_args = types.value_inside_optional(hinted_args)
+    if isinstance(value, dict) and _is_event_callback_hint(hinted_args):
+        return _decode_event_callback(value)
     if isinstance(value, dict) and isinstance(hinted_args, type):
         # No class subclasses rx.Model before reflex.model is loaded, so never
         # import it (and SQLAlchemy with it) here, inside the event.
@@ -360,12 +427,17 @@ def _transform_event_payload(
 
     Returns:
         The transformed event payload.
+
+    Raises:
+        _InvalidEventCallbackError: If an annotated callback cannot be restored.
     """
     transformed = {}
     for arg, value in payload.items():
         hinted_args = type_hints.get(arg, Any)
         try:
             transformed[arg] = _transform_event_arg(value, hinted_args)
+        except _InvalidEventCallbackError:
+            raise
         except Exception as ex:
             msg = f"Error transforming event argument '{arg}' with value '{value}' and type hint '{hinted_args}'"
             raise ValueError(msg) from ex
@@ -384,6 +456,9 @@ def _prepare_event_payload(
     Returns:
         The transformed payload or, when it cannot be transformed, the original
         payload with any form data as a dict.
+
+    Raises:
+        _InvalidEventCallbackError: If an annotated callback cannot be restored.
     """
     try:
         # Resolved hints are cached on the handler, empty for an unannotated one;
@@ -393,6 +468,8 @@ def _prepare_event_payload(
         if type_hints is None:
             type_hints = types.get_type_hints(handler.fn)
         return _transform_event_payload(payload, type_hints)
+    except _InvalidEventCallbackError:
+        raise
     except Exception as ex:
         logger.warning(
             f"Error transforming event payload for handler {handler.fn.__qualname__}: {ex}"
@@ -627,9 +704,6 @@ async def execute_event_inline(spec: EventSpec) -> Any:
             spec is a frontend-only or upload event, or a background handler
             is awaited while the state lock is held (which would deadlock).
     """
-    from reflex_base.registry import RegistrationContext
-    from reflex_base.utils.exceptions import EventHandlerTypeError
-
     try:
         ctx = EventContext.get()
     except LookupError:

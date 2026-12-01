@@ -894,7 +894,9 @@ class EventHandler(EventActionsMixin):
 
             # Otherwise, convert to JSON.
             try:
-                payload.append((Var(_js_expr=fn_arg), LiteralVar.create(arg)))
+                # An uncalled handler is a partial event when passed as data.
+                # Its remaining arguments are supplied when the callback runs.
+                payload.append((Var(_js_expr=fn_arg), _literal_event_argument(arg)))
             except BackendVarFormatError:
                 raise
             except TypeError as e:
@@ -1051,7 +1053,7 @@ class EventSpec(EventActionsMixin):
             event_actions=self.event_actions.copy(),
         )
 
-    def add_args(self, *args: Var) -> "EventSpec":
+    def add_args(self, *args: Var | EventHandler) -> "EventSpec":
         """Add arguments to the event spec.
 
         Args:
@@ -1072,17 +1074,21 @@ class EventSpec(EventActionsMixin):
         n_self_args = 1 if self.handler.state is not None else 0
 
         # Get the remaining unfilled function args.
-        fn_args = _named_parameters(self.handler._parameters, n_self_args)[
-            len(self.args) :
-        ]
-        fn_args = (Var(_js_expr=arg) for arg in fn_args)
+        parameter_names = _named_parameters(self.handler._parameters, n_self_args)
+        if self.handler.state is None:
+            # Client-side events can use payload keys outside their signature.
+            unbound_args = parameter_names[len(self.args) :]
+        else:
+            bound_args = {name._js_expr for name, _ in self.args}
+            unbound_args = [arg for arg in parameter_names if arg not in bound_args]
+        fn_args = (Var(_js_expr=arg) for arg in unbound_args)
 
         # Construct the payload.
         values = []
         arg = None
         try:
             for arg in args:
-                values.append(LiteralVar.create(value=arg))  # noqa: PERF401, RUF100
+                values.append(_literal_event_argument(arg))  # noqa: PERF401, RUF100
         except BackendVarFormatError:
             raise
         except TypeError as e:
@@ -1090,6 +1096,18 @@ class EventSpec(EventActionsMixin):
             raise EventHandlerTypeError(msg) from e
         new_payload = tuple(zip(fn_args, values, strict=False))
         return self.with_args(self.args + new_payload)
+
+
+def _literal_event_argument(value: Any) -> Var:
+    """Build a payload var, keeping a callback's remaining arguments unbound.
+
+    Args:
+        value: The event argument to bind.
+
+    Returns:
+        The argument as a var.
+    """
+    return LiteralVar.create(value() if isinstance(value, EventHandler) else value)
 
 
 @dataclasses.dataclass(

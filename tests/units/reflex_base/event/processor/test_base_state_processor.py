@@ -37,8 +37,11 @@ from reflex_base.event.processor.base_state_processor import (
     _transform_event_payload,
 )
 from reflex_base.registry import RegistrationContext
+from reflex_base.utils.exceptions import EventHandlerTypeError
 from reflex_base.utils.form import FORM_DATA_ENTRIES_KEY, FormData
+from reflex_base.utils.format import format_event_handler
 from reflex_base.utils.types import Receive, Scope, Send
+from reflex_base.vars import LiteralVar
 
 import reflex as rx
 from reflex import event
@@ -2483,6 +2486,76 @@ def test_prepare_event_payload_transforms_form_data():
     )
     assert payload["form_data"].getlist("tag") == ["a", "b"]
     assert payload["count"] == 3
+
+
+def test_prepare_event_payload_restores_only_registered_callback_arguments():
+    """Callback objects resolve through the event registry only on typed arguments."""
+
+    class CallbackState(BaseState):
+        @event
+        def save(self, prefix: str, result: str):
+            """Accept a prefix and the eventual callback result.
+
+            Args:
+                prefix: The bound prefix.
+                result: The response from the browser.
+            """
+
+    def relay(callback: EventHandler | EventSpec, data: dict[str, Any]):
+        """Receive a callback and an ordinary payload argument.
+
+        Args:
+            callback: The callback to restore.
+            data: The payload to leave alone.
+        """
+
+    save = CallbackState.event_handlers["save"]
+    name = format_event_handler(save)
+    callback_data = {
+        "name": name,
+        "payload": {"prefix": "from browser"},
+        "event_actions": {"preventDefault": True},
+    }
+    relay_handler = EventHandler(fn=relay)
+    args = _prepare_event_payload(
+        relay_handler, {"callback": callback_data, "data": callback_data}
+    )
+    callback = args["callback"]
+    assert isinstance(callback, EventSpec)
+    assert callback.handler is save
+    assert callback._to_event().payload == {"prefix": "from browser"}
+    assert callback.event_actions == {"preventDefault": True}
+    assert args["data"] is callback_data
+
+    bound_by_name = _transform_event_arg(
+        {"name": name, "payload": {"result": "already bound"}}, EventSpec
+    )
+    assert bound_by_name.add_args(
+        LiteralVar.create("new prefix")
+    )._to_event().payload == {
+        "result": "already bound",
+        "prefix": "new prefix",
+    }
+
+    for invalid, message in (
+        (
+            {"name": "missing"},
+            "An event callback argument must refer to a registered state event handler.",
+        ),
+        (
+            {"name": name, "handler": "frontend-only"},
+            "An event callback argument must refer to a registered state event handler.",
+        ),
+        (
+            {"name": name, "payload": {"missing": "value"}},
+            f"Invalid bound arguments for event callback {name!r}.",
+        ),
+    ):
+        with pytest.raises(EventHandlerTypeError) as error:
+            _prepare_event_payload(
+                relay_handler, {"callback": invalid, "data": callback_data}
+            )
+        assert error.value.args == (message,)
 
 
 def test_prepare_event_payload_falls_back_to_form_data_dict(caplog):

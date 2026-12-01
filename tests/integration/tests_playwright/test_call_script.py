@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Generator
 
 import pytest
@@ -45,6 +46,59 @@ def CallScript():
         external_counter: rx.Field[int] = rx.field(0)
         value: str = "Initial"
         last_result: rx.Field[int] = rx.field(0)
+        forwarded: rx.Field[list[str]] = rx.field(default_factory=list)
+
+        @rx.event
+        def record_location(self, location: str):
+            """Save the location returned by the browser.
+
+            Args:
+                location: The current browser URL.
+            """
+            self.forwarded.append(location)
+
+        @rx.event
+        def record_location_with_prefix(self, prefix: str, location: str):
+            """Save the location with the prefix supplied when binding the callback.
+
+            Args:
+                prefix: The argument already bound to the callback.
+                location: The location returned by the browser.
+            """
+            self.forwarded.append(prefix + location)
+
+        @rx.event
+        def relay_from_backend(self):
+            """Start a chain of handlers by passing it an uncalled callback.
+
+            Returns:
+                The first event in the chain.
+            """
+            return CallScriptState.relay_location(CallScriptState.record_location)
+
+        @rx.event
+        def relay_location(self, callback: rx.event.EventCallback[str]):
+            """Forward the callback to another event.
+
+            Args:
+                callback: The event that should receive the browser's location.
+
+            Returns:
+                The next event in the chain.
+            """
+            return CallScriptState.read_location(callback)
+
+        @rx.event
+        def read_location(self, callback: rx.event.EventCallback[str]):
+            """Read the browser's location and dispatch the forwarded callback.
+
+            Args:
+                callback: The event that should receive the browser's location.
+
+            Returns:
+                The browser script and its callback.
+            """
+            return rx.call_script("window.location.href", callback=callback)
 
         @rx.event
         def call_script_callback(self, result):
@@ -293,6 +347,22 @@ def CallScript():
                 id="update_value",
             ),
             rx.button("Reset", id="reset", on_click=CallScriptState.reset_),
+            rx.button(
+                "Relay from backend", on_click=CallScriptState.relay_from_backend
+            ),
+            rx.button(
+                "Relay from browser",
+                on_click=CallScriptState.relay_location(
+                    CallScriptState.record_location
+                ),
+            ),
+            rx.button(
+                "Relay with bound arg",
+                on_click=CallScriptState.relay_location(
+                    CallScriptState.record_location_with_prefix("bound:")
+                ),
+            ),
+            rx.text(CallScriptState.forwarded.to_string(), id="forwarded"),
             rx.input(
                 value=CallScriptState.last_result.to_string(),
                 id="last_result",
@@ -391,6 +461,25 @@ def call_script_page(call_script: AppHarness, page: Page) -> Page:
     page.wait_for_function(f"() => {CLIENT_TOKEN_JS} !== null")
     page.wait_for_function("() => typeof external4 !== 'undefined'")
     return page
+
+
+def test_call_script_with_forwarded_callback(call_script_page: Page):
+    """Forward bare and partially bound callbacks through a chain of events.
+
+    Args:
+        call_script_page: The hydrated app page.
+    """
+    page = call_script_page
+    location = page.url
+    output = page.locator("#forwarded")
+    page.get_by_role("button", name="Relay from backend", exact=True).click()
+    expect(output).to_have_text(json.dumps([location], separators=(",", ":")))
+    page.get_by_role("button", name="Relay from browser", exact=True).click()
+    expect(output).to_have_text(json.dumps([location, location], separators=(",", ":")))
+    page.get_by_role("button", name="Relay with bound arg", exact=True).click()
+    expect(output).to_have_text(
+        json.dumps([location, location, "bound:" + location], separators=(",", ":"))
+    )
 
 
 @pytest.mark.parametrize("script", ["inline", "external"])

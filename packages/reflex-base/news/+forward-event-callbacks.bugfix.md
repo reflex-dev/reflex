@@ -1,0 +1,1 @@
+Allow callbacks to registered state events to be forwarded through event handlers by annotating the receiving parameter with `rx.event.EventCallback[...]`. The received event spec keeps any bound arguments and can be passed to `rx.call_script` to supply the result as a remaining argument.
