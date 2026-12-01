@@ -455,3 +455,122 @@ def test_nested_function_helper_gains_locale_dependency():
         deps = NestedState.computed_vars[name]._deps(objclass=NestedState)
         assert deps.get(i18n_name) == {"locale"}, name
         assert "tags" in deps[NestedState.get_full_name()], name
+
+
+def _translated_label(text: str) -> str:
+    """Translate a label, as an app's own helper function would.
+
+    Args:
+        text: The source text.
+
+    Returns:
+        The translated label.
+    """
+    return reflex_i18n.gettext(text)
+
+
+def _labelled(text: str) -> str:
+    """Translate a label through another helper.
+
+    Args:
+        text: The source text.
+
+    Returns:
+        The translated label, prefixed.
+    """
+    return "> " + _translated_label(text)
+
+
+def _countdown(text: str, n: int) -> str:
+    """Translate a label from a helper that calls itself.
+
+    Args:
+        text: The source text.
+        n: How many more times to recurse.
+
+    Returns:
+        The translated label.
+    """
+    return _countdown(text, n - 1) if n else reflex_i18n.gettext(text)
+
+
+def _unscannable(text: str) -> str:
+    """A helper whose relative import the dependency scan cannot resolve.
+
+    Args:
+        text: The source text.
+
+    Returns:
+        The text.
+    """
+    from .helpers import write_po  # noqa: F401
+
+    return text
+
+
+def test_module_level_helper_function_gains_locale_dependency():
+    from reflex_i18n.state import I18nState
+
+    import reflex as rx
+
+    register_implicit_dependency((reflex_i18n.gettext,), lambda: I18nState.locale)
+
+    class FunctionHelperState(rx.State):
+        raw: str = "Welcome"
+
+        @rx.var
+        def via_helper(self) -> str:
+            """A translation from a module-level helper function.
+
+            Returns:
+                The translated text.
+            """
+            return _translated_label(self.raw)
+
+        @rx.var
+        def via_helper_chain(self) -> str:
+            """A translation from a helper that calls another helper.
+
+            Returns:
+                The translated text.
+            """
+            return _labelled(self.raw)
+
+        @rx.var
+        def via_recursive_helper(self) -> str:
+            """A translation from a helper that calls itself.
+
+            Returns:
+                The translated text.
+            """
+            return _countdown(self.raw, 2)
+
+        @rx.var
+        def via_unscannable_helper(self) -> str:
+            """Text from a helper the scan cannot read, which implies no locale.
+
+            Returns:
+                The text.
+            """
+            return _unscannable(self.raw)
+
+    i18n_name = I18nState.get_full_name()
+    state_name = FunctionHelperState.get_full_name()
+    translated = {i18n_name: {"locale"}, state_name: {"raw"}}
+    deps = {
+        name: FunctionHelperState.computed_vars[name]._deps(
+            objclass=FunctionHelperState
+        )
+        for name in (
+            "via_helper",
+            "via_helper_chain",
+            "via_recursive_helper",
+            "via_unscannable_helper",
+        )
+    }
+    assert deps == {
+        "via_helper": translated,
+        "via_helper_chain": translated,
+        "via_recursive_helper": translated,
+        "via_unscannable_helper": {state_name: {"raw"}},
+    }
