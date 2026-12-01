@@ -1,3 +1,4 @@
+import dataclasses
 import datetime
 import decimal
 import json
@@ -10,6 +11,7 @@ from typing import Any
 
 import pytest
 from reflex_base.constants.colors import Color
+from reflex_base.utils import serializers as base_serializers
 from reflex_base.utils.format import json_dumps
 from reflex_base.vars.base import LiteralVar
 
@@ -578,3 +580,54 @@ def test_serialize_var_to_str(value: Any, expected: str, exp_var_is_string: bool
     """
     v = LiteralVar.create(value)
     assert str(v) == expected
+
+
+def test_serializer_caches_do_not_evict_above_128_types() -> None:
+    """Serializer lookup caches must not evict entries past 128 distinct types."""
+    record_types = [
+        dataclasses.make_dataclass(f"ManyRecord{i}", [("x", int)]) for i in range(150)
+    ]
+    date_types = [type(f"ManyDate{i}", (datetime.date,), {}) for i in range(150)]
+    cached_fns = (
+        serializers.get_serializer,
+        serializers.get_serializer_type,
+        base_serializers._dataclass_serializer,
+    )
+
+    try:
+        for fn in cached_fns:
+            assert fn.cache_info().maxsize is None
+
+        for cls in record_types:
+            assert serializers.serialize(cls(1), get_type=True) == ({"x": 1}, dict)
+        for cls in date_types:
+            assert serializers.get_serializer(cls) is serializers.serialize_datetime
+            assert serializers.get_serializer_type(cls) is str
+
+        misses_before = {fn: fn.cache_info().misses for fn in cached_fns}
+        hits_before = {fn: fn.cache_info().hits for fn in cached_fns}
+
+        assert serializers.serialize(record_types[0](1), get_type=True) == (
+            {"x": 1},
+            dict,
+        )
+        assert (
+            serializers.get_serializer(date_types[0]) is serializers.serialize_datetime
+        )
+        assert serializers.get_serializer_type(date_types[0]) is str
+
+        expected_hits = {
+            serializers.get_serializer: hits_before[serializers.get_serializer] + 2,
+            serializers.get_serializer_type: (
+                hits_before[serializers.get_serializer_type] + 1
+            ),
+            base_serializers._dataclass_serializer: (
+                hits_before[base_serializers._dataclass_serializer] + 1
+            ),
+        }
+        for fn in cached_fns:
+            assert fn.cache_info().misses == misses_before[fn]
+            assert fn.cache_info().hits == expected_hits[fn]
+    finally:
+        for fn in cached_fns:
+            fn.cache_clear()

@@ -163,7 +163,7 @@ def serializer(
     return wrapper
 
 
-@functools.lru_cache
+@functools.cache
 def _dataclass_serializer(type_: type) -> Serializer | None:
     """Get the fallback serializer of a dataclass type.
 
@@ -312,7 +312,7 @@ def _find_serializer(
     return best
 
 
-@functools.lru_cache
+@functools.cache
 def get_serializer(type_: type) -> Serializer | None:
     """Get the serializer for the type.
 
@@ -325,7 +325,7 @@ def get_serializer(type_: type) -> Serializer | None:
     return _find_serializer(type_, SERIALIZERS, _OPTIONAL_SERIALIZERS)
 
 
-@functools.lru_cache
+@functools.cache
 def get_serializer_type(type_: type) -> type | None:
     """Get the converted type for the type after serializing.
 
