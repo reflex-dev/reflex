@@ -51,6 +51,7 @@ from reflex_components_core.el.elements.metadata import Head, Link, Meta, Title
 from reflex_components_core.el.elements.other import Html
 from reflex_components_core.el.elements.sectioning import Body
 
+from reflex.assets import _unlinked_shared_assets
 from reflex.istate.delta import _resolve_delta
 from reflex.istate.storage import (
     ClientStorageBase,
@@ -1415,7 +1416,7 @@ def add_meta(
     Args:
         page: The component for the page.
         title: The title of the page.
-        image: The image for the page.
+        image: The URL of the page's og:image preview, none if empty.
         meta: The metadata list.
         description: The description of the page.
 
@@ -1431,7 +1432,8 @@ def add_meta(
     children: list[Any] = [Title.create(title)]
     if is_page_meta_set(description):
         children.append(Description.create(content=description))
-    children.append(Image.create(content=image))
+    if is_page_meta_set(image):
+        children.append(Image.create(content=image))
 
     page.children.extend(children)
     page.children.extend(meta_tags)
@@ -1571,7 +1573,8 @@ def _sync_app_assets() -> None:
 
     Track ownership outside ``public`` so plugin and generated files are kept
     and the manifest itself is never served. Follow source directory symlinks
-    just like ``update_directory_tree`` does.
+    just like ``update_directory_tree`` does, and copy shared assets that could
+    not be symlinked into the assets directory straight from their source.
 
     Raises:
         OSError: If the source cannot be scanned or the output cannot be updated.
@@ -1595,6 +1598,13 @@ def _sync_app_assets() -> None:
         }
         if scan_errors:
             raise scan_errors[0]
+    unlinked = {
+        relative: path
+        for relative, source in _unlinked_shared_assets.items()
+        # An app reloaded in place keeps the records of sources deleted since.
+        if (path := Path(source)).is_file()
+    }
+    current.update(unlinked)
     # Prune before copying to allow a removed file to become a directory.
     _prune_stale_files(public, previous.keys() - current, fingerprints=previous)
     fingerprints = {
@@ -1602,22 +1612,29 @@ def _sync_app_assets() -> None:
         for relative in current
         if (fingerprint := previous.get(relative)) is not None
     }
+
+    def record_copy(path: Path) -> None:
+        """Record the fingerprint only after an asset is actually copied.
+
+        Args:
+            path: The destination file that was just copied.
+        """
+        fingerprints[path.relative_to(public).as_posix()] = _asset_file_fingerprint(
+            path
+        )
+
     if has_assets:
-
-        def record_copy(path: Path) -> None:
-            """Record the fingerprint only after an asset is actually copied.
-
-            Args:
-                path: The destination file that was just copied.
-            """
-            fingerprints[path.relative_to(public).as_posix()] = _asset_file_fingerprint(
-                path
-            )
-
         path_ops.update_directory_tree(assets, public, on_copy=record_copy)
-        # Adopt old copies from their source, never from skipped plugin output.
-        for relative in current - fingerprints.keys():
-            fingerprints[relative] = _asset_file_fingerprint(assets / relative)
+    for relative, source in unlinked.items():
+        destination = public / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if path_ops.copy_file_if_newer(source, destination):
+            record_copy(destination)
+    # Adopt old copies from their source, never from skipped plugin output.
+    for relative in current - fingerprints.keys():
+        fingerprints[relative] = _asset_file_fingerprint(
+            unlinked.get(relative) or assets / relative
+        )
     if fingerprints != previous:
         _write_file_manifest(manifest_path, fingerprints)
 

@@ -452,6 +452,100 @@ def test_link_shared_asset_raises_when_replace_stays_denied(
     assert list(dst_file.parent.iterdir()) == []
 
 
+def _deny_symlinks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make symlink creation fail as it does on Windows without the privilege.
+
+    Args:
+        monkeypatch: A pytest fixture for patching.
+    """
+
+    def denied_symlink(self: Path, target, target_is_directory: bool = False):
+        msg = "A required privilege is not held by the client"
+        raise OSError(1314, msg)
+
+    monkeypatch.setattr(Path, "symlink_to", denied_symlink)
+
+
+@pytest.mark.parametrize("existing", [None, "symlink_to_decoy", "regular_file"])
+def test_link_shared_asset_reports_unavailable_symlinks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    existing: str | None,
+) -> None:
+    """Without symlinks nothing is placed, and a leftover destination is removed.
+
+    Args:
+        tmp_path: A temporary directory provided by pytest.
+        monkeypatch: A pytest fixture for patching.
+        caplog: Pytest log capture fixture.
+        existing: What a previous run left at the destination.
+    """
+    src_file, dst_file = _staged_link_fixture(tmp_path)
+    if existing == "symlink_to_decoy":
+        decoy = tmp_path / "decoy.js"
+        decoy.write_text("decoy")
+        dst_file.symlink_to(decoy)
+    elif existing == "regular_file":
+        dst_file.write_text("stale")
+    _deny_symlinks(monkeypatch)
+
+    with caplog.at_level(logging.DEBUG, logger=assets_module.logger.name):
+        linked = _link_shared_asset(dst_file, src_file)
+
+    assert linked is False
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+        (
+            logging.DEBUG,
+            (
+                f"Copying {src_file} into the build, as a symlink cannot be "
+                f"created at {dst_file}: "
+                "[Errno 1314] A required privilege is not held by the client"
+            ),
+        )
+    ]
+    assert list(dst_file.parent.iterdir()) == []
+
+
+def test_link_shared_asset_reports_link(tmp_path: Path) -> None:
+    """A created symlink is reported, and so is one already in place.
+
+    Args:
+        tmp_path: A temporary directory provided by pytest.
+    """
+    src_file, dst_file = _staged_link_fixture(tmp_path)
+
+    assert _link_shared_asset(dst_file, src_file) is True
+    assert _link_shared_asset(dst_file, src_file) is True
+    assert dst_file.resolve() == src_file.resolve()
+
+
+def test_shared_asset_without_symlinks_is_recorded_for_the_build(
+    mock_asset_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A shared asset that cannot be linked is recorded, not written to the app.
+
+    Args:
+        mock_asset_path: The tmp cwd used for assets.
+        monkeypatch: A pytest fixture for patching.
+    """
+    monkeypatch.setattr(assets_module, "_unlinked_shared_assets", {})
+    _deny_symlinks(monkeypatch)
+    source_file = Path(__file__).parent / "custom_script.js"
+
+    url = rx.asset(path="custom_script.js", shared=True)
+
+    assert url == (
+        f"/external/test_assets/custom_script.js?v={_asset_hash(source_file)}"
+    )
+    assert (
+        list((mock_asset_path / "assets" / "external" / "test_assets").iterdir()) == []
+    )
+    assert assets_module._unlinked_shared_assets == {
+        "external/test_assets/custom_script.js": str(source_file)
+    }
+
+
 @pytest.mark.parametrize(
     ("path", "shared"),
     [

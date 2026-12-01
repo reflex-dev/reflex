@@ -126,8 +126,7 @@ jobs:
           uv run bash scripts/integration.sh ./reflex-examples/nba-proxy dev
 
   reflex-docs:
-    needs: changes
-    if: needs.changes.outputs.run == 'true'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
       matrix:
@@ -181,7 +180,16 @@ jobs:
       - name: Init Website for reflex-docs
         working-directory: ./docs/app
         run: uv run --active --no-sync reflex init
+      - name: Install Playwright Chromium
+        if: matrix.python-version == '3.12'
+        working-directory: ./docs/app
+        run: uv run --active --no-sync playwright install chromium --only-shell
       - name: Run Website and Check for errors
+        env:
+          # The browser tests drive the served prod build; one matrix leg is
+          # enough, the site they load is the same on both.
+          REFLEX_DOCS_PREVIEW_URL: http://localhost:3000
+          RUN_WHILE_SERVING: ${{ matrix.python-version == '3.12' && 'cd docs/app && pytest tests/test_docs_features_browser.py tests/test_editorial_browser.py -v' || '' }}
         run: |
           # Verify sfw wrappers are on PATH
           which npm && npm -v

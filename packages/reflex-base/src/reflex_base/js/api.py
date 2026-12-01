@@ -14,31 +14,15 @@ from typing import Any
 from reflex_base.constants.base import Dirs
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import Var, VarData
-from reflex_base.vars.function import FunctionVar
+from reflex_base.vars.function import FunctionStringVar
 from reflex_base.vars.object import ObjectVar
 
 __all__ = ["ref"]
 
-_REFLEX_VAR_DATA = VarData(
-    imports={f"$/{Dirs.REFLEX_API_PATH}": [ImportVar(tag="reflex")]}
+_REFLEX_REF = FunctionStringVar.create(
+    "reflex.ref",
+    _var_data=VarData(imports={f"$/{Dirs.REFLEX_API_PATH}": [ImportVar(tag="reflex")]}),
 )
-
-
-def _call(member: str, *args: Any) -> Var:
-    """Call a member of ``reflex``.
-
-    Args:
-        member: The member's name.
-        *args: The arguments to call it with.
-
-    Returns:
-        The call.
-    """
-    return (
-        Var(_js_expr=f"reflex.{member}", _var_data=_REFLEX_VAR_DATA)
-        .to(FunctionVar)
-        .call(*args)
-    )
 
 
 def ref(id: str | Var[str]) -> ObjectVar[Mapping[str, Mapping[str, Any]]]:
@@ -52,4 +36,4 @@ def ref(id: str | Var[str]) -> ObjectVar[Mapping[str, Mapping[str, Any]]]:
         component with that id has mounted or the component's id is a Var,
         which registers no ref.
     """
-    return _call("ref", id).to(ObjectVar, Mapping[str, Mapping[str, Any]])
+    return _REFLEX_REF.call(id).to(ObjectVar, Mapping[str, Mapping[str, Any]])
