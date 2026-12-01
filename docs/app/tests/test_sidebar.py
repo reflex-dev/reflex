@@ -67,12 +67,12 @@ def test_upgrade_guide_leads_the_changelog_section():
 
 
 @pytest.mark.parametrize("active", [False, True])
-@pytest.mark.parametrize(
-    "guide_margin_class",
-    ["ml-[2.5rem]", "ml-[1.5rem] [&_.pointer-events-none]:hidden"],
-)
-def test_single_page_group_is_a_direct_link(active, guide_margin_class):
-    """Single-page groups navigate directly and announce the selected page."""
+def test_single_page_group_is_a_direct_link(active):
+    """Single-page groups navigate directly and announce the selected page.
+
+    The link is the highlight and the focus ring, so it spans the row and
+    insets the label with padding: a margin would put the label on its edge.
+    """
     import reflex as rx
 
     from reflex_docs.templates.docpage.sidebar.sidebar import sidebar_item_comp
@@ -87,12 +87,11 @@ def test_single_page_group_is_a_direct_link(active, guide_margin_class):
         group,
         rx.Var.create([0, 0]),
         rx.Var.create("/ai/webhooks/" if active else "/ai/files/"),
-        guide_margin_class=guide_margin_class,
     )
     rendered = str(component)
     link = component.children[0]
     assert link.class_name == (
-        f"flex min-h-8 w-auto {guide_margin_class} items-center rounded-lg py-1 "
+        "flex min-h-8 w-full items-center rounded-lg py-1 pl-[2.5rem] "
         "text-foreground hover:!text-foreground transition-colors "
         "[&[aria-current=page]]:bg-accent focus-visible:outline-2 "
         "focus-visible:outline-offset-2 focus-visible:outline-ring"
