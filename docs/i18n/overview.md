@@ -676,13 +676,15 @@ class MyTranslationService:
         self.url = url
 
     async def translate(self, texts, *, source, target):
-        async with httpx2.AsyncClient() as client:
-            response = await client.post(
-                self.url,
-                json={"texts": list(texts), "source": source, "target": target},
-            )
-        if response.is_error:
-            raise rx.i18n.MachineTranslationError(response.text)
+        try:
+            async with httpx2.AsyncClient() as client:
+                response = await client.post(
+                    self.url,
+                    json={"texts": list(texts), "source": source, "target": target},
+                )
+                response.raise_for_status()
+        except httpx2.HTTPError as e:
+            raise rx.i18n.MachineTranslationError(str(e)) from e
         # One translation per text, in order.
         return response.json()["translations"]
 
