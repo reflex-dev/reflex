@@ -295,10 +295,6 @@ def _transform_set_arg(
         return value
 
 
-class _InvalidEventCallbackError(EventHandlerTypeError):
-    """A malformed callback argument received from the browser."""
-
-
 def _is_event_callback_hint(hint: Any) -> bool:
     """Check whether a payload annotation explicitly describes an event callback.
 
@@ -323,7 +319,7 @@ def _decode_event_callback(value: dict) -> EventSpec:
         The registered state event with its supplied arguments.
 
     Raises:
-        _InvalidEventCallbackError: If the callback or its bound arguments are invalid.
+        ValueError: If the callback or its bound arguments are invalid.
     """
     name = value.get("name")
     if (
@@ -335,7 +331,7 @@ def _decode_event_callback(value: dict) -> EventSpec:
         msg = (
             "An event callback argument must refer to a registered state event handler."
         )
-        raise _InvalidEventCallbackError(msg)
+        raise ValueError(msg)
 
     payload = value.get("payload", {})
     actions = value.get("event_actions", {})
@@ -345,7 +341,7 @@ def _decode_event_callback(value: dict) -> EventSpec:
         or not all(isinstance(action, (bool, int)) for action in actions.values())
     ):
         msg = f"Invalid payload or event actions for callback {name!r}."
-        raise _InvalidEventCallbackError(msg)
+        raise ValueError(msg)
 
     try:
         # Bind by the registered handler's parameter names, never by forwarding
@@ -358,7 +354,7 @@ def _decode_event_callback(value: dict) -> EventSpec:
         })
     except TypeError as exc:
         msg = f"Invalid bound arguments for event callback {name!r}."
-        raise _InvalidEventCallbackError(msg) from exc
+        raise ValueError(msg) from exc
     return dataclasses.replace(spec, event_actions=actions)
 
 
@@ -374,7 +370,6 @@ def _transform_event_arg(value: Any, hinted_args: Any) -> Any:
 
     Raises:
         ValueError: If a string value is received for an int or float type and cannot be converted.
-        _InvalidEventCallbackError: If a callback argument is malformed or unregistered.
     """
     value = transform_form_data(value, hinted_args)
     if hinted_args is Any:
@@ -434,17 +429,12 @@ def _transform_event_payload(
 
     Returns:
         The transformed event payload.
-
-    Raises:
-        _InvalidEventCallbackError: If an annotated callback cannot be restored.
     """
     transformed = {}
     for arg, value in payload.items():
         hinted_args = type_hints.get(arg, Any)
         try:
             transformed[arg] = _transform_event_arg(value, hinted_args)
-        except _InvalidEventCallbackError:
-            raise
         except Exception as ex:
             msg = f"Error transforming event argument '{arg}' with value '{value}' and type hint '{hinted_args}'"
             raise ValueError(msg) from ex
@@ -463,9 +453,6 @@ def _prepare_event_payload(
     Returns:
         The transformed payload or, when it cannot be transformed, the original
         payload with any form data as a dict.
-
-    Raises:
-        _InvalidEventCallbackError: If an annotated callback cannot be restored.
     """
     try:
         # Resolved hints are cached on the handler, empty for an unannotated one;
@@ -475,8 +462,6 @@ def _prepare_event_payload(
         if type_hints is None:
             type_hints = types.get_type_hints(handler.fn)
         return _transform_event_payload(payload, type_hints)
-    except _InvalidEventCallbackError:
-        raise
     except Exception as ex:
         logger.warning(
             f"Error transforming event payload for handler {handler.fn.__qualname__}: {ex}"

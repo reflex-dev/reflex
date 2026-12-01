@@ -37,7 +37,6 @@ from reflex_base.event.processor.base_state_processor import (
     _transform_event_payload,
 )
 from reflex_base.registry import RegistrationContext
-from reflex_base.utils.exceptions import EventHandlerTypeError
 from reflex_base.utils.form import FORM_DATA_ENTRIES_KEY, FormData
 from reflex_base.utils.format import format_event_handler
 from reflex_base.utils.types import Receive, Scope, Send
@@ -2488,7 +2487,7 @@ def test_prepare_event_payload_transforms_form_data():
     assert payload["count"] == 3
 
 
-def test_prepare_event_payload_restores_only_registered_callback_arguments():
+def test_prepare_event_payload_restores_only_registered_callback_arguments(caplog):
     """Callback objects resolve through the event registry only on typed arguments."""
 
     class CallbackState(BaseState):
@@ -2551,11 +2550,22 @@ def test_prepare_event_payload_restores_only_registered_callback_arguments():
             f"Invalid bound arguments for event callback {name!r}.",
         ),
     ):
-        with pytest.raises(EventHandlerTypeError) as error:
-            _prepare_event_payload(
-                relay_handler, {"callback": invalid, "data": callback_data}
-            )
+        with pytest.raises(ValueError) as error:
+            _transform_event_arg(invalid, EventSpec)
         assert error.value.args == (message,)
+
+        # Like any argument that fails its annotation, the payload arrives as sent.
+        caplog.clear()
+        payload = {"callback": invalid, "data": callback_data}
+        with caplog.at_level(logging.WARNING):
+            assert _prepare_event_payload(relay_handler, payload) == payload
+        assert [record.getMessage() for record in caplog.records] == [
+            (
+                f"Error transforming event payload for handler {relay.__qualname__}: "
+                f"Error transforming event argument 'callback' with value '{invalid}' "
+                f"and type hint '{EventHandler | EventSpec}'"
+            )
+        ]
 
 
 def test_event_callback_binds_browser_strings_as_data():
