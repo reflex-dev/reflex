@@ -892,11 +892,14 @@ class EventHandler(EventActionsMixin):
                 upload_event_spec = arg.as_event_spec(handler=self)
                 continue
 
+            # An uncalled handler is a partial event when passed as data.
+            # Its remaining arguments are supplied when the callback runs.
+            if isinstance(arg, EventHandler):
+                arg = arg()
+
             # Otherwise, convert to JSON.
             try:
-                # An uncalled handler is a partial event when passed as data.
-                # Its remaining arguments are supplied when the callback runs.
-                payload.append((Var(_js_expr=fn_arg), _literal_event_argument(arg)))
+                payload.append((Var(_js_expr=fn_arg), LiteralVar.create(arg)))
             except BackendVarFormatError:
                 raise
             except TypeError as e:
@@ -1053,7 +1056,7 @@ class EventSpec(EventActionsMixin):
             event_actions=self.event_actions.copy(),
         )
 
-    def add_args(self, *args: Var | EventHandler) -> "EventSpec":
+    def add_args(self, *args: Var) -> "EventSpec":
         """Add arguments to the event spec.
 
         Args:
@@ -1088,7 +1091,7 @@ class EventSpec(EventActionsMixin):
         arg = None
         try:
             for arg in args:
-                values.append(_literal_event_argument(arg))  # noqa: PERF401, RUF100
+                values.append(LiteralVar.create(value=arg))  # noqa: PERF401, RUF100
         except BackendVarFormatError:
             raise
         except TypeError as e:
@@ -1096,18 +1099,6 @@ class EventSpec(EventActionsMixin):
             raise EventHandlerTypeError(msg) from e
         new_payload = tuple(zip(fn_args, values, strict=False))
         return self.with_args(self.args + new_payload)
-
-
-def _literal_event_argument(value: Any) -> Var:
-    """Build a payload var, keeping a callback's remaining arguments unbound.
-
-    Args:
-        value: The event argument to bind.
-
-    Returns:
-        The argument as a var.
-    """
-    return LiteralVar.create(value() if isinstance(value, EventHandler) else value)
 
 
 @dataclasses.dataclass(
