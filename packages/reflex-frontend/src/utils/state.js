@@ -2120,7 +2120,12 @@ export const useEventLoop = (
       // The transport dropped an error report for its size. Reporting that
       // would send another report through the same check, which a URL over
       // the limit fails every time.
-      if (error && "event" in error && error.event === reportEvent) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "event" in error &&
+        error.event === reportEvent
+      ) {
         return false;
       }
       addEvents([

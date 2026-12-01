@@ -985,6 +985,21 @@ test("window.onerror does not report an error report the transport dropped", asy
   );
 });
 
+test("window.onerror reports a thrown value that is not an object", async () => {
+  const { harness, effects, sent } = await mountEventLoop();
+  for (const effect of effects) effect();
+  // What the client script catches pass on for `throw "failed"`.
+  assert.equal(
+    harness.window.onerror(undefined, null, null, null, "failed"),
+    false,
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(
+    sent.filter((e) => e.name === "exception.handle_frontend_exception").length,
+    1,
+  );
+});
+
 test("a storage event syncs every synced var that shares the storage name", async () => {
   const clientStorage = {
     local_storage: {
