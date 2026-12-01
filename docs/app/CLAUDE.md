@@ -25,10 +25,12 @@ docs/                       # content: *.md outside docs/app/ and docs/package/ 
       pages/docs/__init__.py  # discovers docs/**/*.md and integration docs, builds their routes
       pages/docs/           # Python-built pages: API reference, CLI reference, env vars, cloud
       pages/docs_landing/   # the /docs/ home page
-      pages/integrations/   # integration pages and gallery
-      templates/docpage/    # the docpage decorator, page layout, sidebar (sidebar/sidebar_items/)
+      pages/integrations/   # integration list, gallery and request form
+      templates/docpage/    # the docpage decorator (the only page template), page layout,
+                            #   feedback form, sidebar (sidebar/sidebar_items/)
       sections.py           # maps a route's first path segment to its navbar tab and sidebar section
-      components/, views/   # app components: navbar, search, footer, feedback
+      components/docpage/   # docpage navbar pieces (mobile sidebar button)
+      views/                # navbar, footer, search, Algolia, announcement banner
       changelogs.py         # changelog pages from each package's CHANGELOG.md
       redirects.py          # middleware serving 301s for legacy URLs
     agent_files/            # AgentFilesPlugin: per-page .md copies, llms.txt, llms-full.txt
@@ -98,6 +100,7 @@ before committing.
 
 - New app UI uses `rx.el.*` elements with Tailwind classes and the theme tokens
   in `design.md`.
+- Python-built pages use the `@docpage` decorator (there is no `mainpage` template).
 - Imports are absolute from the app root, e.g.
   `from reflex_docs.templates.docpage import docpage`.
 - Code examples teach the current APIs: SQLAlchemy models with async sessions
