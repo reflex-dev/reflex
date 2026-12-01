@@ -1294,9 +1294,11 @@ def _install_frontend_packages(
 
     The modules are read with the bundler's parser, which the install provides,
     so the first compile of an app that imports one installs before reading
-    them, and again with their packages. Later compiles find the parser and
-    install once, which is skipped when the packages have not changed. In
-    development, the modules' type stubs are then written.
+    them, and again with their packages. The first install keeps the packages
+    only the modules import, which it does not know yet, so a fresh checkout
+    installs them at the versions saved in ``reflex.lock``. Later compiles find
+    the parser and install once, which is skipped when the packages have not
+    changed. In development, the modules' type stubs are then written.
 
     Args:
         app: The app.
@@ -1308,7 +1310,7 @@ def _install_frontend_packages(
     script_modules = _app_modules()
     vite = get_web_dir() / Javascript.NODE_MODULES / "vite"
     if script_modules and not vite.is_dir():
-        app._get_frontend_packages(imports)
+        app._get_frontend_packages(imports, prune=False)
     outputs, script_imports, modules = utils.compile_script_modules(script_modules)
     app._get_frontend_packages(utils.merge_imports(imports, script_imports))
     # Stubs are for type checkers during development: a production build leaves
