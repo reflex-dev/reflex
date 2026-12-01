@@ -396,7 +396,10 @@ test("an event object dispatched twice gets a request and a result for each", as
   // The queue sends the second event once the first one's dispatch resolves.
   await new Promise((resolve) => setTimeout(resolve, 0));
   const ids = connection.sent
-    .filter((message) => message.value.name === "known.load")
+    .filter(
+      (message) =>
+        message.name === "event" && message.value.name === "known.load",
+    )
     .map((message) => message.value.id);
   assert.equal(ids.length, 2);
   assert.notEqual(ids[0], ids[1]);
