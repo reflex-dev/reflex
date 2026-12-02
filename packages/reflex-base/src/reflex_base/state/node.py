@@ -843,7 +843,8 @@ class StateNode(EvenMoreBasicBaseState):
             twins.extend([
                 (kept, await live_root.get_state(type(kept)))
                 for kept in list(ctx.state_locks.fetched.values())
-                if kept is not self and kept._get_root_state() is root
+                # This state stands for its own class in the locked tree.
+                if type(kept) is not type(self) and kept._get_root_state() is root
             ])
         return twins
 
