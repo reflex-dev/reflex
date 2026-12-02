@@ -79,6 +79,9 @@ class SegmentedControlRoot(GroupRoot):
         doc="Handles the `onChange` event for the SegmentedControl component."
     )
 
+    # Its radio buttons are in no form, as rx.segmented_control submits nothing.
+    _is_form_control: ClassVar[bool] = False
+
     _holds = staticmethod(is_value)
 
     @classmethod
