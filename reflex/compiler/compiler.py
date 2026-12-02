@@ -45,6 +45,7 @@ from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.sequence import LiteralStringVar
 from reflex_components_core.base.app_wrap import AppWrap
 from reflex_components_core.base.fragment import Fragment
+from reflex_components_core.plugin import write_upload_is_used_marker
 from reflex_components_radix.plugin import RadixThemesPlugin
 from rich.progress import Progress
 
@@ -1391,8 +1392,8 @@ def compile_app(
             if derive_libraries and not dry_run:
                 utils._save_bundled_libraries()
         if not dry_run:
-            # Beside the endpoint decision, so the marker records the same answer.
-            app._write_upload_is_used_marker()
+            # After the initial state, which can use uploads too.
+            write_upload_is_used_marker()
         app._add_optional_endpoints()
         return False
 
@@ -1450,7 +1451,7 @@ def compile_app(
     app._stateful_pages.update(compile_ctx.stateful_routes)
     if not dry_run:
         app._write_stateful_pages_marker()
-        app._write_upload_is_used_marker()
+        write_upload_is_used_marker()
     app._add_optional_endpoints()
     app._validate_var_dependencies()
 

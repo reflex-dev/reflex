@@ -78,6 +78,7 @@ from reflex_components_core.core.banner import (
 )
 from reflex_components_core.core.breakpoints import set_breakpoints
 from reflex_components_core.core.sticky import sticky
+from reflex_components_core.plugin import UploadPlugin
 from reflex_components_sonner.toast import toast
 from socketio import ASGIApp as EngineIOApp
 from socketio import AsyncNamespace, AsyncServer
@@ -86,10 +87,8 @@ from starlette.datastructures import Headers
 from starlette.middleware import cors
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
-from starlette.staticfiles import StaticFiles
 from typing_extensions import Unpack, evaluate_forward_ref
 
-from reflex._upload import UploadedFilesHeadersMiddleware, upload
 from reflex._upload import UploadFile as UploadFile
 from reflex.app_mixins import AppMixin, LifespanMixin, MiddlewareMixin
 from reflex.compiler import compiler
@@ -1335,7 +1334,10 @@ class App(MiddlewareMixin, LifespanMixin):
 
         config = get_config()
 
-        for plugin in config.plugins:
+        plugins = list(config.plugins)
+        if (upload_plugin := UploadPlugin.create_implicit()) is not None:
+            plugins.append(upload_plugin)
+        for plugin in plugins:
             plugin.post_compile(app=self)
 
         # We will not be making more vars, so we can clear the global cache to free up memory.
@@ -1455,78 +1457,11 @@ class App(MiddlewareMixin, LifespanMixin):
             allowed_origins=trusted_session_origins(config),
         )
 
-    @staticmethod
-    def _write_upload_is_used_marker():
-        """Record whether an evaluation of every page found the app using uploads.
-
-        A backend that later evaluates only the stateful pages reads this to
-        decide whether to serve the upload endpoint, so an evaluation that no
-        longer finds uploads removes it.
-        """
-        from reflex_components_core.core.upload import Upload
-
-        marker = prerequisites.get_backend_dir() / constants.Dirs.UPLOAD_IS_USED
-        if Upload.is_used:
-            marker.parent.mkdir(parents=True, exist_ok=True)
-            marker.touch()
-        else:
-            marker.unlink(missing_ok=True)
-
-    @staticmethod
-    def _serves_upload_endpoint() -> bool:
-        """Whether the backend serves the upload endpoint.
-
-        Returns:
-            False when ``UploadPlugin`` is disabled, True when it is configured,
-            else whether the app uses uploads: in this process's evaluation, or
-            in the last evaluation of every page.
-
-        Raises:
-            ConfigError: If ``UploadPlugin`` is disabled and the app uses uploads.
-        """
-        from reflex_base.plugins.base import get_plugin
-        from reflex_components_core.core.upload import Upload
-        from reflex_components_core.plugin import UploadPlugin
-
-        if UploadPlugin in get_config().disable_plugins:
-            if Upload.is_used:
-                msg = (
-                    "UploadPlugin is in disable_plugins, but the app uses file "
-                    "uploads: it calls rx.upload, rx.get_upload_dir or "
-                    "rx.get_upload_url, each of which needs the upload endpoint. "
-                    "Remove those calls, or remove UploadPlugin from disable_plugins."
-                )
-                raise exceptions.ConfigError(msg)
-            return False
-        return (
-            get_plugin(UploadPlugin) is not None
-            or Upload.is_used
-            or (
-                prerequisites.get_backend_dir() / constants.Dirs.UPLOAD_IS_USED
-            ).exists()
-        )
-
     def _add_optional_endpoints(self):
-        """Add optional api endpoints (_upload)."""
-        from reflex_components_core.core.upload import get_upload_dir
-
+        """Add optional api endpoints (codespaces auth, all routes)."""
         if not self._api:
             return
         config = get_config()
-        if self._serves_upload_endpoint():
-            # To upload files.
-            self._api.add_route(
-                config.prepend_backend_path(str(constants.Endpoint.UPLOAD)),
-                upload(self),
-                methods=["POST"],
-            )
-
-            # To access uploaded files.
-            self._api.mount(
-                config.prepend_backend_path(str(constants.Endpoint.UPLOAD)),
-                UploadedFilesHeadersMiddleware(StaticFiles(directory=get_upload_dir())),
-                name="uploaded_files",
-            )
         if codespaces.is_running_in_codespaces():
             self._api.add_route(
                 config.prepend_backend_path(str(constants.Endpoint.AUTH_CODESPACE)),

@@ -152,9 +152,9 @@ config = rx.Config(
 
 ### UploadPlugin
 
-The `UploadPlugin` decides whether the backend serves the file upload endpoint, `/_upload`, which receives the files `rx.upload_files` sends and serves the files saved in `rx.get_upload_dir()`.
+The `UploadPlugin` serves the file upload endpoint, `/_upload`, which receives the files `rx.upload_files` sends and serves the files saved in `rx.get_upload_dir()`.
 
-Without it, the backend serves `/_upload` when the app uses uploads: when importing the app and building its pages creates an `rx.upload` or calls `rx.get_upload_dir` or `rx.get_upload_url`. A call made later, from an event handler, does not count.
+An app that lists it in neither `plugins` nor `disable_plugins` gets it implicitly, and serves `/_upload` when the app uses uploads: when importing the app and building its pages creates an `rx.upload` or calls `rx.get_upload_dir` or `rx.get_upload_url`. A call made later, from an event handler, does not count.
 
 Add it to `plugins` to serve `/_upload` whether or not the app does, for example when the app sends `rx.upload_files` from a component of its own rather than `rx.upload`:
 
@@ -169,7 +169,7 @@ config = rx.Config(
 )
 ```
 
-Add it to `disable_plugins` to never serve `/_upload`, for an app that stores files elsewhere and wants no route that accepts them. Compiling an app that still uses uploads then fails with a `ConfigError`, rather than leaving its pages to send files to an endpoint that is not there:
+Add it to `disable_plugins` to never serve `/_upload`, for an app that stores files elsewhere and wants no route that accepts them. `rx.upload` and `rx.get_upload_url` then raise a `ConfigError` where they are called, rather than building pages that send files to, or link to, an endpoint that is not there. `rx.get_upload_dir()` still returns the directory:
 
 ```python
 import reflex as rx

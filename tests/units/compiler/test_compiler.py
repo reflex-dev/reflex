@@ -1312,50 +1312,42 @@ def test_backend_compile_drops_the_upload_marker_an_app_no_longer_earns(
     dry_run: bool,
     kept: bool,
 ):
-    """An app that stopped using uploads stops serving the upload endpoint.
+    """An app that stopped using uploads loses the marker that serves the endpoint.
 
     Only an evaluation of every page knows the app no longer uses uploads: one
     that replays the stateful pages alone keeps the marker, and a dry run writes
     no markers at all.
 
     Args:
-        tmp_path: The backend directory the markers live in.
+        tmp_path: The web directory the markers live under.
         mocker: pytest mocker object.
         monkeypatch: pytest monkeypatch object.
         stateful_marker: Whether an earlier compile left the stateful pages marker.
         dry_run: Whether the compile is a dry run.
-        kept: Whether the upload marker and endpoint outlive the compile.
+        kept: Whether the upload marker outlives the compile.
     """
     from reflex_components_core.core.upload import Upload
-    from starlette.routing import Mount, Route
 
+    backend_dir = tmp_path / constants.Dirs.BACKEND
+    backend_dir.mkdir()
     app = rx.App(enable_state=False)
     app.add_page(lambda: rx.fragment(), route="index")
     mocker.patch.object(app, "_apply_decorated_pages")
     mocker.patch.object(app, "_should_compile", return_value=False)
     mocker.patch.object(app, "_compile_page")
-    mocker.patch.object(prerequisites, "get_backend_dir", return_value=tmp_path)
+    monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(tmp_path))
     mocker.patch.object(
         compiler, "get_config", return_value=rx.Config(app_name="testing", plugins=[])
     )
     monkeypatch.setattr(Upload, "is_used", False)
-    monkeypatch.setenv("REFLEX_UPLOADED_FILES_DIR", str(tmp_path / "uploaded_files"))
-    upload_marker = tmp_path / constants.Dirs.UPLOAD_IS_USED
+    upload_marker = backend_dir / constants.Dirs.UPLOAD_IS_USED
     upload_marker.touch()
     if stateful_marker:
-        (tmp_path / constants.Dirs.STATEFUL_PAGES).write_text("[]")
+        (backend_dir / constants.Dirs.STATEFUL_PAGES).write_text("[]")
 
     assert compiler.compile_app(app, use_rich=False, dry_run=dry_run) is False
 
     assert upload_marker.exists() is kept
-    assert app._api is not None
-    served = [
-        type(route).__name__
-        for route in app._api.routes
-        if isinstance(route, (Mount, Route))
-        and route.path == str(constants.Endpoint.UPLOAD)
-    ]
-    assert served == (["Route", "Mount"] if kept else [])
 
 
 @pytest.mark.usefixtures("clean_registration_context")
@@ -1364,11 +1356,11 @@ def test_backend_compile_marks_uploads_the_initial_state_uses(
 ):
     """The marker records uploads used while serializing the initial state.
 
-    The endpoint is decided after the initial state, so the marker, which a later
-    backend start goes by, must be written then too.
+    A later backend start that replays only the stateful pages goes by the
+    marker, so it must be written after the initial state too.
 
     Args:
-        tmp_path: The backend directory the markers live in.
+        tmp_path: The web directory the markers live under.
         mocker: pytest mocker object.
         monkeypatch: pytest monkeypatch object.
     """
@@ -1380,13 +1372,12 @@ def test_backend_compile_marks_uploads_the_initial_state_uses(
     app = rx.App(_state=UploadUrlState)
     mocker.patch.object(app, "_apply_decorated_pages")
     mocker.patch.object(app, "_should_compile", return_value=False)
-    mocker.patch.object(prerequisites, "get_backend_dir", return_value=tmp_path)
+    monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(tmp_path))
     mocker.patch.object(
         compiler, "get_config", return_value=rx.Config(app_name="testing", plugins=[])
     )
     mocker.patch.object(utils, "_restore_bundled_libraries", return_value=True)
     monkeypatch.setattr(Upload, "is_used", False)
-    monkeypatch.setenv("REFLEX_UPLOADED_FILES_DIR", str(tmp_path / "uploaded_files"))
     mocker.patch.object(
         utils,
         "_compile_initial_state",
@@ -1395,7 +1386,7 @@ def test_backend_compile_marks_uploads_the_initial_state_uses(
 
     assert compiler.compile_app(app, use_rich=False) is False
 
-    assert (tmp_path / constants.Dirs.UPLOAD_IS_USED).exists()
+    assert (tmp_path / constants.Dirs.BACKEND / constants.Dirs.UPLOAD_IS_USED).exists()
 
 
 @pytest.mark.usefixtures("clean_registration_context")
