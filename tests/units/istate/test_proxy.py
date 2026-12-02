@@ -449,6 +449,44 @@ async def test_state_fetched_from_another_load_follows_the_entered_state(
 
 
 @pytest.mark.asyncio
+async def test_state_fetched_from_a_tree_loaded_by_get_state_follows_it(
+    token: str,
+    state_manager: StateManager,
+    attached_mock_event_context: EventContext,
+):
+    """A state fetched from a tree `rx.get_state` loaded goes into the entered tree.
+
+    `rx.get_state` loads a tree without its lock, so no lock was ever taken on
+    that tree instance.
+
+    Args:
+        token: The client token.
+        state_manager: The state manager to exercise.
+        attached_mock_event_context: The attached event context.
+    """
+    ctx = attached_mock_event_context.fork(token=token)
+    with ctx:
+        async with ctx.modify_state(
+            BaseStateToken(ident=token, cls=ProxyTestState)
+        ) as root:
+            root.router = RouterData.from_router_data({
+                "query": {},
+                "token": token,
+                "sid": "test_sid",
+            })
+
+        state = await rx.get_state(token, ProxyTestState)
+        fetched = await state.get_state(FetchedBeforeEnteringState)
+        async with state:
+            fetched.value += 1
+
+        async with ctx.modify_state(
+            BaseStateToken(ident=token, cls=FetchedBeforeEnteringState)
+        ) as root:
+            assert (await root.get_state(FetchedBeforeEnteringState)).value == 6
+
+
+@pytest.mark.asyncio
 async def test_instance_that_left_its_tree_is_read_only(
     token: str,
     state_manager: StateManager,
