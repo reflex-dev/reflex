@@ -367,6 +367,48 @@ async def test_state_fetched_before_entering_is_written_through_the_entered_tree
         assert saved.items == [1, 2]
 
 
+@pytest.mark.asyncio
+async def test_state_fetched_again_each_round_keeps_every_write(
+    token: str,
+    state_manager: StateManager,
+    attached_mock_event_context: EventContext,
+):
+    """Fetching a state again before each entry does not lose the writes made to it.
+
+    Each fetch returns a new instance once the tree was reloaded. Only the
+    latest one stands for its state in the entered tree: an earlier instance
+    that is still alive must not hand its stale values back on exit.
+
+    Args:
+        token: The client token.
+        state_manager: The state manager to exercise.
+        attached_mock_event_context: The attached event context.
+    """
+    ctx = attached_mock_event_context
+    state_token = BaseStateToken(ident=token, cls=ProxyTestState)
+    async with ctx.modify_state(state_token) as root:
+        root.router = RouterData.from_router_data({
+            "query": {},
+            "token": token,
+            "sid": "test_sid",
+        })
+        state = await root.get_state(ProxyTestState)
+
+    # Kept alive, as a reference cycle keeps an instance until it is collected.
+    earlier = []
+    for expected in (6, 7, 8):
+        fetched = await state.get_state(FetchedBeforeEnteringState)
+        earlier.append(fetched)
+        async with state:
+            fetched.value += 1
+        assert fetched.value == expected
+
+    async with ctx.modify_state(
+        BaseStateToken(ident=token, cls=FetchedBeforeEnteringState)
+    ) as root:
+        assert (await root.get_state(FetchedBeforeEnteringState)).value == 8
+
+
 @dataclasses.dataclass
 class TaggedModel:
     """A dataclass with a mutable attribute for attr-path refresh tests."""

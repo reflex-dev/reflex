@@ -122,10 +122,11 @@ class StateLocks:
         default_factory=dict
     )
 
-    # The states `get_state` returned while their tree was not locked, by id,
-    # for as long as something refers to them. Entering a state of their tree
-    # puts them into the locked tree with it.
-    fetched: weakref.WeakValueDictionary[int, Any] = dataclasses.field(
+    # The latest state of each class that `get_state` returned while its tree
+    # was not locked, for as long as something refers to it. Entering a state
+    # of its tree puts it into the locked tree as well. One instance per
+    # class: two would both take the place of the same state in that tree.
+    fetched: weakref.WeakValueDictionary[type, Any] = dataclasses.field(
         default_factory=weakref.WeakValueDictionary
     )
 

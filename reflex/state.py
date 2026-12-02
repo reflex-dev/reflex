@@ -2026,8 +2026,9 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
             ctx := _entering_context(root)
         ) is not None:
             # Not locked by the running event: read-only until a state of this
-            # tree is entered, which may reload it.
-            ctx.state_locks.fetched[id(state)] = state
+            # tree is entered, which may reload it. The latest instance stands
+            # for its state: one fetched before a reload is a stale copy.
+            ctx.state_locks.fetched[type(state)] = state
         return state
 
     async def get_var_value(self, var: Var[VAR_TYPE]) -> VAR_TYPE:
@@ -2388,7 +2389,8 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
             twins.extend([
                 (kept, await live_root.get_state(type(kept)))
                 for kept in list(ctx.state_locks.fetched.values())
-                if kept is not self and kept._get_root_state() is root
+                # This state stands for its own class in the locked tree.
+                if type(kept) is not type(self) and kept._get_root_state() is root
             ])
         return twins
 
