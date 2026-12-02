@@ -2594,7 +2594,12 @@ def _delta_value_key(value: Any) -> Any:
     if value_type in _ATOMIC_DELTA_VALUE_TYPES:
         return (value_type, value)
     try:
-        serialized = json_dumps(value, sort_keys=True)
+        try:
+            serialized = json_dumps(value, sort_keys=True)
+        except TypeError:
+            # Mixed-key dicts (e.g. `{1: "a", "b": 2}`) cannot be sorted in
+            # Python, so fall back to unsorted serialization.
+            serialized = json_dumps(value)
     except Exception:
         return _UNKEYABLE_VALUE
     if serialized == "null":

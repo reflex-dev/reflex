@@ -25,7 +25,7 @@ from pathlib import Path
 from textwrap import dedent
 from types import FunctionType, MethodType, ModuleType
 from typing import Any, ClassVar, ForwardRef, Literal, TypeVar, cast
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
 import pytest_asyncio
@@ -1886,11 +1886,23 @@ async def test_uncached_computed_var_dict_key_order_deduped():
     assert await dos._get_resolved_delta() == {}
 
 
+async def test_uncached_computed_var_mixed_key_dict_deduped():
+    """Dicts with mixed key types fall back to unsorted serialization and still dedupe."""
+
+    class MixedKeyDictState(BaseState):
+        @rx.var(cache=False)
+        def mapping(self) -> dict[Any, Any]:
+            return {1: "one", "two": "two"}
+
+    mks = MixedKeyDictState()
+    delta = await mks._get_resolved_delta()
+    assert delta[mks.get_name()]["mapping" + FIELD_MARKER] == {1: "one", "two": "two"}
+    mks._clean()
+    assert await mks._get_resolved_delta() == {}
+
+
 async def test_uncached_computed_var_recorded_on_hydrate():
     """Hydration records uncached computed vars so the next delta does not re-send them."""
-    from unittest.mock import AsyncMock, MagicMock
-
-    from reflex_base.event.context import EventContext
 
     class HydrateUncachedState(BaseState):
         is_hydrated: bool = False

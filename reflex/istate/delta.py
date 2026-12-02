@@ -91,6 +91,28 @@ def _suppress_delta_recording() -> Iterator[None]:
         _record_delta_values.reset(token)
 
 
+def _store_delta_record(
+    instance: BaseState, attr: str, stored: tuple[str, Any] | None
+) -> None:
+    """Persist or clear a single uncached computed var delta record on a state.
+
+    Args:
+        instance: The state instance holding the record.
+        attr: The attribute name storing the last-sent delta key.
+        stored: The ``(token, key)`` tuple to store, or ``None`` to clear it.
+    """
+    if stored is None:
+        try:
+            delattr(instance, attr)
+        except AttributeError:
+            # Nothing was recorded, so there is nothing to serialize.
+            return
+    else:
+        setattr(instance, attr, stored)
+    # Ensure the recorded value gets serialized to redis.
+    instance._was_touched = True
+
+
 def _commit_delta_records(pending: list[_DeltaRecord], delta: Delta) -> None:
     """Record what a delivered delta leaves the client holding for each value.
 
@@ -110,19 +132,11 @@ def _commit_delta_records(pending: list[_DeltaRecord], delta: Delta) -> None:
         if subdelta is None or key not in subdelta:
             # Withheld entirely: the client keeps what it already had.
             continue
-        if stored is None or subdelta[key] is not value:
-            # A value that can never be compared, or a placeholder delivered in
-            # its place: forget what the client has, so the next value is sent
-            # whatever it is.
-            try:
-                delattr(instance, attr)
-            except AttributeError:
-                # Nothing was recorded, so there is nothing to serialize.
-                continue
-        else:
-            setattr(instance, attr, stored)
-        # Ensure the recorded value gets serialized to redis.
-        instance._was_touched = True
+        _store_delta_record(
+            instance,
+            attr,
+            None if stored is None or subdelta[key] is not value else stored,
+        )
 
 
 async def _resolve_delta(delta: Delta) -> Delta:
@@ -353,14 +367,7 @@ def record_delta_values(state: BaseState, delta: Delta) -> None:
                     if record is None:
                         continue
                     attr, stored = record
-                    if stored is None:
-                        try:
-                            delattr(current, attr)
-                        except AttributeError:
-                            continue
-                    else:
-                        setattr(current, attr, stored)
-                    current._was_touched = True
+                    _store_delta_record(current, attr, stored)
         substates = current.substates
         stack.extend(
             substates[substate_name]
