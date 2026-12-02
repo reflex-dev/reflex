@@ -2371,9 +2371,11 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
     ) -> list[tuple[BaseState, BaseState]]:
         """Pair this state with its instance in a locked tree.
 
-        When the tree was reloaded, the states `get_state` returned from the
-        tree this state is in are paired too: they are as stale as this one,
-        and writable only in the locked tree.
+        The states `get_state` returned outside of the lock are paired too:
+        they are writable only in the locked tree. All of them are states of
+        this client, as they were recorded on its event context. Which tree
+        one is linked to says nothing: tasks of a process can share instances,
+        and entering relinks the instances it puts into the locked tree.
 
         Args:
             live_root: The root state of the locked tree.
@@ -2382,16 +2384,15 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
         Returns:
             Each state with its instance in the locked tree, this one first.
         """
-        live = await live_root.get_state(type(self))
-        twins: list[tuple[BaseState, BaseState]] = [(self, live)]
-        if live is not self:
-            root = self._get_root_state()
-            twins.extend([
-                (kept, await live_root.get_state(type(kept)))
-                for kept in list(ctx.state_locks.fetched.values())
-                # This state stands for its own class in the locked tree.
-                if type(kept) is not type(self) and kept._get_root_state() is root
-            ])
+        twins: list[tuple[BaseState, BaseState]] = [
+            (self, await live_root.get_state(type(self)))
+        ]
+        twins.extend([
+            (kept, await live_root.get_state(type(kept)))
+            for kept in list(ctx.state_locks.fetched.values())
+            # This state stands for its own class in the locked tree.
+            if type(kept) is not type(self)
+        ])
         return twins
 
     async def __aexit__(self, *exc_info: Any) -> None:
