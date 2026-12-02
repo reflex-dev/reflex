@@ -3453,6 +3453,72 @@ async def test_yielded_event_arg_from_background_state_is_mutable(
     assert state.dict_field == {"a": 1, "b": 2}
 
 
+class TypeSelfChainState(BaseState):
+    """Background task that chains follow-up events via ``type(self)``."""
+
+    event_order: list[str] = []
+
+    @rx.event
+    def event_arg(self, arg: int):
+        """Record a chained call with its argument.
+
+        Args:
+            arg: The value appended to ``event_order``.
+        """
+        self.event_order.append(f"event_arg:{arg}")
+
+    @rx.event(background=True)
+    async def yield_chain_referential_background(self):
+        """Chain ``event_arg`` through ``type(self)`` after recording a start marker.
+
+        Yields:
+            ``event_arg`` events for 4 and 5, looked up on ``type(self)``.
+        """
+        async with self:
+            self.event_order.append("yield_chain_referential_background")
+        yield type(self).event_arg(4)
+        yield type(self).event_arg(5)
+
+
+@pytest.mark.asyncio
+async def test_background_yield_type_self_chains_event_arg(
+    mock_app: rx.App,
+    token: str,
+    mock_base_state_event_processor: BaseStateEventProcessor,
+    state_manager: StateManager,
+):
+    """A background task must be able to chain events with ``type(self).handler``.
+
+    Args:
+        mock_app: An app that will be returned by ``get_app()``.
+        token: A token.
+        mock_base_state_event_processor: The event processor.
+        state_manager: A state manager instance.
+    """
+    async with mock_base_state_event_processor as processor:
+        future = await processor.enqueue(
+            token,
+            Event(
+                name=f"{TypeSelfChainState.get_full_name()}.yield_chain_referential_background",
+                payload={},
+            ),
+        )
+        await future.wait_all()
+
+    if environment.REFLEX_OPLOCK_ENABLED.get():
+        await state_manager.close()
+
+    state = await state_manager.get_state(
+        BaseStateToken(ident=token, cls=TypeSelfChainState)
+    )
+    assert isinstance(state, TypeSelfChainState)
+    assert state.event_order == [
+        "yield_chain_referential_background",
+        "event_arg:4",
+        "event_arg:5",
+    ]
+
+
 def test_mutable_list(mutable_state: MutableTestState):
     """Test that mutable lists are tracked correctly.
 

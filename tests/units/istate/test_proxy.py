@@ -1791,3 +1791,27 @@ def test_immutable_mutable_proxy_inplace_operations_raise(
     assert state.selected == {1}
     assert state.mapping == {"a": 1}
     assert not state.dirty_vars
+
+
+class TypeSelfHandlerState(rx.State):
+    """State whose handler is resolved through ``type(proxy)``."""
+
+    @rx.event
+    def event_arg(self, arg: int):
+        """No-op handler used only for class lookup.
+
+        Args:
+            arg: An argument matching the issue's chaining call.
+        """
+
+
+def test_type_self_resolves_event_handler_on_state_proxy(
+    attached_mock_event_context: EventContext,
+) -> None:
+    """``type(proxy)`` must expose the wrapped state's event handlers.
+
+    Args:
+        attached_mock_event_context: Active event context for StateProxy.
+    """
+    proxy = StateProxy(TypeSelfHandlerState())
+    assert type(proxy).event_arg is TypeSelfHandlerState.event_arg  # pyright: ignore [reportAttributeAccessIssue]
