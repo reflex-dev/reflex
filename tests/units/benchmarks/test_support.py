@@ -58,6 +58,7 @@ def test_socket_client_reconnects_with_the_bound_token_and_cookie():
     assert (
         client.connect.call_args.args[0] == "http://localhost:8000?token=bound-client"
     )
+    assert client.connect.call_args.kwargs["auth"] == {"token": "bound-client"}
     assert client.connect.call_args.kwargs["headers"]["Cookie"] == "session=signed"
 
 

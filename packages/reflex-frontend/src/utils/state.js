@@ -162,13 +162,6 @@ export const getToken = () => {
   return token || "";
 };
 
-/** Get the saved client token to warm the transport before the app mounts. */
-const peekToken = () =>
-  token ||
-  window.sessionStorage.getItem(clientTokenStorageKey()) ||
-  window.sessionStorage.getItem(LEGACY_TOKEN_STORAGE_KEY) ||
-  "";
-
 /**
  * Get the URL for the backend server
  * @param url_str The URL string to parse.
@@ -275,12 +268,14 @@ export const isBackendDisabled = () => {
 
 /**
  * Create a socket without starting its namespace or hydration events.
+ *
+ * The URL carries no token: the token rides in the CONNECT packet's auth
+ * payload, so proxies and access logs never record it.
  * @param endpoint The backend URL.
  * @param transports The configured transports.
- * @param token The session token the backend links the connection to.
  * @returns The disconnected socket.
  */
-const createSocket = (endpoint, transports, token) =>
+const createSocket = (endpoint, transports) =>
   io(endpoint.href, {
     path: endpoint.pathname,
     transports,
@@ -288,7 +283,6 @@ const createSocket = (endpoint, transports, token) =>
     autoUnref: false,
     autoConnect: false,
     withCredentials: true,
-    query: { token },
     reconnection: false,
   });
 
@@ -342,11 +336,7 @@ if (typeof window !== "undefined") {
       ) {
         return;
       }
-      warmSocket = createSocket(
-        getBackendURL(EVENTURL),
-        [env.TRANSPORT],
-        peekToken(),
-      );
+      warmSocket = createSocket(getBackendURL(EVENTURL), [env.TRANSPORT]);
     } catch {
       // Speculative setup may fail (for example, blocked session storage).
       // The normal connection path will report failures when the app mounts.
@@ -1230,34 +1220,39 @@ export const connect = async (
   // The hydrate event rides in the socket.io CONNECT packet, so the backend
   // starts loading state as soon as the namespace connects instead of after
   // an extra round trip for the connect acknowledgement. The keys are read by
-  // the backend as CompileVars.CONNECT_AUTH_EVENT and CONNECT_AUTH_STATE_SCHEMA;
-  // the state schema goes along on every (re)connect, since a reconnect can
-  // land on another backend version.
+  // the backend as CompileVars.CONNECT_AUTH_EVENT, CONNECT_AUTH_STATE_SCHEMA
+  // and CONNECT_AUTH_TOKEN; all go along on every (re)connect, since a
+  // reconnect can land on another backend version or follow a token change.
+  // The token rides here rather than in the URL to stay out of request logs.
   const bootAuth = (first) => (callback) => {
     const boot_event = withRouterData(app.initialEvents(first)[0], params);
     bootRoute = currentRouteKey();
     recordSentStorageValues(boot_event);
     // Instrumentation hook (installed by reflex-otel): may add a traceparent.
     window.__reflex_otel?.onEventSend?.(boot_event);
-    callback({ event: boot_event, state_schema: app.stateSchema });
+    callback({
+      event: boot_event,
+      state_schema: app.stateSchema,
+      token: getToken(),
+    });
   };
 
-  // Create the socket. A new session's token is saved here, once the app has
-  // mounted, even when a transport warmed up with it earlier.
+  // Create the socket, claiming the warmed transport when it uses the same
+  // transports. The transport carries no token, so a token change keeps it.
   socketStarted = true;
-  const session_token = getToken();
+  // Load the tab's token now: blocked storage then rejects this call instead
+  // of throwing from Socket.IO's auth callback when the transport opens.
+  getToken();
   if (
     warmSocket &&
-    (warmSocket.io.opts.query.token !== session_token ||
-      warmSocket.io.opts.transports.length !== transports.length ||
+    (warmSocket.io.opts.transports.length !== transports.length ||
       transports.some(
         (transport, i) => transport !== warmSocket.io.opts.transports[i],
       ))
   ) {
     discardWarmSocket();
   }
-  socket.current =
-    warmSocket ?? createSocket(endpoint, transports, session_token);
+  socket.current = warmSocket ?? createSocket(endpoint, transports);
   warmSocket = null;
   cancelWarmup();
   socket.current.wait_connect = false;
@@ -1377,7 +1372,6 @@ export const connect = async (
           releaseBootstrap();
           return;
         }
-        current.io.opts.query = { token: getToken() };
         current.auth = bootAuth(firstConnect);
         current.connect();
       };

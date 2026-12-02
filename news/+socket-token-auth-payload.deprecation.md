@@ -1,0 +1,1 @@
+The backend reads the client token from the Socket.IO CONNECT auth payload, so it no longer appears in the socket URL, where proxies, access logs and security scanners picked it up. A client that still sends `?token=` in the URL keeps working with a deprecation warning; send it as `auth={"token": client_token}` instead.

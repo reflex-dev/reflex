@@ -96,6 +96,9 @@ def _connect(
 ) -> None:
     """Connect a client the way the Reflex frontend does.
 
+    The token rides in the CONNECT auth payload, as the frontend sends it. It
+    also goes in the URL for a baseline server that predates the auth payload.
+
     Args:
         client: Blocking Socket.IO client.
         url: Backend Socket.IO URL.
@@ -110,6 +113,7 @@ def _connect(
         token = token.token
     client.connect(
         f"{url}{separator}token={quote(token)}",
+        auth={"token": token},
         transports=["websocket"],
         socketio_path="_event",
         headers=headers,

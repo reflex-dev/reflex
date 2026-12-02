@@ -6576,7 +6576,7 @@ async def test_on_connect_processes_boot_event_from_auth(
     boot_event = {"name": "state.hydrate_and_load", "payload": {}, "router_data": {}}
 
     await event_namespace.on_connect(
-        "new_sid", {"QUERY_STRING": "token=abc"}, {"event": boot_event}
+        "new_sid", {}, {"event": boot_event, "token": "abc"}
     )
     event_namespace._token_manager.link_token_to_sid.assert_awaited_once_with(
         "abc", "new_sid", token_factory=unittest.mock.ANY
@@ -6584,8 +6584,9 @@ async def test_on_connect_processes_boot_event_from_auth(
     event_namespace.on_event.assert_awaited_once_with("new_sid", boot_event)
     modify_state.assert_not_called()
 
-    # Without a boot event (or without auth at all) nothing is processed, and
-    # the connect records the new sid and token on the state itself.
+    # Without a boot event (or without auth at all, as a client that still
+    # sends its token in the URL) nothing is processed, and the connect
+    # records the new sid and token on the state itself.
     event_namespace.on_event.reset_mock()
     await event_namespace.on_connect("new_sid", {"QUERY_STRING": "token=abc"}, None)
     await event_namespace.on_connect("new_sid", {"QUERY_STRING": "token=abc"})
@@ -6593,6 +6594,76 @@ async def test_on_connect_processes_boot_event_from_auth(
     assert modify_state.call_count == 2
     assert state.router_data[constants.RouteVar.SESSION_ID] == "new_sid"
     assert state.router_data[constants.RouteVar.CLIENT_TOKEN] == "abc"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("environ", "auth", "deprecated"),
+    [
+        # The frontend sends the token in the CONNECT auth payload.
+        ({}, {"token": "abc"}, False),
+        # A URL token next to it is ignored, so it is not reported either.
+        ({"QUERY_STRING": "token=url"}, {"token": "abc"}, False),
+        # An older frontend or a custom client still sends it in the URL.
+        ({"QUERY_STRING": "EIO=4&token=abc"}, None, True),
+        ({"QUERY_STRING": "token=abc"}, {"event": None}, True),
+        # A client-supplied token that is not a string is not used.
+        ({"QUERY_STRING": "token=abc"}, {"token": 123}, True),
+    ],
+)
+async def test_on_connect_reads_token_from_auth_payload(
+    event_namespace_with_processor_mock: EventNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    environ: dict[str, str],
+    auth: dict[str, Any] | None,
+    deprecated: bool,
+):
+    """The client token comes from the CONNECT auth payload, falling back to the URL.
+
+    Args:
+        event_namespace_with_processor_mock: The event namespace with session support.
+        monkeypatch: The pytest monkeypatch fixture.
+        mocker: The pytest mock fixture.
+        environ: The handshake request information.
+        auth: The CONNECT auth payload.
+        deprecated: Whether the token was read from the URL.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "warn")
+    deprecate = mocker.patch("reflex.app.console.deprecate")
+    event_namespace = event_namespace_with_processor_mock
+    event_namespace._token_manager = Mock()
+    event_namespace._token_manager.link_token_to_sid = AsyncMock(return_value=None)
+    event_namespace.app.state_manager.modify_state = Mock(
+        return_value=AsyncMock(__aenter__=AsyncMock(return_value=Mock(router_data={})))
+    )
+
+    await event_namespace.on_connect("new_sid", environ, auth)
+
+    event_namespace._token_manager.link_token_to_sid.assert_awaited_once_with(
+        "abc", "new_sid", token_factory=unittest.mock.ANY
+    )
+    # Warn mode also reports the session-less state access of this connect.
+    url_token_warnings = [
+        call
+        for call in deprecate.call_args_list
+        if call.kwargs["feature_name"] == "Sending the client token in the socket URL"
+    ]
+    assert url_token_warnings == (
+        [
+            unittest.mock.call(
+                feature_name="Sending the client token in the socket URL",
+                reason=(
+                    "Send it as `token` in the Socket.IO CONNECT auth payload "
+                    "instead, so request logs do not record it."
+                ),
+                deprecation_version="0.11.1",
+                removal_version="1.0",
+            )
+        ]
+        if deprecated
+        else []
+    )
 
 
 @pytest.mark.asyncio
@@ -6612,11 +6683,8 @@ async def test_on_connect_accepts_non_utf8_header_value(
 
     await event_namespace.on_connect(
         "new_sid",
-        {
-            "QUERY_STRING": "token=abc",
-            "asgi.scope": {"headers": [(b"x-name", b"\xe9")]},
-        },
-        {"event": {"name": "state.hydrate_and_load", "payload": {}}},
+        {"asgi.scope": {"headers": [(b"x-name", b"\xe9")]}},
+        {"event": {"name": "state.hydrate_and_load", "payload": {}}, "token": "abc"},
     )
 
     assert (
@@ -6669,8 +6737,8 @@ async def test_on_connect_reports_state_schema_mismatch(
     with caplog.at_level(logging.WARNING, logger="reflex"):
         await event_namespace.on_connect(
             "new_sid",
-            {"QUERY_STRING": "token=abc"},
-            {"event": boot_event, "state_schema": "frontend-schema"},
+            {},
+            {"event": boot_event, "state_schema": "frontend-schema", "token": "abc"},
         )
 
     emit.assert_awaited_once_with(
@@ -6693,8 +6761,12 @@ async def test_on_connect_reports_state_schema_mismatch(
     caplog.clear()
     await event_namespace.on_connect(
         "new_sid",
-        {"QUERY_STRING": "token=abc"},
-        {"event": boot_event, "state_schema": "x\nforged line [bold]" + "y" * 500},
+        {},
+        {
+            "event": boot_event,
+            "state_schema": "x\nforged line [bold]" + "y" * 500,
+            "token": "abc",
+        },
     )
     (message,) = [
         r.getMessage()
@@ -6764,7 +6836,7 @@ async def test_on_connect_unlinks_token_when_boot_event_fails(
 
     with pytest.raises(ValueError, match="bad boot event"):
         await event_namespace.on_connect(
-            "new_sid", {"QUERY_STRING": "token=abc"}, {"event": {"name": "x"}}
+            "new_sid", {}, {"event": {"name": "x"}, "token": "abc"}
         )
     event_namespace._token_manager.disconnect_token.assert_awaited_once_with(
         "abc", "new_sid"
