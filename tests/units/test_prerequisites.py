@@ -2616,6 +2616,18 @@ def test_rename_imports_and_app_name_preserves_line_endings(
             '# import (foo.foo)\nrx.text("import (foo)")\n',
             '# import (foo.foo)\nrx.text("import (foo)")\n',
         ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            'A = "from .foo import x"\nB = f"import os, foo.foo{x}"\nC = """\nfrom . import foo\n"""\ns = "é"; from .foo import State\n',
+            'A = "from .foo import x"\nB = f"import os, foo.foo{x}"\nC = """\nfrom . import foo\n"""\ns = "é"; from .bar import State\n',
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from .foo import State\ndef (\n",
+            "from .foo import State\ndef (\n",
+        ),
     ],
 )
 def test_rename_imports_of_the_app_module(

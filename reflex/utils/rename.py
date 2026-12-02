@@ -1,5 +1,6 @@
 """This module provides utilities for renaming directories and files in a Reflex app."""
 
+import ast
 import logging
 import re
 import sys
@@ -116,6 +117,31 @@ _IMPORTED_NAME = re.compile(
 )
 
 
+def _import_starts(content: str) -> set[int]:
+    """Get the offsets where the import statements of a Python source start.
+
+    Args:
+        content: The source of the file.
+
+    Returns:
+        The offset of the `import` or `from` that begins each import statement,
+        or none if the source does not parse.
+    """
+    try:
+        tree = ast.parse(content)
+    except SyntaxError:
+        return set()
+    lines = [0, *(match.end() for match in re.finditer(r"\r\n?|\n", content))]
+    starts = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            line = lines[node.lineno - 1]
+            # The column counts UTF-8 bytes, not characters.
+            prefix = content[line : line + node.col_offset].encode()
+            starts.add(line + len(prefix[: node.col_offset].decode()))
+    return starts
+
+
 def _renamed(
     path: tuple[str, ...], renames: dict[tuple[str, ...], tuple[str, ...]]
 ) -> tuple[str, ...]:
@@ -181,6 +207,7 @@ def _rename_statement(
     statement: re.Match[str],
     package: tuple[str, ...],
     renames: dict[tuple[str, ...], tuple[str, ...]],
+    starts: set[int] | None,
 ) -> str:
     """Point an import statement's imports of the app module at its new path.
 
@@ -192,12 +219,16 @@ def _rename_statement(
         statement: The match of the statement.
         package: The path parts of the package holding the file, from the app root.
         renames: The renamed module paths, each mapped to its path after the rename.
+        starts: The offsets where the file's import statements start, or None
+            to rename every match.
 
     Returns:
         The statement with its modules renamed.
     """
     start = statement.start()
     text = statement.group()
+    if starts is not None and start not in starts:
+        return text
     dots, module = statement.group("dots", "module")
     names_start = statement.start("names") - start
 
@@ -261,9 +292,14 @@ def rename_imports_and_app_name(
             for i, part in enumerate(main_module)
             if part == old_name
         }
-        content = _IMPORT_STATEMENT.sub(
-            partial(_rename_statement, package=package, renames=renames), content
-        )
+        rename = partial(_rename_statement, package=package, renames=renames)
+        renamed = _IMPORT_STATEMENT.sub(partial(rename, starts=None), content)
+        # In Python, only real imports are renamed, not text in strings or comments.
+        # Parsing is slow, so only a file with something to rename is parsed.
+        if renamed != content and file_path.suffix == constants.Ext.PY:
+            starts = _import_starts(content)
+            renamed = _IMPORT_STATEMENT.sub(partial(rename, starts=starts), content)
+        content = renamed
         content = re.sub(
             rf"""(\bapp_module_import\s*=\s*["']){re.escape(".".join(main_module))}(["'])""",
             rf"\g<1>{'.'.join(new_main_module)}\g<2>",
