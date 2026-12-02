@@ -565,3 +565,41 @@ async def test_repeated_cancellation_waits_for_state_save(
             await task
 
     await state_manager.close()
+
+
+@pytest.mark.asyncio
+async def test_set_state_atomic_write_preserves_previous_file_on_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A failed write must leave the previously committed .pkl intact and clean up temp files.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    state_manager = StateManagerDisk(_write_debounce_seconds=0)
+    token = BaseStateToken(ident="client", cls=DiskPersistState)
+
+    async with state_manager.modify_state(token) as state:
+        assert isinstance(state, DiskPersistState)
+        state.num = 3.5
+
+    target = state_manager.token_path(token)
+    original_bytes = target.read_bytes()
+
+    def failing_replace(_src, _dst):
+        msg = "simulated crash during replace"
+        raise OSError(msg)
+
+    monkeypatch.setattr("reflex.istate.manager.disk.os.replace", failing_replace)
+
+    with pytest.raises(OSError, match="simulated crash during replace"):
+        async with state_manager.modify_state(token) as state:
+            assert isinstance(state, DiskPersistState)
+            state.num = 9.0
+
+    # Committed state file is untouched and no stray .tmp files remain.
+    assert target.read_bytes() == original_bytes
+    assert list(tmp_path.glob("*.tmp")) == []
+    await state_manager.close()

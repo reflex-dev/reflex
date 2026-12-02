@@ -5,6 +5,8 @@ import contextlib
 import dataclasses
 import functools
 import logging
+import os
+import tempfile
 import time
 from collections.abc import AsyncIterator
 from hashlib import md5
@@ -29,6 +31,36 @@ from reflex.utils import path_ops, prerequisites
 from reflex.utils.misc import run_in_thread
 
 logger = logging.getLogger(__name__)
+
+
+def _atomic_write_bytes(target: Path, data: bytes) -> None:
+    """Atomically write bytes to ``target`` via a sibling temp file and ``os.replace``.
+
+    Writing in place with ``Path.write_bytes()`` truncates the existing file
+    first, which can wipe committed state if the process crashes mid-write.
+
+    Args:
+        target: Destination file path.
+        data: Serialized bytes to persist.
+    """
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=target.parent,
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp_file:
+            tmp_path = Path(tmp_file.name)
+            tmp_file.write(data)
+            tmp_file.flush()
+            os.fsync(tmp_file.fileno())
+        os.replace(tmp_path, target)
+    except BaseException:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+        raise
 
 
 @dataclasses.dataclass
@@ -296,7 +328,9 @@ class StateManagerDisk(StateManager):
                 if not self.states_directory.exists():
                     self.states_directory.mkdir(parents=True, exist_ok=True)
                 await run_in_thread(
-                    lambda: self.token_path(substate_token).write_bytes(pickle_state),
+                    lambda: _atomic_write_bytes(
+                        self.token_path(substate_token), pickle_state
+                    ),
                 )
 
         if isinstance(token, BaseStateToken) and isinstance(substate, BaseState):
