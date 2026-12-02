@@ -524,12 +524,10 @@ What moving the parts to UI SDK settled:
   is given, so a wrapper passes it through. A link the page needs before it
   hydrates, such as a label of a form and its control, is written while
   compiling.
-- **UI SDK renders more than the parts.** A segmented control has a hidden
-  radio button of a form after each item: count items with
-  `button:nth-of-type`, not `:nth-child`.
-- **What a page needs before it hydrates stays rx.ui's.** The indicator of a
-  segmented control is placed by CSS from where the chosen item is, rather
-  than measured by UI SDK.
+- **What a page needs before it hydrates stays rx.ui's.** A segmented
+  control is native radio buttons rather than UI SDK's, and its indicator is
+  placed by CSS from where the checked one is: both work before JavaScript
+  loads.
 - **An input bound to state** is rendered through `DebounceInput`, as the
   inputs of `rx.el` are: `rx.ui.input` and `rx.ui.text_area` keep the caret
   where it is while the state follows.

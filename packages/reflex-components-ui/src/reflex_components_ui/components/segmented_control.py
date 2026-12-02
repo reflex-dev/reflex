@@ -1,28 +1,35 @@
-"""A segmented control: the parts of ``@ui-sdk/react/segmented-control``, drawn as one control.
+"""A segmented control: a group of native radio buttons, drawn as one control.
 
-UI SDK makes its items a group of radio buttons that Tab stops at once and
-the arrow keys move through. What marks the chosen item is placed by the
-styles of the control, from where the chosen item is among its items, so
-that it is in place before the page hydrates.
+Each item is a label around a radio button that is not seen, so the browser
+chooses an item, before the page hydrates too: Tab stops at the group once
+and the arrow keys move through it, choosing. What marks the chosen item is
+placed by the styles of the control, from where the checked radio button is
+among its items.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from typing import Any, ClassVar, Literal, cast
 
 from reflex_base.components.component import Component, ComponentNamespace, field
 from reflex_base.components.tags import CommonTag
-from reflex_base.event import EventHandler, passthrough_event_spec
-from reflex_base.vars.base import LiteralVar, Var, VarData
+from reflex_base.event import EventHandler, input_event
+from reflex_base.vars.base import Var, VarData
 from reflex_base.vars.sequence import ArrayVar
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.foreach import Foreach
 
-from reflex_components_ui.base import Part
-from reflex_components_ui.components._sdk import SDKPart, entry
+from reflex_components_ui.base import Part, UIComponent, own_scope, scope_ids
+from reflex_components_ui.components._group import (
+    GroupInput,
+    GroupRoot,
+    is_value,
+    state_of,
+)
 from reflex_components_ui.props import style_before
 from reflex_components_ui.style import ComponentStyles
+from reflex_components_ui.styles.cards import CARD_INPUT
 from reflex_components_ui.styles.segmented_control import (
     COUNT,
     INDEX,
@@ -34,15 +41,11 @@ from reflex_components_ui.styles.segmented_control import (
 )
 from reflex_components_ui.themes import LiteralAccentColor
 
-_LIBRARY = entry("segmented-control")
 
-
-class SegmentedControlRoot(SDKPart):
+class SegmentedControlRoot(GroupRoot):
     """Root element for a SegmentedControl component."""
 
-    library = _LIBRARY
-
-    tag = "SegmentedControl"
+    tag = "div"
 
     styles: ClassVar[ComponentStyles] = SEGMENTED_CONTROL
 
@@ -72,9 +75,11 @@ class SegmentedControlRoot(SDKPart):
         doc="The current value of the segmented control."
     )
 
-    on_change: EventHandler[passthrough_event_spec(str)] = field(
+    on_change: EventHandler[input_event] = field(
         doc="Handles the `onChange` event for the SegmentedControl component."
     )
+
+    _holds = staticmethod(is_value)
 
     @classmethod
     def create(cls, *children: Any, **props: Any) -> Component:
@@ -120,48 +125,26 @@ class SegmentedControlRoot(SDKPart):
             *children, Part.create(part="indicator", tag="div"), **props
         )
 
-    def _post_init(self, *args, **kwargs):
-        """Initialize the control, and take its handler of a change from it.
-
-        Args:
-            *args: Args to initialize the component.
-            **kwargs: Kwargs to initialize the component.
-        """
-        super()._post_init(*args, **kwargs)
-        change = self.event_triggers.pop("on_change", None)
-        handler = None if change is None else LiteralVar.create(change)
-        # The arrow keys move the focus without choosing, as in Radix: UI SDK
-        # chooses the item they reach, which the control refuses.
-        then = "" if handler is None else f" ({handler!s})(value);"
-        self._on_value_change = Var(
-            f'((value, details) => {{ if (details?.reason === "list-navigation")'
-            f" {{ details.cancel(); return; }}{then} }})",
-            _var_data=None if handler is None else handler._get_all_var_data(),
-        )
-
-    def _get_vars(
-        self, include_children: bool = False, ignore_ids: set[int] | None = None
-    ) -> Iterator[Var]:
-        """Walk all Vars used in the control, its handler of a change included.
-
-        Args:
-            include_children: Whether to include Vars from children.
-            ignore_ids: The ids to ignore.
-
-        Yields:
-            Each var referenced by the component.
-        """
-        yield from super()._get_vars(include_children, ignore_ids)
-        yield self._on_value_change
+    def _bind(self) -> None:
+        """Own the scope whose id the radio buttons of the control take as their name."""
+        own_scope(self)
 
     def _exclude_props(self) -> list[str]:
-        """Keep the props that are styles off the control.
+        """Keep the props that are styles, or the state of the items, off the control.
 
         Returns:
-            The props read as styles, and the type: as in Radix Themes, one
-            item is chosen whatever it says.
+            The props read as styles, what the control hands its items, and
+            the type: as in Radix Themes, one item is chosen whatever it
+            says.
         """
-        return [*super()._exclude_props(), "size", "variant", "type"]
+        return [
+            *super()._exclude_props(),
+            "size",
+            "variant",
+            "type",
+            "value",
+            "default_value",
+        ]
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
         """Render the control.
@@ -170,9 +153,9 @@ class SegmentedControlRoot(SDKPart):
             props: The props to render (if None, then use get_props).
 
         Returns:
-            The tag, which hears a change of its value.
+            The tag, with the role of a group of radio buttons.
         """
-        return super()._render(props).add_props(onValueChange=self._on_value_change)
+        return super()._render(props).add_props(role="radiogroup")
 
 
 def _value_of(foreach: Foreach, element: Var) -> Var:
@@ -188,12 +171,31 @@ def _value_of(foreach: Foreach, element: Var) -> Var:
     return cast("SegmentedControlItem", foreach.render_fn(element)).value
 
 
-class SegmentedControlItem(SDKPart):
+class SegmentedControlInput(GroupInput):
+    """The radio button of an item, which is not seen."""
+
+    styles: ClassVar[ComponentStyles] = CARD_INPUT
+
+    _type: ClassVar[str] = "radio"
+
+    value: Var[str] = field(doc="The value of the item.")
+
+    def _join(self, group: Any) -> None:
+        """Take the name and the state of the radio button from the control.
+
+        Args:
+            group: The control the item is in.
+        """
+        scope_ids(self, {"name": ""})
+        # A segmented control is no value of a form, as in Radix Themes: an
+        # input of no form is in no form's data.
+        self._group = {"form": "", **state_of(group, self.value)}
+
+
+class SegmentedControlItem(UIComponent):
     """An item in the SegmentedControl component."""
 
-    library = _LIBRARY
-
-    tag = "SegmentedControlItem"
+    tag = "label"
 
     styles: ClassVar[ComponentStyles] = SEGMENTED_CONTROL_ITEM
 
@@ -203,16 +205,24 @@ class SegmentedControlItem(SDKPart):
 
     @classmethod
     def create(cls, *children, **props) -> Component:
-        """Create an item: the line before it, and its text.
+        """Create an item: its radio button, the line before it, and its text.
 
         Args:
             *children: What the item shows.
-            **props: The props of the item.
+            **props: The props of the item. Its value, its handlers and its
+                aria and data attributes are given to the radio button.
 
         Returns:
             The item.
         """
+        fields = SegmentedControlInput.get_fields()
+        own = {
+            key: props.pop(key)
+            for key in list(props)
+            if key in fields or key.startswith(("on_", "aria_", "data_"))
+        }
         return super().create(
+            SegmentedControlInput.create(**own),
             Part.create(part="separator", tag="span"),
             Part.create(
                 Part.create(*children, part="active", tag="span"),
@@ -225,8 +235,17 @@ class SegmentedControlItem(SDKPart):
                 part="label",
                 tag="span",
             ),
+            value=own.get("value"),
             **props,
         )
+
+    def _exclude_props(self) -> list[str]:
+        """Keep the value, which is the radio button's, off the label.
+
+        Returns:
+            The props read as styles, and the value.
+        """
+        return [*super()._exclude_props(), "value"]
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
         """Render the item.

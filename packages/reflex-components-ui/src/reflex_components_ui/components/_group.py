@@ -196,16 +196,7 @@ class GroupInput(GroupMember, UIComponent):
         required = either(group.required, getattr(self, "required", None))
         if required is not None:
             attributes["required"] = required
-        value = getattr(self, "value", None)
-        if group.value is not None:
-            # An input React keeps checked says who changes it: the group.
-            attributes["checked"] = group._holds(group.value, value)
-            attributes["read_only"] = True
-        elif group.default_value is not None:
-            checked = group._holds(group.default_value, value)
-            if checked is not False:
-                attributes["default_checked"] = checked
-        self._group = attributes
+        self._group = {**attributes, **state_of(group, getattr(self, "value", None))}
         self._merge_styles()  # pyright: ignore[reportAttributeAccessIssue]
 
     def _variant_of(self, group: Any) -> Any:
@@ -246,6 +237,27 @@ class GroupInput(GroupMember, UIComponent):
             The tag, with the type of the input and what its group gives it.
         """
         return super()._render(props).add_props(type=self._type, **self._group)
+
+
+def state_of(group: Any, value: Var | None) -> dict[str, Any]:
+    """Get whether an item of a group is checked, as the attributes of its input.
+
+    Args:
+        group: The group the item is in.
+        value: The value of the item.
+
+    Returns:
+        Whether a group given a value checks the item, or whether a group
+        given a default value checks it at first.
+    """
+    if group.value is not None:
+        # An input React keeps checked says who changes it: the group.
+        return {"checked": group._holds(group.value, value), "read_only": True}
+    if group.default_value is not None:
+        checked = group._holds(group.default_value, value)
+        if checked is not False:
+            return {"default_checked": checked}
+    return {}
 
 
 def literal(value: Any) -> Any:

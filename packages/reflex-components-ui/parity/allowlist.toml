@@ -273,10 +273,6 @@ component = "checkbox_cards"
 step = "hands over the checked values in the order they were checked in"
 reason = "`on_value_change` of rx.ui.checkbox_cards hands over the values of the checked cards in the order of the cards, whatever the order they were checked in: the group keeps no state of its own and reads its checkboxes. rx.checkbox_cards appends each value as it is checked."
 
-[[contract]]
-component = "segmented_control"
-step = "chooses an item with JavaScript disabled"
-reason = "The items of rx.segmented_control and rx.ui.segmented_control are buttons that JavaScript makes radio buttons: until the page has hydrated, a click does nothing."
 [[look]]
 component = "slider"
 check = "a11y"
@@ -880,7 +876,7 @@ reason = "rx.accordion and rx.ui.accordion are opened by JavaScript: until the p
 component = "segmented_control"
 step = "chooses an item with JavaScript disabled"
 system = "rx"
-reason = "The items of rx.segmented_control and rx.ui.segmented_control are buttons that JavaScript makes radio buttons: until the page has hydrated, a click does nothing."
+reason = "The items of rx.segmented_control are buttons that JavaScript makes radio buttons: until the page has hydrated, a click does nothing. The items of rx.ui.segmented_control are labels around native radio buttons, which a click chooses before."
 
 [[look]]
 component = "slider"
@@ -926,15 +922,16 @@ component = "text_field"
 step = "a pointer on a slot gives the input the focus, at that end of its text"
 reason = "UI SDK gives the input of rx.ui.text_field the focus from a press on a slot, and leaves the caret where the browser puts it when an input takes the focus. rx.text_field puts the caret at the end of the text the slot is on."
 
-[[contract]]
+[[look]]
 component = "segmented_control"
-step = "the arrow keys, Home and End move the focus without choosing"
-reason = "The items of rx.ui.segmented_control are a group of radio buttons of UI SDK, which the arrow keys move through; Home and End do nothing there. rx.segmented_control, a group of toggle buttons, goes to the first and the last item with Home and End."
+check = "a11y"
+reason = "An item of rx.ui.segmented_control is a label around a native radio button: what the item holds names the radio button, as in rx.segmented_control, and is also text of the page, as the text of any label is. An item of rx.segmented_control is one button that holds its text."
 
 [[contract]]
 component = "segmented_control"
-step = "Space, Enter and a click choose an item, and say so"
-reason = "Space and a click choose an item of rx.ui.segmented_control, a radio button of UI SDK, and Enter does not, as the radio pattern of ARIA has it. rx.segmented_control, a group of toggle buttons, chooses an item with Enter too."
+step = "the arrow keys, Home and End move the focus without choosing"
+reason = "The items of rx.ui.segmented_control are labels around native radio buttons, which the arrow keys move through and check as the browser does it; Home and End do nothing there. rx.segmented_control, a group of toggle buttons, moves the focus with the arrow keys without choosing, and goes to the first and the last item with Home and End. Space and a click choose an item in both."
+
 
 [[contract]]
 component = "accordion"

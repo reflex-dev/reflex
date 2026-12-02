@@ -106,12 +106,10 @@ html.dark {
    * The line before an item of a segmented control is not shown before the
    * first item, nor on either side of the chosen one or of the one the
    * keyboard is on: the item before another is no state of that other.
-   * UI SDK puts the radio button of a form after each item.
    */
   [data-rx-segmented-item]:first-of-type,
-  [data-rx-segmented-item]:is([data-checked], :focus-visible),
-  [data-rx-segmented-item]:is([data-checked], :focus-visible)
-    + input
+  [data-rx-segmented-item]:has(> :is(:checked, :focus-visible)),
+  [data-rx-segmented-item]:has(> :is(:checked, :focus-visible))
     + [data-rx-segmented-item] {
     --rx-segmented-separator-opacity: 0;
     --rx-segmented-separator-easing: ease-in;

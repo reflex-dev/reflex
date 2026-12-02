@@ -35,9 +35,9 @@ _ACTIVE_EASING = "--rx-segmented-active-easing"
 _INACTIVE_EASING = "--rx-segmented-inactive-easing"
 _HOVER = "--rx-segmented-hover"
 
-# The state of an item, which UI SDK says.
-_ON = "[data-checked]"
-_FOCUSED = ":focus-visible"
+# The state of an item, which its radio button has.
+_ON = ":has(> :checked)"
+_FOCUSED = ":has(> :focus-visible)"
 
 # How many items the table places the indicator for. A control with more
 # literal items is given the further conditions as its own style.
@@ -53,7 +53,7 @@ def chosen(position: int) -> str:
     Returns:
         The condition.
     """
-    return f":has(> button:nth-of-type({position})[data-checked])"
+    return f":has(> label:nth-of-type({position}) > :checked)"
 
 
 def _size(
@@ -100,7 +100,7 @@ SEGMENTED_CONTROL: ComponentStyles = {
         # A stacking context: the indicator is behind the items, inside it.
         "isolation": "isolate",
         "border_radius": f"var({_RADIUS})",
-        _SHOWN: {"default": "none", ":has(> [data-checked])": "block"},
+        _SHOWN: {"default": "none", ":has(> label > :checked)": "block"},
         INDEX: {
             "default": f"var({INDEX_OF_VALUE}, 0)",
             **{chosen(position): position - 1 for position in range(1, PLACED + 1)},
@@ -177,30 +177,18 @@ SEGMENTED_CONTROL: ComponentStyles = {
     },
 }
 
-# An item: a button, of none of the look the browser gives one.
+# An item: a label around its radio button.
 SEGMENTED_CONTROL_ITEM: ComponentStyles = {
     "base": unchecked({
         "display": "flex",
         "align_items": "stretch",
         "user_select": "none",
-        "margin": "0",
-        "padding": "0",
         # As the button an item of Radix Themes is has none.
-        "border_width": "0",
         "border_style": "none",
-        "background_color": "transparent",
-        "color": "inherit",
-        "font_family": "inherit",
-        "font_size": "inherit",
-        "font_weight": "inherit",
-        "line_height": "inherit",
-        "letter_spacing": "inherit",
-        "text_align": "inherit",
         "outline_style": {"default": "none", _FOCUSED: "solid"},
         "cursor": tokens.cursor.button,
         "WebkitTapHighlightColor": "transparent",
-        # The items are the buttons of the control: UI SDK puts the radio
-        # button of a form after each.
+        # The items are the labels of the control.
         "border_top_left_radius": {":first-of-type": "inherit", _FOCUSED: "inherit"},
         "border_bottom_left_radius": {
             ":first-of-type": "inherit",

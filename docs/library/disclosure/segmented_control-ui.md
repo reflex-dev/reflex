@@ -9,7 +9,7 @@ import reflex as rx
 
 # Segmented Control
 
-`rx.ui.segmented_control` takes the props of `rx.segmented_control` and renders a group of radio inputs drawn as one control whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
+`rx.ui.segmented_control` takes the props of `rx.segmented_control` and renders a group of native radio inputs drawn as one control whose styles are compiled at build time, so an item can be chosen before JavaScript loads. Tab stops on the control once, and the arrow keys move through its items and choose, as in any group of radio buttons; the control is no value of the form it is in. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
 
 ## Basic Example
 

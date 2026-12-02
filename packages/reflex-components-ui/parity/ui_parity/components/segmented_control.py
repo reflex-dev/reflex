@@ -17,7 +17,7 @@ SIZES = ["1", "2", "3"]
 RADII = ["none", "small", "medium", "large", "full"]
 STATES = ["rest", HOVER, FOCUS_VISIBLE, ACTIVE]
 # The second item: a button of Radix, a label around a radio button here.
-TARGET = "button:nth-of-type(2)"
+TARGET = ":is(button, label):nth-of-type(2)"
 MANY = [str(number) for number in range(1, 13)]
 # Three items of a whole number of pixels each.
 WIDTH = "240px"
@@ -210,12 +210,13 @@ CONTRACT = Contract(
     ),
 )
 
-# An item is a button with the role of a radio button, in either system.
-ITEMS = "button[role=radio]"
+# An item: a button with the role of a radio button in Radix, a label
+# around a radio button here.
+ITEMS = "button[role=radio], label:has(> input[type=radio])"
 # The text of the chosen items of a control, by the id of its frame.
 CHOSEN = (
     f"id => [...document.getElementById(id).querySelectorAll('{ITEMS}')]"
-    ".filter(item => item.matches('[aria-checked=true]'))"
+    ".filter(item => item.matches('[aria-checked=true], :has(> :checked)'))"
     ".map(item => item.querySelector('span > span').textContent)"
 )
 # The text of the item that has the focus.

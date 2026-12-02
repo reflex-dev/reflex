@@ -12,13 +12,6 @@ from reflex_components_ui.style import StyleError
 import reflex as rx
 from tests.units.reflex_components_ui.render import tree
 
-# What the control does with a change UI SDK asks for when nothing hears it:
-# it refuses the one of the arrow keys.
-REFUSES = (
-    'onValueChange:((value, details) => { if (details?.reason === "list-navigation") '
-    "{ details.cancel(); return; } })"
-)
-
 
 def _text(text: str) -> tuple[str, list[str], list[Any]]:
     """The text of an item, twice: medium while chosen, regular otherwise.
@@ -62,11 +55,48 @@ class SegmentedState(rx.State):
         self.view = view
 
 
-def test_segmented_control(ui_plugin: UIPlugin):
-    """A segmented control is the parts of UI SDK, its items a button each with the line before it and its text twice.
+def _item(
+    text: str, input_props: list[str], label: str
+) -> tuple[str, list[str], list[Any]]:
+    """An item: a label around its radio button, the line before it and its text.
 
-    The control counts its items for what marks the chosen one, whatever
-    its type: as in Radix Themes, one item is chosen.
+    Args:
+        text: The text of the item.
+        input_props: The props of its radio button besides the ones every
+            radio button of a control has.
+        label: The class of the label.
+
+    Returns:
+        The projection of the item.
+    """
+    return (
+        '"label"',
+        [f"className:{label}", '"data-rx-segmented-item":""'],
+        [
+            (
+                "ReflexUIScoped",
+                sorted([
+                    "className:sx_8e51139181_c",
+                    'form:""',
+                    'rxAs:"input"',
+                    'rxIds:({ ["name"] : "" })',
+                    'type:"radio"',
+                    *input_props,
+                ]),
+                [],
+            ),
+            SEPARATOR,
+            _text(text),
+        ],
+    )
+
+
+def test_segmented_control(ui_plugin: UIPlugin):
+    """A segmented control is a group of native radio buttons, each in a label with the line before it and its text twice.
+
+    The radio buttons take the id of the scope of the control as their name,
+    and belong to no form. The control counts its items for what marks the
+    chosen one, whatever its type: as in Radix Themes, one item is chosen.
     """
     component = rx.ui.segmented_control.root(
         rx.ui.segmented_control.item("One", value="1", id="one"),
@@ -80,38 +110,25 @@ def test_segmented_control(ui_plugin: UIPlugin):
         id="views",
     )
     assert tree(component.render()) == (
-        "UISDKSegmentedControl",
+        "ReflexUIScoped",
         [
             (
-                'className:sx_bf2c61f2b5_c + " " + reflexUIClasses_e201574881 + " " + '
+                'className:sx_af36c8cd83_c + " " + reflexUIClasses_e201574881 + " " + '
                 "reflexUIClasses_4c7cd6a7ce"
             ),
-            'defaultValue:"2"',
             'id:"views"',
-            REFUSES,
             "ref:ref_views",
+            'role:"radiogroup"',
+            'rxAs:"div"',
+            "rxScope:true",
         ],
         [
-            (
-                "UISDKSegmentedControlItem",
-                [
-                    "className:sx_c3ab422107_c",
-                    '"data-rx-segmented-item":""',
-                    'id:"one"',
-                    "ref:ref_one",
-                    'value:"1"',
-                ],
-                [SEPARATOR, _text("One")],
+            _item(
+                "One",
+                ['id:"one"', "ref:ref_one", 'value:"1"'],
+                "sx_ad2be6e876_c",
             ),
-            (
-                "UISDKSegmentedControlItem",
-                [
-                    "className:sx_f1f474e393_c",
-                    '"data-rx-segmented-item":""',
-                    'value:"2"',
-                ],
-                [SEPARATOR, _text("Two")],
-            ),
+            _item("Two", ["defaultChecked:true", 'value:"2"'], "sx_6bf381d924_c"),
             ('"div"', ["className:sx_3a340e571a_c"], []),
         ],
     )
@@ -120,7 +137,7 @@ def test_segmented_control(ui_plugin: UIPlugin):
 def test_segmented_control_styles(
     ui_plugin: UIPlugin, declared_styles: Callable[[Any], list[dict[str, Any]]]
 ):
-    """An item is chosen and focused by UI SDK's state, and the corners of the first and the last button are the control's."""
+    """An item is chosen and focused by the state of its radio button, and the corners of the first and the last label are the control's."""
     item = rx.ui.segmented_control.item
     component = rx.ui.segmented_control.root(
         item("One", value="1"), item("Two", value="2")
@@ -128,7 +145,7 @@ def test_segmented_control_styles(
     root, first, *_ = declared_styles(component)
     assert root["--rx-segmented-indicator"] == {
         "default": "none",
-        ":has(> [data-checked])": "block",
+        ":has(> label > :checked)": "block",
     }
     assert {
         key: first[key]
@@ -141,35 +158,51 @@ def test_segmented_control_styles(
     } == {
         "borderTopLeftRadius": {
             ":first-of-type": "inherit",
-            ":focus-visible": "inherit",
+            ":has(> :focus-visible)": "inherit",
         },
         "borderTopRightRadius": {
             ":last-of-type": "inherit",
-            ":focus-visible": "inherit",
+            ":has(> :focus-visible)": "inherit",
         },
-        "outlineStyle": {"default": "none", ":focus-visible": "solid"},
-        "--rx-segmented-active-opacity": {"default": 0, "[data-checked]": 1},
+        "outlineStyle": {"default": "none", ":has(> :focus-visible)": "solid"},
+        "--rx-segmented-active-opacity": {"default": 0, ":has(> :checked)": 1},
     }
 
 
 def test_segmented_control_bound_to_state(ui_plugin: UIPlugin):
-    """A control bound to state takes its value from it, and hands over the value of an item that is chosen, not one the arrow keys reach."""
+    """A control bound to state checks the radio button of its value, and hands over the value of the one that is checked."""
     name = SegmentedState.get_full_name()
     control = rx.ui.segmented_control.root(
         rx.ui.segmented_control.item("One", value="1"),
         value=SegmentedState.view,
         on_change=SegmentedState.set_view,
     )
-    assert control.render()["props"] == [
-        "className:sx_ee26394550_c",
+    rendered = control.render()
+    assert rendered["props"] == [
+        "className:sx_1d0757e16c_c",
         (
-            'onValueChange:((value, details) => { if (details?.reason === "list-navigation") '
-            "{ details.cancel(); return; } (((_ev_0) => (addEvents([(ReflexEvent("
-            f'"{name}.set_view", ({{ ["view"] : _ev_0 }}), ({{  }})))], [_ev_0], '
-            "({  })))))(value); })"
+            "onChange:((_e) => (addEvents([(ReflexEvent("
+            f'"{name}.set_view", ({{ ["view"] : _e?.["target"]?.["value"] }}), '
+            "({  })))], [_e], ({  }))))"
         ),
-        f"value:{SegmentedState.view!s}",
+        'role:"radiogroup"',
+        'rxAs:"div"',
+        "rxScope:true",
     ]
+    assert tree(rendered["children"][0]["children"][0]) == (
+        "ReflexUIScoped",
+        [
+            f'checked:({SegmentedState.view!s} === "1")',
+            "className:sx_8e51139181_c",
+            'form:""',
+            "readOnly:true",
+            'rxAs:"input"',
+            'rxIds:({ ["name"] : "" })',
+            'type:"radio"',
+            'value:"1"',
+        ],
+        [],
+    )
 
 
 def test_segmented_control_unknown_variant(ui_plugin: UIPlugin):
@@ -205,7 +238,7 @@ def test_segmented_control_from_a_foreach(ui_plugin: UIPlugin):
 
 
 def test_segmented_control_places_every_item(ui_plugin: UIPlugin):
-    """The style table places the indicator for ten items, and a control with more adds the rest; items are counted among the buttons."""
+    """The style table places the indicator for ten items, and a control with more adds the rest; items are counted among the labels."""
     item = rx.ui.segmented_control.item
     twelve = rx.ui.segmented_control.root(*[
         item(str(number), value=str(number)) for number in range(12)
@@ -214,24 +247,20 @@ def test_segmented_control_places_every_item(ui_plugin: UIPlugin):
     assert style["--rx-segmented-index"] == {
         "default": "var(--rx-segmented-index-of-value, 0)",
         **{
-            f":has(> button:nth-of-type({position})[data-checked])": position - 1
+            f":has(> label:nth-of-type({position}) > :checked)": position - 1
             for position in range(1, 13)
         },
     }
     assert style["--rx-segmented-count"] == 12
 
 
-def test_segmented_control_imports_ui_sdk(ui_plugin: UIPlugin):
-    """A page with a segmented control imports its parts from UI SDK, pinned, and no script."""
+def test_segmented_control_imports_no_ui_sdk(ui_plugin: UIPlugin):
+    """A page with a segmented control imports nothing of UI SDK: its radio buttons are the browser's, named by the scope of the control."""
     control = rx.ui.segmented_control.root(rx.ui.segmented_control.item("a", value="a"))
     assert {
         module: names
         for module, names in control._get_all_imports().items()
-        if "ui-sdk" in module or "behaviors" in module
+        if "ui-sdk" in module or "reflex-ui" in module
     } == {
-        "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
-        "@ui-sdk/react@0.1.0-beta.17/segmented-control": [
-            ImportVar(tag="SegmentedControl", alias="UISDKSegmentedControl"),
-            ImportVar(tag="SegmentedControlItem", alias="UISDKSegmentedControlItem"),
-        ],
+        "$/reflex-ui/scoped-id.js": [ImportVar(tag="ReflexUIScoped", is_default=False)],
     }
