@@ -72,8 +72,8 @@ def test_rendered_string_form_brings_its_hooks_and_imports():
     }
 
 
-def test_string_form_is_built_once_per_contents():
-    """The string form is built once per contents and shared by the vars and the render."""
+def test_string_form_is_built_once_until_compile_caches_clear():
+    """The string form is built once, shared by the vars and the render, and dropped with the compile caches."""
     comp = Bare.create(Var(_js_expr="flag", _var_type=bool).guess_type())
     assert isinstance(comp, Bare)
     contents, rendered = comp._get_vars()
@@ -85,6 +85,7 @@ def test_string_form_is_built_once_per_contents():
     assert comp._render() == Tagless(contents="(JSON.stringify(flag))")
 
     comp.contents = Var(_js_expr="items", _var_type=dict).guess_type()
+    comp._clear_compile_caches()
 
     assert comp.render() == {"contents": "(JSON.stringify(items))"}
     assert [str(var) for var in comp._get_vars()] == [

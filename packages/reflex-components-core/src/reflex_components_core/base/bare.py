@@ -150,12 +150,11 @@ class Bare(Component):
         Returns:
             The vars, the rendered one last.
         """
-        contents = self.contents
         cached = self.__dict__.get("_vars_cache")
-        # The base class's vars cache, dropped with the other compile caches;
-        # keyed on the contents too, so reassigning them never renders stale.
-        if cached is not None and cached[0] is contents:
+        # The base class's vars cache, dropped with the other compile caches.
+        if cached is not None:
             return cached
+        contents = self.contents
         rendered = contents if isinstance(contents, Var) else Var.create(contents)
         if isinstance(rendered, (BooleanVar, ObjectVar)):
             rendered = rendered.to_string()
