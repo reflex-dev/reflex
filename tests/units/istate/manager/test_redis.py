@@ -135,7 +135,7 @@ async def test_get_state_keeps_a_state_attached_while_it_was_reading():
     stale = TreeFirst(init_substates=False, _reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
     attached = TreeFirst(init_substates=False, _reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
 
-    async def read_while_another_task_attaches(keys: list[str]) -> list[bytes]:
+    def read_while_another_task_attaches(keys: list[str]) -> list[bytes]:
         attached.parent_state = root
         root.substates[TreeFirst.get_name()] = attached
         attached.first_value = 1
