@@ -25,6 +25,7 @@ from reflex_components_ui.components._group import (
     GroupInput,
     GroupRoot,
     group_name,
+    input_props,
     is_value,
     state_of,
 )
@@ -226,12 +227,7 @@ class SegmentedControlItem(UIComponent):
         Returns:
             The item.
         """
-        fields = SegmentedControlInput.get_fields()
-        own = {
-            key: props.pop(key)
-            for key in list(props)
-            if key in fields or key.startswith(("on_", "aria_", "data_"))
-        }
+        own = input_props(SegmentedControlInput, props)
         return super().create(
             SegmentedControlInput.create(**own),
             Part.create(part="separator", tag="span"),

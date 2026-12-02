@@ -8,7 +8,12 @@ from reflex_base.components.component import Component
 from reflex_base.components.tags import CommonTag
 
 from reflex_components_ui.base import UIComponent
-from reflex_components_ui.components._group import GroupInput, GroupMember, GroupRoot
+from reflex_components_ui.components._group import (
+    GroupInput,
+    GroupMember,
+    GroupRoot,
+    input_props,
+)
 
 
 class CardsRoot(GroupRoot):
@@ -59,13 +64,7 @@ class CardsItem(GroupMember, UIComponent):
         Returns:
             The label.
         """
-        fields = cls._input.get_fields()
-        own = {
-            key: props.pop(key)
-            for key in list(props)
-            if key in fields or key.startswith(("on_", "aria_", "data_"))
-        }
-        field = cls._input.create(**own)
+        field = cls._input.create(**input_props(cls._input, props))
         if cls._input_last:
             return super().create(*children, field, **props)
         return super().create(field, *children, **props)
