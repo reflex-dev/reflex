@@ -56,7 +56,7 @@ def _atomic_write_bytes(target: Path, data: bytes) -> None:
             tmp_file.write(data)
             tmp_file.flush()
             os.fsync(tmp_file.fileno())
-        os.replace(tmp_path, target)
+        tmp_path.replace(target)
     except BaseException:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)

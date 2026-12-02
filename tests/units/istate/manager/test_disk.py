@@ -588,11 +588,11 @@ async def test_set_state_atomic_write_preserves_previous_file_on_failure(
     target = state_manager.token_path(token)
     original_bytes = target.read_bytes()
 
-    def failing_replace(_src, _dst):
+    def failing_replace(_self, _dst):
         msg = "simulated crash during replace"
         raise OSError(msg)
 
-    monkeypatch.setattr("reflex.istate.manager.disk.os.replace", failing_replace)
+    monkeypatch.setattr(Path, "replace", failing_replace)
 
     with pytest.raises(OSError, match="simulated crash during replace"):
         async with state_manager.modify_state(token) as state:
@@ -600,6 +600,6 @@ async def test_set_state_atomic_write_preserves_previous_file_on_failure(
             state.num = 9.0
 
     # Committed state file is untouched and no stray .tmp files remain.
-    assert target.read_bytes() == original_bytes
+    assert await asyncio.to_thread(target.read_bytes) == original_bytes
     assert list(tmp_path.glob("*.tmp")) == []
     await state_manager.close()
