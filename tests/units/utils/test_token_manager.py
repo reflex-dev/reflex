@@ -366,34 +366,55 @@ async def test_is_connected_yields_nothing_for_unknown(local_manager, method):
     assert [value async for value in getattr(local_manager, method)("unknown")] == []
 
 
-async def test_multiple_watchers_token_disconnect(local_manager):
-    """Multiple watchers on same token all get notified.
+@pytest.mark.parametrize(
+    ("method", "key", "events_attr"),
+    [
+        ("when_token_disconnects", "tok6", "_token_disconnect_events"),
+        ("when_session_disconnects", "sid6", "_sid_disconnect_events"),
+    ],
+)
+async def test_watchers_share_one_disconnect_event(
+    local_manager, method, key, events_attr
+):
+    """Repeated calls return one shared event, so storage does not grow per call.
 
     Args:
         local_manager: LocalTokenManager fixture instance.
+        method: The when_* method under test.
+        key: The client token or sid passed to it.
+        events_attr: The attribute holding the stored events.
     """
     await local_manager.link_token_to_sid("tok6", "sid6")
-    evt1 = local_manager.when_token_disconnects("tok6")
-    evt2 = local_manager.when_token_disconnects("tok6")
-    assert not evt1.is_set()
-    assert not evt2.is_set()
-    local_manager._notify_disconnect("tok6", "sid6")
-    assert evt1.is_set()
-    assert evt2.is_set()
+    events = [getattr(local_manager, method)(key) for _ in range(3)]
+    assert events == [events[0]] * 3
+    assert getattr(local_manager, events_attr) == {key: events[0]}
+    assert not events[0].is_set()
+    await local_manager.disconnect_token("tok6", "sid6")
+    assert events[0].is_set()
+    assert getattr(local_manager, events_attr) == {}
 
 
-async def test_multiple_watchers_session_disconnect(local_manager):
-    """Multiple session watchers all get notified.
+@pytest.mark.parametrize(
+    ("method", "key"),
+    [("when_token_disconnects", "tok"), ("when_session_disconnects", "sid")],
+)
+async def test_when_disconnects_after_removal_without_notify(
+    local_manager, method, key
+):
+    """A mapping dropped without a notification still reads as disconnected.
+
+    RedisTokenManager drops cached records of other instances this way.
 
     Args:
         local_manager: LocalTokenManager fixture instance.
+        method: The when_* method under test.
+        key: The client token or sid passed to it.
     """
-    await local_manager.link_token_to_sid("tok7", "sid7")
-    evt1 = local_manager.when_session_disconnects("sid7")
-    evt2 = local_manager.when_session_disconnects("sid7")
-    local_manager._notify_disconnect("tok7", "sid7")
-    assert evt1.is_set()
-    assert evt2.is_set()
+    await local_manager.link_token_to_sid("tok", "sid")
+    getattr(local_manager, method)(key)
+    local_manager.token_to_socket.pop("tok")
+    local_manager.sid_to_token.pop("sid")
+    assert getattr(local_manager, method)(key).is_set()
 
 
 async def test_notify_disconnect_only_matching(local_manager):

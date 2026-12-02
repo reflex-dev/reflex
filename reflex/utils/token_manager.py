@@ -9,7 +9,7 @@ import logging
 import pickle
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Callable, Coroutine
+from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, cast
 
@@ -35,6 +35,29 @@ def _get_new_token() -> str:
         A new UUID4 token string.
     """
     return str(uuid.uuid4())
+
+
+def _disconnect_event(
+    events: dict[str, asyncio.Event], key: str, connected: Mapping[str, object]
+) -> asyncio.Event:
+    """Get the disconnect event of a token or sid, creating it on first use.
+
+    Args:
+        events: The stored disconnect events, keyed like connected.
+        key: The client token or sid to watch.
+        connected: The mapping that holds key while it is connected.
+
+    Returns:
+        The stored event, or a new event that is already set when key is not
+        connected.
+    """
+    if key not in connected:
+        event = asyncio.Event()
+        event.set()
+        return event
+    if (event := events.get(key)) is None:
+        event = events[key] = asyncio.Event()
+    return event
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -64,9 +87,9 @@ class TokenManager(ABC):
         self.token_to_socket: dict[str, SocketRecord] = {}
         # Keep a mapping between socket ID and client token.
         self.sid_to_token: dict[str, str] = {}
-        # Lifecycle events for disconnect notifications.
-        self._token_disconnect_events: dict[str, list[asyncio.Event]] = {}
-        self._sid_disconnect_events: dict[str, list[asyncio.Event]] = {}
+        # One disconnect event per connected token or sid, shared by its watchers.
+        self._token_disconnect_events: dict[str, asyncio.Event] = {}
+        self._sid_disconnect_events: dict[str, asyncio.Event] = {}
 
     def _reset_instance_id(self) -> None:
         """Assign a fresh socket-owner identity when a server worker starts."""
@@ -160,9 +183,9 @@ class TokenManager(ABC):
             token: The client token.
             sid: The Socket.IO session ID.
         """
-        for event in self._token_disconnect_events.pop(token, []):
+        if (event := self._token_disconnect_events.pop(token, None)) is not None:
             event.set()
-        for event in self._sid_disconnect_events.pop(sid, []):
+        if (event := self._sid_disconnect_events.pop(sid, None)) is not None:
             event.set()
 
     async def session_is_connected(self, sid: str) -> AsyncIterator[str]:
@@ -203,15 +226,10 @@ class TokenManager(ABC):
             sid: The Socket.IO session ID.
 
         Returns:
-            An asyncio.Event that will be set on disconnect.
+            The event shared by every watcher of the session, already set if
+            the session is not connected.
         """
-        event = asyncio.Event()
-        if sid not in self.sid_to_token:
-            # Already disconnected, set immediately.
-            event.set()
-        else:
-            self._sid_disconnect_events.setdefault(sid, []).append(event)
-        return event
+        return _disconnect_event(self._sid_disconnect_events, sid, self.sid_to_token)
 
     def when_token_disconnects(self, client_token: str) -> asyncio.Event:
         """Return an asyncio.Event that is set when the token disconnects.
@@ -220,15 +238,12 @@ class TokenManager(ABC):
             client_token: The client token.
 
         Returns:
-            An asyncio.Event that will be set on disconnect.
+            The event shared by every watcher of the token, already set if the
+            token is not connected.
         """
-        event = asyncio.Event()
-        if client_token not in self.token_to_socket:
-            # Already disconnected, set immediately.
-            event.set()
-        else:
-            self._token_disconnect_events.setdefault(client_token, []).append(event)
-        return event
+        return _disconnect_event(
+            self._token_disconnect_events, client_token, self.token_to_socket
+        )
 
     @abstractmethod
     async def close(self) -> None:
