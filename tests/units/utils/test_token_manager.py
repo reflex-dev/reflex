@@ -16,7 +16,8 @@ from redis.asyncio.client import PubSub
 from reflex_base.event.context import EventContext
 from reflex_base.session import SessionTokenManager
 
-from reflex import _MAPPING, config
+import reflex as rx
+from reflex import config
 from reflex.app import EventNamespace
 from reflex.istate.data import RouterData
 from reflex.state import StateUpdate
@@ -519,14 +520,15 @@ def test_get_token_manager_without_namespace():
             "reflex.utils.token_manager.prerequisites.get_and_validate_app",
             return_value=app_info,
         ),
-        pytest.raises(RuntimeError, match="Event namespace is not initialized"),
+        pytest.raises(RuntimeError) as err,
     ):
         get_token_manager()
+    assert str(err.value) == "Event namespace is not initialized. Is the app running?"
 
 
-def test_rx_mapping_has_get_token_manager():
-    """rx.__init__ has get_token_manager in its lazy mapping."""
-    assert "get_token_manager" in _MAPPING.get("utils.token_manager", [])
+def test_rx_get_token_manager():
+    """rx.get_token_manager is the token manager accessor."""
+    assert rx.get_token_manager is get_token_manager
 
 
 class TestRedisTokenManager:
