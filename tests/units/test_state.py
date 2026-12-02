@@ -80,6 +80,7 @@ from reflex.state import (
     OnLoadInternalState,
     State,
     StateUpdate,
+    _all_slot_names,
     _apply_client_storage_vars,
     _frontend_schema,
     _get_client_storage_delta,
@@ -5662,6 +5663,20 @@ def test_substate_takes_place_of_twin_built_in_its_tree():
     assert kept.value == 3  # pyright: ignore [reportAttributeAccessIssue]
     assert kept.parent_state is twin_tree
     assert twin_tree.substates[name] is kept
+
+
+def test_all_slot_names_are_listed_once_per_class():
+    """The slot names of a class and its bases are computed once per class."""
+
+    class SlotBase:
+        __slots__ = ("base_a", "base_b")
+
+    class SlotChild(SlotBase):
+        __slots__ = "child"
+
+    assert _all_slot_names(SlotChild) == ("child", "base_a", "base_b")
+    assert _all_slot_names(SlotChild) is _all_slot_names(SlotChild)
+    assert _all_slot_names(SlotBase) == ("base_a", "base_b")
 
 
 def test_backend_var_inherits_field_default_and_surfaces_factory_errors():

@@ -110,6 +110,19 @@ from reflex.utils.exec import is_testing_env
 
 
 @functools.cache
+def _all_slot_names(cls: type) -> tuple[str, ...]:
+    """Get the slot names a class and its bases declare.
+
+    Args:
+        cls: The class.
+
+    Returns:
+        The slot names, from the class down to its last base.
+    """
+    return tuple(name for klass in cls.__mro__ for name in _slot_names(vars(klass)))
+
+
+@functools.cache
 def _stale_pickle_keys(cls: type[BaseState]) -> frozenset[str]:
     """Get the keys of pickles that are not restored into the instance dict.
 
@@ -125,7 +138,7 @@ def _stale_pickle_keys(cls: type[BaseState]) -> frozenset[str]:
     """
     return frozenset(
         {"router"}.union(
-            *(_slot_names(vars(klass)) for klass in cls.__mro__),
+            _all_slot_names(cls),
             (name for name, f in cls.__fields__.items() if f._owner is not cls),
         )
     )
@@ -2366,10 +2379,9 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
         """
         vars(self).clear()
         vars(self).update(vars(other))
-        for klass in type(self).__mro__:
-            for name in _slot_names(vars(klass)):
-                # A substate built in its tree never sets `_event_context`.
-                object.__setattr__(self, name, getattr(other, name, None))
+        for name in _all_slot_names(type(self)):
+            # A substate built in its tree never sets `_event_context`.
+            object.__setattr__(self, name, getattr(other, name, None))
         for substate in self.substates.values():
             substate.parent_state = self
         if self.parent_state is not None:
