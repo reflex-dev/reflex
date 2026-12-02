@@ -515,6 +515,16 @@ class StateManagerRedis(StateManager):
             redis_states,
             strict=True,
         ):
+            parent_name, _dot, name = state_cls.get_full_name().rpartition(".")
+            if (parent := flat_state_tree.get(parent_name)) is not None and (
+                attached := parent.substates.get(name)
+            ) is not None:
+                # Another task attached the state while this one was reading:
+                # a background task may fetch a state of a tree it shares
+                # without the lock. The attached one may hold writes that are
+                # not saved yet, so it stays.
+                flat_state_tree[state_cls.get_full_name()] = attached
+                continue
             state = None
 
             if redis_state is not None:
