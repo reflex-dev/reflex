@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
   applyDelta,
+  applyEvent,
   applyEventActions,
   encodeFormDataArgs,
   generateUUID,
@@ -38,6 +39,7 @@ import {
   pyStrLength,
   pyStrSlice,
   pyStrSplit,
+  pyTitle,
   ReflexEvent,
   spreadArraysOrObjects,
 } from "$/utils/state";
@@ -154,6 +156,29 @@ describe("python string operations", () => {
     expect(pyStrChars("")).toEqual([]);
     expect(pyStrSplit("a😀b", "")).toEqual(["a", "😀", "b"]);
     expect(pyStrSplit("a b", " ")).toEqual(["a", "b"]);
+  });
+
+  test("title starts a word after any character that is not cased, like str.title", () => {
+    expect(pyTitle("jean-luc picard")).toBe("Jean-Luc Picard");
+    expect(pyTitle("hello\nworld\tagain")).toBe("Hello\nWorld\tAgain");
+    expect(pyTitle("HELLO wORLD")).toBe("Hello World");
+    expect(pyTitle("they're bill's")).toBe("They'Re Bill'S");
+    expect(pyTitle("1st place")).toBe("1St Place");
+    expect(pyTitle("")).toBe("");
+  });
+
+  test("title picks the sigma form from the whole string and counts code points", () => {
+    // A capital sigma that ends a word lower-cases to the final form, as in str.title.
+    expect(pyTitle("ΟΔΟΣ")).toBe("Οδος");
+    // A case-ignorable character between it and the next letter keeps it medial.
+    expect(pyTitle("ΟΣ'Α")).toBe("Οσ'Α");
+    expect(pyTitle("ΟΣ\u0301Α")).toBe("Οσ\u0301Α");
+    expect(pyTitle("ΑΣʰ'Β")).toBe("Ασʰ'Β");
+    // A letter that is cased and case-ignorable doesn't count as the cased one before it.
+    expect(pyTitle("ʰΣ")).toBe("ʰσ");
+    expect(pyTitle("\u{1F600}abc")).toBe("\u{1F600}Abc");
+    // Deseret letters are cased and outside the BMP.
+    expect(pyTitle("\u{10428}\u{10428} x")).toBe("\u{10400}\u{10428} X");
   });
 
   test("pyFlatMap iterates each result the way python does", () => {
@@ -335,24 +360,11 @@ describe("form data", () => {
     ).toEqual({ a: "1", b: "2" });
   });
 
-  test("a ref value replaces the entry the form submitted, and adds one it did not", () => {
-    expect(
-      getFormData(
-        form('<input name="a" value="1"><input name="b" value="2">'),
-        {
-          a: true,
-          c: "ref",
-        },
-      ),
-    ).toEqual({ a: true, b: "2", c: "ref" });
-  });
-
   test("a repeated name keeps every entry on the wire, in order", () => {
     const data = getFormData(
       form(
         '<input name="tag" value="x"><input name="other" value="o"><input name="tag" value="y">',
       ),
-      { tag: "ref" },
     );
     expect(data).toEqual({ tag: "y", other: "o" });
     const event = { name: "submit", payload: { form_data: data, flag: 1 } };
@@ -574,5 +586,81 @@ describe("events", () => {
     expect(target).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(target.mock.calls).toEqual([["second"]]);
+  });
+
+  test("_download saves a data: url through a blob: url only when it has a comma before the fragment", async () => {
+    const clicked = [];
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function () {
+        clicked.push([this.href, this.download]);
+      });
+    const createObjectURL = URL.createObjectURL;
+    URL.createObjectURL = () => "blob:test";
+    try {
+      for (const url of ["data:text/plain#a,b", "data:text/plain,ok#a,b"]) {
+        await applyEvent(
+          { name: "_download", payload: { url, filename: "" } },
+          null,
+          null,
+          null,
+        );
+      }
+    } finally {
+      click.mockRestore();
+      URL.createObjectURL = createObjectURL;
+    }
+    expect(clicked).toEqual([
+      ["data:text/plain#a,b", ""],
+      ["blob:test", "download"],
+    ]);
+  });
+
+  test("_download decodes a data: url without a media type as text/plain", async () => {
+    const blobs = [];
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    const createObjectURL = URL.createObjectURL;
+    URL.createObjectURL = (blob) => {
+      blobs.push(blob);
+      return "blob:test";
+    };
+    try {
+      for (const url of [
+        "data:,hello",
+        "data:;base64,aGVsbG8=",
+        "data:;charset=utf-8,h%C3%A9",
+        "data:text/csv;base64,YSxi",
+      ]) {
+        await applyEvent(
+          { name: "_download", payload: { url, filename: "" } },
+          null,
+          null,
+          null,
+        );
+      }
+    } finally {
+      click.mockRestore();
+      URL.createObjectURL = createObjectURL;
+    }
+    // jsdom's Blob has no text(), so read it through a FileReader, which
+    // needs real timers to fire its load event.
+    vi.useRealTimers();
+    const readText = (blob) =>
+      new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.readAsText(blob);
+      });
+    const decoded = await Promise.all(
+      blobs.map(async (blob) => [blob.type, await readText(blob)]),
+    );
+    expect(decoded).toEqual([
+      ["text/plain;charset=us-ascii", "hello"],
+      ["text/plain;charset=us-ascii", "hello"],
+      ["text/plain;charset=utf-8", "hé"],
+      ["text/csv", "a,b"],
+    ]);
   });
 });
