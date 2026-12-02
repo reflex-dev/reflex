@@ -20,7 +20,7 @@ from datetime import date, datetime, time, timedelta
 from enum import Enum
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Any, Generic, Literal, NamedTuple, TypeVar, get_type_hints, overload
+from typing import Any, Literal, NamedTuple, TypeVar, get_type_hints, overload
 from uuid import UUID
 
 from reflex_base.constants.colors import Color
@@ -44,78 +44,6 @@ _OPTIONAL_SERIALIZER_MODULES: dict[str, tuple[str, ...]] = {}
 
 SERIALIZED_FUNCTION = TypeVar("SERIALIZED_FUNCTION", bound=Serializer)
 _REGISTRY_VALUE = TypeVar("_REGISTRY_VALUE")
-_CACHE_VALUE = TypeVar("_CACHE_VALUE")
-
-
-class _CacheInfo(NamedTuple):
-    """Cache statistics matching ``functools.lru_cache``."""
-
-    hits: int
-    misses: int
-    maxsize: int | None
-    currsize: int
-
-
-class _WeakTypeCache(Generic[_CACHE_VALUE]):
-    """Unbounded type-keyed cache that lets unreferenced classes be collected."""
-
-    def __init__(self, func: Callable[[type], _CACHE_VALUE]) -> None:
-        """Initialize the weak-key cache wrapper.
-
-        Args:
-            func: Function computing the cached value for a type.
-        """
-        self._func = func
-        self._cache: weakref.WeakKeyDictionary[type, _CACHE_VALUE] = (
-            weakref.WeakKeyDictionary()
-        )
-        self._hits = 0
-        self._misses = 0
-        functools.update_wrapper(self, func)
-
-    def __call__(self, type_: type) -> _CACHE_VALUE:
-        """Look up or compute the cached value for ``type_``.
-
-        Args:
-            type_: The type to look up.
-
-        Returns:
-            The cached or newly computed value.
-        """
-        try:
-            cached = self._cache[type_]
-        except TypeError:
-            self._misses += 1
-            return self._func(type_)
-        except KeyError:
-            self._misses += 1
-            value = self._func(type_)
-            self._cache[type_] = value
-            return value
-        self._hits += 1
-        return cached
-
-    def cache_info(self) -> _CacheInfo:
-        """Return cache hit, miss, maxsize, and current-size statistics.
-
-        Returns:
-            A named tuple of cache statistics.
-        """
-        return _CacheInfo(self._hits, self._misses, None, len(self._cache))
-
-    def cache_parameters(self) -> dict[str, Any]:
-        """Return the cache configuration parameters.
-
-        Returns:
-            Dictionary matching ``functools.cache`` parameters.
-        """
-        return {"maxsize": None, "typed": False}
-
-    def cache_clear(self) -> None:
-        """Clear all cached entries and reset hit/miss counters."""
-        self._cache.clear()
-        self._hits = 0
-        self._misses = 0
 
 
 deserializers = {
@@ -235,7 +163,7 @@ def serializer(
     return wrapper
 
 
-@_WeakTypeCache
+@functools.cache
 def _dataclass_serializer(type_: type) -> Serializer | None:
     """Get the fallback serializer of a dataclass type.
 
@@ -384,7 +312,7 @@ def _find_serializer(
     return best
 
 
-@_WeakTypeCache
+@functools.cache
 def get_serializer(type_: type) -> Serializer | None:
     """Get the serializer for the type.
 
@@ -397,7 +325,7 @@ def get_serializer(type_: type) -> Serializer | None:
     return _find_serializer(type_, SERIALIZERS, _OPTIONAL_SERIALIZERS)
 
 
-@_WeakTypeCache
+@functools.cache
 def get_serializer_type(type_: type) -> type | None:
     """Get the converted type for the type after serializing.
 
