@@ -1,5 +1,6 @@
 """Validate URL metadata in the actual production build, not only its inputs."""
 
+import json
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
@@ -14,7 +15,7 @@ SITEMAP = WEB / "public/sitemap.xml"
 
 
 class PageURLs(HTMLParser):
-    """Collect canonical and social URLs from generated HTML."""
+    """Collect canonical, social and structured metadata from generated HTML."""
 
     def __init__(self, html: str):
         super().__init__()
@@ -22,11 +23,15 @@ class PageURLs(HTMLParser):
         self.social = []
         self.markdown = []
         self.links = []
+        self.structured_data = []
+        self._json_ld = None
         self.feed(html)
 
     def handle_starttag(self, tag, attrs):
         """Collect URL-bearing metadata tags."""
         attrs = dict(attrs)
+        if tag == "script" and attrs.get("type") == "application/ld+json":
+            self._json_ld = []
         if tag == "link" and attrs.get("rel") == "canonical":
             self.canonical.append(attrs.get("href"))
         if (
@@ -42,6 +47,34 @@ class PageURLs(HTMLParser):
             or attrs.get("name") == "twitter:url"
         ):
             self.social.append(attrs.get("content"))
+
+    def handle_data(self, data):
+        """Collect script text without decoding JSON until the closing tag."""
+        if self._json_ld is not None:
+            self._json_ld.append(data)
+
+    def handle_endtag(self, tag):
+        """Parse complete structured-data scripts."""
+        if tag == "script" and self._json_ld is not None:
+            self.structured_data.append(json.loads("".join(self._json_ld)))
+            self._json_ld = None
+
+
+def check_breadcrumbs(metadata, url, canonical_urls):
+    """Validate ordered breadcrumbs against the exported public page inventory."""
+    breadcrumbs = [
+        data
+        for data in metadata.structured_data
+        if data.get("@type") == "BreadcrumbList"
+    ]
+    assert len(breadcrumbs) == 1, (url, breadcrumbs)
+    items = breadcrumbs[0]["itemListElement"]
+    assert items, url
+    assert [item["position"] for item in items] == list(range(1, len(items) + 1))
+    assert items[-1]["item"] == url
+    for item in items:
+        assert item["@type"] == "ListItem" and item["name"], (url, item)
+        assert item["item"] in canonical_urls, (url, item)
 
 
 @pytest.mark.xfail(
@@ -59,6 +92,7 @@ def test_generated_sitemap_and_page_urls_share_public_origin():
     ]
     assert urls
     assert len(urls) == len(set(urls))
+    canonical_urls = set(urls)
     canonical_paths = {urlsplit(url).path for url in urls}
     redirected = set()
     for url in urls:
@@ -70,6 +104,7 @@ def test_generated_sitemap_and_page_urls_share_public_origin():
         assert page.is_file(), page
         metadata = PageURLs(page.read_text())
         assert metadata.canonical == [url], (url, metadata.canonical)
+        check_breadcrumbs(metadata, url, canonical_urls)
         assert len(metadata.social) == 2, (url, metadata.social)
         assert all(value == url for value in metadata.social), (url, metadata.social)
         markdown_url = (
@@ -107,3 +142,67 @@ def test_reference_html_stays_within_payload_budget(route, budget):
     """Catch accidental reintroduction of repeated inherited API tables."""
     page = WEB / "build/client/docs" / route / "index.html"
     assert page.stat().st_size < budget, (route, page.stat().st_size, budget)
+
+
+class PageSections(HTMLParser):
+    """Collect the navbar tabs and sidebar categories a page marks as current."""
+
+    def __init__(self, html: str):
+        super().__init__()
+        self.tabs = []
+        self.mobile_tabs = []
+        self.categories = []
+        self._label = None
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        """Note current navbar links and sidebar categories."""
+        attrs = dict(attrs)
+        if tag != "a":
+            return
+        classes = (attrs.get("class") or "").split()
+        current = attrs.get("aria-current")
+        if current == "page" and "docs-navbar-link" in classes:
+            self._label = self.tabs
+        elif current == "page" and "docs-navbar-mobile-link" in classes:
+            self._label = self.mobile_tabs
+        elif current == "true" and (label := attrs.get("aria-label", "")).startswith(
+            "Navigate to "
+        ):
+            self.categories.append(label.removeprefix("Navigate to "))
+
+    def handle_data(self, data):
+        """Record the text of a current navbar link."""
+        if self._label is not None and data.strip():
+            self._label.append(data.strip())
+            self._label = None
+
+
+@pytest.mark.xfail(
+    not SITEMAP.is_file(),
+    reason="Build the docs before validating prerendered navigation.",
+    run=False,
+)
+@pytest.mark.parametrize(
+    ("route", "tab", "categories"),
+    [
+        ("", "Overview", []),
+        ("ai", "Build with AI", ["Build with AI"]),
+        ("ai/integrations/okta", "Build with AI", ["AI Builder"]),
+        ("getting-started/introduction", "Framework", ["Framework"]),
+        ("wrapping-react/library-and-tags", "Framework", ["Framework"]),
+        ("library/forms/button", "Framework", ["Components"]),
+        ("changelog/reflex-hosting-cli", "Framework", ["API Reference"]),
+        ("enterprise/overview", "Framework", ["Enterprise"]),
+        ("hosting/overview", "Cloud", []),
+        ("hosting/deploy-quick-start", "Cloud", []),
+    ],
+)
+def test_prerendered_pages_mark_their_section(route, tab, categories):
+    """Served HTML marks each page's section before any JavaScript runs.
+
+    Regression test: every page's HTML marked the Framework tab, and substring
+    route matching gave library-and-tags the Components sidebar.
+    """
+    page = PageSections((WEB / "build/client/docs" / route / "index.html").read_text())
+    assert (page.tabs, page.mobile_tabs, page.categories) == ([tab], [tab], categories)

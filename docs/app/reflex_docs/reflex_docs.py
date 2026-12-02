@@ -3,10 +3,13 @@
 import json
 import os
 import sys
-from functools import partial
+from collections.abc import Callable
+from copy import deepcopy
+from functools import cache, partial, wraps
 
 import reflex as rx
 import reflex_enterprise as rxe
+from reflex_components_internal.blocks.telemetry import get_google_analytics_trackers
 from reflex_site_shared import styles
 from reflex_site_shared.backend.status import monitor_checkly_status
 from reflex_site_shared.constants import OG_IMAGE_URL, REFLEX_DOMAIN_URL
@@ -17,6 +20,7 @@ from reflex_site_shared.meta.meta import (
     to_cdn_image_url,
 )
 
+from reflex_docs.changelogs import UNPUBLISHED_CHANGELOGS
 from reflex_docs.pages import page404, routes
 from reflex_docs.redirects import DocsRedirectMiddleware
 from reflex_docs.templates.docpage.docpage import breadcrumb_data
@@ -26,6 +30,31 @@ from reflex_docs.whitelist import _check_whitelisted_path
 # higher and the prod build fails with EMFILE error.
 WINDOWS_MAX_ROUTES = int(os.environ.get("REFLEX_WEB_WINDOWS_MAX_ROUTES", "100"))
 LLMS_TXT_PATH = "/llms.txt"
+
+
+def _stable_page_factory(
+    component: Callable[[], rx.Component],
+) -> Callable[[], rx.Component]:
+    """Keep demo state identities stable while isolating compiler mutations.
+
+    Args:
+        component: The page factory whose demos must be instantiated only once.
+
+    Returns:
+        A factory yielding independent copies of the pristine component tree.
+    """
+    build_once = cache(component)
+
+    @wraps(component)
+    def page() -> rx.Component:
+        """Copy the pristine tree before handing it to a compiler or plugin.
+
+        Returns:
+            A fresh component tree retaining the original state classes.
+        """
+        return deepcopy(build_once())
+
+    return page
 
 
 def _llms_txt_directive() -> rx.Component:
@@ -46,6 +75,11 @@ def _llms_txt_directive() -> rx.Component:
 # Create the app.
 app = rxe.App(
     style=styles.BASE_STYLE,
+    stylesheets=[
+        "/docs-theme.css",
+        "/docs-header-theme.css",
+        "/docs-overlays-theme.css",
+    ],
     app_wraps={},
     theme=rx.theme(
         _llms_txt_directive(),
@@ -53,7 +87,14 @@ app = rxe.App(
         radius="large",
         accent_color="violet",
     ),
-    head_components=favicons_links(),
+    head_components=[
+        *get_google_analytics_trackers(tracking_id="G-4T7C8ZD9TR"),
+        *favicons_links(),
+        rx.el.meta(
+            name="referrer",
+            content="strict-origin-when-cross-origin",
+        ),
+    ],
 )
 
 app.register_lifespan_task(monitor_checkly_status)
@@ -161,10 +202,9 @@ for route in routes:
             )
         meta.append({"name": "theme-color", "content": route.background_color})
 
-        # Reflex's compiler always renders exactly one og:image from add_page's
-        # `image` kwarg (defaulting to the favicon). Pass the real preview as
-        # `image` and drop og:image from the meta list, so the page has a single
-        # og:image (the preview) rather than the favicon default + the preview.
+        # Reflex's compiler renders the og:image from add_page's `image` kwarg.
+        # Pass the real preview as `image` and drop og:image from the meta list,
+        # so the page has a single og:image (the preview).
         meta = [
             m
             for m in meta
@@ -172,7 +212,11 @@ for route in routes:
         ]
 
         page_args = {
-            "component": route.component,
+            # XY registers chart plans by evaluating pages again at worker startup.
+            # Instantiate demos once, but give each compiler its own mutable tree.
+            "component": _stable_page_factory(route.component)
+            if callable(route.component)
+            else route.component,
             "route": route.path,
             "title": head_title,
             "image": image_url,
@@ -203,12 +247,26 @@ redirects = [
 ]
 redirects.extend([
     ("/ai/features/ide/", "/ai/features/editor-modes/"),
+    ("/ai/integrations/airtable/", "/ai/apis/"),
+    ("/ai-builder/integrations/airtable/", "/ai/apis/"),
+    ("/ai/integrations/langchain/", "/ai/python-libraries/"),
+    ("/ai-builder/integrations/langchain/", "/ai/python-libraries/"),
     ("/ai-builder/features/ide/", "/ai/features/editor-modes/"),
     ("/ai/features/customization/", "/ai/features/design-systems/"),
     ("/ai-builder/features/customization/", "/ai/features/design-systems/"),
+    ("/overview/", "/hosting/overview/"),
     ("/hosting/adding-members/", "/hosting/project-members/"),
     ("/hosting/projects/", "/hosting/project-members/"),
     ("/authentication/authentication-overview/", "/enterprise/auth/overview/"),
+    ("/custom-components/", "/wrapping-react/overview/"),
+    ("/custom-components/overview/", "/wrapping-react/overview/"),
+    ("/custom-components/command-reference/", "/wrapping-react/overview/"),
+    ("/custom-components/prerequisites-for-publishing/", "/wrapping-react/overview/"),
+    # Changelog pages that are no longer published point at the changelog index.
+    *(
+        (f"/changelog/{package}/", "/changelog/")
+        for package in sorted(UNPUBLISHED_CHANGELOGS)
+    ),
 ])
 
 

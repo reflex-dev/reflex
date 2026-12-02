@@ -10,6 +10,8 @@ import reflex_components_internal as ui
 from reflex_components_internal.blocks.demo_form import demo_form_dialog
 
 import reflex as rx
+from reflex_site_shared.backend.demo_requests import DemoRequestState
+from reflex_site_shared.backend.slack import escape_slack_text, post_to_slack
 from reflex_site_shared.backend.status import StatusState
 from reflex_site_shared.components.icons import get_icon
 from reflex_site_shared.components.marketing_button import button
@@ -19,16 +21,45 @@ from reflex_site_shared.constants import (
     FORUM_URL,
     GITHUB_URL,
     LINKEDIN_URL,
+    SLACK_DOCS_FEEDBACK_CHANNEL,
     TWITTER_URL,
 )
 from reflex_site_shared.views.footer import dark_mode_toggle
 from reflex_site_shared.views.hosting_banner import hosting_banner
+
+# Identifiers of the two feedback popovers, stored in DocsFeedbackState.open_popover.
+_FOOTER_FEEDBACK_POPOVER = "footer"
+_TOC_FEEDBACK_POPOVER = "toc"
 
 
 class DocsFeedbackState(rx.State):
     """Store the feedback selection shared by documentation shells."""
 
     score: int = -1
+    # Which feedback popover is open, or "" for neither.
+    open_popover: str = ""
+    # Bumped after a delivered post to remount, and so clear, the feedback form.
+    form_version: int = 0
+    # Whether a submission is being posted; blocks resubmitting and switching popovers.
+    sending: bool = False
+    # The validated message handle_submit queued for post_feedback. Backend-only,
+    # so a client cannot supply the text post_feedback sends.
+    _pending_message: str = ""
+
+    @rx.event
+    def set_popover_open(self, location: str, open_: bool) -> None:
+        """Open or close one of the feedback popovers, unless a post is pending.
+
+        Args:
+            location: The feedback control requesting the change.
+            open_: Whether that control should be open.
+        """
+        if self.sending:
+            return
+        if open_:
+            self.open_popover = location
+        elif self.open_popover == location:
+            self.open_popover = ""
 
     @rx.event
     def set_score(self, score: int) -> None:
@@ -40,13 +71,66 @@ class DocsFeedbackState(rx.State):
         self.score = score
 
     @rx.event
-    def handle_submit(self, form_data: dict[str, Any]) -> None:
-        """Accept an optional documentation feedback comment.
+    def handle_submit(self, form_data: dict[str, Any]) -> rx.event.EventSpec | None:
+        """Validate the feedback, then post it with the selected score and page.
+
+        Runs in order with the reader's score selection, and hands the Slack
+        request to a background task so it does not hold the state lock.
 
         Args:
             form_data: Submitted feedback fields.
+
+        Returns:
+            A validation warning, the background event that posts the feedback,
+            or None while an earlier submission is still being posted.
         """
-        del form_data
+        if self.sending:
+            return None
+        feedback = form_data.get("feedback", "").strip()
+        if not 10 <= len(feedback) <= 500:
+            return rx.toast.warning(
+                "Please enter your feedback. Between 10 and 500 characters.",
+                close_button=True,
+            )
+        self.sending = True
+        self._pending_message = (
+            f"Contact: {escape_slack_text(form_data.get('email', ''))}\n"
+            f"Page: {escape_slack_text(self.router.url)}\n"
+            f"Score: {({1: '👍', 0: '👎'}).get(self.score, 'none')}\n"
+            f"Feedback: {escape_slack_text(feedback)}"
+        )
+        return DocsFeedbackState.post_feedback()
+
+    @rx.event(background=True)
+    async def post_feedback(self) -> rx.event.EventSpec | None:
+        """Post the message handle_submit queued to the docs feedback Slack channel.
+
+        Returns:
+            A toast telling the reader whether the feedback was sent, or None
+            when no message is queued.
+        """
+        async with self:
+            message, self._pending_message = self._pending_message, ""
+        if not message:
+            return None
+        delivered = False
+        try:
+            delivered = await post_to_slack(message, SLACK_DOCS_FEEDBACK_CHANNEL)
+        finally:
+            async with self:
+                self.sending = False
+                # Popovers cannot switch while sending, so the open one is the
+                # one that submitted.
+                if delivered:
+                    self.open_popover = ""
+                    self.form_version += 1
+        if not delivered:
+            return rx.toast.error(
+                "An error occurred while submitting your feedback. If the issue "
+                "persists, please file a GitHub issue or stop by our Discord.",
+                close_button=True,
+            )
+        return rx.toast.success("Thank you for your feedback!", close_button=True)
 
 
 def docs_navbar_frame(
@@ -75,7 +159,7 @@ def docs_navbar_frame(
             ),
             class_name="relative [&_nav]:!static [&_ul]:!static mx-auto flex h-16 w-full max-w-full flex-row items-center border-b border-border-subtle bg-background px-6 shadow-[0_2px_6px_-2px_rgba(0,0,0,0.08)] 3xl:px-16",
         ),
-        class_name="fixed top-0 z-[9999] flex w-full flex-col self-center",
+        class_name="docs-nav-frame fixed top-0 z-[9999] flex w-full flex-col self-center",
     )
 
 
@@ -96,7 +180,7 @@ def docs_left_sidebar(
     return rx.box(
         content,
         class_name=ui.cn(
-            "sticky left-0 z-10 hidden w-[19.5rem] shrink-0 border-r border-border-subtle before:absolute before:bottom-0 before:right-0 before:top-0 before:-z-10 before:w-[100vw] before:bg-white-1 lg:block",
+            "docs-sidebar sticky left-0 z-10 hidden w-[19.5rem] shrink-0 border-r border-border-subtle before:absolute before:bottom-0 before:right-0 before:top-0 before:-z-10 before:w-[100vw] before:bg-white-1 lg:block",
             "top-[var(--docs-header-height)] h-[calc(100vh-var(--docs-header-height))]",
         ),
         style={} if show_banner else {"--docs-header-height": "4rem"},
@@ -123,14 +207,14 @@ def docs_sidebar_leaf(
     """
     return rx.el.li(
         rx.link(
-            rx.cond(
-                active,
-                rx.el.div(
-                    class_name="absolute left-0 top-1/2 -translate-y-1/2 w-full h-8 rounded-lg bg-accent z-[-1]",
-                ),
-                rx.fragment(),
-            ),
             rx.flex(
+                rx.cond(
+                    active,
+                    rx.el.div(
+                        class_name="absolute left-0 top-1/2 h-8 w-full -translate-y-1/2 rounded-lg bg-accent",
+                    ),
+                    rx.fragment(),
+                ),
                 rx.cond(
                     active,
                     rx.el.div(
@@ -142,7 +226,7 @@ def docs_sidebar_leaf(
                     title,
                     class_name=rx.cond(
                         active,
-                        "m-0 pl-4 text-sm font-[475] text-foreground transition-color",
+                        "relative m-0 pl-4 text-sm font-[475] text-foreground transition-color",
                         "m-0 w-full text-sm font-[475] text-foreground transition-color",
                     ),
                 ),
@@ -196,7 +280,7 @@ def docs_sidebar_section(
             *(
                 (
                     rx.el.li(
-                        class_name="pointer-events-none absolute bottom-0 left-[3rem] top-0 -z-10 m-0 w-px list-none !rounded-none bg-border-subtle p-0",
+                        class_name="pointer-events-none absolute bottom-0 left-[2.5rem] top-0 -z-10 m-0 w-px list-none !rounded-none bg-border-subtle p-0",
                     ),
                 )
                 if connected_line
@@ -205,7 +289,7 @@ def docs_sidebar_section(
             *children,
             class_name=ui.cn(
                 "m-0 ml-0 flex w-full list-none flex-col rounded-none p-0 pl-0 !bg-transparent !shadow-none",
-                "relative gap-0" if connected_line else "gap-1",
+                "relative gap-1" if connected_line else "gap-1",
             ),
         ),
         class_name="m-0 ml-0 flex w-full list-none flex-col items-start p-0",
@@ -334,6 +418,7 @@ def _feedback_choice_button(
             ),
         ),
         aria_label=label,
+        aria_pressed=active,
         on_click=DocsFeedbackState.set_score(score),
     )
 
@@ -353,6 +438,7 @@ def _feedback_thumb_card(score: int, icon: str, label: str) -> rx.Component:
         ui.icon(icon, size=16),
         label,
         type="button",
+        aria_pressed=DocsFeedbackState.score == score,
         on_click=DocsFeedbackState.set_score(score),
         class_name=rx.cond(
             DocsFeedbackState.score == score,
@@ -374,6 +460,7 @@ def _feedback_content() -> rx.Component:
                 rx.el.div(
                     ui.textarea(
                         name="feedback",
+                        aria_label="Feedback",
                         placeholder="Write a comment…",
                         type="text",
                         max_length=500,
@@ -389,26 +476,26 @@ def _feedback_content() -> rx.Component:
                     ),
                     ui.input(
                         name="email",
+                        custom_attrs={"aria-label": "Contact email (optional)"},
                         type="email",
                         placeholder="Contact email (optional)",
                         max_length=100,
                     ),
-                    ui.popover.close(
-                        render_=ui.button(
-                            "Send feedback",
-                            type="submit",
-                            class_name="w-full !rounded-full",
-                        )
+                    ui.button(
+                        rx.cond(DocsFeedbackState.sending, "Sending…", "Send feedback"),
+                        type="submit",
+                        disabled=DocsFeedbackState.sending,
+                        class_name="w-full !rounded-full",
                     ),
                     class_name="w-full gap-4 flex flex-col",
                 ),
                 class_name="w-full",
-                reset_on_submit=True,
+                key=DocsFeedbackState.form_version,
                 on_submit=DocsFeedbackState.handle_submit,
             ),
             class_name="flex flex-col gap-4 w-full",
         ),
-        class_name="p-2",
+        class_name="docs-feedback-content p-2",
     )
 
 
@@ -437,9 +524,13 @@ def docs_feedback_button() -> rx.Component:
                     ui.cn("rounded-full", shared_class),
                 ),
             ),
-            class_name="flex w-full flex-row items-center gap-1.5 lg:w-auto",
+            class_name="flex flex-row items-center gap-1.5",
         ),
         ui.popover.portal(ui.popover.positioner(ui.popover.popup(_feedback_content()))),
+        open=DocsFeedbackState.open_popover == _FOOTER_FEEDBACK_POPOVER,
+        on_open_change=lambda open_, details: DocsFeedbackState.set_popover_open(
+            _FOOTER_FEEDBACK_POPOVER, open_
+        ),
     )
 
 
@@ -460,6 +551,10 @@ def docs_feedback_button_toc() -> rx.Component:
             class_name="justify-start pl-0 text-muted-foreground hover:!bg-transparent hover:!text-foreground",
         ),
         content=_feedback_content(),
+        open=DocsFeedbackState.open_popover == _TOC_FEEDBACK_POPOVER,
+        on_open_change=lambda open_, details: DocsFeedbackState.set_popover_open(
+            _TOC_FEEDBACK_POPOVER, open_
+        ),
     )
 
 
@@ -519,7 +614,7 @@ def docs_right_sidebar(
             ),
             class_name="h-full w-full mt-[calc(var(--docs-header-height)+2rem)]",
         ),
-        class_name="sticky top-0 hidden h-screen w-[240px] shrink-0 2xl:block",
+        class_name="docs-toc sticky top-0 hidden h-screen w-[240px] shrink-0 2xl:block",
         style={} if show_banner else {"--docs-header-height": "4rem"},
     )
 
@@ -547,15 +642,15 @@ def docs_footer_shell(
         rx.box(
             feedback,
             actions,
-            class_name="flex w-full flex-row items-center justify-center border-y-0 border-border-subtle pb-6 pt-0 lg:justify-between lg:border-y lg:pb-8 lg:pt-8",
+            class_name="flex w-full flex-row items-center justify-center border-y-0 border-border-subtle pb-4 pt-0 lg:justify-between lg:border-y lg:py-4",
         ),
         rx.box(
             link_columns,
             controls,
             copyright_status,
-            class_name="flex w-full flex-col justify-between gap-10 py-6 lg:py-8",
+            class_name="flex w-full flex-col justify-between gap-6 py-6",
         ),
-        class_name="flex w-full max-w-full flex-col lg:max-w-none",
+        class_name="docs-page-footer flex w-full max-w-full flex-col lg:max-w-none",
     )
 
 
@@ -588,22 +683,22 @@ def _docs_footer_link_column(
     heading: str,
     *links: rx.Component,
 ) -> rx.Component:
-    """Render an official documentation footer link column.
+    """Render an official documentation footer link group as one wrapping row.
 
     Args:
-        heading: Column heading.
-        *links: Links displayed in the column.
+        heading: Group heading.
+        *links: Links displayed after the heading.
 
     Returns:
-        Footer link column.
+        Footer link group.
     """
     return rx.box(
         rx.el.h4(
             heading,
-            class_name="text-xs font-book leading-5 text-muted-foreground",
+            class_name="w-full text-xs font-book leading-6 text-muted-foreground sm:w-28",
         ),
         *links,
-        class_name="flex flex-col gap-4",
+        class_name="flex flex-wrap items-baseline gap-x-6 gap-y-1",
     )
 
 
@@ -691,7 +786,7 @@ def _docs_page_footer_content(
             class_name="whitespace-nowrap font-small text-muted-foreground lg:text-subtle-foreground",
         ),
         docs_feedback_button(),
-        class_name="flex w-full flex-col items-center gap-3 rounded-lg bg-accent p-4 lg:w-auto lg:flex-row lg:gap-4 lg:bg-transparent lg:p-0",
+        class_name="flex w-full flex-wrap items-center justify-center gap-x-4 gap-y-2 rounded-lg bg-accent px-4 py-3 lg:w-auto lg:flex-nowrap lg:bg-transparent lg:p-0",
     )
     actions = rx.box(
         _docs_footer_action("Raise an issue", issue_href),
@@ -713,14 +808,21 @@ def _docs_page_footer_content(
                 ),
             )
             for heading, links in (
-                (
-                    "Get started",
+                # Inside the docs app the navbar tabs already lead to these.
+                *(
                     (
-                        ("Docs overview", "/"),
-                        ("Build with AI", "/ai/"),
-                        ("Explore framework", "/getting-started/introduction/"),
-                        ("Deploy your app", "/hosting/deploy-quick-start/"),
-                    ),
+                        (
+                            "Get started",
+                            (
+                                ("Docs overview", "/"),
+                                ("Build with AI", "/ai/"),
+                                ("Explore framework", "/getting-started/introduction/"),
+                                ("Deploy your app", "/hosting/deploy-quick-start/"),
+                            ),
+                        ),
+                    )
+                    if external_docs_links
+                    else ()
                 ),
                 (
                     "Documentation",
@@ -744,12 +846,12 @@ def _docs_page_footer_content(
             ),
             _docs_footer_link("FAQ", "https://reflex.dev/faq/", root_site=True),
         ),
-        class_name="flex w-full flex-wrap justify-between gap-12",
+        class_name="flex w-full flex-col gap-2",
     )
     controls = rx.box(
         rx.box(dark_mode_toggle(), class_name="[&>div]:!ml-0"),
         _docs_social_menu(),
-        class_name="flex w-full flex-row items-end justify-between gap-6",
+        class_name="flex w-full flex-row flex-wrap items-end justify-between gap-6",
     )
     copyright_status = rx.el.div(
         rx.text(
@@ -835,13 +937,14 @@ def docs_book_demo_action() -> rx.Component:
         Demo form dialog and trigger.
     """
     return demo_form_dialog(
+        on_submit=DemoRequestState.post_demo_request,
         trigger=button(
             "Book a Demo",
             size="sm",
             variant="primary",
             class_name="whitespace-nowrap",
             native_button=False,
-        )
+        ),
     )
 
 
