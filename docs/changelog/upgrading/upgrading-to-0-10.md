@@ -100,7 +100,8 @@ class State(rx.State):
 In a background task, `self` is a proxy that only allows changes inside `async with self`. A handler declared on the same state was already called through that proxy, but a handler inherited from a parent state was not: on 0.9, `self.inherited_handler()` ran on the parent state without the lock, so it could write outside `async with self`. In 0.10 it goes through the proxy like any other handler ([#7312](https://github.com/reflex-dev/reflex/pull/7312)):
 
 - Outside `async with self`, a call that modifies state raises `ImmutableStateError`; a read-only handler still runs.
-- Inside it, `self` in the called handler is the proxy, so `type(self)` is `StateProxy`. Use `self.__class__` to get the state class; `isinstance(self, Parent)` still works.
+- Inside it, `self` in the called handler is the proxy. On 0.10, `type(self)` is the generic `StateProxy` class, so `type(self).handler` does not resolve. Use `self.__class__` to get the wrapped state class; `isinstance(self, Parent)` still works.
+- Later releases still do not make `type(self)` the state class. They look up the wrapped state's handlers on that generated proxy class, so `yield type(self).handler(...)` works. `self.__class__` remains the wrapped state class.
 
 Writing a var inherited from a parent state outside `async with self` now raises `ImmutableStateError` too, whether the task assigns it directly (`self.count += 1`) or through any handler. On 0.9 such a write raised nothing: with the in-memory state manager it landed without the lock, and with Redis it was silently lost. Changing a mutable inherited var in place, such as `self.items.append(...)`, already raised on 0.9.
 
