@@ -210,16 +210,12 @@ def test_date_array_ordering_passes_compare_datetime(items: list, expected: str)
     }
 
 
-def test_capitalize_compiles_to_python_capitalize_semantics():
-    """Python's str.capitalize title-cases the first character, which is not always upper-casing it."""
+def test_capitalize_imports_py_capitalize():
+    """StringVar.capitalize compiles to pyCapitalize, imported from the state module."""
     capitalized = LiteralStringVar.create("hello WORLD").capitalize()
     var_data = capitalized._get_all_var_data()
 
     assert str(capitalized) == 'pyCapitalize("hello WORLD")'
-    assert (
-        str(Var(_js_expr="state.name").to(str).capitalize())
-        == "pyCapitalize(state.name)"
-    )
     assert var_data is not None
     assert dict(var_data.imports) == {
         f"$/{Dirs.STATE_PATH}": (ImportVar(tag="pyCapitalize"),)

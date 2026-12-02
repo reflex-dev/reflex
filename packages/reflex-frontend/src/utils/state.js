@@ -2397,25 +2397,16 @@ const toTitlecase = (char) => {
 };
 
 /***
- * Python-semantics str.capitalize(): the first character in titlecase and
- * the rest lower-cased. The first character is a full code point, and a
- * capital sigma takes its final form by the rule Python's lower() uses,
- * which looks at the whole string.
+ * Python-semantics str.capitalize(): the first code point in titlecase and
+ * the rest lower-cased. The rest is cut from the whole string lower-cased,
+ * so a capital sigma takes its final form with the first character as
+ * context, as in Python.
  * @param {string} s The string.
  * @returns {string} The capitalized string.
  */
 export const pyCapitalize = (s) => {
-  const chars = Array.from(s);
-  return chars
-    .map((char, i) => {
-      if (i === 0) return toTitlecase(char);
-      if (char === "\u03a3") {
-        const final = casedBeside(chars, i, -1) && !casedBeside(chars, i, 1);
-        return final ? "\u03c2" : "\u03c3";
-      }
-      return char.toLowerCase();
-    })
-    .join("");
+  const [first = ""] = s;
+  return toTitlecase(first) + s.toLowerCase().slice(first.toLowerCase().length);
 };
 
 /***

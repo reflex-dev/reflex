@@ -195,10 +195,13 @@ describe("python string operations", () => {
     expect(pyCapitalize("\u1f80\u03b1")).toBe("\u1f88\u03b1");
     // The first character is a whole code point, even outside the BMP.
     expect(pyCapitalize("\u{10428}\u{10428}")).toBe("\u{10400}\u{10428}");
+    // The rest starts after the first character's lower-cased form, which can be longer.
+    expect(pyCapitalize("İSTANBUL")).toBe("İstanbul");
   });
 
   test("capitalize picks the sigma form from the whole string", () => {
     expect(pyCapitalize("\u0391\u03a3")).toBe("\u0391\u03c2");
+    expect(pyCapitalize("\u03a3\u03a3")).toBe("\u03a3\u03c2");
     expect(pyCapitalize("\u039f\u0394\u039f\u03a3 \u0391")).toBe(
       "\u039f\u03b4\u03bf\u03c2 \u03b1",
     );
