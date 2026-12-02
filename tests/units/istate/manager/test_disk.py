@@ -5,6 +5,7 @@ import contextlib
 import math
 import os
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -232,6 +233,107 @@ async def test_debounced_set_state_flushes_latest_value(tmp_path, monkeypatch):
     assert await fresh_state_manager.get_state(token) == 2
 
     await fresh_state_manager.close()
+
+
+@pytest.mark.parametrize(
+    ("cancel_close", "enqueue_update"), [(False, False), (False, True), (True, True)]
+)
+async def test_close_waits_for_an_in_flight_disk_write(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cancel_close: bool,
+    enqueue_update: bool,
+):
+    """Reload all writes after shutdown starts during a real disk write.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+        cancel_close: Whether to cancel the shutdown caller during the write.
+        enqueue_update: Whether to queue another update during the write.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    manager = StateManagerDisk(_write_debounce_seconds=0.001)
+    token = BaseStateToken(ident="client", cls=DiskFailureRoot)
+    pending_token = StateToken(ident="queued", cls=int)
+    started = asyncio.Event()
+    release_write = Event()
+    loop = asyncio.get_running_loop()
+    root_path = manager.token_path(token)
+    original_write_bytes = Path.write_bytes
+
+    def pause_root_write(path: Path, data: bytes) -> int:
+        """Hold the first root write open until shutdown is underway.
+
+        Args:
+            path: The file path being written.
+            data: The serialized state.
+
+        Returns:
+            The number of bytes written.
+        """
+        if path == root_path:
+            with path.open("wb") as stream:
+                loop.call_soon_threadsafe(started.set)
+                assert release_write.wait(timeout=10)
+                return stream.write(data)
+        return original_write_bytes(path, data)
+
+    monkeypatch.setattr(Path, "write_bytes", pause_root_write)
+    async with manager.modify_state(token) as state:
+        assert isinstance(state, DiskFailureRoot)
+        state.num = 42.0
+        child = state.substates[DiskFailureChild.get_name()]
+        assert isinstance(child, DiskFailureChild)
+        child.child_value = "persisted with the root"
+
+    await asyncio.wait_for(started.wait(), timeout=5)
+    if enqueue_update:
+        await manager.set_state(pending_token, 7)
+    close = asyncio.create_task(manager.close())
+    try:
+        await asyncio.sleep(0)
+        if cancel_close:
+            for _ in range(2):
+                close.cancel()
+                await asyncio.sleep(0)
+        assert not close.done()
+    finally:
+        release_write.set()
+        await asyncio.wait_for(close, timeout=5)
+
+    reader = StateManagerDisk()
+    restored = await reader.get_state(token)
+    assert isinstance(restored, DiskFailureRoot)
+    assert math.isclose(restored.num, 42.0, rel_tol=0.0)
+    child = restored.substates[DiskFailureChild.get_name()]
+    assert isinstance(child, DiskFailureChild)
+    assert child.child_value == "persisted with the root"
+    if enqueue_update:
+        assert await reader.get_state(pending_token) == 7
+    await reader.close()
+
+
+def test_disk_manager_can_restart_its_writer_in_another_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A reopened manager can flush writes from a new event loop.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    manager = StateManagerDisk(_write_debounce_seconds=60)
+    token = StateToken(ident="client", cls=int)
+
+    async def save_and_close(value: int):
+        await manager.set_state(token, value)
+        await manager.close()
+
+    asyncio.run(save_and_close(1))
+    asyncio.run(save_and_close(2))
+    assert asyncio.run(StateManagerDisk().get_state(token)) == 2
 
 
 @pytest.mark.asyncio

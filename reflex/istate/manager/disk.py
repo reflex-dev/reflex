@@ -96,6 +96,9 @@ class StateManagerDisk(StateManager):
         init=False,
     )
     _write_queue_task: asyncio.Task | None = None
+    _write_queue_stop: asyncio.Event = dataclasses.field(
+        default_factory=asyncio.Event, init=False
+    )
     _write_debounce_seconds: float = dataclasses.field(
         default_factory=lambda: state_manager_disk_debounce().total_seconds()
     )
@@ -332,17 +335,16 @@ class StateManagerDisk(StateManager):
         now = time.time()
         if self._write_queue:
             # There are still items in the queue, schedule another run.
-            next_write_in = max(
+            delay = max(
                 0,
                 min(
                     self._write_debounce_seconds - (now - item.timestamp)
                     for item in self._write_queue.values()
                 ),
             )
-            await asyncio.sleep(next_write_in)
         elif self._write_debounce_seconds > 0:
             # No items left, wait a bit before checking again.
-            await asyncio.sleep(self._write_debounce_seconds)
+            delay = self._write_debounce_seconds
         else:
             # Debounce is disabled, so sleep until the next unlocked token expiration.
             oldest_token_last_touch = min(
@@ -353,8 +355,11 @@ class StateManagerDisk(StateManager):
                 ),
                 default=now,
             )
-            next_expiration_in = self.token_expiration - (now - oldest_token_last_touch)
-            await asyncio.sleep(next_expiration_in)
+            delay = self.token_expiration - (now - oldest_token_last_touch)
+
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(delay):
+                await self._write_queue_stop.wait()
 
     async def _process_write_queue(self):
         """Long running task that checks for states to write to disk.
@@ -362,7 +367,7 @@ class StateManagerDisk(StateManager):
         Raises:
             asyncio.CancelledError: When the task is cancelled.
         """
-        while True:
+        while not self._write_queue_stop.is_set():
             try:
                 now = time.time()
                 # sort the _write_queue by oldest timestamp and exclude items younger than debounce time
@@ -402,12 +407,13 @@ class StateManagerDisk(StateManager):
                     return
                 await self._process_write_queue_delay()
 
+        await self._flush_write_queue()
+
     async def _flush_write_queue(self):
         """Flush any remaining items in the write queue to disk."""
         outstanding_items = list(self._write_queue.values())
         n_outstanding_items = len(outstanding_items)
         self._write_queue.clear()
-        # When the task is cancelled, write all remaining items to disk.
         logger.debug(
             f"StateManagerDisk._flush_write_queue: writing {n_outstanding_items} remaining items to disk"
         )
@@ -425,6 +431,7 @@ class StateManagerDisk(StateManager):
         if self._write_queue_task is None or self._write_queue_task.done():
             async with self._state_manager_lock:
                 if self._write_queue_task is None or self._write_queue_task.done():
+                    self._write_queue_stop = asyncio.Event()
                     self._write_queue_task = asyncio.create_task(
                         self._process_write_queue(),
                         name="StateManagerDisk|WriteQueueProcessor",
@@ -504,10 +511,14 @@ class StateManagerDisk(StateManager):
     async def close(self):
         """Close the state manager, flushing any pending writes to disk."""
         async with self._state_manager_lock:
-            if self._write_queue_task:
-                self._write_queue_task.cancel()
+            if task := self._write_queue_task:
+                self._write_queue_stop.set()
+                # Cancelling the caller must not interrupt the writer mid-state.
+                while not task.done():
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await asyncio.shield(task)
                 with contextlib.suppress(asyncio.CancelledError):
-                    await self._write_queue_task
+                    task.result()
                 self._write_queue_task = None
             # Dump unlocked locks.
             for token, lock in tuple(self._states_locks.items()):
