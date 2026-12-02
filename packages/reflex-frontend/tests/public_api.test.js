@@ -41,6 +41,7 @@ const PUBLIC_API = {
     "mergeSlotProps",
     "processEvent",
     "pyAnd",
+    "pyCapitalize",
     "pyFlatMap",
     "pyLstrip",
     "pyMod",
@@ -52,6 +53,7 @@ const PUBLIC_API = {
     "pyStrSlice",
     "pyStrSplit",
     "pyStrip",
+    "pyTitle",
     "queueEventIfSocketExists",
     "queueEvents",
     "refs",
@@ -59,6 +61,7 @@ const PUBLIC_API = {
     "spreadArraysOrObjects",
     "useEventLoop",
     "useRegisteredRef",
+    "waitForSession",
   ],
   "$/utils/client_state": [
     "CLIENT_STATE_REF",

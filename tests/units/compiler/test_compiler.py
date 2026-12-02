@@ -1,4 +1,5 @@
 import dataclasses
+import hashlib
 import importlib.util
 import json
 import os
@@ -28,12 +29,13 @@ from reflex_base.utils.exceptions import (
 from reflex_base.utils.imports import ImportVar, ParsedImportDict
 from reflex_base.vars.base import Var
 from reflex_base.vars.sequence import LiteralStringVar
-from reflex_components_core.base import Description, document
+from reflex_components_core.base import Description, Image, document
 from reflex_components_core.base.document import Links, Scripts
 from reflex_components_core.el.elements.metadata import Head, Link, Meta
 from reflex_components_core.el.elements.other import Html
 
 import reflex as rx
+from reflex.assets import _unlinked_shared_assets
 from reflex.compiler import compiler, utils
 from reflex.compiler.plugins import default_page_plugins
 from reflex.state import BaseState
@@ -538,6 +540,109 @@ def test_compile_stylesheets_no_reset(tmp_path: Path, mocker: MockerFixture):
     )
 
 
+@pytest.mark.parametrize("frontend_path", ["", "/app"])
+def test_compile_stylesheets_versioned_asset(
+    tmp_path: Path, mocker: MockerFixture, frontend_path: str
+):
+    """A stylesheet given as an `rx.asset` url compiles like its plain path.
+
+    The url carries a version query and, when configured, the frontend_path prefix.
+
+    Args:
+        tmp_path: The test directory.
+        mocker: Pytest mocker object.
+        frontend_path: The configured frontend_path.
+    """
+    project = tmp_path / "test_project"
+    project.mkdir()
+
+    assets_dir = project / "assets"
+    assets_dir.mkdir()
+
+    (assets_dir / "style.css").write_text("a {\n\tcolor: red;\n}")
+    mocker.patch("reflex.compiler.compiler.Path.cwd", return_value=project)
+    mocker.patch(
+        "reflex.compiler.compiler.get_web_dir",
+        return_value=project / constants.Dirs.WEB,
+    )
+    mocker.patch(
+        "reflex.compiler.utils.get_web_dir", return_value=project / constants.Dirs.WEB
+    )
+    mocker.patch(
+        "reflex.assets.get_config",
+        return_value=rx.Config(app_name="testing", frontend_path=frontend_path),
+    )
+    stylesheet = rx.asset("style.css")
+    content_hash = hashlib.sha256((assets_dir / "style.css").read_bytes()).hexdigest()
+    assert stylesheet == f"{frontend_path}/style.css?v={content_hash[:8]}"
+
+    _, code = compiler.compile_root_stylesheet(
+        [stylesheet, "/style.css?v=0123abcd"], reset_style=False
+    )
+
+    assert code == "@layer __reflex_base;\n@import url('./style.css');"
+    assert (project / constants.Dirs.WEB / "styles" / "style.css").read_text() == (
+        assets_dir / "style.css"
+    ).read_text()
+
+
+@pytest.mark.parametrize("symlinks", [True, False])
+def test_compile_stylesheets_shared_asset(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    symlinks: bool,
+):
+    """A shared `rx.asset` stylesheet compiles whether or not it could be linked.
+
+    Without symlinks the asset is not in the assets directory, so its source is
+    copied into the build instead.
+
+    Args:
+        tmp_path: The test directory.
+        mocker: Pytest mocker object.
+        monkeypatch: A pytest fixture for patching.
+        symlinks: Whether symlinks can be created.
+    """
+    project = tmp_path / "test_project"
+    (project / "assets").mkdir(parents=True)
+    library = tmp_path / "sheet_lib"
+    library.mkdir()
+    (library / "theme.css").write_text("a {\n\tcolor: red;\n}")
+    (library / "__init__.py").write_text(
+        "import reflex as rx\n"
+        "\n"
+        "def theme():\n"
+        "    return rx.asset('theme.css', shared=True)\n"
+    )
+    spec = importlib.util.spec_from_file_location("sheet_lib", library / "__init__.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.chdir(project)
+    web_dir = project / constants.Dirs.WEB
+    mocker.patch("reflex.compiler.compiler.get_web_dir", return_value=web_dir)
+    mocker.patch("reflex.compiler.utils.get_web_dir", return_value=web_dir)
+    mocker.patch.dict(_unlinked_shared_assets)
+    if not symlinks:
+        mocker.patch.object(
+            Path,
+            "symlink_to",
+            side_effect=OSError(1314, "A required privilege is not held by the client"),
+        )
+    stylesheet = module.theme()
+
+    _, code = compiler.compile_root_stylesheet([stylesheet], reset_style=False)
+
+    assert code == (
+        "@layer __reflex_base;\n@import url('./external/sheet_lib/theme.css');"
+    )
+    assert (
+        web_dir / "styles" / "external" / "sheet_lib" / "theme.css"
+    ).read_text() == "a {\n\tcolor: red;\n}"
+
+
 def test_compile_stylesheets_includes_radix_plugin(
     tmp_path: Path, mocker: MockerFixture
 ):
@@ -983,6 +1088,57 @@ def test_add_meta_drops_empty_description():
     )
 
     assert not any(isinstance(child, Description) for child in page.children)
+
+
+@pytest.mark.parametrize(
+    ("image", "expected"),
+    [
+        (None, []),
+        ("", []),
+        ("https://example.com/preview.png", ['"https://example.com/preview.png"']),
+    ],
+    ids=["default", "empty", "url"],
+)
+def test_page_og_image(image: str | None, expected: list[str]):
+    """A page gets an og:image tag only for the image it is given.
+
+    Args:
+        image: The image passed to add_page, None to leave it out.
+        expected: The contents of the og:image tags the compiled page has.
+    """
+    app = rx.App()
+    if image is None:
+        app.add_page(rx.el.div("page"), route="/page")
+    else:
+        app.add_page(rx.el.div("page"), route="/page", image=image)
+
+    page = compiler.compile_unevaluated_page("page", app._unevaluated_pages["page"])
+
+    assert [
+        str(child.content)  # pyright: ignore[reportAttributeAccessIssue]
+        for child in page.children
+        if isinstance(child, Image)
+    ] == expected
+
+
+def test_page_og_image_accepts_var():
+    """A page given its og:image as a Var gets the tag with that Var."""
+
+    class OgImageState(rx.State):
+        preview_url: str = "https://example.com/preview.png"
+
+    app = rx.App()
+    app.add_page(
+        rx.el.div("page"),
+        route="/page",
+        image=OgImageState.preview_url,  # pyright: ignore[reportArgumentType]
+    )
+
+    page = compiler.compile_unevaluated_page("page", app._unevaluated_pages["page"])
+
+    images = [child for child in page.children if isinstance(child, Image)]
+    assert len(images) == 1
+    assert images[0].content is OgImageState.preview_url  # pyright: ignore[reportAttributeAccessIssue]
 
 
 @pytest.mark.usefixtures("dev_mode")

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import contextlib
+import functools
+import hashlib
 import importlib
 import importlib.metadata
 import inspect
@@ -36,6 +38,7 @@ _LATEST_VERSION_CHECK_INTERVAL = timedelta(days=1)
 _LATEST_VERSION_CHECK_FAILURE_INTERVAL = timedelta(hours=1)
 _LATEST_VERSION_CHECK_DATETIME_KEY = "last_version_check_datetime"
 _LATEST_VERSION_CHECK_ATTEMPT_DATETIME_KEY = "last_version_check_attempt_datetime"
+WEB_TEMPLATE_HASH_KEY = "web_template_hash"
 
 if typing.TYPE_CHECKING:
     from redis import Redis as RedisSync
@@ -333,6 +336,9 @@ def get_compiled_app(
         The compiled app based on the default config.
     """
     app, app_module = get_and_validate_app(reload=reload)
+    # The marker only lets the backend worker of a dev run skip its own compile.
+    # A run stopped before that worker loaded the app leaves it behind.
+    (get_web_dir() / constants.NOCOMPILE_FILE).unlink(missing_ok=True)
     app._compile(
         prerender_routes=prerender_routes,
         dry_run=dry_run,
@@ -735,7 +741,7 @@ def needs_reinit() -> bool:
     if not get_web_dir().exists():
         return True
 
-    if not _is_app_compiled_with_same_reflex_version():
+    if not _is_web_dir_up_to_date():
         return True
 
     if constants.IS_WINDOWS:
@@ -751,12 +757,43 @@ def needs_reinit() -> bool:
     return False
 
 
-def _is_app_compiled_with_same_reflex_version() -> bool:
+def _is_web_dir_up_to_date() -> bool:
+    """Check whether the web directory was built by this Reflex version and web template.
+
+    Returns:
+        Whether reflex.json in the web directory records the current version and template hash.
+    """
     json_file = get_web_dir() / constants.Reflex.JSON
     if not json_file.exists():
         return False
-    app_version = json.loads(json_file.read_text()).get("version")
-    return app_version == constants.Reflex.VERSION
+    reflex_json = json.loads(json_file.read_text())
+    return (
+        reflex_json.get("version") == constants.Reflex.VERSION
+        and reflex_json.get(WEB_TEMPLATE_HASH_KEY) == get_web_template_hash()
+    )
+
+
+@functools.cache
+def get_web_template_hash() -> str:
+    """Hash the paths and contents of the frontend template copied into the web directory.
+
+    The version alone misses template changes that keep it, e.g. in an editable
+    install or a fork, which would leave the web directory with stale files.
+
+    Returns:
+        The hex digest of the template tree, computed once per process.
+    """
+    template_dir = constants.Templates.Dirs.WEB_TEMPLATE
+    digest = hashlib.sha256()
+    for path in sorted(template_dir.rglob("*")):
+        if not path.is_file():
+            continue
+        content = path.read_bytes()
+        digest.update(
+            f"{path.relative_to(template_dir).as_posix()}\0{len(content)}\0".encode()
+        )
+        digest.update(content)
+    return digest.hexdigest()
 
 
 def ensure_reflex_installation_id() -> int | None:
