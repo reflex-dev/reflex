@@ -1,4 +1,5 @@
 import datetime
+import time
 import uuid
 from collections.abc import Mapping, Sequence
 from typing import Any, NoReturn
@@ -242,6 +243,55 @@ def test_computed_var_interval_cached_across_instances(
 
     assert state.cv == 1
     assert call_count == 1
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs time.tzset")
+def test_computed_var_interval_wall_clock_fallback_across_dst(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test state from another process expires across a DST fall-back.
+
+    Local time repeats an hour when DST ends, so an update written in the
+    first pass of that hour looks like it is in the future during the second.
+
+    Args:
+        mocker: Pytest mock fixture.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    try:
+        # 01:50 EDT, before the clocks fall back from 02:00 EDT to 01:00 EST.
+        now = datetime.datetime(2026, 11, 1, 5, 50, tzinfo=datetime.UTC).timestamp()
+
+        class Clock(datetime.datetime):
+            @classmethod
+            def now(cls, tz: datetime.tzinfo | None = None) -> "Clock":
+                return cls.fromtimestamp(now, tz)
+
+        mocker.patch("reflex_base.vars.base.datetime.datetime", Clock)
+        mocker.patch("reflex_base.vars.base.time.time", side_effect=lambda: now)
+        call_count = 0
+
+        class StateTest(State):
+            @computed_var(cache=True, interval=60)
+            def cv(self) -> int:
+                nonlocal call_count
+                call_count += 1
+                return call_count
+
+        state = StateTest()
+        assert state.cv == 1
+
+        # Load the state in another process, 20 minutes later at 01:10 EST.
+        mocker.patch("reflex_base.vars.base._MONOTONIC_CLOCK_ID", uuid.uuid4())
+        now += 20 * 60
+
+        assert state.cv == 2
+        assert call_count == 2
+    finally:
+        monkeypatch.undo()
+        time.tzset()
 
 
 @pytest.mark.parametrize(

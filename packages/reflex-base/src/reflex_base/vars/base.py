@@ -2954,11 +2954,14 @@ class ComputedVar(Var[RETURN_TYPE]):
             elapsed = time.monotonic() - monotonic_updated[1]
             return elapsed > self._update_interval.total_seconds()
         # State written by another process or an older version: the monotonic
-        # reading is not comparable, so fall back to the wall clock.
+        # reading is not comparable, so fall back to the wall clock. Compare
+        # epoch seconds: the naive local datetime repeats an hour when DST ends,
+        # but its fold attribute tells the two passes apart.
         last_updated = getattr(instance, self._last_updated_attr, None)
         if not isinstance(last_updated, datetime.datetime):
             return True
-        return datetime.datetime.now() - last_updated > self._update_interval
+        elapsed = time.time() - last_updated.timestamp()
+        return elapsed > self._update_interval.total_seconds()
 
     @overload
     def __get__(
