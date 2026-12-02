@@ -713,13 +713,19 @@ def test_reports_follow_the_allowlist():
         ("*", sorted(_SPACING_SHORTHANDS)),
         ("*", ["length without a unit"]),
     ]
+    # The codemod reads a namespace and its root as one component.
     props = {
-        (entry.component, name)
+        (entry.component.removesuffix(".root"), name)
         for entry in entries
         if entry.kind == "prop"
         for name in entry.names
     }
-    assert props == {key for key in migrate._PROP_NOTES if key[0].startswith("text")}
+    # The other notes are of props rx.ui has as well, whose effect changes.
+    assert props == {
+        key
+        for key in migrate._PROP_NOTES
+        if key[0].startswith("text") or key == ("segmented_control", "name")
+    }
 
 
 def test_guide_lists_the_allowlist():

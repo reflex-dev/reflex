@@ -205,6 +205,25 @@ def test_segmented_control_bound_to_state(ui_plugin: UIPlugin):
     )
 
 
+def test_segmented_control_with_a_name(ui_plugin: UIPlugin):
+    """A control given a name names its radio buttons by it, and they are values of the form they are in."""
+    control = rx.ui.segmented_control.root(
+        rx.ui.segmented_control.item("One", value="1"), name="view"
+    )
+    rendered = control.render()
+    assert rendered["props"] == ["className:sx_1d0757e16c_c", 'role:"radiogroup"']
+    assert tree(rendered["children"][0]["children"][0]) == (
+        '"input"',
+        [
+            "className:sx_8e51139181_c",
+            'name:"view"',
+            'type:"radio"',
+            'value:"1"',
+        ],
+        [],
+    )
+
+
 def test_segmented_control_unknown_variant(ui_plugin: UIPlugin):
     """A variant a segmented control does not have is an error that lists the ones it has."""
     with pytest.raises(StyleError) as error:

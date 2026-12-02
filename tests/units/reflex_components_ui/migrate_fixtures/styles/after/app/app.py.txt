@@ -44,6 +44,7 @@ def index() -> rx.Component:
         rx.ui.text("Label", as_="label", html_for="name"),
         rx.ui.scroll_area(rx.ui.text("Long"), type="always", scroll_hide_delay=600),
         rx.ui.select(["a", "b"], position="item-aligned"),
+        rx.ui.segmented_control.root(rx.ui.segmented_control.item("A", value="a"), name="view"),
         rx.ui.flex(rx.ui.text("Unitless"), gap="3", spacing="2"),
         rx.ui.box("Unitless", padding="4", z_index="2", width="0", style={"_hover": {"margin": "1.5"}}),
         rx.ui.box("Columns", columns="2"),

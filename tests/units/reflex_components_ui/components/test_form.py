@@ -667,6 +667,12 @@ def test_form_imports_ui_sdk(ui_plugin: UIPlugin):
             id="checkbox_cards",
         ),
         pytest.param(
+            lambda: rx.ui.segmented_control.root(
+                rx.ui.segmented_control.item("A", value="a"), name="choice"
+            ),
+            id="segmented_control",
+        ),
+        pytest.param(
             lambda: rx.ui.form.field(rx.ui.form.control(), name="choice"),
             id="field with a control of its own",
         ),

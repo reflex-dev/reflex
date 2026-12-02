@@ -308,6 +308,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - behaviour, `rx.ui`, "the arrow keys, Home and End move the focus without choosing": The items of rx.ui.segmented_control are labels around native radio buttons, which the arrow keys move through and check as the browser does it; Home and End do nothing there. rx.segmented_control, a group of toggle buttons, moves the focus with the arrow keys without choosing, and goes to the first and the last item with Home and End. Space and a click choose an item in both.
 - a11y, *: An item of rx.ui.segmented_control is a label around a native radio button: what the item holds names the radio button, as in rx.segmented_control, and is also text of the page, as the text of any label is. An item of rx.segmented_control is one button that holds its text.
 
+### segmented_control.root
+
+- prop `name`: rx.segmented_control passes name on as a CSS key, which the browser ignores, and is no value of the form it is in. The items of rx.ui.segmented_control are native radio buttons: a control given a name is a value of its form under that name, as a radio group is, and one without a name is no value of its form.
+
 ### select
 
 - behaviour, `rx`, "shows the chosen option in the server render": The trigger of rx.select is empty until JavaScript has found the text of the chosen option. UI SDK renders the text of the chosen option of rx.ui.select on the server, so the page the server sends shows it.

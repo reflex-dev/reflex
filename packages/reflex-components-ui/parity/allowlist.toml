@@ -38,6 +38,12 @@ names = ["length without a unit"]
 reason = "rx passes a length written as a number without a unit, such as gap=\"3\", on to CSS, where the browser drops it: rx.flex(gap=\"3\") has no gap. rx.ui refuses it and names the spellings that work, gap=\"3px\" or the step of the spacing scale gap=\"var(--space-3)\". Zero, the properties that take a plain number (line_height, opacity, z_index, flex) and the props Radix declares, such as spacing, take one as before."
 
 [[api]]
+component = "segmented_control.root"
+kind = "prop"
+names = ["name"]
+reason = "rx.segmented_control passes name on as a CSS key, which the browser ignores, and is no value of the form it is in. The items of rx.ui.segmented_control are native radio buttons: a control given a name is a value of its form under that name, as a radio group is, and one without a name is no value of its form."
+
+[[api]]
 component = "text"
 kind = "prop"
 names = ["form", "html_for"]

@@ -151,7 +151,7 @@
   "packages/reflex-components-ui/src/reflex_components_ui/components/radio_cards.pyi": "0a0f621c1ceed962d86896ad1600e98f",
   "packages/reflex-components-ui/src/reflex_components_ui/components/radio_group.pyi": "e7f9c6ffd5f3d882ebe2fa4c06c0bcd0",
   "packages/reflex-components-ui/src/reflex_components_ui/components/scroll_area.pyi": "0b9bb867b1ef68c0fd9b10d52867d2b8",
-  "packages/reflex-components-ui/src/reflex_components_ui/components/segmented_control.pyi": "6f8e2a3dbf72a8f68a909d1ccacb0e9f",
+  "packages/reflex-components-ui/src/reflex_components_ui/components/segmented_control.pyi": "d428289d995625453464c7b3e5dd24b1",
   "packages/reflex-components-ui/src/reflex_components_ui/components/select.pyi": "eaab855301c61446950f54f84cf25e39",
   "packages/reflex-components-ui/src/reflex_components_ui/components/separator.pyi": "bd32f08f7c0ff2cb6733f964ea843440",
   "packages/reflex-components-ui/src/reflex_components_ui/components/skeleton.pyi": "4bedd989efb5b095b943a04830bbd140",

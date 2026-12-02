@@ -67,6 +67,11 @@ _PROP_NOTES: dict[tuple[str, str], str] = {
         for component in ("text", "text.span")
         for prop in ("html_for", "form")
     },
+    ("segmented_control", "name"): (
+        "rx.segmented_control passes name on as a CSS key, which the browser "
+        "ignores; rx.ui.segmented_control submits the value of the chosen item "
+        "with its form under it."
+    ),
     **{
         ("scroll_area", prop): (
             f"rx.ui.scroll_area scrolls natively with the scrollbars of the "

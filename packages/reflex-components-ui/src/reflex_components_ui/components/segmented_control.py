@@ -20,10 +20,11 @@ from reflex_base.vars.sequence import ArrayVar
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.foreach import Foreach
 
-from reflex_components_ui.base import Part, UIComponent, own_scope, scope_ids
+from reflex_components_ui.base import Part, UIComponent, scope_ids
 from reflex_components_ui.components._group import (
     GroupInput,
     GroupRoot,
+    group_name,
     is_value,
     state_of,
 )
@@ -75,12 +76,13 @@ class SegmentedControlRoot(GroupRoot):
         doc="The current value of the segmented control."
     )
 
+    name: Var[str] = field(
+        doc="The name of the control, under which its form submits the value of the chosen item. A control without one is no value of its form."
+    )
+
     on_change: EventHandler[input_event] = field(
         doc="Handles the `onChange` event for the SegmentedControl component."
     )
-
-    # Its radio buttons are in no form, as rx.segmented_control submits nothing.
-    _is_form_control: ClassVar[bool] = False
 
     _holds = staticmethod(is_value)
 
@@ -129,8 +131,8 @@ class SegmentedControlRoot(GroupRoot):
         )
 
     def _bind(self) -> None:
-        """Own the scope whose id the radio buttons of the control take as their name."""
-        own_scope(self)
+        """Name the control: the browser takes radio buttons for one group by it."""
+        self._name = group_name(self, self.name)
 
     def _exclude_props(self) -> list[str]:
         """Keep the props that are styles, or the state of the items, off the control.
@@ -147,6 +149,7 @@ class SegmentedControlRoot(GroupRoot):
             "type",
             "value",
             "default_value",
+            "name",
         ]
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
@@ -189,10 +192,15 @@ class SegmentedControlInput(GroupInput):
         Args:
             group: The control the item is in.
         """
-        scope_ids(self, {"name": ""})
-        # A segmented control is no value of a form, as in Radix Themes: an
-        # input of no form is in no form's data.
-        self._group = {"form": "", **state_of(group, self.value)}
+        attributes: dict[str, Any] = {}
+        if group._name is None:
+            scope_ids(self, {"name": ""})
+            # A control without a name is no value of a form, as in Radix
+            # Themes: an input of no form is in no form's data.
+            attributes["form"] = ""
+        else:
+            attributes["name"] = group._name
+        self._group = {**attributes, **state_of(group, self.value)}
 
 
 class SegmentedControlItem(UIComponent):
