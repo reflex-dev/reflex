@@ -640,10 +640,7 @@ def test_a_payload_error_location_never_quotes_a_dict_key():
     }
     with pytest.raises(triggers.InvalidPayload) as raised:
         entry.build(payload)
-    reason = raised.value.reason
-    assert "sk_live_secret" not in reason
-    assert "hunter2" not in reason
-    assert reason == (
+    assert raised.value.reason == (
         "totals.*: int_parsing; items.1.sku: missing; by_region.*.sku: missing;"
         " and 2 more"
     )
