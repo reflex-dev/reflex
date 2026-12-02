@@ -2,7 +2,7 @@
 
 <!-- towncrier release notes start -->
 
-## v0.1.3a1 (2026-11-23)
+## v0.1.3 (2026-12-02)
 
 ### Breaking Changes
 
