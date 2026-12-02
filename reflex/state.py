@@ -503,9 +503,6 @@ class BaseState(StateNode, state_root=True):
         dirty_substates: set[str] = field(default_factory=set, is_var=False)
         # Whether the state was modified since it was last persisted.
         _was_touched: bool = field(default=False, is_var=False)
-        # On a root state, the event context that last held its lock; None for
-        # a state no event context manages, which is always writable.
-        _event_context: EventContext | None = field(default=None, is_var=False)
         # How many in-place changes its mutable values took; a flush that
         # suspended compares it, since such a change keeps the value's identity.
         _mutations: int = field(default=0, is_var=False)
