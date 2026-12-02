@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import dataclasses
 from typing import Any, Literal
 
@@ -32,6 +33,11 @@ LiteralPosition = Literal[
 toast_ref = Var(
     _js_expr="refs['__toast']",
     _var_data=VarData(imports={f"$/{Dirs.STATE_PATH}": [ImportVar(tag="refs")]}),
+)
+
+_TOAST_STYLE_PROP_ALIASES = (
+    ("actionButtonStyles", "actionButtonStyle"),
+    ("cancelButtonStyles", "cancelButtonStyle"),
 )
 
 
@@ -106,7 +112,6 @@ class ToastProps(NoExtrasAllowedProps):
     # Icon displayed in front of toast's text, aligned vertically.
     # icon: Icon | None = None # noqa: ERA001
 
-    # TODO: fix implementation for action / cancel buttons
     # Renders a primary button, clicking it will close the toast.
     action: ToastAction | None
 
@@ -125,7 +130,6 @@ class ToastProps(NoExtrasAllowedProps):
     # Class name for the toast.
     class_name: str | None
 
-    # XXX: These still do not seem to work Custom style for the toast primary button.
     action_button_styles: Style | None
 
     # Custom style for the toast secondary button.
@@ -137,7 +141,7 @@ class ToastProps(NoExtrasAllowedProps):
     # Function that gets called when the toast disappears automatically after it's timeout (duration` prop).
     on_auto_close: Any | None
 
-    def dict(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+    def dict(self, *args: Any, **kwargs: Any) -> builtins.dict[str, Any]:
         """Convert the object to a dictionary.
 
         Args:
@@ -148,6 +152,9 @@ class ToastProps(NoExtrasAllowedProps):
             The object as a dictionary with ToastAction fields intact.
         """
         d = super().dict(*args, **kwargs)
+        for reflex_name, sonner_name in _TOAST_STYLE_PROP_ALIASES:
+            if reflex_name in d:
+                d[sonner_name] = d.pop(reflex_name)
         # Keep these fields as ToastAction so they can be serialized specially
         if "action" in d:
             d["action"] = self.action
@@ -171,7 +178,7 @@ class ToastProps(NoExtrasAllowedProps):
 class Toaster(Component):
     """A Toaster Component for displaying toast notifications."""
 
-    library: str | None = "sonner@2.0.7"
+    library: str | None = "sonner@2.0.8"
 
     tag = "Toaster"
 
@@ -201,8 +208,8 @@ class Toaster(Component):
 
     dir: Var[str] = field(doc="directionality of the toast (default: ltr)")
 
-    hotkey: Var[str] = field(
-        doc="Keyboard shortcut that will move focus to the toaster area."
+    hotkey: Var[list[str]] = field(
+        doc='Keyboard shortcut that will move focus to the toaster area, as a list of KeyboardEvent modifier properties and key codes (default: ["altKey", "KeyT"]).'
     )
 
     invert: Var[bool] = field(doc="Dark toasts in light mode and vice versa.")
@@ -369,19 +376,8 @@ class Toaster(Component):
         Returns:
             The toast dismiss event.
         """
-        dismiss_var_data = None
-
-        if isinstance(id, Var):
-            dismiss = f"{toast_ref}.dismiss({id!s})"
-            dismiss_var_data = id._get_all_var_data()
-        elif isinstance(id, str):
-            dismiss = f"{toast_ref}.dismiss('{id}')"
-        else:
-            dismiss = f"{toast_ref}.dismiss()"
-        dismiss_action = Var(
-            _js_expr=dismiss, _var_data=VarData.merge(dismiss_var_data)
-        )
-        return run_script(dismiss_action)
+        dismiss = ObjectVar.__getattr__(toast_ref.to(dict), "dismiss").to(FunctionVar)
+        return run_script(dismiss.call() if id is None else dismiss.call(id))
 
     @classmethod
     def create(cls, *children: Any, **props: Any) -> Component:

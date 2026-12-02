@@ -1,3 +1,38 @@
+## v1.1.2 (2026-11-11)
+
+### Bug Fixes
+
+- Fix `rx.icon` with a Var tag rendering blank for digit-x-digit icons such as `grid_2x_2`, `grid_2x_2_check` and `grid_3x_3`. ([#7674](https://github.com/reflex-dev/reflex/issues/7674))
+
+
+## v1.1.1 (2026-10-26)
+
+### Bug Fixes
+
+- Preserve imports required by icon props and expose the correct Lucide module through `import_var`. ([#7604](https://github.com/reflex-dev/reflex/issues/7604))
+
+
+## v1.1.0 (2026-10-08)
+
+### Breaking Changes
+
+- Require Python 3.11 or newer; Python 3.10 is no longer supported. ([#7449](https://github.com/reflex-dev/reflex/issues/7449))
+
+
+## v1.0.4 (2026-08-28)
+
+### Miscellaneous
+
+- Internal logging migrated from the legacy console helpers to standard python `logging` per-module loggers. ([#6864](https://github.com/reflex-dev/reflex/issues/6864))
+
+
+## v1.0.3 (2026-08-04)
+
+### Miscellaneous
+
+- Bumped `lucide-react` 1.14.0 → 1.26.0, adding 46 new icons. ([#6678](https://github.com/reflex-dev/reflex/issues/6678))
+
+
 ## v1.0.2 (2026-06-10)
 
 ### Bug Fixes

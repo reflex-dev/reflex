@@ -1,13 +1,16 @@
 """Tailwind CSS configuration types for Reflex plugins."""
 
 import dataclasses
+import logging
 from collections.abc import Mapping
 from copy import deepcopy
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
-from typing_extensions import NotRequired, Unpack
+from typing_extensions import Unpack
 
 from .base import Plugin as PluginBase
+
+logger = logging.getLogger(__name__)
 
 TailwindPluginImport = TypedDict(
     "TailwindPluginImport",
@@ -158,7 +161,7 @@ export default {{
     theme: {json.dumps(theme or {})},
     {f"darkMode: {json.dumps(dark_mode)}," if dark_mode is not None else ""}
     {f"corePlugins: {json.dumps(core_plugins)}," if core_plugins is not None else ""}
-    {f"importants: {json.dumps(important)}," if important is not None else ""}
+    {f"important: {json.dumps(important)}," if important is not None else ""}
     {f"prefix: {json.dumps(prefix)}," if prefix is not None else ""}
     {f"separator: {json.dumps(separator)}," if separator is not None else ""}
     {f"presets: [{', '.join(f'preset{i}' for i in range(1, len(presets) + 1))}]," if presets else ""}
@@ -174,7 +177,7 @@ class TailwindPlugin(PluginBase):
     config: TailwindConfig = dataclasses.field(
         default_factory=lambda: TailwindConfig(
             plugins=[
-                "@tailwindcss/typography@0.5.19",
+                "@tailwindcss/typography@0.5.20",
             ],
         )
     )
@@ -206,9 +209,7 @@ class TailwindPlugin(PluginBase):
         rxconfig_config = getattr(get_config(), "tailwind", None)
 
         if rxconfig_config is not None and rxconfig_config != self.config:
-            from reflex_base.utils import console
-
-            console.warn(
+            logger.warning(
                 "It seems you have provided a tailwind configuration in your call to `rx.Config`."
                 f" You should provide the configuration as an argument to `rx.plugins.{self.__class__.__name__}()` instead."
             )

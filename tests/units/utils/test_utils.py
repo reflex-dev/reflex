@@ -1,9 +1,9 @@
+import logging
 import os
 import typing
 from collections.abc import Mapping, Sequence
-from functools import cached_property
 from pathlib import Path
-from typing import Any, ClassVar, List, Literal, NoReturn  # noqa: UP035
+from typing import Any, List, Literal, NoReturn  # noqa: UP035
 
 import pytest
 from packaging import version
@@ -14,6 +14,7 @@ from reflex_base.utils.exceptions import ReflexError, SystemPackageMissingError
 from reflex_base.vars.base import Var
 
 from reflex.environment import environment
+from reflex.plugins import RadixThemesPlugin
 from reflex.state import BaseState
 from reflex.utils import exec as utils_exec
 from reflex.utils import frontend_skeleton, js_runtimes, prerequisites, templates, types
@@ -227,53 +228,6 @@ def test_remove_existing_bun_installation(mocker: MockerFixture):
     rm.assert_called_once()
 
 
-@pytest.fixture
-def test_backend_variable_cls():
-    class TestBackendVariable(BaseState):
-        """Test backend variable."""
-
-        _classvar: ClassVar[int] = 0
-        _hidden: int = 0
-        not_hidden: int = 0
-        __dunderattr__: int = 0
-
-        @classmethod
-        def _class_method(cls):
-            pass
-
-        def _hidden_method(self):
-            pass
-
-        @property
-        def _hidden_property(self):
-            pass
-
-        @cached_property
-        def _cached_hidden_property(self):
-            pass
-
-    return TestBackendVariable
-
-
-@pytest.mark.parametrize(
-    ("input", "output"),
-    [
-        ("_classvar", False),
-        ("_class_method", False),
-        ("_hidden_method", False),
-        ("_hidden", True),
-        ("not_hidden", False),
-        ("__dundermethod__", False),
-        ("_hidden_property", False),
-        ("_cached_hidden_property", False),
-    ],
-)
-def test_is_backend_base_variable(
-    test_backend_variable_cls: type[BaseState], input: str, output: bool
-):
-    assert types.is_backend_base_variable(input, test_backend_variable_cls) == output
-
-
 @pytest.mark.parametrize(
     ("cls", "cls_check", "expected"),
     [
@@ -361,6 +315,196 @@ def test_create_config_e2e(tmp_working_dir):
     exec((tmp_working_dir / constants.Config.FILE).read_text(), eval_globals)
     config = eval_globals["config"]
     assert config.app_name == app_name
+    # The default template must declare RadixThemesPlugin explicitly. The blank
+    # app renders Radix Themes components, so without an explicit plugin the
+    # compiler falls back to implicit enablement and emits a deprecation warning
+    # on the first `reflex run` of a freshly scaffolded app (issue #6483).
+    assert any(isinstance(plugin, RadixThemesPlugin) for plugin in config.plugins)
+
+
+def test_initialize_app_directory_keeps_existing_files(
+    tmp_working_dir, tmp_path, caplog: pytest.LogCaptureFixture
+):
+    """A template is added beside what the directory already holds.
+
+    Args:
+        tmp_working_dir: a new directory that is the current working directory
+            for the duration of the test.
+        tmp_path: pytest tmp_path fixture, which holds the template.
+        caplog: The log capture fixture.
+    """
+    template = tmp_path / "template"
+    (template / "code").mkdir(parents=True)
+    (template / "code" / "__init__.py").write_text("")
+    (template / "code" / "tmpl.py").write_text("from tmpl import x\n")
+    (template / "assets").mkdir()
+    (template / "assets" / "favicon.ico").write_bytes(b"template icon")
+    (template / "assets" / "new.png").write_bytes(b"new")
+    (template / "README.md").write_text("template readme")
+    (template / "requirements.txt").write_text("template requirements")
+
+    (tmp_working_dir / "assets").mkdir()
+    (tmp_working_dir / "assets" / "favicon.ico").write_bytes(b"my icon")
+    (tmp_working_dir / "assets" / "logo.png").write_bytes(b"logo")
+    (tmp_working_dir / "README.md").write_text("my readme")
+    (tmp_working_dir / "code").mkdir()
+    (tmp_working_dir / "code" / "notes.txt").write_text("notes")
+
+    templates.initialize_app_directory(
+        "shop",
+        template_name="tmpl",
+        template_code_dir_name="code",
+        template_dir=template,
+    )
+
+    assert {p.name: p.read_bytes() for p in (tmp_working_dir / "assets").iterdir()} == {
+        "favicon.ico": b"my icon",
+        "logo.png": b"logo",
+        "new.png": b"new",
+    }
+    assert (tmp_working_dir / "README.md").read_text() == "my readme"
+    assert (tmp_working_dir / "requirements.txt").read_text() == "template requirements"
+    assert sorted(
+        r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
+    ) == [
+        "Kept the existing README.md; the template's copy was not written.",
+        f"Kept the existing {Path('assets', 'favicon.ico')}; the template's copy was not written.",
+    ]
+    assert [p.name for p in (tmp_working_dir / "code").iterdir()] == ["notes.txt"]
+    assert {p.name: p.read_text() for p in (tmp_working_dir / "shop").iterdir()} == {
+        "__init__.py": "",
+        "shop.py": "from shop import x\n",
+    }
+
+
+def test_initialize_app_directory_keeps_a_clashing_file_or_folder(
+    tmp_working_dir, tmp_path, caplog: pytest.LogCaptureFixture
+):
+    """A file in a template folder's place, or the reverse, is kept and init finishes.
+
+    Args:
+        tmp_working_dir: a new directory that is the current working directory
+            for the duration of the test.
+        tmp_path: pytest tmp_path fixture, which holds the template.
+        caplog: The log capture fixture.
+    """
+    template = tmp_path / "template"
+    (template / "code").mkdir(parents=True)
+    (template / "code" / "__init__.py").write_text("")
+    (template / "code" / "tmpl.py").write_text("from tmpl import x\n")
+    (template / "assets" / "icons").mkdir(parents=True)
+    (template / "assets" / "icons" / "a.svg").write_text("template icon")
+    (template / "assets" / "favicon.ico").write_text("template icon")
+    (template / "docs").mkdir()
+    (template / "docs" / "index.md").write_text("template docs")
+    (template / "README.md").write_text("template readme")
+
+    (tmp_working_dir / "assets").mkdir()
+    (tmp_working_dir / "assets" / "icons").write_text("my file")
+    (tmp_working_dir / "docs").write_text("my file")
+    (tmp_working_dir / "README.md").mkdir()
+
+    templates.initialize_app_directory(
+        "shop",
+        template_name="tmpl",
+        template_code_dir_name="code",
+        template_dir=template,
+    )
+
+    assert {p.name: p.read_text() for p in (tmp_working_dir / "assets").iterdir()} == {
+        "icons": "my file",
+        "favicon.ico": "template icon",
+    }
+    assert (tmp_working_dir / "docs").read_text() == "my file"
+    assert list((tmp_working_dir / "README.md").iterdir()) == []
+    assert sorted(
+        r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
+    ) == [
+        "Kept the existing README.md; the template's copy was not written.",
+        f"Kept the existing {Path('assets', 'icons')}; the template's copy was not written.",
+        "Kept the existing docs; the template's copy was not written.",
+    ]
+    assert {p.name: p.read_text() for p in (tmp_working_dir / "shop").iterdir()} == {
+        "__init__.py": "",
+        "shop.py": "from shop import x\n",
+    }
+
+
+def test_initialize_app_directory_uses_the_template_lockfile(tmp_working_dir, tmp_path):
+    """The template's lockfile replaces the one init wrote for the bare frontend.
+
+    Args:
+        tmp_working_dir: a new directory that is the current working directory
+            for the duration of the test.
+        tmp_path: pytest tmp_path fixture, which holds the template.
+    """
+    template = tmp_path / "template"
+    (template / "code").mkdir(parents=True)
+    (template / "code" / "tmpl.py").write_text("")
+    (template / constants.Bun.ROOT_LOCKFILE_DIR).mkdir()
+    (template / constants.Bun.ROOT_LOCKFILE_DIR / "package.json").write_text("template")
+    (template / constants.Bun.ROOT_LOCKFILE_DIR / "bun.lock").write_text("template")
+    (tmp_working_dir / constants.Bun.ROOT_LOCKFILE_DIR).mkdir()
+    (tmp_working_dir / constants.Bun.ROOT_LOCKFILE_DIR / "package.json").write_text(
+        "generated"
+    )
+
+    templates.initialize_app_directory(
+        "shop",
+        template_name="tmpl",
+        template_code_dir_name="code",
+        template_dir=template,
+    )
+
+    lockfile_dir = tmp_working_dir / constants.Bun.ROOT_LOCKFILE_DIR
+    assert {p.name: p.read_text() for p in lockfile_dir.iterdir()} == {
+        "package.json": "template",
+        "bun.lock": "template",
+    }
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("app_name", ["assets", "Assets", "readme"])
+def test_initialize_app_directory_named_like_a_template_entry(
+    tmp_working_dir, tmp_path, mocker: MockerFixture, app_name: str, reverse: bool
+):
+    """An app named like a template entry gets only its code there, in either order.
+
+    Args:
+        tmp_working_dir: a new directory that is the current working directory
+            for the duration of the test.
+        tmp_path: pytest tmp_path fixture, which holds the template.
+        mocker: Mocker object.
+        app_name: the app's name, which may match a template entry on this file system.
+        reverse: whether the template's entries are listed in reverse order.
+    """
+    template = tmp_path / "template"
+    (template / "code").mkdir(parents=True)
+    (template / "code" / "__init__.py").write_text("")
+    (template / "code" / "tmpl.py").write_text("from tmpl import x\n")
+    (template / "assets").mkdir()
+    (template / "assets" / "favicon.ico").write_bytes(b"\xa8 not text")
+    (template / "README").write_text("template readme")
+
+    iterdir = Path.iterdir
+
+    def ordered_iterdir(self: Path):
+        entries = list(iterdir(self))
+        return iter(sorted(entries, reverse=reverse) if self == template else entries)
+
+    mocker.patch.object(Path, "iterdir", ordered_iterdir)
+
+    templates.initialize_app_directory(
+        app_name,
+        template_name="tmpl",
+        template_code_dir_name="code",
+        template_dir=template,
+    )
+
+    assert {p.name: p.read_text() for p in (tmp_working_dir / app_name).iterdir()} == {
+        "__init__.py": "",
+        f"{app_name}.py": f"from {app_name} import x\n",
+    }
 
 
 class DataFrame:
@@ -528,20 +672,20 @@ def test_initialize_agents_md_refreshes_managed_section(tmp_path, mocker):
     )
 
 
-def test_initialize_agents_md_warns_on_fetch_failure(tmp_path, mocker):
+def test_initialize_agents_md_warns_on_fetch_failure(tmp_path, mocker, caplog):
     """Test that a failed fetch warns without writing AGENTS.md or the bridge."""
-    import httpx
+    import httpx2
 
     agents_file = tmp_path / "AGENTS.md"
     claude_file = tmp_path / "CLAUDE.md"
-    mocker.patch("reflex.utils.net.get", side_effect=httpx.ConnectError("boom"))
-    warn = mocker.patch("reflex.utils.console.warn")
+    mocker.patch("reflex.utils.net.get", side_effect=httpx2.ConnectError("boom"))
 
     frontend_skeleton.initialize_agents_md(
         agents_file=agents_file, claude_file=claude_file
     )
 
-    warn.assert_called_once()
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
     assert not agents_file.exists()
     assert not claude_file.exists()
 
@@ -780,7 +924,7 @@ def test_output_system_info(mocker: MockerFixture):
     This test makes no assertions about the output, other than it executes
     without crashing.
     """
-    mocker.patch("reflex_base.utils.console._LOG_LEVEL", constants.LogLevel.DEBUG)
+    mocker.patch("reflex_base.utils.log._log_level", constants.LogLevel.DEBUG)
     utils_exec.output_system_info()
 
 
@@ -815,3 +959,194 @@ def test_is_prod_mode() -> None:
     assert utils_exec.is_prod_mode()
     environment.REFLEX_ENV_MODE.set(None)
     assert not utils_exec.is_prod_mode()
+
+
+def test_preview_env_is_not_prod_mode() -> None:
+    """Preview is a development mode, so is_prod_mode must stay False."""
+    environment.REFLEX_ENV_MODE.set(constants.Env.PREVIEW)
+    try:
+        assert not utils_exec.is_prod_mode()
+    finally:
+        environment.REFLEX_ENV_MODE.set(None)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("dev", constants.Env.DEV),
+        ("preview", constants.Env.PREVIEW),
+        ("prod", constants.Env.PROD),
+    ],
+)
+def test_env_enum_roundtrip(value: str, expected: constants.Env) -> None:
+    """Each env string maps to the matching Env member (used by the run CLI)."""
+    assert constants.Env(value) is expected
+
+
+@pytest.mark.parametrize("minify", [True, False])
+def test_vite_config_template_minify(minify: bool) -> None:
+    """The vite config template emits the requested build.minify value."""
+    from reflex.compiler import templates as compiler_templates
+
+    config = compiler_templates.vite_config_template(
+        base="/",
+        hmr=True,
+        force_full_reload=False,
+        experimental_hmr=False,
+        sourcemap=False,
+        minify=minify,
+    )
+    expected = "true" if minify else "false"
+    assert f"minify: {expected}," in config
+    # CSS minification follows the JS minify flag.
+    assert f"cssMinify: {expected}," in config
+
+
+def test_vite_config_template_valid_rolldown_options() -> None:
+    """The vite config only emits options accepted by rolldown-vite.
+
+    rolldown-vite rejects `rollupOptions.jsx` ("Invalid input options") and
+    deprecates `output.advancedChunks` in favor of `output.codeSplitting`
+    (same shape), so the template must emit neither legacy option while
+    keeping the reflex-env chunk group.
+    """
+    from reflex.compiler import templates as compiler_templates
+
+    config = compiler_templates.vite_config_template(
+        base="/",
+        hmr=True,
+        force_full_reload=False,
+        experimental_hmr=False,
+        sourcemap=False,
+    )
+    assert "jsx: {}" not in config
+    assert "advancedChunks" not in config
+    assert "codeSplitting: {" in config
+    assert 'name: "reflex-env",' in config
+
+
+def test_vite_config_template_pins_preview_host() -> None:
+    """The vite config pins the preview server to an IPv4 loopback address.
+
+    react-router prerenders by fetching pages from a `vite preview` server;
+    without a pinned host, the bound socket and the fetched `localhost` URL
+    can resolve to different address families and refuse the connection.
+    """
+    from reflex.compiler import templates as compiler_templates
+
+    config = compiler_templates.vite_config_template(
+        base="/",
+        hmr=True,
+        force_full_reload=False,
+        experimental_hmr=False,
+        sourcemap=False,
+    )
+    assert "preview: {" in config
+    assert 'host: "127.0.0.1",' in config
+
+
+def test_vite_config_template_imports_plugin_with_extension() -> None:
+    """Local plugin imports carry a file extension.
+
+    Vite's native config loader (planned to become the default) cannot resolve
+    extensionless relative imports and warns about them today.
+    """
+    from reflex.compiler import templates as compiler_templates
+
+    config = compiler_templates.vite_config_template(
+        base="/",
+        hmr=True,
+        force_full_reload=False,
+        experimental_hmr=False,
+        sourcemap=False,
+    )
+    assert 'from "./vite-plugin-safari-cachebust.js"' in config
+
+
+def test_vite_config_template_filters_react_dom_server_resolve_hook() -> None:
+    """The react-dom/server resolveId hook declares a hook filter.
+
+    Without a filter, rolldown calls the hook for every import in the module
+    graph, which dominates build time on large apps.
+    """
+    from reflex.compiler import templates as compiler_templates
+
+    config = compiler_templates.vite_config_template(
+        base="/",
+        hmr=True,
+        force_full_reload=False,
+        experimental_hmr=False,
+        sourcemap=False,
+    )
+    assert "filter: { id: /react-dom\\/server/ }," in config
+    assert "handler(source, importer) {" in config
+
+
+@pytest.mark.parametrize("minify", [True, False])
+def test_compile_vite_config_reads_minify_env(
+    minify: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """_compile_vite_config threads the VITE_MINIFY env var into the template."""
+    monkeypatch.setenv(environment.VITE_MINIFY.name, "true" if minify else "false")
+    config = frontend_skeleton._compile_vite_config(prerequisites.get_config())
+    assert f"minify: {'true' if minify else 'false'}," in config
+
+
+@pytest.mark.parametrize("prod_react", [True, False])
+def test_vite_config_template_prod_react(prod_react: bool) -> None:
+    """REFLEX_DEV_PROD_REACT swaps the browser's prebundled React for production.
+
+    The swap lives in an optimizer-only plugin (never `resolve.alias`, which
+    would stop Vite externalizing React for SSR), compiles JSX with the non-dev
+    runtime, and changes the optimizer cache key via a define.
+    """
+    from reflex.compiler import templates as compiler_templates
+
+    config = compiler_templates.vite_config_template(
+        base="/",
+        hmr=True,
+        force_full_reload=prod_react,
+        experimental_hmr=False,
+        sourcemap=False,
+        prod_react=prod_react,
+    )
+    markers = (
+        "function prodReactPrebundle() {",
+        "plugins: [prodReactPrebundle()],",
+        'transform: { define: { "process.env.REFLEX_DEV_PROD_REACT": \'"1"\' } },',
+        "jsx: { development: false },",
+        '"react-dom/client": path.join(reactDomRoot, "cjs/react-dom-client.production.js"),',
+        'packageRoot("scheduler", path.join(reactDomRoot, "package.json"))',
+    )
+    for marker in markers:
+        assert (marker in config) is prod_react, marker
+    assert "customResolver" not in config
+    assert ("[fullReload()]" in config) is prod_react
+
+
+@pytest.mark.parametrize("warmup_routes", [True, False])
+def test_vite_config_template_warmup_routes(warmup_routes: bool) -> None:
+    """REFLEX_VITE_WARMUP_ROUTES pre-transforms route modules at server start."""
+    from reflex.compiler import templates as compiler_templates
+
+    config = compiler_templates.vite_config_template(
+        base="/",
+        hmr=True,
+        force_full_reload=False,
+        experimental_hmr=False,
+        sourcemap=False,
+        warmup_routes=warmup_routes,
+    )
+    assert ('clientFiles: ["./app/routes/**/*.jsx"],' in config) is warmup_routes
+
+
+def test_compile_vite_config_prod_react_forces_full_reload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Production React cannot be hot-patched, so the env var also forces full reloads."""
+    from reflex_base.config import get_config
+
+    monkeypatch.setenv(environment.REFLEX_DEV_PROD_REACT.name, "true")
+    config = frontend_skeleton._compile_vite_config(get_config())
+    assert "plugins: [prodReactPrebundle()]," in config
+    assert "[fullReload()]" in config

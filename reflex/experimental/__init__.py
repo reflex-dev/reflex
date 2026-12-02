@@ -1,10 +1,10 @@
 """Namespace for experimental features."""
 
+import logging
 from types import SimpleNamespace
 from typing import Any
 
 from reflex_base.components.memo import memo as _memo
-from reflex_base.utils.console import warn
 from reflex_base.vars.hybrid_property import hybrid_property as hybrid_property
 from reflex_components_code.shiki_code_block import code_block as code_block
 
@@ -12,6 +12,9 @@ from reflex.utils.misc import run_in_thread
 
 from . import hooks as hooks
 from .client_state import ClientStateVar as ClientStateVar
+from .client_state import client_state as _legacy_client_state
+
+logger = logging.getLogger(__name__)
 
 
 class ExperimentalNamespace(SimpleNamespace):
@@ -26,9 +29,9 @@ class ExperimentalNamespace(SimpleNamespace):
         Returns:
             The attribute.
         """
-        warn(
+        logger.warning(
             "`rx._x` contains experimental features and might be removed at any time in the future.",
-            dedupe=True,
+            extra={"dedupe": True},
         )
         return super().__getattribute__(item)
 
@@ -62,14 +65,14 @@ class ExperimentalNamespace(SimpleNamespace):
         Args:
             component_name: name of the component.
         """
-        warn(
+        logger.warning(
             f"`rx._x.{component_name}` was promoted to `rx.{component_name}`.",
-            dedupe=True,
+            extra={"dedupe": True},
         )
 
 
 _x = ExperimentalNamespace(
-    client_state=ClientStateVar.create,
+    client_state=_legacy_client_state,
     hooks=hooks,
     code_block=code_block,
     hybrid_property=hybrid_property,

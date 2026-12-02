@@ -1,20 +1,34 @@
 """Test fixtures."""
 
+import collections
+import dataclasses
+import enum
+import io
 import platform
+import sys
 import traceback
 import uuid
 from collections.abc import AsyncGenerator, Generator, Mapping
-from copy import deepcopy
+from pathlib import Path
+from types import ModuleType
 from typing import Any
 from unittest import mock
 
 import pytest
 import pytest_asyncio
+from opentelemetry import trace
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from reflex_base import otel
 from reflex_base.components.memo import MEMOS
 from reflex_base.event import Event, EventSpec
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
 from reflex_base.registry import RegistrationContext
+from reflex_base.utils import log
 
 from reflex.app import App
 from reflex.istate.manager import StateManager
@@ -27,6 +41,58 @@ from reflex.utils import prerequisites
 from tests.units.mock_redis import mock_redis
 
 from .states.upload import SubUploadState, UploadState
+
+
+@pytest.fixture(autouse=True)
+def _isolate_app_in_context() -> Generator[None, None, None]:
+    """Reset the App slot on the active RegistrationContext between tests.
+
+    A RegistrationContext can only host one App instance, but unit tests
+    repeatedly instantiate `rx.App`, so we clear `_app` around each test
+    while keeping other registrations shared (matching prior behavior).
+
+    Yields:
+        None.
+    """
+    ctx = RegistrationContext.ensure_context()
+    object.__setattr__(ctx, "_app", None)
+    yield
+    object.__setattr__(ctx, "_app", None)
+
+
+@pytest.fixture(autouse=True)
+def _session_token_compatibility_mode() -> Generator[None, None, None]:
+    """Run unit tests in the session mode that allows tokens without a session.
+
+    Most unit tests address state with a plain token and no browser session,
+    which the default enforce mode rejects. Tests of session ownership set the
+    mode that they cover. The patch is local to this fixture: the shared
+    ``monkeypatch`` fixture here would change the teardown order of every test.
+
+    Yields:
+        Control while the mode is set.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("REFLEX_SESSION_TOKEN_MODE", "warn")
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _isolate_managed_logging() -> Generator[None, None, None]:
+    """Run each test outside managed logging and detach the sinks it attached.
+
+    Invoking the reflex CLI in-process enables managed logging for the whole
+    process, so without this every later test would inherit it. A private
+    MonkeyPatch, rather than the ``monkeypatch`` fixture, leaves the teardown
+    order of other autouse fixtures unchanged.
+
+    Yields:
+        None.
+    """
+    with pytest.MonkeyPatch.context() as mp:
+        mp.delenv(log._MANAGED_ENV_VAR, raising=False)
+        yield
+        log._reset()
 
 
 @pytest.fixture
@@ -214,6 +280,36 @@ def token() -> str:
 
 
 @pytest.fixture
+def app_classes_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """Create a throwaway module of app classes that a stored state can pickle.
+
+    Tests break the module (remove it, delete a class, change a class) to
+    simulate a deploy that changes classes held in a stored state.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+
+    Returns:
+        The module, registered in sys.modules, with Entry, Color and Point.
+    """
+    module = ModuleType("_reflex_test_app_classes")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+
+    @dataclasses.dataclass
+    class Entry:
+        name: str
+
+    Entry.__module__ = module.__name__
+    Entry.__qualname__ = "Entry"
+    module.Entry = Entry  # pyright: ignore[reportAttributeAccessIssue]
+    module.Color = enum.Enum(  # pyright: ignore[reportAttributeAccessIssue]
+        "Color", {"RED": "red", "BLUE": "blue"}, module=module.__name__
+    )
+    module.Point = collections.namedtuple("Point", "x y", module=module.__name__)  # pyright: ignore[reportAttributeAccessIssue]
+    return module
+
+
+@pytest.fixture
 def model_registry() -> Generator[type[ModelRegistry], None, None]:
     """Create a model registry.
 
@@ -224,9 +320,7 @@ def model_registry() -> Generator[type[ModelRegistry], None, None]:
     ModelRegistry._metadata = None
 
 
-@pytest_asyncio.fixture(
-    loop_scope="function", scope="function", params=["in_process", "disk", "redis"]
-)
+@pytest_asyncio.fixture(loop_scope="function", params=["in_process", "disk", "redis"])
 async def state_manager(
     request: pytest.FixtureRequest, mock_root_event_context: EventContext
 ) -> AsyncGenerator[StateManager, None]:
@@ -239,8 +333,13 @@ async def state_manager(
     Yields:
         A state manager instance
     """
-    state_manager = StateManager.create()
     if request.param == "redis":
+        # Only construct the configured manager for the redis param. When
+        # REFLEX_REDIS_URL is set, `StateManager.create()` returns a live
+        # StateManagerRedis that starts a `_lock_task`, so building one for the
+        # other params would orphan that task: it is replaced below and never
+        # closed, and then blocks event-loop teardown.
+        state_manager = StateManager.create()
         if not isinstance(state_manager, StateManagerRedis):
             state_manager = StateManagerRedis(redis=mock_redis())
     elif request.param == "disk":
@@ -289,6 +388,9 @@ def mock_base_state_event_processor_obj(
         A fresh BaseState event processor.
     """
     monkeypatch.setattr(BaseStateEventProcessor, "_rehydrate", mock.AsyncMock())
+    monkeypatch.setattr(
+        BaseStateEventProcessor, "_rehydrate_snapshot", mock.AsyncMock()
+    )
 
     def handle_backend_exception(ex: Exception) -> None:
         formatted_exc = "\n".join(traceback.format_exception(ex))
@@ -465,13 +567,29 @@ def forked_registration_context() -> Generator[RegistrationContext, None, None]:
     """Fork the registration context and attach it.
 
     Sets the forked context as the current registration context for the duration
-    of the test, then resets it afterwards.
+    of the test, then resets it afterwards. A state defined in the fork also
+    registers its dependencies on the classes of the states it reads, which
+    outlive the fork, so their dependency tracking is restored as well.
 
     Yields:
         The forked RegistrationContext.
     """
-    with deepcopy(RegistrationContext.get()) as ctx:
+    context = RegistrationContext.get()
+    tracking = [
+        (
+            state,
+            {var: set(deps) for var, deps in state._var_dependencies.items()},
+            set(state._potentially_dirty_states),
+            set(state._always_dirty_substates),
+        )
+        for state in context.base_states.values()
+    ]
+    with context.fork() as ctx:
         yield ctx
+    for state, var_dependencies, potentially_dirty, always_dirty in tracking:
+        state._var_dependencies = var_dependencies
+        state._potentially_dirty_states = potentially_dirty
+        state._always_dirty_substates = always_dirty
 
 
 @pytest.fixture
@@ -501,3 +619,116 @@ def preserve_memo_registries():
     finally:
         MEMOS.clear()
         MEMOS.update(memos)
+
+
+@pytest.fixture
+def otel_sdk() -> Generator[
+    tuple[InMemorySpanExporter, InMemoryMetricReader], None, None
+]:
+    """Enable the reflex_base.otel trace points and metrics against in-memory sinks.
+
+    Yields:
+        The span exporter and the metric reader.
+    """
+    exporter = InMemorySpanExporter()
+    tracer_provider = TracerProvider()
+    tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
+    reader = InMemoryMetricReader()
+    otel.enable(
+        tracer_provider=tracer_provider,
+        meter_provider=MeterProvider(metric_readers=[reader]),
+    )
+    try:
+        yield exporter, reader
+    finally:
+        otel.disable()
+
+
+@pytest.fixture
+def otel_exporter(otel_sdk) -> InMemorySpanExporter:
+    """The in-memory span exporter of the enabled otel_sdk.
+
+    Args:
+        otel_sdk: The enabled sinks.
+
+    Returns:
+        The span exporter.
+    """
+    return otel_sdk[0]
+
+
+@pytest.fixture
+def otel_metrics(otel_sdk) -> InMemoryMetricReader:
+    """The in-memory metric reader of the enabled otel_sdk.
+
+    Args:
+        otel_sdk: The enabled sinks.
+
+    Returns:
+        The metric reader.
+    """
+    return otel_sdk[1]
+
+
+def active_tracer() -> trace.Tracer:
+    """The tracer bound by the enabled otel_sdk fixture.
+
+    Returns:
+        The tracer.
+    """
+    return otel._tracer
+
+
+def metric_points(reader: InMemoryMetricReader, name: str) -> list:
+    """Collect the data points recorded for one metric.
+
+    Args:
+        reader: The in-memory reader to collect from.
+        name: The metric name.
+
+    Returns:
+        The data points, in recording order.
+    """
+    data = reader.get_metrics_data()
+    assert data is not None
+    return [
+        point
+        for rm in data.resource_metrics
+        for sm in rm.scope_metrics
+        for metric in sm.metrics
+        if metric.name == name
+        for point in metric.data.data_points
+    ]
+
+
+@pytest.fixture
+def windows_text_io(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give text-mode file access the defaults of a Windows locale.
+
+    A file opened without an explicit encoding uses ASCII, standing in for a
+    locale such as cp1252 that fails on non-ASCII UTF-8 content, and a write
+    without an explicit newline turns each LF into CRLF.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    path_open = Path.open
+    # UTF-8 mode would resolve a missing encoding to utf-8 before Path.open.
+    monkeypatch.setattr(io, "text_encoding", lambda encoding, *_: encoding or "locale")
+
+    def open_like_windows(
+        self: Path,
+        mode: str = "r",
+        buffering: int = -1,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
+    ):
+        if "b" not in mode:
+            if encoding in (None, "locale"):
+                encoding = "ascii"
+            if newline is None and mode != "r":
+                newline = "\r\n"
+        return path_open(self, mode, buffering, encoding, errors, newline)
+
+    monkeypatch.setattr(Path, "open", open_like_windows)

@@ -2,56 +2,270 @@
 
 from __future__ import annotations
 
+import logging
+import os
+import select
+import signal
+import sys
+import time
+from collections.abc import Callable, Generator
+from contextlib import contextmanager, nullcontext, suppress
+from importlib import import_module
 from importlib.util import find_spec
 from pathlib import Path
-from typing import TYPE_CHECKING
+from types import FrameType
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 import click
 from reflex_base import constants
-from reflex_base.config import get_config
+from reflex_base.config import get_config, reload_config
 from reflex_base.environment import environment
-from reflex_base.utils import console
-from reflex_cli.v2.deployments import hosting_cli
+from reflex_base.session import ensure_secret_key
+from reflex_base.utils import console, log, supervisor
+from reflex_base.utils.process_tree import (
+    descendant_pids,
+    kill_descendants,
+    stop_process_tree,
+)
 
-from reflex.custom_components.custom_components import custom_components_cli
+from reflex.utils.cli_options import log_options
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
+    from typing import Literal
+
+    from click.shell_completion import CompletionItem
     from reflex_base.constants.base import LITERAL_ENV
-    from reflex_cli.constants.base import LogLevel as HostingLogLevel
-
-
-def set_loglevel(ctx: click.Context, self: click.Parameter, value: str | None):
-    """Set the log level.
-
-    Args:
-        ctx: The click context.
-        self: The click command.
-        value: The log level to set.
-    """
-    if value is not None:
-        loglevel = constants.LogLevel.from_string(value)
-        console.set_log_level(loglevel)
 
 
 @click.group
 @click.version_option(constants.Reflex.VERSION, message="%(version)s")
 def cli():
     """Reflex CLI to create, run, and deploy apps."""
+    # The CLI owns log rendering: attach the reflex sinks here and in every
+    # worker subprocess (they inherit the marker through the environment).
+    log.enable_managed_logging()
 
 
-loglevel_option = click.option(
-    "--loglevel",
-    "--log-level",
-    "loglevel",
-    type=click.Choice(
-        [loglevel.value for loglevel in constants.LogLevel],
-        case_sensitive=False,
-    ),
-    is_eager=True,
-    callback=set_loglevel,
-    expose_value=False,
-    help="The log level to use.",
-)
+def raise_missing_package(name: str) -> NoReturn:
+    """Report that the hosting CLI is not installed.
+
+    Args:
+        name: The `reflex` subcommand the user ran.
+
+    Raises:
+        Exit: Always, after reporting what to install.
+    """
+    package = constants.ReflexHostingCLI.MODULE_NAME
+    logger.error(
+        f"`reflex {name}` requires the {package} package, which is not "
+        f"installed.\nInstall it with: pip install {package}"
+    )
+    raise click.exceptions.Exit(1)
+
+
+def _missing_command(name: str) -> click.Command:
+    """Build a stand-in for a cloud command whose package is unusable.
+
+    The stand-in accepts any flags, so the user sees what to install rather than
+    a usage error about an option the real command would have understood.
+
+    Args:
+        name: The command name to register.
+
+    Returns:
+        A command that reports how to install the hosting CLI.
+    """
+    package = constants.ReflexHostingCLI.MODULE_NAME
+
+    @click.command(
+        name=name,
+        context_settings={"ignore_unknown_options": True},
+        help=f"Requires the {package} package.",
+    )
+    @click.argument("args", nargs=-1, type=click.UNPROCESSED)
+    def placeholder(args: tuple[str, ...]):
+        raise_missing_package(name)
+
+    return placeholder
+
+
+def _as_click_command(command: object) -> click.Command:
+    """Convert an optional Typer command tree to a Click command.
+
+    Args:
+        command: The command object exported by the hosting CLI.
+
+    Returns:
+        A Click-compatible command.
+    """
+    if find_spec("typer") and find_spec("typer.main"):
+        import typer  # pyright: ignore[reportMissingImports]
+
+        if isinstance(command, typer.Typer):
+            # typer >=0.27 vendors click, so its commands are structurally but
+            # not nominally click commands.
+            return cast("click.Command", typer.main.get_command(command))
+    return cast("click.Command", command)
+
+
+class _LazyCommand(click.Command):
+    """A lightweight command placeholder that imports its implementation on use."""
+
+    def __getattribute__(self, name: str) -> Any:
+        """Resolve public command metadata when it is read directly.
+
+        Returns:
+            The requested proxy or resolved-command attribute.
+        """
+        if name in ("callback", "no_args_is_help", "params"):
+            attributes = object.__getattribute__(self, "__dict__")
+            if "_import_path" in attributes:
+                command = object.__getattribute__(self, "_resolve")()
+                return getattr(command, name)
+        return super().__getattribute__(name)
+
+    def __init__(
+        self,
+        name: str,
+        import_path: str,
+        *,
+        help: str,
+        optional: bool = False,
+        convert_typer: bool = False,
+    ) -> None:
+        """Initialize a lazy command.
+
+        Args:
+            name: The command name exposed by the parent group.
+            import_path: The ``module:attribute`` containing the real command.
+            help: The short help rendered by the parent without importing it.
+            optional: Whether an import failure should produce an install hint.
+            convert_typer: Whether to adapt a Typer command tree to Click.
+        """
+        if optional:
+            module_name = import_path.split(":", 1)[0]
+            try:
+                module_available = find_spec(module_name) is not None
+            except (AttributeError, ImportError, ValueError):
+                module_available = False
+            if not module_available:
+                help = f"Requires the {constants.ReflexHostingCLI.MODULE_NAME} package."
+        super().__init__(name=name, help=help)
+        self._import_path = import_path
+        self._optional = optional
+        self._convert_typer = convert_typer
+        self._resolved_command: click.Command | None = None
+
+    def _resolve(self) -> click.Command:
+        """Import and cache the real command implementation.
+
+        Returns:
+            The resolved command.
+        """
+        if self._resolved_command is not None:
+            return self._resolved_command
+
+        module_name, attribute = self._import_path.split(":", 1)
+        try:
+            module = import_module(module_name)
+        except ImportError:
+            if not self._optional:
+                raise
+            command = _missing_command(self.name or attribute)
+        else:
+            try:
+                command = getattr(module, attribute)
+            except AttributeError:
+                if not self._optional:
+                    raise
+                command = _missing_command(self.name or attribute)
+
+        if self._convert_typer:
+            command = _as_click_command(command)
+        self._resolved_command = cast("click.Command", command)
+        return self._resolved_command
+
+    def main(self, *args, **kwargs):
+        """Resolve the command before a direct standalone invocation.
+
+        Returns:
+            The result of the resolved command.
+        """
+        return self._resolve().main(*args, **kwargs)
+
+    def get_help(self, ctx: click.Context) -> str:
+        """Return help from the resolved command.
+
+        Returns:
+            The resolved command's formatted help.
+        """
+        return self._resolve().get_help(ctx)
+
+    def format_help(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
+        """Write help from the resolved command to a formatter."""
+        self._resolve().format_help(ctx, formatter)
+
+    def get_usage(self, ctx: click.Context) -> str:
+        """Return usage from the resolved command.
+
+        Returns:
+            The resolved command's formatted usage.
+        """
+        return self._resolve().get_usage(ctx)
+
+    def format_usage(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
+        """Write usage from the resolved command to a formatter."""
+        self._resolve().format_usage(ctx, formatter)
+
+    def get_params(self, ctx: click.Context) -> list[click.Parameter]:
+        """Return parameters from the resolved command.
+
+        Returns:
+            The resolved command's parameters.
+        """
+        return self._resolve().get_params(ctx)
+
+    def invoke(self, ctx: click.Context):
+        """Invoke the resolved command through Click's public API.
+
+        Returns:
+            The resolved command's callback result.
+        """
+        return self._resolve().invoke(ctx)
+
+    def make_context(
+        self,
+        info_name: str | None,
+        args: list[str],
+        parent: click.Context | None = None,
+        **extra,
+    ) -> click.Context:
+        """Resolve the command before Click parses its arguments.
+
+        Returns:
+            The context created by the resolved command.
+        """
+        return self._resolve().make_context(info_name, args, parent=parent, **extra)
+
+    def shell_complete(
+        self, ctx: click.Context, incomplete: str
+    ) -> list[CompletionItem]:
+        """Resolve the command before completing its arguments.
+
+        Returns:
+            Completion items from the resolved command.
+        """
+        return self._resolve().shell_complete(ctx, incomplete)
+
+    def to_info_dict(self, ctx: click.Context) -> dict[str, object]:
+        """Resolve the command before exporting its metadata.
+
+        Returns:
+            Metadata from the resolved command.
+        """
+        return self._resolve().to_info_dict(ctx)
 
 
 def _init(
@@ -72,17 +286,31 @@ def _init(
         reflex_build_redirect()
         return
 
+    # For an existing app, validate the configured app name rather than the
+    # name of the directory that happens to contain it.
+    if not name and constants.Config.FILE.exists():
+        name = get_config().app_name
+
     # Validate the app name.
     app_name = prerequisites.validate_app_name(name)
+    if not constants.Config.FILE.exists() and os.path.lexists(app_name):
+        # The app's code goes there and init rewrites its imports, so stop
+        # before anything is written.
+        logger.error(
+            f"Cannot initialize {app_name}: {app_name} already exists in this "
+            "directory. Move it aside, or pass --name to choose another app name."
+        )
+        raise SystemExit(1)
+
     console.rule(f"[bold]Initializing {app_name}")
 
     # Check prerequisites.
-    prerequisites.check_latest_package_version(constants.Reflex.MODULE_NAME)
     prerequisites.initialize_reflex_user_directory()
     prerequisites.ensure_reflex_installation_id()
 
     # Set up the web project.
     prerequisites.initialize_frontend_dependencies()
+    prerequisites.check_latest_package_version(constants.Reflex.MODULE_NAME)
 
     # Initialize the app.
     template = templates.initialize_app(app_name, template)
@@ -108,11 +336,14 @@ def _init(
     )
 
     # Finish initializing the app.
-    console.success(f"Initialized {app_name}{template_msg}.{manual_update}{next_steps}")
+    logger.log(
+        log.SUCCESS,
+        f"Initialized {app_name}{template_msg}.{manual_update}{next_steps}",
+    )
 
 
 @cli.command()
-@loglevel_option
+@log_options
 @click.option(
     "--name",
     metavar="APP_NAME",
@@ -157,14 +388,117 @@ def _compile_app(*, avoid_dirty_check: bool = True):
     if exec.should_use_granian() and avoid_dirty_check:
         import concurrent.futures
 
+        exec.set_dev_start_method()
         with concurrent.futures.ProcessPoolExecutor(max_workers=1) as executor:
-            compile_future = executor.submit(app_task, *args, **kwargs)
+            compile_future = executor.submit(
+                _compile_app_worker, app_task, args, kwargs
+            )
             return_result = compile_future.result()
     else:
         return_result = app_task(*args, **kwargs)
 
     if not return_result:
         raise SystemExit(1)
+
+
+def _compile_app_worker(
+    app_task: Callable[..., bool],
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+) -> bool:
+    """Compile an app in a worker and flush telemetry before the worker exits.
+
+    Args:
+        app_task: The app compilation callable.
+        args: Positional arguments for ``app_task``.
+        kwargs: Keyword arguments for ``app_task``.
+
+    Returns:
+        Whether the app compiled successfully.
+    """
+    from reflex_base import otel
+
+    try:
+        return app_task(*args, **kwargs)
+    finally:
+        otel.flush()
+
+
+# Seconds after a stop request in which a repeat is the same request delivered
+# twice; a later repeat forces the exit.
+_REPEAT_IGNORE_SECONDS = 1
+
+# Windows never delivers SIGTERM, but Ctrl-C arrives as SIGINT there too.
+_SHUTDOWN_SIGNALS = (signal.SIGINT, signal.SIGTERM)
+
+
+def _write_stderr_now(message: bytes) -> None:
+    """Write to stderr unless that would block.
+
+    A forced exit must not wait on a pipe nobody reads. On Windows ``select``
+    takes only sockets, so the write is attempted directly there.
+
+    Args:
+        message: The bytes to write.
+    """
+    with suppress(OSError):
+        if sys.platform == "win32" or select.select([], [2], [], 0)[1]:
+            os.write(2, message)
+
+
+@contextmanager
+def _shutdown_signals() -> Generator[Callable[[], None], None, None]:
+    """Turn the first SIGINT or SIGTERM into a clean unwind; force on a later one.
+
+    The first signal raises in the main thread so the run body unwinds into
+    its cleanup. A repeat within ``_REPEAT_IGNORE_SECONDS``, such as the
+    second delivery a terminal Ctrl-C produces next to the one the output
+    supervisor forwards, is ignored so it cannot interrupt that cleanup. A
+    later repeat means the cleanup is stuck: every descendant is killed and
+    the process exits at once (on Windows only the exit: a console Ctrl-C
+    already reached every process on the console). The backend server
+    installs its own handlers while it serves and does not restore these, so
+    the cleanup puts them back.
+
+    Yields:
+        A function the run body calls when its cleanup begins, so a signal
+        arriving only then counts as a repeat.
+    """
+    stopping_at: float | None = None
+    # Everything below this process when the cleanup began. A forced exit
+    # kills these as well: a server whose wrapper exited during the cleanup
+    # is no longer found below this process.
+    tree: list[int] = []
+
+    def begin_cleanup() -> None:
+        nonlocal stopping_at
+        if stopping_at is None:
+            stopping_at = time.monotonic()
+            tree.extend(descendant_pids(os.getpid()))
+        # The backend server installs its own handlers and does not restore them.
+        for sig in _SHUTDOWN_SIGNALS:
+            signal.signal(sig, stop)
+
+    def stop(signum: int, frame: FrameType | None) -> None:
+        if stopping_at is None:
+            begin_cleanup()
+            if signum == signal.SIGINT:
+                raise KeyboardInterrupt
+            raise SystemExit(0)
+        if time.monotonic() - stopping_at < _REPEAT_IGNORE_SECONDS:
+            return
+        # A normal exit would wait for the thread a stuck cleanup blocks, for
+        # example one reading a pipe that a process outside the tree holds open.
+        kill_descendants(os.getpid(), tree)
+        _write_stderr_now(b"Forced exit: the cleanup did not finish.\n")
+        os._exit(128 + signum)
+
+    previous = {sig: signal.signal(sig, stop) for sig in _SHUTDOWN_SIGNALS}
+    try:
+        yield begin_cleanup
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
 
 def _run_dev(
@@ -207,41 +541,120 @@ def _run_dev(
             running_mode.has_backend(),
         ))
 
-    # Start the frontend and backend.
-    with processes.run_concurrently_context(*commands):
-        # In dev mode, run the backend on the main thread.
-        if running_mode.has_backend() and backend_port:
-            exec.run_backend(
-                backend_host,
-                int(backend_port),
-                config.loglevel.subprocess_level(),
-                running_mode.has_frontend(),
-            )
-            # The windows uvicorn bug workaround
-            # https://github.com/reflex-dev/reflex/issues/2335
-            if constants.IS_WINDOWS and exec.frontend_process:
-                # Sends SIGTERM in windows
-                exec.kill(exec.frontend_process.pid)
+    with exec._frontend_process_lock:
+        exec._frontend_shutting_down = False
+        exec.frontend_process = None
+
+    frontend_only = running_mode.has_frontend() and not running_mode.has_backend()
+
+    def stop_frontend() -> None:
+        with exec._frontend_process_lock:
+            exec._frontend_shutting_down = True
+            process, exec.frontend_process = exec.frontend_process, None
+        if process is not None:
+            # The package manager in front of the dev server does not always
+            # pass a signal on, so the whole tree below it is stopped.
+            stop_process_tree(process, timeout=exec._FRONTEND_STOP_TIMEOUT)
+
+    try:
+        with (
+            _shutdown_signals() as begin_cleanup,
+            processes.run_concurrently_context(
+                *commands, interrupt_on_failure=not frontend_only
+            ) as tasks,
+        ):
+            try:
+                if frontend_only and tasks:
+                    tasks[0].result()
+                elif running_mode.has_backend() and backend_port:
+                    exec.run_backend(
+                        backend_host,
+                        int(backend_port),
+                        config.loglevel.subprocess_level(),
+                        running_mode.has_frontend(),
+                    )
+            finally:
+                begin_cleanup()
+                stop_frontend()
+    finally:
+        stop_frontend()
+
+
+def _run_preview(running_mode: constants.RunningMode, port: int, host: str):
+    """Run the app in preview mode.
+
+    Like dev mode, but instead of running the Vite dev server it serves a freshly
+    built (un-minified) frontend bundle mounted into the backend on a single port.
+    The backend still hot reloads, and each reload re-runs the frontend build
+    against the newly compiled output, so a manual browser refresh shows changes.
+    """
+    import atexit
+
+    from reflex.utils import build, exec, path_ops, prerequisites, processes, telemetry
+
+    config = get_config()
+
+    with (
+        path_ops.file_lock(prerequisites.get_web_dir())
+        if running_mode.has_frontend()
+        else nullcontext()
+    ):
+        config._set_persistent(frontend_port=port, backend_port=port)
+
+        # Mount the compiled frontend into the dev backend so no Vite server is needed.
+        environment.REFLEX_MOUNT_FRONTEND_COMPILED_APP.set(
+            running_mode.has_frontend() and running_mode.has_backend()
+        )
+
+        if running_mode.has_frontend():
+            # Compile the app and produce the initial frontend build.
+            _compile_app()
+            build.setup_frontend_prod(Path.cwd())
+
+    # Post a telemetry event.
+    telemetry.send("run-preview")
+
+    # Display custom message when there is a keyboard interrupt.
+    atexit.register(processes.atexit_handler)
+
+    exec.notify_app_running()
+    exec.notify_frontend(
+        f"http://{host}:{port}",
+        backend_present=running_mode.has_backend(),
+    )
+
+    if running_mode.has_backend():
+        exec.run_backend(
+            host, port, config.loglevel.subprocess_level(), running_mode.has_frontend()
+        )
+    else:
+        exec.run_frontend_prod(host, port)
 
 
 def _run_prod(running_mode: constants.RunningMode, port: int, host: str):
     import atexit
 
-    from reflex.utils import build, exec, processes, telemetry
+    from reflex.utils import build, exec, path_ops, prerequisites, processes, telemetry
 
     config = get_config()
 
-    config._set_persistent(frontend_port=port, backend_port=port)
+    with (
+        path_ops.file_lock(prerequisites.get_web_dir())
+        if running_mode.has_frontend()
+        else nullcontext()
+    ):
+        config._set_persistent(frontend_port=port, backend_port=port)
 
-    if running_mode.has_frontend():
-        # Get the app module.
-        _compile_app(avoid_dirty_check=False)
-        build.setup_frontend_prod(Path.cwd())
+        if running_mode.has_frontend():
+            # Get the app module.
+            _compile_app(avoid_dirty_check=False)
+            build.setup_frontend_prod(Path.cwd())
 
     _skip_compile()
 
-    # Post a telemetry event.
-    telemetry.send("run-prod")
+    # Post a telemetry event. Sent synchronously: on Linux the backend forks its
+    # workers from this process, which must hold no telemetry thread by then.
+    telemetry._process_event("run-prod", config.telemetry_enabled)
 
     # Display custom message when there is a keyboard interrupt.
     atexit.register(processes.atexit_handler)
@@ -272,18 +685,20 @@ def _run(
     from reflex.utils import exec, prerequisites, processes
 
     if frontend_port and not running_mode.has_frontend():
-        console.error("Cannot specify --frontend-port when not running frontend.")
+        logger.error("Cannot specify --frontend-port when not running frontend.")
         raise SystemExit(1)
     if backend_port and not running_mode.has_backend():
-        console.error("Cannot specify --backend-port when not running backend.")
+        logger.error("Cannot specify --backend-port when not running backend.")
         raise SystemExit(1)
     if (
-        env == constants.Env.PROD
+        env in (constants.Env.PROD, constants.Env.PREVIEW)
         and frontend_port
         and backend_port
         and frontend_port != backend_port
     ):
-        console.error("In production, frontend and backend must run on the same port.")
+        logger.error(
+            f"In {env.value} mode, frontend and backend must run on the same port."
+        )
         raise SystemExit(1)
 
     config = get_config()
@@ -292,6 +707,21 @@ def _run(
 
     # Set env mode in the environment
     environment.REFLEX_ENV_MODE.set(env)
+
+    if running_mode.has_backend():
+        # Backend workers and reloads inherit the environment, so they share one key.
+        ensure_secret_key()
+
+    # Preview serves a real (but readable) frontend bundle: disable JS/CSS
+    # minification by default for readable output and to speed up rebuilds.
+    # Sourcemaps are left off (the default) since un-minified output is already
+    # debuggable, and autoprefixer is skipped (vendor prefixes are unnecessary for
+    # local dev). All remain overridable via the corresponding env vars.
+    if env == constants.Env.PREVIEW:
+        if not environment.VITE_MINIFY.is_set():
+            environment.VITE_MINIFY.set(False)
+        if not environment.REFLEX_NO_AUTOPREFIXER.is_set():
+            environment.REFLEX_NO_AUTOPREFIXER.set(True)
 
     # Show system info
     exec.output_system_info()
@@ -317,7 +747,7 @@ def _run(
         config._set_persistent(backend_host=backend_host)
 
     # Reload the config to make sure the env vars are persistent.
-    get_config(reload=True)
+    reload_config()
 
     console.rule("[bold]Starting Reflex App")
 
@@ -373,16 +803,22 @@ def _run(
             auto_increment=requested_port is None,
         )
 
-        _run_prod(running_mode, port, backend_host)
+        if env == constants.Env.PREVIEW:
+            _run_preview(running_mode, port, backend_host)
+        else:
+            _run_prod(running_mode, port, backend_host)
 
 
 @cli.command()
-@loglevel_option
+@log_options
 @click.option(
     "--env",
     type=click.Choice([e.value for e in constants.Env], case_sensitive=False),
     default=constants.Env.DEV.value,
-    help="The environment to run the app in.",
+    help=(
+        "The environment to run the app in. 'preview' hot reloads like 'dev' but "
+        "serves a freshly built, un-minified frontend bundle instead of the Vite dev server."
+    ),
 )
 @click.option(
     "--frontend-only",
@@ -432,29 +868,34 @@ def run(
     """Run the app in the current directory."""
     from reflex.utils import prerequisites
 
+    if log.is_json_mode() and not supervisor.is_output_supervised():
+        # Run the command again below a process that turns every line it and
+        # its workers print into a JSON record.
+        raise SystemExit(
+            supervisor.supervise_output([sys.executable, "-m", "reflex", *sys.argv[1:]])
+        )
+
     if frontend_only and backend_only:
-        console.error("Cannot use both --frontend-only and --backend-only options.")
+        logger.error("Cannot use both --frontend-only and --backend-only options.")
         raise SystemExit(1)
 
     if single_port:
         if env != constants.Env.PROD:
-            console.error("--single-port can only be used with --env=PROD.")
+            logger.error("--single-port can only be used with --env=PROD.")
             raise SystemExit(1)
         if frontend_only or backend_only:
-            console.error(
+            logger.error(
                 "Cannot use --single-port with --frontend-only or --backend-only."
             )
             raise SystemExit(1)
         if frontend_port and backend_port and frontend_port != backend_port:
-            console.error(
+            logger.error(
                 "Cannot specify different ports for frontend and backend when using --single-port."
             )
             raise SystemExit(1)
 
     config = get_config()
 
-    frontend_port = frontend_port or config.frontend_port
-    backend_port = backend_port or config.backend_port
     backend_host = backend_host or config.backend_host
 
     environment.REFLEX_COMPILE_CONTEXT.set(constants.CompileContext.RUN)
@@ -463,8 +904,15 @@ def run(
 
     running_mode = prerequisites.check_running_mode(frontend_only, backend_only)
 
+    # Only the side that runs takes its port from the config, so `_run` can
+    # still reject a port flag given for the side that does not run.
+    if running_mode.has_frontend():
+        frontend_port = frontend_port or config.frontend_port
+    if running_mode.has_backend():
+        backend_port = backend_port or config.backend_port
+
     _run(
-        env=constants.Env.DEV if env == constants.Env.DEV else constants.Env.PROD,
+        env=constants.Env(env),
         running_mode=running_mode,
         frontend_port=frontend_port,
         backend_port=backend_port,
@@ -473,7 +921,7 @@ def run(
 
 
 @cli.command()
-@loglevel_option
+@log_options
 @click.option(
     "--dry",
     is_flag=True,
@@ -495,15 +943,15 @@ def compile(dry: bool, rich: bool):
     # Check the app.
     if prerequisites.needs_reinit():
         _init(name=get_config().app_name)
-    get_config(reload=True)
+    reload_config()
     starting_time = time.monotonic()
     prerequisites.get_compiled_app(dry_run=dry, use_rich=rich, trigger="cli_compile")
     elapsed_time = time.monotonic() - starting_time
-    console.success(f"App compiled successfully in {elapsed_time:.3f} seconds.")
+    logger.log(log.SUCCESS, f"App compiled successfully in {elapsed_time:.3f} seconds.")
 
 
 @cli.command()
-@loglevel_option
+@log_options
 @click.option(
     "--zip/--no-zip",
     default=True,
@@ -538,7 +986,9 @@ def compile(dry: bool, rich: bool):
 )
 @click.option(
     "--env",
-    type=click.Choice([e.value for e in constants.Env], case_sensitive=False),
+    type=click.Choice(
+        [constants.Env.DEV.value, constants.Env.PROD.value], case_sensitive=False
+    ),
     default=constants.Env.PROD.value,
     help="The environment to export the app in.",
 )
@@ -563,18 +1013,16 @@ def export(
     backend_only: bool,
     zip_dest_dir: str,
     upload_db_file: bool,
-    env: LITERAL_ENV,
+    env: Literal["dev", "prod"],
     backend_excluded_dirs: tuple[Path, ...] = (),
     ssr: bool = True,
 ):
     """Export the app to a zip file."""
     from reflex.utils import export as export_utils
     from reflex.utils import prerequisites
+    from reflex.utils.exec import arbitrate_ssr
 
-    if not environment.REFLEX_SSR.is_set():
-        environment.REFLEX_SSR.set(ssr)
-    elif environment.REFLEX_SSR.get() != ssr:
-        ssr = environment.REFLEX_SSR.get()
+    ssr = arbitrate_ssr(ssr)
 
     environment.REFLEX_COMPILE_CONTEXT.set(constants.CompileContext.EXPORT)
 
@@ -601,11 +1049,14 @@ def export(
 
 
 @cli.command()
-@loglevel_option
+@log_options
 def login():
     """Authenticate with experimental Reflex hosting service."""
-    from reflex_cli.v2 import cli as hosting_cli
-    from reflex_cli.v2.deployments import check_version
+    try:
+        from reflex_cli.v2 import cli as hosting_cli
+        from reflex_cli.v2.deployments import check_version
+    except ImportError:
+        raise_missing_package("login")
 
     check_version()
 
@@ -630,20 +1081,36 @@ def login():
 
 
 @cli.command()
-@loglevel_option
+@log_options
 def logout():
     """Log out of access to Reflex hosting service."""
-    from reflex_cli.v2.cli import logout
-    from reflex_cli.v2.deployments import check_version
+    try:
+        from reflex_cli.v2.cli import logout
+        from reflex_cli.v2.deployments import check_version
+    except ImportError:
+        raise_missing_package("logout")
 
     check_version()
 
-    logout(_convert_reflex_loglevel_to_reflex_cli_loglevel(get_config().loglevel))
+    logout(get_config().loglevel)
+
+
+_DB_PACKAGES = ("sqlalchemy", "alembic")
 
 
 @click.group
 def db_cli():
     """Subcommands for managing the database schema."""
+    try:
+        db_available = all(find_spec(name) is not None for name in _DB_PACKAGES)
+    except (AttributeError, ImportError, ValueError):
+        db_available = False
+    if not db_available:
+        logger.error(
+            "Database is not available. Please install the required packages: "
+            "`pip install reflex[db]`."
+        )
+        raise click.exceptions.Exit(1)
 
 
 @click.group
@@ -656,80 +1123,110 @@ def _skip_compile():
     environment.REFLEX_SKIP_COMPILE.set(True)
 
 
+@contextmanager
+def _alembic_errors() -> Generator[None, None, None]:
+    """Report a failed alembic command as a CLI error.
+
+    Yields:
+        None, while the alembic commands run.
+
+    Raises:
+        Exit: With status 1 when alembic, or env.py as it runs, raises.
+    """
+    from alembic.util.exc import CommandError
+
+    from reflex.utils import migrations
+
+    try:
+        yield
+    except CommandError as error:
+        logger.error(migrations.describe_error(error), extra={"rich": True})
+        raise click.exceptions.Exit(1) from None
+    except Exception as error:
+        migrations.report_failure(error)
+        raise click.exceptions.Exit(1) from None
+
+
 @db_cli.command(name="init")
 def db_init():
-    """Create database schema and migration configuration."""
-    from reflex import model
-    from reflex.utils import prerequisites
+    """Create the migration environment and apply the initial revision."""
+    from reflex.utils import migrations
 
     config = get_config()
 
     # Check the database url.
     if config.db_url is None:
-        console.error("db_url is not configured, cannot initialize.")
+        logger.error("db_url is not configured, cannot initialize.")
         return
 
     # Check the alembic config.
     if environment.ALEMBIC_CONFIG.get().exists():
-        console.error(
+        with _alembic_errors():
+            backup = migrations.update_legacy_env()
+            env_py = migrations.script_directory() / "env.py"
+        if backup is not None:
+            logger.info(
+                f"{migrations.UPDATED_ENV_MESSAGE.format(backup=backup)} "
+                "Existing revisions are kept."
+            )
+            return
+        if not env_py.exists():
+            # Written afresh, so that an env.py edited by hand can be replaced
+            # with the current template by moving it aside.
+            migrations.install_env()
+            logger.info(
+                f"Created {env_py} from the template. Existing revisions are kept."
+            )
+            return
+        logger.error(
             "Database is already initialized. Use "
             "[bold]reflex db makemigrations[/bold] to create schema change "
             "scripts and [bold]reflex db migrate[/bold] to apply migrations "
             "to a new or existing database.",
+            extra={"rich": True},
         )
         return
 
-    # Initialize the database.
-    _skip_compile()
-    prerequisites.get_compiled_app()
-    model.alembic_init()
-    model.migrate(autogenerate=True)
+    # Evaluate every page without rendering or writing anything, so that models
+    # they or plugin route hooks import lazily are in the first revision too.
+    migrations.evaluate_pages()
+
+    # alembic init, then a first autogenerated revision applied to the database.
+    with _alembic_errors():
+        migrations.init()
+        logger.info(
+            f"Created {environment.ALEMBIC_CONFIG.get()} and the migration "
+            "environment in alembic/ (env.py, script.py.mako, versions/)."
+        )
+        migrations.run("revision", "--autogenerate", "--message", "Initial revision")
+        migrations.run("upgrade", "head")
 
 
 @db_cli.command()
 def migrate():
-    """Create or update database schema from migration scripts."""
-    from reflex import model
-    from reflex.utils import prerequisites
+    """Apply migration scripts to the database (alembic upgrade head)."""
+    from reflex.utils import migrations, prerequisites
 
-    prerequisites.get_app()
     if not prerequisites.check_db_initialized():
-        return
-    model.migrate()
+        raise click.exceptions.Exit(1)
+    with _alembic_errors():
+        migrations.run("upgrade", "head")
+    # After the upgrade, since a page may query the database when evaluated, and
+    # before the schema check, so that it compares models that pages or plugin
+    # route hooks import lazily.
+    migrations.evaluate_pages()
     prerequisites.check_schema_up_to_date()
 
 
 @db_cli.command()
 def status():
-    """Check the status of the database schema."""
-    from reflex.model import format_revision, get_migration_history
-    from reflex.utils import prerequisites
+    """Show the migration history and the revision the database is at."""
+    from reflex.utils import migrations, prerequisites
 
-    prerequisites.get_app()
     if not prerequisites.check_db_initialized():
-        console.info(
-            "Database is not initialized. Run [bold]reflex db init[/bold] to initialize."
-        )
-        return
-
-    # Run alembic check command and display output
-    import reflex_base.config
-
-    config = reflex_base.config.get_config()
-    console.print(f"[bold]\\[{config.db_url}][/bold]")
-
-    # Get migration history using Model method
-    current_rev, revisions = get_migration_history()
-    if current_rev is None and not revisions:
-        return
-
-    current_reached_ref = [current_rev is None]
-
-    # Show migration history in chronological order
-    console.print("<base>")
-    for rev in revisions:
-        # Format and print the revision
-        console.print(format_revision(rev, current_rev, current_reached_ref))
+        raise click.exceptions.Exit(1)
+    with _alembic_errors():
+        migrations.run("history", "--indicate-current")
 
 
 @db_cli.command()
@@ -738,198 +1235,20 @@ def status():
     help="Human readable identifier for the generated revision.",
 )
 def makemigrations(message: str | None):
-    """Create autogenerated alembic migration scripts."""
-    from alembic.util.exc import CommandError
+    """Generate a migration script from model changes (alembic revision --autogenerate)."""
+    from reflex.utils import migrations, prerequisites
 
-    from reflex import model
-    from reflex.utils import prerequisites
-
-    # TODO see if we can use `get_app()` instead (no compile).  Would _skip_compile still be needed then?
-    _skip_compile()
-    prerequisites.get_compiled_app()
+    # So that models pages or plugin route hooks import lazily are compared too.
+    migrations.evaluate_pages()
     if not prerequisites.check_db_initialized():
-        return
-    with model.get_engine().connect() as connection:
-        try:
-            model.alembic_autogenerate(connection=connection, message=message)
-        except CommandError as command_error:
-            if "Target database is not up to date." not in str(command_error):
-                raise
-            console.error(
-                f"{command_error} Run [bold]reflex db migrate[/bold] to update database."
-            )
+        raise click.exceptions.Exit(1)
+    with _alembic_errors():
+        if not migrations.autogenerate(message):
+            logger.info("No model changes detected; no revision was written.")
 
 
 @cli.command()
-@loglevel_option
-@click.option(
-    "--app-name",
-    help="The name of the app to deploy.",
-)
-@click.option(
-    "--app-id",
-    help="The ID of the app to deploy.",
-)
-@click.option(
-    "-r",
-    "--region",
-    multiple=True,
-    help="The regions to deploy to. `reflex cloud regions` For multiple envs, repeat this option, e.g. --region sjc --region iad",
-)
-@click.option(
-    "--env",
-    multiple=True,
-    help="The environment variables to set: <key>=<value>. For multiple envs, repeat this option, e.g. --env k1=v2 --env k2=v2.",
-)
-@click.option(
-    "--vmtype",
-    help="Vm type id. Run `reflex cloud vmtypes` to get options.",
-)
-@click.option(
-    "--hostname",
-    help="The hostname of the frontend.",
-)
-@click.option(
-    "--provider",
-    help="The hosting provider to deploy to: 'reflex-cloud' (default) or 'gcp' "
-    "(a GCP account connected to your org, Enterprise tier). When omitted and "
-    "GCP is connected, you'll be prompted in interactive mode.",
-)
-@click.option(
-    "--description",
-    help="An optional note recorded on this deployment and shown in "
-    "`reflex cloud apps history`.",
-)
-@click.option(
-    "--interactive/--no-interactive",
-    is_flag=True,
-    default=True,
-    help="Whether to list configuration options and ask for confirmation.",
-)
-@click.option(
-    "--envfile",
-    help="The path to an env file to use. Will override any envs set manually.",
-)
-@click.option(
-    "--project",
-    help="project id to deploy to",
-)
-@click.option(
-    "--project-name",
-    help="The name of the project to deploy to.",
-)
-@click.option(
-    "--token",
-    help="token to use for auth",
-)
-@click.option(
-    "--config-path",
-    "--config",
-    help="path to the config file",
-)
-@click.option(
-    "--exclude-from-backend",
-    "backend_excluded_dirs",
-    multiple=True,
-    type=click.Path(exists=True, path_type=Path, resolve_path=True),
-    help="Files or directories to exclude from the backend zip. Can be used multiple times.",
-)
-@click.option(
-    "--server-side-rendering/--no-server-side-rendering",
-    "--ssr/--no-ssr",
-    "ssr",
-    default=True,
-    is_flag=True,
-    help="Whether to enable server side rendering for the frontend.",
-)
-def deploy(
-    app_name: str | None,
-    app_id: str | None,
-    region: tuple[str, ...],
-    env: tuple[str],
-    vmtype: str | None,
-    hostname: str | None,
-    provider: str | None,
-    description: str | None,
-    interactive: bool,
-    envfile: str | None,
-    project: str | None,
-    project_name: str | None,
-    token: str | None,
-    config_path: str | None,
-    backend_excluded_dirs: tuple[Path, ...] = (),
-    ssr: bool = True,
-):
-    """Deploy the app to the Reflex hosting service."""
-    from reflex_cli.utils import dependency
-    from reflex_cli.v2 import cli as hosting_cli
-    from reflex_cli.v2.deployments import check_version
-
-    from reflex.utils import export as export_utils
-    from reflex.utils import prerequisites
-
-    config = get_config()
-
-    app_name = app_name or config.app_name
-
-    check_version()
-
-    environment.REFLEX_COMPILE_CONTEXT.set(constants.CompileContext.DEPLOY)
-
-    if not environment.REFLEX_SSR.is_set():
-        environment.REFLEX_SSR.set(ssr)
-    elif environment.REFLEX_SSR.get() != ssr:
-        ssr = environment.REFLEX_SSR.get()
-
-    # Only check requirements if interactive.
-    # There is user interaction for requirements update.
-    if interactive:
-        dependency.check_requirements()
-
-    prerequisites.assert_in_reflex_dir()
-
-    # Check if we are set up.
-    if prerequisites.needs_reinit():
-        _init(name=config.app_name)
-    prerequisites.check_latest_package_version(constants.ReflexHostingCLI.MODULE_NAME)
-
-    hosting_cli.deploy(
-        app_name=app_name,
-        app_id=app_id,
-        export_fn=(
-            lambda zip_dest_dir, api_url, deploy_url, frontend, backend, upload_db, zipping: (
-                export_utils.export(
-                    zip_dest_dir=zip_dest_dir,
-                    api_url=api_url,
-                    deploy_url=deploy_url,
-                    frontend=frontend,
-                    backend=backend,
-                    zipping=zipping,
-                    loglevel=config.loglevel.subprocess_level(),
-                    upload_db_file=upload_db,
-                    backend_excluded_dirs=backend_excluded_dirs,
-                    prerender_routes=ssr,
-                )
-            )
-        ),
-        regions=list(region),
-        envs=list(env),
-        vmtype=vmtype,
-        envfile=envfile,
-        hostname=hostname,
-        interactive=interactive,
-        loglevel=_convert_reflex_loglevel_to_reflex_cli_loglevel(config.loglevel),
-        token=token,
-        project=project,
-        project_name=project_name,
-        provider=provider,
-        deployment_description=description,
-        **({"config_path": config_path} if config_path is not None else {}),
-    )
-
-
-@cli.command()
-@loglevel_option
+@log_options
 @click.argument("new_name")
 def rename(new_name: str):
     """Rename the app in the current directory."""
@@ -937,49 +1256,62 @@ def rename(new_name: str):
     from reflex.utils.rename import rename_app
 
     prerequisites.validate_app_name(new_name)
+    # Reload so we read rxconfig.py from the current directory, not a cached one.
+    reload_config()
     rename_app(new_name, get_config().loglevel)
 
 
-def _convert_reflex_loglevel_to_reflex_cli_loglevel(
-    loglevel: constants.LogLevel,
-) -> HostingLogLevel:
-    """Convert a Reflex log level to a Reflex CLI log level.
+_COMPONENT_REMOVED = (
+    "`reflex component` was removed in Reflex 0.10. Wrap React components "
+    "directly in your app (https://reflex.dev/docs/wrapping-react/overview/) "
+    "and start reusable component packages from the component template: "
+    "https://github.com/reflex-dev/component-template"
+)
+
+
+@cli.command(
+    name="component",
+    hidden=True,
+    help=_COMPONENT_REMOVED,
+    context_settings={"ignore_unknown_options": True},
+)
+@click.argument("args", nargs=-1, type=click.UNPROCESSED)
+def component(args: tuple[str, ...]):
+    """Point users of the removed component CLI at its replacement.
+
+    Accepts any subcommand and flags so `reflex component init`, `build`,
+    `share`, and `install` all land here instead of a "No such command" error.
 
     Args:
-        loglevel: The Reflex log level to convert.
+        args: The removed subcommand and its flags, ignored.
 
-    Returns:
-        The converted Reflex CLI log level.
+    Raises:
+        Exit: Always, after reporting where the component workflow moved.
     """
-    from reflex_cli.constants.base import LogLevel as HostingLogLevel
-
-    if loglevel == constants.LogLevel.DEBUG:
-        return HostingLogLevel.DEBUG
-    if loglevel == constants.LogLevel.INFO:
-        return HostingLogLevel.INFO
-    if loglevel == constants.LogLevel.WARNING:
-        return HostingLogLevel.WARNING
-    if loglevel == constants.LogLevel.ERROR:
-        return HostingLogLevel.ERROR
-    if loglevel == constants.LogLevel.CRITICAL:
-        return HostingLogLevel.CRITICAL
-    return HostingLogLevel.INFO
+    logger.error(_COMPONENT_REMOVED)
+    raise click.exceptions.Exit(1)
 
 
-if find_spec("typer") and find_spec("typer.main"):
-    import typer  # pyright: ignore[reportMissingImports]
+cli.add_command(
+    _LazyCommand(
+        "deploy",
+        "reflex_cli.v2.deploy:deploy",
+        help="Deploy the app to the Reflex hosting service.",
+        optional=True,
+    )
+)
+cli.add_command(
+    _LazyCommand(
+        "cloud",
+        "reflex_cli.v2.deployments:hosting_cli",
+        help="The Hosting CLI.",
+        optional=True,
+        convert_typer=True,
+    )
+)
 
-    if isinstance(hosting_cli, typer.Typer):
-        hosting_cli_command = typer.main.get_command(hosting_cli)
-    else:
-        hosting_cli_command = hosting_cli
-else:
-    hosting_cli_command = hosting_cli
-
-cli.add_command(hosting_cli_command, name="cloud")
 cli.add_command(db_cli, name="db")
 cli.add_command(script_cli, name="script")
-cli.add_command(custom_components_cli, name="component")
 
 if __name__ == "__main__":
     cli()

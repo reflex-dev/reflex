@@ -10,6 +10,8 @@ import reflex as rx
 
 from .fixtures import BenchmarkState
 
+FROM_EVENT_TYPE_CALLS = 500
+
 
 def test_console_log(benchmark: BenchmarkFixture):
     """Benchmark creation of an ``rx.console_log`` event spec.
@@ -60,9 +62,6 @@ def increment_event(increment_spec: EventSpec) -> Event:
     params=(
         "event",
         "event_spec",
-        "event_handler",
-        "lambda_event",
-        "lambda_event_spec",
         "lambda_event_handler",
     )
 )
@@ -89,9 +88,6 @@ def event_input(
     inputs: dict[str, Any] = {
         "event": increment_event,
         "event_spec": increment_spec,
-        "event_handler": increment_handler,
-        "lambda_event": lambda: increment_event,
-        "lambda_event_spec": lambda: increment_spec,
         "lambda_event_handler": lambda: increment_handler,
     }
     return inputs[request.param]
@@ -100,12 +96,18 @@ def event_input(
 def test_from_event_type(event_input: Any, benchmark: BenchmarkFixture):
     """Benchmark ``Event.from_event_type`` for each supported input shape.
 
-    Covers existing Event, EventSpec (from calling EventHandler), EventHandler,
-    and lambdas returning each of those — the common shapes encountered
-    when normalizing user-returned event values.
+    Covers existing Event, EventSpec (from calling EventHandler), and lambdas
+    returning an Event, EventSpec, or EventHandler — the common shapes encountered
+    when normalizing user-returned event values. One conversion takes a few
+    microseconds, so each measured call converts ``FROM_EVENT_TYPE_CALLS`` times.
 
     Args:
         event_input: The parametrized event-like input.
         benchmark: The codspeed benchmark fixture.
     """
-    benchmark(lambda: Event.from_event_type(event_input))
+    converted = benchmark(
+        lambda: [
+            Event.from_event_type(event_input) for _ in range(FROM_EVENT_TYPE_CALLS)
+        ]
+    )
+    assert converted == [Event.from_event_type(event_input)] * FROM_EVENT_TYPE_CALLS

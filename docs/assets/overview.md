@@ -40,9 +40,18 @@ rx.image(
 # Always prefix the asset path with a forward slash `/` to reference the asset from the root of the project, or it may not display correctly on non-root pages.
 ```
 
+If your app sets `frontend_path` (for example, `frontend_path="/app"`), literal asset paths are not prefixed automatically. Use `rx.asset("Reflex.svg")` instead, or include the prefix yourself:
+
+```python
+rx.image(src=rx.asset("Reflex.svg"))
+rx.image(src="/app/Reflex.svg")
+```
+
 ### 2. Using rx.asset Function
 
 The `rx.asset` function provides a more flexible way to reference assets in your app. It supports both local assets (in the app's `assets/` directory) and shared assets (placed next to your Python files).
+
+`rx.asset` appends a short content hash query parameter to the generated URL. For example, `rx.asset("logo.svg")` returns a URL like `/logo.svg?v=a1b2c3d4`, so browsers fetch a new version only when the file content changes.
 
 #### Local Assets
 
@@ -88,6 +97,8 @@ def my_component_with_image():
 # Shared assets are linked to your app via symlinks.
 
 When using `shared=True`, the asset is symlinked from its original location to your app's external assets directory. This allows you to keep assets alongside their related code.
+
+Where a symlink cannot be created, such as on Windows without Developer Mode, the asset is copied from its original location straight into the app's build instead, and nothing is placed in `assets/external/` for it.
 ```
 
 ## Favicon

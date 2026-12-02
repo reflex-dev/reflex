@@ -7,38 +7,50 @@ import collections
 import contextlib
 import dataclasses
 import inspect
+import itertools
+import logging
 import sys
 import time
-import traceback
 from collections.abc import AsyncGenerator, Callable, Coroutine, Mapping, Sequence
 from contextvars import Token, copy_context
-from typing import TYPE_CHECKING, Any, TypeVar
-
-import rich.markup
-from typing_extensions import Self
+from types import TracebackType
+from typing import TYPE_CHECKING, Any, Self, TypeVar
 
 from reflex.app_mixins.middleware import MiddlewareMixin
 from reflex.istate.manager import StateManager
-from reflex.utils import console
+from reflex_base import constants, otel
+from reflex_base.environment import environment
+from reflex_base.event import EventHandler, EventSpec
 from reflex_base.event.context import EventContext
-from reflex_base.event.processor.compat import as_completed
+from reflex_base.event.processor.blocking import (
+    EVENT_TASK_PREFIX,
+    EventLoopBlockingMonitor,
+)
 from reflex_base.event.processor.future import EventFuture
 from reflex_base.event.processor.timeout import DrainTimeoutManager
 from reflex_base.registry import RegisteredEventHandler, RegistrationContext
+from reflex_base.session import SessionToken
+from reflex_base.utils.compat import MISSING_TYPE
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from reflex.app import EventNamespace
-    from reflex.event import Event, EventSpec
+    from reflex.event import Event
 
 if hasattr(asyncio, "QueueShutDown"):
 
     class QueueShutDown(asyncio.QueueShutDown):  # pyright: ignore[reportRedeclaration]
         """Exception raised when trying to put an item into a shut down queue."""
 
+    _QUEUE_SHUTDOWN_ERRORS: tuple[type[BaseException], ...] = (asyncio.QueueShutDown,)
+
 else:
 
     class QueueShutDown(Exception):  # noqa: N818
         """Exception raised when trying to put an item into a shut down queue."""
+
+    _QUEUE_SHUTDOWN_ERRORS = (QueueShutDown,)
 
 
 _StreamItemT = TypeVar("_StreamItemT")
@@ -105,6 +117,7 @@ class EventProcessor:
         Callable[[Exception], EventSpec | list[EventSpec] | None] | None
     ) = None
     graceful_shutdown_timeout: float | None = None
+    event_loop_blocking_threshold: float = 0
 
     _queue: asyncio.Queue[EventQueueEntry] | None = dataclasses.field(
         default=None, init=False
@@ -120,10 +133,23 @@ class EventProcessor:
     _futures: dict[str, EventFuture] = dataclasses.field(
         default_factory=dict, init=False
     )
+    # Latest-wins tracking for superseding handlers: (event name, token) -> the
+    # live invocation futures of the newest root generation, keyed by txid.
+    _superseded: dict[tuple[str, str], dict[str, EventFuture]] = dataclasses.field(
+        default_factory=dict, init=False
+    )
+    # Monotonic stamp handed to each root enqueue; a global counter keeps
+    # per-token ordering without per-token state.
+    _root_gen_counter: itertools.count = dataclasses.field(
+        default_factory=lambda: itertools.count(1), init=False, repr=False
+    )
     _token_queues: dict[
         str,
         collections.deque[tuple[EventQueueEntry, RegisteredEventHandler]],
     ] = dataclasses.field(default_factory=dict, init=False)
+    _blocking_monitor: EventLoopBlockingMonitor | None = dataclasses.field(
+        default=None, init=False, repr=False
+    )
 
     def configure(
         self,
@@ -194,11 +220,15 @@ class EventProcessor:
 
         self._root_context = EventContext(
             token="",
+            session_token=SessionToken.SYSTEM,
+            # Belongs to no event: the events forked from it are top-level.
+            txid="",
             parent_txid=None,
             state_manager=state_manager,
             enqueue_impl=self.enqueue_many,
             emit_delta_impl=emit_delta_impl,
             emit_event_impl=emit_event_impl,
+            middleware=self.middleware,
         )
         return self
 
@@ -228,6 +258,16 @@ class EventProcessor:
             raise RuntimeError(msg)
         self._attached_root_context_token = EventContext.set(self._root_context)
         self._queue = asyncio.Queue()
+        if (
+            self.event_loop_blocking_threshold
+            and environment.REFLEX_ENV_MODE.get() == constants.Env.DEV
+        ):
+            self._blocking_monitor = EventLoopBlockingMonitor(
+                asyncio.get_running_loop(),
+                self.event_loop_blocking_threshold,
+                RegistrationContext.get().event_handlers,
+            )
+            self._blocking_monitor.start()
         self._ensure_queue_task()
 
     async def _stop_tasks(self, timeout: float | None = None) -> None:
@@ -238,19 +278,26 @@ class EventProcessor:
                 queue to drain before cancelling tasks. If None, the processor will
                 not wait and will cancel tasks immediately.
         """
-        finished_tasks = set()
         # Graceful drain time, wait for tasks to finish and handle any exceptions.
-        if timeout is not None and self._tasks:
-            with contextlib.suppress(asyncio.TimeoutError):
-                async for task in as_completed(self._tasks.values(), timeout=timeout):
+        if timeout is not None:
+            deadline = time.monotonic() + timeout
+            while self._tasks:
+                remaining_time = deadline - time.monotonic()
+                if remaining_time <= 0:
+                    break
+                finished_tasks, _ = await asyncio.wait(
+                    tuple(self._tasks.values()),
+                    timeout=remaining_time,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if not finished_tasks:
+                    break
+                for task in finished_tasks:
                     # Exceptions are handled in _finish_task and ignored here.
-                    with contextlib.suppress(Exception):
+                    with contextlib.suppress(Exception, asyncio.CancelledError):
                         await task
-                    finished_tasks.add(task)
         # Cancel all outstanding event handler tasks.
-        outstanding_tasks = [
-            task for task in self._tasks.values() if task not in finished_tasks
-        ]
+        outstanding_tasks = list(self._tasks.values())
         for task in outstanding_tasks:
             task.cancel()
         # Wait for all tasks to finish and log any exceptions that were raised.
@@ -299,23 +346,27 @@ class EventProcessor:
             self._queue_task.cancel()
             try:
                 await self._queue_task
-            except (asyncio.CancelledError, QueueShutDown, RuntimeError):
+            except (
+                asyncio.CancelledError,
+                RuntimeError,
+                *_QUEUE_SHUTDOWN_ERRORS,
+            ):
                 pass
             except Exception as ex:
                 telemetry.send_error(ex, context="backend")
-                console.error(
-                    rich.markup.escape(
-                        f"Error in event processor queue task during shutdown:\n{traceback.format_exc()}"
-                    )
-                )
+                logger.exception("Error in event processor queue task during shutdown:")
             self._queue_task = None
         # Discard any pending per-token queue entries.
         self._token_queues.clear()
+        self._superseded.clear()
         # Cancel any remaining unresolved futures.
         for future in self._futures.values():
             if not future.done():
                 future.cancel()
         self._futures.clear()
+        if self._blocking_monitor is not None:
+            self._blocking_monitor.stop()
+            self._blocking_monitor = None
 
     async def join(
         self, timeout: float | None = None, queue: asyncio.Queue | None = None
@@ -361,7 +412,12 @@ class EventProcessor:
         return self._queue
 
     async def enqueue(
-        self, token: str, event: Event, ev_ctx: EventContext | None = None
+        self,
+        token: str,
+        event: Event,
+        ev_ctx: EventContext | None = None,
+        *,
+        session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
     ) -> EventFuture:
         """Enqueue an event to be processed.
 
@@ -369,19 +425,36 @@ class EventProcessor:
             token: The client token associated with the event.
             event: The event to be enqueued.
             ev_ctx: The event context to use for this event.
+            session_token: The session authorizing the event, or omitted to inherit it.
 
         Returns:
             An EventFuture that resolves to the result of the associated task.
+            If the event was chained from an already-cancelled chain, or is a
+            superseding handler enqueued by a chain older than one that
+            already enqueued it, the returned future is already cancelled and
+            the event is dropped.
         """
+        # The event's router_data is bound before the entry exists, so entry.ctx
+        # is what the handler, the task metadata, and every event it yields all read.
         if ev_ctx is None:
             try:
-                ev_ctx = EventContext.get().fork(token=token)
+                ev_ctx = EventContext.get().fork(
+                    token=token,
+                    router_data=event.router_data,
+                    session_token=session_token,
+                )
             except LookupError as le:
                 if self._root_context is not None:
-                    ev_ctx = self._root_context.fork(token=token)
+                    ev_ctx = self._root_context.fork(
+                        token=token,
+                        router_data=event.router_data,
+                        session_token=session_token,
+                    )
                 else:
                     msg = "Event processor is not running, call .start(...) first."
                     raise RuntimeError(msg) from le
+        elif event.router_data:
+            ev_ctx = dataclasses.replace(ev_ctx, router_data=event.router_data)
         queue = self._ensure_queue_task()
         txid = ev_ctx.txid
         parent_future = (
@@ -389,15 +462,50 @@ class EventProcessor:
             if ev_ctx.parent_txid is not None
             else None
         )
-        tracked = EventFuture(parent=parent_future, txid=txid)
+        tracked = EventFuture(
+            parent=parent_future,
+            txid=txid,
+            root_gen=(
+                parent_future.root_gen
+                if parent_future is not None
+                else next(self._root_gen_counter)
+            ),
+            # A late-chained event (done parent) is not attached to the
+            # parent's cancellation tree, so it must not count as covered by
+            # a registered ancestor or a newer generation could not cancel it.
+            covered_supersede_keys=(
+                parent_future.covered_supersede_keys
+                if parent_future is not None and not parent_future.done()
+                else frozenset()
+            ),
+        )
         self._futures[txid] = tracked
         tracked.add_done_callback(self._try_clean_future)
         tracked.add_done_callback(self._on_future_done)
         # If this context has a parent, register as a child of the parent's future.
         if parent_future is not None:
-            parent_future.add_child(tracked)
+            if parent_future.cancelled():
+                # The chain this event belongs to was cancelled, so cancel the
+                # tracker since this event will never enter the queue.
+                tracked.cancel()
+                return tracked
+            # Skip registration if the parent is already done (late-chained
+            # event) so the child runs instead of crashing.
+            if not parent_future.done():
+                parent_future.add_child(tracked)
+        if not self._supersede_previous(token=token, event=event, tracked=tracked):
+            return tracked
         await queue.put(EventQueueEntry(event=event, ctx=ev_ctx))
         return tracked
+
+    def _on_disconnect(self, token: str) -> None:
+        """Handle a client disconnect without cancelling independent event work.
+
+        Subclasses may cancel work tied to the disconnected page's lifecycle.
+
+        Args:
+            token: The disconnected client token.
+        """
 
     async def enqueue_many(self, token: str, *events: Event) -> Sequence[EventFuture]:
         """Enqueue multiple events to be processed.
@@ -415,15 +523,18 @@ class EventProcessor:
         self,
         token: str,
         event: Event,
+        *,
+        session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
     ) -> AsyncGenerator[Mapping[str, Any]]:
-        """Enqueue an event to be processed and yield deltas emitted by the event handler.
+        """Enqueue an event and yield the deltas its chain emits for ``token``.
 
-        Events queued by this method will not emit deltas to their target token in the typical way, instead
-        they will be yielded from this generator until the event handler finishes processing.
-        Deltas emitted for other tokens will be handled normally.
-
-        Any frontend events or chained events are handled normally and deltas from chained events
-        will not be yielded by this method.
+        Until the event and every event it chains have finished, their deltas
+        for ``token`` are yielded from this generator in the order they are
+        emitted, instead of being sent to the client the usual way, so the
+        caller receives the whole chain's updates in order over one channel.
+        Deltas for other tokens, frontend events, and deltas emitted after the
+        stream ended (e.g. by events the backend exception handler chains after
+        a failure) are sent the usual way.
 
         If the consumer stops iterating early, the in-flight event future is
         cancelled so the handler chain does not continue running in the
@@ -432,45 +543,67 @@ class EventProcessor:
         Args:
             token: The client token associated with the event.
             event: The event to be enqueued.
+            session_token: The session authorizing the event, or omitted to inherit it.
 
         Yields:
-            Deltas emitted by the event handler for the specified token.
+            Deltas for the token emitted by the event handler and the events it chains.
         """
-        if self._root_context is None:
+        if (root := self._root_context) is None:
             msg = "Event processor is not configured, call .configure(...) first."
             raise RuntimeError(msg)
 
         deltas = asyncio.Queue()
+        # Cleared once the chain finishes or the consumer leaves: a later delta
+        # would land behind the end of the stream, where nothing reads it.
+        streaming = True
+        stream_token = token
 
         async def _emit_delta_impl(
-            delta_token: str, delta: Mapping[str, Mapping[str, Any]]
+            token: str, delta: Mapping[str, Mapping[str, Any]]
         ) -> None:
-            if (
-                delta_token != token
-                and self._root_context is not None
-                and self._root_context.emit_delta_impl is not None
-            ):
-                # Emit deltas for other tokens normally.
-                await self._root_context.emit_delta_impl(delta_token, delta)
-                return
-            await deltas.put(delta)
+            if streaming and token == stream_token:
+                await deltas.put(delta)
+            elif root.emit_delta_impl is not None:
+                # Other tokens' deltas, and any emitted after the stream ended,
+                # go to the client the usual way.
+                await root.emit_delta_impl(token, delta)
 
+        try:
+            parent_context = EventContext.get()
+        except LookupError:
+            parent_context = root
         task_future = await self.enqueue(
             token,
             event,
             ev_ctx=dataclasses.replace(
-                self._root_context,
-                token=token,
+                parent_context.fork(
+                    token=token,
+                    router_data=event.router_data,
+                    session_token=session_token,
+                ),
                 emit_delta_impl=_emit_delta_impl,
+                emit_event_impl=root.emit_event_impl,
+                middleware=root.middleware,
+                # Like fork(): the handler span nests under the caller's span
+                # (the upload request, a custom route).
+                otel_context=otel.capture_context(),
             ),
         )
 
+        async def _wait_for_chain() -> None:
+            nonlocal streaming
+            try:
+                await task_future.wait_all()
+            finally:
+                streaming = False
+
         try:
             async for delta in _stream_queue_until_done(
-                queue=deltas, done_when=task_future.wait_all()
+                queue=deltas, done_when=_wait_for_chain()
             ):
                 yield delta
         finally:
+            streaming = False
             # Cancel the event chain if the streaming consumer exits early.
             if not task_future.done():
                 task_future.cancel()
@@ -482,6 +615,8 @@ class EventProcessor:
 
         After popping, cascade the check upward: if the parent future is also
         done and all its immediate children are done, pop the parent as well.
+        The cascade is a loop rather than recursion because a self-chaining
+        handler nests its futures one level deeper per event.
 
         This keeps parent futures alive in ``_futures`` while any child still
         needs them for ``wait_all`` and cleanup.
@@ -489,15 +624,114 @@ class EventProcessor:
         Args:
             future: The EventFuture to check.
         """
-        if not future.done():
+        while True:
+            if not future.done():
+                return
+            if future.cancelled() and future.txid in self._tasks:
+                # The cancelled handler task is still unwinding; keep the future
+                # so late-chained events can find their cancelled parent. Failed
+                # futures are not retained, so a backend exception handler task
+                # reusing the txid can chain recovery events normally.
+                return
+            # Not checking future.all_done() to avoid waiting for grandchildren here.
+            if (children := future.children) and not all(c.done() for c in children):
+                return
+            parent = future.parent
+            self._futures.pop(future.txid, None)
+            if future.supersede_key is not None and future.all_done():
+                # Inline page loads can also have their own supersession key.
+                for key in future.covered_supersede_keys:
+                    if (slot := self._superseded.get(key)) is not None and slot.get(
+                        future.txid
+                    ) is future:
+                        del slot[future.txid]
+                        if not slot:
+                            del self._superseded[key]
+            if parent is None or not parent.txid:
+                return
+            future = parent
+
+    def _supersede_previous(
+        self, *, token: str, event: Event, tracked: EventFuture
+    ) -> bool:
+        """Apply latest-wins supersession for a superseding event handler.
+
+        Handlers marked with ``supersedes`` use latest-wins semantics ordered
+        by root generation: the invocation belonging to the newest
+        user-initiated chain wins. Enqueuing from a newer chain cancels every
+        live invocation of an older chain, invocations of the same chain
+        (self-chains and sibling fan-out from one parent) coexist, and an
+        older chain enqueuing after a newer chain already has is dropped
+        instead of cancelling the newer work.
+
+        Args:
+            token: The client token associated with the event.
+            event: The event being enqueued.
+            tracked: The future of the event being enqueued.
+
+        Returns:
+            True if the event should be queued, False if it was dropped as a
+            stale invocation (``tracked`` is cancelled in that case).
+        """
+        try:
+            registered = RegistrationContext.get().event_handlers.get(event.name)
+        except LookupError:
+            return True
+        if registered is None or not registered.handler.supersedes:
+            return True
+        key = (event.name, token)
+        slot = self._superseded.get(key)
+        if slot:
+            current_gen = next(iter(slot.values())).root_gen
+            if tracked.root_gen < current_gen:
+                logger.debug(
+                    f"Dropping stale {event.name} invocation for token {token}, "
+                    f"already superseded by a newer chain."
+                )
+                tracked.cancel()
+                return False
+            if tracked.root_gen > current_gen:
+                self._cancel_older_chains(key, tracked.root_gen)
+            elif key in tracked.covered_supersede_keys:
+                # Same chain, and an ancestor invocation is already
+                # registered: cancelling that ancestor cascades here, so
+                # re-registering would only grow the slot per self-chain tick.
+                return True
+        elif slot is None:
+            slot = self._superseded[key] = {}
+        slot[tracked.txid] = tracked
+        tracked.supersede_key = key
+        tracked.covered_supersede_keys |= {key}
+        return True
+
+    def _cancel_older_chains(self, key: tuple[str, str], root_gen: int) -> None:
+        """Cancel the unfinished superseding chains registered under ``key``.
+
+        Only chains from a root generation older than ``root_gen`` are
+        cancelled; the slot is left alone when its chains are at least as new.
+
+        Args:
+            key: The (event name, token) the chains are registered under.
+            root_gen: The root generation of the chain superseding them.
+        """
+        slot = self._superseded.get(key)
+        if not slot or root_gen <= next(iter(slot.values())).root_gen:
             return
-        # Not checking future.all_done() to avoid waiting for grandchildren here.
-        if not all(c.done() for c in future.children):
-            return
-        parent = future.parent
-        self._futures.pop(future.txid, None)
-        if parent is not None and parent.txid:
-            self._try_clean_future(parent)
+        logger.debug(
+            f"Cancelling the previous unfinished {key[0]} chain for token "
+            f"{key[1]}, superseded by a newer invocation."
+        )
+        for previous in slot.values():
+            task = self._tasks.get(previous.txid)
+            if task is not None and task.done() and not previous.done():
+                # The run finished, and its done callback has yet to resolve
+                # the future with its outcome: only the events it chained
+                # are left to supersede.
+                for child in previous.children:
+                    child.cancel()
+            else:
+                previous.cancel()
+        slot.clear()
 
     def _on_future_done(self, future: EventFuture) -> None:  # type: ignore[override]
         """Callback invoked when an enqueued future completes.
@@ -521,7 +755,7 @@ class EventProcessor:
 
     async def _execute_event(
         self, *, entry: EventQueueEntry, registered_handler: RegisteredEventHandler
-    ) -> None:
+    ) -> Any:
         """Execute the handler for a single event queue entry.
 
         This method contains the actual event-processing logic.  The base
@@ -536,15 +770,23 @@ class EventProcessor:
         Args:
             entry: The event queue entry to process.
             registered_handler: The registered handler for the event.
+
+        Returns:
+            The handler's return value, which resolves the event's future.
         """
         event = entry.event
         result = registered_handler.handler.fn(**event.payload)
-        if inspect.isawaitable(result):
-            await result
+        # An awaitable EventSpec or EventHandler the handler returns is a
+        # description of an event, not work to do here.
+        if inspect.isawaitable(result) and not isinstance(
+            result, (EventSpec, EventHandler)
+        ):
+            result = await result
+        return result
 
     async def _process_event_queue_entry(
         self, *, entry: EventQueueEntry, registered_handler: RegisteredEventHandler
-    ) -> None:
+    ) -> Any:
         """Process a single event queue entry.
 
         This function runs in a new task for each event.  It sets up the
@@ -559,10 +801,20 @@ class EventProcessor:
         Args:
             entry: The event queue entry to process.
             registered_handler: The registered handler for the event.
+
+        Returns:
+            The handler's return value, which resolves the event's future.
         """
         # Set up the event context for this task.
         EventContext.set(entry.ctx)
-        await self._execute_event(entry=entry, registered_handler=registered_handler)
+        if not otel.enabled:
+            return await self._execute_event(
+                entry=entry, registered_handler=registered_handler
+            )
+        with otel.event_span(entry.event, entry.ctx, registered_handler):
+            return await self._execute_event(
+                entry=entry, registered_handler=registered_handler
+            )
 
     def _create_event_task(
         self,
@@ -579,12 +831,27 @@ class EventProcessor:
         Returns:
             The created asyncio.Task.
         """
-        task = asyncio.create_task(
-            self._process_event_queue_entry(
-                entry=entry, registered_handler=registered_handler
-            ),
-            name=f"reflex_event|{entry.event.name}|{entry.ctx.token}|{time.time()}",
+        coro = self._process_event_queue_entry(
+            entry=entry, registered_handler=registered_handler
         )
+        name = (
+            f"{EVENT_TASK_PREFIX}{entry.event.name}|{entry.ctx.token}|{entry.ctx.txid}"
+        )
+        loop = asyncio.get_running_loop()
+        if (
+            sys.version_info >= (3, 12)
+            and not registered_handler.handler.is_background
+            and loop.get_task_factory() is None
+        ):
+            # Start a foreground handler synchronously instead of after another
+            # loop iteration: the common event runs its handler and emits its
+            # delta before its first real suspension point. Background tasks
+            # keep the deferred start so their interleaving with later events
+            # is unchanged, and a loop with a custom task factory keeps going
+            # through it.
+            task = asyncio.Task(coro, loop=loop, name=name, eager_start=True)
+        else:
+            task = asyncio.create_task(coro, name=name)
         if sys.version_info < (3, 12):
             task._event_ctx = entry.ctx  # pyright: ignore[reportAttributeAccessIssue]
         self._tasks[entry.ctx.txid] = task
@@ -625,10 +892,12 @@ class EventProcessor:
         if not token_queue:
             return
         entry, registered_handler = token_queue[0]
-        # Skip cancelled futures.
+        # Skip cancelled futures. Before a task exists, the only way a future
+        # can be done is cancellation, and its _try_clean_future done callback
+        # removes it from _futures, so a missing future also means the entry
+        # was cancelled.
         future = self._futures.get(entry.ctx.txid)
-        if future is not None and future.cancelled():
-            self._try_clean_future(future)
+        if future is None or future.cancelled():
             token_queue.popleft()
             if token_queue:
                 self._dispatch_next_for_token(token)
@@ -642,13 +911,13 @@ class EventProcessor:
         if (queue := self._queue) is None:
             msg = "Event processor is not running, call .start(...) first."
             raise RuntimeError(msg)
-        with contextlib.suppress(QueueShutDown):
+        with contextlib.suppress(*_QUEUE_SHUTDOWN_ERRORS):
             while True:
                 entry = await queue.get()
-                if (
-                    future := self._futures.get(entry.ctx.txid)
-                ) is not None and future.cancelled():
-                    self._try_clean_future(future)
+                # A missing future means the entry was cancelled and already
+                # cleaned up (see _dispatch_next_for_token).
+                future = self._futures.get(entry.ctx.txid)
+                if future is None or future.cancelled():
                     queue.task_done()
                     continue
                 try:
@@ -673,10 +942,8 @@ class EventProcessor:
                         )
                 except Exception:
                     # Log the error and continue processing the next events.
-                    console.error(
-                        rich.markup.escape(
-                            f"Error processing event queue entry for {entry.event} [txid={entry.ctx.txid}]:\n{traceback.format_exc()}"
-                        )
+                    logger.exception(
+                        f"Error processing event queue entry for {entry.event} [txid={entry.ctx.txid}]:"
                     )
                 queue.task_done()
         if self._queue_task is asyncio.current_task():
@@ -696,6 +963,23 @@ class EventProcessor:
                 EventContext.set(ev_ctx)
             self.backend_exception_handler(ex)
 
+    async def _handle_raised_exception(
+        self, ex: Exception, tb: TracebackType | None, ev_ctx: EventContext
+    ) -> None:
+        """Handle an event's exception with the traceback it was raised with.
+
+        A caller awaiting the event's future (e.g. an upload stream) re-raises
+        the exception before this runs. CPython's C ``asyncio.Future`` raises it
+        there with a fresh traceback of the awaiting frames only, dropping the
+        handler's frames (the pure-Python future would prepend them instead).
+
+        Args:
+            ex: The exception the event raised.
+            tb: The traceback captured when the event's task finished.
+            ev_ctx: The event context of the failed event.
+        """
+        await self._handle_backend_exception(ex.with_traceback(tb), ev_ctx=ev_ctx)
+
     def _finish_task(self, task: asyncio.Task):
         """Callback for finishing a _process_event_queue_entry task.
 
@@ -706,14 +990,18 @@ class EventProcessor:
         Args:
             task: The task that finished.
         """
-        from reflex.utils import telemetry
-
         if sys.version_info < (3, 12):
             # py3.11 compat
             task_ctx = task._event_ctx  # type: ignore[attr-defined]
         else:
             task_ctx = task.get_context().run(EventContext.get)
         self._tasks.pop(task_ctx.txid, None)
+        future = self._futures.get(task_ctx.txid)
+        # Before the next event starts: a handler started eagerly below can
+        # supersede this one, which must not cancel a future still unresolved.
+        handling_exception = task.done() and self._resolve_future(
+            task, task_ctx, future
+        )
         # Chain the next sequential event for this token if applicable.
         token_queue = self._token_queues.get(task_ctx.token)
         if token_queue and token_queue[0][0].ctx.txid == task_ctx.txid:
@@ -722,41 +1010,64 @@ class EventProcessor:
                 self._dispatch_next_for_token(task_ctx.token)
             else:
                 del self._token_queues[task_ctx.token]
-        future = self._futures.get(task_ctx.txid)
-        if task.done():
-            try:
-                result = task.result()
-            except asyncio.CancelledError:
-                if future is not None and not future.done():
-                    future.cancel()
-            except Exception as ex:
-                if future is not None and not future.done():
-                    future.set_exception(ex)
-                    with contextlib.suppress(BaseException):
-                        # Trigger the future to avoid warnings if the caller didn't wait.
-                        future.result()
-                telemetry.send_error(ex, context="backend")
-                if (
-                    not task.get_name().startswith("reflex_backend_exception_handler|")
-                    and self.backend_exception_handler is not None
-                ):
-                    # Create a new task in the same context to invoke the exception handler.
-                    t = self._tasks[task_ctx.txid] = asyncio.create_task(
-                        self._handle_backend_exception(ex, ev_ctx=task_ctx),
-                        name=f"reflex_backend_exception_handler|task=[{task.get_name()}]|{time.time()}",
-                    )
-                    if sys.version_info < (3, 12):
-                        t._event_ctx = task_ctx  # pyright: ignore[reportAttributeAccessIssue]
-                    t.add_done_callback(self._finish_task)
-                    return
-                console.error(
-                    rich.markup.escape(
-                        f"Error in {task.get_name()} [txid={task_ctx.txid}]:\n{traceback.format_exc()}"
-                    )
+        if handling_exception:
+            return
+        if future is not None:
+            # The task is gone; clean up now in case the future resolved
+            # earlier (e.g. external cancellation) and cleanup was deferred.
+            self._try_clean_future(future)
+
+    def _resolve_future(
+        self, task: asyncio.Task, task_ctx: EventContext, future: EventFuture | None
+    ) -> bool:
+        """Propagate a finished task's outcome to its tracked future.
+
+        Args:
+            task: The finished task.
+            task_ctx: The event context the task ran in.
+            future: The future tracking the task, if still registered.
+
+        Returns:
+            True if a backend exception handler task was spawned and now owns
+            the future's lifecycle, False otherwise.
+        """
+        try:
+            result = task.result()
+        except asyncio.CancelledError:
+            if future is not None and not future.done():
+                future.cancel()
+        except Exception as ex:
+            from reflex.utils import telemetry
+
+            tb = ex.__traceback__
+            if future is not None and not future.done():
+                future.set_exception(ex)
+                with contextlib.suppress(BaseException):
+                    # Trigger the future to avoid warnings if the caller didn't wait.
+                    future.result()
+                if future.awaited:
+                    # The caller awaiting the event received the exception:
+                    # reporting is its failure path's, if it does not catch it.
+                    return False
+            telemetry.send_error(ex, context="backend")
+            if (
+                not task.get_name().startswith("reflex_backend_exception_handler|")
+                and self.backend_exception_handler is not None
+            ):
+                # Create a new task in the same context to invoke the exception handler.
+                t = self._tasks[task_ctx.txid] = asyncio.create_task(
+                    self._handle_raised_exception(ex, tb, task_ctx),
+                    name=f"reflex_backend_exception_handler|task=[{task.get_name()}]|{time.time()}",
                 )
-            else:
-                if future is not None and not future.done():
-                    future.set_result(result)
+                if sys.version_info < (3, 12):
+                    t._event_ctx = task_ctx  # pyright: ignore[reportAttributeAccessIssue]
+                t.add_done_callback(self._finish_task)
+                return True
+            logger.exception(f"Error in {task.get_name()} [txid={task_ctx.txid}]:")
+        else:
+            if future is not None and not future.done():
+                future.set_result(result)
+        return False
 
 
 __all__ = [

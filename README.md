@@ -24,7 +24,7 @@
 > Build faster with Reflex:
 >
 > - **[AI Builder](https://build.reflex.dev/)** - Generate full-stack Reflex apps in seconds.
-> - **[Agent Toolkit](https://reflex.dev/docs/ai/integrations/ai-onboarding/)** - Connect MCP and Skills to your coding assistant.
+> - **[Agent Toolkit](https://reflex.dev/docs/ai/integrations/agent-toolkit/)** - Connect MCP and Skills to your coding assistant.
 > - **[App Management](https://reflex.dev/hosting)** - Deploy and manage your Reflex apps.
 
 ---
@@ -95,7 +95,7 @@ class State(rx.State):
         self.processing = True
         yield
         response = await client.images.generate(
-            model="gpt-image-1.5",
+            model="gpt-image-2.6-sunburst",
             prompt=self.prompt,
         )
         self.image_url = f"data:image/png;base64,{response.data[0].b64_json}"

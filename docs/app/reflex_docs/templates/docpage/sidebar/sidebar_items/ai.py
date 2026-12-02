@@ -7,10 +7,11 @@ def get_sidebar_items_ai_builder_overview():
 
     return [
         create_item(
-            "Overview",
+            "Getting Started",
             children=[
                 ai_builder.overview.best_practices,
                 ai_builder.overview.what_is_reflex_build,
+                ai_builder.overview.project_overview,
                 ai_builder.overview.tutorial,
                 ai_builder.overview.templates,
             ],
@@ -18,8 +19,10 @@ def get_sidebar_items_ai_builder_overview():
         create_item(
             "Features",
             children=[
-                ai_builder.features.ide,
                 ai_builder.features.editor_modes,
+                ai_builder.features.planning,
+                ai_builder.features.generation_controls,
+                ai_builder.features.agent_tools,
                 ai_builder.features.file_tree,
                 ai_builder.features.restore_checkpoint,
                 ai_builder.features.secrets,
@@ -28,19 +31,22 @@ def get_sidebar_items_ai_builder_overview():
                 ai_builder.features.connect_to_github,
                 ai_builder.features.connect_to_git_providers,
                 ai_builder.features.knowledge,
+                ai_builder.features.design_systems,
                 ai_builder.features.image_as_prompt,
-                # ai_builder.features.automated_testing,
-                ai_builder.features.customization,
+                ai_builder.features.automated_testing,
+                ai_builder.features.agent_toolkit,
+                ai_builder.features.security_scanner,
+                ai_builder.features.user_authentication,
             ],
         ),
         create_item(
             "App Lifecycle",
             children=[
                 ai_builder.app_lifecycle.general,
-                ai_builder.app_lifecycle.fork_app,
                 ai_builder.app_lifecycle.deploy_app,
                 ai_builder.app_lifecycle.download_app,
                 ai_builder.app_lifecycle.copy_app,
+                ai_builder.app_lifecycle.fork_app,
                 ai_builder.app_lifecycle.share_app,
             ],
         ),
@@ -49,15 +55,26 @@ def get_sidebar_items_ai_builder_overview():
             children=[
                 ai_builder.organization.overview,
                 ai_builder.organization.members,
+                ai_builder.organization.teams,
                 ai_builder.organization.roles_and_permissions,
                 ai_builder.organization.project_access,
                 ai_builder.organization.custom_roles,
                 ai_builder.organization.domains,
                 ai_builder.organization.sso,
+                ai_builder.organization.provisioning,
+                ai_builder.organization.service_accounts,
+                ai_builder.organization.automated_provisioning,
+                ai_builder.organization.usage,
                 ai_builder.organization.deployment_approvals,
                 ai_builder.organization.audit_logs,
                 ai_builder.organization.moving_projects_and_apps,
                 ai_builder.organization.cloud_providers,
+            ],
+        ),
+        create_item(
+            "API",
+            children=[
+                ai_builder.generations_api,
             ],
         ),
         # create_item(
@@ -80,38 +97,61 @@ def get_ai_builder_integrations():
     from reflex_docs.pages.docs import ai_builder
 
     return [
+        create_item("Overview", children=[ai_builder.integrations.overview]),
         create_item(
-            "First Class Integrations",
+            "AI Models",
             children=[
-                ai_builder.integrations.overview,
                 ai_builder.integrations.anthropic,
-                ai_builder.integrations.aws,
-                ai_builder.integrations.azure_auth,
                 ai_builder.integrations.cartesia,
                 ai_builder.integrations.cohere,
-                ai_builder.integrations.database,
-                ai_builder.integrations.databricks,
-                ai_builder.integrations.descope,
                 ai_builder.integrations.gemini,
-                ai_builder.integrations.github,
-                ai_builder.integrations.google_auth,
                 ai_builder.integrations.groq,
-                ai_builder.integrations.hubspot,
                 ai_builder.integrations.hugging_face,
-                ai_builder.integrations.langchain,
-                ai_builder.integrations.linear,
-                ai_builder.integrations.notion,
-                ai_builder.integrations.okta_auth,
                 ai_builder.integrations.openai,
                 ai_builder.integrations.perplexity,
                 ai_builder.integrations.replicate,
-                ai_builder.integrations.resend,
                 ai_builder.integrations.roboflow,
-                ai_builder.integrations.stripe,
+            ],
+        ),
+        create_item(
+            "Authentication",
+            children=[
+                ai_builder.integrations.auth0,
+                ai_builder.integrations.clerk,
+                ai_builder.integrations.custom_oidc,
+                ai_builder.integrations.google,
+                ai_builder.integrations.keycloak,
+                ai_builder.integrations.microsoft_entra_id,
+                ai_builder.integrations.okta,
+            ],
+        ),
+        create_item(
+            "Data Infrastructure",
+            children=[
+                ai_builder.integrations.aws,
+                ai_builder.integrations.database,
+                ai_builder.integrations.databricks,
+                ai_builder.integrations.hubspot,
+                ai_builder.integrations.notion,
                 ai_builder.integrations.supabase,
+            ],
+        ),
+        create_item(
+            "Communication",
+            children=[
+                ai_builder.integrations.circleback,
+                ai_builder.integrations.resend,
                 ai_builder.integrations.twilio,
             ],
         ),
+        create_item(
+            "Developer Tools",
+            children=[
+                ai_builder.integrations.github,
+                ai_builder.integrations.linear,
+            ],
+        ),
+        create_item("Payments", children=[ai_builder.integrations.stripe]),
         create_item(
             "Python Libraries",
             children=[
@@ -160,16 +200,26 @@ def get_ai_builder_integrations():
                 ai_builder.figma,
             ],
         ),
+        # Superseded cards, kept for projects that still have such a connection.
+        create_item(
+            "Legacy",
+            children=[
+                ai_builder.integrations.azure_auth,
+                ai_builder.integrations.descope,
+                ai_builder.integrations.google_auth,
+                ai_builder.integrations.okta_auth,
+            ],
+        ),
     ]
 
 
-def get_sidebar_items_ai_onboarding():
+def get_sidebar_items_agent_toolkit():
     from reflex_docs.pages.docs import ai_builder
 
     return [
         SideBarItem(
-            names="AI Onboarding",
-            link=ai_builder.integrations.ai_onboarding.path,
+            names="Agent Toolkit",
+            link=ai_builder.integrations.agent_toolkit.path,
         ),
     ]
 
@@ -206,6 +256,6 @@ def get_sidebar_items_skills():
 
 ai_builder_overview_items = get_sidebar_items_ai_builder_overview()
 ai_builder_integrations = get_ai_builder_integrations()
-ai_onboarding_items = get_sidebar_items_ai_onboarding()
+agent_toolkit_items = get_sidebar_items_agent_toolkit()
 mcp_items = get_sidebar_items_mcp()
 skills_items = get_sidebar_items_skills()

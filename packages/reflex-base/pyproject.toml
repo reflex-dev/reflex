@@ -6,14 +6,24 @@ license.text = "Apache-2.0"
 readme = "README.md"
 authors = [{ name = "Khaleel Al-Adhami", email = "khaleel@reflex.dev" }]
 maintainers = [{ name = "Khaleel Al-Adhami", email = "khaleel@reflex.dev" }]
-requires-python = ">=3.10"
-dependencies = [
-    "packaging >=24.2,<27",
-    "pydantic >=2.12.0,<3.0",
-    "rich >=13,<15",
-    "typing_extensions >=4.13.0",
-    "platformdirs >=4.3.7,<5.0",
+requires-python = ">=3.11"
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
 ]
+dependencies = [
+  "packaging >=24.2,<27",
+  "rich >=13,<16",
+  "typing_extensions >=4.13.0",
+  "platformdirs >=4.3.7,<5.0",
+]
+
+[project.optional-dependencies]
+pydantic = ["pydantic >=2.12.0,<3.0"]
 
 [tool.hatch.version]
 source = "uv-dynamic-versioning"
@@ -21,9 +31,15 @@ source = "uv-dynamic-versioning"
 [tool.uv-dynamic-versioning]
 pattern-prefix = "reflex-base-"
 fallback-version = "0.0.0dev0"
+bump = true
 
 [tool.hatch.build]
 artifacts = [".templates/**"]
+
+# Embeds packages/reflex-frontend, the javascript package of the frontend, as the
+# web template that `reflex init` copies into a project.
+[tool.hatch.build.hooks.custom]
+path = "hatch_build.py"
 
 [build-system]
 requires = ["hatchling", "uv-dynamic-versioning"]

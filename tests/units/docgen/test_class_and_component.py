@@ -203,6 +203,49 @@ def test_private_marker_in_doc():
     assert "hidden" not in field_names
 
 
+@dataclasses.dataclass
+class _SubclassOfSampleDataclass(_SampleDataclass):
+    """A subclass whose docstring documents only its own field.
+
+    Attributes:
+        extra: A field defined on the subclass.
+        name: Overridden description for name.
+    """
+
+    extra: int = 0
+
+
+def test_inherited_fields_get_base_docstring_descriptions():
+    """Fields inherited from a base class keep the base docstring descriptions.
+
+    Regression: only the class's own docstring was consulted, so inherited fields
+    had no description; the docs site worked around it by appending the base
+    class's fields, listing every field twice on the Config API reference page.
+    """
+    doc = generate_class_documentation(_SubclassOfSampleDataclass)
+    fields_by_name = {f.name: f for f in doc.fields}
+
+    # Each field appears exactly once.
+    assert len(doc.fields) == len(fields_by_name)
+    # Inherited field: description comes from the base class docstring.
+    assert fields_by_name["items"].description == "A list of items."
+    # The subclass docstring wins for fields it re-documents.
+    assert fields_by_name["name"].description == "Overridden description for name."
+    # Field defined and documented on the subclass itself.
+    assert fields_by_name["extra"].description == "A field defined on the subclass."
+
+
+def test_config_fields_documented_once_with_descriptions():
+    """Every rx.Config field is listed once and carries its BaseConfig description."""
+    import reflex as rx
+
+    doc = generate_class_documentation(rx.Config)
+    names = [f.name for f in doc.fields]
+    assert len(names) == len(set(names))
+    undocumented = [f.name for f in doc.fields if not f.description]
+    assert not undocumented, f"Config fields missing descriptions: {undocumented}"
+
+
 def test_dataclass_methods():
     """Methods: name, signature, and truncated description are correct."""
     doc = generate_class_documentation(_SampleDataclass)
@@ -537,17 +580,19 @@ def test_method_signatures_are_readable():
         m.name: m.signature for m in generate_class_documentation(rx.App).methods
     }
 
-    add_page = methods["add_page"]
-    assert "self" not in add_page
-    # Forward-ref annotation strings are unquoted and optionality is explicit...
-    assert "route: Optional[str] = None" in add_page
-    assert "'str | None'" not in add_page
-    assert "component: Optional[Component | ComponentCallable] = None" in add_page
-    # Bracketed types wrap correctly, and params without None are left untouched.
-    assert "on_load: Optional[EventType[()]] = None" in add_page
-    assert "meta: Sequence[Mapping[str, Any] | Component] = []" in add_page
-    # ...while genuine string-literal defaults keep their quotes.
-    assert "image: str = 'favicon.ico'" in add_page
+    # Forward-ref annotation strings are unquoted and optionality is explicit,
+    # bracketed types wrap correctly, params without None are left untouched,
+    # and genuine string-literal defaults keep their quotes.
+    assert methods["add_page"] == (
+        "(component: Optional[Component | ComponentCallable] = None, "
+        "route: Optional[str] = None, "
+        "title: Optional[str | Var] = None, "
+        "description: Optional[str | Var] = None, "
+        "image: str = '', "
+        "on_load: Optional[EventType[()]] = None, "
+        "meta: Sequence[Mapping[str, Any] | Component] = [], "
+        "context: Optional[dict[str, Any]] = None)"
+    )
 
 
 @pytest.mark.parametrize(

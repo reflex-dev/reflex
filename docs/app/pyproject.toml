@@ -2,19 +2,16 @@
 name = "reflex-docs-app"
 dynamic = ["version"]
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "email-validator",
-    "fastapi",
     "openai",
-    "orjson",
     "pandas",
-    "plotly-express",
-    "psycopg[binary]",
+    "plotly",
     "python-frontmatter",
-    "reflex",
+    "reflex[db]",
     "reflex-docgen",
-    "reflex-enterprise>=0.9.1",
+    "reflex-enterprise>=0.9.9",
     "reflex-hosting-cli",
     "reflex-pyplot",
     "reflex-integrations-docs",
@@ -25,16 +22,18 @@ dependencies = [
     "ruff-format",
     "sqlalchemy",
     "sqlmodel",
+    "xy==0.0.8",
+    "griffelib>=2.0.1",
 ]
 
 [dependency-groups]
 dev = [
+    "pillow",
     "playwright",
     "pre-commit",
     "pytest-playwright",
     "pytest",
     "ruff",
-    "uvicorn",
 ]
 
 [build-system]
@@ -47,6 +46,7 @@ source = "uv-dynamic-versioning"
 [tool.uv-dynamic-versioning]
 pattern-prefix = "reflex-docs-app-"
 fallback-version = "0.0.0dev0"
+bump = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["reflex_docs"]

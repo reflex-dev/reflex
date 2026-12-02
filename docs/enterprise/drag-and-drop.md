@@ -279,7 +279,7 @@ class DynamicListState(rx.State):
 
 
 @rx.memo
-def draggable_list_item(item: rx.Var[ListItem]) -> rx.Component:
+def draggable_list_item(rest: rx.RestProp, *, item: rx.Var[ListItem]) -> rx.Component:
     return rxe.dnd.draggable(
         rx.card(
             rx.text(item.text, weight="bold"),
@@ -288,6 +288,7 @@ def draggable_list_item(item: rx.Var[ListItem]) -> rx.Component:
             cursor="grab",
             _hover={"bg": "gray.50"},
         ),
+        rest,
         type="ListItem",
         item={"id": item.id, "text": item.text, "list_id": item.list_id},
     )
@@ -471,7 +472,7 @@ Provides information about the drop target state:
 
 The `item` parameter allows you to pass data from draggable components to drop handlers:
 
-```python demo exec toggle
+```python demo exec
 import reflex as rx
 import reflex_enterprise as rxe
 
@@ -513,7 +514,7 @@ def item_data_example():
 
 The `collect` parameter allows you to access drag and drop state information in real-time:
 
-```python demo exec toggle
+```python demo exec
 import reflex as rx
 import reflex_enterprise as rxe
 
@@ -605,7 +606,7 @@ def app():
     return rxe.dnd.provider(
         # Your app content
         your_app_content(),
-        backend="HTML5",  # or "Touch" for mobile
+        backend=rxe.dnd.HTML5Backend,  # or rxe.dnd.TouchBackend for mobile
     )
 ```
 
