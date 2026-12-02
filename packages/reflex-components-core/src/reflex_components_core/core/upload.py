@@ -160,9 +160,9 @@ def _require_upload_endpoint(api: str) -> None:
         ConfigError: If ``UploadPlugin`` is in ``disable_plugins``.
     """
     # Inline: the plugin module imports this one for the Upload component.
-    from reflex_components_core.plugin import upload_plugin_disabled
+    from reflex_components_core.plugin import _upload_plugin_disabled
 
-    if upload_plugin_disabled():
+    if _upload_plugin_disabled():
         msg = (
             f"{api} needs the upload endpoint, /_upload, but UploadPlugin is in "
             f"disable_plugins. Remove the {api} call, or remove UploadPlugin from "

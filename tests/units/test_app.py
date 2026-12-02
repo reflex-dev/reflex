@@ -3952,7 +3952,7 @@ def upload_enabled(monkeypatch):
 
 
 @pytest.mark.parametrize("dry_run", [False, True])
-def test_frontend_compile_runs_post_evaluate_unless_dry(
+def test_frontend_compile_runs_post_frontend_compile_unless_dry(
     compilable_app: tuple[App, Path],
     mocker: MockerFixture,
     clean_registration_context: RegistrationContext,
@@ -3968,7 +3968,7 @@ def test_frontend_compile_runs_post_evaluate_unless_dry(
         dry_run: Whether the compile is a dry run.
     """
     plugin = rx.plugins.Plugin()
-    post_evaluate = mocker.patch.object(plugin, "post_evaluate")
+    post_frontend_compile = mocker.patch.object(plugin, "post_frontend_compile")
     conf = rx.Config(app_name="testing", plugins=[plugin])
     mocker.patch("reflex_base.config._get_config", return_value=conf)
     app, web_dir = compilable_app
@@ -3976,7 +3976,27 @@ def test_frontend_compile_runs_post_evaluate_unless_dry(
 
     app._compile(dry_run=dry_run)
 
-    assert post_evaluate.call_args_list == ([] if dry_run else [mocker.call(app=app)])
+    assert post_frontend_compile.call_args_list == (
+        [] if dry_run else [mocker.call(app=app)]
+    )
+
+
+@pytest.mark.usefixtures("clean_registration_context")
+def test_the_implicit_upload_plugin_runs_before_configured_plugins(
+    mocker: MockerFixture,
+):
+    """The upload route precedes any route a configured plugin adds.
+
+    Args:
+        mocker: pytest mocker object.
+    """
+    from reflex_components_core.plugin import _ImplicitUploadPlugin
+
+    sitemap = rx.plugins.SitemapPlugin()
+    conf = rx.Config(app_name="testing", plugins=[sitemap])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+
+    assert App._lifecycle_plugins() == [_ImplicitUploadPlugin(), sitemap]
 
 
 @pytest.mark.parametrize(

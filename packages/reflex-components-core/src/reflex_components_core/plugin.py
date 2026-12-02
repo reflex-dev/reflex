@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from reflex_base import constants
 from reflex_base.config import get_config
@@ -16,12 +16,12 @@ from reflex_components_core.core._upload import UploadedFilesHeadersMiddleware, 
 from reflex_components_core.core.upload import Upload
 
 if TYPE_CHECKING:
-    from reflex_base.plugins.base import PostCompileContext, PostEvaluateContext
+    from reflex_base.plugins.base import PostCompileContext, PostFrontendCompileContext
     from typing_extensions import Unpack
 
 
 def _upload_is_used_marker() -> Path:
-    """The marker recording that the last evaluation of every page used uploads.
+    """The marker recording that the app was found using uploads.
 
     Returns:
         The marker's path in the backend directory.
@@ -33,7 +33,14 @@ def _upload_is_used_marker() -> Path:
     )
 
 
-def upload_plugin_disabled() -> bool:
+def _mark_upload_used() -> None:
+    """Write the marker recording that the app was found using uploads."""
+    marker = _upload_is_used_marker()
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+
+
+def _upload_plugin_disabled() -> bool:
     """Whether the config lists ``UploadPlugin`` in ``disable_plugins``.
 
     Returns:
@@ -56,7 +63,8 @@ class UploadPlugin(Plugin):
     and ``rx.get_upload_url`` raise a ``ConfigError``.
     """
 
-    _explicit: bool = dataclasses.field(default=True, repr=False)
+    # Whether the plugin serves the endpoint whether or not the app uses uploads.
+    _always_serves: ClassVar[bool] = True
 
     @classmethod
     def create_implicit(cls) -> UploadPlugin | None:
@@ -71,24 +79,25 @@ class UploadPlugin(Plugin):
         """
         if get_plugin(cls) is not None:
             return None
-        return cls(_explicit=False)
+        return _ImplicitUploadPlugin()
 
-    def post_evaluate(self, **context: Unpack[PostEvaluateContext]) -> None:
-        """Record whether the app uses uploads, for a backend that skips building pages.
+    def post_frontend_compile(
+        self, **context: Unpack[PostFrontendCompileContext]
+    ) -> None:
+        """Record whether the app uses uploads, for a backend that does not build it.
 
         A later start that evaluates only the pages defining state cannot see an
         ``rx.upload`` on the others, or in an app wrap, so ``post_compile`` then
-        goes by this marker, which a compile that no longer finds uploads removes.
+        goes by this marker. A frontend compile builds all of them, so it is the
+        one that removes the marker once the app no longer uses uploads.
 
         Args:
             context: The context for the plugin.
         """
-        marker = _upload_is_used_marker()
         if Upload.is_used:
-            marker.parent.mkdir(parents=True, exist_ok=True)
-            marker.touch()
+            _mark_upload_used()
         else:
-            marker.unlink(missing_ok=True)
+            _upload_is_used_marker().unlink(missing_ok=True)
 
     def post_compile(self, **context: Unpack[PostCompileContext]) -> None:
         """Add the upload route, and the mount serving uploaded files, to the backend.
@@ -97,9 +106,15 @@ class UploadPlugin(Plugin):
             context: The context for the plugin.
         """
         app = context["app"]
-        if app._api is None or upload_plugin_disabled():
+        if Upload.is_used:
+            # A start that builds no frontend still learns of the uploads it sees,
+            # for the next start that evaluates even fewer pages.
+            _mark_upload_used()
+        if app._api is None or _upload_plugin_disabled():
             return
-        if not (self._explicit or Upload.is_used or _upload_is_used_marker().exists()):
+        if not (
+            self._always_serves or Upload.is_used or _upload_is_used_marker().exists()
+        ):
             return
         upload_path = get_config().prepend_backend_path(str(constants.Endpoint.UPLOAD))
         # Not get_upload_dir(), which would count serving the files as using uploads.
@@ -111,3 +126,10 @@ class UploadPlugin(Plugin):
             UploadedFilesHeadersMiddleware(StaticFiles(directory=uploaded_files_dir)),
             name="uploaded_files",
         )
+
+
+@dataclasses.dataclass(kw_only=True, frozen=True)
+class _ImplicitUploadPlugin(UploadPlugin):
+    """The ``UploadPlugin`` of an app that configures none: it serves when used."""
+
+    _always_serves: ClassVar[bool] = False

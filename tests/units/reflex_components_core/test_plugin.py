@@ -4,7 +4,7 @@ import pytest
 from pytest_mock import MockerFixture
 from reflex_base import constants
 from reflex_components_core.core.upload import Upload
-from reflex_components_core.plugin import UploadPlugin
+from reflex_components_core.plugin import UploadPlugin, _ImplicitUploadPlugin
 from starlette.routing import Mount, Route
 
 import reflex as rx
@@ -90,7 +90,7 @@ def test_an_app_that_configures_no_upload_plugin_gets_an_implicit_one(
 
     created = UploadPlugin.create_implicit()
 
-    assert created == (UploadPlugin(_explicit=False) if implicit else None)
+    assert created == (_ImplicitUploadPlugin() if implicit else None)
 
 
 @pytest.mark.parametrize(
@@ -142,17 +142,20 @@ def test_upload_plugin_serves_the_endpoint_when_configured_or_used(
         (backend_dir / constants.Dirs.UPLOAD_IS_USED).touch()
     app = App()
 
-    UploadPlugin(_explicit=explicit).post_compile(app=app)
+    (UploadPlugin if explicit else _ImplicitUploadPlugin)().post_compile(app=app)
 
     assert _upload_routes(app) == expected
     # Serving the uploaded files is not a use of uploads.
     assert Upload.is_used is upload_is_used
+    # A start that sees uploads records them, whether or not it serves them.
+    marker_path = backend_dir / constants.Dirs.UPLOAD_IS_USED
+    assert marker_path.exists() is (marker or upload_is_used)
 
 
 @pytest.mark.parametrize("upload_is_used", [False, True])
 @pytest.mark.parametrize("marker", [False, True])
 @pytest.mark.usefixtures("clean_registration_context")
-def test_post_evaluate_marks_whether_the_evaluation_used_uploads(
+def test_post_frontend_compile_marks_whether_the_evaluation_used_uploads(
     backend_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
     upload_is_used: bool,
@@ -171,6 +174,26 @@ def test_post_evaluate_marks_whether_the_evaluation_used_uploads(
         backend_dir.mkdir(parents=True)
         (backend_dir / constants.Dirs.UPLOAD_IS_USED).touch()
 
-    UploadPlugin(_explicit=False).post_evaluate(app=App())
+    _ImplicitUploadPlugin().post_frontend_compile(app=App())
 
     assert (backend_dir / constants.Dirs.UPLOAD_IS_USED).exists() is upload_is_used
+
+
+@pytest.mark.usefixtures("backend_dir", "clean_registration_context")
+def test_upload_plugin_serves_under_the_backend_path(mocker: MockerFixture):
+    """The endpoint moves under ``backend_path`` with the rest of the backend.
+
+    Args:
+        mocker: pytest mocker object.
+    """
+    _use_config(mocker, backend_path="/api")
+    app = App()
+
+    UploadPlugin().post_compile(app=app)
+
+    assert app._api is not None
+    assert [
+        (type(route).__name__, route.path)
+        for route in app._api.routes
+        if isinstance(route, (Mount, Route)) and route.path.endswith("_upload")
+    ] == [("Route", "/api/_upload"), ("Mount", "/api/_upload")]

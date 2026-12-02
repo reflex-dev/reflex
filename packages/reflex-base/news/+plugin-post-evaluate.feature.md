@@ -1,1 +1,0 @@
-Add the `Plugin.post_evaluate` hook, which runs once a compile has built the whole frontend: every page, the app root with its wraps, and the initial state (never on a dry run). A plugin records there what it learned, for `post_compile` to read on a backend start that does not build the frontend.

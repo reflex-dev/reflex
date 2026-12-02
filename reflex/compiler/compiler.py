@@ -1280,17 +1280,17 @@ def _register_plugin_routes(app: App, plugins: Sequence[Plugin]) -> None:
     app._register_plugin_pages(plugins)
 
 
-def _run_post_evaluate(app: App) -> None:
-    """Run the plugins' ``post_evaluate`` hooks.
+def _run_post_frontend_compile(app: App) -> None:
+    """Run the plugins' ``post_frontend_compile`` hooks.
 
-    Call once a compile has built the whole frontend (every page, the app root
-    with its wraps, and the initial state), and never on a dry run.
+    Call once a compile has built and written the whole frontend (every page,
+    the app root with its wraps, and the initial state), and never on a dry run.
 
     Args:
         app: The app that was compiled.
     """
     for plugin in app._lifecycle_plugins():
-        plugin.post_evaluate(app=app)
+        plugin.post_frontend_compile(app=app)
 
 
 def _read_stateful_pages_marker() -> list[str] | None:
@@ -1631,8 +1631,6 @@ def compile_app(
     if dry_run:
         return True
 
-    _run_post_evaluate(app)
-
     # Delete memo files this compile no longer emits. Done here (not before the
     # dry-run return) so ``--dry`` never mutates ``.web`` or the manifest.
     utils.prune_stale_memo_files(path for path, _ in memo_component_files)
@@ -1704,4 +1702,5 @@ def compile_app(
         for output_path, code in output_mapping.items():
             utils.write_file(output_path, code)
 
+    _run_post_frontend_compile(app)
     return True

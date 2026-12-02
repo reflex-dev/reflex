@@ -106,8 +106,8 @@ class RegisterRouteContext(CommonContext):
     has_app_page: Callable[[str], bool]
 
 
-class PostEvaluateContext(CommonContext):
-    """Context for post-evaluate hooks."""
+class PostFrontendCompileContext(CommonContext):
+    """Context for post-frontend-compile hooks."""
 
     app: "App"
 
@@ -207,8 +207,10 @@ class Plugin:
             context: The context for the plugin.
         """
 
-    def post_evaluate(self, **context: Unpack[PostEvaluateContext]) -> None:
-        """Called once a compile has built the whole frontend.
+    def post_frontend_compile(
+        self, **context: Unpack[PostFrontendCompileContext]
+    ) -> None:
+        """Called once a compile has built and written the whole frontend.
 
         That is every page, the app root with its wraps, and the initial state;
         never on a dry run, nor on a backend start that does not render the

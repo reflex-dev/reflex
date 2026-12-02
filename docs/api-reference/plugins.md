@@ -154,7 +154,7 @@ config = rx.Config(
 
 The `UploadPlugin` serves the file upload endpoint, `/_upload`, which receives the files `rx.upload_files` sends and serves the files saved in `rx.get_upload_dir()`.
 
-An app that lists it in neither `plugins` nor `disable_plugins` gets it implicitly, and serves `/_upload` when the app uses uploads: when importing the app and building its frontend creates an `rx.upload` or calls `rx.get_upload_dir` or `rx.get_upload_url`. A call made later, from an event handler, does not count. A production backend that starts without building the frontend goes by what the last compile of the frontend found.
+An app that lists it in neither `plugins` nor `disable_plugins` gets it implicitly, and serves `/_upload` when the app uses uploads: when importing the app and building its frontend creates an `rx.upload` or calls `rx.get_upload_dir` or `rx.get_upload_url`. A call made later, from an event handler, does not count. A production backend that starts without building the frontend also goes by the uploads an earlier start found; only a compile of the frontend, which builds everything, forgets uses the app no longer makes.
 
 Add it to `plugins` to serve `/_upload` whether or not the app does, for example when the app sends `rx.upload_files` from a component of its own rather than `rx.upload`:
 
@@ -241,7 +241,7 @@ class Plugin:
         """Called before compilation to perform custom tasks."""
         pass
 
-    def post_evaluate(self, **context) -> None:
+    def post_frontend_compile(self, **context) -> None:
         """Called once a compile has built the whole frontend, except a dry run."""
         pass
 
@@ -250,7 +250,7 @@ class Plugin:
         pass
 ```
 
-A production backend can start without building the frontend: it replays only the pages an earlier compile recorded as defining state. A plugin that learns something by building the frontend records it in `post_evaluate`, which receives the `app` and runs once a compile has built every page, the app root with its wraps, and the initial state (never on a dry run), then reads it back in `post_compile`. `UploadPlugin` works this way: it records whether the frontend used uploads, and serves `/_upload` from `post_compile`.
+A production backend can start without building the frontend: it replays only the pages an earlier compile recorded as defining state. A plugin that learns something by building the frontend records it in `post_frontend_compile`, which receives the `app` and runs once a compile has built every page, the app root with its wraps, and the initial state (never on a dry run), then reads it back in `post_compile`. `UploadPlugin` works this way: it records whether the frontend used uploads, and serves `/_upload` from `post_compile`.
 
 ### Creating Custom Plugins
 

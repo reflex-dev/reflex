@@ -1459,12 +1459,13 @@ class App(MiddlewareMixin, LifespanMixin):
         """The plugins the app's lifecycle hooks run, in order.
 
         Returns:
-            The configured plugins, then an implicit ``UploadPlugin`` when the
-            config does not list one in ``plugins``.
+            An implicit ``UploadPlugin`` when the config lists none in
+            ``plugins``, first so the upload route precedes any route a
+            configured plugin adds, then the configured plugins.
         """
         plugins = list(get_config().plugins)
         if (upload_plugin := UploadPlugin.create_implicit()) is not None:
-            plugins.append(upload_plugin)
+            plugins.insert(0, upload_plugin)
         return plugins
 
     def _add_optional_endpoints(self):
