@@ -409,6 +409,45 @@ async def test_state_fetched_again_each_round_keeps_every_write(
         assert (await root.get_state(FetchedBeforeEnteringState)).value == 8
 
 
+@pytest.mark.asyncio
+async def test_state_fetched_from_another_load_follows_the_entered_state(
+    token: str,
+    state_manager: StateManager,
+    attached_mock_event_context: EventContext,
+):
+    """A fetched state goes into the entered tree whichever load it came from.
+
+    Tasks of one process can share state instances, and entering a state
+    relinks the instances it puts into the locked tree. A fetched state is
+    therefore not always linked to the tree the entered state is linked to.
+
+    Args:
+        token: The client token.
+        state_manager: The state manager to exercise.
+        attached_mock_event_context: The attached event context.
+    """
+    ctx = attached_mock_event_context
+    state_token = BaseStateToken(ident=token, cls=ProxyTestState)
+    async with ctx.modify_state(state_token) as root:
+        root.router = RouterData.from_router_data({
+            "query": {},
+            "token": token,
+            "sid": "test_sid",
+        })
+        state = await root.get_state(ProxyTestState)
+    async with ctx.modify_state(state_token) as root:
+        from_another_load = await root.get_state(ProxyTestState)
+
+    fetched = await from_another_load.get_state(FetchedBeforeEnteringState)
+    async with state:
+        fetched.value += 1
+
+    async with ctx.modify_state(
+        BaseStateToken(ident=token, cls=FetchedBeforeEnteringState)
+    ) as root:
+        assert (await root.get_state(FetchedBeforeEnteringState)).value == 6
+
+
 @dataclasses.dataclass
 class TaggedModel:
     """A dataclass with a mutable attribute for attr-path refresh tests."""
