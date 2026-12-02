@@ -4,6 +4,7 @@ import logging
 import re
 import sys
 import tokenize
+from functools import partial
 from pathlib import Path
 
 from reflex_base import constants
@@ -115,110 +116,113 @@ _IMPORTED_NAME = re.compile(
 )
 
 
-def _rename_main_module_imports(
-    content: str,
+def _renamed(
+    path: tuple[str, ...], renames: dict[tuple[str, ...], tuple[str, ...]]
+) -> tuple[str, ...]:
+    """Get the path of a module after the rename.
+
+    Args:
+        path: The parts of the module's path.
+        renames: The renamed module paths, each mapped to its path after the rename.
+
+    Returns:
+        The path after the rename, or the same path if it is not renamed.
+    """
+    for old in sorted(renames, key=len, reverse=True):
+        if path[: len(old)] == old:
+            return renames[old] + path[len(old) :]
+    return path
+
+
+def _rename_module(
+    name: re.Match[str], renames: dict[tuple[str, ...], tuple[str, ...]]
+) -> str:
+    """Rename a name in `import a.b as c, d`, an absolute module path.
+
+    Args:
+        name: The match of the name and its alias, or of a comment.
+        renames: The renamed module paths, each mapped to its path after the rename.
+
+    Returns:
+        The renamed name and its alias.
+    """
+    if not name.group("name"):
+        return name.group()
+    path = _renamed(tuple(name.group("name").split(".")), renames)
+    return ".".join(path) + (name.group("alias") or "")
+
+
+def _rename_name(
+    name: re.Match[str],
+    path: tuple[str, ...],
+    renames: dict[tuple[str, ...], tuple[str, ...]],
+) -> str:
+    """Rename y in `from x import y` when it is a renamed module of x.
+
+    Args:
+        name: The match of the name and its alias, or of a comment.
+        path: The parts of the path of x.
+        renames: The renamed module paths, each mapped to its path after the rename.
+
+    Returns:
+        The renamed name and its alias. A name without an alias keeps its old
+        name as the alias, since the uses of it are not renamed.
+    """
+    if not name.group("name") or "." in name.group("name"):
+        return name.group()
+    old_name, alias = name.group("name", "alias")
+    new_name = _renamed((*path, old_name), renames)[-1]
+    if alias is None and new_name != old_name:
+        alias = f" as {old_name}"
+    return new_name + (alias or "")
+
+
+def _rename_statement(
+    statement: re.Match[str],
     package: tuple[str, ...],
     renames: dict[tuple[str, ...], tuple[str, ...]],
 ) -> str:
-    """Point the imports of the app module in a file at the module's new path.
+    """Point an import statement's imports of the app module at its new path.
 
     Absolute imports and imports relative to the file's package are renamed,
     including imports of the module's submodules when it is a package and
     imports of the module by name from its parent package.
 
     Args:
-        content: The source of the file.
+        statement: The match of the statement.
         package: The path parts of the package holding the file, from the app root.
         renames: The renamed module paths, each mapped to its path after the rename.
 
     Returns:
-        The source with the imports of the app module renamed.
+        The statement with its modules renamed.
     """
+    start = statement.start()
+    text = statement.group()
+    dots, module = statement.group("dots", "module")
+    names_start = statement.start("names") - start
 
-    def rename(path: tuple[str, ...]) -> tuple[str, ...]:
-        """Get the path of a module after the rename.
-
-        Args:
-            path: The parts of the module's path.
-
-        Returns:
-            The path after the rename, or the same path if it is not renamed.
-        """
-        for old in sorted(renames, key=len, reverse=True):
-            if path[: len(old)] == old:
-                return renames[old] + path[len(old) :]
-        return path
-
-    def rename_statement(statement: re.Match[str]) -> str:
-        """Rename the modules in an import statement.
-
-        Args:
-            statement: The match of the statement.
-
-        Returns:
-            The statement with its modules renamed.
-        """
-        dots, module = statement.group("dots", "module")
-        start = statement.start()
-        text = statement.group()
-        names_start = statement.start("names") - start
-
-        if dots is None:
-
-            def rename_module(name: re.Match[str]) -> str:
-                """Rename a name in `import a.b as c, d`, an absolute module path.
-
-                Args:
-                    name: The match of the name and its alias, or of a comment.
-
-                Returns:
-                    The renamed name and its alias.
-                """
-                if not name.group("name"):
-                    return name.group()
-                path = rename(tuple(name.group("name").split(".")))
-                return ".".join(path) + (name.group("alias") or "")
-
-            return text[:names_start] + _IMPORTED_NAME.sub(
-                rename_module, statement.group("names")
-            )
-
-        if len(dots) > len(package) + 1:
-            return text
-        base = package[: len(package) + 1 - len(dots)] if dots else ()
-        path = base + (tuple(module.split(".")) if module else ())
-
-        def rename_name(name: re.Match[str]) -> str:
-            """Rename y in `from x import y` when it is a renamed module of x.
-
-            Args:
-                name: The match of the name and its alias, or of a comment.
-
-            Returns:
-                The renamed name and its alias. A name without an alias keeps its
-                old name as the alias, since the uses of it are not renamed.
-            """
-            if not name.group("name") or "." in name.group("name"):
-                return name.group()
-            old_name, alias = name.group("name", "alias")
-            new_name = rename((*path, old_name))[-1]
-            if alias is None and new_name != old_name:
-                alias = f" as {old_name}"
-            return new_name + (alias or "")
-
-        names = _IMPORTED_NAME.sub(rename_name, statement.group("names"))
-        if module is None:
-            return text[:names_start] + names
-        # Renaming keeps each path the same length, so the dots stay valid.
-        new_module = ".".join(rename(path)[len(base) :])
-        return (
-            text[: statement.start("module") - start]
-            + new_module
-            + text[statement.end("module") - start : names_start]
-            + names
+    if dots is None:
+        return text[:names_start] + _IMPORTED_NAME.sub(
+            partial(_rename_module, renames=renames), statement.group("names")
         )
 
-    return _IMPORT_STATEMENT.sub(rename_statement, content)
+    if len(dots) > len(package) + 1:
+        return text
+    base = package[: len(package) + 1 - len(dots)] if dots else ()
+    path = base + (tuple(module.split(".")) if module else ())
+    names = _IMPORTED_NAME.sub(
+        partial(_rename_name, path=path, renames=renames), statement.group("names")
+    )
+    if module is None:
+        return text[:names_start] + names
+    # Renaming keeps each path the same length, so the dots stay valid.
+    new_module = ".".join(_renamed(path, renames)[len(base) :])
+    return (
+        text[: statement.start("module") - start]
+        + new_module
+        + text[statement.end("module") - start : names_start]
+        + names
+    )
 
 
 def rename_imports_and_app_name(
@@ -257,7 +261,9 @@ def rename_imports_and_app_name(
             for i, part in enumerate(main_module)
             if part == old_name
         }
-        content = _rename_main_module_imports(content, package, renames)
+        content = _IMPORT_STATEMENT.sub(
+            partial(_rename_statement, package=package, renames=renames), content
+        )
         content = re.sub(
             rf"""(\bapp_module_import\s*=\s*["']){re.escape(".".join(main_module))}(["'])""",
             rf"\g<1>{'.'.join(new_main_module)}\g<2>",
