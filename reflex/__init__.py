@@ -85,6 +85,7 @@ In the example above, you will be able to do `rx.list`
 from __future__ import annotations
 
 import importlib
+import logging
 
 from reflex_base.utils import lazy_loader
 from reflex_components_radix.mappings import RADIX_MAPPING
@@ -297,6 +298,11 @@ def _import_ui():
             "installed. Install it with `pip install 'reflex[ui]'`."
         )
         raise ModuleNotFoundError(msg, name=package) from None
+    logging.getLogger(__name__).warning(
+        "`rx.ui` is experimental: its components, props and styles may change "
+        "before it is stable.",
+        extra={"dedupe": True},
+    )
     globals()["ui"] = ui
     return ui
 

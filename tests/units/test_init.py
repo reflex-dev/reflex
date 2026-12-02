@@ -1,6 +1,7 @@
 """Tests for the top-level reflex namespace."""
 
 import importlib
+import logging
 import subprocess
 import sys
 
@@ -12,6 +13,10 @@ import reflex as rx
 UI_NOT_INSTALLED = (
     "`rx.ui` requires the reflex-components-ui package, which is not installed. "
     "Install it with `pip install 'reflex[ui]'`."
+)
+UI_EXPERIMENTAL = (
+    "`rx.ui` is experimental: its components, props and styles may change "
+    "before it is stable."
 )
 
 
@@ -34,6 +39,24 @@ def test_ui_resolves_to_the_components_package(unresolved_ui: None):
     assert rx.ui is reflex_components_ui
     # Cached on the module, so later accesses skip __getattr__.
     assert vars(rx)["ui"] is reflex_components_ui
+
+
+def test_ui_warns_that_it_is_experimental(
+    unresolved_ui: None, caplog: pytest.LogCaptureFixture
+):
+    """Resolving `rx.ui` warns once that its API may still change.
+
+    Args:
+        unresolved_ui: The fixture that forgets `rx.ui` was resolved.
+        caplog: The pytest log capture fixture.
+    """
+    with caplog.at_level(logging.WARNING, logger="reflex"):
+        rx.ui
+        rx.ui
+    assert [
+        (record.name, record.levelno, record.getMessage()) for record in caplog.records
+    ] == [("reflex", logging.WARNING, UI_EXPERIMENTAL)]
+    assert [getattr(record, "dedupe", None) for record in caplog.records] == [True]
 
 
 def test_ui_is_listed():

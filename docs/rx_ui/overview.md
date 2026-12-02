@@ -34,9 +34,10 @@ parity test that fails when the difference stops happening, so the lists stay
 current.
 
 ```md alert warning
-# `rx.ui` is a pre-release.
-The package is optional and its API may still change. The `rx` components are
-unchanged and remain supported.
+# `rx.ui` is experimental.
+Its components, props and styles may change before it is stable, and the app
+warns once when it uses `rx.ui`. The package is optional, and the `rx`
+components are unchanged and remain supported.
 ```
 
 ## Installation

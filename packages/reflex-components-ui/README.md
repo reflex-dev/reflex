@@ -5,7 +5,8 @@ The styles are compiled by [StyleX](https://stylexjs.com) in the app's own Vite
 build, and behaviour comes from the browser and a few small hooks, so no
 component library ships to the browser.
 
-The package is a pre-release. It is an optional extra of Reflex, exposed as
+The package is experimental: its components, props and styles may change
+before it is stable. It is an optional extra of Reflex, exposed as
 `rx.ui`, and its components need the plugin that compiles their styles:
 
 ```
