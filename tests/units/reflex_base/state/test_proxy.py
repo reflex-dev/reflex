@@ -448,6 +448,48 @@ async def test_state_fetched_from_another_load_follows_the_entered_state(
         assert (await root.get_state(FetchedBeforeEnteringState)).value == 6
 
 
+@pytest.mark.asyncio
+async def test_instance_that_left_its_tree_is_read_only(
+    token: str,
+    state_manager: StateManager,
+    attached_mock_event_context: EventContext,
+):
+    """A write to an instance another one took the place of is refused, not lost.
+
+    The instance keeps its link to the tree, whose lock is held, but it is not
+    in the tree anymore: the state manager would not save what is written to it.
+
+    Args:
+        token: The client token.
+        state_manager: The state manager to exercise.
+        attached_mock_event_context: The attached event context.
+    """
+    ctx = attached_mock_event_context
+    async with ctx.modify_state(
+        BaseStateToken(ident=token, cls=ProxyTestState)
+    ) as root:
+        left = await root.get_state(ProxyTestState)
+        taking = ProxyTestState(_reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+        taking._take_place_of(left)
+        assert left.parent_state is root
+        assert root.substates[ProxyTestState.get_name()] is taking
+
+        taking.items = [Item(1)]
+        with pytest.raises(ImmutableStateError) as err:
+            left.items = [Item(2)]
+        assert str(err.value) == (
+            "ProxyTestState is read-only outside of the event that holds its lock. "
+            "Use `async with self` to modify state."
+        )
+        with pytest.raises(ImmutableStateError):
+            left.items.append(Item(3))
+
+        left._take_place_of(taking)
+        left.items = [Item(4)]
+        with pytest.raises(ImmutableStateError):
+            taking.items = [Item(5)]
+
+
 @dataclasses.dataclass
 class TaggedModel:
     """A dataclass with a mutable attribute for attr-path refresh tests."""
