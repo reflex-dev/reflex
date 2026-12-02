@@ -1,6 +1,6 @@
 """Interactive components provided by @radix-ui/react-dialog."""
 
-from typing import Any, ClassVar
+from typing import Any
 
 from reflex_base.components.component import ComponentNamespace, field
 from reflex_base.constants.compiler import MemoizationMode
@@ -51,8 +51,6 @@ class DialogPortal(DialogElement):
     container: Var[Any] = field(
         doc="Specify a container element to portal the content into."
     )
-
-    _valid_parents: ClassVar[list[str]] = ["DialogRoot"]
 
 
 class DialogOverlay(DialogElement):

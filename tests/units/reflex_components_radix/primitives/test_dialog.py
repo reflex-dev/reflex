@@ -5,7 +5,7 @@ from collections.abc import Callable
 import pytest
 from reflex_base.components.component import Component
 from reflex_components_core.el.elements.forms import Button
-from reflex_components_core.el.elements.typography import Li, Ul
+from reflex_components_core.el.elements.typography import Div, Li, Ul
 from reflex_components_radix.primitives.dialog import (
     DialogClose,
     DialogContent,
@@ -54,6 +54,18 @@ def _trigger() -> Component:
                 DialogOverlay.create(),
             ],
             id="nested_trigger",
+        ),
+        pytest.param(
+            lambda: [
+                _trigger(),
+                Div.create(
+                    DialogPortal.create(
+                        DialogOverlay.create(),
+                        DialogContent.create(DialogTitle.create("Title")),
+                    )
+                ),
+            ],
+            id="nested_portal",
         ),
     ],
 )
