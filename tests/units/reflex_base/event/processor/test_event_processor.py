@@ -2193,3 +2193,96 @@ async def test_bare_handler_returned_future_is_awaited(
     async with mock_event_processor as ep:
         event_future = await ep.enqueue(token, Event.from_event_type(future_event())[0])
         assert await event_future == 11
+
+
+async def test_detached_event_survives_superseding_parent(
+    processor: EventProcessor,
+    token: str,
+):
+    """A handler marked detached=True outlives a superseding parent chain (#7239).
+
+    Args:
+        processor: The event processor fixture.
+        token: The client token.
+    """
+    detached_started = asyncio.Event()
+    release_detached = asyncio.Event()
+    results: list[str] = []
+
+    async def _detached_job() -> None:
+        detached_started.set()
+        await release_detached.wait()
+        results.append("detached_done")
+
+    async def _on_load(page: str) -> None:
+        if page == "a":
+            await EventContext.get().enqueue(
+                Event.from_event_type(detached_handler())[0]
+            )
+
+    _on_load._reflex_supersedes = True  # type: ignore[attr-defined]
+    _detached_job._reflex_detached = True  # type: ignore[attr-defined]
+    _detached_job._reflex_background_task = True  # type: ignore[attr-defined]
+    on_load_handler = EventHandler(fn=_on_load)
+    detached_handler = EventHandler(fn=_detached_job)
+    RegistrationContext.register_event_handler(on_load_handler)
+    RegistrationContext.register_event_handler(detached_handler)
+
+    processor.configure()
+    async with processor as ep:
+        first = await ep.enqueue(token, Event.from_event_type(on_load_handler("a"))[0])
+        await asyncio.wait_for(detached_started.wait(), timeout=1)
+        assert first.children == []
+
+        second = await ep.enqueue(token, Event.from_event_type(on_load_handler("b"))[0])
+        await asyncio.wait_for(second.wait_all(), timeout=1)
+        release_detached.set()
+        await asyncio.wait_for(ep.join(), timeout=1)
+
+    assert results == ["detached_done"]
+
+
+async def test_enqueue_detached_survives_superseding_parent(
+    processor: EventProcessor,
+    token: str,
+):
+    """EventContext.enqueue_detached enqueues a root chain unaffected by parent cancel (#7239).
+
+    Args:
+        processor: The event processor fixture.
+        token: The client token.
+    """
+    detached_started = asyncio.Event()
+    release_detached = asyncio.Event()
+    results: list[str] = []
+
+    async def _work() -> None:
+        detached_started.set()
+        await release_detached.wait()
+        results.append("work_done")
+
+    async def _on_load(page: str) -> None:
+        if page == "a":
+            await EventContext.get().enqueue_detached(
+                Event.from_event_type(work_handler())[0]
+            )
+
+    _on_load._reflex_supersedes = True  # type: ignore[attr-defined]
+    _work._reflex_background_task = True  # type: ignore[attr-defined]
+    on_load_handler = EventHandler(fn=_on_load)
+    work_handler = EventHandler(fn=_work)
+    RegistrationContext.register_event_handler(on_load_handler)
+    RegistrationContext.register_event_handler(work_handler)
+
+    processor.configure()
+    async with processor as ep:
+        first = await ep.enqueue(token, Event.from_event_type(on_load_handler("a"))[0])
+        await asyncio.wait_for(detached_started.wait(), timeout=1)
+        assert first.children == []
+
+        second = await ep.enqueue(token, Event.from_event_type(on_load_handler("b"))[0])
+        await asyncio.wait_for(second.wait_all(), timeout=1)
+        release_detached.set()
+        await asyncio.wait_for(ep.join(), timeout=1)
+
+    assert results == ["work_done"]
