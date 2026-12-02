@@ -5,7 +5,7 @@ import functools
 import pickle
 import time
 from collections.abc import Callable, Generator
-from contextlib import aclosing, asynccontextmanager
+from contextlib import asynccontextmanager
 from functools import partial
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock, patch
@@ -27,7 +27,6 @@ from reflex.utils.token_manager import (
     RedisTokenManager,
     SocketRecord,
     TokenManager,
-    _TokenNotConnectedError,
     get_token_manager,
 )
 from tests.units.mock_redis import mock_redis
@@ -328,54 +327,43 @@ def test_when_session_disconnects_already_disconnected(local_manager):
     assert evt.is_set()
 
 
-async def test_session_is_connected_yields_and_stops(local_manager):
-    """Yields token once, then awaits disconnect.
+@pytest.mark.parametrize(
+    ("method", "key", "expected"),
+    [("session_is_connected", "sid4", "tok4"), ("token_is_connected", "tok4", "sid4")],
+)
+async def test_is_connected_yields_every_pass_until_disconnect(
+    local_manager, method, key, expected
+):
+    """The iterator yields on every pass and stops after the client disconnects.
 
     Args:
         local_manager: LocalTokenManager fixture instance.
+        method: The iterator method under test.
+        key: The sid or client token passed to the iterator.
+        expected: The value the iterator yields on each pass.
     """
     await local_manager.link_token_to_sid("tok4", "sid4")
-    async with aclosing(local_manager.session_is_connected("sid4")) as gen:
-        token = await gen.__anext__()
-        assert token == "tok4"
-        # Trigger disconnect so the await inside the iterator completes.
-        local_manager._notify_disconnect("tok4", "sid4")
+    passes = []
+
+    async def consume():
+        async for value in getattr(local_manager, method)(key):
+            passes.append(value)
+            if len(passes) == 7:
+                await local_manager.disconnect_token("tok4", "sid4")
+
+    await asyncio.wait_for(consume(), timeout=1)
+    assert passes == [expected] * 7
 
 
-async def test_session_is_connected_raises_for_unknown(local_manager):
-    """Raises for unknown sid.
-
-    Args:
-        local_manager: LocalTokenManager fixture instance.
-    """
-    with pytest.raises(_TokenNotConnectedError):
-        async for _ in local_manager.session_is_connected("unknown_sid"):
-            pass
-
-
-async def test_token_is_connected_yields_and_stops(local_manager):
-    """Yields sid once, then awaits disconnect.
+@pytest.mark.parametrize("method", ["session_is_connected", "token_is_connected"])
+async def test_is_connected_yields_nothing_for_unknown(local_manager, method):
+    """The iterator yields nothing for a sid or token that is not connected.
 
     Args:
         local_manager: LocalTokenManager fixture instance.
+        method: The iterator method under test.
     """
-    await local_manager.link_token_to_sid("tok5", "sid5")
-    async with aclosing(local_manager.token_is_connected("tok5")) as gen:
-        sid = await gen.__anext__()
-        assert sid == "sid5"
-        # Trigger disconnect so the await inside the iterator completes.
-        local_manager._notify_disconnect("tok5", "sid5")
-
-
-async def test_token_is_connected_raises_for_unknown(local_manager):
-    """Raises for unknown token.
-
-    Args:
-        local_manager: LocalTokenManager fixture instance.
-    """
-    with pytest.raises(_TokenNotConnectedError):
-        async for _ in local_manager.token_is_connected("unknown_tok"):
-            pass
+    assert [value async for value in getattr(local_manager, method)("unknown")] == []
 
 
 async def test_multiple_watchers_token_disconnect(local_manager):
@@ -434,32 +422,6 @@ async def test_cleanup_after_disconnect_notify(local_manager):
     assert "tok8" in local_manager._token_disconnect_events
     local_manager._notify_disconnect("tok8", "sid8")
     assert "tok8" not in local_manager._token_disconnect_events
-
-
-async def test_session_iterator_cleanup_with_aclosing(local_manager):
-    """Events list cleaned up when using aclosing.
-
-    Args:
-        local_manager: LocalTokenManager fixture instance.
-    """
-    await local_manager.link_token_to_sid("tok9", "sid9")
-    async with aclosing(local_manager.session_is_connected("sid9")) as gen:
-        async for _token in gen:
-            break
-    assert len(local_manager._sid_disconnect_events.get("sid9", [])) == 0
-
-
-async def test_token_iterator_cleanup_with_aclosing(local_manager):
-    """Events list cleaned up when using aclosing.
-
-    Args:
-        local_manager: LocalTokenManager fixture instance.
-    """
-    await local_manager.link_token_to_sid("tok10", "sid10")
-    async with aclosing(local_manager.token_is_connected("tok10")) as gen:
-        async for _sid in gen:
-            break
-    assert len(local_manager._token_disconnect_events.get("tok10", [])) == 0
 
 
 async def test_disconnect_token_notifies_watchers(local_manager):

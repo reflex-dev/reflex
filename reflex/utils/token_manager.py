@@ -28,10 +28,6 @@ if TYPE_CHECKING:
     from redis.asyncio import Redis
 
 
-class _TokenNotConnectedError(Exception):
-    """Raised when a token is not connected."""
-
-
 def _get_new_token() -> str:
     """Generate a new unique token.
 
@@ -170,64 +166,35 @@ class TokenManager(ABC):
             event.set()
 
     async def session_is_connected(self, sid: str) -> AsyncIterator[str]:
-        """Yield the client token, then block until the session disconnects.
+        """Yield the client token on every pass while the session is connected.
 
-        Yields the client token once, then suspends until the session
-        disconnects. Use with ``async for`` or ``contextlib.aclosing``.
+        Each pass checks the session again, so a loop over it ends at the first
+        pass after the session disconnects. An unknown session yields nothing.
 
         Args:
             sid: The Socket.IO session ID.
 
         Yields:
             The client token associated with the session.
-
-        Raises:
-            _TokenNotConnectedError: If the session is not currently connected.
         """
-        token = self.sid_to_token.get(sid)
-        if token is None:
-            msg = f"Session {sid!r} is not currently connected."
-            raise _TokenNotConnectedError(msg)
-        disconnect_event = asyncio.Event()
-        self._sid_disconnect_events.setdefault(sid, []).append(disconnect_event)
-        try:
+        while (token := self.sid_to_token.get(sid)) is not None:
             yield token
-            await disconnect_event.wait()
-        finally:
-            events = self._sid_disconnect_events.get(sid, [])
-            if disconnect_event in events:
-                events.remove(disconnect_event)
 
     async def token_is_connected(self, client_token: str) -> AsyncIterator[str]:
-        """Yield the session ID, then block until the token disconnects.
+        """Yield the session ID on every pass while the token is connected.
 
-        Yields the session ID once, then suspends until the token
-        disconnects. Use with ``async for`` or ``contextlib.aclosing``.
+        Each pass checks the token again, so a loop over it ends at the first
+        pass after the token disconnects, and yields the new session ID after
+        the client reconnects. An unknown token yields nothing.
 
         Args:
             client_token: The client token.
 
         Yields:
-            The session ID associated with the token.
-
-        Raises:
-            _TokenNotConnectedError: If the token is not currently connected.
+            The session ID currently associated with the token.
         """
-        socket_record = self.token_to_socket.get(client_token)
-        if socket_record is None:
-            msg = f"Token {client_token!r} is not currently connected."
-            raise _TokenNotConnectedError(msg)
-        disconnect_event = asyncio.Event()
-        self._token_disconnect_events.setdefault(client_token, []).append(
-            disconnect_event
-        )
-        try:
+        while (socket_record := self.token_to_socket.get(client_token)) is not None:
             yield socket_record.sid
-            await disconnect_event.wait()
-        finally:
-            events = self._token_disconnect_events.get(client_token, [])
-            if disconnect_event in events:
-                events.remove(disconnect_event)
 
     def when_session_disconnects(self, sid: str) -> asyncio.Event:
         """Return an asyncio.Event that is set when the session disconnects.
