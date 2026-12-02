@@ -6,6 +6,7 @@ import dataclasses
 import functools
 import logging
 import os
+import stat
 import tempfile
 import time
 from collections.abc import AsyncIterator
@@ -56,10 +57,14 @@ def _atomic_write_bytes(target: Path, data: bytes) -> None:
             tmp_file.write(data)
             tmp_file.flush()
             os.fsync(tmp_file.fileno())
+        with contextlib.suppress(OSError):
+            if target.exists():
+                tmp_path.chmod(stat.S_IMODE(target.stat().st_mode))
         tmp_path.replace(target)
     except BaseException:
         if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):
+                tmp_path.unlink(missing_ok=True)
         raise
 
 
@@ -174,19 +179,20 @@ class StateManagerDisk(StateManager):
         now = time.time()
         next_expiration = now + token_expiration
         for path in path_ops.ls(self.states_directory):
-            # check path is a pickle file
-            if path.suffix != ".pkl":
+            # Check path is a state pickle file or an abandoned atomic-write temp file.
+            if path.suffix not in {".pkl", ".tmp"}:
                 continue
 
-            # load last edited field from file
-            last_edited = path.stat().st_mtime
-
-            # check if the file is older than the token expiration time
-            if time.time() - last_edited > token_expiration:
-                # remove the file
-                path.unlink()
-            else:
-                next_expiration = min(next_expiration, last_edited + token_expiration)
+            try:
+                last_edited = path.stat().st_mtime
+                if time.time() - last_edited > token_expiration:
+                    path.unlink(missing_ok=True)
+                else:
+                    next_expiration = min(
+                        next_expiration, last_edited + token_expiration
+                    )
+            except FileNotFoundError:
+                continue
         return token_expiration, scan_started + next_expiration - now
 
     async def _maybe_purge_expired_states(self):
