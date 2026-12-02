@@ -144,9 +144,9 @@ retrieve the current list item again while holding the state lock instead.
 
 ## Terminating Background Tasks on Page Close or Navigation
 
-A background task keeps running after the user closes the tab or navigates away, unless it stops itself. `rx.get_token_manager()` returns the token manager of the running app, which tracks the connected clients. It raises `RuntimeError` when no app is running.
+A background task keeps running after the user closes the tab or navigates away, unless it stops itself. `rx.get_token_manager()` returns the token manager of the running app, which tracks the connected clients.
 
-`session_is_connected(sid)` yields the client token on every pass of an `async for` loop while the websocket session is connected, and ends the loop at the first pass after the session disconnects. `token_is_connected(client_token)` does the same for a client token and yields its current session ID. A client token survives a page reload; a session ID does not. Neither waits between passes, so the loop body must `await` something, such as `asyncio.sleep`. A session or token that is not connected yields nothing.
+`session_is_connected(sid)` yields the client token on every pass of an `async for` loop while the websocket session is connected, and ends the loop at the first pass after the session disconnects. `token_is_connected(client_token)` does the same for a client token and yields its current session ID. Neither waits between passes, so the loop body must `await` something, such as `asyncio.sleep`. A session or token that is not connected yields nothing.
 
 ```python
 import asyncio

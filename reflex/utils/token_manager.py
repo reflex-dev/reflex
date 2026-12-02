@@ -207,8 +207,7 @@ class TokenManager(ABC):
         """Yield the session ID on every pass while the token is connected.
 
         Each pass checks the token again, so a loop over it ends at the first
-        pass after the token disconnects, and yields the new session ID after
-        the client reconnects. An unknown token yields nothing.
+        pass after the token disconnects. An unknown token yields nothing.
 
         Args:
             client_token: The client token.
