@@ -610,3 +610,42 @@ def test_a_pydantic_payload_error_names_where_and_how_but_no_value():
         "values.0: int_parsing; values.1: int_parsing; values.2: int_parsing;"
         " and 1 more"
     )
+
+
+def test_a_payload_error_location_never_quotes_a_dict_key():
+    pydantic = pytest.importorskip("pydantic")
+
+    class Item(pydantic.BaseModel):
+        sku: str
+
+    class Order(pydantic.BaseModel):
+        model_config = pydantic.ConfigDict(populate_by_name=True)
+
+        totals: dict[str, int]
+        items: list[Item]
+        by_region: dict[str, Item]
+        note: Item | None = None
+        customer_id: str = pydantic.Field(alias="customerId")
+
+    entry_points = triggers.EntryPoints()
+    entry_points.add(event=Order, start=WELCOME, name="order")(lambda e: None)
+    entry = entry_points.get("order")
+    assert entry is not None
+
+    payload = {
+        "totals": {"sk_live_secret": "x"},
+        "items": [{"sku": "a"}, {}],
+        "by_region": {"hunter2": {}},
+        "note": {},
+    }
+    with pytest.raises(triggers.InvalidPayload) as raised:
+        entry.build(payload)
+    reason = raised.value.reason
+    assert "sk_live_secret" not in reason
+    assert "hunter2" not in reason
+    assert reason == (
+        "totals.*: int_parsing; items.1.sku: missing; by_region.*.sku: missing;"
+        " and 2 more"
+    )
+    assert triggers._location(Order, ("customerId",)) == "customerId"
+    assert triggers._location(Order, ("note", "sku")) == "note.sku"

@@ -46,6 +46,8 @@ import enum
 import json
 import os
 import time
+import types
+import typing
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
 
@@ -562,15 +564,100 @@ def parse_delivery(
     )
 
 
-def _payload_reason(error: Exception) -> str:
+def _shape(annotation: Any) -> Any:
+    """Unwrap ``Annotated`` and ``Optional`` from an annotation.
+
+    Args:
+        annotation: A field's annotation.
+
+    Returns:
+        The annotation inside them.
+    """
+    while True:
+        origin = typing.get_origin(annotation)
+        args = typing.get_args(annotation)
+        if origin is typing.Annotated:
+            annotation = args[0]
+        elif origin in (typing.Union, types.UnionType):
+            members = [arg for arg in args if arg is not type(None)]
+            if len(members) != 1:
+                return annotation
+            annotation = members[0]
+        else:
+            return annotation
+
+
+def _declared_field(shape: Any, part: str) -> Any:
+    """Find the field of a model named or aliased *part*.
+
+    Args:
+        shape: The model class, or anything else.
+        part: One part of an error location.
+
+    Returns:
+        The field, or None when *shape* declares no such field.
+    """
+    fields = getattr(shape, "model_fields", None) if isinstance(shape, type) else None
+    if not isinstance(fields, Mapping):
+        return None
+    for name, field in fields.items():
+        aliases = (
+            name,
+            getattr(field, "alias", None),
+            getattr(field, "validation_alias", None),
+        )
+        if part in aliases:
+            return field
+    return None
+
+
+def _location(event: Any, loc: Iterable[Any]) -> str:
+    """*loc* with every part the event class does not declare replaced by ``*``.
+
+    A field name or alias comes from the app's code and a list index is a
+    number, but a dict key, a union member's tag, or anything this cannot place
+    may be the payload's own text, so it is never quoted.
+
+    Args:
+        event: The event class the payload was validated against.
+        loc: A pydantic error location.
+
+    Returns:
+        The location, dotted.
+    """
+    parts = []
+    shape: Any = _shape(event)
+    for part in loc:
+        field = _declared_field(shape, part) if isinstance(part, str) else None
+        if field is not None:
+            parts.append(part[:_LOC_PART_MAX_CHARS])
+            shape = _shape(getattr(field, "annotation", None))
+            continue
+        args = typing.get_args(shape)
+        if isinstance(part, int) and not isinstance(part, bool):
+            parts.append(str(part))
+            shape = _shape(args[0]) if len(args) >= 1 else None
+            continue
+        parts.append("*")
+        is_mapping = isinstance(typing.get_origin(shape), type) and issubclass(
+            typing.get_origin(shape), Mapping
+        )
+        shape = _shape(args[1]) if is_mapping and len(args) == 2 else None
+    return ".".join(parts)
+
+
+def _payload_reason(error: Exception, event: Any = None) -> str:
     """Where and how a payload broke the event class, quoting none of it.
 
     A pydantic ``ValidationError`` lists each error's location and kind
     (``email: missing``); its messages are left out, since a custom validator's
-    can quote the value. Any other error is named by its type alone.
+    can quote the value. A location keeps only what *event* declares (field
+    names, aliases and list indices); a dict key is the payload's own text, so
+    it reads ``*``. Any other error is named by its type alone.
 
     Args:
         error: What the event class raised.
+        event: The event class the payload was validated against.
 
     Returns:
         The reason.
@@ -586,9 +673,7 @@ def _payload_reason(error: Exception) -> str:
         return f"the payload does not fit the event class ({type(error).__name__})"
     parts = []
     for item in listed[:_PAYLOAD_ERRORS_SHOWN]:
-        loc = ".".join(
-            str(part)[:_LOC_PART_MAX_CHARS] for part in item.get("loc") or ()
-        )
+        loc = _location(event, item.get("loc") or ())
         kind = str(item.get("type") or "invalid")
         parts.append(f"{loc}: {kind}" if loc else kind)
     more = len(listed) - _PAYLOAD_ERRORS_SHOWN
@@ -619,7 +704,9 @@ class EntryPoint(Generic[E, R]):
         try:
             event = self.event.model_validate(payload)
         except (ValueError, TypeError) as error:
-            raise InvalidPayload(str(error), _payload_reason(error)) from error
+            raise InvalidPayload(
+                str(error), _payload_reason(error, self.event)
+            ) from error
         return self.function(event)
 
     def describe(self) -> dict[str, Any]:
