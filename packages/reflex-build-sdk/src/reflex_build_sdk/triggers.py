@@ -23,10 +23,12 @@ can sign a delivery::
         except triggers.InvalidDelivery:
             return Response(status_code=400)
         results = {event.id: await start_event(event) for event in delivery.events}
-        return Response(triggers.reply(results), media_type="application/json")
+        return Response(delivery.reply(results), media_type="application/json")
 
-``start_event`` answers ``Result.INVALID`` for an event whose entry point
-``entry_points.get`` doesn't find, or whose payload raises ``InvalidPayload``.
+``start_event`` answers ``Invalid(reason)`` for an event whose entry point
+``entry_points.get`` doesn't find, or ``Invalid(error.reason)`` for one whose
+payload raises ``InvalidPayload``. ``delivery.reply`` sends that reason to a
+platform that asked for reasons, and a bare ``INVALID`` to one that did not.
 
 Signing and verifying need ``cryptography``, which the ``triggers`` extra
 installs; it is imported when a key is first used, so declaring entry points and
@@ -63,6 +65,7 @@ __all__ = [
     "EntryPoints",
     "Event",
     "EventModel",
+    "Invalid",
     "InvalidDelivery",
     "InvalidPayload",
     "InvalidSignature",
@@ -91,6 +94,9 @@ _PUBLIC_KEY_PREFIX = "whpk_"
 _SIGNATURE_VERSION = "v1a"
 _ED25519_KEY_BYTES = 32
 _ED25519_SIGNATURE_BYTES = 64
+_REASON_MAX_CHARS = 500
+_PAYLOAD_ERRORS_SHOWN = 3
+_LOC_PART_MAX_CHARS = 64
 
 E = TypeVar("E")
 E_co = TypeVar("E_co", covariant=True)
@@ -106,7 +112,22 @@ class InvalidSignature(InvalidDelivery):
 
 
 class InvalidPayload(Exception):  # noqa: N818
-    """An event's payload does not fit the entry point's event class."""
+    """An event's payload does not fit the entry point's event class.
+
+    ``str()`` of it is the validation error as raised, which may quote the
+    payload. ``reason`` names only where the payload broke the event class and
+    how, never a value from it, so it is what is safe to send to the platform.
+    """
+
+    def __init__(self, message: str, reason: str | None = None) -> None:
+        """Keep the message and the reason.
+
+        Args:
+            message: The validation error's own message.
+            reason: Where and how the payload broke the event class.
+        """
+        super().__init__(message)
+        self.reason = reason or "the payload does not fit the event class"
 
 
 class Result(enum.StrEnum):
@@ -117,6 +138,18 @@ class Result(enum.StrEnum):
     SKIPPED = "SKIPPED"
     INVALID = "INVALID"
     ERROR = "ERROR"
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Invalid:
+    """An ``INVALID`` result that says why, for ``Delivery.reply``.
+
+    The reason is shown to the project's members in the trigger's event log, so
+    it must not quote the payload: the sender may have put secrets in it.
+    ``InvalidPayload.reason`` is safe to pass.
+    """
+
+    reason: str
 
 
 class EventModel(Protocol[E_co]):
@@ -158,6 +191,22 @@ class Delivery:
     id: str
     timestamp: int
     events: tuple[Event, ...]
+    reply_reasons: bool = False
+    """Whether the platform reads a reason beside an ``INVALID`` result."""
+
+    def reply(self, results: Mapping[str, Result | str | Invalid]) -> bytes:
+        """Format the response body, with each ``Invalid`` reason the platform reads.
+
+        A platform that did not ask for reasons reads only bare results, so it
+        is answered as ``reply`` answers.
+
+        Args:
+            results: The result per event id.
+
+        Returns:
+            The JSON body.
+        """
+        return _reply_body(results, reasons=self.reply_reasons)
 
 
 def _keys(value: str | Iterable[str]) -> list[str]:
@@ -506,8 +555,44 @@ def parse_delivery(
         msg = "the delivery has no events"
         raise InvalidDelivery(msg)
     return Delivery(
-        id=msg_id, timestamp=timestamp, events=tuple(_event(raw) for raw in events)
+        id=msg_id,
+        timestamp=timestamp,
+        events=tuple(_event(raw) for raw in events),
+        reply_reasons=parsed.get("reply_reasons") is True,
     )
+
+
+def _payload_reason(error: Exception) -> str:
+    """Where and how a payload broke the event class, quoting none of it.
+
+    A pydantic ``ValidationError`` lists each error's location and kind
+    (``email: missing``); its messages are left out, since a custom validator's
+    can quote the value. Any other error is named by its type alone.
+
+    Args:
+        error: What the event class raised.
+
+    Returns:
+        The reason.
+    """
+    errors = getattr(error, "errors", None)
+    try:
+        listed = (
+            errors(include_url=False, include_input=False) if callable(errors) else None
+        )
+    except TypeError:
+        listed = None
+    if not isinstance(listed, list) or not listed:
+        return f"the payload does not fit the event class ({type(error).__name__})"
+    parts = []
+    for item in listed[:_PAYLOAD_ERRORS_SHOWN]:
+        loc = ".".join(
+            str(part)[:_LOC_PART_MAX_CHARS] for part in item.get("loc") or ()
+        )
+        kind = str(item.get("type") or "invalid")
+        parts.append(f"{loc}: {kind}" if loc else kind)
+    more = len(listed) - _PAYLOAD_ERRORS_SHOWN
+    return "; ".join(parts) + (f"; and {more} more" if more > 0 else "")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -534,7 +619,7 @@ class EntryPoint(Generic[E, R]):
         try:
             event = self.event.model_validate(payload)
         except (ValueError, TypeError) as error:
-            raise InvalidPayload(str(error)) from error
+            raise InvalidPayload(str(error), _payload_reason(error)) from error
         return self.function(event)
 
     def describe(self) -> dict[str, Any]:
@@ -633,8 +718,49 @@ class EntryPoints:
         }
 
 
-def reply(results: Mapping[str, Result | str]) -> bytes:
+def _answer(result: Result | str | Invalid, *, reasons: bool) -> Any:
+    """One event's answer as JSON.
+
+    Args:
+        result: The event's result.
+        reasons: Whether the platform reads a reason beside ``INVALID``.
+
+    Returns:
+        The bare result, or an ``Invalid``'s result and reason.
+    """
+    if not isinstance(result, Invalid):
+        return Result(result).value
+    if not reasons:
+        return Result.INVALID.value
+    return {"result": Result.INVALID.value, "reason": result.reason[:_REASON_MAX_CHARS]}
+
+
+def _reply_body(
+    results: Mapping[str, Result | str | Invalid], *, reasons: bool
+) -> bytes:
+    """Format the response body.
+
+    Args:
+        results: The result per event id.
+        reasons: Whether the platform reads a reason beside ``INVALID``.
+
+    Returns:
+        The JSON body.
+    """
+    return json.dumps(
+        {
+            event_id: _answer(result, reasons=reasons)
+            for event_id, result in results.items()
+        },
+        separators=(",", ":"),
+    ).encode()
+
+
+def reply(results: Mapping[str, Result | str | Invalid]) -> bytes:
     """Format the response body: each event's id mapped to its result.
+
+    An ``Invalid`` is answered as a bare ``INVALID``; ``Delivery.reply`` also
+    sends its reason when the platform reads one.
 
     Args:
         results: The result per event id.
@@ -642,7 +768,4 @@ def reply(results: Mapping[str, Result | str]) -> bytes:
     Returns:
         The JSON body.
     """
-    return json.dumps(
-        {event_id: Result(result).value for event_id, result in results.items()},
-        separators=(",", ":"),
-    ).encode()
+    return _reply_body(results, reasons=False)
