@@ -4,15 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import builtins
+import contextlib
 import functools
 import logging
 import pickle
-import sys
 from collections.abc import Callable, Iterable, Sequence
 from hashlib import md5
-from typing import TYPE_CHECKING, Any, BinaryIO, ClassVar, TypeVar
-
-from typing_extensions import Self
+from typing import TYPE_CHECKING, Any, BinaryIO, ClassVar, Self, TypeVar
 
 from reflex_base import constants
 from reflex_base.environment import PerformanceMode, environment
@@ -34,6 +32,7 @@ from reflex_base.vars.base import (
     EvenMoreBasicBaseState,
     Var,
     _is_tree_state,
+    _private_prefixes,
     _slot_names,
     field,
 )
@@ -54,19 +53,10 @@ HANDLED_PICKLE_ERRORS = (
     ValueError,
 )
 
-# Entries in each pickle for workers of the previous release, which kept the
-# dirty tracking and backend vars in the instance dict. Remove in 1.0.
-_PREVIOUS_RELEASE_PICKLE_KEYS: dict[str, Any] = {
-    "dirty_vars": set(),
-    "dirty_substates": set(),
-    "_backend_vars": {},
-}
-
-if environment.REFLEX_PERF_MODE.get() != PerformanceMode.OFF:
-    # If the state is this large, it's considered a performance issue.
-    TOO_LARGE_SERIALIZED_STATE = environment.REFLEX_STATE_SIZE_LIMIT.get() * 1024
-    # Only warn about each state class size once.
-    _WARNED_ABOUT_STATE_SIZE: set[str] = set()
+# If the state is this large, it's considered a performance issue.
+TOO_LARGE_SERIALIZED_STATE = environment.REFLEX_STATE_SIZE_LIMIT.get() * 1024
+# Only warn about each state class size once.
+_WARNED_ABOUT_STATE_SIZE: set[str] = set()
 
 
 def _is_picklable(obj: Any, dumps: Callable[[object], bytes]) -> bool:
@@ -90,8 +80,6 @@ def debug_failed_pickles(obj: object, dumps: Callable[[object], bytes]):
     """
     if _is_picklable(obj, dumps):
         return
-    if sys.version_info < (3, 11):
-        return
     if isinstance(obj, dict):
         for k, v in obj.items():
             try:
@@ -109,7 +97,7 @@ def debug_failed_pickles(obj: object, dumps: Callable[[object], bytes]):
         for i, v in enumerate(obj):
             try:
                 debug_failed_pickles(v, dumps)
-            except HANDLED_PICKLE_ERRORS as e:  # noqa: PERF203
+            except HANDLED_PICKLE_ERRORS as e:
                 e.add_note(f"While pickling index {i} of {type(obj).__name__}")
                 raise
         return
@@ -124,20 +112,140 @@ def debug_failed_pickles(obj: object, dumps: Callable[[object], bytes]):
             raise
 
 
-@functools.cache
-def _stale_pickle_keys(cls: type) -> frozenset[str]:
-    """Get the keys of older pickles that are not restored into the instance dict.
+RETURN = TypeVar("RETURN")
+
+
+def _cache_per_class(
+    fn: Callable[[type[StateNode]], RETURN],
+) -> Callable[[type[StateNode]], RETURN]:
+    """Cache immutable metadata on the class that owns it.
+
+    The value lives in a dict that ``BaseState.__init_subclass__`` gives each
+    class, so subclasses never inherit their parent's cached result, lookups
+    stay O(1) however many state classes an app defines, and the cache dies
+    with its class.
+
+    Args:
+        fn: The class method to cache.
+
+    Returns:
+        A method that computes its value once per class.
+    """
+    cache_key = fn.__name__
+
+    @functools.wraps(fn)
+    def wrapped(cls: type[StateNode]) -> RETURN:
+        """Return the metadata owned by this class.
+
+        Args:
+            cls: The state class.
+
+        Returns:
+            The cached metadata.
+        """
+        # Every class has its own dict, so a plain attribute read finds it, and
+        # costs less than building a cls.__dict__ proxy on every state write.
+        cache = cls._reflex_internal_class_cache
+        try:
+            return cache[cache_key]
+        except KeyError:
+            value = fn(cls)
+            cache[cache_key] = value
+            return value
+
+    return wrapped
+
+
+@_cache_per_class
+def _plain_private_prefixes(cls: type[StateNode]) -> tuple[str, ...]:
+    """Get the prefixes of the names a state sets as plain private attributes.
+
+    Names starting with a double underscore, like dunders and computed var
+    caches, are plain attributes, and so are private names a class of the
+    state mangles, from the name the class was defined with: a locally defined
+    state is renamed after its body is compiled.
 
     Args:
         cls: The state class.
 
     Returns:
-        The slot names of the class, now holding bookkeeping, and the RouterData
+        The private prefixes of the class, each base and each mixin.
+    """
+    return tuple(
+        dict.fromkeys(
+            prefix
+            for klass in cls.__mro__
+            for prefix in _private_prefixes(
+                klass.__dict__.get("__original_name__", klass.__name__)
+            )
+        )
+    )
+
+
+def _is_plain_private_name(cls: type[StateNode], name: str) -> bool:
+    """Whether assigning a name sets a plain private attribute rather than a var.
+
+    Args:
+        cls: The state class.
+        name: The attribute name.
+
+    Returns:
+        True for dunders and names mangled by the class, a base or a mixin.
+    """
+    # Every dunder or mangled name contains a double underscore.
+    return "__" in name and name.startswith(_plain_private_prefixes(cls))
+
+
+def _entering_context(root: StateNode) -> EventContext | None:
+    """Get the event context a state tree is entered under.
+
+    Args:
+        root: The root state of the tree.
+
+    Returns:
+        The running event context if it is for the client of the tree, else
+        the context the tree was loaded in: a state of another client, or kept
+        past its event (like by a callback), enters under that one. None for a
+        tree that no event context manages.
+    """
+    if (bound := root._event_context) is None:
+        return None
+    current = EventContext._context_var.get(None)
+    return current if current is not None and current.token == bound.token else bound
+
+
+@functools.cache
+def _all_slot_names(cls: type) -> tuple[str, ...]:
+    """Get the slot names a class and its bases declare.
+
+    Args:
+        cls: The class.
+
+    Returns:
+        The slot names, from the class down to its last base.
+    """
+    return tuple(name for klass in cls.__mro__ for name in _slot_names(vars(klass)))
+
+
+@functools.cache
+def _stale_pickle_keys(cls: type[BaseState]) -> frozenset[str]:
+    """Get the keys of pickles that are not restored into the instance dict.
+
+    Args:
+        cls: The state class.
+
+    Returns:
+        The slot names of the class, now holding bookkeeping, the RouterData
         entry from before the router split (not `constants.ROUTER`: the name is
-        frozen into payloads already on disk).
+        frozen into payloads already on disk) and the fields inherited from a
+        parent state, whose values live on the instance of the state declaring
+        them.
     """
     return frozenset(
-        {"router"}.union(*(_slot_names(vars(klass)) for klass in cls.__mro__))
+        {"router"}.union(
+            _all_slot_names(cls),
+            (name for name, f in cls.__fields__.items() if f._owner is not cls),
+        )
     )
 
 
@@ -157,6 +265,32 @@ def _has_data_descriptor(cls: type, name: str) -> bool:
         if name in klass.__dict__:
             return hasattr(type(klass.__dict__[name]), "__set__")
     return False
+
+
+def _legacy_state_schema(state_cls: type[StateNode]) -> str:
+    """Hash the previous schema format to restore compatible persisted states.
+
+    Args:
+        state_cls: The class whose previous schema to compute.
+
+    Returns:
+        The schema hash including defaults, as used by older Reflex versions.
+    """
+    fields = state_cls.__fields__
+    return md5(
+        pickle.dumps(
+            sorted(
+                (
+                    name,
+                    _serialize_type(fields[name].type_),
+                    fields[name].default
+                    if is_serializable(fields[name].default)
+                    else None,
+                )
+                for name in state_cls.base_vars
+            )
+        )
+    ).hexdigest()
 
 
 def _serialize_type(type_: Any) -> str:
@@ -220,6 +354,9 @@ class StateNode(EvenMoreBasicBaseState):
     # The names the dev-mode __setattr__ has found declared, per state class.
     _settable_names: ClassVar[set[str]] = set()
 
+    # Immutable metadata of this class, by the name of the method computing it.
+    _reflex_internal_class_cache: ClassVar[builtins.dict[str, Any]] = {}
+
     # Vars on this class sent to the client, and computed vars that expire on
     # an interval; recomputed with the dependency dicts, i.e. at class creation
     # and after any var is added.
@@ -229,6 +366,7 @@ class StateNode(EvenMoreBasicBaseState):
     # Instance bookkeeping, kept out of `__dict__`: never a field, never pickled.
     __slots__ = (
         "_event_context",
+        "_mutations",
         "_was_touched",
         "dirty_substates",
         "dirty_vars",
@@ -278,6 +416,7 @@ class StateNode(EvenMoreBasicBaseState):
         if parent_state is None:
             # Only a root holds the event context managing its tree.
             setattr_(self, "_event_context", None)
+        setattr_(self, "_mutations", 0)
 
     def __init_subclass__(cls, **kwargs):
         """Give the new state class its own set of names found settable.
@@ -287,6 +426,7 @@ class StateNode(EvenMoreBasicBaseState):
         """
         super().__init_subclass__(**kwargs)
         cls._settable_names = set()
+        cls._reflex_internal_class_cache = {}
 
     if TYPE_CHECKING or environment.REFLEX_ENV_MODE.get() != constants.Env.PROD:
 
@@ -306,11 +446,7 @@ class StateNode(EvenMoreBasicBaseState):
             cls = type(self)
             if name not in (settable := cls._settable_names):
                 if not (
-                    # Dunder names, like computed var caches, and mangled private names.
-                    name.startswith((
-                        "__",
-                        f"_{getattr(cls, '__original_name__', cls.__name__)}__",
-                    ))
+                    _is_plain_private_name(cls, name)
                     # A field, a property, or a bookkeeping slot handles the assignment.
                     or _has_data_descriptor(cls, name)
                 ):
@@ -323,7 +459,7 @@ class StateNode(EvenMoreBasicBaseState):
             object.__setattr__(self, name, value)
 
     @classmethod
-    @functools.lru_cache
+    @_cache_per_class
     def get_parent_state(cls) -> type[BaseState] | None:
         """Get the parent state.
 
@@ -344,7 +480,7 @@ class StateNode(EvenMoreBasicBaseState):
         )
 
     @classmethod
-    @functools.lru_cache
+    @_cache_per_class
     def get_root_state(cls) -> type[BaseState]:
         """Get the root state.
 
@@ -364,7 +500,7 @@ class StateNode(EvenMoreBasicBaseState):
         return RegistrationContext.get().get_substates(cls)
 
     @classmethod
-    @functools.lru_cache
+    @_cache_per_class
     def get_name(cls) -> str:
         """Get the name of the state.
 
@@ -375,7 +511,7 @@ class StateNode(EvenMoreBasicBaseState):
         return to_snake_case(f"{module}___{cls.__name__}")
 
     @classmethod
-    @functools.lru_cache
+    @_cache_per_class
     def get_full_name(cls) -> str:
         """Get the full name of the state.
 
@@ -429,16 +565,19 @@ class StateNode(EvenMoreBasicBaseState):
         Raises:
             ValueError: If the substate is not found.
         """
-        if len(path) == 0:
-            return self  # pyright: ignore[reportReturnType]
-        if path[0] == self.get_name():
-            if len(path) == 1:
-                return self  # pyright: ignore[reportReturnType]
-            path = path[1:]
-        if path[0] not in self.substates:
-            msg = f"Invalid path: {path}"
-            raise ValueError(msg)
-        return self.substates[path[0]].get_substate(path[1:])
+        state = self
+        index = 0
+        while index < len(path):
+            if path[index] == state.get_name():
+                index += 1
+                if index == len(path):
+                    return state  # pyright: ignore[reportReturnType]
+            if path[index] not in state.substates:
+                msg = f"Invalid path: {path[index:]}"
+                raise ValueError(msg)
+            state = state.substates[path[index]]
+            index += 1
+        return state  # pyright: ignore[reportReturnType]
 
     def _get_root_state(self) -> BaseState:
         """Get the root state of the state tree.
@@ -477,6 +616,8 @@ class StateNode(EvenMoreBasicBaseState):
             TypeError: If the key is not a string or MutableProxy.
         """
         if isinstance(key, str):
+            if (field := type(self).__fields__.get(key)) is not None:
+                return field._get_raw(self)
             if isinstance(val := getattr(self, key), MutableProxy):
                 return val.__wrapped__
             return val
@@ -506,30 +647,44 @@ class StateNode(EvenMoreBasicBaseState):
             parent.dirty_substates.add(name)
             state = parent
 
-    def _mark_dirty_computed_vars(self, var_names: Iterable[str] | None = None) -> None:
-        """Invalidate the computed vars depending on changed vars of this state, transitively.
+    def _mark_dirty_computed_vars(
+        self, var_names: Iterable[str] | None = None, *, invalidate: bool = True
+    ) -> None:
+        """Mark the computed vars depending on changed vars of this state dirty, transitively.
 
+        Invalidates their cached values, so that the next read recomputes them.
         Uncached and expired computed vars recompute on access, so they count as
         changed along with any var.
 
         Args:
             var_names: The changed vars of this state; all its dirty vars if omitted.
+            invalidate: Whether the dependents' caches are invalidated. False marks
+                them for delivery only, leaving their caches and the uncached and
+                expired computed vars alone, so that an unchanged value is sent
+                as it is rather than recomputed.
         """
-        if self._always_dirty_computed_vars or self._interval_computed_var_names:
+        if invalidate and (
+            self._always_dirty_computed_vars or self._interval_computed_var_names
+        ):
             recomputed = (
                 self._always_dirty_computed_vars | self._expired_computed_vars()
             )
             self.dirty_vars.update(recomputed)
             if var_names is not None:
                 var_names = (*var_names, *recomputed)
+        dependencies = self._var_dependencies
+        # Only vars that have dependents are worth queuing.
         pending: list[tuple[StateNode, str]] = [
             (self, name)
             for name in (self.dirty_vars if var_names is None else var_names)
+            if name in dependencies
         ]
+        if not pending:
+            return
         seen: set[tuple[str, str]] = set()
         while pending:
             state, name = pending.pop()
-            for dependent in state._var_dependencies.get(name, ()):
+            for dependent in state._var_dependencies[name]:
                 if dependent in seen:
                     continue
                 seen.add(dependent)
@@ -539,9 +694,11 @@ class StateNode(EvenMoreBasicBaseState):
                 else:
                     target = state._get_root_state().get_substate(state_name.split("."))
                     target._mark_ancestors_dirty()
-                target.computed_vars[cvar_name].mark_dirty(instance=target)
+                if invalidate:
+                    target.computed_vars[cvar_name].mark_dirty(instance=target)
                 target.dirty_vars.add(cvar_name)
-                pending.append((target, cvar_name))
+                if cvar_name in target._var_dependencies:
+                    pending.append((target, cvar_name))
 
     def _expired_computed_vars(self) -> set[str]:
         """Determine ComputedVars that need to be recalculated based on the expiration time.
@@ -557,6 +714,15 @@ class StateNode(EvenMoreBasicBaseState):
             for cvar in type(self)._interval_computed_var_names
             if computed_vars[cvar].needs_update(instance=self)
         }
+
+    def _note_in_place_change(self) -> None:
+        """Count an in-place change to one of this state's mutable values.
+
+        Called through a proxy, so the count lands on the state itself. Kept
+        off the plain assignment path, which is only a few hundred
+        nanoseconds and detects reassignment by identity instead.
+        """
+        object.__setattr__(self, "_mutations", self._mutations + 1)
 
     def get_delta(self) -> Delta:
         """Get the delta for this state and its dirty substates.
@@ -595,13 +761,8 @@ class StateNode(EvenMoreBasicBaseState):
             ImmutableStateError: If this task entered the state already, taking
                 its lock.
         """
-        root = self._get_root_state()
-        if (bound := root._event_context) is None:
+        if (ctx := _entering_context(self._get_root_state())) is None:
             return self
-        current = EventContext._context_var.get(None)
-        # A state of another client, or kept past its event (like by a
-        # callback), enters under the context it was loaded in.
-        ctx = current if current is not None and current.token == bound.token else bound
         entered = ctx.state_locks.entered_states
         key = (id(self), asyncio.current_task())
         if (entry := entered.get(key)) is not None:
@@ -610,34 +771,81 @@ class StateNode(EvenMoreBasicBaseState):
                 raise ImmutableStateError(msg)
             entry[0] += 1
             return self
-        held = ctx.state_locks.held.get(ctx.token)
-        lock = reset = None
-        if held is not None and held[1] is asyncio.current_task():
-            live_root = held[0]
-        else:
-            reset = EventContext.set(ctx) if ctx is not current else None
-            lock = ctx.modify_state(BaseStateToken(ident=ctx.token, cls=type(self)))  # pyright: ignore[reportArgumentType]
-            try:
-                live_root = await lock.__aenter__()
-            except BaseException:
-                if reset is not None:
-                    EventContext.reset(reset)
-                raise
-        try:
-            live = await live_root.get_state(type(self))
-        except BaseException:
-            # Nothing entered: release what was taken for it.
-            if lock is not None:
-                await lock.__aexit__(*sys.exc_info())
-            if reset is not None:
-                EventContext.reset(reset)
-            raise
-        if lock is not None:
-            ctx.state_locks.entered = True
-        if live is not self:
-            self._take_place_of(live)
-        entered[key] = [1, lock, reset, live]
+        twins, lock = await self._enter_tree(
+            ctx, activate=ctx is not EventContext._context_var.get(None)
+        )
+        for kept, live in twins:
+            if live is not kept:
+                kept._take_place_of(live)
+        entered[key] = [1, lock, twins]
         return self
+
+    async def _enter_tree(
+        self, ctx: EventContext, activate: bool
+    ) -> tuple[list[tuple[StateNode, StateNode]], contextlib.AsyncExitStack | None]:
+        """Get the instances in the tree locked for an event context to put this state in.
+
+        Takes the lock and reloads the tree, unless this task holds it already.
+
+        Args:
+            ctx: The event context to lock the tree for.
+            activate: Whether to make the context the active one while locked.
+
+        Returns:
+            This state and each state fetched from its tree, with their
+            instances in the locked tree, and the exit stack releasing the
+            lock taken for it (None if held already).
+        """
+        held = ctx.state_locks.held.get(ctx.token)
+        if held is not None and held[1] is asyncio.current_task():
+            return await self._twins_in(held[0], ctx), None
+        from reflex.state import State
+
+        async with contextlib.AsyncExitStack() as stack:
+            if activate:
+                stack.callback(EventContext.reset, EventContext.set(ctx))
+            live_root = await stack.enter_async_context(
+                ctx.modify_state(BaseStateToken(ident=ctx.token, cls=type(self)))  # pyright: ignore[reportArgumentType]
+            )
+            if type(live_root) is State and not live_root.router_data:
+                # The tree expired while the lock was released: rehydrate it, so
+                # the client drops stale values. The task's route may be a page
+                # the client left, so the tree stays routeless and the client's
+                # next event loads its current page.
+                from reflex_base.event.processor import BaseStateEventProcessor
+
+                await BaseStateEventProcessor._rehydrate_snapshot(live_root)
+            twins = await self._twins_in(live_root, ctx)
+            ctx.state_locks.entered = True
+            # Entered: the lock is released when the state is exited.
+            return twins, stack.pop_all()
+
+    async def _twins_in(
+        self, live_root: StateNode, ctx: EventContext
+    ) -> list[tuple[StateNode, StateNode]]:
+        """Pair this state with its instance in a locked tree.
+
+        When the tree was reloaded, the states `get_state` returned from the
+        tree this state is in are paired too: they are as stale as this one,
+        and writable only in the locked tree.
+
+        Args:
+            live_root: The root state of the locked tree.
+            ctx: The event context holding the lock.
+
+        Returns:
+            Each state with its instance in the locked tree, this one first.
+        """
+        live = await live_root.get_state(type(self))  # pyright: ignore[reportArgumentType]
+        twins: list[tuple[StateNode, StateNode]] = [(self, live)]
+        if live is not self:
+            root = self._get_root_state()
+            twins.extend([
+                (kept, await live_root.get_state(type(kept)))
+                for kept in list(ctx.state_locks.fetched.values())
+                if kept is not self and kept._get_root_state() is root
+            ])
+        return twins
 
     async def __aexit__(self, *exc_info: Any) -> None:
         """Release the lock taken by entering the state, emitting the changes made.
@@ -655,25 +863,22 @@ class StateNode(EvenMoreBasicBaseState):
         if entry[0]:
             return
         del ctx.state_locks.entered_states[key]
-        _, lock, reset, live = entry
-        if live is not self:
-            # Hand the place back to the loaded instance, which the state
-            # manager saves; this state keeps the values it had.
-            live._take_place_of(self)
+        _, lock, twins = entry
+        for kept, live in reversed(twins):
+            if live is not kept:
+                # Hand the place back to the loaded instance, which the state
+                # manager saves; the kept state keeps the values it had.
+                live._take_place_of(kept)
         if lock is None:
             return
         try:
-            root = live._get_root_state()
+            root = twins[0][1]._get_root_state()
             delta = await root._get_resolved_delta()
             root._clean()
             if delta:
                 await ctx.emit_delta(delta)
         finally:
-            try:
-                await lock.__aexit__(*exc_info)
-            finally:
-                if reset is not None:
-                    EventContext.reset(reset)
+            await lock.__aexit__(*exc_info)
 
     def _take_place_of(self, other: StateNode) -> None:
         """Take the place of another instance of this state in its tree, with its values.
@@ -685,20 +890,16 @@ class StateNode(EvenMoreBasicBaseState):
         """
         vars(self).clear()
         vars(self).update(vars(other))
-        for klass in type(self).__mro__:
-            for name in _slot_names(vars(klass)):
-                # A substate built in its tree never sets `_event_context`.
-                object.__setattr__(self, name, getattr(other, name, None))
+        for name in _all_slot_names(type(self)):
+            # A substate built in its tree never sets `_event_context`.
+            object.__setattr__(self, name, getattr(other, name, None))
         for substate in self.substates.values():
             substate.parent_state = self  # pyright: ignore[reportAttributeAccessIssue]
         if self.parent_state is not None:
             self.parent_state.substates[self.get_name()] = self  # pyright: ignore[reportArgumentType]
         elif (ctx := self._event_context) is not None:
             # The lock held on the tree covers its new root.
-            held = ctx.state_locks.held
-            for token, (root, task) in held.items():
-                if root is other:
-                    held[token] = (self, task)
+            ctx.state_locks.replace_root(other, self)
 
     def __getstate__(self):
         """Get the state for redis serialization.
@@ -720,8 +921,7 @@ class StateNode(EvenMoreBasicBaseState):
         for name, f in cls.__fields__.items():
             if f._owner is cls and name not in fields:
                 fields[name] = f.default_value()
-        # Empty entries that let workers of the previous release load it.
-        return {**fields, **_PREVIOUS_RELEASE_PICKLE_KEYS}
+        return fields
 
     def __setstate__(self, state: builtins.dict[str, Any]):
         """Set the state from redis deserialization.
@@ -732,16 +932,13 @@ class StateNode(EvenMoreBasicBaseState):
             state: The state dict for deserialization.
         """
         self._init_bookkeeping()
-        cls = type(self)
         # Older pickles kept the backend vars in a dict of their own.
-        state.update(state.pop("_backend_vars", {}))
-        stale = _stale_pickle_keys(cls)
-        fields = cls.__fields__
-        vars(self).update(
-            (key, value)
-            for key, value in state.items()
-            if key not in stale and ((f := fields.get(key)) is None or f._owner is cls)
-        )
+        if backend_vars := state.pop("_backend_vars", None):
+            state.update(backend_vars)
+        instance_dict = vars(self)
+        instance_dict.update(state)
+        for key in _stale_pickle_keys(type(self)).intersection(instance_dict):
+            del instance_dict[key]
 
     def _check_state_size(
         self,
@@ -774,7 +971,7 @@ class StateNode(EvenMoreBasicBaseState):
     @classmethod
     @functools.lru_cache
     def _to_schema(cls) -> str:
-        """Convert a state to a schema.
+        """Hash the field names and types that determine state compatibility.
 
         Returns:
             The hash of the schema.
@@ -782,12 +979,11 @@ class StateNode(EvenMoreBasicBaseState):
 
         def _field_tuple(
             field_name: str,
-        ) -> tuple[str, Any, Any]:
+        ) -> tuple[str, str]:
             model_field = cls.__fields__[field_name]
             return (
                 field_name,
                 _serialize_type(model_field.type_),
-                (model_field.default if is_serializable(model_field.default) else None),
             )
 
         return md5(
@@ -832,17 +1028,19 @@ class StateNode(EvenMoreBasicBaseState):
             except HANDLED_PICKLE_ERRORS as ex:
                 error += f"Dill was also unable to pickle the state: {ex}"
 
-        if environment.REFLEX_PERF_MODE.get() != PerformanceMode.OFF:
+        if (
+            len(payload) > TOO_LARGE_SERIALIZED_STATE
+            and environment.REFLEX_PERF_MODE.get() != PerformanceMode.OFF
+        ):
             self._check_state_size(len(payload))
 
         if not payload:
             e = StateSerializationError(error)
-            if sys.version_info >= (3, 11):
-                try:
-                    debug_failed_pickles(self, pickle_function)
-                except HANDLED_PICKLE_ERRORS as ex:
-                    for note in ex.__notes__:
-                        e.add_note(note)
+            try:
+                debug_failed_pickles(self, pickle_function)
+            except HANDLED_PICKLE_ERRORS as ex:
+                for note in ex.__notes__:
+                    e.add_note(note)
             raise e
 
         return payload
@@ -880,6 +1078,9 @@ class StateNode(EvenMoreBasicBaseState):
         except Exception as err:
             msg = f"Stored state could not be unpickled: {err!r}"
             raise StateSchemaMismatchError(msg) from err
-        if substate_schema != state._to_schema():
+        if (
+            substate_schema != state._to_schema()
+            and substate_schema != _legacy_state_schema(type(state))
+        ):
             raise StateSchemaMismatchError
         return state

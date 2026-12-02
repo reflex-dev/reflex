@@ -2,6 +2,27 @@
 
 <!-- towncrier release notes start -->
 
+## v0.1.2 (2026-11-23)
+
+### Features
+
+- New `reflex_build_sdk.triggers` module for receiving Reflex Build trigger deliveries: `parse_delivery` verifies the Standard Webhooks signature against `REFLEX_TRIGGER_SECRET` and reads the batch, `EntryPoints` declares the functions that turn an event into a workflow row (and lists them for the platform with `manifest()`), and `reply` formats the per-event `Result`. It uses the standard library only. ([#7926](https://github.com/reflex-dev/reflex/issues/7926))
+
+
+## v0.1.1 (2026-10-26)
+
+### Features
+
+- Expose `reflex_build_sdk.transports.default_transport()` so transport wrappers can preserve the SDK's choice of HTTP library. ([#7463](https://github.com/reflex-dev/reflex/issues/7463))
+
+
+## v0.1.0 (2026-10-08)
+
+### Breaking Changes
+
+- Require Python 3.11 or newer; Python 3.10 is no longer supported. ([#7449](https://github.com/reflex-dev/reflex/issues/7449))
+
+
 ## v0.0.5 (2026-09-24)
 
 ### Features
