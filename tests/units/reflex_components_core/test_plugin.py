@@ -63,19 +63,22 @@ def _upload_routes(app: App) -> list[tuple[str, str | None]]:
     [
         ([], [], True),
         ([UploadPlugin()], [], False),
-        ([], [UploadPlugin], False),
+        ([], [UploadPlugin], True),
         ([UploadPlugin()], [UploadPlugin], False),
     ],
     ids=["unconfigured", "configured", "disabled", "configured-and-disabled"],
 )
 @pytest.mark.usefixtures("clean_registration_context")
-def test_only_an_app_that_mentions_no_upload_plugin_gets_an_implicit_one(
+def test_an_app_that_configures_no_upload_plugin_gets_an_implicit_one(
     mocker: MockerFixture,
     plugins: list[UploadPlugin],
     disable_plugins: list[type[UploadPlugin]],
     implicit: bool,
 ):
-    """``create_implicit`` stands in only for a plugin the config never mentions.
+    """``create_implicit`` stands in for a plugin the config does not configure.
+
+    A disabled plugin still gets one, which serves nothing but keeps the upload
+    marker current.
 
     Args:
         mocker: pytest mocker object.
@@ -97,6 +100,7 @@ def test_only_an_app_that_mentions_no_upload_plugin_gets_an_implicit_one(
         (False, False, True, False, _UPLOAD_ENDPOINT),
         (False, False, False, True, _UPLOAD_ENDPOINT),
         (True, False, False, False, _UPLOAD_ENDPOINT),
+        (False, True, True, True, []),
         (True, True, True, True, []),
     ],
     ids=[
@@ -104,6 +108,7 @@ def test_only_an_app_that_mentions_no_upload_plugin_gets_an_implicit_one(
         "implicit-used",
         "implicit-marker-from-last-full-evaluation",
         "configured-unused",
+        "disabled",
         "disabled-wins-over-configured",
     ],
 )
@@ -140,6 +145,8 @@ def test_upload_plugin_serves_the_endpoint_when_configured_or_used(
     UploadPlugin(_explicit=explicit).post_compile(app=app)
 
     assert _upload_routes(app) == expected
+    # Serving the uploaded files is not a use of uploads.
+    assert Upload.is_used is upload_is_used
 
 
 @pytest.mark.parametrize("upload_is_used", [False, True])

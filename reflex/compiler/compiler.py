@@ -1283,11 +1283,11 @@ def _register_plugin_routes(app: App, plugins: Sequence[Plugin]) -> None:
 def _run_post_evaluate(app: App) -> None:
     """Run the plugins' ``post_evaluate`` hooks.
 
-    Call once every page and the initial state are evaluated, and never on a
-    dry run.
+    Call once a compile has built the whole frontend (every page, the app root
+    with its wraps, and the initial state), and never on a dry run.
 
     Args:
-        app: The app whose pages were evaluated.
+        app: The app that was compiled.
     """
     for plugin in app._lifecycle_plugins():
         plugin.post_evaluate(app=app)
@@ -1403,8 +1403,6 @@ def compile_app(
             utils._compile_initial_state(app._state)
             if derive_libraries and not dry_run:
                 utils._save_bundled_libraries()
-        if not dry_run:
-            _run_post_evaluate(app)
         app._add_optional_endpoints()
         return False
 

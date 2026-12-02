@@ -1460,7 +1460,7 @@ class App(MiddlewareMixin, LifespanMixin):
 
         Returns:
             The configured plugins, then an implicit ``UploadPlugin`` when the
-            config names that plugin in neither ``plugins`` nor ``disable_plugins``.
+            config does not list one in ``plugins``.
         """
         plugins = list(get_config().plugins)
         if (upload_plugin := UploadPlugin.create_implicit()) is not None:

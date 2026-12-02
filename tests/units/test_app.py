@@ -3980,6 +3980,85 @@ def test_frontend_compile_runs_post_evaluate_unless_dry(
 
 
 @pytest.mark.parametrize(
+    ("wrap_upload", "dry_run", "marked"),
+    [(False, False, False), (True, False, True), (False, True, True)],
+    ids=["no-uploads-drops-the-stale-marker", "upload-in-an-app-wrap", "dry-run"],
+)
+def test_frontend_compile_records_uploads_for_a_backend_start(
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context: RegistrationContext,
+    wrap_upload: bool,
+    dry_run: bool,
+    marked: bool,
+):
+    """The upload marker follows what the last frontend compile built, wraps included.
+
+    Args:
+        compilable_app: compilable_app fixture.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        clean_registration_context: Fresh registration context, entered after the
+            app's, so the `_get_config` mock below is not masked by a cached config.
+        wrap_upload: Whether an app wrap renders an ``rx.upload``.
+        dry_run: Whether the compile is a dry run.
+        marked: Whether the upload marker exists after the compile.
+    """
+    from reflex_components_core.core.upload import Upload
+
+    conf = rx.Config(app_name="testing")
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+    monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(web_dir))
+    monkeypatch.setattr(Upload, "is_used", False)
+    marker = web_dir / constants.Dirs.BACKEND / constants.Dirs.UPLOAD_IS_USED
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+    if wrap_upload:
+        app.extra_app_wraps[10, "Uploader"] = lambda _: rx.upload(id="upload")
+
+    app._compile(dry_run=dry_run)
+
+    assert marker.exists() is marked
+
+
+def test_frontend_compile_refuses_an_upload_in_an_app_wrap_with_uploads_disabled(
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context: RegistrationContext,
+):
+    """An ``rx.upload`` built only by an app wrap still meets a disabled UploadPlugin.
+
+    Args:
+        compilable_app: compilable_app fixture.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        clean_registration_context: Fresh registration context, entered after the
+            app's, so the `_get_config` mock below is not masked by a cached config.
+    """
+    from reflex_components_core.core.upload import Upload
+
+    conf = rx.Config(app_name="testing", disable_plugins=[rx.plugins.UploadPlugin])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+    monkeypatch.setattr(Upload, "is_used", False)
+    app.extra_app_wraps[10, "Uploader"] = lambda _: rx.upload(id="upload")
+
+    with pytest.raises(exceptions.ConfigError) as error:
+        app._compile()
+
+    assert str(error.value) == (
+        "rx.upload needs the upload endpoint, /_upload, but UploadPlugin is in "
+        "disable_plugins. Remove the rx.upload call, or remove UploadPlugin from "
+        "disable_plugins."
+    )
+
+
+@pytest.mark.parametrize(
     "plugins",
     [[], [rx.plugins.UploadPlugin()]],
     ids=["implicit-upload-plugin", "configured-upload-plugin"],

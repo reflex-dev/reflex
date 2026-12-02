@@ -208,11 +208,13 @@ class Plugin:
         """
 
     def post_evaluate(self, **context: Unpack[PostEvaluateContext]) -> None:
-        """Called once a compile has evaluated every page and the initial state.
+        """Called once a compile has built the whole frontend.
 
-        Never called on a dry run. A backend may later start without evaluating
-        the pages that define no state, so this is where a plugin records what
-        it learned from evaluating them for ``post_compile`` to read then.
+        That is every page, the app root with its wraps, and the initial state;
+        never on a dry run, nor on a backend start that does not render the
+        frontend. Such a start may evaluate only the pages that define state, so
+        this is where a plugin records what it learned from building the rest,
+        for ``post_compile`` to read then.
 
         Args:
             context: The context for the plugin.
