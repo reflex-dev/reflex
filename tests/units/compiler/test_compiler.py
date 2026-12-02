@@ -1298,6 +1298,106 @@ def test_backend_compile_evaluates_all_pages_when_marker_missing(
     assert json.loads((tmp_path / constants.Dirs.STATEFUL_PAGES).read_text()) == []
 
 
+@pytest.mark.parametrize(
+    ("stateful_marker", "dry_run", "kept"),
+    [(False, False, False), (False, True, True), (True, False, True)],
+    ids=["full-evaluation", "dry-run", "stateful-pages-only"],
+)
+@pytest.mark.usefixtures("clean_registration_context")
+def test_backend_compile_drops_the_upload_marker_an_app_no_longer_earns(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    stateful_marker: bool,
+    dry_run: bool,
+    kept: bool,
+):
+    """An app that stopped using uploads stops serving the upload endpoint.
+
+    Only an evaluation of every page knows the app no longer uses uploads: one
+    that replays the stateful pages alone keeps the marker, and a dry run writes
+    no markers at all.
+
+    Args:
+        tmp_path: The backend directory the markers live in.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        stateful_marker: Whether an earlier compile left the stateful pages marker.
+        dry_run: Whether the compile is a dry run.
+        kept: Whether the upload marker and endpoint outlive the compile.
+    """
+    from reflex_components_core.core.upload import Upload
+    from starlette.routing import Mount, Route
+
+    app = rx.App(enable_state=False)
+    app.add_page(lambda: rx.fragment(), route="index")
+    mocker.patch.object(app, "_apply_decorated_pages")
+    mocker.patch.object(app, "_should_compile", return_value=False)
+    mocker.patch.object(app, "_compile_page")
+    mocker.patch.object(prerequisites, "get_backend_dir", return_value=tmp_path)
+    mocker.patch.object(
+        compiler, "get_config", return_value=rx.Config(app_name="testing", plugins=[])
+    )
+    monkeypatch.setattr(Upload, "is_used", False)
+    monkeypatch.setenv("REFLEX_UPLOADED_FILES_DIR", str(tmp_path / "uploaded_files"))
+    upload_marker = tmp_path / constants.Dirs.UPLOAD_IS_USED
+    upload_marker.touch()
+    if stateful_marker:
+        (tmp_path / constants.Dirs.STATEFUL_PAGES).write_text("[]")
+
+    assert compiler.compile_app(app, use_rich=False, dry_run=dry_run) is False
+
+    assert upload_marker.exists() is kept
+    assert app._api is not None
+    served = [
+        type(route).__name__
+        for route in app._api.routes
+        if isinstance(route, (Mount, Route))
+        and route.path == str(constants.Endpoint.UPLOAD)
+    ]
+    assert served == (["Route", "Mount"] if kept else [])
+
+
+@pytest.mark.usefixtures("clean_registration_context")
+def test_backend_compile_marks_uploads_the_initial_state_uses(
+    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+):
+    """The marker records uploads used while serializing the initial state.
+
+    The endpoint is decided after the initial state, so the marker, which a later
+    backend start goes by, must be written then too.
+
+    Args:
+        tmp_path: The backend directory the markers live in.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+    """
+    from reflex_components_core.core.upload import Upload
+
+    class UploadUrlState(rx.State):
+        """State whose initial value is built from an upload URL."""
+
+    app = rx.App(_state=UploadUrlState)
+    mocker.patch.object(app, "_apply_decorated_pages")
+    mocker.patch.object(app, "_should_compile", return_value=False)
+    mocker.patch.object(prerequisites, "get_backend_dir", return_value=tmp_path)
+    mocker.patch.object(
+        compiler, "get_config", return_value=rx.Config(app_name="testing", plugins=[])
+    )
+    mocker.patch.object(utils, "_restore_bundled_libraries", return_value=True)
+    monkeypatch.setattr(Upload, "is_used", False)
+    monkeypatch.setenv("REFLEX_UPLOADED_FILES_DIR", str(tmp_path / "uploaded_files"))
+    mocker.patch.object(
+        utils,
+        "_compile_initial_state",
+        side_effect=lambda _state: setattr(Upload, "is_used", True),
+    )
+
+    assert compiler.compile_app(app, use_rich=False) is False
+
+    assert (tmp_path / constants.Dirs.UPLOAD_IS_USED).exists()
+
+
 @pytest.mark.usefixtures("clean_registration_context")
 def test_backend_compile_restores_registry_before_initial_state_serialization(
     tmp_path: Path, mocker: MockerFixture

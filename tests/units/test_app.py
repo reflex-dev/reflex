@@ -3977,6 +3977,154 @@ def test_app_with_optional_endpoints(tmp_path: Path):
         )
 
 
+def _upload_endpoint_routes(app: App) -> list[tuple[str, str]]:
+    """The routes the app serves at the upload endpoint, as (type, methods or name).
+
+    Args:
+        app: The app whose API routes are read.
+
+    Returns:
+        One entry per route or mount at the upload endpoint, in registration order.
+    """
+    from starlette.routing import Mount, Route
+
+    assert app._api is not None
+    upload_path = str(constants.Endpoint.UPLOAD)
+    routes = []
+    for route in app._api.routes:
+        if isinstance(route, Mount) and route.path == upload_path:
+            routes.append(("Mount", route.name))
+        elif isinstance(route, Route) and route.path == upload_path:
+            routes.append(("Route", ",".join(sorted(route.methods or ()))))
+    return routes
+
+
+_UPLOAD_ENDPOINT = [("Route", "POST"), ("Mount", "uploaded_files")]
+
+
+@pytest.mark.parametrize(
+    ("plugins", "disable_plugins", "upload_is_used", "marker", "expected"),
+    [
+        ([], [], False, False, []),
+        ([], [], True, False, _UPLOAD_ENDPOINT),
+        ([], [], False, True, _UPLOAD_ENDPOINT),
+        ([rx.plugins.UploadPlugin()], [], False, False, _UPLOAD_ENDPOINT),
+        ([], [rx.plugins.UploadPlugin], False, True, []),
+        ([rx.plugins.UploadPlugin()], [rx.plugins.UploadPlugin], False, False, []),
+    ],
+    ids=[
+        "unused",
+        "used",
+        "marker-from-last-full-evaluation",
+        "plugin-configured-unused",
+        "plugin-disabled-ignores-marker",
+        "plugin-disabled-wins-over-configured",
+    ],
+)
+@pytest.mark.usefixtures("clean_registration_context")
+def test_upload_plugin_decides_whether_upload_is_served(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    plugins: list[Plugin],
+    disable_plugins: list[type[Plugin]],
+    upload_is_used: bool,
+    marker: bool,
+    expected: list[tuple[str, str]],
+):
+    """UploadPlugin, configured or disabled, overrides detecting whether the app uses uploads.
+
+    Args:
+        tmp_path: The backend directory the marker lives in.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        plugins: The configured plugins.
+        disable_plugins: The disabled plugin types.
+        upload_is_used: Whether this process found the app using uploads.
+        marker: Whether the last full evaluation left the upload marker.
+        expected: The routes served at the upload endpoint.
+    """
+    from reflex_components_core.core.upload import Upload
+
+    conf = rx.Config(
+        app_name="testing", plugins=plugins, disable_plugins=disable_plugins
+    )
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    mocker.patch("reflex.utils.prerequisites.get_backend_dir", return_value=tmp_path)
+    monkeypatch.setattr(Upload, "is_used", upload_is_used)
+    monkeypatch.setenv("REFLEX_UPLOADED_FILES_DIR", str(tmp_path / "uploaded_files"))
+    if marker:
+        (tmp_path / constants.Dirs.UPLOAD_IS_USED).touch()
+
+    app = App()
+    app._add_optional_endpoints()
+
+    assert _upload_endpoint_routes(app) == expected
+
+
+@pytest.mark.usefixtures("clean_registration_context")
+def test_disabling_upload_plugin_refuses_an_app_that_uses_uploads(
+    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+):
+    """An app that uses uploads with UploadPlugin disabled fails to compile.
+
+    Args:
+        tmp_path: The backend directory the marker lives in.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+    """
+    from reflex_components_core.core.upload import Upload
+
+    conf = rx.Config(app_name="testing", disable_plugins=[rx.plugins.UploadPlugin])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    mocker.patch("reflex.utils.prerequisites.get_backend_dir", return_value=tmp_path)
+    monkeypatch.setattr(Upload, "is_used", True)
+    app = App()
+
+    with pytest.raises(exceptions.ConfigError) as error:
+        app._add_optional_endpoints()
+
+    assert str(error.value) == (
+        "UploadPlugin is in disable_plugins, but the app uses file uploads: it "
+        "calls rx.upload, rx.get_upload_dir or rx.get_upload_url, each of which "
+        "needs the upload endpoint. Remove those calls, or remove UploadPlugin "
+        "from disable_plugins."
+    )
+    assert _upload_endpoint_routes(app) == []
+
+
+@pytest.mark.parametrize("upload_is_used", [False, True])
+@pytest.mark.parametrize("marker", [False, True])
+def test_upload_is_used_marker_follows_the_evaluation(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    upload_is_used: bool,
+    marker: bool,
+):
+    """The marker records the evaluation's answer, removing one it no longer gives.
+
+    Args:
+        tmp_path: The backend directory the marker lives in.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        upload_is_used: Whether the evaluation found the app using uploads.
+        marker: Whether an earlier evaluation left the marker.
+    """
+    from reflex_components_core.core.upload import Upload
+
+    backend_dir = tmp_path / "backend"
+    mocker.patch("reflex.utils.prerequisites.get_backend_dir", return_value=backend_dir)
+    monkeypatch.setattr(Upload, "is_used", upload_is_used)
+    if marker:
+        backend_dir.mkdir()
+        (backend_dir / constants.Dirs.UPLOAD_IS_USED).touch()
+
+    App._write_upload_is_used_marker()
+
+    assert (backend_dir / constants.Dirs.UPLOAD_IS_USED).exists() is upload_is_used
+
+
 def test_app_state_manager():
     app = App(enable_state=False)
     with pytest.raises(ValueError):

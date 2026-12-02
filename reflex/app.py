@@ -1455,17 +1455,65 @@ class App(MiddlewareMixin, LifespanMixin):
             allowed_origins=trusted_session_origins(config),
         )
 
+    @staticmethod
+    def _write_upload_is_used_marker():
+        """Record whether an evaluation of every page found the app using uploads.
+
+        A backend that later evaluates only the stateful pages reads this to
+        decide whether to serve the upload endpoint, so an evaluation that no
+        longer finds uploads removes it.
+        """
+        from reflex_components_core.core.upload import Upload
+
+        marker = prerequisites.get_backend_dir() / constants.Dirs.UPLOAD_IS_USED
+        if Upload.is_used:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.touch()
+        else:
+            marker.unlink(missing_ok=True)
+
+    @staticmethod
+    def _serves_upload_endpoint() -> bool:
+        """Whether the backend serves the upload endpoint.
+
+        Returns:
+            False when ``UploadPlugin`` is disabled, True when it is configured,
+            else whether the app uses uploads: in this process's evaluation, or
+            in the last evaluation of every page.
+
+        Raises:
+            ConfigError: If ``UploadPlugin`` is disabled and the app uses uploads.
+        """
+        from reflex_base.plugins.base import get_plugin
+        from reflex_components_core.core.upload import Upload
+        from reflex_components_core.plugin import UploadPlugin
+
+        if UploadPlugin in get_config().disable_plugins:
+            if Upload.is_used:
+                msg = (
+                    "UploadPlugin is in disable_plugins, but the app uses file "
+                    "uploads: it calls rx.upload, rx.get_upload_dir or "
+                    "rx.get_upload_url, each of which needs the upload endpoint. "
+                    "Remove those calls, or remove UploadPlugin from disable_plugins."
+                )
+                raise exceptions.ConfigError(msg)
+            return False
+        return (
+            get_plugin(UploadPlugin) is not None
+            or Upload.is_used
+            or (
+                prerequisites.get_backend_dir() / constants.Dirs.UPLOAD_IS_USED
+            ).exists()
+        )
+
     def _add_optional_endpoints(self):
         """Add optional api endpoints (_upload)."""
-        from reflex_components_core.core.upload import Upload, get_upload_dir
+        from reflex_components_core.core.upload import get_upload_dir
 
         if not self._api:
             return
         config = get_config()
-        upload_is_used_marker = (
-            prerequisites.get_backend_dir() / constants.Dirs.UPLOAD_IS_USED
-        )
-        if Upload.is_used or upload_is_used_marker.exists():
+        if self._serves_upload_endpoint():
             # To upload files.
             self._api.add_route(
                 config.prepend_backend_path(str(constants.Endpoint.UPLOAD)),
@@ -1479,9 +1527,6 @@ class App(MiddlewareMixin, LifespanMixin):
                 UploadedFilesHeadersMiddleware(StaticFiles(directory=get_upload_dir())),
                 name="uploaded_files",
             )
-
-            upload_is_used_marker.parent.mkdir(parents=True, exist_ok=True)
-            upload_is_used_marker.touch()
         if codespaces.is_running_in_codespaces():
             self._api.add_route(
                 config.prepend_backend_path(str(constants.Endpoint.AUTH_CODESPACE)),

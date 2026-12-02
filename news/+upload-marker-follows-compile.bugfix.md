@@ -1,0 +1,1 @@
+An app that stops using uploads now stops serving `/_upload` after its next full compile; previously a marker left by an earlier compile kept the endpoint registered for as long as the `.web` directory lived. An app that sends `rx.upload_files` only from a component of its own, and relied on that marker, should add `rx.plugins.UploadPlugin()` to its plugins.

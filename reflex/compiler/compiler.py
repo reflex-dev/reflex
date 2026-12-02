@@ -1390,6 +1390,9 @@ def compile_app(
             utils._compile_initial_state(app._state)
             if derive_libraries and not dry_run:
                 utils._save_bundled_libraries()
+        if not dry_run:
+            # Beside the endpoint decision, so the marker records the same answer.
+            app._write_upload_is_used_marker()
         app._add_optional_endpoints()
         return False
 
@@ -1447,6 +1450,7 @@ def compile_app(
     app._stateful_pages.update(compile_ctx.stateful_routes)
     if not dry_run:
         app._write_stateful_pages_marker()
+        app._write_upload_is_used_marker()
     app._add_optional_endpoints()
     app._validate_var_dependencies()
 
