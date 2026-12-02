@@ -23,7 +23,12 @@ from reflex_base.components.client_state_context import (
     local_client_state_names,
     scoped_memo_wrapper,
 )
-from reflex_base.components.component import BaseComponent, Component, ComponentStyle
+from reflex_base.components.component import (
+    BaseComponent,
+    Component,
+    ComponentStyle,
+    _check_prohibited_imports,
+)
 from reflex_base.components.dynamic import _bundle_imports
 from reflex_base.components.memo import (
     DEFAULT_MEMO_WRAPPER,
@@ -36,7 +41,7 @@ from reflex_base.registry import RegistrationContext
 from reflex_base.style import Style
 from reflex_base.utils import format, imports, memo_paths, serializers, types
 from reflex_base.utils.exceptions import VarTypeError
-from reflex_base.utils.imports import ImportVar, ParsedImportDict
+from reflex_base.utils.imports import ImportVar, ParsedImportDict, merge_parsed_imports
 from reflex_base.vars.base import Field, Var, VarData
 from reflex_base.vars.function import DestructuredArg
 from reflex_components_core.base import Description, Image, Scripts
@@ -595,30 +600,53 @@ def compile_experimental_component_memo(
     Returns:
         A tuple of the compiled component definition and its imports.
     """
-    if definition.passthrough_hole_child is not None:
-        # Passthrough memo: the body's only child is the ``{children}`` hole,
-        # so shallow-copy the root and skip the O(n) deepcopy + recursive style
-        # pass. Descendants are rendered AND styled in the page scope, not
-        # here, so only the root needs app-level style merged.
+    hole_child = definition.passthrough_hole_child
+    if hole_child is not None:
+        # Passthrough memo: the body normally carries only the ``{children}``
+        # hole; shallow-copy the root and skip the O(n) deepcopy + recursive
+        # style pass. Descendants render (and are styled) in the page scope,
+        # so only the root gets app-level style merged.
         render = copy.copy(definition.component)
         _apply_root_style(render)
 
+        already_holed = len(render.children) == 1 and render.children[0] is hole_child
         analysis = None
-        if (key := definition.component.__dict__.get("_memo_analysis_key")) is not None:
+        if (
+            already_holed
+            and (key := definition.component.__dict__.get("_memo_analysis_key"))
+            is not None
+        ):
             analysis = RegistrationContext.ensure_context()._memo_body_analyses.get(key)
             if analysis is not None and not analysis.can_reuse(render):
                 analysis = None
         hooks = _root_only_hooks(render, analysis=analysis)
         custom_code = _root_only_custom_code(render, analysis=analysis)
         if analysis is None:
+            added_imports = [] if already_holed else _root_only_added_imports(render)
             dynamic_imports = _root_only_dynamic_imports(render)
         else:
+            added_imports = []
             dynamic_imports = (
                 {analysis.dynamic_import} if analysis.dynamic_import else set()
             )
             render._imports_cache = analysis.imports
+        if not already_holed:
+            # Replace descendants with the hole before collecting imports or
+            # rendering when a definition retains a pre-swap subtree.
+            render.children = [hole_child]
         all_imports = render._get_all_imports()
-
+        if not already_holed and analysis is None:
+            hook_imports = [
+                dict(data.imports)
+                for data in hooks.values()
+                if data is not None and data.imports
+            ]
+            for hook_import_dict in hook_imports:
+                _check_prohibited_imports(hook_import_dict, type(render).__name__)
+            if added_imports or hook_imports:
+                all_imports = merge_parsed_imports(
+                    all_imports, *added_imports, *hook_imports
+                )
         if analysis is None:
             rendered = render.render()
         else:
@@ -779,6 +807,29 @@ def _root_only_dynamic_imports(component: Component) -> set[str]:
     """
     own = component._get_dynamic_imports()
     return {own} if own else set()
+
+
+def _root_only_added_imports(component: Component) -> list[ParsedImportDict]:
+    """Return imports contributed by ``component``'s ``add_imports`` hooks.
+
+    Args:
+        component: The root component whose ``add_imports`` methods to collect.
+
+    Returns:
+        Parsed import dicts from each ``add_imports`` method on the root.
+    """
+    added: list[ParsedImportDict] = []
+    component_name = type(component).__name__
+    for clz in component._iter_parent_classes_with_method("add_imports"):
+        import_dicts = clz.add_imports(component)
+        if isinstance(import_dicts, list):
+            parsed = [imports.parse_imports(item) for item in import_dicts]
+        else:
+            parsed = [imports.parse_imports(import_dicts)]
+        for import_dict in parsed:
+            _check_prohibited_imports(import_dict, component_name)
+        added.extend(parsed)
+    return added
 
 
 def compile_experimental_function_memo(
