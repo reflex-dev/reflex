@@ -1,7 +1,7 @@
 """Tests for reflex_components_ui.components.form."""
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, TypedDict
 
 import pytest
 from reflex_base.components.component import Component
@@ -64,6 +64,24 @@ def _submit(form: Component) -> str:
         The name of its handler, which hashes the handler's code.
     """
     return f"handleSubmit_{form.handle_submit_unique_name}"  # pyright: ignore[reportAttributeAccessIssue]
+
+
+class Choice(TypedDict):
+    """What a form with one required field submits."""
+
+    choice: str
+
+
+class TypedFormState(rx.State):
+    """A state whose submit handler names the field it needs."""
+
+    @rx.event
+    def submit(self, data: Choice):
+        """Take the one field the form submits.
+
+        Args:
+            data: The values of the form.
+        """
 
 
 def test_form_parts(
@@ -612,3 +630,60 @@ def test_form_imports_ui_sdk(ui_plugin: UIPlugin):
             ImportVar(tag="FieldError", alias="UISDKFieldError"),
         ],
     }
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        pytest.param(lambda: rx.ui.select(["a", "b"], name="choice"), id="select"),
+        pytest.param(
+            lambda: rx.ui.select.root(
+                rx.ui.select.trigger(),
+                rx.ui.select.content(rx.ui.select.item("A", value="a")),
+                name="choice",
+            ),
+            id="select.root",
+        ),
+        pytest.param(lambda: rx.ui.slider(name="choice"), id="slider"),
+        pytest.param(
+            lambda: rx.ui.radio_group(["a", "b"], name="choice"), id="radio_group"
+        ),
+        pytest.param(
+            lambda: rx.ui.checkbox_group.root(
+                rx.ui.checkbox_group.item(value="a"), name="choice"
+            ),
+            id="checkbox_group",
+        ),
+        pytest.param(
+            lambda: rx.ui.radio_cards.root(
+                rx.ui.radio_cards.item("A", value="a"), name="choice"
+            ),
+            id="radio_cards",
+        ),
+        pytest.param(
+            lambda: rx.ui.checkbox_cards.root(
+                rx.ui.checkbox_cards.item("A", value="a"), name="choice"
+            ),
+            id="checkbox_cards",
+        ),
+        pytest.param(
+            lambda: rx.ui.form.field(rx.ui.form.control(), name="choice"),
+            id="field with a control of its own",
+        ),
+        pytest.param(
+            lambda: rx.ui.form.field(rx.ui.form.control(rx.ui.input()), name="choice"),
+            id="field with an input as its control",
+        ),
+    ],
+)
+def test_form_with_a_typed_submit_sees_the_name_of_each_control(
+    ui_plugin: UIPlugin, control: Callable[[], Component]
+):
+    """A control that submits under its name fills the field a typed handler needs.
+
+    Args:
+        ui_plugin: The plugin that compiles rx.ui styles.
+        control: Builds the control, named "choice".
+    """
+    form = rx.ui.form(control(), on_submit=TypedFormState.submit)
+    assert form._get_static_form_field_names() == ({"choice"}, False)  # pyright: ignore[reportAttributeAccessIssue]

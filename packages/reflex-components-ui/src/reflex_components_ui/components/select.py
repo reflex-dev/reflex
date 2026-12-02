@@ -85,6 +85,9 @@ def _icon(part: str, path: str, **attributes: Any) -> Component:
 class SelectRoot(PopupRootPart):
     """Displays a list of options for the user to pick from, triggered by a button."""
 
+    # A form finds the name this submits under, for a handler that types it.
+    _is_form_control: ClassVar[bool] = True
+
     library = _LIBRARY
 
     tag = "Select"

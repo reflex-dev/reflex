@@ -264,6 +264,9 @@ class FormLabel(UIComponent):
 class FormControl(SDKPart):
     """A form control component."""
 
+    # A form finds the name this submits under, for a handler that types it.
+    _is_form_control: ClassVar[bool] = True
+
     library = _LIBRARY
 
     tag = "FieldControl"

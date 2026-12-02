@@ -27,6 +27,9 @@ class GroupRoot(UIComponent):
     memoized component renders, has the look of a group without props.
     """
 
+    # A form finds the name its inputs submit under, for a handler that types it.
+    _is_form_control: ClassVar[bool] = True
+
     def _post_init(self, *args, **kwargs):
         """Initialize the group, and give its items what they share.
 
