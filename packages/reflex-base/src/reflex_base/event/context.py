@@ -131,6 +131,11 @@ class StateLocks:
         default_factory=weakref.WeakValueDictionary
     )
 
+    # How many locks each task is taking, holding or releasing through this
+    # context. A state the framework gets meanwhile is not one a handler
+    # fetched, even before the lock is recorded as held and after its release.
+    locking: dict[asyncio.Task | None, int] = dataclasses.field(default_factory=dict)
+
     def holds(self, root: Any) -> bool:
         """Whether a state tree is locked.
 
@@ -264,6 +269,9 @@ class EventContext(BaseContext):
             if self._context_var.get(None) is not self
             else None
         )
+        locks = self.state_locks
+        task = asyncio.current_task()
+        locks.locking[task] = locks.locking.get(task, 0) + 1
         try:
             async with modify(token, **context) as root:
                 # The states of the tree are writable in this context while
@@ -273,8 +281,7 @@ class EventContext(BaseContext):
                 tree_lock.token = token.ident
                 previous_owner = tree_lock.owner
                 tree_lock.owner = self
-                locks = self.state_locks
-                previous = locks.hold(token.ident, root, asyncio.current_task())
+                previous = locks.hold(token.ident, root, task)
                 try:
                     yield root
                 finally:
@@ -285,6 +292,10 @@ class EventContext(BaseContext):
                         locks.release(token.ident, previous)
                         tree_lock.owner = previous_owner
         finally:
+            if locks.locking[task] == 1:
+                del locks.locking[task]
+            else:
+                locks.locking[task] -= 1
             if reset is not None:
                 self._context_var.reset(reset)
 
