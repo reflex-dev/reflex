@@ -2037,9 +2037,13 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
             # Slow case - fetch missing parent states from redis.
             state = await self._get_state_from_redis(state_cls)
         running = EventContext._context_var.get(None)
-        if (running is None or id(root) not in running.state_locks.held_roots) and (
-            ctx := _entering_context(root)
-        ) is not None:
+        if (
+            (running is None or id(root) not in running.state_locks.held_roots)
+            and (ctx := _entering_context(root)) is not None
+            # A tree of a token the client is linked to is bound to the
+            # client's context as well, but is not the tree its states enter.
+            and _tree_lock_of(root).token == ctx.token
+        ):
             # Not locked by the running event: read-only until a state of this
             # tree is entered, which may reload it. The latest instance stands
             # for its state: one fetched before a reload is a stale copy.
@@ -2388,9 +2392,10 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
 
         The states `get_state` returned outside of the lock are paired too:
         they are writable only in the locked tree. All of them are states of
-        this client, as they were recorded on its event context. Which tree
-        one is linked to says nothing: tasks of a process can share instances,
-        and entering relinks the instances it puts into the locked tree.
+        this client: `get_state` records only those of a tree locked under its
+        token. Which tree instance one is linked to says nothing: tasks of a
+        process can share instances, and entering relinks the instances it puts
+        into the locked tree.
 
         Args:
             live_root: The root state of the locked tree.

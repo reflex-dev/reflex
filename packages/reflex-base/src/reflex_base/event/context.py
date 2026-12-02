@@ -270,6 +270,7 @@ class EventContext(BaseContext):
                 # it owns their lock.
                 tree_lock = _tree_lock_of(root)
                 tree_lock.bound = self
+                tree_lock.token = token.ident
                 previous_owner = tree_lock.owner
                 tree_lock.owner = self
                 locks = self.state_locks
