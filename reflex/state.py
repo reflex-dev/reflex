@@ -1622,8 +1622,9 @@ class BaseState(StateNode, state_root=True):
             ctx := _entering_context(root)
         ) is not None:
             # Not locked by the running event: read-only until a state of this
-            # tree is entered, which may reload it.
-            ctx.state_locks.fetched[id(state)] = state
+            # tree is entered, which may reload it. The latest instance stands
+            # for its state: one fetched before a reload is a stale copy.
+            ctx.state_locks.fetched[type(state)] = state
         return state
 
     async def _get_resolved_delta(self) -> Delta:
