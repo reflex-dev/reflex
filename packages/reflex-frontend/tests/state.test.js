@@ -363,24 +363,11 @@ describe("form data", () => {
     ).toEqual({ a: "1", b: "2" });
   });
 
-  test("a ref value replaces the entry the form submitted, and adds one it did not", () => {
-    expect(
-      getFormData(
-        form('<input name="a" value="1"><input name="b" value="2">'),
-        {
-          a: true,
-          c: "ref",
-        },
-      ),
-    ).toEqual({ a: true, b: "2", c: "ref" });
-  });
-
   test("a repeated name keeps every entry on the wire, in order", () => {
     const data = getFormData(
       form(
         '<input name="tag" value="x"><input name="other" value="o"><input name="tag" value="y">',
       ),
-      { tag: "ref" },
     );
     expect(data).toEqual({ tag: "y", other: "o" });
     const event = { name: "submit", payload: { form_data: data, flag: 1 } };

@@ -1,9 +1,10 @@
 """Tests for reflex_components_ui.components.form."""
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, TypedDict
 
 import pytest
+from reflex_base.components.component import Component
 from reflex_base.utils.imports import ImportVar
 from reflex_components_ui.plugin import UIPlugin
 
@@ -53,6 +54,36 @@ class FormState(rx.State):
         """
 
 
+def _submit(form: Component) -> str:
+    """Get the name of the submit handler Reflex generates for a form.
+
+    Args:
+        form: The form.
+
+    Returns:
+        The name of its handler, which hashes the handler's code.
+    """
+    return f"handleSubmit_{form.handle_submit_unique_name}"  # pyright: ignore[reportAttributeAccessIssue]
+
+
+class Choice(TypedDict):
+    """What a form with one required field submits."""
+
+    choice: str
+
+
+class TypedFormState(rx.State):
+    """A state whose submit handler names the field it needs."""
+
+    @rx.event
+    def submit(self, data: Choice):
+        """Take the one field the form submits.
+
+        Args:
+            data: The values of the form.
+        """
+
+
 def test_form_parts(
     ui_plugin: UIPlugin,
     declared_styles: Callable[[Any], list[dict[str, Any]]],
@@ -76,7 +107,7 @@ def test_form_parts(
         [
             "className:sx_5073704993_c",
             'id:"signup"',
-            "onSubmit:handleSubmit_ff7a0ed8ca0437fd853c637504ba1398",
+            f"onSubmit:{_submit(component)}",
             "ref:ref_signup",
         ],
         [
@@ -347,7 +378,7 @@ def test_form_server_errors(
         [
             "className:sx_5073704993_c",
             f"onReset:{clear}",
-            "onSubmit:handleSubmit_d0cc17a26357c93f98ce435bb75ef574",
+            f"onSubmit:{_submit(component)}",
             f"onSubmitCapture:{clear}",
         ],
         [
@@ -398,7 +429,7 @@ def test_form_without_messages(
         "name": '"form"',
         "props": [
             "className:sx_5073704993_c",
-            "onSubmit:handleSubmit_778c17e137b39fd18ce6e668f384d9a1",
+            f"onSubmit:{_submit(component)}",
         ],
         "children": [
             {
@@ -599,3 +630,60 @@ def test_form_imports_ui_sdk(ui_plugin: UIPlugin):
             ImportVar(tag="FieldError", alias="UISDKFieldError"),
         ],
     }
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        pytest.param(lambda: rx.ui.select(["a", "b"], name="choice"), id="select"),
+        pytest.param(
+            lambda: rx.ui.select.root(
+                rx.ui.select.trigger(),
+                rx.ui.select.content(rx.ui.select.item("A", value="a")),
+                name="choice",
+            ),
+            id="select.root",
+        ),
+        pytest.param(lambda: rx.ui.slider(name="choice"), id="slider"),
+        pytest.param(
+            lambda: rx.ui.radio_group(["a", "b"], name="choice"), id="radio_group"
+        ),
+        pytest.param(
+            lambda: rx.ui.checkbox_group.root(
+                rx.ui.checkbox_group.item(value="a"), name="choice"
+            ),
+            id="checkbox_group",
+        ),
+        pytest.param(
+            lambda: rx.ui.radio_cards.root(
+                rx.ui.radio_cards.item("A", value="a"), name="choice"
+            ),
+            id="radio_cards",
+        ),
+        pytest.param(
+            lambda: rx.ui.checkbox_cards.root(
+                rx.ui.checkbox_cards.item("A", value="a"), name="choice"
+            ),
+            id="checkbox_cards",
+        ),
+        pytest.param(
+            lambda: rx.ui.form.field(rx.ui.form.control(), name="choice"),
+            id="field with a control of its own",
+        ),
+        pytest.param(
+            lambda: rx.ui.form.field(rx.ui.form.control(rx.ui.input()), name="choice"),
+            id="field with an input as its control",
+        ),
+    ],
+)
+def test_form_with_a_typed_submit_sees_the_name_of_each_control(
+    ui_plugin: UIPlugin, control: Callable[[], Component]
+):
+    """A control that submits under its name fills the field a typed handler needs.
+
+    Args:
+        ui_plugin: The plugin that compiles rx.ui styles.
+        control: Builds the control, named "choice".
+    """
+    form = rx.ui.form(control(), on_submit=TypedFormState.submit)
+    assert form._get_static_form_field_names() == ({"choice"}, False)  # pyright: ignore[reportAttributeAccessIssue]
