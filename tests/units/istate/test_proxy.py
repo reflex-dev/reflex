@@ -16,11 +16,13 @@ from typing import Any, ClassVar, assert_type
 
 import pytest
 from reflex_base.constants.state import FIELD_MARKER
+from reflex_base.event import Event
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor
 from reflex_base.utils.exceptions import ImmutableStateError
 
 import reflex as rx
+from reflex.environment import environment
 from reflex.istate.data import HeaderData, PageData, RouterData
 from reflex.istate.manager import StateManager
 from reflex.istate.manager.token import BaseStateToken
@@ -1793,25 +1795,239 @@ def test_immutable_mutable_proxy_inplace_operations_raise(
     assert not state.dirty_vars
 
 
-class TypeSelfHandlerState(rx.State):
-    """State whose handler is resolved through ``type(proxy)``."""
+class TypeLookupParent(BaseState):
+    """A state whose handlers a substate reaches through `type(self)`."""
+
+    seen_type: str = ""
 
     @rx.event
-    def event_arg(self, arg: int):
-        """No-op handler used only for class lookup.
+    def add(self, amount: int):
+        """A handler the substate inherits.
 
         Args:
-            arg: An argument matching the issue's chaining call.
+            amount: An unused amount.
         """
 
+    @rx.event
+    def overridden(self):
+        """A handler the substate overrides."""
 
-def test_type_self_resolves_event_handler_on_state_proxy(
-    attached_mock_event_context: EventContext,
-) -> None:
-    """``type(proxy)`` must expose the wrapped state's event handlers.
+    @rx.event
+    def record_type(self):
+        """Record the full name of the class `type(self)` resolves to."""
+        self.seen_type = type(self).get_full_name()
+
+
+class TypeLookupChild(TypeLookupParent):
+    """A substate looking up its own and inherited handlers on `type(self)`."""
+
+    @rx.event
+    def overridden(self):
+        """Override the parent's handler."""
+
+    @rx.event
+    def own(self):
+        """A handler only the substate declares."""
+
+
+class TypeLookupOther(TypeLookupParent):
+    """A sibling of the substate, reached through `get_state`."""
+
+    @rx.event
+    def ping(self):
+        """A handler of the unrelated state."""
+
+
+def _type_lookup_state(state_cls: type[BaseState]) -> BaseState:
+    """Build a fresh state tree and get the instance of a state class in it.
 
     Args:
-        attached_mock_event_context: Active event context for StateProxy.
+        state_cls: The class of the state to get.
+
+    Returns:
+        The instance of the state class.
     """
-    proxy = StateProxy(TypeSelfHandlerState())
-    assert type(proxy).event_arg is TypeSelfHandlerState.event_arg  # pyright: ignore [reportAttributeAccessIssue]
+    root = TypeLookupParent()
+    if state_cls is TypeLookupParent:
+        return root
+    return root.get_substate(state_cls.get_full_name().split("."))
+
+
+@pytest.mark.parametrize("proxy_cls", [StateProxy, ReadOnlyStateProxy])
+@pytest.mark.parametrize(
+    ("state_cls", "name"),
+    [
+        (TypeLookupParent, "add"),
+        (TypeLookupParent, "overridden"),
+        (TypeLookupParent, "seen_type"),
+        (TypeLookupChild, "add"),
+        (TypeLookupChild, "overridden"),
+        (TypeLookupChild, "own"),
+        (TypeLookupChild, "seen_type"),
+    ],
+)
+def test_state_proxy_type_resolves_state_class_attributes(
+    attached_mock_event_context: EventContext,
+    proxy_cls: type[StateProxy],
+    state_cls: type[BaseState],
+    name: str,
+) -> None:
+    """`type(proxy)` resolves handlers and vars like the class of the proxied state.
+
+    Args:
+        attached_mock_event_context: The attached event context.
+        proxy_cls: The background or read-only proxy type.
+        state_cls: The class of the proxied state.
+        name: The handler or var to look up.
+    """
+    proxy = proxy_cls(_type_lookup_state(state_cls))
+
+    assert getattr(type(proxy), name) is getattr(state_cls, name)
+    assert type(proxy).get_full_name() == state_cls.get_full_name()  # pyright: ignore [reportAttributeAccessIssue]
+
+
+def test_state_proxy_type_is_reused_per_state_class(
+    attached_mock_event_context: EventContext,
+) -> None:
+    """Proxies share one class per state class and proxy type, kept apart otherwise.
+
+    Args:
+        attached_mock_event_context: The attached event context.
+    """
+    child_proxy = StateProxy(_type_lookup_state(TypeLookupChild))
+
+    assert type(StateProxy(_type_lookup_state(TypeLookupChild))) is type(child_proxy)
+    assert type(StateProxy(_type_lookup_state(TypeLookupParent))) is not type(
+        child_proxy
+    )
+    read_only_proxy = ReadOnlyStateProxy(_type_lookup_state(TypeLookupChild))
+    assert type(read_only_proxy) is not type(child_proxy)
+    assert isinstance(read_only_proxy, ReadOnlyStateProxy)
+    assert not isinstance(child_proxy, ReadOnlyStateProxy)
+    # The proxy keeps reporting the proxied state as its __class__, apart from its type.
+    assert child_proxy.__class__ is TypeLookupChild
+    assert type(child_proxy) is not TypeLookupChild
+
+
+@pytest.mark.asyncio
+async def test_state_proxy_type_of_ancestor_and_other_state_proxies(
+    token: str,
+    state_manager: StateManager,
+    attached_mock_event_context: EventContext,
+) -> None:
+    """Proxies a StateProxy creates for other states resolve those states' classes.
+
+    An inherited handler runs on a proxy of the ancestor declaring it, where
+    `type(self)` names the ancestor as it does without a proxy, and `get_state`
+    returns a proxy of the requested state.
+
+    Args:
+        token: The client token.
+        state_manager: The state manager to exercise.
+        attached_mock_event_context: The attached event context.
+    """
+    state_token = BaseStateToken(ident=token, cls=TypeLookupChild)
+    async with state_manager.modify_state(state_token) as root:
+        proxy = StateProxy(
+            root.get_substate(TypeLookupChild.get_full_name().split("."))
+        )
+
+    async with proxy:
+        proxy.record_type()
+        other = await proxy.get_state(TypeLookupOther)
+        assert type(other).ping is TypeLookupOther.ping  # pyright: ignore [reportAttributeAccessIssue]
+        assert type(other).get_full_name() == TypeLookupOther.get_full_name()  # pyright: ignore [reportAttributeAccessIssue]
+
+    async with state_manager.modify_state(state_token) as root:
+        assert root.seen_type == TypeLookupParent.get_full_name()  # pyright: ignore [reportAttributeAccessIssue]
+
+
+class TypeChainRoot(BaseState):
+    """The root of the states using the chaining mixin."""
+
+
+class TypeChainMixin(BaseState, mixin=True):
+    """A mixin whose background handler chains through `type(self)`."""
+
+    steps: list[str] = []
+
+    @rx.event(background=True)
+    async def chain(self, label: str):
+        """Chain the record handler of the concrete state.
+
+        Args:
+            label: The label to record.
+
+        Yields:
+            The record event of `type(self)`.
+        """
+        yield type(self).record(label)
+
+    @rx.event
+    def record(self, label: str):
+        """Record a label.
+
+        Args:
+            label: The label to record.
+        """
+        self.steps.append(label)
+
+
+class TypeChainState(TypeChainMixin, TypeChainRoot):
+    """A state using the mixin's record handler."""
+
+
+class TypeChainOverrideState(TypeChainMixin, TypeChainRoot):
+    """A state overriding the mixin's record handler."""
+
+    @rx.event
+    def record(self, label: str):
+        """Record a label in upper case.
+
+        Args:
+            label: The label to record.
+        """
+        self.steps.append(label.upper())
+
+
+@pytest.mark.asyncio
+async def test_background_chain_through_type_reaches_each_mixin_user(
+    mock_app: rx.App,
+    token: str,
+    mock_base_state_event_processor: BaseStateEventProcessor,
+    state_manager: StateManager,
+) -> None:
+    """A mixin's background handler chains the handler of the state running it.
+
+    Args:
+        mock_app: An app that will be returned by `get_app()`.
+        token: The client token.
+        mock_base_state_event_processor: The event processor.
+        state_manager: The state manager to exercise.
+    """
+    async with mock_base_state_event_processor as processor:
+        for state_cls, label in [
+            (TypeChainState, "plain"),
+            (TypeChainOverrideState, "override"),
+        ]:
+            future = await processor.enqueue(
+                token,
+                Event(
+                    name=f"{state_cls.get_full_name()}.chain",
+                    payload={"label": label},
+                ),
+            )
+            await future.wait_all()
+
+    if environment.REFLEX_OPLOCK_ENABLED.get():
+        await state_manager.close()
+
+    for state_cls, steps in [
+        (TypeChainState, ["plain"]),
+        (TypeChainOverrideState, ["OVERRIDE"]),
+    ]:
+        async with state_manager.modify_state(
+            BaseStateToken(ident=token, cls=state_cls)
+        ) as root:
+            state = root.get_substate(state_cls.get_full_name().split("."))
+            assert state.steps == steps  # pyright: ignore [reportAttributeAccessIssue]
