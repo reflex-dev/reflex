@@ -14,8 +14,10 @@ from typing import Any, ClassVar, Literal, cast
 
 from reflex_base.components.component import Component, ComponentNamespace, field
 from reflex_base.components.tags import CommonTag
+from reflex_base.components.tags.iter_tag import _render_fn_params
 from reflex_base.event import EventHandler, input_event
-from reflex_base.vars.base import Var, VarData
+from reflex_base.vars.base import Var, VarData, get_unique_variable_name
+from reflex_base.vars.function import ArgsFunctionOperation
 from reflex_base.vars.sequence import ArrayVar
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.foreach import Foreach
@@ -108,15 +110,23 @@ class SegmentedControlRoot(GroupRoot):
             values = cast("ArrayVar", foreach.iterable)
             placement[COUNT] = values.length()
             selected = props.get("value", props.get("default_value"))
-            item = foreach.render_fn(foreach.iterable[0])  # pyright: ignore[reportIndexIssue]
+            # The element and, when the render function takes it, its index.
+            args = [values._element_placeholder()]
+            if len(_render_fn_params(foreach.render_fn)) == 2:
+                args.append(Var(get_unique_variable_name(), _var_type=int))
+            item = foreach.render_fn(*args)
             if selected is not None and isinstance(item, SegmentedControlItem):
                 # For the items after the ones the style table places.
+                item_value = ArgsFunctionOperation.create(
+                    tuple(str(arg) for arg in args), item.value
+                )
                 index = Var(
-                    f"({values.map(lambda element: _value_of(foreach, element))!s}"
+                    f"({values._or_empty()!s}.map({item_value!s})"
                     f".indexOf({Var.create(selected)!s}))",
                     _var_type=int,
                     _var_data=VarData.merge(
                         values._get_all_var_data(),
+                        item_value._get_all_var_data(),
                         Var.create(selected)._get_all_var_data(),
                     ),
                 )
@@ -163,19 +173,6 @@ class SegmentedControlRoot(GroupRoot):
             The tag, with the role of a group of radio buttons.
         """
         return super()._render(props).add_props(role="radiogroup")
-
-
-def _value_of(foreach: Foreach, element: Var) -> Var:
-    """Get the value of the item a ``foreach`` renders for an element.
-
-    Args:
-        foreach: The ``foreach`` that renders the items of a control.
-        element: One of the elements it iterates over.
-
-    Returns:
-        The value of the item.
-    """
-    return cast("SegmentedControlItem", foreach.render_fn(element)).value
 
 
 class SegmentedControlInput(GroupInput):

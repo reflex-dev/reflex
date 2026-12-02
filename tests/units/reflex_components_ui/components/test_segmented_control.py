@@ -256,6 +256,27 @@ def test_segmented_control_from_a_foreach(ui_plugin: UIPlugin):
     assert index == f"({views}.map(((item) => item)).indexOf({view}))"
 
 
+def test_segmented_control_from_a_foreach_given_the_index(ui_plugin: UIPlugin):
+    """A foreach whose render function also takes the index builds, and is given the index."""
+    control = rx.ui.segmented_control.root(
+        rx.foreach(
+            SegmentedState.views,
+            lambda view, index: rx.ui.segmented_control.item(view, value=view),
+        ),
+        value=SegmentedState.view,
+        on_change=SegmentedState.set_view,
+    )
+    views, view = f"{SegmentedState.views!s}", f"{SegmentedState.view!s}"
+    style = control._element_styles().style.style  # pyright: ignore[reportAttributeAccessIssue]
+    # The names of the arguments of the function are made up anew each run.
+    index = re.sub(
+        r"\(\((\w+), (\w+)\) => \1\)",
+        "((item, index) => item)",
+        str(style["--rx-segmented-index-of-value"]),
+    )
+    assert index == f"({views}.map(((item, index) => item)).indexOf({view}))"
+
+
 def test_segmented_control_places_every_item(ui_plugin: UIPlugin):
     """The style table places the indicator for ten items, and a control with more adds the rest; items are counted among the labels."""
     item = rx.ui.segmented_control.item
