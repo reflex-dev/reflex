@@ -6,20 +6,30 @@ import asyncio
 import contextlib
 import dataclasses
 import functools
-import uuid
-from collections.abc import AsyncIterator, Callable, Mapping
+import logging
+import os
+import weakref
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 from reflex_base import otel
 from reflex_base.context.base import BaseContext
+from reflex_base.session import SessionToken, authorize
+from reflex_base.utils.compat import MISSING_TYPE
 from reflex_base.utils.format import to_snake_case
 
 if TYPE_CHECKING:
     from opentelemetry.context import Context
 
+    from reflex.app_mixins.middleware import MiddlewareMixin
     from reflex.istate.manager import StateManager
+    from reflex.state import BaseState
     from reflex_base.event import Event
+    from reflex_base.event.processor.future import EventFuture
     from reflex_base.state.token import StateToken
+
+
+logger = logging.getLogger(__name__)
 
 
 @functools.lru_cache
@@ -34,15 +44,27 @@ def get_name(cls: type | Callable) -> str:
     return to_snake_case(f"{module}___{qualname}")
 
 
+def _new_txid() -> str:
+    """Generate a transaction id.
+
+    Returns:
+        12 random hex digits, the same 48 random bits as ``uuid4().hex[:12]``.
+    """
+    return os.urandom(6).hex()
+
+
 class EnqueueProtocol(Protocol):
     """Protocol for the enqueue function in the event context."""
 
-    async def __call__(self, token: str, *events: Event) -> Any:
+    async def __call__(self, token: str, *events: Event) -> Sequence[EventFuture]:
         """Enqueue an event handler to be executed.
 
         Args:
             token: The client token associated with the event.
             events: The events to enqueue.
+
+        Returns:
+            One future per event, each resolving to its handler's return value.
         """
         ...
 
@@ -86,14 +108,25 @@ class StateLocks:
         default_factory=dict
     )
 
+    # The token of each locked tree, by the id of its root state.
+    held_roots: dict[int, str] = dataclasses.field(default_factory=dict)
+
     # Whether a state lock was taken by entering a state (`async with state`).
     entered: bool = False
 
     # The states entered in this context, by id and entering task: how many
-    # times, the lock taken entering it (None if held already) and the context
-    # var token to reset.
+    # times, the exit stack releasing the lock taken entering it (None if held
+    # already) and each state put into the locked tree with the instance it
+    # replaced there, the entered state first.
     entered_states: dict[tuple[int, Any], list[Any]] = dataclasses.field(
         default_factory=dict
+    )
+
+    # The states `get_state` returned while their tree was not locked, by id,
+    # for as long as something refers to them. Entering a state of their tree
+    # puts them into the locked tree with it.
+    fetched: weakref.WeakValueDictionary[int, Any] = dataclasses.field(
+        default_factory=weakref.WeakValueDictionary
     )
 
     def holds(self, root: Any) -> bool:
@@ -105,7 +138,53 @@ class StateLocks:
         Returns:
             True if the lock on the tree is held.
         """
-        return any(locked is root for locked, _ in self.held.values())
+        return id(root) in self.held_roots
+
+    def hold(
+        self, token: str, root: Any, task: asyncio.Task | None
+    ) -> tuple[Any, asyncio.Task | None] | None:
+        """Record the lock on a token's tree as held.
+
+        Args:
+            token: The locked token.
+            root: The root state of the tree.
+            task: The task that took the lock.
+
+        Returns:
+            What was held for the token before, to restore on release.
+        """
+        previous = self.held.get(token)
+        if previous is not None:
+            del self.held_roots[id(previous[0])]
+        self.held[token] = (root, task)
+        self.held_roots[id(root)] = token
+        return previous
+
+    def release(
+        self, token: str, previous: tuple[Any, asyncio.Task | None] | None
+    ) -> None:
+        """Record the lock on a token's tree as released.
+
+        Args:
+            token: The released token.
+            previous: What was held for the token before, returned by hold().
+        """
+        root, _ = self.held.pop(token)
+        self.held_roots.pop(id(root), None)
+        if previous is not None:
+            self.held[token] = previous
+            self.held_roots[id(previous[0])] = token
+
+    def replace_root(self, old: Any, new: Any) -> None:
+        """Make the lock held on a tree cover a new root state taking its place.
+
+        Args:
+            old: The root state being replaced.
+            new: The root state replacing it.
+        """
+        if (token := self.held_roots.pop(id(old), None)) is not None:
+            self.held[token] = (new, self.held[token][1])
+            self.held_roots[id(new)] = token
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True, slots=True, eq=False)
@@ -115,6 +194,9 @@ class EventContext(BaseContext):
     # Identifies the client session.
     token: str
 
+    # Validated browser session, or SYSTEM for trusted server-side work.
+    session_token: SessionToken | None = dataclasses.field(default=None, repr=False)
+
     # Manages persistence of state across events.
     state_manager: StateManager = dataclasses.field(repr=False)
 
@@ -123,7 +205,7 @@ class EventContext(BaseContext):
 
     # Each event is associated with a top-level transaction id. Empty for a
     # context that belongs to no event, like an event processor's root context.
-    txid: str = dataclasses.field(default_factory=lambda: uuid.uuid4().hex[:12])
+    txid: str = dataclasses.field(default_factory=_new_txid)
     # The txid of another EventContext that enqueued this context's event, or
     # None for a top-level event.
     parent_txid: str | None = None
@@ -134,8 +216,14 @@ class EventContext(BaseContext):
     emit_event_impl: EmitEventProtocol | None = dataclasses.field(
         default=None, repr=False
     )
-    cached_states: dict[type, Any] = dataclasses.field(
-        default_factory=dict, init=False, repr=False
+    # The app middleware an event passes through before its handler runs,
+    # whether it is queued or awaited inline.
+    middleware: MiddlewareMixin | None = dataclasses.field(default=None, repr=False)
+    # The tasks running an awaited handler inline on the locked tree. The
+    # lock is released only once they are done, so a task spawned from a
+    # handler cannot keep writing to the tree after the lock is gone.
+    inline_tasks: set[asyncio.Task] = dataclasses.field(
+        default_factory=set, init=False, repr=False
     )
     # OpenTelemetry context active when this event was enqueued (None when tracing is off).
     otel_context: Context | None = dataclasses.field(default=None, repr=False)
@@ -177,40 +265,111 @@ class EventContext(BaseContext):
         try:
             async with modify(token, **context) as root:
                 root._event_context = self
-                held = self.state_locks.held
-                previous = held.get(token.ident)
-                held[token.ident] = (root, asyncio.current_task())
+                locks = self.state_locks
+                previous = locks.hold(token.ident, root, asyncio.current_task())
                 try:
                     yield root
                 finally:
-                    if previous is None:
-                        held.pop(token.ident, None)
-                    else:
-                        held[token.ident] = previous
+                    try:
+                        if self.inline_tasks and token.ident == self.token:
+                            await self._finish_inline_tasks()
+                    finally:
+                        locks.release(token.ident, previous)
         finally:
             if reset is not None:
                 self._context_var.reset(reset)
 
-    def fork(self, token: str | None = None) -> EventContext:
+    @property
+    def locked_root(self) -> BaseState | None:
+        """The root of the state tree this context holds its token's lock on.
+
+        An awaited handler runs inline on it; with no lock held, the handler is
+        enqueued instead.
+
+        Returns:
+            The locked root state, or None while the lock is not held.
+        """
+        held = self.state_locks.held.get(self.token)
+        return None if held is None else held[0]
+
+    def __post_init__(self) -> None:
+        """Validate the requested client state against the session.
+
+        Raises:
+            SessionAuthorizationError: If enforcement rejects the client token.
+        """
+        authorize(self.session_token, self.token)
+
+    def fork(
+        self,
+        token: str | None = None,
+        router_data: dict[str, Any] | None = None,
+        *,
+        session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
+    ) -> EventContext:
         """Return a new EventContext with the specified fields replaced.
 
         Args:
             token: The client token for the new context.
+            router_data: The routing data for the new context, inherited from this context if empty.
+            session_token: The session to use, or omitted to inherit this context's session.
 
         Returns:
             A new EventContext with the specified fields replaced.
         """
         return type(self)(
-            token=token or self.token,
+            token=self.token if token is None else token,
+            session_token=self.session_token
+            if session_token is dataclasses.MISSING
+            else session_token,
             # Forks of a context without a txid are top-level events.
             parent_txid=self.txid or None,
             state_manager=self.state_manager,
             enqueue_impl=self.enqueue_impl,
             emit_delta_impl=self.emit_delta_impl,
             emit_event_impl=self.emit_event_impl,
-            router_data=self.router_data,
+            middleware=self.middleware,
+            router_data=router_data or self.router_data,
             otel_context=otel.capture_context(),
         )
+
+    async def _finish_inline_tasks(self) -> None:
+        """Wait for the inline handler runs started under the lock.
+
+        A handler run that another task started inline (``asyncio.ensure_future``
+        on a handler) still holds references to the locked tree, so the lock
+        stays held until it finishes. When the releasing task is being
+        cancelled, those runs are cancelled too.
+        """
+        current = asyncio.current_task()
+        # A task already being cancelled (the cancellation arrived inside
+        # the locked block) is not interrupted again while it waits, so the
+        # runs it waits for are cancelled up front.
+        cancelling = current is not None and current.cancelling()
+        # Drain until nothing is left: a run may start another while
+        # the earlier ones are awaited.
+        while pending := [
+            t for t in self.inline_tasks if t is not current and not t.done()
+        ]:
+            if cancelling:
+                for task in pending:
+                    task.cancel()
+            try:
+                results = await asyncio.gather(*pending, return_exceptions=True)
+            except asyncio.CancelledError:
+                for task in pending:
+                    task.cancel()
+                raise
+            for task, result in zip(pending, results, strict=True):
+                if isinstance(result, BaseException) and not isinstance(
+                    result, asyncio.CancelledError
+                ):
+                    # Gathering retrieved the exception, so asyncio would
+                    # not report it as unretrieved; keep it visible.
+                    logger.error(
+                        f"Inline event handler task {task.get_name()} failed:",
+                        exc_info=result,
+                    )
 
     async def emit_delta(self, delta: Mapping[str, Mapping[str, Any]]) -> None:
         """Emit a delta to the frontend.
@@ -232,10 +391,13 @@ class EventContext(BaseContext):
         if self.emit_event_impl is not None:
             await self.emit_event_impl(self.token, *events)
 
-    async def enqueue(self, *event: Event) -> None:
+    async def enqueue(self, *event: Event) -> Sequence[EventFuture]:
         """Enqueue an event handler to be executed.
 
         Args:
             event: The event to enqueue.
+
+        Returns:
+            One future per event, each resolving to its handler's return value.
         """
-        await self.enqueue_impl(self.token, *event)
+        return await self.enqueue_impl(self.token, *event)

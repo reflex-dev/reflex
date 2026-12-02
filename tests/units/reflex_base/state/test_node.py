@@ -3,7 +3,7 @@
 import pickle
 
 import pytest
-from reflex_base.state.node import StateNode
+from reflex_base.state.node import StateNode, _all_slot_names
 from reflex_base.utils.exceptions import SetUndefinedStateVarError
 
 
@@ -101,3 +101,17 @@ async def test_enter_without_event_context():
         assert entered is parent
         parent.count = 3
     assert parent.count == 3
+
+
+def test_all_slot_names_are_listed_once_per_class():
+    """The slot names of a class and its bases are computed once per class."""
+
+    class SlotBase:
+        __slots__ = ("base_a", "base_b")
+
+    class SlotChild(SlotBase):
+        __slots__ = "child"
+
+    assert _all_slot_names(SlotChild) == ("child", "base_a", "base_b")
+    assert _all_slot_names(SlotChild) is _all_slot_names(SlotChild)
+    assert _all_slot_names(SlotBase) == ("base_a", "base_b")

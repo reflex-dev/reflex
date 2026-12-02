@@ -4,21 +4,25 @@ from __future__ import annotations
 
 import builtins
 import contextlib
-import copy
 import dataclasses
 import functools
+import hashlib
 import inspect
+import json
 import logging
+import operator
 import re
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from datetime import timedelta
+from hashlib import md5
 from types import FunctionType
 from typing import (
     TYPE_CHECKING,
     Any,
     ClassVar,
     ParamSpec,
+    Self,
     TypeVar,
     cast,
     get_type_hints,
@@ -26,10 +30,14 @@ from typing import (
 )
 
 from reflex_base import constants
+from reflex_base.config import get_state_auto_setters, get_state_explicit_event_handlers
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.environment import auto_reload_cooldown
 from reflex_base.event import (
+    _UNDECORATED_STATE_METHOD_MARKER,
+    BACKGROUND_TASK_MARKER,
     EVENT_ACTIONS_MARKER,
+    SUPERSEDES_MARKER,
     Event,
     EventHandler,
     EventSpec,
@@ -38,8 +46,8 @@ from reflex_base.event import (
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.state.delta import Delta as Delta
-from reflex_base.state.delta import DeltaMapping, _resolve_delta
-from reflex_base.state.node import StateNode
+from reflex_base.state.delta import DeltaMapping, _replay_client_storage, _resolve_delta
+from reflex_base.state.node import StateNode, _entering_context, _serialize_type
 from reflex_base.state.node import is_serializable as is_serializable
 from reflex_base.state.proxy import MutableProxy as MutableProxy
 from reflex_base.utils.exceptions import (
@@ -50,6 +58,7 @@ from reflex_base.utils.exceptions import (
     UnretrievableVarValueError,
 )
 from reflex_base.utils.exceptions import ImmutableStateError as ImmutableStateError
+from reflex_base.utils.log import dedupe_once
 from reflex_base.utils.serializers import serializer
 from reflex_base.utils.types import _isinstance
 from reflex_base.vars import Field, VarData, field
@@ -57,6 +66,7 @@ from reflex_base.vars.base import (
     DynamicRouteVar,
     ToOperation,
     Var,
+    _declared_value,
     _inherited_value,
     _is_descriptor,
     _validate_state_name,
@@ -65,7 +75,6 @@ from reflex_base.vars.base import (
     is_computed_var,
 )
 from rich.markup import escape
-from typing_extensions import Self
 
 import reflex.istate.dynamic
 from reflex import event
@@ -253,12 +262,15 @@ def _override_base_method(fn: Callable[PARAMS, RETURN]) -> Callable[PARAMS, RETU
 def _bind_attr(cls: type, name: str, value: Any) -> None:
     """Set a descriptor on a class, binding it to the class as class creation does.
 
+    Bypass the metaclass guard against replacing a state var: a field copied from
+    a mixin replaces the mixin's on purpose.
+
     Args:
         cls: The class.
         name: The attribute name.
         value: The descriptor.
     """
-    setattr(cls, name, value)
+    type.__setattr__(cls, name, value)
     value.__set_name__(cls, name)
 
 
@@ -394,6 +406,81 @@ all_base_state_classes: dict[str, None] = {}
 _ROUTER_FIELD_NAMES = frozenset((*constants.ROUTER_VARS, constants.ROUTER_DATA))
 
 
+_WRAPPED_HANDLER_DEPRECATION = "Decorators above @rx.event"
+
+# What a wrapper stacked above @rx.event takes over from the function it
+# wraps: what functools.wraps copied from a plain function (its name, module,
+# docstring and the annotations the payload coercion reads, which it took
+# from the EventHandler class instead) and the markers @rx.event set on it.
+_STACKED_HANDLER_ATTRIBUTES = (
+    "__module__",
+    "__name__",
+    "__qualname__",
+    "__doc__",
+    "__annotations__",
+    BACKGROUND_TASK_MARKER,
+    SUPERSEDES_MARKER,
+    EVENT_ACTIONS_MARKER,
+)
+
+
+def _method_above_handler(value: Any) -> staticmethod | classmethod | None:
+    """Restore a staticmethod or classmethod stacked above ``@rx.event``.
+
+    Such a method is never an event handler: as with ``@rx.event`` below it,
+    the decorator has no effect and is deprecated.
+
+    Args:
+        value: A class attribute.
+
+    Returns:
+        The plain method, or None when ``value`` is not one wrapping a handler.
+    """
+    if not isinstance(value, (staticmethod, classmethod)) or not isinstance(
+        value.__func__, EventHandler
+    ):
+        return None
+    console.deprecate(
+        feature_name="@rx.event on a staticmethod or classmethod",
+        reason="The decorator has no effect there; remove it.",
+        deprecation_version="0.11.0",
+        removal_version="1.0",
+    )
+    return type(value)(value.__func__.fn)
+
+
+def _wraps_event_handler(value: Any) -> bool:
+    """Whether a method wraps an ``@rx.event`` handler under another decorator.
+
+    Args:
+        value: A class attribute.
+
+    Returns:
+        True if its ``__wrapped__`` chain reaches an EventHandler.
+    """
+    return isinstance(
+        inspect.unwrap(value, stop=lambda f: isinstance(f, EventHandler)),
+        EventHandler,
+    )
+
+
+def _mark_undecorated_method(owner: type, name: str, fn: Callable) -> None:
+    """Mark a method that explicit event handler mode leaves undecorated.
+
+    Wiring a marked method to an event trigger raises a targeted error. Only a
+    method defined in the owner's class body is marked: a callback defined
+    elsewhere may be shared.
+
+    Args:
+        owner: The state or mixin whose class body may define the method.
+        name: The attribute name of the method.
+        fn: The method.
+    """
+    prefix = owner.__dict__.get("__original_qualname__", owner.__qualname__)
+    if fn.__qualname__ == f"{prefix}.{name}":
+        setattr(fn, _UNDECORATED_STATE_METHOD_MARKER, True)
+
+
 class BaseState(StateNode, state_root=True):
     """The state of the app."""
 
@@ -402,6 +489,26 @@ class BaseState(StateNode, state_root=True):
 
     # Set of states which might need to be recomputed if vars in this state change.
     _potentially_dirty_states: ClassVar[set[str]] = set()
+
+    if TYPE_CHECKING:
+        # The parent state.
+        parent_state: BaseState | None = field(default=None, is_var=False)
+        # The substates of the state.
+        substates: builtins.dict[str, BaseState] = field(
+            default_factory=builtins.dict, is_var=False
+        )
+        # The set of dirty vars.
+        dirty_vars: set[str] = field(default_factory=set, is_var=False)
+        # The set of dirty substates.
+        dirty_substates: set[str] = field(default_factory=set, is_var=False)
+        # Whether the state was modified since it was last persisted.
+        _was_touched: bool = field(default=False, is_var=False)
+        # On a root state, the event context that last held its lock; None for
+        # a state no event context manages, which is always writable.
+        _event_context: EventContext | None = field(default=None, is_var=False)
+        # How many in-place changes its mutable values took; a flush that
+        # suspended compares it, since such a change keeps the value's identity.
+        _mutations: int = field(default=0, is_var=False)
 
     # The routing path that triggered the state
     router_data: builtins.dict[str, Any] = field(
@@ -550,8 +657,9 @@ class BaseState(StateNode, state_root=True):
             )
             raise StateValueError(msg)
 
+        explicit = cls.is_user_defined() and get_state_explicit_event_handlers()
         cls._bind_fields()
-        cls._bind_mixin_members()
+        mixin_handlers = cls._bind_mixin_members(explicit)
 
         # Set the base and computed vars.
         cls.base_vars = {
@@ -585,7 +693,21 @@ class BaseState(StateNode, state_root=True):
 
         # Set up the event handlers.
         for name, fn in list(cls.__dict__.items()):
-            if cls._item_is_event_handler(name, fn):
+            if isinstance(fn, EventHandler):
+                # Bound by __set_name__ (a decorated method). One bound to
+                # another state is an alias and stays that state's.
+                if fn.state is cls and name not in cls.event_handlers:
+                    cls.event_handlers[name] = fn
+            elif (method := _method_above_handler(fn)) is not None:
+                setattr(cls, name, method)
+            elif cls._item_is_event_handler(name, fn):
+                if (
+                    explicit
+                    and name not in mixin_handlers
+                    and not _wraps_event_handler(fn)
+                ):
+                    _mark_undecorated_method(cls, name, fn)
+                    continue
                 handler = cls._create_event_handler(fn)
                 cls.event_handlers[name] = handler
                 setattr(cls, name, handler)
@@ -604,7 +726,9 @@ class BaseState(StateNode, state_root=True):
 
         A field declared on this class or a parent state stays bound where it
         is declared: its value lives on that state's instance. One declared on
-        a mixin or non-state base gets a copy bound to this class.
+        a mixin or non-state base gets a copy bound to this class. A var a mixin
+        declares without a default only restates the type of the var declared
+        further along the MRO, which is bound in its place.
         """
         tree_states = set()
         state_cls: type[BaseState] | None = cls
@@ -613,12 +737,20 @@ class BaseState(StateNode, state_root=True):
             state_cls = state_cls.get_parent_state()
         fields = cls.__fields__
         for name, declared in list(fields.items()):
-            f = _inherited_value(cls.__mro__, name)
-            if not isinstance(f, Field):
-                if callable(f) or _is_descriptor(f):
-                    # Overridden by something else, like a property.
-                    del fields[name]
-                    continue
+            f = _declared_value(cls.__mro__, name)
+            if isinstance(f, Field):
+                if (
+                    f._owner in tree_states
+                    and _inherited_value(cls.__mro__, name) is not f
+                ):
+                    # A mixin restating the parent state's var hides it on this
+                    # class; expose the parent's without rebinding it.
+                    type.__setattr__(cls, name, f)
+            elif callable(f) or _is_descriptor(f):
+                # Overridden by something else, like a property.
+                del fields[name]
+                continue
+            else:
                 # Declared by a plain base, which holds no field of its own.
                 f = declared
             if f._owner not in tree_states:
@@ -627,12 +759,19 @@ class BaseState(StateNode, state_root=True):
             fields[name] = f
 
     @classmethod
-    def _bind_mixin_members(cls) -> None:
+    def _bind_mixin_members(cls, explicit: bool) -> set[str]:
         """Copy the computed vars and event handler functions of mixins onto this class.
 
         A member is copied only where this class resolves the name to the mixin's
         member, so this class or an earlier base overrides it as usual.
+
+        Args:
+            explicit: Only copy event handler functions decorated with `@rx.event`.
+
+        Returns:
+            The names of the event handler functions copied onto this class.
         """
+        handlers: set[str] = set()
         for mixin_cls in cls._mixins():
             for name, value in mixin_cls.__dict__.items():
                 if _inherited_value(cls.__mro__, name) is not value:
@@ -646,10 +785,24 @@ class BaseState(StateNode, state_root=True):
                             _var_data=VarData.from_state(cls),
                         ),
                     )
+                elif isinstance(value, EventHandler) and value.state is mixin_cls:
+                    # A handler declared on the mixin: copy its function, which
+                    # carries the markers, and let it be wrapped for this class.
+                    fn = cls._copy_fn(value.fn)
+                    fn.__qualname__ = f"{cls.__name__}.{name}"
+                    setattr(cls, name, fn)
+                    handlers.add(name)
+                elif (method := _method_above_handler(value)) is not None:
+                    setattr(cls, name, method)
                 elif cls._item_is_event_handler(name, value):
+                    if explicit and not _wraps_event_handler(value):
+                        _mark_undecorated_method(mixin_cls, name, value)
+                        continue
                     fn = cls._copy_fn(value)
                     fn.__qualname__ = f"{cls.__name__}.{name}"
                     setattr(cls, name, fn)
+                    handlers.add(name)
+        return handlers
 
     @classmethod
     def _add_event_handler(
@@ -700,7 +853,42 @@ class BaseState(StateNode, state_root=True):
 
         Returns:
             Whether the item is an event handler.
+
+        A decorator stacked above ``@rx.event`` (found through the whole
+        ``__wrapped__`` chain) is deprecated: the wrapper is treated as the
+        plain method it wraps, as when ``@rx.event`` returned the function,
+        carrying the inner handler's name and markers.
         """
+        if not isinstance(value, EventHandler) and isinstance(
+            inner := inspect.unwrap(value, stop=lambda f: isinstance(f, EventHandler)),
+            EventHandler,
+        ):
+            # The default dedupe key is the feature name plus the class source
+            # location, which would name only the first method of a class.
+            # Dedupe per wrapped function and attribute name instead: every
+            # name a handler is assigned to is reported once, and classes built
+            # again from the same definition (ComponentState instances, states
+            # defined in a function) stay quiet. A partial or callable instance
+            # has no __qualname__.
+            if dedupe_once((
+                _WRAPPED_HANDLER_DEPRECATION,
+                inner.fn.__module__,
+                getattr(inner.fn, "__qualname__", None),
+                name,
+            )):
+                console.deprecate(
+                    feature_name=_WRAPPED_HANDLER_DEPRECATION,
+                    reason=(
+                        f"`{name}` is decorated above @rx.event; apply other "
+                        "decorators below it."
+                    ),
+                    deprecation_version="0.11.0",
+                    removal_version="1.0",
+                    dedupe=False,
+                )
+            for attr in _STACKED_HANDLER_ATTRIBUTES:
+                if hasattr(inner.fn, attr):
+                    setattr(value, attr, getattr(inner.fn, attr))
         return (
             not name.startswith("_")
             and isinstance(value, Callable)
@@ -790,6 +978,7 @@ class BaseState(StateNode, state_root=True):
             proposed_name = f"{cls.__name__}_{ix}"
         setattr(reflex.istate.dynamic, proposed_name, cls)
         cls.__original_name__ = cls.__name__
+        cls.__original_qualname__ = cls.__qualname__
         cls.__original_module__ = cls.__module__
         cls.__name__ = cls.__qualname__ = proposed_name
         cls.__module__ = reflex.istate.dynamic.__name__
@@ -890,8 +1079,11 @@ class BaseState(StateNode, state_root=True):
                     parent_state.get_parent_state(),
                 )
 
-        # Reset cached schema value
+        # Reset cached schema values; the frontend schema spans the tree, so a
+        # change to any state invalidates every cached root.
         cls._to_schema.cache_clear()
+        _frontend_schema.cache_clear()
+        _shared_storage_groups.cache_clear()
 
     @classmethod
     def _iter_functions(cls) -> Iterator[tuple[str, FunctionType]]:
@@ -916,6 +1108,16 @@ class BaseState(StateNode, state_root=True):
                     value = value.__func__
                 if isinstance(value, FunctionType):
                     yield name, value
+
+    @classmethod
+    @functools.lru_cache
+    def _get_substate_path(cls) -> tuple[str, ...]:
+        """Get the path of the state from the root state.
+
+        Returns:
+            The names of the states from the root state down to this state.
+        """
+        return tuple(cls.get_full_name().split("."))
 
     @classmethod
     def get_class_var(cls, path: Sequence[str]) -> Any:
@@ -960,7 +1162,6 @@ class BaseState(StateNode, state_root=True):
         Raises:
             VarTypeError: if the variable has an incorrect type
         """
-        from reflex_base.config import get_state_auto_setters
         from reflex_base.utils.exceptions import VarTypeError
 
         if not types.is_valid_var_type(prop._var_type):
@@ -971,7 +1172,13 @@ class BaseState(StateNode, state_root=True):
                 f'Found var "{prop._js_expr}" with type {prop._var_type}.'
             )
             raise VarTypeError(msg)
-        cls.__fields__[name]._var = prop
+        field = cls.__fields__[name]
+        field._var = prop
+        if types.safe_issubclass(field.type_, ClientStorageBase) or any(
+            issubclass(member, ClientStorageBase) for member in field._plain_types
+        ):
+            # Storage annotations configure persistence; browser values are strings.
+            field._plain_types |= {str}
         if cls.is_user_defined() and get_state_auto_setters() is True:
             cls._create_setter(name, prop)
         cls._set_default_value(name, prop)
@@ -1306,7 +1513,7 @@ class BaseState(StateNode, state_root=True):
         for prop_name in self.base_vars:
             field = fields[prop_name]
             if self._is_client_storage(field):
-                setattr(self, prop_name, copy.deepcopy(field.default))
+                setattr(self, prop_name, field.default_value())
 
         # Recursively reset the substate client storage.
         for substate in self.substates.values():
@@ -1367,11 +1574,14 @@ class BaseState(StateNode, state_root=True):
 
         return state_in_redis
 
-    def _get_state_from_cache(self, state_cls: type[T_STATE]) -> T_STATE:
+    def _get_state_from_cache(
+        self, state_cls: type[T_STATE], root_state: BaseState | None = None
+    ) -> T_STATE:
         """Get a state instance from the cache.
 
         Args:
             state_cls: The class of the state.
+            root_state: The root state of this state's tree, if the caller has it.
 
         Returns:
             The instance of state_cls associated with this state's client_token.
@@ -1379,8 +1589,9 @@ class BaseState(StateNode, state_root=True):
         Raises:
             StateMismatchError: If the state instance is not of the expected type.
         """
-        root_state = self._get_root_state()
-        substate = root_state.get_substate(state_cls.get_full_name().split("."))
+        if root_state is None:
+            root_state = self._get_root_state()
+        substate = root_state.get_substate(state_cls._get_substate_path())
         if not isinstance(substate, state_cls):
             msg = (
                 f"Searched for state {state_cls.get_full_name()} but found {substate}."
@@ -1400,13 +1611,30 @@ class BaseState(StateNode, state_root=True):
             The instance of state_cls associated with this state's client_token.
         """
         # Fast case - if this state instance is already cached, get_substate from root state.
+        root = self._get_root_state()
         try:
-            return self._get_state_from_cache(state_cls)
+            state = self._get_state_from_cache(state_cls, root)
         except ValueError:
-            pass
+            # Slow case - fetch missing parent states from redis.
+            state = await self._get_state_from_redis(state_cls)
+        running = EventContext._context_var.get(None)
+        if (running is None or id(root) not in running.state_locks.held_roots) and (
+            ctx := _entering_context(root)
+        ) is not None:
+            # Not locked by the running event: read-only until a state of this
+            # tree is entered, which may reload it.
+            ctx.state_locks.fetched[id(state)] = state
+        return state
 
-        # Slow case - fetch missing parent states from redis.
-        return await self._get_state_from_redis(state_cls)
+    async def _get_resolved_delta(self) -> Delta:
+        """Get the delta to deliver to the client, with all coroutines resolved.
+
+        Returns:
+            The resolved delta.
+        """
+        if not _replay_client_storage.get():
+            await _sync_shared_storage(self)
+        return await super()._get_resolved_delta()
 
     async def get_var_value(self, var: Var[VAR_TYPE]) -> VAR_TYPE:
         """Get the value of an rx.Var from another state.
@@ -1478,8 +1706,14 @@ class BaseState(StateNode, state_root=True):
         """
         if include_computed:
             self._mark_dirty_computed_vars()
+        # Read stored fields straight from the instance dict; defaults not
+        # stored yet go through `get_value`.
+        values = self.__dict__
         base_vars = {
-            prop_name: self.get_value(prop_name) for prop_name in self.base_vars
+            prop_name: values[prop_name]
+            if prop_name in values
+            else self.get_value(prop_name)
+            for prop_name in self.base_vars
         }
         if initial and include_computed:
             computed_vars = {
@@ -1515,6 +1749,152 @@ class BaseState(StateNode, state_root=True):
             d.update(substate_d)
 
         return d
+
+    @classmethod
+    def _to_frontend_schema(cls) -> str:
+        """Hash what a compiled frontend depends on, over the whole state tree.
+
+        For each state below (and including) this one: its full name, the
+        names and types of its frontend vars (base and computed), and its
+        event handler names. Defaults and values are left out, so a frontend
+        compiled from one tree matches a backend running another exactly when
+        the two trees are compatible. The compiler writes this hash into the
+        frontend and the backend compares it on each socket connect.
+
+        Returns:
+            The hash of the frontend schema.
+        """
+        return _frontend_schema(cls, RegistrationContext.get())
+
+
+@functools.lru_cache
+def _shared_storage_groups(
+    root: type[BaseState], context: RegistrationContext
+) -> tuple[tuple[tuple[type[BaseState], str, bool], ...], ...]:
+    """Group the localStorage vars by storage name.
+
+    Only names that a synced var shares with another var are included.
+
+    Args:
+        root: The state at the top of the tree.
+        context: The registration context holding the tree.
+
+    Returns:
+        The state, var name and sync flag of each var, one group per name.
+    """
+    # The compiler imports this module.
+    from reflex.compiler.utils import _compile_client_storage_recursive
+
+    by_name: dict[str, list[tuple[type[BaseState], str, bool]]] = {}
+    # The compile already rejected factories that produce browser storage.
+    local_storage = _compile_client_storage_recursive(root, check_factories=False)[1]
+    for state_key, options in local_storage.items():
+        if name := options.get("name"):
+            state_name, _, var_name = state_key.removesuffix(FIELD_MARKER).rpartition(
+                "."
+            )
+            by_name.setdefault(name, []).append((
+                root.get_class_substate(state_name),
+                var_name,
+                bool(options.get("sync")),
+            ))
+    # Sorted, so conflicting writes to one name set the other vars the same way
+    # in every process.
+    return tuple(
+        tuple(sorted(members, key=lambda m: (m[0].get_full_name(), m[1])))
+        for members in by_name.values()
+        if len(members) > 1 and any(sync for _, _, sync in members)
+    )
+
+
+async def _sync_shared_storage(state: BaseState) -> None:
+    """Set the synced vars sharing the storage name of a var this event wrote.
+
+    The browser raises the storage event in other tabs only, so the tab that
+    stores the value would keep the other vars with its name stale.
+
+    Args:
+        state: The root of the states to get the delta for.
+    """
+    for members in _shared_storage_groups(
+        state.get_root_state(), RegistrationContext.get()
+    ):
+        written = {
+            (state_cls, var_name): source.get_value(var_name)
+            for state_cls, var_name, _ in members
+            if (source := _loaded_substate(state, state_cls.get_full_name()))
+            is not None
+            and var_name in source.dirty_vars
+        }
+        if not written:
+            continue
+        # The vars this event wrote keep their values; the others take the first
+        # written value in name order.
+        value = next(iter(written.values()))
+        for state_cls, var_name, sync in members:
+            if sync and (state_cls, var_name) not in written:
+                target = await state.get_state(state_cls)
+                if target.get_value(var_name) != value:
+                    setattr(target, var_name, value)
+
+
+def _loaded_substate(root: BaseState, state_name: str) -> BaseState | None:
+    """Get a substate by its full name only if it is already loaded.
+
+    Args:
+        root: The root state.
+        state_name: The full name of the substate.
+
+    Returns:
+        The substate, or None if it is not loaded.
+    """
+    state = root
+    for name in state_name.split(".")[1:]:
+        if (state := state.substates.get(name)) is None:
+            return None
+    return state
+
+
+@functools.lru_cache
+def _frontend_schema(root: type[BaseState], context: RegistrationContext) -> str:
+    """Hash the frontend schema of the state tree below ``root``.
+
+    The tree is read from ``context``, which is part of the cache key: apps in
+    one process run on forked registration contexts that share the root class
+    but not its substates. ``BaseState._init_var_dependency_dicts`` clears the
+    cache whenever a state is added or changed.
+
+    Args:
+        root: The state at the top of the tree.
+        context: The registration context holding the tree.
+
+    Returns:
+        The hash of the frontend schema.
+    """
+
+    def _state_entry(state: type[BaseState]) -> list[Any]:
+        fields = state.get_fields()
+        return [
+            state.get_full_name(),
+            sorted(
+                (name, _serialize_type(fields[name].type_)) for name in state.base_vars
+            ),
+            sorted(
+                (name, _serialize_type(cvar._var_type))
+                for name, cvar in state.computed_vars.items()
+                if not cvar._backend
+            ),
+            sorted(state.event_handlers),
+        ]
+
+    entries = []
+    pending = [root]
+    while pending:
+        state = pending.pop()
+        entries.append(_state_entry(state))
+        pending.extend(context.get_substates(state))
+    entries.sort(key=operator.itemgetter(0))
+    return md5(json.dumps(entries, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 T_STATE = TypeVar("T_STATE", bound=BaseState)
@@ -1579,8 +1959,298 @@ class State(BaseState):
         """
         self.is_hydrated = value
 
+    @event
+    async def hydrate_and_load(
+        self,
+        vars: dict[str, Any] | None = None,
+        hashes: list[str] | None = None,
+    ) -> list[Event | EventSpec | event.EventCallback] | None:
+        """Hydrate the frontend and queue the current page's on_load handlers.
+
+        Sent by the frontend once per websocket (re)connect. Doing the client
+        storage reset, the browser-provided client storage values and the
+        state snapshot under one state lock avoids separate load/persist
+        cycles of the state tree. The snapshot does not pass through
+        ``get_delta`` and may not write browser storage, so a second delta
+        carries the browser-provided values again, as
+        ``update_vars_internal``'s does: ``get_delta`` overrides see them
+        there, and the browser stores what they return. Cached dependents are
+        included without invalidating their snapshot caches; real assignments
+        in an override invalidate those caches normally. A page with on_load
+        handlers then gets ``on_load_internal``, which only locks its leaf
+        substate.
+
+        Args:
+            vars: Client storage vars set in the browser, keyed by fully
+                qualified var name.
+            hashes: On the first hydrate of a page, the per-state hashes of the
+                compiled ``initialState`` the frontend still holds, in sorted
+                state name order. States whose hash matches the backend's
+                default snapshot only get the vars that differ from it;
+                everything else is sent in full.
+
+        Returns:
+            ``on_load_internal`` if the current page has on_load handlers.
+        """
+        from reflex_base.event.context import EventContext
+
+        self._reset_client_storage()
+        applied = await _apply_client_storage_vars(self, vars) if vars else []
+        self._clean()
+        # The snapshot must carry is_hydrated=False: the frontend skips
+        # writing client storage for a delta that is not yet hydrated, and
+        # the reset defaults above must not be written back to the browser.
+        self.is_hydrated = False
+        ctx = EventContext.get()
+        if ctx.emit_delta_impl is not None:
+            delta = await _resolve_delta(self.dict())
+            if hashes:
+                delta = await _diff_against_initial_state(type(self), delta, hashes)
+            # Include the guard and values changed while resolving the snapshot.
+            for state_name, changes in (await self._get_resolved_delta()).items():
+                delta.setdefault(state_name, {}).update(changes)
+            await ctx.emit_delta(delta=delta)
+            # Follow-up corrections must be allowed to write browser storage.
+            self.dirty_vars.discard(constants.CompileVars.IS_HYDRATED)
+            if applied:
+                delta = await _get_client_storage_delta(self, applied)
+                await ctx.emit_delta(delta=delta)
+        if not RegistrationContext.get().app.get_load_events(self.rx_router_url.path):
+            self.is_hydrated = True
+            return None
+        # A separate superseding event, so a navigation can cancel the page's
+        # stale on_load work without cancelling this snapshot. The previous
+        # page's unfinished on_load chain was already cancelled when this
+        # event was enqueued (see BaseStateEventProcessor._supersede_previous).
+        return [OnLoadInternalState.on_load_internal]
+
+
+async def _get_client_storage_delta(
+    root: BaseState, applied: list[tuple[BaseState, str]]
+) -> Delta:
+    """Replay browser storage without discarding real override mutations.
+
+    Args:
+        root: The hydrated root state.
+        applied: Browser storage fields applied by this hydration.
+
+    Returns:
+        Override-filtered storage and cached dependent values.
+    """
+    # Include cached storage dependents in the one public traversal, even when
+    # their branch is visited before the override changes the storage value.
+    # Mark delivery only: unchanged caches still hold the snapshot's values.
+    for state, name in applied:
+        state._mark_dirty_computed_vars((name,), invalidate=False)
+        state.dirty_vars.add(name)
+        state._mark_ancestors_dirty()
+    token = _replay_client_storage.set(True)
+    try:
+        return await root._get_resolved_delta()
+    finally:
+        _replay_client_storage.reset(token)
+        root._clean()
+
 
 T = TypeVar("T", bound=BaseState)
+
+
+def _short_digest(text: str) -> str:
+    """Digest text into a short hex string.
+
+    Args:
+        text: The text to digest.
+
+    Returns:
+        The first 16 hex digits of its SHA-1.
+    """
+    return hashlib.sha1(text.encode()).hexdigest()[:16]
+
+
+def state_snapshot_hashes(snapshot: Delta) -> list[str]:
+    """Hash a full-tree snapshot as the frontend receives it.
+
+    Used at compile time for the ``initialState`` baked into the frontend and
+    at runtime for the backend's own default snapshot, so equal hashes mean the
+    frontend already holds exactly the backend's defaults for that state.
+
+    Args:
+        snapshot: A resolved full-tree dict, as returned by ``BaseState.dict``.
+
+    Returns:
+        A digest of the sorted state names, followed by a digest of each
+        state's serialized vars in that order; the first entry binds the
+        rest to the state names they were computed for.
+    """
+    names = sorted(snapshot)
+    return [
+        _short_digest("\n".join(names)),
+        *(
+            _short_digest(format.json_dumps(snapshot[state_name]))
+            for state_name in names
+        ),
+    ]
+
+
+@dataclasses.dataclass(frozen=True)
+class _InitialSnapshot:
+    """The defaults the compiled frontend holds, as the backend last computed them."""
+
+    # The number of state classes registered when the snapshot was taken.
+    n_state_classes: int
+    # Per state full name, each var's serialized default value.
+    serialized: dict[str, dict[str, str]]
+    # The digest of the sorted state names.
+    names_digest: str
+    # Per state full name, the hash of its serialized defaults.
+    hashes: dict[str, str]
+
+
+# Per root state class: the resolved default snapshot the frontend was compiled with.
+_initial_snapshot_cache: dict[type[BaseState], _InitialSnapshot] = {}
+
+
+def _serialize_var(value: Any) -> str:
+    """Serialize a var value exactly as it reaches the frontend.
+
+    Dict keys are not sorted: their order is observable (e.g. in
+    ``rx.foreach``), and sorting fails on keys of mixed types.
+
+    Args:
+        value: The resolved var value.
+
+    Returns:
+        The JSON text of the value.
+    """
+    return format.json_dumps(value)
+
+
+def cache_initial_snapshot(root_cls: type[BaseState], snapshot: Delta) -> None:
+    """Remember the default snapshot the frontend was compiled with.
+
+    Called by the compiler so a backend running in the compiling process
+    diffs hydrates against exactly the values baked into the bundle, and
+    picks up new defaults on every hot reload.
+
+    Args:
+        root_cls: The root state class the snapshot was taken from.
+        snapshot: The resolved full-tree default snapshot.
+    """
+    names_digest, *state_hashes = state_snapshot_hashes(snapshot)
+    _initial_snapshot_cache[root_cls] = _InitialSnapshot(
+        n_state_classes=len(all_base_state_classes),
+        serialized={
+            state_name: {name: _serialize_var(value) for name, value in vars.items()}
+            for state_name, vars in snapshot.items()
+        },
+        names_digest=names_digest,
+        hashes=dict(zip(sorted(snapshot), state_hashes, strict=True)),
+    )
+
+
+async def _diff_against_initial_state(
+    root_cls: type[BaseState], delta: Delta, hashes: list[str]
+) -> Delta:
+    """Drop vars the frontend already holds at their default value.
+
+    Values are compared in their serialized form, so a value that is
+    Python-equal but JSON-distinct from its default (``1`` vs ``1.0``,
+    ``0`` vs ``False``, a dict with its keys reordered) is still sent.
+
+    Args:
+        root_cls: The root state class; its default snapshot is computed once.
+        delta: The resolved full snapshot about to be sent.
+        hashes: The digest of the frontend's compiled state names followed
+            by its per-state hashes of the compiled ``initialState``, in
+            sorted state name order.
+
+    Returns:
+        The delta with unchanged vars removed for every state whose compiled
+        defaults match the backend's, and left untouched for the others.
+    """
+    cached = _initial_snapshot_cache.get(root_cls)
+    if cached is None or cached.n_state_classes != len(all_base_state_classes):
+        # No compile happened in this process, or state classes were defined
+        # after the last snapshot: compute the defaults the same way.
+        cache_initial_snapshot(
+            root_cls,
+            await _resolve_delta(
+                root_cls(_reflex_internal_init=True).dict(initial=True)
+            ),
+        )
+        cached = _initial_snapshot_cache[root_cls]
+    if len(hashes) != len(cached.hashes) + 1 or hashes[0] != cached.names_digest:
+        # The frontend was compiled against a different set of states, or the
+        # payload is malformed.
+        return delta
+    frontend_hashes = dict(zip(sorted(cached.hashes), hashes[1:], strict=True))
+    diff: Delta = {}
+    for state_name, state_vars in delta.items():
+        default_vars = cached.serialized.get(state_name)
+        if default_vars is None or frontend_hashes.get(state_name) != cached.hashes.get(
+            state_name
+        ):
+            diff[state_name] = state_vars
+            continue
+        changed = {
+            name: value
+            for name, value in state_vars.items()
+            if name not in default_vars or _serialize_var(value) != default_vars[name]
+        }
+        if changed:
+            diff[state_name] = changed
+    return diff
+
+
+async def _apply_client_storage_vars(
+    state: BaseState, vars: dict[str, Any]
+) -> list[tuple[BaseState, str]]:
+    """Apply browser-provided client storage values to the states that own them.
+
+    Args:
+        state: Any state in the tree; used to reach the owning substates.
+        vars: Fully qualified var names mapped to their browser values.
+
+    Returns:
+        Each var that was set, with the state that owns it.
+    """
+    applied: list[tuple[BaseState, str]] = []
+    for var, value in vars.items():
+        state_name, _, var_name = var.rpartition(".")
+        var_name = var_name.removesuffix(FIELD_MARKER)
+        var_state_cls = State.get_class_substate(state_name)
+        if var_state_cls._is_client_storage(var_name):
+            var_state = await state.get_state(var_state_cls)
+            setattr(var_state, var_name, value)
+            applied.append((var_state, var_name))
+    return applied
+
+
+def _load_events_for_page(
+    state: State,
+) -> list[Event | EventSpec | event.EventCallback] | None:
+    """Queue the on_load handlers for the page the client is on.
+
+    Sets ``is_hydrated`` directly when the page has no on_load handlers, so no
+    extra event round trip is needed for the common case.
+
+    Args:
+        state: Any state in the tree; ``is_hydrated`` is set through it.
+
+    Returns:
+        The on_load events followed by the hydrated flip, or None.
+    """
+    load_events = RegistrationContext.get().app.get_load_events(
+        state.rx_router_url.path
+    )
+    if not load_events:
+        state.is_hydrated = True
+        return None
+    state.is_hydrated = False
+    return [
+        *Event.from_event_type(load_events),
+        OnLoadInternalState.set_is_hydrated(True),
+    ]
 
 
 def dynamic(func: Callable[[T], Component]):
@@ -1699,13 +2369,7 @@ class UpdateVarsInternalState(State):
         Args:
             vars: The fully qualified vars and values to update.
         """
-        for var, value in vars.items():
-            state_name, _, var_name = var.rpartition(".")
-            var_name = var_name.removesuffix(FIELD_MARKER)
-            var_state_cls = State.get_class_substate(state_name)
-            if var_state_cls._is_client_storage(var_name):
-                var_state = await self.get_state(var_state_cls)
-                setattr(var_state, var_name, value)
+        await _apply_client_storage_vars(self, vars)
 
 
 class OnLoadInternalState(State):
@@ -1715,7 +2379,8 @@ class OnLoadInternalState(State):
     """
 
     # A newer navigation supersedes the previous unfinished on_load chain for
-    # the same client token, cancelling its stale work (#6593).
+    # the same client token, cancelling its stale work (#6593); so does a
+    # reconnect's hydrate_and_load, through the event processor.
     @event(supersedes=True)
     def on_load_internal(self) -> list[Event | EventSpec | event.EventCallback] | None:
         """Queue on_load handlers for the current page.
@@ -1723,20 +2388,20 @@ class OnLoadInternalState(State):
         Returns:
             The list of events to queue for on load handling.
         """
-        load_events = RegistrationContext.get().app.get_load_events(
-            self.rx_router_url.path
-        )
-        if not load_events:
-            self.is_hydrated = True
-            return None  # Fast path for navigation with no on_load events defined.
-        self.is_hydrated = False
-        return [
-            *Event.from_event_type(
-                load_events,
-                router_data=self.router_data,
-            ),
-            State.set_is_hydrated(True),
-        ]
+        return _load_events_for_page(self)
+
+    @event
+    def set_is_hydrated(self, value: bool) -> None:
+        """Set the hydrated flag from this leaf substate.
+
+        Targeting the leaf instead of ``State.set_is_hydrated`` keeps the
+        redis state manager from fetching and persisting every substate in the
+        app just to flip one root var.
+
+        Args:
+            value: The hydrated state.
+        """
+        self.is_hydrated = value
 
 
 class ComponentState(State, mixin=True):
@@ -1857,10 +2522,9 @@ class ComponentState(State, mixin=True):
 class StateUpdate:
     """A state update sent to the frontend.
 
-    Each substate key in the delta must have a dispatch function registered in
-    the frontend; otherwise the frontend reports a fatal ``client_error`` back
-    to the backend (see ``EventNamespace.on_client_error``), since this
-    indicates mismatched frontend and backend state definitions.
+    Substates without a registered frontend dispatch function are skipped and
+    reported to the backend through ``client_error`` (see
+    ``EventNamespace.on_client_error``).
     """
 
     # The state delta.
@@ -1883,6 +2547,9 @@ class StateUpdate:
             )
 
 
+_STATE_UPDATE_FIELDS = tuple(field.name for field in dataclasses.fields(StateUpdate))
+
+
 @serializer(to=dict)
 def serialize_state_update(update: StateUpdate) -> dict:
     """Serialize a StateUpdate to a dictionary.
@@ -1894,7 +2561,7 @@ def serialize_state_update(update: StateUpdate) -> dict:
         The serialized StateUpdate.
     """
     return {
-        k.name: v for k in dataclasses.fields(update) if (v := getattr(update, k.name))
+        name: value for name in _STATE_UPDATE_FIELDS if (value := getattr(update, name))
     }
 
 
@@ -1905,9 +2572,9 @@ def code_uses_state_contexts(javascript_code: str) -> bool:
         javascript_code: The Javascript code to check.
 
     Returns:
-        True if the code attempts to access a member of StateContexts.
+        True if the code subscribes to a state context.
     """
-    return bool("useContext(StateContexts" in javascript_code)
+    return "useStateContext(" in javascript_code
 
 
 def reload_state_module(
