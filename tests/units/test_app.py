@@ -3951,6 +3951,34 @@ def upload_enabled(monkeypatch):
     monkeypatch.setattr(Upload, "is_used", False)
 
 
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_frontend_compile_runs_post_evaluate_unless_dry(
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    clean_registration_context: RegistrationContext,
+    dry_run: bool,
+):
+    """A frontend compile tells plugins it evaluated every page, unless a dry run.
+
+    Args:
+        compilable_app: compilable_app fixture.
+        mocker: pytest mocker object.
+        clean_registration_context: Fresh registration context, entered after the
+            app's, so the `_get_config` mock below is not masked by a cached config.
+        dry_run: Whether the compile is a dry run.
+    """
+    plugin = rx.plugins.Plugin()
+    post_evaluate = mocker.patch.object(plugin, "post_evaluate")
+    conf = rx.Config(app_name="testing", plugins=[plugin])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+
+    app._compile(dry_run=dry_run)
+
+    assert post_evaluate.call_args_list == ([] if dry_run else [mocker.call(app=app)])
+
+
 @pytest.mark.parametrize(
     "plugins",
     [[], [rx.plugins.UploadPlugin()]],

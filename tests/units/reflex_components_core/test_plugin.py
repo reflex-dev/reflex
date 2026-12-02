@@ -4,7 +4,7 @@ import pytest
 from pytest_mock import MockerFixture
 from reflex_base import constants
 from reflex_components_core.core.upload import Upload
-from reflex_components_core.plugin import UploadPlugin, write_upload_is_used_marker
+from reflex_components_core.plugin import UploadPlugin
 from starlette.routing import Mount, Route
 
 import reflex as rx
@@ -144,7 +144,8 @@ def test_upload_plugin_serves_the_endpoint_when_configured_or_used(
 
 @pytest.mark.parametrize("upload_is_used", [False, True])
 @pytest.mark.parametrize("marker", [False, True])
-def test_upload_is_used_marker_follows_the_evaluation(
+@pytest.mark.usefixtures("clean_registration_context")
+def test_post_evaluate_marks_whether_the_evaluation_used_uploads(
     backend_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
     upload_is_used: bool,
@@ -163,6 +164,6 @@ def test_upload_is_used_marker_follows_the_evaluation(
         backend_dir.mkdir(parents=True)
         (backend_dir / constants.Dirs.UPLOAD_IS_USED).touch()
 
-    write_upload_is_used_marker()
+    UploadPlugin(_explicit=False).post_evaluate(app=App())
 
     assert (backend_dir / constants.Dirs.UPLOAD_IS_USED).exists() is upload_is_used

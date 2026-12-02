@@ -45,7 +45,6 @@ from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.sequence import LiteralStringVar
 from reflex_components_core.base.app_wrap import AppWrap
 from reflex_components_core.base.fragment import Fragment
-from reflex_components_core.plugin import write_upload_is_used_marker
 from reflex_components_radix.plugin import RadixThemesPlugin
 from rich.progress import Progress
 
@@ -1281,6 +1280,19 @@ def _register_plugin_routes(app: App, plugins: Sequence[Plugin]) -> None:
     app._register_plugin_pages(plugins)
 
 
+def _run_post_evaluate(app: App) -> None:
+    """Run the plugins' ``post_evaluate`` hooks.
+
+    Call once every page and the initial state are evaluated, and never on a
+    dry run.
+
+    Args:
+        app: The app whose pages were evaluated.
+    """
+    for plugin in app._lifecycle_plugins():
+        plugin.post_evaluate(app=app)
+
+
 def _read_stateful_pages_marker() -> list[str] | None:
     """Read the routes that create state classes from a previous compile.
 
@@ -1392,8 +1404,7 @@ def compile_app(
             if derive_libraries and not dry_run:
                 utils._save_bundled_libraries()
         if not dry_run:
-            # After the initial state, which can use uploads too.
-            write_upload_is_used_marker()
+            _run_post_evaluate(app)
         app._add_optional_endpoints()
         return False
 
@@ -1451,7 +1462,6 @@ def compile_app(
     app._stateful_pages.update(compile_ctx.stateful_routes)
     if not dry_run:
         app._write_stateful_pages_marker()
-        write_upload_is_used_marker()
     app._add_optional_endpoints()
     app._validate_var_dependencies()
 
@@ -1622,6 +1632,8 @@ def compile_app(
 
     if dry_run:
         return True
+
+    _run_post_evaluate(app)
 
     # Delete memo files this compile no longer emits. Done here (not before the
     # dry-run return) so ``--dry`` never mutates ``.web`` or the manifest.

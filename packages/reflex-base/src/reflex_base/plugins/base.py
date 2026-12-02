@@ -106,6 +106,12 @@ class RegisterRouteContext(CommonContext):
     has_app_page: Callable[[str], bool]
 
 
+class PostEvaluateContext(CommonContext):
+    """Context for post-evaluate hooks."""
+
+    app: "App"
+
+
 class PostCompileContext(CommonContext):
     """Context for post-compile hooks."""
 
@@ -196,6 +202,17 @@ class Plugin:
 
     def pre_compile(self, **context: Unpack[PreCompileContext]) -> None:
         """Called before the compilation of the plugin.
+
+        Args:
+            context: The context for the plugin.
+        """
+
+    def post_evaluate(self, **context: Unpack[PostEvaluateContext]) -> None:
+        """Called once a compile has evaluated every page and the initial state.
+
+        Never called on a dry run. A backend may later start without evaluating
+        the pages that define no state, so this is where a plugin records what
+        it learned from evaluating them for ``post_compile`` to read then.
 
         Args:
             context: The context for the plugin.

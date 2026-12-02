@@ -494,7 +494,7 @@ The files are automatically served at:
 
 These paths are an implementation detail — avoid hardcoding `/upload/` or `/_upload/` in your app. Go through `rx.get_upload_url(filename)` so URLs remain correct when the frontend and backend are served from different hosts or ports.
 
-The backend serves `/_upload` only when the app uses uploads. To always serve it, or never, configure the [`UploadPlugin`](/docs/api-reference/plugins/#uploadplugin).
+The backend serves `/_upload` only when building the app creates an `rx.upload` or calls `rx.get_upload_dir` or `rx.get_upload_url`. An app that sends `rx.upload_files` from a component of its own uses none of these, so it adds `rx.plugins.UploadPlugin()` to `plugins` to have the endpoint served. To never serve it, add `rx.plugins.UploadPlugin` to `disable_plugins`; `rx.upload` and `rx.get_upload_url` then raise a `ConfigError`. See the [`UploadPlugin`](/docs/api-reference/plugins/#uploadplugin) reference.
 
 ### Chunked Uploads for Large Files
 

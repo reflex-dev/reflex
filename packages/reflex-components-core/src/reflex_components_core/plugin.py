@@ -16,7 +16,7 @@ from reflex_components_core.core._upload import UploadedFilesHeadersMiddleware, 
 from reflex_components_core.core.upload import Upload, get_upload_dir
 
 if TYPE_CHECKING:
-    from reflex_base.plugins.base import PostCompileContext
+    from reflex_base.plugins.base import PostCompileContext, PostEvaluateContext
     from typing_extensions import Unpack
 
 
@@ -31,21 +31,6 @@ def _upload_is_used_marker() -> Path:
         / constants.Dirs.BACKEND
         / constants.Dirs.UPLOAD_IS_USED
     )
-
-
-def write_upload_is_used_marker() -> None:
-    """Record whether an evaluation of every page found the app using uploads.
-
-    A backend that later evaluates only the stateful pages reads this to decide
-    whether to serve the upload endpoint, so an evaluation that no longer finds
-    uploads removes it.
-    """
-    marker = _upload_is_used_marker()
-    if Upload.is_used:
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.touch()
-    else:
-        marker.unlink(missing_ok=True)
 
 
 def upload_plugin_disabled() -> bool:
@@ -84,6 +69,23 @@ class UploadPlugin(Plugin):
         if upload_plugin_disabled() or get_plugin(cls) is not None:
             return None
         return cls(_explicit=False)
+
+    def post_evaluate(self, **context: Unpack[PostEvaluateContext]) -> None:
+        """Record whether the app uses uploads, for a backend that skips stateless pages.
+
+        A later start that evaluates only the pages defining state cannot see an
+        ``rx.upload`` on the others, so ``post_compile`` then goes by this
+        marker, which an evaluation that no longer finds uploads removes.
+
+        Args:
+            context: The context for the plugin.
+        """
+        marker = _upload_is_used_marker()
+        if Upload.is_used:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.touch()
+        else:
+            marker.unlink(missing_ok=True)
 
     def post_compile(self, **context: Unpack[PostCompileContext]) -> None:
         """Add the upload route, and the mount serving uploaded files, to the backend.

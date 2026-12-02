@@ -240,7 +240,17 @@ class Plugin:
     def pre_compile(self, **context) -> None:
         """Called before compilation to perform custom tasks."""
         pass
+
+    def post_evaluate(self, **context) -> None:
+        """Called once a compile has evaluated every page, except a dry run."""
+        pass
+
+    def post_compile(self, **context) -> None:
+        """Called on every backend start, after the app is compiled."""
+        pass
 ```
+
+A production backend can start without evaluating the pages that define no state: it replays only the pages an earlier compile recorded as defining state. A plugin that learns something by evaluating pages records it in `post_evaluate`, which receives the `app` and runs after every page and the initial state are evaluated, then reads it back in `post_compile`. `UploadPlugin` works this way: it records whether any page used uploads, and serves `/_upload` from `post_compile`.
 
 ### Creating Custom Plugins
 

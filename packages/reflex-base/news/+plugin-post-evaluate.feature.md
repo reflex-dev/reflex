@@ -1,0 +1,1 @@
+Add the `Plugin.post_evaluate` hook, which runs once a compile has evaluated every page and the initial state (never on a dry run). A plugin records there what it learned from evaluating pages, for `post_compile` to read on a backend start that evaluates only the pages defining state.

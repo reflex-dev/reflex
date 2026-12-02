@@ -1334,10 +1334,7 @@ class App(MiddlewareMixin, LifespanMixin):
 
         config = get_config()
 
-        plugins = list(config.plugins)
-        if (upload_plugin := UploadPlugin.create_implicit()) is not None:
-            plugins.append(upload_plugin)
-        for plugin in plugins:
+        for plugin in self._lifecycle_plugins():
             plugin.post_compile(app=self)
 
         # We will not be making more vars, so we can clear the global cache to free up memory.
@@ -1456,6 +1453,19 @@ class App(MiddlewareMixin, LifespanMixin):
             api_url=config.api_url,
             allowed_origins=trusted_session_origins(config),
         )
+
+    @staticmethod
+    def _lifecycle_plugins() -> list[Plugin]:
+        """The plugins the app's lifecycle hooks run, in order.
+
+        Returns:
+            The configured plugins, then an implicit ``UploadPlugin`` when the
+            config names that plugin in neither ``plugins`` nor ``disable_plugins``.
+        """
+        plugins = list(get_config().plugins)
+        if (upload_plugin := UploadPlugin.create_implicit()) is not None:
+            plugins.append(upload_plugin)
+        return plugins
 
     def _add_optional_endpoints(self):
         """Add optional api endpoints (codespaces auth, all routes)."""

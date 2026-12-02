@@ -1298,6 +1298,68 @@ def test_backend_compile_evaluates_all_pages_when_marker_missing(
     assert json.loads((tmp_path / constants.Dirs.STATEFUL_PAGES).read_text()) == []
 
 
+class _EvaluationRecorder(rx.plugins.Plugin):
+    """Records the apps its ``post_evaluate`` hook is called with."""
+
+    def __init__(self):
+        """Start with no calls."""
+        self.evaluated: list[rx.App] = []
+
+    def post_evaluate(self, **context):
+        """Record the app.
+
+        Args:
+            context: The context for the plugin.
+        """
+        self.evaluated.append(context["app"])
+
+
+@pytest.mark.parametrize(
+    ("stateful_marker", "dry_run", "evaluated"),
+    [(False, False, True), (False, True, False), (True, False, False)],
+    ids=["full-evaluation", "dry-run", "stateful-pages-only"],
+)
+@pytest.mark.usefixtures("clean_registration_context")
+def test_backend_compile_runs_post_evaluate_once_every_page_is_evaluated(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    stateful_marker: bool,
+    dry_run: bool,
+    evaluated: bool,
+):
+    """Plugins hear of a backend evaluation of every page, except a dry run's.
+
+    Args:
+        tmp_path: The web directory the markers live under.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        stateful_marker: Whether an earlier compile left the stateful pages marker.
+        dry_run: Whether the compile is a dry run.
+        evaluated: Whether the plugin's ``post_evaluate`` runs.
+    """
+    recorder = _EvaluationRecorder()
+    mocker.patch(
+        "reflex_base.config._get_config",
+        return_value=rx.Config(app_name="testing", plugins=[recorder]),
+    )
+    app = rx.App(enable_state=False)
+    app.add_page(lambda: rx.fragment(), route="index")
+    mocker.patch.object(app, "_apply_decorated_pages")
+    mocker.patch.object(app, "_should_compile", return_value=False)
+    mocker.patch.object(app, "_compile_page")
+    monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(tmp_path))
+    if stateful_marker:
+        (tmp_path / constants.Dirs.BACKEND).mkdir()
+        (tmp_path / constants.Dirs.BACKEND / constants.Dirs.STATEFUL_PAGES).write_text(
+            "[]"
+        )
+
+    compiler.compile_app(app, use_rich=False, dry_run=dry_run)
+
+    assert recorder.evaluated == ([app] if evaluated else [])
+
+
 @pytest.mark.parametrize(
     ("stateful_marker", "dry_run", "kept"),
     [(False, False, False), (False, True, True), (True, False, True)],
