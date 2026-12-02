@@ -164,7 +164,30 @@ def _call_on_ancestor(
     return func(type(proxy)(ancestor, parent_state_proxy=proxy), *args, **kwargs)
 
 
-class StateProxy(wrapt.ObjectProxy):
+class _StateProxyMeta(type):
+    """Forward missing class attributes to the wrapped state's class."""
+
+    def __getattr__(cls, name: str) -> Any:
+        """Resolve a name on the wrapped state class.
+
+        Args:
+            name: The attribute name.
+
+        Returns:
+            The attribute from the wrapped state class.
+
+        Raises:
+            AttributeError: If this is a base proxy class, or the wrapped
+                state class does not define the name.
+        """
+        wrapped_cls = cls.__dict__.get("_wrapped_state_cls")
+        if wrapped_cls is None:
+            msg = f"type object {cls.__name__!r} has no attribute {name!r}"
+            raise AttributeError(msg)
+        return getattr(wrapped_cls, name)
+
+
+class StateProxy(wrapt.ObjectProxy, metaclass=_StateProxyMeta):
     """Proxy of a state instance to control mutability of vars for a background task.
 
     Since a background task runs against a state instance without holding the
@@ -190,11 +213,25 @@ class StateProxy(wrapt.ObjectProxy):
                     self.counter += 1
     """
 
-    if TYPE_CHECKING:
-        # wrapt-stubs types `ObjectProxy.__new__` as returning `ObjectProxy`
-        # rather than `Self`, which loses the subclass type at every call site.
-        def __new__(cls, *args: Any, **kwargs: Any) -> Self:  # noqa: D102
-            ...
+    def __new__(
+        cls,
+        state_instance: BaseState,
+        event: Event | None = None,
+        parent_state_proxy: StateProxy | None = None,
+    ) -> Self:
+        """Create a proxy whose type forwards class attributes to the wrapped state.
+
+        Args:
+            state_instance: The state instance to proxy.
+            event: The event associated with the state modification context.
+            parent_state_proxy: The parent state proxy, for linked mutability.
+
+        Returns:
+            A proxy specialized to the wrapped state's class.
+        """
+        return cast(
+            Self, _new_state_proxy(cls, state_instance, event, parent_state_proxy)
+        )
 
     def __init__(
         self,
@@ -560,6 +597,82 @@ class ReadOnlyStateProxy(StateProxy):
         """
         msg = "This is a read-only state proxy."
         raise NotImplementedError(msg)
+
+
+# Generated StateProxy subclasses, by proxy kind then wrapped state class.
+# Strong refs, like `_DATACLASS_PROXY_CLASSES`: app state classes live for the
+# process. Keying by kind (`StateProxy` / `ReadOnlyStateProxy`) rather than the
+# constructor's class avoids subclassing a previously generated class.
+_STATE_PROXY_CLASSES: dict[type[StateProxy], dict[type, type[StateProxy]]] = {}
+
+
+def _state_proxy_kind(cls: type[StateProxy]) -> type[StateProxy]:
+    """The named proxy category of a (possibly generated) StateProxy subclass.
+
+    Args:
+        cls: The class used to construct the proxy.
+
+    Returns:
+        ``ReadOnlyStateProxy`` or ``StateProxy``, never a generated subclass.
+    """
+    if issubclass(cls, ReadOnlyStateProxy):
+        return ReadOnlyStateProxy
+    return StateProxy
+
+
+def _state_proxy_class(kind: type[StateProxy], wrapped_cls: type) -> type[StateProxy]:
+    """Get the generated proxy class for a proxy kind and wrapped state class.
+
+    Args:
+        kind: ``StateProxy`` or ``ReadOnlyStateProxy``.
+        wrapped_cls: The class of the state instance being wrapped.
+
+    Returns:
+        The specialized proxy class that forwards class attributes to
+        ``wrapped_cls``.
+    """
+    try:
+        return _STATE_PROXY_CLASSES[kind][wrapped_cls]
+    except KeyError:
+        proxy_cls = cast(
+            "type[StateProxy]",
+            _StateProxyMeta(
+                wrapped_cls.__name__ + kind.__name__,
+                (kind,),
+                {"_wrapped_state_cls": wrapped_cls},
+            ),
+        )
+        _STATE_PROXY_CLASSES.setdefault(kind, {})[wrapped_cls] = proxy_cls
+        return proxy_cls
+
+
+def _new_state_proxy(
+    cls: type[StateProxy],
+    state_instance: BaseState,
+    event: Event | None = None,
+    parent_state_proxy: StateProxy | None = None,
+) -> StateProxy:
+    """Allocate a specialized proxy, initializing when Python would skip ``__init__``.
+
+    ``type(self)(other_state, ...)`` returns a sibling generated class, so
+    Python does not call ``__init__``. This initializes that instance once.
+    When the allocated class is ``cls`` or a subclass of ``cls``, Python
+    calls ``__init__`` and this does not.
+
+    Args:
+        cls: The class used to construct the proxy.
+        state_instance: The state instance to proxy.
+        event: The event associated with the state modification context.
+        parent_state_proxy: The parent state proxy, for linked mutability.
+
+    Returns:
+        The specialized proxy instance.
+    """
+    proxy_cls = _state_proxy_class(_state_proxy_kind(cls), type(state_instance))
+    instance = _PROXY_NEW(proxy_cls)
+    if not isinstance(instance, cls):
+        proxy_cls.__init__(instance, state_instance, event, parent_state_proxy)
+    return instance
 
 
 def __getattr__(name: str) -> Any:
