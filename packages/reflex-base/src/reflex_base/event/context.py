@@ -17,6 +17,7 @@ from reflex_base.context.base import BaseContext
 from reflex_base.session import SessionToken, authorize
 from reflex_base.utils.compat import MISSING_TYPE
 from reflex_base.utils.format import to_snake_case
+from reflex_base.vars.base import _tree_lock_of
 
 if TYPE_CHECKING:
     from opentelemetry.context import Context
@@ -265,7 +266,12 @@ class EventContext(BaseContext):
         )
         try:
             async with modify(token, **context) as root:
-                root._event_context = self
+                # The states of the tree are writable in this context while
+                # it owns their lock.
+                tree_lock = _tree_lock_of(root)
+                tree_lock.bound = self
+                previous_owner = tree_lock.owner
+                tree_lock.owner = self
                 locks = self.state_locks
                 previous = locks.hold(token.ident, root, asyncio.current_task())
                 try:
@@ -276,6 +282,7 @@ class EventContext(BaseContext):
                             await self._finish_inline_tasks()
                     finally:
                         locks.release(token.ident, previous)
+                        tree_lock.owner = previous_owner
         finally:
             if reset is not None:
                 self._context_var.reset(reset)

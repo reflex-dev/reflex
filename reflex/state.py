@@ -71,10 +71,13 @@ from reflex_base.vars.base import (
     ToOperation,
     Var,
     _declared_value,
+    _find_tree_lock,
     _inherited_value,
     _is_descriptor,
     _private_prefixes,
     _slot_names,
+    _tree_lock_of,
+    _TreeLock,
     _validate_state_name,
     computed_var,
     dispatch,
@@ -698,8 +701,8 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
 
     # Instance bookkeeping, kept out of `__dict__`: never a field, never pickled.
     __slots__ = (
-        "_event_context",
         "_mutations",
+        "_tree_lock",
         "_was_touched",
         "dirty_substates",
         "dirty_vars",
@@ -719,9 +722,9 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
         dirty_substates: set[str] = field(default_factory=set, is_var=False)
         # Whether the state was modified since it was last persisted.
         _was_touched: bool = field(default=False, is_var=False)
-        # On a root state, the event context that last held its lock; None for
-        # a state no event context manages, which is always writable.
-        _event_context: EventContext | None = field(default=None, is_var=False)
+        # The lock of the tree the state is in, once it was looked up; the
+        # root's is the one its tree shares.
+        _tree_lock: _TreeLock | None = field(default=None, is_var=False)
         # How many in-place changes its mutable values took; a flush that
         # suspended compares it, since such a change keeps the value's identity.
         _mutations: int = field(default=0, is_var=False)
@@ -820,10 +823,22 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
         setattr_(self, "dirty_vars", set())
         setattr_(self, "dirty_substates", set())
         setattr_(self, "_was_touched", False)
-        if parent_state is None:
-            # Only a root holds the event context managing its tree.
-            setattr_(self, "_event_context", None)
         setattr_(self, "_mutations", 0)
+
+    @property
+    def _event_context(self) -> EventContext | None:
+        """The event context that last held the lock on this root state's tree.
+
+        Returns:
+            The event context, or None for a tree that no event context
+            manages, which is always writable.
+        """
+        lock = getattr(self, "_tree_lock", None)
+        return None if lock is None else lock.bound
+
+    @_event_context.setter
+    def _event_context(self, ctx: EventContext | None) -> None:
+        _tree_lock_of(self).bound = ctx
 
     def __repr__(self) -> str:
         """Get the string representation of the state.
@@ -2439,7 +2454,7 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
         vars(self).clear()
         vars(self).update(vars(other))
         for name in _all_slot_names(type(self)):
-            # A substate built in its tree never sets `_event_context`.
+            # A state that never looked its tree's lock up has no `_tree_lock`.
             object.__setattr__(self, name, getattr(other, name, None))
         for substate in self.substates.values():
             substate.parent_state = self
@@ -2448,6 +2463,9 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
         elif (ctx := self._event_context) is not None:
             # The lock held on the tree covers its new root.
             ctx.state_locks.replace_root(other, self)
+        # The instance that left the tree keeps its values, but a write to it
+        # would not be saved: its own lock, which nothing owns, refuses it.
+        object.__setattr__(other, "_tree_lock", _TreeLock(_find_tree_lock(self).bound))
 
     def __getstate__(self):
         """Get the state for redis serialization.

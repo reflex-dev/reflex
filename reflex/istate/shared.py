@@ -13,7 +13,7 @@ from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionToken, authorize, is_client_token
 from reflex_base.utils.exceptions import ReflexRuntimeError
-from reflex_base.vars.base import _owner_state
+from reflex_base.vars.base import _forget_tree_lock, _owner_state
 
 from reflex.istate.delta import _suppress_delta_recording
 from reflex.istate.manager.token import BaseStateToken
@@ -106,6 +106,8 @@ async def _patch_state(
     original_parent_state.substates[state_name] = linked_state
     linked_parent_state = linked_state.parent_state
     linked_state.parent_state = original_parent_state
+    # The linked state is in this client's tree for now.
+    _forget_tree_lock(linked_state)
     try:
         if full_delta:
             linked_cls = type(linked_state)
@@ -128,6 +130,7 @@ async def _patch_state(
     finally:
         original_parent_state.substates[state_name] = original_state
         linked_state.parent_state = linked_parent_state
+        _forget_tree_lock(linked_state)
         # Computed vars reading this state cached the linked state's values:
         # recompute them from the original state it is swapped back for.
         original_cls = type(original_state)
