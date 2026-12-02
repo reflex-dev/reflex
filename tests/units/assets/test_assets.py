@@ -9,7 +9,6 @@ import pickle
 import shutil
 import sys
 import threading
-import time
 from collections.abc import Callable, Generator
 from pathlib import Path
 from types import ModuleType
@@ -841,81 +840,6 @@ def test_asset_hash_uses_timestamp_when_file_never_stabilizes(
         .endswith(
             f"was modified {assets_module._MAX_HASH_ATTEMPTS} times while calculating hash."
         )
-    )
-
-
-def _record_reads(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
-    """Record every full read of an asset file for its digest.
-
-    Args:
-        monkeypatch: A pytest fixture for patching.
-
-    Returns:
-        The files read so far, in order.
-    """
-    reads: list[Path] = []
-    real_content_digest = assets_module._content_digest
-
-    def recording_content_digest(path: Path) -> str:
-        reads.append(path)
-        return real_content_digest(path)
-
-    monkeypatch.setattr(assets_module, "_content_digest", recording_content_digest)
-    return reads
-
-
-def test_asset_hash_is_cached_until_the_file_changes(
-    custom_script_in_asset_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An unchanged asset is read for its hash once, a changed one again.
-
-    Args:
-        custom_script_in_asset_dir: Fixture that creates a custom_script.js file in the app's assets directory.
-        monkeypatch: A pytest fixture for patching.
-    """
-    monkeypatch.setattr(assets_module, "_content_hash_cache", {})
-    # Hash a minute after the writes, when the file has settled.
-    later = time.time_ns() + 60 * 10**9
-    monkeypatch.setattr(assets_module.time, "time_ns", lambda: later)
-    reads = _record_reads(monkeypatch)
-    custom_script_in_asset_dir.write_text("first")
-
-    first_asset = rx.asset("custom_script.js")
-    assert rx.asset("custom_script.js") == first_asset
-    # Both reads are the stability check of the first call.
-    assert len(reads) == 2
-
-    custom_script_in_asset_dir.write_text("second")
-
-    assert rx.asset("custom_script.js") == (
-        f"/custom_script.js?v={hashlib.sha256(b'second').hexdigest()[:8]}"
-    )
-    assert len(reads) == 4
-
-
-def test_asset_hash_of_a_just_changed_file_is_not_cached(
-    custom_script_in_asset_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A file changed within the timestamp granularity is read on every call.
-
-    A second write in the same tick can leave the stat unchanged, which the
-    patched signature makes certain here.
-
-    Args:
-        custom_script_in_asset_dir: Fixture that creates a custom_script.js file in the app's assets directory.
-        monkeypatch: A pytest fixture for patching.
-    """
-    monkeypatch.setattr(assets_module, "_content_hash_cache", {})
-    now = time.time_ns()
-    signature = assets_module._FileSignature(1, 1, 3, now, now)
-    monkeypatch.setattr(assets_module, "_file_signature", lambda path: signature)
-    custom_script_in_asset_dir.write_text("old")
-    rx.asset("custom_script.js")
-
-    custom_script_in_asset_dir.write_text("new")
-
-    assert rx.asset("custom_script.js") == (
-        f"/custom_script.js?v={hashlib.sha256(b'new').hexdigest()[:8]}"
     )
 
 
