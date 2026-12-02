@@ -4000,20 +4000,34 @@ def test_the_implicit_upload_plugin_runs_before_configured_plugins(
 
 
 @pytest.mark.parametrize(
-    ("wrap_upload", "dry_run", "marked"),
-    [(False, False, False), (True, False, True), (False, True, True)],
-    ids=["no-uploads-drops-the-stale-marker", "upload-in-an-app-wrap", "dry-run"],
+    ("used_in", "dry_run", "stale_marker", "marked"),
+    [
+        (None, False, True, False),
+        ("app_wrap", False, False, True),
+        ("initial_state", False, False, True),
+        (None, True, True, True),
+    ],
+    ids=[
+        "no-uploads-drops-the-stale-marker",
+        "upload-in-an-app-wrap",
+        "upload-in-the-initial-state",
+        "dry-run",
+    ],
 )
 def test_frontend_compile_records_uploads_for_a_backend_start(
     compilable_app: tuple[App, Path],
     mocker: MockerFixture,
     monkeypatch: pytest.MonkeyPatch,
     clean_registration_context: RegistrationContext,
-    wrap_upload: bool,
+    used_in: str | None,
     dry_run: bool,
+    stale_marker: bool,
     marked: bool,
 ):
-    """The upload marker follows what the last frontend compile built, wraps included.
+    """The upload marker follows what the last frontend compile built.
+
+    That includes the app wraps and the initial state, which a backend start
+    that builds no frontend never sees.
 
     Args:
         compilable_app: compilable_app fixture.
@@ -4021,11 +4035,14 @@ def test_frontend_compile_records_uploads_for_a_backend_start(
         monkeypatch: pytest monkeypatch object.
         clean_registration_context: Fresh registration context, entered after the
             app's, so the `_get_config` mock below is not masked by a cached config.
-        wrap_upload: Whether an app wrap renders an ``rx.upload``.
+        used_in: The part of the frontend that uses uploads, if any.
         dry_run: Whether the compile is a dry run.
+        stale_marker: Whether an earlier compile left the upload marker.
         marked: Whether the upload marker exists after the compile.
     """
     from reflex_components_core.core.upload import Upload
+
+    from reflex.compiler import utils as compiler_utils
 
     conf = rx.Config(app_name="testing")
     mocker.patch("reflex_base.config._get_config", return_value=conf)
@@ -4034,13 +4051,38 @@ def test_frontend_compile_records_uploads_for_a_backend_start(
     monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(web_dir))
     monkeypatch.setattr(Upload, "is_used", False)
     marker = web_dir / constants.Dirs.BACKEND / constants.Dirs.UPLOAD_IS_USED
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.touch()
-    if wrap_upload:
+    if stale_marker:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
+    if used_in == "app_wrap":
         app.extra_app_wraps[10, "Uploader"] = lambda _: rx.upload(id="upload")
+    serialized = []
+    if used_in == "initial_state":
+        compile_initial_state = compiler_utils._compile_initial_state
+
+        def initial_state_using_uploads(*args, **kwargs):
+            """Serialize the initial state as one whose computed var builds an upload URL.
+
+            Args:
+                *args: The serializer's arguments.
+                **kwargs: The serializer's keyword arguments.
+
+            Returns:
+                The serialized initial state.
+            """
+            rx.get_upload_url("avatar.png")
+            serialized.append(True)
+            return compile_initial_state(*args, **kwargs)
+
+        mocker.patch.object(
+            compiler_utils,
+            "_compile_initial_state",
+            side_effect=initial_state_using_uploads,
+        )
 
     app._compile(dry_run=dry_run)
 
+    assert serialized == ([True] if used_in == "initial_state" else [])
     assert marker.exists() is marked
 
 
