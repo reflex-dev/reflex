@@ -1616,33 +1616,61 @@ def test_dispatch_value():
     )
 
 
+_NOT_A_STATE_VAR = "`dispatch_value` needs a state var sent to the client, not {!s}."
+_COMPUTED_VAR = (
+    "`dispatch_value` cannot show a value for the computed var {!s}: only the "
+    "backend computes it."
+)
+
+
 @pytest.mark.parametrize(
-    "var",
+    ("var", "message"),
     [
-        LiteralVar.create("a"),
-        DispatchValueState.status.upper(),
-        DispatchValueState.status + "a",
+        (
+            literal := LiteralVar.create("a"),
+            _NOT_A_STATE_VAR.format(literal),
+        ),
+        (
+            upper_call := DispatchValueState.status.upper(),
+            _NOT_A_STATE_VAR.format(upper_call),
+        ),
+        (
+            concatenated := DispatchValueState.status + "a",
+            _NOT_A_STATE_VAR.format(concatenated),
+        ),
         # Only the backend computes a computed var, converted or not.
-        DispatchValueState.upper,
-        DispatchValueState.upper.to(str),
-        DispatchValueState.backend_upper,
-        DispatchValueState.backend_upper.to(str),
+        (DispatchValueState.upper, _COMPUTED_VAR.format(DispatchValueState.upper)),
+        (
+            DispatchValueState.upper.to(str),
+            _COMPUTED_VAR.format(DispatchValueState.upper),
+        ),
+        (
+            DispatchValueState.backend_upper,
+            _COMPUTED_VAR.format(DispatchValueState.backend_upper),
+        ),
+        (
+            DispatchValueState.backend_upper.to(str),
+            _COMPUTED_VAR.format(DispatchValueState.backend_upper),
+        ),
     ],
 )
-def test_dispatch_value_needs_state_var(var: Var):
+def test_dispatch_value_needs_state_var(var: Var, message: str):
     """Only a state var sent to the client can be dispatched.
 
     Args:
         var: A var that is not a state var sent to the client.
+        message: The error the var raises.
     """
-    with pytest.raises(TypeError, match="dispatch_value"):
+    with pytest.raises(TypeError) as err:
         var.dispatch_value("b")
+    assert str(err.value) == message
 
 
 def test_dispatch_value_backend_field():
     """A backend field has no var on its class, so nothing to dispatch."""
-    with pytest.raises(AttributeError, match="dispatch_value"):
+    with pytest.raises(AttributeError) as err:
         DispatchValueState._secret.dispatch_value(1)  # pyright: ignore[reportAttributeAccessIssue]
+    assert str(err.value) == "'Field' object has no attribute 'dispatch_value'"
 
 
 @pytest.mark.parametrize(
