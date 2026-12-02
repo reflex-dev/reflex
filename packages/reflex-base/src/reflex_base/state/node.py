@@ -844,9 +844,10 @@ class StateNode(EvenMoreBasicBaseState):
 
         The states `get_state` returned outside of the lock are paired too:
         they are writable only in the locked tree. All of them are states of
-        this client, as they were recorded on its event context. Which tree
-        one is linked to says nothing: tasks of a process can share instances,
-        and entering relinks the instances it puts into the locked tree.
+        this client: `get_state` records only those of a tree locked under its
+        token. Which tree instance one is linked to says nothing: tasks of a
+        process can share instances, and entering relinks the instances it puts
+        into the locked tree.
 
         Args:
             live_root: The root state of the locked tree.

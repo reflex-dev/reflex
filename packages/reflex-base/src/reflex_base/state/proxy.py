@@ -145,7 +145,7 @@ class _TreeLock:
     tree gets one of its own, which nothing ever owns: it stays read-only.
     """
 
-    __slots__ = ("bound", "owner")
+    __slots__ = ("bound", "owner", "token")
 
     def __init__(self, bound: Any = None) -> None:
         """Create the lock of a tree, held by nothing.
@@ -158,6 +158,10 @@ class _TreeLock:
         self.bound = bound
         # The event context holding the lock now, if any.
         self.owner: Any = None
+        # The client token the tree was last locked under. An event context
+        # also locks the trees of the tokens its client is linked to, so this
+        # can differ from the token of the context the tree is bound to.
+        self.token: str | None = None
 
 
 def _tree_lock_of(root: Any) -> _TreeLock:
