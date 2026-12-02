@@ -4,14 +4,188 @@ from __future__ import annotations
 
 import gzip
 import json
+import zipfile
 from pathlib import Path
 
 import pytest
-import reflex_base
 from pytest_mock import MockerFixture
+from reflex_base import constants
 
 from reflex.plugins import EmbedPlugin, Plugin
 from reflex.utils import build, path_ops
+
+
+@pytest.mark.parametrize("suffix", [".gz", ".br", ".zst"])
+@pytest.mark.parametrize("component_name", list(constants.ComponentName))
+def test_zip_precompressed_sidecars(
+    tmp_path: Path, suffix: str, component_name: constants.ComponentName
+):
+    """Skip recompression for frontend sidecars and preserve backend compression."""
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    source = b"export const greeting = 'hello';\n" * 100
+    sidecar = gzip.compress(source)
+    (static_dir / "app.js").write_bytes(source)
+    (static_dir / f"app.js{suffix}").write_bytes(sidecar)
+    target = tmp_path / "frontend.zip"
+
+    build._zip(
+        component_name=component_name,
+        target=target,
+        root_directory=static_dir,
+        exclude_venv_directories=False,
+    )
+
+    with zipfile.ZipFile(target) as archive:
+        assert archive.read("app.js") == source
+        assert archive.read(f"app.js{suffix}") == sidecar
+        assert archive.getinfo("app.js").compress_type == zipfile.ZIP_DEFLATED
+        assert archive.getinfo(f"app.js{suffix}").compress_type == (
+            zipfile.ZIP_STORED
+            if component_name == constants.ComponentName.FRONTEND
+            else zipfile.ZIP_DEFLATED
+        )
+
+
+def test_zip_excludes_files_and_hardlink_aliases(tmp_path: Path):
+    """Archive exclusions must match file identity, including hard-linked aliases."""
+    root = tmp_path / "app"
+    root.mkdir()
+    (root / "app.py").write_text("print('app')")
+    excluded_file = root / "secret.txt"
+    excluded_file.write_text("secret")
+    (root / "alias.txt").hardlink_to(excluded_file)
+    excluded_dir = root / "excluded"
+    excluded_dir.mkdir()
+    (excluded_dir / "private.txt").write_text("private")
+    target = tmp_path / "backend.zip"
+
+    build._zip(
+        component_name=constants.ComponentName.BACKEND,
+        target=target,
+        root_directory=root,
+        exclude_venv_directories=True,
+        files_to_exclude={excluded_file, excluded_dir, root / "missing"},
+    )
+
+    with zipfile.ZipFile(target) as archive:
+        assert archive.namelist() == ["app.py"]
+        assert archive.read("app.py") == b"print('app')"
+
+
+@pytest.mark.skipif(constants.IS_WINDOWS, reason="Requires directory symlinks")
+def test_zip_excludes_directory_symlink_aliases(tmp_path: Path):
+    """An excluded directory must also be skipped through a symbolic link."""
+    root = tmp_path / "app"
+    root.mkdir()
+    excluded_dir = root / "excluded"
+    excluded_dir.mkdir()
+    (excluded_dir / "private.txt").write_text("private")
+    (root / "alias").symlink_to(excluded_dir, target_is_directory=True)
+    target = tmp_path / "backend.zip"
+
+    build._zip(
+        component_name=constants.ComponentName.BACKEND,
+        target=target,
+        root_directory=root,
+        exclude_venv_directories=True,
+        files_to_exclude={excluded_dir},
+    )
+
+    with zipfile.ZipFile(target) as archive:
+        assert archive.namelist() == []
+
+
+def _make_exportable_app(root: Path):
+    """Create the smallest app directory that zip_app can export.
+
+    Args:
+        root: The app directory to populate.
+    """
+    (root / "app.py").write_text("print('app')")
+    static_dir = root / constants.Dirs.WEB / constants.Dirs.STATIC
+    static_dir.mkdir(parents=True)
+    (static_dir / "index.html").write_text("<html></html>")
+
+
+@pytest.mark.parametrize("leftover_zips", [False, True])
+@pytest.mark.parametrize("zip_dest_dir", ["dist", "dist/nested", ".web/backend"])
+def test_zip_app_leaves_its_zips_out_of_backend_zip(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    zip_dest_dir: str,
+    leftover_zips: bool,
+):
+    """Zips written to a zip_dest_dir inside the app must not be archived again."""
+    monkeypatch.chdir(tmp_path)
+    _make_exportable_app(tmp_path)
+    dest = tmp_path / zip_dest_dir
+    dest.mkdir(parents=True)
+    if leftover_zips:
+        # From an earlier export to the same directory.
+        (dest / "frontend.zip").write_bytes(b"old frontend")
+        (dest / "backend.zip").write_bytes(b"old backend")
+
+    build.zip_app(zip_dest_dir=zip_dest_dir)
+
+    with zipfile.ZipFile(dest / "backend.zip") as archive:
+        assert archive.namelist() == ["app.py"]
+    with zipfile.ZipFile(dest / "frontend.zip") as archive:
+        assert archive.namelist() == ["index.html"]
+
+
+def test_zip_app_leaves_zips_in_app_out_when_exporting_elsewhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Zips from an export to the app directory stay out of an export elsewhere."""
+    app_dir = tmp_path / "app"
+    app_dir.mkdir()
+    monkeypatch.chdir(app_dir)
+    _make_exportable_app(app_dir)
+    (app_dir / "frontend.zip").write_bytes(b"old frontend")
+    (app_dir / "backend.zip").write_bytes(b"old backend")
+    dest = tmp_path / "dist"
+    dest.mkdir()
+
+    build.zip_app(zip_dest_dir=dest)
+
+    with zipfile.ZipFile(dest / "backend.zip") as archive:
+        assert archive.namelist() == ["app.py"]
+
+
+def test_zip_app_excludes_backend_excluded_files_under_web_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """--exclude-from-backend also applies to files under .web/backend."""
+    monkeypatch.chdir(tmp_path)
+    _make_exportable_app(tmp_path)
+    web_backend = tmp_path / constants.Dirs.WEB / constants.Dirs.BACKEND
+    web_backend.mkdir(parents=True)
+    (web_backend / "keep.txt").write_text("keep")
+    (web_backend / "secret.txt").write_text("secret")
+
+    build.zip_app(
+        frontend=False,
+        backend_excluded_dirs=((web_backend / "secret.txt").resolve(),),
+    )
+
+    with zipfile.ZipFile(tmp_path / "backend.zip") as archive:
+        assert sorted(archive.namelist()) == [".web/backend/keep.txt", "app.py"]
+
+
+def test_zip_app_creates_missing_zip_dest_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A zip_dest_dir that does not exist yet is created instead of crashing."""
+    monkeypatch.chdir(tmp_path)
+    _make_exportable_app(tmp_path)
+
+    build.zip_app(zip_dest_dir="out/nested")
+
+    with zipfile.ZipFile(tmp_path / "out" / "nested" / "backend.zip") as archive:
+        assert archive.namelist() == ["app.py"]
+    with zipfile.ZipFile(tmp_path / "out" / "nested" / "frontend.zip") as archive:
+        assert archive.namelist() == ["index.html"]
 
 
 def test_compress_static_output_overwrites_stale_sidecars(
@@ -23,9 +197,7 @@ def test_compress_static_output_overwrites_stale_sidecars(
 
     web_dir = tmp_path / ".web"
     web_dir.mkdir()
-    compress_script = (
-        Path(reflex_base.__file__).parent / ".templates/web/compress-static.js"
-    )
+    compress_script = constants.Templates.Dirs.WEB_TEMPLATE / "compress-static.js"
     (web_dir / "compress-static.js").write_text(compress_script.read_text())
 
     static_dir = tmp_path / "static"
@@ -40,6 +212,29 @@ def test_compress_static_output_overwrites_stale_sidecars(
 
     decompressed = gzip.decompress((static_dir / "app.js.gz").read_bytes())
     assert decompressed == bundle.read_bytes()
+
+
+def test_compress_static_output_compresses_wasm(tmp_path: Path, mocker: MockerFixture):
+    """WebAssembly modules get sidecars like the text assets."""
+    if path_ops.get_node_path() is None and path_ops.get_bun_path() is None:
+        pytest.skip("Node.js or Bun is required for compression test")
+
+    web_dir = tmp_path / ".web"
+    web_dir.mkdir()
+    compress_script = constants.Templates.Dirs.WEB_TEMPLATE / "compress-static.js"
+    (web_dir / "compress-static.js").write_text(compress_script.read_text())
+
+    static_dir = tmp_path / "static"
+    module = static_dir / "assets" / "module-AbCd1234.wasm"
+    module.parent.mkdir(parents=True)
+    module.write_bytes(b"\x00asm\x01\x00\x00\x00" + bytes(1024))
+
+    mocker.patch("reflex.utils.build.prerequisites.get_web_dir", return_value=web_dir)
+
+    build._compress_static_output(static_dir, ("gzip",))
+
+    sidecar = module.with_name(module.name + ".gz")
+    assert gzip.decompress(sidecar.read_bytes()) == module.read_bytes()
 
 
 def _patch_build(
@@ -248,6 +443,16 @@ def test_set_env_json_omits_plugin_keys_when_plugin_absent(
     env = json.loads((web_dir / "env.json").read_text())
     assert "MOUNT_TARGET" not in env
     assert env["TRANSPORT"] == "websocket"
+
+
+def test_set_env_json_holds_the_reflex_version(tmp_path: Path, mocker: MockerFixture):
+    """The frontend reads the socket subprotocol from env.json, not reflex.json."""
+    web_dir = _patch_env_json(mocker, tmp_path)
+
+    build.set_env_json()
+
+    env = json.loads((web_dir / "env.json").read_text())
+    assert env["REFLEX_VERSION"] == constants.Reflex.VERSION
 
 
 def test_set_env_json_later_plugin_wins(tmp_path: Path, mocker: MockerFixture):

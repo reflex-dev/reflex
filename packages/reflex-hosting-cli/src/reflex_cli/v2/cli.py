@@ -322,8 +322,8 @@ def _resolve_deploy_provider(
         # Explicit --provider always wins; validated by the caller already.
         target = hosting.normalize_provider(provider_arg)
     else:
-        gcp_status = hosting.gcp_deploy_available(client)
-        if not gcp_status or not interactive:
+        gcp_status = hosting.gcp_deploy_available(client) if interactive else None
+        if not gcp_status:
             # No GCP connected, or non-interactive with no explicit choice: keep
             # whatever the app already targets.
             target = current
@@ -580,6 +580,33 @@ def _warn_if_full_deploy_outlives_deploy(
                 "they were built for the previous hosting mode."
             )
         raise
+
+
+def _resolve_badge_from_token_tier(client: AuthenticatedClient) -> None:
+    """Resolve the "Built with Reflex" badge from the tier of the deploying org.
+
+    Without a paid plan the badge is forced on, since older reflex releases honor
+    an app's ``show_built_with_reflex=False`` on any tier. On a paid plan an unset
+    setting is resolved to hidden, since reflex would otherwise resolve it from
+    the stored login, which may belong to a different org than the deploy token.
+    Persisting the value in the environment also covers a config the export
+    reloads.
+
+    Args:
+        client: The authenticated client the deploy is running under.
+    """
+    from reflex.config import get_config
+    from reflex_cli.utils import hosting
+
+    config = get_config()
+    # Reflex releases that predate the badge have no setting to resolve.
+    if not hasattr(config, "show_built_with_reflex"):
+        return
+    tier = hosting.get_token_tier(client) or ""
+    if tier.lower() not in constants.Hosting.PAID_TIERS:
+        config._set_persistent(show_built_with_reflex=True)
+    elif config.show_built_with_reflex is None:
+        config._set_persistent(show_built_with_reflex=False)
 
 
 def deploy(
@@ -1000,6 +1027,8 @@ def deploy(
                 )
                 raise click.exceptions.Exit(1) from None
 
+        _resolve_badge_from_token_tier(authenticated_client)
+
         # Compile the app in production mode: backend first then frontend.
         temporary_dir = tempfile.TemporaryDirectory()
         temporary_dir_path = Path(temporary_dir.name)
@@ -1080,18 +1109,12 @@ def deploy(
                     min_instances=min_instances,
                     max_instances=max_instances,
                     client=authenticated_client,
+                    retry_scaling=True,
                 )
-            except BaseException:
-                # A dropped connection says nothing about whether the server
-                # applied the write, and the bounds are billable state, so hedge
-                # rather than report either outcome as fact.
-                logger.warning(
-                    f"Lost contact while setting the instance bounds of "
-                    f"'{app.name}'; they may or may not have been applied. "
-                    "Check the app in the Reflex Cloud dashboard before relying "
-                    "on its scaling."
+            except ReflexBuildError as ex:
+                hosting.exit_reporting(
+                    ex, f"set instance bounds failed: {hosting.error_message(ex)}"
                 )
-                raise
             if bounds_error:
                 logger.error(bounds_error)
                 raise click.exceptions.Exit(1)
