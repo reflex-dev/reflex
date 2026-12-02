@@ -33,7 +33,7 @@ from reflex.utils.frontend_skeleton import (
     _compile_vite_config,
     _update_react_router_config,
 )
-from reflex.utils.rename import rename_imports_and_app_name
+from reflex.utils.rename import process_directory, rename_imports_and_app_name
 
 runner = CliRunner()
 
@@ -2541,6 +2541,171 @@ def test_rename_imports_and_app_name_preserves_line_endings(
     assert file_path.read_bytes() == expected.encode()
 
 
+@pytest.mark.parametrize(
+    ("main_module", "package", "source", "expected"),
+    [
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from .foo.state import S\nfrom foo.foo.state import T\nfrom .foo_state import U\nfrom .foo import *\n",
+            "from .bar.state import S\nfrom bar.bar.state import T\nfrom .foo_state import U\nfrom .bar import *\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo", "sub", "deep"),
+            "from ...foo import app\nfrom ..foo import other\n",
+            "from ...bar import app\nfrom ..foo import other\n",
+        ),
+        (
+            ("foo", "foo"),
+            (),
+            "from foo import helper, foo\nfrom other import helper, foo\nimport os, foo.foo\n",
+            "from bar import helper, bar as foo\nfrom other import helper, foo\nimport os, bar.bar\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from . import (\n    helper,\n    foo as main,  # the app\n)\n",
+            "from . import (\n    helper,\n    bar as main,  # the app\n)\n",
+        ),
+        (
+            ("foo", "pkg", "foo"),
+            ("foo",),
+            "from .pkg.foo import app\nfrom .pkg import helper, foo\nfrom .pkg.other import x\n",
+            "from .pkg.bar import app\nfrom .pkg import helper, bar as foo\nfrom .pkg.other import x\n",
+        ),
+        (
+            ("foo", "pkg", "foo"),
+            ("tests",),
+            "from foo.pkg import helper, foo\nfrom foo.pkg.foo import app\n",
+            "from bar.pkg import helper, bar as foo\nfrom bar.pkg.bar import app\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from foo.foo \\\n    import app\nfrom . import helper, \\\r\n    foo \\\n    as main\nimport os, \\\n    foo.foo\n",
+            "from bar.bar \\\n    import app\nfrom . import helper, \\\r\n    bar \\\n    as main\nimport os, \\\n    bar.bar\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from . import (  # pages (and state)\n    helper,\n    foo,\n)\n",
+            "from . import (  # pages (and state)\n    helper,\n    bar as foo,\n)\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from . import (\n    foo  # the app\n    as  # renamed\n    main,\n    foo  # again\n    ,\n)\n",
+            "from . import (\n    bar  # the app\n    as  # renamed\n    main,\n    bar as foo  # again\n    ,\n)\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from .foo import(app)\nfrom.foo import other\nfrom .import foo\nfrom . import(foo)\nfrom .foo import*\n",
+            "from .bar import(app)\nfrom.bar import other\nfrom .import bar as foo\nfrom . import(bar as foo)\nfrom .bar import*\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from .pages import foo\nfrom .foo import foo\nfrom..os import helper, foo\nfrom . import foo\nimport foo\n",
+            "from .pages import foo\nfrom .bar import foo\nfrom..os import helper, foo\nfrom . import bar as foo\nimport bar\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            '# import (foo.foo)\nrx.text("import (foo)")\n',
+            '# import (foo.foo)\nrx.text("import (foo)")\n',
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            'A = "from .foo import x"\nB = f"import os, foo.foo{x}"\nC = """\nfrom . import foo\n"""\ns = "é"; from .foo import State\n',
+            'A = "from .foo import x"\nB = f"import os, foo.foo{x}"\nC = """\nfrom . import foo\n"""\ns = "é"; from .bar import State\n',
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "from .foo import State\ndef (\n",
+            "from .foo import State\ndef (\n",
+        ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "import foo . foo\nfrom foo . foo import app\nfrom . foo import app\n",
+            "import foo . foo\nfrom bar . foo import app\nfrom . bar import app\n",
+        ),
+    ],
+)
+def test_rename_imports_of_the_app_module(
+    temp_directory, main_module, package, source, expected
+):
+    """Imports of the app module and its submodules follow its rename from any package."""
+    file_path = temp_directory / "example.py"
+    file_path.write_bytes(source.encode())
+
+    rename_imports_and_app_name(
+        file_path, "foo", "bar", package=package, main_module=main_module
+    )
+
+    assert file_path.read_bytes() == expected.encode()
+
+
+def test_rename_imports_in_markdown_code_blocks(temp_directory):
+    """The Python samples in a Markdown file follow the app module's rename."""
+    file_path = temp_directory / "README.md"
+    file_path.write_text(
+        "# foo\n\n```python\nfrom foo.foo import app\nimport foo\n```\n\n"
+        '```python\nrx.text("from .foo import State")\n```\n'
+    )
+
+    rename_imports_and_app_name(
+        file_path, "foo", "bar", package=(), main_module=("foo", "foo")
+    )
+
+    assert file_path.read_text() == (
+        "# foo\n\n```python\nfrom bar.bar import app\nimport bar\n```\n\n"
+        '```python\nrx.text("from .foo import State")\n```\n'
+    )
+
+
+def test_rename_app_module_import_in_config(temp_directory):
+    """A custom app_module_import in rxconfig.py follows the app module's rename."""
+    file_path = temp_directory / "rxconfig.py"
+    file_path.write_text(
+        'config = rx.Config(app_name="foo", app_module_import="foo.pkg.foo")\n'
+    )
+
+    rename_imports_and_app_name(
+        file_path, "foo", "bar", main_module=("foo", "pkg", "foo")
+    )
+
+    assert file_path.read_text() == (
+        'config = rx.Config(app_name="bar", app_module_import="bar.pkg.bar")\n'
+    )
+
+
+def test_process_directory_renames_imports_in_a_linked_file(
+    temp_directory, windows_platform: bool
+):
+    """A file linked from outside the app gets its imports of the app module renamed.
+
+    Args:
+        temp_directory: The directory to create the app in.
+        windows_platform: Whether symlinks require Windows privileges.
+    """
+    if windows_platform:
+        pytest.skip("Symlinks require additional privileges on Windows")
+    app_dir = temp_directory / "app"
+    app_dir.mkdir()
+    outside = temp_directory / "outside.py"
+    outside.write_text("from foo.foo import app\n")
+    (app_dir / "linked.py").symlink_to(outside)
+
+    process_directory(app_dir, "foo", "bar", main_module=("foo", "foo"))
+
+    assert outside.read_text() == "from bar.bar import app\n"
+
+
 def test_cli_rename_command(temp_directory, monkeypatch):
     # The ``cli`` group callback enables managed logging for the process;
     # snapshot the marker so it does not leak into the rest of the session.
@@ -2575,6 +2740,27 @@ from .base import *
 
 def random_component():
     return rx.fragment()
+"""
+    )
+    (foo_dir / "foo" / "components" / "views.py").write_text(
+        """
+from ..foo import State
+from ..foo_utils import helper
+"""
+    )
+    (foo_dir / "foo" / "pages.py").write_text(
+        """
+from . import foo
+from .foo import State
+from foo.foo import app
+import foo.foo as main
+"""
+    )
+    (foo_dir / "tests").mkdir()
+    (foo_dir / "tests" / "test_app.py").write_text(
+        """
+from foo.foo import app
+from foo import foo
 """
     )
     (foo_dir / "foo" / "foo.py").touch()
@@ -2623,6 +2809,26 @@ from .base import *
 
 def random_component():
     return rx.fragment()
+"""
+    )
+    assert (foo_dir / "bar" / "components" / "views.py").read_text() == (
+        """
+from ..bar import State
+from ..foo_utils import helper
+"""
+    )
+    assert (foo_dir / "bar" / "pages.py").read_text() == (
+        """
+from . import bar as foo
+from .bar import State
+from bar.bar import app
+import bar.bar as main
+"""
+    )
+    assert (foo_dir / "tests" / "test_app.py").read_text() == (
+        """
+from bar.bar import app
+from bar import bar as foo
 """
     )
     assert (foo_dir / "bar" / "bar.py").exists()
