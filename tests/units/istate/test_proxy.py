@@ -307,6 +307,66 @@ async def test_linked_state_releases_lock_when_entering_fails(
         pass
 
 
+class FetchedBeforeEnteringState(rx.State):
+    """A state a task gets with `get_state` before it takes the lock."""
+
+    value: int = 5
+    items: list[int] = [1]
+
+
+@pytest.mark.asyncio
+async def test_state_fetched_before_entering_is_written_through_the_entered_tree(
+    token: str,
+    state_manager: StateManager,
+    attached_mock_event_context: EventContext,
+):
+    """A state from `get_state` outside the lock is writable once the task enters.
+
+    Entering reloads the tree with a manager like redis, so the fetched state
+    takes its place in the reloaded tree along with the entered one: its
+    writes are saved, on values as fresh as the entered state's.
+
+    Args:
+        token: The client token.
+        state_manager: The state manager to exercise.
+        attached_mock_event_context: The attached event context.
+    """
+    ctx = attached_mock_event_context
+    state_token = BaseStateToken(ident=token, cls=ProxyTestState)
+    fetched_token = BaseStateToken(ident=token, cls=FetchedBeforeEnteringState)
+    async with ctx.modify_state(state_token) as root:
+        # A state missing from the tree is loaded for the client it routes to.
+        root.router = RouterData.from_router_data({
+            "query": {},
+            "token": token,
+            "sid": "test_sid",
+        })
+        state = await root.get_state(ProxyTestState)
+
+    fetched = await state.get_state(FetchedBeforeEnteringState)
+    assert fetched.value == 5
+    with pytest.raises(ImmutableStateError):
+        fetched.value = 0
+    async with state:
+        fetched.value += 1
+        fetched.items.append(2)
+    with pytest.raises(ImmutableStateError):
+        fetched.value = 0
+    assert fetched.value == 6
+
+    # Another event changes the state while this task holds no lock.
+    async with ctx.fork().modify_state(fetched_token) as root:
+        (await root.get_state(FetchedBeforeEnteringState)).value = 10
+    async with state:
+        fetched.value += 1
+    assert fetched.value == 11
+
+    async with ctx.modify_state(fetched_token) as root:
+        saved = await root.get_state(FetchedBeforeEnteringState)
+        assert saved.value == 11
+        assert saved.items == [1, 2]
+
+
 @dataclasses.dataclass
 class TaggedModel:
     """A dataclass with a mutable attribute for attr-path refresh tests."""
@@ -1705,10 +1765,9 @@ async def test_mutable_proxy_async_context_dict_view_paths(
             "token": token,
             "sid": "test_sid",
         })
-        assert isinstance(state, NestedMutableProxyState)
-        _detached_state(state, attached_mock_event_context)
-        [a_proxy, b_proxy] = state.data.values()
-        [(_, a_item_proxy), (_, b_item_proxy)] = state.data.items()
+        data: Any = _detached_state(state, attached_mock_event_context).data  # pyright: ignore[reportAttributeAccessIssue]
+        [a_proxy, b_proxy] = data.values()
+        [(_, a_item_proxy), (_, b_item_proxy)] = data.items()
 
     for proxy in (a_proxy, a_item_proxy):
         assert isinstance(proxy, MutableProxy)

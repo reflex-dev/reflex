@@ -33,6 +33,8 @@ The same holds for any state kept past the event that loaded it, like one
 captured by a callback, or one returned by `get_state` in a background task
 outside of the block: it can be read, but it is read-only until entered with
 `async with`, which reloads it and holds the lock for the event it belongs to.
+Entering `self` also makes the states the task got from `self.get_state` before
+the block writable, with their current values.
 
 In the following example, the `my_task` event handler is decorated with
 `@rx.event(background=True)` and increments the `counter` variable every half second, as

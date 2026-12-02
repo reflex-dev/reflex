@@ -109,6 +109,24 @@ from reflex.utils import console, format, types
 from reflex.utils.exec import is_testing_env
 
 
+def _entering_context(root: BaseState) -> EventContext | None:
+    """Get the event context a state tree is entered under.
+
+    Args:
+        root: The root state of the tree.
+
+    Returns:
+        The running event context if it is for the client of the tree, else
+        the context the tree was loaded in: a state of another client, or kept
+        past its event (like by a callback), enters under that one. None for a
+        tree that no event context manages.
+    """
+    if (bound := root._event_context) is None:
+        return None
+    current = EventContext._context_var.get(None)
+    return current if current is not None and current.token == bound.token else bound
+
+
 @functools.cache
 def _all_slot_names(cls: type) -> tuple[str, ...]:
     """Get the slot names a class and its bases declare.
@@ -1960,11 +1978,14 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
 
         return state_in_redis
 
-    def _get_state_from_cache(self, state_cls: type[T_STATE]) -> T_STATE:
+    def _get_state_from_cache(
+        self, state_cls: type[T_STATE], root_state: BaseState | None = None
+    ) -> T_STATE:
         """Get a state instance from the cache.
 
         Args:
             state_cls: The class of the state.
+            root_state: The root state of this state's tree, if the caller has it.
 
         Returns:
             The instance of state_cls associated with this state's client_token.
@@ -1972,7 +1993,8 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
         Raises:
             StateMismatchError: If the state instance is not of the expected type.
         """
-        root_state = self._get_root_state()
+        if root_state is None:
+            root_state = self._get_root_state()
         substate = root_state.get_substate(state_cls._get_substate_path())
         if not isinstance(substate, state_cls):
             msg = (
@@ -1993,13 +2015,20 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
             The instance of state_cls associated with this state's client_token.
         """
         # Fast case - if this state instance is already cached, get_substate from root state.
+        root = self._get_root_state()
         try:
-            return self._get_state_from_cache(state_cls)
+            state = self._get_state_from_cache(state_cls, root)
         except ValueError:
-            pass
-
-        # Slow case - fetch missing parent states from redis.
-        return await self._get_state_from_redis(state_cls)
+            # Slow case - fetch missing parent states from redis.
+            state = await self._get_state_from_redis(state_cls)
+        running = EventContext._context_var.get(None)
+        if (running is None or id(root) not in running.state_locks.held_roots) and (
+            ctx := _entering_context(root)
+        ) is not None:
+            # Not locked by the running event: read-only until a state of this
+            # tree is entered, which may reload it.
+            ctx.state_locks.fetched[id(state)] = state
+        return state
 
     async def get_var_value(self, var: Var[VAR_TYPE]) -> VAR_TYPE:
         """Get the value of an rx.Var from another state.
@@ -2277,13 +2306,8 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
             ImmutableStateError: If this task entered the state already, taking
                 its lock.
         """
-        root = self._get_root_state()
-        if (bound := root._event_context) is None:
+        if (ctx := _entering_context(self._get_root_state())) is None:
             return self
-        current = EventContext._context_var.get(None)
-        # A state of another client, or kept past its event (like by a
-        # callback), enters under the context it was loaded in.
-        ctx = current if current is not None and current.token == bound.token else bound
         entered = ctx.state_locks.entered_states
         key = (id(self), asyncio.current_task())
         if (entry := entered.get(key)) is not None:
@@ -2292,16 +2316,19 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
                 raise ImmutableStateError(msg)
             entry[0] += 1
             return self
-        live, lock = await self._enter_tree(ctx, activate=ctx is not current)
-        if live is not self:
-            self._take_place_of(live)
-        entered[key] = [1, lock, live]
+        twins, lock = await self._enter_tree(
+            ctx, activate=ctx is not EventContext._context_var.get(None)
+        )
+        for kept, live in twins:
+            if live is not kept:
+                kept._take_place_of(live)
+        entered[key] = [1, lock, twins]
         return self
 
     async def _enter_tree(
         self, ctx: EventContext, activate: bool
-    ) -> tuple[Self, contextlib.AsyncExitStack | None]:
-        """Get the instance of this state in the tree locked for an event context.
+    ) -> tuple[list[tuple[BaseState, BaseState]], contextlib.AsyncExitStack | None]:
+        """Get the instances in the tree locked for an event context to put this state in.
 
         Takes the lock and reloads the tree, unless this task holds it already.
 
@@ -2310,12 +2337,13 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
             activate: Whether to make the context the active one while locked.
 
         Returns:
-            The instance of this state in the locked tree, and the exit stack
-            releasing the lock taken for it (None if held already).
+            This state and each state fetched from its tree, with their
+            instances in the locked tree, and the exit stack releasing the
+            lock taken for it (None if held already).
         """
         held = ctx.state_locks.held.get(ctx.token)
         if held is not None and held[1] is asyncio.current_task():
-            return await held[0].get_state(type(self)), None
+            return await self._twins_in(held[0], ctx), None
         from reflex.istate.manager.token import BaseStateToken
 
         async with contextlib.AsyncExitStack() as stack:
@@ -2332,10 +2360,37 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
                 from reflex_base.event.processor import BaseStateEventProcessor
 
                 await BaseStateEventProcessor._rehydrate_snapshot(live_root)
-            live = await live_root.get_state(type(self))
+            twins = await self._twins_in(live_root, ctx)
             ctx.state_locks.entered = True
             # Entered: the lock is released when the state is exited.
-            return live, stack.pop_all()
+            return twins, stack.pop_all()
+
+    async def _twins_in(
+        self, live_root: BaseState, ctx: EventContext
+    ) -> list[tuple[BaseState, BaseState]]:
+        """Pair this state with its instance in a locked tree.
+
+        When the tree was reloaded, the states `get_state` returned from the
+        tree this state is in are paired too: they are as stale as this one,
+        and writable only in the locked tree.
+
+        Args:
+            live_root: The root state of the locked tree.
+            ctx: The event context holding the lock.
+
+        Returns:
+            Each state with its instance in the locked tree, this one first.
+        """
+        live = await live_root.get_state(type(self))
+        twins: list[tuple[BaseState, BaseState]] = [(self, live)]
+        if live is not self:
+            root = self._get_root_state()
+            twins.extend([
+                (kept, await live_root.get_state(type(kept)))
+                for kept in list(ctx.state_locks.fetched.values())
+                if kept is not self and kept._get_root_state() is root
+            ])
+        return twins
 
     async def __aexit__(self, *exc_info: Any) -> None:
         """Release the lock taken by entering the state, emitting the changes made.
@@ -2353,15 +2408,16 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
         if entry[0]:
             return
         del ctx.state_locks.entered_states[key]
-        _, lock, live = entry
-        if live is not self:
-            # Hand the place back to the loaded instance, which the state
-            # manager saves; this state keeps the values it had.
-            live._take_place_of(self)
+        _, lock, twins = entry
+        for kept, live in reversed(twins):
+            if live is not kept:
+                # Hand the place back to the loaded instance, which the state
+                # manager saves; the kept state keeps the values it had.
+                live._take_place_of(kept)
         if lock is None:
             return
         try:
-            root = live._get_root_state()
+            root = twins[0][1]._get_root_state()
             delta = await root._get_resolved_delta()
             root._clean()
             if delta:

@@ -8,6 +8,7 @@ import dataclasses
 import functools
 import logging
 import os
+import weakref
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -115,9 +116,17 @@ class StateLocks:
 
     # The states entered in this context, by id and entering task: how many
     # times, the exit stack releasing the lock taken entering it (None if held
-    # already) and the instance of the state in the locked tree.
+    # already) and each state put into the locked tree with the instance it
+    # replaced there, the entered state first.
     entered_states: dict[tuple[int, Any], list[Any]] = dataclasses.field(
         default_factory=dict
+    )
+
+    # The states `get_state` returned while their tree was not locked, by id,
+    # for as long as something refers to them. Entering a state of their tree
+    # puts them into the locked tree with it.
+    fetched: weakref.WeakValueDictionary[int, Any] = dataclasses.field(
+        default_factory=weakref.WeakValueDictionary
     )
 
     def holds(self, root: Any) -> bool:
