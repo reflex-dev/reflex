@@ -57,9 +57,9 @@
     },
     "size.export[app=ui_button]": {
       "js_gzip": {
-        "max": 150000,
-        "measured": 146699,
-        "note": "PR #8037, step 16: an rx.ui-only app, 149.6 kB."
+        "max": 158200,
+        "measured": 150634,
+        "note": "PR #8037, step 16: an rx.ui-only app, 149.6 kB. 150,634 B after main's #8080 (react-router 8.5.3, in every app); max is the measured value + 5 %."
       },
       "css_gzip": {
         "max": 8100,
