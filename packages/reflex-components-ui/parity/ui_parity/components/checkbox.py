@@ -291,7 +291,7 @@ def _submit(run: Run) -> None:
     page.locator("#send").click()
     page.wait_for_function("document.getElementById('submissions').textContent === '1'")
     assert page.locator("#submitted").text_content() == (
-        '{"plan":true,"was":true,"terms":true,"news":false}'
+        '{"plan":"pro","was":"on","terms":"on"}'
     )
 
 

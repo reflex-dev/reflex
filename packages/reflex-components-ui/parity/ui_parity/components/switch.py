@@ -281,7 +281,7 @@ def _bound(run: Run) -> None:
     assert not bound.is_checked()
 
 
-@CONTRACT.step("submits with a form whether it is on")
+@CONTRACT.step("submits its value with a form when it is on")
 def _submit(run: Run) -> None:
     page = run.page
     page.locator("#plan").check()
@@ -289,7 +289,7 @@ def _submit(run: Run) -> None:
     page.locator("#send").click()
     _wait_for_text(run, "submissions", "1")
     assert page.locator("#submitted").text_content() == (
-        '{"plan":true,"was":true,"terms":true,"news":false}'
+        '{"plan":"pro","was":"on","terms":"on"}'
     )
 
 

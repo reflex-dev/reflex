@@ -2071,7 +2071,7 @@ def test_form_controls_work_in_an_app(ui_app: AppHarness, page: Page):
     # The form hands over the value of every control that has a name.
     page.locator("#send").click()
     expect(page.locator("#submitted")).to_have_text(
-        '{"name":"Ada L","plan":"Pro","notes":"None","agree":true,"alerts":true,'
+        '{"name":"Ada L","plan":"Pro","notes":"None","agree":"on","alerts":"on",'
         '"letter":"b","toppings":"egg","size":"s","extras":"gift","volume":"31"}'
     )
 
