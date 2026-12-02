@@ -101,6 +101,11 @@ def rename_app(new_app_name: str, loglevel: constants.LogLevel):
 
 
 _Renames = dict[tuple[str, ...], tuple[str, ...]]
+# A fenced Python code block in a Markdown file.
+_PYTHON_BLOCK = re.compile(
+    r"(?P<open>^```[ \t]*py(?:thon)?\b[^\n]*\n)(?P<code>.*?)(?P<close>^```)",
+    re.MULTILINE | re.DOTALL,
+)
 
 
 def _renamed(path: tuple[str, ...], renames: _Renames) -> tuple[str, ...]:
@@ -258,11 +263,20 @@ def rename_imports_and_app_name(
             for i, part in enumerate(main_module)
             if part == old_name
         }
-        # Parsing is slow, so only a Python file that names the module is parsed.
-        if file_path.suffix == constants.Ext.PY and re.search(
-            rf"\b{re.escape(old_name)}\b", content
-        ):
-            content = _rename_main_module_imports(content, package, renames)
+        # Parsing is slow, so only a file that names the module is parsed.
+        if re.search(rf"\b{re.escape(old_name)}\b", content):
+            if file_path.suffix == constants.Ext.PY:
+                content = _rename_main_module_imports(content, package, renames)
+            else:
+                # Markdown holds its Python samples in fenced code blocks.
+                content = _PYTHON_BLOCK.sub(
+                    lambda block: (
+                        block["open"]
+                        + _rename_main_module_imports(block["code"], package, renames)
+                        + block["close"]
+                    ),
+                    content,
+                )
         content = re.sub(
             rf"""(\bapp_module_import\s*=\s*["']){re.escape(".".join(main_module))}(["'])""",
             rf"\g<1>{'.'.join(new_main_module)}\g<2>",

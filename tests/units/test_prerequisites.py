@@ -2650,6 +2650,24 @@ def test_rename_imports_of_the_app_module(
     assert file_path.read_bytes() == expected.encode()
 
 
+def test_rename_imports_in_markdown_code_blocks(temp_directory):
+    """The Python samples in a Markdown file follow the app module's rename."""
+    file_path = temp_directory / "README.md"
+    file_path.write_text(
+        "# foo\n\n```python\nfrom foo.foo import app\nimport foo\n```\n\n"
+        '```python\nrx.text("from .foo import State")\n```\n'
+    )
+
+    rename_imports_and_app_name(
+        file_path, "foo", "bar", package=(), main_module=("foo", "foo")
+    )
+
+    assert file_path.read_text() == (
+        "# foo\n\n```python\nfrom bar.bar import app\nimport bar\n```\n\n"
+        '```python\nrx.text("from .foo import State")\n```\n'
+    )
+
+
 def test_rename_app_module_import_in_config(temp_directory):
     """A custom app_module_import in rxconfig.py follows the app module's rename."""
     file_path = temp_directory / "rxconfig.py"
