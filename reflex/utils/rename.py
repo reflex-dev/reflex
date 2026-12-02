@@ -5,7 +5,7 @@ import logging
 import re
 import sys
 import tokenize
-from functools import partial
+from collections.abc import Iterator
 from pathlib import Path
 
 from reflex_base import constants
@@ -100,51 +100,10 @@ def rename_app(new_app_name: str, loglevel: constants.LogLevel):
     )
 
 
-_DOTTED_NAME = r"\w+(?:\.\w+)*"
-# Whitespace inside a statement, including lines continued with a backslash.
-_GAP = r"(?:[ \t]|\\\r?\n)"
-_IMPORT_ITEM = rf"{_DOTTED_NAME}(?:{_GAP}+as{_GAP}+\w+)?"
-# Only a `from` import can have its names in parentheses.
-_IMPORT_STATEMENT = re.compile(
-    rf"(?<![\w.])(?:from(?:{_GAP}++|(?=\.))(?P<dots>\.*)(?:(?P<module>{_DOTTED_NAME}){_GAP}+|{_GAP}*))?"
-    rf"import(?:{_GAP}+|(?=[(*]))"
-    rf"(?P<names>(?(dots)\((?:[^)#]|#[^\n]*+)*+\)|(?!))|\*|{_IMPORT_ITEM}(?:{_GAP}*,{_GAP}*{_IMPORT_ITEM})*)"
-)
-# Inside parentheses, an alias can be on another line, after a comment.
-_ALIAS_GAP = r"(?:\s|\\\r?\n|#[^\n]*+\n)++"
-_IMPORTED_NAME = re.compile(
-    rf"#[^\n]*|(?P<name>{_DOTTED_NAME})(?P<alias>{_ALIAS_GAP}as{_ALIAS_GAP}\w+)?"
-)
+_Renames = dict[tuple[str, ...], tuple[str, ...]]
 
 
-def _import_starts(content: str) -> set[int]:
-    """Get the offsets where the import statements of a Python source start.
-
-    Args:
-        content: The source of the file.
-
-    Returns:
-        The offset of the `import` or `from` that begins each import statement,
-        or none if the source does not parse.
-    """
-    try:
-        tree = ast.parse(content)
-    except SyntaxError:
-        return set()
-    lines = [0, *(match.end() for match in re.finditer(r"\r\n?|\n", content))]
-    starts = set()
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            line = lines[node.lineno - 1]
-            # The column counts UTF-8 bytes, not characters.
-            prefix = content[line : line + node.col_offset].encode()
-            starts.add(line + len(prefix[: node.col_offset].decode()))
-    return starts
-
-
-def _renamed(
-    path: tuple[str, ...], renames: dict[tuple[str, ...], tuple[str, ...]]
-) -> tuple[str, ...]:
+def _renamed(path: tuple[str, ...], renames: _Renames) -> tuple[str, ...]:
     """Get the path of a module after the rename.
 
     Args:
@@ -160,100 +119,107 @@ def _renamed(
     return path
 
 
-def _rename_module(
-    name: re.Match[str], renames: dict[tuple[str, ...], tuple[str, ...]]
-) -> str:
-    """Rename a name in `import a.b as c, d`, an absolute module path.
+def _offset(content: str, lines: list[int], lineno: int, col: int) -> int:
+    """Get the offset in a source of a position the parser reported.
 
     Args:
-        name: The match of the name and its alias, or of a comment.
-        renames: The renamed module paths, each mapped to its path after the rename.
+        content: The source.
+        lines: The offset where each line of the source starts.
+        lineno: The line number, counted from 1.
+        col: The column, which counts UTF-8 bytes rather than characters.
 
     Returns:
-        The renamed name and its alias.
+        The offset of the position in the source.
     """
-    if not name.group("name"):
-        return name.group()
-    path = _renamed(tuple(name.group("name").split(".")), renames)
-    return ".".join(path) + (name.group("alias") or "")
+    line = lines[lineno - 1]
+    return line + len(content[line : line + col].encode()[:col].decode())
 
 
-def _rename_name(
-    name: re.Match[str],
-    path: tuple[str, ...],
-    renames: dict[tuple[str, ...], tuple[str, ...]],
-) -> str:
-    """Rename y in `from x import y` when it is a renamed module of x.
-
-    Args:
-        name: The match of the name and its alias, or of a comment.
-        path: The parts of the path of x.
-        renames: The renamed module paths, each mapped to its path after the rename.
-
-    Returns:
-        The renamed name and its alias. A name without an alias keeps its old
-        name as the alias, since the uses of it are not renamed.
-    """
-    if not name.group("name") or "." in name.group("name"):
-        return name.group()
-    old_name, alias = name.group("name", "alias")
-    new_name = _renamed((*path, old_name), renames)[-1]
-    if alias is None and new_name != old_name:
-        alias = f" as {old_name}"
-    return new_name + (alias or "")
-
-
-def _rename_statement(
-    statement: re.Match[str],
+def _import_edits(
+    content: str,
+    lines: list[int],
+    node: ast.Import | ast.ImportFrom,
     package: tuple[str, ...],
-    renames: dict[tuple[str, ...], tuple[str, ...]],
-    starts: set[int] | None,
+    renames: _Renames,
+) -> Iterator[tuple[int, str, str]]:
+    """Get the replacements that point an import statement at the renamed modules.
+
+    Args:
+        content: The source of the file.
+        lines: The offset where each line of the source starts.
+        node: The import statement.
+        package: The path parts of the package holding the file, from the app root.
+        renames: The renamed module paths, each mapped to its path after the rename.
+
+    Yields:
+        The start of each name to replace, the name, and the text to put there.
+    """
+    if isinstance(node, ast.Import):
+        for alias in node.names:
+            new = ".".join(_renamed(tuple(alias.name.split(".")), renames))
+            if new != alias.name:
+                start = _offset(content, lines, alias.lineno, alias.col_offset)
+                yield start, alias.name, new
+        return
+
+    if node.level > len(package) + 1:
+        return
+    base = package[: len(package) + 1 - node.level] if node.level else ()
+    path = base + (tuple(node.module.split(".")) if node.module else ())
+    if node.module:
+        # Renaming keeps each path the same length, so the dots stay valid.
+        new = ".".join(_renamed(path, renames)[len(base) :])
+        if new != node.module:
+            start = _offset(content, lines, node.lineno, node.col_offset) + len("from")
+            first = node.names[0]
+            # Between `from` and the module are only spaces, dots and backslashes.
+            gap = content[
+                start : _offset(content, lines, first.lineno, first.col_offset)
+            ]
+            yield start + len(gap) - len(gap.lstrip(" \t\r\n\f\\.")), node.module, new
+    for alias in node.names:
+        new = _renamed((*path, alias.name), renames)[-1]
+        if new != alias.name:
+            start = _offset(content, lines, alias.lineno, alias.col_offset)
+            # The uses of the name in the file keep their old name.
+            alias_suffix = "" if alias.asname else f" as {alias.name}"
+            yield start, alias.name, new + alias_suffix
+
+
+def _rename_main_module_imports(
+    content: str, package: tuple[str, ...], renames: _Renames
 ) -> str:
-    """Point an import statement's imports of the app module at its new path.
+    """Point the imports of the app module in a Python file at its new path.
 
     Absolute imports and imports relative to the file's package are renamed,
     including imports of the module's submodules when it is a package and
-    imports of the module by name from its parent package.
+    imports of the module by name from its parent package. Text in strings and
+    comments is left alone, and so is a file that does not parse.
 
     Args:
-        statement: The match of the statement.
+        content: The source of the file.
         package: The path parts of the package holding the file, from the app root.
         renames: The renamed module paths, each mapped to its path after the rename.
-        starts: The offsets where the file's import statements start, or None
-            to rename every match.
 
     Returns:
-        The statement with its modules renamed.
+        The source with the imports of the app module renamed.
     """
-    start = statement.start()
-    text = statement.group()
-    if starts is not None and start not in starts:
-        return text
-    dots, module = statement.group("dots", "module")
-    names_start = statement.start("names") - start
-
-    if dots is None:
-        return text[:names_start] + _IMPORTED_NAME.sub(
-            partial(_rename_module, renames=renames), statement.group("names")
-        )
-
-    if len(dots) > len(package) + 1:
-        return text
-    base = package[: len(package) + 1 - len(dots)] if dots else ()
-    path = base + (tuple(module.split(".")) if module else ())
-    names = _IMPORTED_NAME.sub(
-        partial(_rename_name, path=path, renames=renames), statement.group("names")
+    try:
+        tree = ast.parse(content)
+    except SyntaxError:
+        return content
+    lines = [0, *(match.end() for match in re.finditer(r"\r\n?|\n", content))]
+    edits = sorted(
+        edit
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        for edit in _import_edits(content, lines, node, package, renames)
     )
-    if module is None:
-        return text[:names_start] + names
-    # Renaming keeps each path the same length, so the dots stay valid.
-    new_module = ".".join(_renamed(path, renames)[len(base) :])
-    return (
-        text[: statement.start("module") - start]
-        + new_module
-        + text[statement.end("module") - start : names_start]
-        + names
-    )
+    for start, old, new in reversed(edits):
+        # A name written with spaces around its dots is left as it is.
+        if content.startswith(old, start):
+            content = content[:start] + new + content[start + len(old) :]
+    return content
 
 
 def rename_imports_and_app_name(
@@ -292,14 +258,11 @@ def rename_imports_and_app_name(
             for i, part in enumerate(main_module)
             if part == old_name
         }
-        rename = partial(_rename_statement, package=package, renames=renames)
-        renamed = _IMPORT_STATEMENT.sub(partial(rename, starts=None), content)
-        # In Python, only real imports are renamed, not text in strings or comments.
-        # Parsing is slow, so only a file with something to rename is parsed.
-        if renamed != content and file_path.suffix == constants.Ext.PY:
-            starts = _import_starts(content)
-            renamed = _IMPORT_STATEMENT.sub(partial(rename, starts=starts), content)
-        content = renamed
+        # Parsing is slow, so only a Python file that names the module is parsed.
+        if file_path.suffix == constants.Ext.PY and re.search(
+            rf"\b{re.escape(old_name)}\b", content
+        ):
+            content = _rename_main_module_imports(content, package, renames)
         content = re.sub(
             rf"""(\bapp_module_import\s*=\s*["']){re.escape(".".join(main_module))}(["'])""",
             rf"\g<1>{'.'.join(new_main_module)}\g<2>",

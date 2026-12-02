@@ -2628,6 +2628,12 @@ def test_rename_imports_and_app_name_preserves_line_endings(
             "from .foo import State\ndef (\n",
             "from .foo import State\ndef (\n",
         ),
+        (
+            ("foo", "foo"),
+            ("foo",),
+            "import foo . foo\nfrom foo . foo import app\nfrom . foo import app\n",
+            "import foo . foo\nfrom bar . foo import app\nfrom . bar import app\n",
+        ),
     ],
 )
 def test_rename_imports_of_the_app_module(
