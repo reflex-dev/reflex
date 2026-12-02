@@ -88,6 +88,29 @@ def descendants(
             yield from descendants(child, kind, root)
 
 
+# What styles and places an item: the label's, as for any element, not its input's.
+_LABEL_PROPS = frozenset(("class_name", "style", "key"))
+
+
+def input_props(input_type: type[Component], props: dict[str, Any]) -> dict[str, Any]:
+    """Take the props of an item's input out of the props of its label.
+
+    Args:
+        input_type: The class of the input.
+        props: The props the item is created with, which keeps the label's.
+
+    Returns:
+        The props of the input: its attributes, its ``id`` and its handlers.
+    """
+    fields = input_type.get_fields()
+    return {
+        key: props.pop(key)
+        for key in list(props)
+        if key not in _LABEL_PROPS
+        and (key in fields or key.startswith(("on_", "aria_", "data_")))
+    }
+
+
 class GroupMember:
     """An element below the root of a group that takes something from it."""
 
@@ -151,12 +174,7 @@ class GroupInput(GroupMember, UIComponent):
         """
         if not children:
             return super().create(**props)
-        fields = cls.get_fields()
-        own = {
-            key: props.pop(key)
-            for key in list(props)
-            if key in fields or key.startswith(("on_", "aria_", "data_"))
-        }
+        own = input_props(cls, props)
         return GroupItemLabel.create(
             super().create(**own),
             GroupItemInner.create(*children),
