@@ -758,6 +758,11 @@ def needs_reinit() -> bool:
 
 
 def _is_web_dir_up_to_date() -> bool:
+    """Check whether the web directory was built by this Reflex version and web template.
+
+    Returns:
+        Whether reflex.json in the web directory records the current version and template hash.
+    """
     json_file = get_web_dir() / constants.Reflex.JSON
     if not json_file.exists():
         return False
