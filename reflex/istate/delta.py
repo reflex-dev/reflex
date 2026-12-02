@@ -323,6 +323,52 @@ async def resolve_delta(state: BaseState) -> Delta:
     return delta
 
 
+def record_delta_values(state: BaseState, delta: Delta) -> None:
+    """Record uncached computed var values from a delivered snapshot delta.
+
+    Full-state snapshots (such as hydration) bypass ``build_delta`` and
+    ``resolve_delta``, so without recording their uncached computed var values
+    here the very next event delta would re-send every unchanged uncached var.
+
+    Args:
+        state: The root state whose snapshot was emitted.
+        delta: The resolved snapshot delta delivered to the client.
+    """
+    if not _record_delta_values.get():
+        return
+    token = state.router.session.client_token
+    stack = [state]
+    while stack:
+        current = stack.pop()
+        always_dirty = current._always_dirty_computed_vars
+        if always_dirty:
+            subdelta = delta.get(current.get_full_name())
+            if subdelta is not None:
+                for prop in always_dirty:
+                    key = prop + FIELD_MARKER
+                    if key not in subdelta:
+                        continue
+                    cvar = current.computed_vars[prop]
+                    record = cvar._pending_delta_record(current, subdelta[key], token)
+                    if record is None:
+                        continue
+                    attr, stored = record
+                    if stored is None:
+                        try:
+                            delattr(current, attr)
+                        except AttributeError:
+                            continue
+                    else:
+                        setattr(current, attr, stored)
+                    current._was_touched = True
+        substates = current.substates
+        stack.extend(
+            substates[substate_name]
+            for substate_name in current._always_dirty_substates
+            if substate_name in substates
+        )
+
+
 def clean_state(state: BaseState) -> None:
     """Reset the dirty vars of a state and, through their ``_clean``, its dirty substates.
 

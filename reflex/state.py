@@ -99,6 +99,7 @@ from reflex.istate.delta import (
     _resolve_delta,
     build_delta,
     clean_state,
+    record_delta_values,
     resolve_delta,
 )
 from reflex.istate.proxy import ImmutableMutableProxy as ImmutableMutableProxy
@@ -2703,7 +2704,9 @@ class State(BaseState):
         # Get the initial state if needed.
         ctx = EventContext.get()
         if ctx.emit_delta_impl is not None:
-            await ctx.emit_delta(delta=await _resolve_delta(self.dict()))
+            delta = await _resolve_delta(self.dict())
+            await ctx.emit_delta(delta=delta)
+            record_delta_values(self, delta)
 
         # since a full dict was captured, clean any dirtiness
         self._clean()
@@ -2761,9 +2764,13 @@ class State(BaseState):
         self.is_hydrated = False
         ctx = EventContext.get()
         if ctx.emit_delta_impl is not None:
-            delta = await _resolve_delta(self.dict())
-            if hashes:
-                delta = await _diff_against_initial_state(type(self), delta, hashes)
+            snapshot = await _resolve_delta(self.dict())
+            record_delta_values(self, snapshot)
+            delta = (
+                await _diff_against_initial_state(type(self), snapshot, hashes)
+                if hashes
+                else snapshot
+            )
             # Include the guard and values changed while resolving the snapshot.
             for state_name, changes in (await self._get_resolved_delta()).items():
                 delta.setdefault(state_name, {}).update(changes)

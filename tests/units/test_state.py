@@ -1847,6 +1847,74 @@ async def test_uncached_computed_var_unkeyable_value_always_sent():
         cs._clean()
 
 
+async def test_uncached_computed_var_unserializable_type_always_sent():
+    """Non-None values without a registered serializer are unkeyable and always sent."""
+
+    class UnserializableState(BaseState):
+        step: int = 0
+
+        @rx.var(cache=False)
+        def unknown(self) -> complex:
+            return complex(self.step, 1)
+
+    us = UnserializableState()
+    for step in range(2):
+        us.step = step
+        us._clean()
+        delta = await us._get_resolved_delta()
+        assert list(delta[us.get_name()]) == ["unknown" + FIELD_MARKER]
+        us._clean()
+
+
+async def test_uncached_computed_var_dict_key_order_deduped():
+    """Dicts with identical entries in different key orders are deduplicated."""
+
+    class DictOrderState(BaseState):
+        flip: bool = False
+
+        @rx.var(cache=False)
+        def mapping(self) -> dict[str, int]:
+            return {"b": 2, "a": 1} if self.flip else {"a": 1, "b": 2}
+
+    dos = DictOrderState()
+    delta = await dos._get_resolved_delta()
+    assert delta[dos.get_name()]["mapping" + FIELD_MARKER] == {"a": 1, "b": 2}
+    dos._clean()
+
+    dos.flip = True
+    dos._clean()
+    assert await dos._get_resolved_delta() == {}
+
+
+async def test_uncached_computed_var_recorded_on_hydrate():
+    """Hydration records uncached computed vars so the next delta does not re-send them."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from reflex_base.event.context import EventContext
+
+    class HydrateUncachedState(BaseState):
+        is_hydrated: bool = False
+
+        @rx.var(cache=False)
+        def steady(self) -> int:
+            return 42
+
+    capture_delta = AsyncMock()
+    s = HydrateUncachedState()
+    with EventContext(
+        token=s.router.session.client_token,
+        state_manager=MagicMock(),
+        enqueue_impl=AsyncMock(),
+        emit_delta_impl=capture_delta,
+    ):
+        await State.hydrate.fn(s)  # pyright: ignore[reportArgumentType]
+
+    capture_delta.assert_awaited_once()
+    emitted_delta = capture_delta.await_args.args[1]
+    assert emitted_delta[s.get_full_name()]["steady" + FIELD_MARKER] == 42
+    assert await s._get_resolved_delta() == {}
+
+
 async def test_uncached_async_computed_var_unchanged_omitted_from_delta():
     """An unchanged async uncached var is dropped from the resolved delta."""
 

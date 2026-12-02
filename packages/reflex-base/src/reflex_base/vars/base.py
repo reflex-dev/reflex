@@ -2577,11 +2577,12 @@ def _delta_value_key(value: Any) -> Any:
 
     Immutable scalars are keyed by themselves, paired with their type so that
     Python-equal but JSON-distinct values (``1`` and ``True``) do not collide.
-    Everything else is keyed by a digest of its serialized form: that is exactly
-    what the client receives, so a value without a registered serializer keys by
-    the ``null`` the client would get, it cannot be invalidated by a later
-    in-place mutation of the value, and it stays small no matter how big the
-    value is.
+    Everything else is keyed by a digest of its sorted-key serialized form: it
+    cannot be invalidated by a later in-place mutation of the value, dict key
+    order does not defeat deduplication, and it stays small no matter how big
+    the value is. Non-``None`` values without a registered serializer serialize
+    to ``"null"`` and return ``_UNKEYABLE_VALUE`` so distinct unserializable
+    values are never deduplicated against each other.
 
     Args:
         value: The value to key.
@@ -2593,11 +2594,14 @@ def _delta_value_key(value: Any) -> Any:
     if value_type in _ATOMIC_DELTA_VALUE_TYPES:
         return (value_type, value)
     try:
-        return hashlib.blake2b(
-            json_dumps(value).encode(), digest_size=_DELTA_VALUE_DIGEST_SIZE
-        ).digest()
+        serialized = json_dumps(value, sort_keys=True)
     except Exception:
         return _UNKEYABLE_VALUE
+    if serialized == "null":
+        return _UNKEYABLE_VALUE
+    return hashlib.blake2b(
+        serialized.encode(), digest_size=_DELTA_VALUE_DIGEST_SIZE
+    ).digest()
 
 
 @functools.cache
