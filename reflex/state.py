@@ -50,6 +50,7 @@ from reflex_base.state.delta import DeltaMapping, _replay_client_storage, _resol
 from reflex_base.state.node import StateNode, _entering_context, _serialize_type
 from reflex_base.state.node import is_serializable as is_serializable
 from reflex_base.state.proxy import MutableProxy as MutableProxy
+from reflex_base.state.proxy import _tree_lock_of
 from reflex_base.utils.exceptions import (
     DynamicComponentInvalidSignatureError,
     DynamicRouteArgShadowsStateVarError,
@@ -1615,9 +1616,13 @@ class BaseState(StateNode, state_root=True):
             # Slow case - fetch missing parent states from redis.
             state = await self._get_state_from_redis(state_cls)
         running = EventContext._context_var.get(None)
-        if (running is None or id(root) not in running.state_locks.held_roots) and (
-            ctx := _entering_context(root)
-        ) is not None:
+        if (
+            (running is None or id(root) not in running.state_locks.held_roots)
+            and (ctx := _entering_context(root)) is not None
+            # A tree of a token the client is linked to is bound to the
+            # client's context as well, but is not the tree its states enter.
+            and _tree_lock_of(root).token == ctx.token
+        ):
             # Not locked by the running event: read-only until a state of this
             # tree is entered, which may reload it. The latest instance stands
             # for its state: one fetched before a reload is a stale copy.
