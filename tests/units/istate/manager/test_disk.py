@@ -601,5 +601,5 @@ async def test_set_state_atomic_write_preserves_previous_file_on_failure(
 
     # Committed state file is untouched and no stray .tmp files remain.
     assert await asyncio.to_thread(target.read_bytes) == original_bytes
-    assert list(tmp_path.glob("*.tmp")) == []
+    assert list(tmp_path.glob("*.tmp")) == []  # noqa: ASYNC240
     await state_manager.close()
