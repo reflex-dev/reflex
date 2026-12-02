@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from reflex_base.components.component import Component
 from reflex_base.utils.imports import ImportVar
 from reflex_components_ui.plugin import UIPlugin
 
@@ -53,6 +54,18 @@ class FormState(rx.State):
         """
 
 
+def _submit(form: Component) -> str:
+    """Get the name of the submit handler Reflex generates for a form.
+
+    Args:
+        form: The form.
+
+    Returns:
+        The name of its handler, which hashes the handler's code.
+    """
+    return f"handleSubmit_{form.handle_submit_unique_name}"  # pyright: ignore[reportAttributeAccessIssue]
+
+
 def test_form_parts(
     ui_plugin: UIPlugin,
     declared_styles: Callable[[Any], list[dict[str, Any]]],
@@ -76,7 +89,7 @@ def test_form_parts(
         [
             "className:sx_5073704993_c",
             'id:"signup"',
-            "onSubmit:handleSubmit_ff7a0ed8ca0437fd853c637504ba1398",
+            f"onSubmit:{_submit(component)}",
             "ref:ref_signup",
         ],
         [
@@ -347,7 +360,7 @@ def test_form_server_errors(
         [
             "className:sx_5073704993_c",
             f"onReset:{clear}",
-            "onSubmit:handleSubmit_d0cc17a26357c93f98ce435bb75ef574",
+            f"onSubmit:{_submit(component)}",
             f"onSubmitCapture:{clear}",
         ],
         [
@@ -398,7 +411,7 @@ def test_form_without_messages(
         "name": '"form"',
         "props": [
             "className:sx_5073704993_c",
-            "onSubmit:handleSubmit_778c17e137b39fd18ce6e668f384d9a1",
+            f"onSubmit:{_submit(component)}",
         ],
         "children": [
             {
