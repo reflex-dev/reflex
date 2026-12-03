@@ -12,6 +12,7 @@ from reflex_components_core.core.breakpoints import Responsive
 
 from reflex_components_ui.components._cards import CardsItem, CardsRoot
 from reflex_components_ui.components._group import GroupInput, group_name, is_value
+from reflex_components_ui.event import with_native_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.cards import CARD_INPUT, RADIO_CARDS, RADIO_CARDS_ITEM
 from reflex_components_ui.themes import LiteralAccentColor
@@ -19,6 +20,8 @@ from reflex_components_ui.themes import LiteralAccentColor
 
 class RadioCardsRoot(CardsRoot):
     """Root element for RadioCards component."""
+
+    _agent_control: ClassVar[str | None] = "radio-group"
 
     styles: ClassVar[ComponentStyles] = RADIO_CARDS
 
@@ -74,7 +77,7 @@ class RadioCardsRoot(CardsRoot):
         doc="When true, keyboard navigation will loop from last item to first, and vice versa."
     )
 
-    on_value_change: EventHandler[input_event] = field(
+    on_value_change: EventHandler[with_native_details(input_event)] = field(
         doc="Event handler called when the value changes."
     )
 

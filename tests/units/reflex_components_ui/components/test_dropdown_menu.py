@@ -255,13 +255,13 @@ def test_dropdown_menu_bound_to_state(ui_plugin: UIPlugin):
         'components___test_dropdown_menu____menu_state.set_shown"'
     )
     assert _tree(component.render()) == (
-        "UISDKMenu",
+        "ReflexUIScoped",
         [
             "loop:false",
             (
-                "onOpenChange:((value, details) => { const change = ((_ev_0) => "
+                "onOpenChange:((value, details) => { const change = ((_ev_0, _ev_1) => "
                 f'(addEvents([(ReflexEvent({handler}, ({{ ["shown"] : _ev_0 }}), '
-                "({  })))], [_ev_0], ({  })))), openAutoFocus = undefined, "
+                "({  })))], [_ev_0, _ev_1], ({  })))), openAutoFocus = undefined, "
                 "closeAutoFocus = undefined, "
                 'escape = ((...args) => (addEvents([(ReflexEvent("_call_function", '
                 '({ ["function"] : (() => (console?.["log"]("esc"))), '
@@ -270,13 +270,16 @@ def test_dropdown_menu_bound_to_state(ui_plugin: UIPlugin):
                 'if (details?.reason === "escape-key") escape?.(); '
                 'if (details?.reason === "outside-press") { outside?.(); interact?.(); } '
                 'if (details?.reason === "focus-out") { focusOutside?.(); interact?.(); } '
-                "change?.(value); if (value) openAutoFocus?.(); else "
+                "change?.(value, details); if (value) openAutoFocus?.(); else "
                 "closeAutoFocus?.(); })"
             ),
             (
                 "open:reflex___state____state__tests___units___reflex_components_ui___"
                 "components___test_dropdown_menu____menu_state.shown_rx_state_"
             ),
+            "rxAs:UISDKMenu",
+            'rxChange:"onOpenChange"',
+            'rxValue:"open"',
         ],
         [
             (

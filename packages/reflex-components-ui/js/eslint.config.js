@@ -55,8 +55,9 @@ const NO_COMPONENTS = {
 
 // The rule for the one module of `src` that renders elements: the scope that
 // gives an rx.ui component the ids, names and values it needs one of for each
-// time it is rendered, from React's `useId`. It sets those props and does
-// nothing else, so `createElement` is all it is allowed beyond the hooks.
+// time it is rendered, from React's `useId`, and the value a part bound to
+// state last reported. It sets those props and does nothing else, so
+// `createElement` is all it is allowed beyond the hooks.
 const SCOPED_ID_COMPONENTS = {
   paths: NO_COMPONENTS.paths.map((path) =>
     "importNames" in path
@@ -116,6 +117,11 @@ export default [
     // The build files at the top of `src` run in node.
     files: ["src/*.js"],
     languageOptions: { globals: globals.node },
+  },
+  {
+    // A test that mounts components in jsdom.
+    files: ["tests/scoped-id-bound.test.js"],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   {
     // The pages the live tests build and open in a browser, and the test

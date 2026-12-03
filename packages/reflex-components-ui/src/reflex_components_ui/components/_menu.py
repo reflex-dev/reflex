@@ -283,6 +283,13 @@ class MenuItem(MenuItemPart):
 class MenuCheckboxItem(MenuItemPart):
     """An item of a menu that is checked or not."""
 
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
+        "checked",
+        "checked",
+        "onCheckedChange",
+        "on_change",
+    )
+
     tag = "MenuCheckboxItem"
 
     _sdk_names: ClassVar[dict[str, str]] = {

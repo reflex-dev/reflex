@@ -22,6 +22,7 @@ from reflex_components_ui.components._sdk import (
     SDKPart,
     entry,
 )
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.hover_card import HOVER_CARD_CONTENT
 
@@ -64,7 +65,7 @@ class HoverCardRoot(PopupRootPart):
         doc="The duration from when the mouse leaves the trigger until the hover card closes."
     )
 
-    on_open_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_open_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc="Fired when the open state changes."
     )
 

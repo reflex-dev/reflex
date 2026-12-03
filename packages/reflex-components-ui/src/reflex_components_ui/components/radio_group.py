@@ -23,6 +23,7 @@ from reflex_components_ui.components._group import (
     is_value,
     literal,
 )
+from reflex_components_ui.event import with_native_details
 from reflex_components_ui.layout.flex import Flex
 from reflex_components_ui.props import LiteralSpacing
 from reflex_components_ui.style import ComponentStyles
@@ -56,6 +57,8 @@ class RadioGroupItem(GroupInput):
 
 class RadioGroupRoot(GroupRoot):
     """A set of interactive radio buttons where only one can be selected at a time."""
+
+    _agent_control: ClassVar[str | None] = "radio-group"
 
     tag = "div"
 
@@ -92,7 +95,7 @@ class RadioGroupRoot(GroupRoot):
 
     required: Var[bool] = field(doc="Whether the radio group is required")
 
-    on_change: EventHandler[input_event] = field(
+    on_change: EventHandler[with_native_details(input_event)] = field(
         doc="Fired when the value of the radio group changes."
     )
 

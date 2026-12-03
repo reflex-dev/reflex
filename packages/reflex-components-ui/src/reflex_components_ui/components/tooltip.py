@@ -23,6 +23,7 @@ from reflex_components_ui.components._sdk import (
     SDKPart,
     entry,
 )
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.tooltip import ARROW, OFFSET_DEFAULT, TOOLTIP
 
@@ -92,7 +93,7 @@ class TooltipRoot(PopupRootPart):
         doc="Whether the tooltip closes as soon as the pointer leaves the trigger."
     )
 
-    on_open_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_open_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc="Fired when the open state changes."
     )
 
@@ -218,7 +219,7 @@ class Tooltip(PlacedContent):
         doc="By default, screenreaders will announce the content inside the component. If this is not descriptive enough, or you have content that cannot be announced, use aria-label as a more descriptive label."
     )
 
-    on_open_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_open_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc="Fired when the open state changes."
     )
 

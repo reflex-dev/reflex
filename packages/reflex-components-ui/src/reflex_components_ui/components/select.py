@@ -27,6 +27,7 @@ from reflex_components_ui.components._sdk import (
     SDKPart,
     entry,
 )
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.select import (
     SELECT_CONTENT,
@@ -84,6 +85,14 @@ def _icon(part: str, path: str, **attributes: Any) -> Component:
 
 class SelectRoot(PopupRootPart):
     """Displays a list of options for the user to pick from, triggered by a button."""
+
+    # The value: what an app binds most, and the open state a select keeps.
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+        "on_change",
+    )
 
     # A form finds the name this submits under, for a handler that types it.
     _is_form_control: ClassVar[bool] = True
@@ -181,7 +190,7 @@ class SelectRoot(PopupRootPart):
         )
     )
 
-    on_change: EventHandler[passthrough_event_spec(str)] = field(
+    on_change: EventHandler[with_details(passthrough_event_spec(str))] = field(
         doc=(
             "Fires when the user selects a different option from the dropdown. "
             "The handler receives the new value as a string. Use this with "
@@ -191,7 +200,7 @@ class SelectRoot(PopupRootPart):
         )
     )
 
-    on_open_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_open_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc=(
             "Fires when the dropdown menu opens or closes. The handler receives "
             "a boolean, `True` when opening, `False` when closing. Useful for "
