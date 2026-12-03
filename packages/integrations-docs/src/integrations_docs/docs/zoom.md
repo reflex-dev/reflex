@@ -41,5 +41,5 @@ Once connected, your app can read the meetings and materials the Zoom app's scop
 
 * **Name a host:** these credentials act for the whole Zoom account, so the app has to name a host by email or Zoom user ID to read that person's meetings.
 * **Check the connection:** open **Data & integrations → Connections → Zoom**, select the connection, and choose **Explorer**. Enter a host email or Zoom user ID to see that host's meetings and recordings.
-* **Scopes and plan decide access:** a recording, transcript, or summary only exists if the host's Zoom plan and settings produce it, and the app can only read it if the Zoom app has the matching scope.
+* **Scopes and plan decide access:** a recording, transcript, or summary depends on the host's Zoom plan, and the app can only read it if the Zoom app has the matching scope.
 * **Keep your client secret secure:** never expose it in client-side code.

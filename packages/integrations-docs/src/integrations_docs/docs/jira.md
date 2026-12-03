@@ -32,7 +32,7 @@ Once connected, your app can read the issues the token's owner can see.
 
 ## Step 3: Notes
 
-* **Whose issues the app sees:** requests run as the token's owner, so every viewer of an app using this connection sees that person's issues. For a private dashboard, check **Only me** on the connection and set the app to **Only me** in its settings. Each person who wants their own dashboard uses their own token.
+* **Whose issues the app sees:** requests run as the token's owner, so every viewer of an app using this connection sees that person's issues. For a private dashboard, also set the app to **Only me** in its settings. Each person who wants their own dashboard uses their own token.
 * **Check the connection:** open **Data & integrations → Connections → Jira**, select the connection, and choose **Explorer → Assigned to me**. An empty list usually means no issues are assigned to the account.
 * **Replace an expired token:** paste a new token under **Configuration** on the same connection, and attached apps keep working. See [Manage API tokens](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/).
 * **Keep your token secure:** never expose your API token in client-side code.
