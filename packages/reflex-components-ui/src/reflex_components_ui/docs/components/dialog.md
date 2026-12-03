@@ -107,6 +107,15 @@ Title component to display inside a Dialog modal.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → UI SDK's `DialogTitle`.
 - Also takes the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
 
+| Prop | Type | Description |
+| --- | --- | --- |
+| `size` | `Responsive["1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Text size: "1" - "9" |
+| `weight` | `Responsive["light" \| "regular" \| "medium" \| "bold"]` | Thickness of text: "light" \| "regular" \| "medium" \| "bold" |
+| `align` | `Responsive["left" \| "center" \| "right"]` | Alignment of text in element: "left" \| "center" \| "right" |
+| `trim` | `Responsive["normal" \| "start" \| "end" \| "both"]` | Removes the leading trim space: "normal" \| "start" \| "end" \| "both" |
+| `color_scheme` | `AccentColor` | Overrides the accent color inherited from the Theme. |
+| `high_contrast` | `bool` | Whether to render the text with higher contrast color |
+
 ### rx.ui.dialog.content
 
 Content component to display inside a Dialog modal.
@@ -138,6 +147,15 @@ Description component to display inside a Dialog modal.
 - Renders: UI SDK's `DialogDescription`.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → UI SDK's `DialogDescription`.
 - Also takes the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
+
+| Prop | Type | Description |
+| --- | --- | --- |
+| `size` | `Responsive["1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Text size: "1" - "9" |
+| `weight` | `Responsive["light" \| "regular" \| "medium" \| "bold"]` | Thickness of text: "light" \| "regular" \| "medium" \| "bold" |
+| `align` | `Responsive["left" \| "center" \| "right"]` | Alignment of text in element: "left" \| "center" \| "right" |
+| `trim` | `Responsive["normal" \| "start" \| "end" \| "both"]` | Removes the leading trim space: "normal" \| "start" \| "end" \| "both" |
+| `color_scheme` | `AccentColor` | Overrides the accent color inherited from the Theme. |
+| `high_contrast` | `bool` | Whether to render the text with higher contrast color |
 
 Styling hooks:
 

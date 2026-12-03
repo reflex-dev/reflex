@@ -60,7 +60,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 High level wrapper for the Select component.
 
 - Renders: no element: UI SDK's `Select` holds the state of its parts.
-- Attributes: `aria_label`, `class_name`, `style`, `on_click` → dropped: no element of the page gets them. `id`, `custom_attrs` → UI SDK's `SelectTrigger` `[data-slot="select-trigger"]`.
+- Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → UI SDK's `SelectTrigger` `[data-slot="select-trigger"]`.
 
 | Prop | Type | Description |
 | --- | --- | --- |

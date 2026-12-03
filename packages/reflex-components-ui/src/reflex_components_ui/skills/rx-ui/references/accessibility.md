@@ -13,7 +13,7 @@ select, slider, tab and menu item needs one.
 | `rx.ui.checkbox("Accept terms")`      | Its text: the shortcut renders the label                           |
 | `rx.ui.switch`                        | Wrap it with its text in a label: `rx.ui.text(rx.ui.switch(...), " Notifications", as_="label")`, or `aria_label` |
 | `rx.ui.input`, `rx.ui.text_area`      | `rx.ui.form.label` in a `rx.ui.form.field`, or `rx.ui.text("Email", as_="label", html_for="email")` with `id="email"`, or `aria_label`. A placeholder is not a name |
-| `rx.ui.select`                        | The trigger: `rx.ui.select.trigger(aria_label="Plan")` in the composed form, or `custom_attrs={"aria-label": "Plan"}` on the shortcut. `aria_label=` on `rx.ui.select(...)` lands on the root, which renders no element |
+| `rx.ui.select`                        | `aria_label="Plan"` on the shortcut, which hands it to the trigger, or `rx.ui.select.trigger(aria_label="Plan")` in the composed form. On `rx.ui.select.root` it lands on no element |
 | `rx.ui.radio_group`, `rx.ui.checkbox_group`, `rx.ui.segmented_control` | Each item's text; the group's `aria_label` names the group |
 | `rx.ui.slider`                        | `aria_label`: it reaches the thumb                                 |
 | `rx.ui.tabs.trigger`                  | Its text                                                           |

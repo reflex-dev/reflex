@@ -306,12 +306,10 @@ def test_ui_part_facts_say_where_attributes_land():
 
     from reflex_docs.pages.docs.component import ui_part_facts
 
-    assert ui_part_facts(part_references()["rx.ui.select"]) == (
+    assert ui_part_facts(part_references()["rx.ui.select.root"]) == (
         "- **Renders** no element: UI SDK's `Select` holds the state of its parts.\n"
-        "- `aria_label`, `class_name`, `style`, `on_click` reach no element: "
-        "they are dropped.\n"
-        "- `id`, `custom_attrs` reach UI SDK's `SelectTrigger` "
-        '`[data-slot="select-trigger"]`.'
+        "- `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` "
+        "reach no element: they are dropped."
     )
     assert ui_part_facts(part_references()["rx.ui.select.item"]) == (
         '- **Renders** UI SDK\'s `SelectItem` `[data-slot="select-item"]`.\n'

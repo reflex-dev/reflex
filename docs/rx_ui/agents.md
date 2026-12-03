@@ -38,9 +38,9 @@ Every event of every part, with the types of the arguments its handler gets:
 
 # Where attributes land
 What happens to `aria_label`, `id`, `class_name`, `style`, `custom_attrs` and
-`on_click` given to each part, found by rendering it. The root of a select
-renders no element, so `rx.ui.select(aria_label=...)` names nothing; the page
-says so and points at the trigger, which renders the control.
+`on_click` given to each part, found by rendering it. The root of a dialog or
+a select renders no element, so what it is given reaches no element; the page
+says so, and says which part renders the control instead.
 
 # How to style each state
 The `data-slot` and the state attributes UI SDK sets on each part, such as

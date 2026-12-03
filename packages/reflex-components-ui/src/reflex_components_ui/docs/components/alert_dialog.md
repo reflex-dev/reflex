@@ -116,6 +116,15 @@ An accessible title that is announced when the dialog is opened. This part is ba
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → UI SDK's `AlertDialogTitle`.
 - Also takes the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
 
+| Prop | Type | Description |
+| --- | --- | --- |
+| `size` | `Responsive["1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Text size: "1" - "9" |
+| `weight` | `Responsive["light" \| "regular" \| "medium" \| "bold"]` | Thickness of text: "light" \| "regular" \| "medium" \| "bold" |
+| `align` | `Responsive["left" \| "center" \| "right"]` | Alignment of text in element: "left" \| "center" \| "right" |
+| `trim` | `Responsive["normal" \| "start" \| "end" \| "both"]` | Removes the leading trim space: "normal" \| "start" \| "end" \| "both" |
+| `color_scheme` | `AccentColor` | Overrides the accent color inherited from the Theme. |
+| `high_contrast` | `bool` | Whether to render the text with higher contrast color |
+
 ### rx.ui.alert_dialog.description
 
 An optional accessible description that is announced when the dialog is opened. This part is based on the Text component with a pre-defined font size.
@@ -123,6 +132,15 @@ An optional accessible description that is announced when the dialog is opened. 
 - Renders: UI SDK's `AlertDialogDescription`.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → UI SDK's `AlertDialogDescription`.
 - Also takes the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
+
+| Prop | Type | Description |
+| --- | --- | --- |
+| `size` | `Responsive["1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Text size: "1" - "9" |
+| `weight` | `Responsive["light" \| "regular" \| "medium" \| "bold"]` | Thickness of text: "light" \| "regular" \| "medium" \| "bold" |
+| `align` | `Responsive["left" \| "center" \| "right"]` | Alignment of text in element: "left" \| "center" \| "right" |
+| `trim` | `Responsive["normal" \| "start" \| "end" \| "both"]` | Removes the leading trim space: "normal" \| "start" \| "end" \| "both" |
+| `color_scheme` | `AccentColor` | Overrides the accent color inherited from the Theme. |
+| `high_contrast` | `bool` | Whether to render the text with higher contrast color |
 
 Styling hooks:
 

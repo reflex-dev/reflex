@@ -141,25 +141,23 @@ def test_a_component_that_renders_an_element():
 
 
 def test_attributes_of_a_select_reach_its_trigger_or_nothing():
-    """The select is no element: only what it hands its trigger is rendered."""
-    select = part_references()["rx.ui.select"]
+    """The select is no element: the shortcut hands its attributes to the trigger."""
+    parts = part_references()
+    select, root = parts["rx.ui.select"], parts["rx.ui.select.root"]
     assert (select.element, select.renders_element, select.dom_events) == (
         "no element: UI SDK's `Select` holds the state of its parts",
         False,
         False,
     )
+    every = ("aria_label", "id", "class_name", "style", "custom_attrs", "on_click")
     assert select.landings == (
         Landing(
-            attributes=("aria_label", "class_name", "style", "on_click"),
-            elements=(),
-            outcome="dropped",
-        ),
-        Landing(
-            attributes=("id", "custom_attrs"),
+            attributes=every,
             elements=('UI SDK\'s `SelectTrigger` `[data-slot="select-trigger"]`',),
             outcome="reaches",
         ),
     )
+    assert root.landings == (Landing(attributes=every, elements=(), outcome="dropped"),)
 
 
 def test_a_part_of_ui_sdk_has_its_slot_and_state_attributes():

@@ -16,14 +16,12 @@ under Events: read it rather than guess.
 The root of a select, dialog, alert dialog, drawer, popover, menu, hover card
 and tooltip holds state and renders no element. `aria_label`, `class_name`,
 `style`, `custom_attrs` and DOM events such as `on_click` given to it reach
-no element. The shortcut `rx.ui.select([...], aria_label=..., style=...)`
-passes them to that root.
+no element.
 
-- Name a select on its trigger: `rx.ui.select.trigger(aria_label="Plan")`, or
-  `custom_attrs={"aria-label": "Plan"}` on the shortcut, which hands
-  `custom_attrs`, `id`, `placeholder`, `variant`, `radius` and `width` to the
-  trigger.
-- Style the trigger or the content, not the root.
+- In a composed select, dialog or menu, give them to the trigger or the
+  content, not the root: `rx.ui.select.trigger(aria_label="Plan")`.
+- A shortcut may route them for you: `rx.ui.select([...], aria_label="Plan")`
+  hands them to its trigger. Don't assume it for another component.
 - Each page's "Attributes" line says where each of `aria_label`, `id`,
   `class_name`, `style` and `on_click` lands.
 
