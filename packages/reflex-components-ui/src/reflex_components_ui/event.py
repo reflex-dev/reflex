@@ -83,3 +83,55 @@ def with_details(
         "return": tuple[returns],
     }
     return inner
+
+
+def _native_details(event: Var) -> Var[ChangeDetails]:
+    """Say what a change of a native control came from.
+
+    A click an agent's step dispatches says so; otherwise a click is from
+    the pointer it names, and a key's click or an input from the keyboard.
+
+    Args:
+        event: The event React hands the handler of the change.
+
+    Returns:
+        The reason and the source of the change.
+    """
+    native = f"{event!s}?.nativeEvent"
+    return Var(
+        f'({{ reason: "change", source: {native}?.reflexUISource ?? '
+        f'({native}?.detail === 0 ? "keyboard" : {native}?.pointerType || "mouse") }})',
+        _var_type=ChangeDetails,
+    )
+
+
+def with_native_details(
+    spec: Callable[..., tuple[Var, ...]],
+) -> Callable[..., tuple[Var, ...]]:
+    """Give an event of a change of a native control its details, after its value.
+
+    The handler of a native checkbox, radio group or segmented control takes
+    the details of the change as those of UI SDK do, ``source`` included:
+    ``"agent"`` for a step of the agent bridge.
+
+    Args:
+        spec: The event spec of the value, from React's event.
+
+    Returns:
+        The event spec of the value and its details.
+    """
+    hints = get_type_hints(spec)
+    first = next(iter(inspect.signature(spec).parameters))
+    event = inspect.Parameter(
+        "e", inspect.Parameter.POSITIONAL_OR_KEYWORD, annotation=hints[first]
+    )
+    returns = (*get_args(hints["return"]), Var[ChangeDetails])
+
+    def inner(e: Var) -> tuple[Var, ...]:
+        return (*spec(e), _native_details(e))
+
+    inner.__signature__ = inspect.Signature(  # pyright: ignore[reportFunctionMemberAccess]
+        parameters=[event], return_annotation=tuple[returns]
+    )
+    inner.__annotations__ = {"e": event.annotation, "return": tuple[returns]}
+    return inner

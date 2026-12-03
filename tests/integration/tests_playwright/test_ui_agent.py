@@ -19,6 +19,8 @@ def AgentApp():
         volume: rx.Field[list[float]] = rx.field(default_factory=lambda: [30.0])
         section: rx.Field[str] = rx.field("account")
         region: rx.Field[str] = rx.field("eu")
+        alerts: rx.Field[bool] = rx.field(False)
+        view: rx.Field[str] = rx.field("list")
         sources: rx.Field[list[str]] = rx.field(default_factory=list)
 
         @rx.event
@@ -35,6 +37,16 @@ def AgentApp():
         def set_section(self, value: str, details: rx.ui.ChangeDetails):
             self.section = value
             self.sources.append(f"section:{details['source']}")
+
+        @rx.event
+        def set_alerts(self, checked: bool, details: rx.ui.ChangeDetails):
+            self.alerts = checked
+            self.sources.append(f"alerts:{details['source']}")
+
+        @rx.event
+        def set_view(self, value: str, details: rx.ui.ChangeDetails):
+            self.view = value
+            self.sources.append(f"view:{details['source']}")
 
         @rx.event
         def set_region(self, value: str):
@@ -82,6 +94,24 @@ def AgentApp():
                 value=AgentState.region,
                 on_change=AgentState.set_region,
             ),
+            # Native controls, which work before the page's javascript loads.
+            rx.el.label(
+                rx.ui.checkbox(
+                    checked=AgentState.alerts,
+                    on_change=AgentState.set_alerts,
+                    id="alerts",
+                ),
+                "Alerts",
+            ),
+            rx.ui.segmented_control.root(
+                rx.ui.segmented_control.item("List", value="list"),
+                rx.ui.segmented_control.item("Grid", value="grid"),
+                value=AgentState.view,
+                on_change=AgentState.set_view,
+                aria_label="View",
+            ),
+            rx.el.span(AgentState.alerts.to_string(), id="alerts-value"),
+            rx.el.span(AgentState.view, id="view"),
             rx.el.span(AgentState.plan, id="plan"),
             rx.el.span(AgentState.volume.to_string(), id="volume"),
             rx.el.span(AgentState.section, id="section"),
@@ -102,6 +132,29 @@ def AgentApp():
             )
         )
     ]
+
+
+# What the agent sees of the native controls of the page.
+NATIVE = [
+    {
+        "ref": "c5",
+        "component": "checkbox",
+        "actions": ["setChecked"],
+        "label": "Alerts",
+        "checked": False,
+    },
+    {
+        "ref": "c6",
+        "component": "segmented-control",
+        "actions": ["setValue"],
+        "label": "View",
+        "value": "list",
+        "items": [
+            {"value": "list", "label": "List"},
+            {"value": "grid", "label": "Grid"},
+        ],
+    },
+]
 
 
 @pytest.fixture(scope="module")
@@ -174,6 +227,7 @@ def test_an_agent_reads_and_fills_in_the_page(agent_app: AppHarness, page: Page)
             "query": "",
             "confirm": "Never move the data",
         },
+        *NATIVE,
     ]
 
     result = page.evaluate(
@@ -185,7 +239,14 @@ def test_an_agent_reads_and_fills_in_the_page(agent_app: AppHarness, page: Page)
     )
     assert (result["ok"], result["values"]) == (
         True,
-        {"c1 Plan": "pro", "c2 Volume": [60], "c3 tabs": "billing", "c4 Region": "eu"},
+        {
+            "c1 Plan": "pro",
+            "c2 Volume": [60],
+            "c3 tabs": "billing",
+            "c4 Region": "eu",
+            "c5 Alerts": False,
+            "c6 View": "list",
+        },
     )
     expect(page.locator("#plan")).to_have_text("pro")
     expect(page.locator("#volume")).to_have_text("[60]")
@@ -232,3 +293,31 @@ def test_a_slider_bound_to_state_keeps_every_fast_key_step(
     page.keyboard.press("ArrowRight")
     expect(page.locator("#volume")).to_have_text("[33]")
     expect(thumb).to_have_value("33")
+
+
+def test_an_agent_changes_native_controls(agent_app: AppHarness, page: Page):
+    """A native checkbox and a segmented control are in the agent's snapshot, and its steps reach their handlers.
+
+    The controls stay native inputs; the bridge changes them as a person
+    does, and the handler is told the change came from the agent.
+    """
+    assert agent_app.frontend_url is not None
+    page.goto(agent_app.frontend_url)
+    expect(page.locator("#ready")).to_have_text("ready")
+    native = page.evaluate(
+        "window.reflexUIAgent.snapshot().filter((entry) => "
+        "['checkbox', 'segmented-control'].includes(entry.component))"
+    )
+    assert native == NATIVE
+    result = page.evaluate(
+        """window.reflexUIAgent.act({ steps: [
+            { ref: "Alerts", action: "setChecked", args: [true] },
+            { ref: "View", action: "setValue", args: ["grid"] },
+        ] })"""
+    )
+    assert result["ok"] is True
+    expect(page.locator("#alerts-value")).to_have_text("true")
+    expect(page.locator("#view")).to_have_text("grid")
+    expect(page.locator("#sources")).to_have_text('["alerts:agent","view:agent"]')
+    expect(page.locator("#alerts")).to_be_checked()
+    expect(page.get_by_role("radio", name="Grid")).to_be_checked()

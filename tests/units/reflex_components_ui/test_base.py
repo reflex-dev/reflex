@@ -1307,3 +1307,26 @@ def test_default_color_scheme_of_a_component_is_its_accent(ui_plugin: UIPlugin):
         RedChip.create("gray", color_scheme="gray").render()["props"]
         == Chip.create("gray", color_scheme="gray").render()["props"]
     )
+
+
+class ShownState(rx.State):
+    """What a component reads its value from, with no handler of its change."""
+
+    shown: bool = False
+    level: list[float] = [30.0]
+
+
+def test_a_value_bound_to_state_without_a_handler_is_the_states_alone(
+    ui_plugin: UIPlugin,
+):
+    """A component bound to state but given no handler of its change keeps no value of its own: it shows what the state says, as before."""
+    dialog = rx.ui.dialog.root(rx.ui.dialog.content("x"), open=ShownState.shown)
+    slider = rx.ui.slider(value=ShownState.level)
+    assert (dialog.render()["name"], dialog.render()["props"]) == (
+        "UISDKDialog",
+        [f"open:{ShownState.shown!s}"],
+    )
+    assert (slider.render()["name"], slider.render()["props"]) == (
+        "UISDKSlider",
+        ["className:sx_9d165cc942_c", f"value:{ShownState.level!s}"],
+    )

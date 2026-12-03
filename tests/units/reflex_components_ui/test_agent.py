@@ -1,12 +1,15 @@
 """Tests for reflex_components_ui.agent."""
 
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from reflex_base.utils.imports import ImportVar
 from reflex_components_ui.agent import Agent, AgentError, module, options
 from reflex_components_ui.components._agent import AgentBridge
+from reflex_components_ui.components.checkbox import Checkbox
 from reflex_components_ui.layout.theme import AppTheme
 from reflex_components_ui.plugin import UIPlugin
 
@@ -14,6 +17,9 @@ import reflex as rx
 
 DEFAULT_MODULE = """// Written by rx.plugins.UIPlugin from its agent option.
 import { createAgent, registerTools } from "@ui-sdk/react/agent";
+
+// What the bridge sees of the native controls of rx.ui.
+import "./agent-controls.js";
 
 const allow = undefined;
 
@@ -128,3 +134,48 @@ def test_plugin_wraps_the_app_in_the_bridge():
     page = SimpleNamespace(app_wrap_components={})
     UIPlugin().compile_page(page)  # pyright: ignore[reportArgumentType]
     assert list(page.app_wrap_components) == [(15, "ReflexUITheme")]
+
+
+@pytest.mark.parametrize(
+    ("create", "kind"),
+    [
+        # The input itself: rx.ui.checkbox() puts it in a label.
+        (lambda: Checkbox.create(), "checkbox"),
+        (lambda: rx.ui.switch(), "switch"),
+        (
+            lambda: rx.ui.segmented_control.root(
+                rx.ui.segmented_control.item("A", value="a"), name="view"
+            ),
+            "segmented-control",
+        ),
+        (
+            lambda: rx.ui.radio_group.root(
+                rx.ui.radio_group.item(value="a"), name="choice"
+            ),
+            "radio-group",
+        ),
+        (
+            lambda: rx.ui.radio_cards.root(
+                rx.ui.radio_cards.item("A", value="a"), name="choice"
+            ),
+            "radio-group",
+        ),
+    ],
+)
+def test_native_controls_are_parts_of_the_bridge_only_when_it_is_on(
+    monkeypatch: pytest.MonkeyPatch, create: Callable[[], Any], kind: str
+):
+    """With the bridge on, a native control renders through the element that hands it to its kind; without it, as it is."""
+    from reflex_base.config import get_config
+
+    monkeypatch.setattr(get_config(), "plugins", [UIPlugin()])
+    off = create().render()
+    monkeypatch.setattr(get_config(), "plugins", [UIPlugin(agent=True)])
+    on = create().render()
+    # The props of the element are the same, but for the kind it is.
+    assert [prop for prop in on["props"] if prop != f'rxAgent:"{kind}"'] == (
+        off["props"]
+        if off["name"] == "ReflexUIScoped"
+        else sorted([*off["props"], f"rxAs:{off['name']}"])
+    )
+    assert on["name"] == "ReflexUIScoped"

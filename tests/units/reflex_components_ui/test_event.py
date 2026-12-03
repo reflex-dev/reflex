@@ -89,3 +89,38 @@ def test_a_handler_of_a_change_is_checked_against_the_value(ui_plugin: UIPlugin)
         "Event handler on_change expects <class 'str'> for argument value but "
         "got <class 'int'> as annotated in DetailsState.set_count instead."
     )
+
+
+class NativeState(rx.State):
+    """What a native control hands its value and the details of a change to."""
+
+    view: str = ""
+
+    @rx.event
+    def set_view(self, value: str, details: ChangeDetails):
+        """Take the value and what it came from.
+
+        Args:
+            value: The value of the checked radio button.
+            details: What the change came from.
+        """
+        self.view = value
+
+
+def test_a_handler_of_a_native_control_is_told_what_the_change_came_from(
+    ui_plugin: UIPlugin,
+):
+    """A click an agent's step dispatches says so; another is from the pointer it names, or from the keyboard."""
+    control = rx.ui.segmented_control.root(
+        rx.ui.segmented_control.item("A", value="a"),
+        name="view",
+        on_change=NativeState.set_view,
+    )
+    native = "_e?.nativeEvent"
+    assert control.render()["props"][1] == (
+        'onChange:((_e) => (addEvents([(ReflexEvent("'
+        f'{NativeState.get_full_name()}.set_view", ({{ ["value"] : _e?.["target"]?.["value"], '
+        f'["details"] : ({{ reason: "change", source: {native}?.reflexUISource ?? '
+        f'({native}?.detail === 0 ? "keyboard" : {native}?.pointerType || "mouse") }}) }}), '
+        "({  })))], [_e], ({  }))))"
+    )
