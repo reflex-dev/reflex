@@ -19,6 +19,7 @@ from typing import Any, ClassVar, Literal, TypeVar, get_args, get_origin
 
 from reflex_base.components.component import BaseComponent, Component, field
 from reflex_base.components.tags import CommonTag
+from reflex_base.plugins import get_plugin
 from reflex_base.utils import format
 from reflex_base.vars.base import Var, VarData
 from reflex_base.vars.function import ArgsFunctionOperation
@@ -35,6 +36,7 @@ from reflex_components_ui.components._group import descendants
 from reflex_components_ui.components._sdk import PlacedContent, SDKPart, element
 from reflex_components_ui.components.async_options import AsyncOptions
 from reflex_components_ui.event import with_details
+from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.collection import (
     ARROW,
@@ -417,8 +419,9 @@ def render_state(function: Callable[..., Any], name: str) -> tuple[Component, st
     return rendered, name
 
 
-# What each kind of part renders from its state by default, rendered once.
-_DEFAULT_RENDERS: dict[type, tuple[Component, str]] = {}
+# What each kind of part renders from its state by default, rendered once for
+# the plugin that compiles it.
+_DEFAULT_RENDERS: dict[tuple[type, int], tuple[Component, str]] = {}
 
 
 class StatePart(CollectionPart):
@@ -427,7 +430,8 @@ class StatePart(CollectionPart):
     ``rx.ui.combobox.status(lambda state: rx.cond(state.loading, "Loading", ""))``
     renders the function in the browser each time the state changes. The
     state is an object Var: ``state.count``, ``state.loading`` and the rest
-    of what UI SDK documents for the part.
+    of what UI SDK documents for the part. The function is called when the
+    page renders, once the app is configured, not when the part is created.
     """
 
     @classmethod
@@ -450,21 +454,17 @@ class StatePart(CollectionPart):
         Returns:
             The part.
         """
-        name = f"{format.to_snake_case(cls.tag or 'part')}_state"
         if is_render_function(children):
-            rendered = render_state(children[0], name)
+            function, default = children[0], False
         elif children:
             return super().create(*children, **props)
         else:
-            # What a part renders by default is the same for each of them.
-            rendered = _DEFAULT_RENDERS.get(cls)
-            if rendered is None:
-                function = cls._default_render()
-                if function is None:
-                    return super().create(**props)
-                rendered = _DEFAULT_RENDERS[cls] = render_state(function, name)
+            function, default = cls._default_render(), True
+            if function is None:
+                return super().create(**props)
         part = super().create(**props)
-        part._rendered = rendered  # pyright: ignore[reportAttributeAccessIssue]
+        part._function = function  # pyright: ignore[reportAttributeAccessIssue]
+        part._by_default = default  # pyright: ignore[reportAttributeAccessIssue]
         return part
 
     def _post_init(self, *args, **kwargs):
@@ -474,9 +474,35 @@ class StatePart(CollectionPart):
             *args: Args to initialize the component.
             **kwargs: Kwargs to initialize the component.
         """
-        # What a function of the state renders, and the name of its argument.
-        self._rendered: tuple[Component, str] | None = None
+        # The function of the state the part renders, whether it is the one
+        # of its kind of part, and what it renders once it has rendered.
+        self._function: Callable[..., Any] | None = None
+        self._by_default = False
+        self._rendering: tuple[Component, str] | None = None
         super()._post_init(*args, **kwargs)
+
+    @property
+    def _rendered(self) -> tuple[Component, str] | None:
+        """Render the function of the state, the first time it is asked for.
+
+        Returns:
+            What the function renders, and the name of its argument, or None
+            for a part given its children.
+        """
+        if self._rendering is not None or self._function is None:
+            return self._rendering
+        cls = type(self)
+        name = f"{format.to_snake_case(cls.tag or 'part')}_state"
+        if not self._by_default:
+            self._rendering = render_state(self._function, name)
+            return self._rendering
+        # What a part renders by default is the same for each of them.
+        key = (cls, id(get_plugin(UIPlugin)))
+        rendered = _DEFAULT_RENDERS.get(key)
+        if rendered is None:
+            rendered = _DEFAULT_RENDERS[key] = render_state(self._function, name)
+        self._rendering = rendered
+        return rendered
 
     def _get_components_in_props(self) -> Sequence[BaseComponent]:
         """Get the components in the props, what the function renders included.
@@ -485,7 +511,8 @@ class StatePart(CollectionPart):
             The components.
         """
         own = super()._get_components_in_props()
-        return own if self._rendered is None else [*own, self._rendered[0]]
+        rendered = self._rendered
+        return own if rendered is None else [*own, rendered[0]]
 
     def _add_style_recursive(self, style: Any, theme: Component | None = None):
         """Add the styles of the app to the part, what the function renders included.
@@ -498,9 +525,12 @@ class StatePart(CollectionPart):
             The part with the additional style.
         """
         result = super()._add_style_recursive(style, theme)
-        if self._rendered is not None:
-            rendered, name = self._rendered
-            self._rendered = (rendered._add_style_recursive(style, theme), name)
+        rendered = self._rendered
+        if rendered is not None:
+            self._rendering = (
+                rendered[0]._add_style_recursive(style, theme),
+                rendered[1],
+            )
         return result
 
     def _get_vars(
@@ -516,7 +546,7 @@ class StatePart(CollectionPart):
             Each var referenced by the component.
         """
         yield from super()._get_vars(include_children, ignore_ids)
-        if self._rendered is not None:
+        if self._function is not None and self._rendered is not None:
             rendered = self._rendered[0]
             yield from rendered._get_vars(include_children=True)
             yield Var("", _var_data=VarData(components=(rendered,)))
