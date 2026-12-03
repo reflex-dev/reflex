@@ -729,3 +729,33 @@ def test_form_with_a_typed_submit_sees_both_names_of_a_range_picker(
         {"check_in", "check_out"},
         False,
     )
+
+
+class PickerModeState(rx.State):
+    """A date picker's mode, bound to state."""
+
+    mode: str = "range"
+
+    @rx.event
+    def submit(self, data: dict[str, Any]):
+        """Take what the form submits.
+
+        Args:
+            data: The values of the form.
+        """
+
+
+def test_form_with_a_range_picker_of_a_bound_mode_names_both_ends(ui_plugin: UIPlugin):
+    """A picker whose mode is bound to state may be a range: it names both ends."""
+    form = rx.ui.form(
+        rx.ui.date_picker(
+            mode=PickerModeState.mode,  # pyright: ignore[reportArgumentType]
+            start_name="check_in",
+            end_name="check_out",
+        ),
+        on_submit=PickerModeState.submit,
+    )
+    assert form._get_static_form_field_names() == (  # pyright: ignore[reportAttributeAccessIssue]
+        {"check_in", "check_out"},
+        False,
+    )

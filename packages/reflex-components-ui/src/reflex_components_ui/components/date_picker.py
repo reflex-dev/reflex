@@ -256,7 +256,7 @@ class DatePickerRoot(CalendarOptions):
             else ``name``.
         """
         mode = literal(self.mode)
-        if mode is None or mode == "single":
+        if not isinstance(mode, Var) and mode != "range":
             return [self.name]
         return [
             self.name if end is None else end
