@@ -3073,12 +3073,14 @@ async def test_a_commit_that_cannot_land_counts_as_the_attempt_failing(
     assert EVENTS.count(f"cramped:{key}") == 2
     assert row.attempts == 2
     # What the driver raised, which SQLAlchemy wraps and a Database passes on.
+    truncated = "value too long for type character varying(4)"
     refused = (
-        "DataError"
+        f"DataError: (psycopg.errors.StringDataRightTruncation) {truncated}"
         if isinstance(runtime.current().database, async_sessionmaker)
-        else "StringDataRightTruncation"
+        else f"StringDataRightTruncation: {truncated}"
     )
-    assert (row.last_error or "").startswith(f"{refused}: ")
+    # SQLAlchemy's lines after the first are the statement, its values and a link.
+    assert (row.last_error or "").split("\n")[0] == refused
     # The commit was rolled back, so none of the step's own work was kept.
     assert row.label == ""
     assert [(a.attempt, a.outcome) for a in await row.history()] == [

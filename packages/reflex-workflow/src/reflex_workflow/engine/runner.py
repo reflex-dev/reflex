@@ -369,10 +369,40 @@ class Runner:
             )
 
 
+def _one_database(
+    database: Database | async_sessionmaker[AsyncSession] | None,
+    session_factory: async_sessionmaker[AsyncSession] | None,
+) -> Database | async_sessionmaker[AsyncSession]:
+    """Take the database from whichever of its two names was given.
+
+    Args:
+        database: The database, under its name.
+        session_factory: The database, under the name it had before.
+
+    Returns:
+        The database.
+
+    Raises:
+        TypeError: If neither or both were given.
+    """
+    if database is not None and session_factory is not None:
+        msg = "give reflex_workflow its database as database or session_factory, not both."
+        raise TypeError(msg)
+    if database is not None:
+        return database
+    if session_factory is not None:
+        return session_factory
+    msg = (
+        "reflex_workflow needs a database: a Database or a SQLAlchemy session factory."
+    )
+    raise TypeError(msg)
+
+
 @contextlib.asynccontextmanager
 async def run_workflows(
-    database: Database | async_sessionmaker[AsyncSession],
+    database: Database | async_sessionmaker[AsyncSession] | None = None,
     *,
+    session_factory: async_sessionmaker[AsyncSession] | None = None,
     workflows: Iterable[type[Workflow]] | None = None,
     max_concurrency: int = 8,
     poll_interval: datetime.timedelta = datetime.timedelta(seconds=1),
@@ -393,6 +423,8 @@ async def run_workflows(
         database: The database holding the workflow tables: a SQLAlchemy
             session factory, or a ``Database`` that runs the engine's
             statements on a driver of the application's own.
+        session_factory: The name ``database`` had before it took a
+            ``Database``; give one or the other.
         workflows: Workflow classes this process runs; defaults to every defined one.
         max_concurrency: Steps this process runs at once.
         poll_interval: How soon it looks again when something is due but could
@@ -437,11 +469,14 @@ async def run_workflows(
         Nothing; steps run while the block is active.
 
     Raises:
+        TypeError: If neither or both of ``database`` and ``session_factory``
+            were given.
         ValueError: If ``max_concurrency`` is below one, ``lease`` or
             ``poll_interval`` is not positive, a ``max_idle_interval`` was given
             that is shorter than ``poll_interval``, or a ``listen_engine`` was
             given for a database that suspends itself.
     """
+    database = _one_database(database, session_factory)
     # A lease of nothing expires as it is taken, letting two workers run one
     # step at once; the others would leave a worker that never runs anything.
     if max_concurrency < 1:
@@ -572,8 +607,9 @@ async def wake(timeout: datetime.timedelta) -> bool:
 
 @contextlib.asynccontextmanager
 async def connect_workflows(
-    database: Database | async_sessionmaker[AsyncSession],
+    database: Database | async_sessionmaker[AsyncSession] | None = None,
     *,
+    session_factory: async_sessionmaker[AsyncSession] | None = None,
     lease: datetime.timedelta = datetime.timedelta(minutes=5),
 ) -> AsyncIterator[None]:
     """Address workflow runs from a process that does not run them.
@@ -589,12 +625,19 @@ async def connect_workflows(
     Args:
         database: The database holding the workflow tables: a SQLAlchemy
             session factory, or a ``Database``.
+        session_factory: The name ``database`` had before it took a
+            ``Database``; give one or the other.
         lease: How long a claim lasts, for the workers that do run steps; it only
             matters here if this process later runs one itself.
 
     Yields:
         Nothing; runs can be addressed while the block is active.
+
+    Raises:
+        TypeError: If neither or both of ``database`` and ``session_factory``
+            were given.
     """
+    database = _one_database(database, session_factory)
     previous = replace_current(Runtime(database, asyncio.Event(), lease))
     try:
         yield

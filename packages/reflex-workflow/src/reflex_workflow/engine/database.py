@@ -21,7 +21,7 @@ from sqlalchemy.dialects.postgresql import JSON, JSONB
 from sqlalchemy.dialects.postgresql.psycopg import PGDialect_psycopg
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import class_mapper, undefer
-from sqlalchemy.orm.attributes import set_committed_value
+from sqlalchemy.orm.attributes import instance_state, set_committed_value
 from sqlalchemy.sql import sqltypes
 
 if TYPE_CHECKING:
@@ -451,6 +451,7 @@ class _DriverTransaction(Transaction):
         )
         if limit is not None:
             stmt = stmt.limit(limit)
+        load_hooks = mapper.class_manager.dispatch.load
         loaded = []
         for row in (await self.execute(stmt)).all():
             # Built as a load builds it, without calling the class's __init__,
@@ -458,6 +459,10 @@ class _DriverTransaction(Transaction):
             instance = mapper.class_manager.new_instance()
             for attr, value in zip(attrs, row, strict=True):
                 set_committed_value(instance, attr.key, value)
+            # The class's load hooks, ``@reconstructor`` among them, run as a
+            # session's load would run them.
+            if load_hooks:
+                load_hooks(instance_state(instance), None)
             loaded.append(instance)
         return loaded
 

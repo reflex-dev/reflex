@@ -13,13 +13,19 @@ from typing import Any
 
 import pytest
 from reflex_workflow import Workflow, step
-from reflex_workflow.engine import database, notify, runtime
+from reflex_workflow.engine import database, notify, runner, runtime
 from reflex_workflow.engine.handles import insertion
 from reflex_workflow.model import REGISTRY, as_call
 from sqlalchemy import Enum, Numeric, String, select, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    class_mapper,
+    mapped_column,
+    reconstructor,
+)
 
 
 class Base(DeclarativeBase):
@@ -107,6 +113,7 @@ def _forget_paint():
     """
     yield
     REGISTRY.pop(Paint.__tablename__, None)
+    REGISTRY.pop(Mixed.__tablename__, None)
 
 
 def test_a_statement_is_sent_as_psycopg_text_with_its_values_processed():
@@ -330,3 +337,50 @@ async def test_a_listening_database_wakes_the_worker_for_its_tables():
 
 
 MINUTE = datetime.timedelta(minutes=1)
+
+
+class Mixed(Base, Workflow):
+    """A run that sets up what is not a column whenever it is loaded."""
+
+    __tablename__ = "database_mixed"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    @reconstructor
+    def _shake(self):
+        """Set up what a step reads besides the columns."""
+        self.shaken = True
+
+    @step
+    async def stir(self):
+        """Do nothing."""
+
+
+async def test_a_load_runs_the_class_load_hooks():
+    columns = len(class_mapper(Mixed).column_attrs)
+    connection = Recorded([(1, *([None] * (columns - 1)))])
+
+    async with database.DriverStore(Recording(connection)).reading() as tx:
+        [mixed] = await tx.load(Mixed, (Mixed.id == 1,))
+
+    assert (mixed.id, mixed.shaken) == (1, True)
+
+
+async def test_a_database_is_given_under_one_name():
+    on_driver = Recording(Recorded())
+    sessions = async_sessionmaker()
+
+    with pytest.raises(TypeError) as both:
+        async with runner.connect_workflows(on_driver, session_factory=sessions):
+            pass
+    assert str(both.value) == (
+        "give reflex_workflow its database as database or session_factory, not both."
+    )
+    with pytest.raises(TypeError) as neither:
+        async with runner.connect_workflows():
+            pass
+    assert str(neither.value) == (
+        "reflex_workflow needs a database: a Database or a SQLAlchemy session factory."
+    )
+    async with runner.connect_workflows(session_factory=sessions):
+        assert runtime.current().session_factory is sessions
