@@ -43,6 +43,27 @@ def argument(name: str) -> str:
     return f"rx_tpl_{name}"
 
 
+def hook_reading(component: Component, names: Sequence[str]) -> str | None:
+    """Find which of the arguments of a function a hook of what it rendered reads.
+
+    A hook runs in the component the function is rendered in, where none of
+    its arguments is, so one that reads an argument fails in the browser.
+
+    Args:
+        component: What the function rendered.
+        names: The JavaScript names of its arguments.
+
+    Returns:
+        The first name a hook reads, or None if no hook reads any.
+    """
+    # The code of its hooks, without the strings in it, which read nothing.
+    hooks = _STRINGS.sub(
+        '""',
+        " ".join([*component._get_all_hooks_internal(), *component._get_all_hooks()]),
+    )
+    return next((name for name in names if re.search(rf"\b{name}\b", hooks)), None)
+
+
 class TemplatePart(SDKPart):
     """A part whose children UI SDK calls as a function.
 
@@ -120,25 +141,17 @@ class TemplatePart(SDKPart):
             )
         )
         template = result if isinstance(result, Component) else Bare.create(result)
-        # The code of its hooks, without the strings in it, which read nothing.
-        hooks = _STRINGS.sub(
-            '""',
-            " ".join([
-                *template._get_all_hooks_internal(),
-                *template._get_all_hooks(),
-            ]),
-        )
-
-        for name, _ in cls._arguments:
-            if re.search(rf"\b{argument(name)}\b", hooks):
-                msg = (
-                    f"{cls._display_name()}: the element it renders for each "  # pyright: ignore[reportAttributeAccessIssue]
-                    f"{name} runs a hook that reads the {name}, such as an "
-                    "on_mount handler given it. UI SDK renders the element "
-                    "inside a function, where a hook cannot run: handle an "
-                    "event of the component instead, such as on_value_change."
-                )
-                raise StyleError(msg)
+        read = hook_reading(template, [argument(name) for name, _ in cls._arguments])
+        if read is not None:
+            name = read.removeprefix(argument(""))
+            msg = (
+                f"{cls._display_name()}: the element it renders for each "  # pyright: ignore[reportAttributeAccessIssue]
+                f"{name} runs a hook that reads the {name}, such as an "
+                "on_mount handler given it. UI SDK renders the element "
+                "inside a function, where a hook cannot run: handle an "
+                "event of the component instead, such as on_value_change."
+            )
+            raise StyleError(msg)
         return template
 
     @classmethod

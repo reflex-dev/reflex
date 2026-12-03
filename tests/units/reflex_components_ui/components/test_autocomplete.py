@@ -35,8 +35,8 @@ class AutocompleteState(rx.State):
 
 
 MARKED = (
-    "children:((autocomplete_item_text_state) => (jsx(Fragment, ({}), "
-    'autocomplete_item_text_state?.["segments"].map(((segment, segment_index) => '
+    "children:((rx_tpl_autocomplete_item_text_state) => (jsx(Fragment, ({}), "
+    'rx_tpl_autocomplete_item_text_state?.["segments"].map(((segment, segment_index) => '
     '(segment?.["match"] ? (jsx("mark", ({className:sx_7ac9535936_c,key:segment_index}), '
     'segment?.["text"])) : segment?.["text"]))))))'
 )

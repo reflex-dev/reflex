@@ -47,8 +47,8 @@ class CommandState(rx.State):
 
 
 MARKED = (
-    "children:((command_item_text_state) => (jsx(Fragment, ({}), "
-    'command_item_text_state?.["segments"].map(((segment, segment_index) => '
+    "children:((rx_tpl_command_item_text_state) => (jsx(Fragment, ({}), "
+    'rx_tpl_command_item_text_state?.["segments"].map(((segment, segment_index) => '
     '(segment?.["match"] ? (jsx("mark", ({className:sx_7ac9535936_c,key:segment_index}), '
     'segment?.["text"])) : segment?.["text"]))))))'
 )
