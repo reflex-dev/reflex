@@ -348,5 +348,5 @@ def test_dropdown_menu_trigger_needs_an_element(ui_plugin: UIPlugin):
         rx.ui.dropdown_menu.trigger("Options")
     assert str(error.value) == (
         "rx.ui.dropdown_menu.trigger: it is rendered as its child, so it needs "
-        "exactly one child that is an element, such as a button."
+        "exactly one child that is an element."
     )

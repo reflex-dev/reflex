@@ -176,7 +176,6 @@ class PreferencesRoot(SDKPart):
                 imports[UI_SDK_CORE].append(ImportVar(tag=_STORAGE[kind]))
                 options.append(f"storage: {_STORAGE[kind]}({key!s})")
         values = [
-            self.attribute,
             self.values,
             self.default_value,
             self.global_,
@@ -189,8 +188,10 @@ class PreferencesRoot(SDKPart):
             if value is not None and Var.create(value)._get_all_var_data() is not None
         ]
         # A new preference for new options: the effects that subscribe to the
-        # old one stop hearing it, and the element shows the new one.
-        dependencies = ", ".join(str(value) for value in bound)
+        # old one stop hearing it, and the element shows the new one. An
+        # option is compared by what it holds: a list around a field of the
+        # state is a new array on every render.
+        dependencies = ", ".join(f"JSON.stringify({value!s})" for value in bound)
         hooks: list[str | Var] = [
             Var(
                 f"const {name} = useMemo(() => createPreference("

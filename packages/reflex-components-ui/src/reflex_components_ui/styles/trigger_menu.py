@@ -13,6 +13,9 @@ from reflex_components_ui.styles.menu import (
     _INDENT,  # pyright: ignore[reportAttributeAccessIssue]
     _LETTER_SPACING,  # pyright: ignore[reportAttributeAccessIssue]
     _LINE_HEIGHT,  # pyright: ignore[reportAttributeAccessIssue]
+    HIGHLIGHT_HIGH_CONTRAST,
+    HIGHLIGHT_SOFT,
+    HIGHLIGHT_SOLID,
 )
 from reflex_components_ui.tokens import Step9
 
@@ -119,16 +122,16 @@ _HIGHLIGHT_BACKGROUND = "--rx-trigger-menu-highlight-background"
 _HIGHLIGHT_COLOR = "--rx-trigger-menu-highlight-color"
 
 
-def _highlight(background: str, color: str) -> Any:
-    """Make the highlight the list hands its items.
+def _highlight(highlight: tuple[str, str]) -> Any:
+    """Make the highlight the list hands its items: the one of a menu's items.
 
     Args:
-        background: The background of the highlighted item.
-        color: Its text.
+        highlight: The background of the highlighted item, and its text.
 
     Returns:
         The styles.
     """
+    background, color = highlight
     return unchecked({_HIGHLIGHT_BACKGROUND: background, _HIGHLIGHT_COLOR: color})
 
 
@@ -141,8 +144,8 @@ TRIGGER_MENU_LIST: ComponentStyles = {
     }),
     "variants": {
         "_variant": {
-            "solid": _highlight(accent[9], accent.contrast),
-            "soft": _highlight(accent.a[4], "currentColor"),
+            "solid": _highlight(HIGHLIGHT_SOLID),
+            "soft": _highlight(HIGHLIGHT_SOFT),
         },
         "_contrast": {"true": {}, "false": {}},
     },
@@ -150,7 +153,7 @@ TRIGGER_MENU_LIST: ComponentStyles = {
     "compound": [
         {
             "props": {"_variant": "solid", "_contrast": "true"},
-            "style": _highlight(accent[12], accent[1]),
+            "style": _highlight(HIGHLIGHT_HIGH_CONTRAST),
         },
     ],
 }

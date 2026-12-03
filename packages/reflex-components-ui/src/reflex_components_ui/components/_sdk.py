@@ -73,7 +73,7 @@ class SDKPart(UIComponent):
         if len(children) != 1 or not isinstance(children[0], Component):
             msg = (
                 f"{cls._display_name()}: it is rendered as its child, so it "  # pyright: ignore[reportAttributeAccessIssue]
-                "needs exactly one child that is an element, such as a button."
+                "needs exactly one child that is an element."
             )
             raise StyleError(msg)
         part._child = children[0]  # pyright: ignore[reportAttributeAccessIssue]

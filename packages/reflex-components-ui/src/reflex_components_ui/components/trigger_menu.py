@@ -22,7 +22,11 @@ from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.el import elements
 
 from reflex_components_ui.components._group import descendants
-from reflex_components_ui.components._menu import MenuContent, MenuItemPart
+from reflex_components_ui.components._menu import (
+    MenuContent,
+    MenuItemPart,
+    MenuLookPart,
+)
 from reflex_components_ui.components._sdk import COLLISION_PADDING, SDKPart, entry
 from reflex_components_ui.components.menubar import dismiss_attempt
 from reflex_components_ui.style import ComponentStyles
@@ -318,7 +322,9 @@ class TriggerMenuContent(MenuContent):
         """
         super()._post_init(*args, **kwargs)
         for found in descendants(self, TriggerMenuList, TriggerMenuContent):
-            found._join(self)
+            # A list with children has items of its own, which join the menu.
+            if not found.children:
+                found._join(self)  # pyright: ignore[reportAttributeAccessIssue]
 
 
 class TriggerMenuItem(MenuItemPart):
@@ -349,36 +355,18 @@ class TriggerMenuItem(MenuItemPart):
     )
 
 
-class TriggerMenuList(SDKPart):
-    """The listbox. Without children, UI SDK renders the current trigger's items, filtered."""
+class TriggerMenuList(MenuLookPart):
+    """The listbox. Without children, UI SDK renders the current trigger's items, filtered.
+
+    The items UI SDK renders take the highlight of the content's look from
+    the list, which the content hands it.
+    """
 
     library = _LIBRARY
 
     tag = "TriggerMenuList"
 
     styles: ClassVar[ComponentStyles] = TRIGGER_MENU_LIST
-
-    def _post_init(self, *args, **kwargs):
-        """Initialize the list, as one outside a menu.
-
-        Args:
-            *args: Args to initialize the component.
-            **kwargs: Kwargs to initialize the component.
-        """
-        # The look of the content the list is in, which its content hands it:
-        # the highlight of the items UI SDK renders reads it.
-        self._variant: Any = None
-        self._contrast: Any = None
-        super()._post_init(*args, **kwargs)
-
-    def _join(self, content: TriggerMenuContent) -> None:
-        """Take the look of the content the list is in.
-
-        Args:
-            content: The content.
-        """
-        self._variant, self._contrast = content._look  # pyright: ignore[reportAttributeAccessIssue]
-        self._merge_styles()  # pyright: ignore[reportAttributeAccessIssue]
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
         """Render the list, which says so when UI SDK renders its items.
