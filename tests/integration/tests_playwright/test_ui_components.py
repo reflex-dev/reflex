@@ -465,12 +465,15 @@ def UIComponentsApp(radix: bool = False):
     Args:
         radix: Whether the app also has Radix Themes and its components.
     """
+    import asyncio
+    import datetime
     import json
     from pathlib import Path
     from typing import Any, ClassVar, Literal
 
     from reflex_components_ui import _radix_tokens
     from reflex_components_ui.base import UIComponent
+    from reflex_components_ui.event import ChangeDetails
     from reflex_components_ui.style import ComponentStyles
 
     import reflex as rx
@@ -1629,6 +1632,202 @@ def UIComponentsApp(radix: bool = False):
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
+    class DateState(rx.State):
+        """What the dates page is bound to: dates and times, typed as such."""
+
+        day: datetime.date | None = datetime.date(2026, 10, 16)
+        month: str = "2026-10"
+        shown: str = "2026-10"
+        stay: rx.Field[list[str]] = rx.field([])
+        due: datetime.date | None = None
+        born: datetime.date | None = None
+        alarm: datetime.time | None = datetime.time(9, 30)
+        reason: str = ""
+
+        @rx.var
+        def day_text(self) -> str:
+            """The day the calendar chose, as Python holds it.
+
+            Returns:
+                Its type and its value.
+            """
+            return f"{type(self.day).__name__} {self.day}"
+
+        @rx.var
+        def due_text(self) -> str:
+            """The date the date picker chose, as Python holds it.
+
+            Returns:
+                Its type and its value.
+            """
+            return f"{type(self.due).__name__} {self.due}"
+
+        @rx.var
+        def born_text(self) -> str:
+            """The date the date input holds, as Python holds it.
+
+            Returns:
+                Its type and its value.
+            """
+            return f"{type(self.born).__name__} {self.born}"
+
+        @rx.var
+        def alarm_text(self) -> str:
+            """The time the time input holds, as Python holds it.
+
+            Returns:
+                Its type and its value.
+            """
+            return f"{type(self.alarm).__name__} {self.alarm}"
+
+        @rx.event
+        def set_day(self, day: datetime.date | None, details: ChangeDetails):
+            """Follow the calendar, and say why it changed.
+
+            Args:
+                day: The selected date.
+                details: Why it changed, and from what.
+            """
+            self.day = day
+            self.reason = details["reason"]
+
+        @rx.event
+        def set_month(self, month: str):
+            """Follow the month the calendar shows.
+
+            Args:
+                month: The first month shown, like "2026-11".
+            """
+            self.month = month
+
+        @rx.event
+        def show_december(self):
+            """Turn the calendar bound to state to December."""
+            self.shown = "2026-12"
+
+        @rx.event
+        def set_stay(self, stay: list[str] | None):
+            """Follow the range calendar.
+
+            Args:
+                stay: The start and the end, or None.
+            """
+            self.stay = stay or []
+
+        @rx.event
+        def set_due(self, due: datetime.date | None):
+            """Follow the date picker.
+
+            Args:
+                due: The chosen date.
+            """
+            self.due = due
+
+        @rx.event
+        def set_born(self, born: datetime.date | None):
+            """Follow the date input.
+
+            Args:
+                born: The date, or None until every part holds something.
+            """
+            self.born = born
+
+        @rx.event
+        async def set_alarm(self, alarm: datetime.time | None):
+            """Follow the time input.
+
+            Args:
+                alarm: The time, or None until every part holds something.
+            """
+            # Slow, as a server far away is: a second key arrives before
+            # state sends the first value back.
+            await asyncio.sleep(0.3)
+            self.alarm = alarm
+
+    def dates():
+        """The calendar, the date picker and the date and time inputs, bound to state.
+
+        Returns:
+            The page.
+        """
+        return rx.el.main(
+            rx.ui.calendar(
+                value=DateState.day,
+                on_value_change=DateState.set_day,
+                on_month_change=DateState.set_month,
+                today="2026-10-20",
+                id="calendar",
+            ),
+            rx.el.span(DateState.day_text, id="day"),
+            rx.el.span(DateState.month, id="month"),
+            rx.el.span(DateState.reason, id="reason"),
+            rx.ui.calendar(month=DateState.shown, size="1", id="shown"),
+            rx.el.button("December", id="december", on_click=DateState.show_december),
+            rx.ui.calendar.root(
+                rx.ui.calendar.grid(
+                    rx.ui.calendar.weekdays(),
+                    rx.ui.calendar.weeks(
+                        lambda cell: rx.ui.calendar.day(
+                            value=cell.date, data_testid="stay-day"
+                        )
+                    ),
+                ),
+                mode="range",
+                default_month="2026-10",
+                week_starts_on=1,
+                on_value_change=DateState.set_stay,
+                variant="soft",
+                color_scheme="grass",
+                id="stay",
+            ),
+            rx.el.span(DateState.stay.join(","), id="stay-value"),
+            rx.ui.calendar(
+                locale="de-DE",
+                default_value="2026-10-16",
+                months=2,
+                weekday_format="short",
+                id="german",
+            ),
+            rx.ui.date_picker.root(
+                rx.ui.date_picker.field(
+                    rx.ui.date_picker.input(aria_label="Due date"),
+                    rx.ui.date_picker.clear(aria_label="Clear date"),
+                    rx.ui.date_picker.trigger(),
+                ),
+                rx.ui.date_picker.hint(id="due-hint"),
+                rx.ui.date_picker.content(),
+                value=DateState.due,
+                on_value_change=DateState.set_due,
+                locale="en-US",
+                today="2026-10-20",
+                id="due",
+            ),
+            rx.el.span(DateState.due_text, id="due-value"),
+            rx.ui.date_picker(mode="range", default_month="2026-10", id="trip"),
+            rx.ui.date_input(
+                value=DateState.born,
+                on_value_change=DateState.set_born,
+                locale="en-US",
+                aria_label="Birthday",
+                id="born",
+            ),
+            rx.el.span(DateState.born_text, id="born-value"),
+            rx.ui.time_input(
+                value=DateState.alarm,
+                on_value_change=DateState.set_alarm,
+                hour_cycle=24,
+                aria_label="Alarm",
+                id="alarm",
+            ),
+            rx.el.span(DateState.alarm_text, id="alarm-value"),
+            rx.ui.theme(
+                rx.ui.calendar(default_value="2026-10-16", id="dark-calendar"),
+                rx.ui.date_input(default_value="2026-11-02", id="dark-input"),
+                appearance="dark",
+            ),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
     def panel():
         return rx.el.main(
             rx.ui.theme_panel(),
@@ -1662,6 +1861,7 @@ def UIComponentsApp(radix: bool = False):
     app.add_page(navigation_menus, route="/navigation-menus")
     app.add_page(navigation_layout, route="/navigation-layout")
     app.add_page(navigation_timelines, route="/navigation-timelines")
+    app.add_page(dates, route="/dates")
     app.add_page(literal, route="/literal")
     app.add_page(styled, route="/styled")
     app.add_page(theme, route="/theme")
@@ -3010,6 +3210,7 @@ def _console_problems(harness: AppHarness, page: Page, route: str) -> list[str]:
         "/navigation-menus",
         "/navigation-layout",
         "/navigation-timelines",
+        "/dates",
         "/literal",
         "/styled",
         "/theme",
@@ -3522,3 +3723,228 @@ def test_preferences_work_in_an_app(ui_app: AppHarness, page: Page):
     expect(page.locator("#ready")).to_have_text("ready")
     expect(preference).to_have_attribute("data-view", "grid")
     expect(page.locator("#feedback-view")).to_have_text("grid")
+
+
+def test_dates_and_times_work_in_an_app(ui_app: AppHarness, page: Page):
+    """The calendar, the date picker and the date and time inputs work in a real app.
+
+    UI SDK moves the focus with the keys and picks the dates; each value
+    reaches state as the ``datetime.date`` or ``datetime.time`` its handler
+    takes, and state's dates come back to the components as ISO strings.
+    """
+    assert ui_app.frontend_url is not None
+    page.goto(ui_app.frontend_url.rstrip("/") + "/dates")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+    # The selected date of state holds the tab stop; the arrow keys move the
+    # focus, Enter picks the day, and the handler gets a date and the reason.
+    calendar = page.locator("#calendar")
+    selected = calendar.get_by_role("gridcell", name="Friday, October 16, 2026")
+    expect(selected).to_have_attribute("aria-selected", "true")
+    expect(selected).to_have_attribute("tabindex", "0")
+    selected.focus()
+    page.keyboard.press("ArrowRight")
+    saturday = calendar.get_by_role("gridcell", name="Saturday, October 17, 2026")
+    expect(saturday).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#day")).to_have_text("date 2026-10-17")
+    expect(page.locator("#reason")).to_have_text("item-press")
+    expect(saturday).to_have_attribute("aria-selected", "true")
+    # Today is the one the calendar is given.
+    expect(calendar.locator("[aria-current=date]")).to_have_attribute(
+        "data-value", "2026-10-20"
+    )
+    # Next turns the month, which the handler hears; Page Down turns it
+    # again and keeps the focus on the same day of the month.
+    calendar.get_by_role("button", name="Next month").click()
+    expect(page.locator("#month")).to_have_text("2026-11")
+    expect(calendar.get_by_role("heading")).to_have_text("November 2026")
+    calendar.get_by_role("gridcell", name="Sunday, November 1, 2026").click()
+    expect(page.locator("#day")).to_have_text("date 2026-11-01")
+    page.keyboard.press("PageDown")
+    expect(page.locator("#month")).to_have_text("2026-12")
+    expect(
+        calendar.get_by_role("gridcell", name="Tuesday, December 1, 2026")
+    ).to_be_focused()
+
+    # A month bound to state turns when state does.
+    page.locator("#december").click()
+    expect(page.locator("#shown").get_by_role("heading")).to_have_text("December 2026")
+
+    # A range from two presses, in a calendar whose weeks start on Monday and
+    # whose days a function renders.
+    stay = page.locator("#stay")
+    expect(stay.get_by_role("columnheader").first).to_have_accessible_name("Monday")
+    stay.get_by_role("gridcell", name="Monday, October 12, 2026").click()
+    stay.get_by_role("gridcell", name="Thursday, October 15, 2026").click()
+    expect(page.locator("#stay-value")).to_have_text("2026-10-12,2026-10-15")
+    expect(stay.locator("[data-range-middle]")).to_have_count(2)
+    expect(stay.get_by_test_id("stay-day")).to_have_count(35)
+
+    # Two months side by side, named in German.
+    expect(page.locator("#german").get_by_role("heading")).to_have_text(
+        "Oktober\u2013November 2026"  # codespell:ignore
+    )
+    expect(page.locator("#german").get_by_role("grid")).to_have_count(2)
+
+    # A typed date is committed on Enter, in the format the hint describes.
+    due = page.locator("#due")
+    expect(page.locator("#due-hint")).to_have_text("MM/DD/YYYY")
+    field = due.get_by_role("textbox", name="Due date")
+    field.fill("10/18/2026")
+    field.press("Enter")
+    expect(page.locator("#due-value")).to_have_text("date 2026-10-18")
+    # The trigger opens the calendar on the chosen day; a picked day closes
+    # it, fills the input, and gives the focus back to the trigger.
+    trigger = due.locator("[data-slot=date-picker-trigger]")
+    trigger.click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    expect(
+        dialog.get_by_role("gridcell", name="Sunday, October 18, 2026")
+    ).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("Enter")
+    expect(dialog).to_be_hidden()
+    expect(page.locator("#due-value")).to_have_text("date 2026-10-19")
+    expect(field).to_have_value("10/19/2026")
+    expect(trigger).to_be_focused()
+    # Escape closes it as it opened, and Clear empties the value.
+    trigger.click()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    due.get_by_role("button", name="Clear date").click()
+    expect(page.locator("#due-value")).to_have_text("NoneType None")
+    expect(field).to_be_focused()
+
+    # A range picker given no parts has an input for each end.
+    expect(page.locator("#trip").get_by_role("textbox")).to_have_count(2)
+
+    # A date typed a part at a time, then stepped with the arrow keys.
+    born = page.get_by_role("group", name="Birthday")
+    born.get_by_role("spinbutton", name="month").click()
+    page.keyboard.type("11022026")
+    expect(page.locator("#born-value")).to_have_text("date 2026-11-02")
+    born.get_by_role("spinbutton", name="day").press("ArrowUp")
+    expect(page.locator("#born-value")).to_have_text("date 2026-11-03")
+
+    # A time of state shows on a 24-hour clock, and comes back as a time.
+    alarm = page.get_by_role("group", name="Alarm")
+    hour = alarm.get_by_role("spinbutton", name="hour")
+    expect(hour).to_have_value("09")
+    # Two steps in quick succession, while state is slow to answer: the value
+    # state sends back is recognized as one the input reported.
+    hour.press("ArrowUp")
+    hour.press("ArrowUp")
+    expect(page.locator("#alarm-value")).to_have_text("time 11:30:00")
+    expect(hour).to_have_value("11")
+    hour.press("Tab")
+    expect(alarm.get_by_role("spinbutton", name="minute")).to_be_focused()
+
+
+def test_dates_and_times_follow_the_theme(ui_app: AppHarness, page: Page):
+    """The days are the theme's colors, in light and in dark, and the inputs are text fields."""
+    assert ui_app.frontend_url is not None
+    page.goto(ui_app.frontend_url.rstrip("/") + "/dates")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+    def day(calendar: str, date: str) -> dict[str, str]:
+        """Read the colors and the size of a day.
+
+        Args:
+            calendar: The id of its calendar.
+            date: Its ISO date.
+
+        Returns:
+            Its computed color, background, width and height.
+        """
+        return page.locator(f"#{calendar} [data-value='{date}']").evaluate(
+            "(day) => { const style = getComputedStyle(day);"
+            " return { color: style.color, background: style.backgroundColor,"
+            " width: style.width, height: style.height }; }"
+        )
+
+    def box(selector: str) -> dict[str, str]:
+        """Read the colors, the height and the border of an input's box.
+
+        Args:
+            selector: Where the box is.
+
+        Returns:
+            Its computed color, background, height and box shadow.
+        """
+        return page.locator(selector).evaluate(
+            "(box) => { const style = getComputedStyle(box);"
+            " return { color: style.color, background: style.backgroundColor,"
+            " height: style.height, shadow: style.boxShadow }; }"
+        )
+
+    # The selected day is solid in the accent, the others gray text, both
+    # 32px squares, in light and in dark.
+    assert [
+        day("calendar", "2026-10-16"),
+        day("calendar", "2026-10-15"),
+        day("dark-calendar", "2026-10-16"),
+        day("dark-calendar", "2026-10-15"),
+    ] == [
+        {
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(62, 99, 221)",
+            "width": "32px",
+            "height": "32px",
+        },
+        {
+            "color": "rgb(28, 32, 36)",
+            "background": "rgba(0, 0, 0, 0)",
+            "width": "32px",
+            "height": "32px",
+        },
+        {
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(62, 99, 221)",
+            "width": "32px",
+            "height": "32px",
+        },
+        {
+            "color": "rgb(237, 238, 240)",
+            "background": "rgba(0, 0, 0, 0)",
+            "width": "32px",
+            "height": "32px",
+        },
+    ]
+    # Today, once selected, is the selected day's colors.
+    page.locator("#calendar [data-value='2026-10-20']").click()
+    expect(page.locator("#day")).to_have_text("date 2026-10-20")
+    page.mouse.move(0, 0)
+    assert day("calendar", "2026-10-20") == {
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(62, 99, 221)",
+        "width": "32px",
+        "height": "32px",
+    }
+    # The date input is the box of a text field, in light and in dark.
+    assert [
+        box("#born"),
+        box("#dark-input"),
+        box("#due [data-slot=date-picker-input]"),
+    ] == [
+        {
+            "color": "rgb(28, 32, 36)",
+            "background": "rgba(255, 255, 255, 0.85)",
+            "height": "32px",
+            "shadow": "rgba(0, 0, 47, 0.15) 0px 0px 0px 1px inset",
+        },
+        {
+            "color": "rgb(237, 238, 240)",
+            "background": "rgba(0, 0, 0, 0.25)",
+            "height": "32px",
+            "shadow": "rgba(214, 235, 253, 0.19) 0px 0px 0px 1px inset",
+        },
+        # The input of a date picker fills its field, inside the border.
+        {
+            "color": "rgb(28, 32, 36)",
+            "background": "rgba(0, 0, 0, 0)",
+            "height": "30px",
+            "shadow": "none",
+        },
+    ]
