@@ -117,7 +117,7 @@ def test_command_parts(ui_plugin: UIPlugin):
     assert tree(component.render()) == (
         "UISDKCommand",
         [
-            'className:sx_d7e4ae1510_c + " " + reflexUIClasses_01ac7ed29f',
+            'className:sx_34afe351c6_c + " " + reflexUIClasses_01ac7ed29f',
             'defaultPages:["theme"]',
             'filter:"contains"',
             "loop:true",
@@ -140,8 +140,8 @@ def test_command_parts(ui_plugin: UIPlugin):
                 ],
                 [],
             ),
-            ("UISDKCommandStatus", ["className:sx_eef3603cb4_c"], ['"Loading"']),
-            ("UISDKCommandEmpty", ["className:sx_eef3603cb4_c"], ['"None"']),
+            ("UISDKCommandStatus", ["className:sx_bb6b05c97f_c"], ['"Loading"']),
+            ("UISDKCommandEmpty", ["className:sx_bb6b05c97f_c"], ['"None"']),
             (
                 "UISDKCommandList",
                 ["className:sx_aa3ed26755_c"],
@@ -156,13 +156,13 @@ def test_command_parts(ui_plugin: UIPlugin):
                                 [
                                     (
                                         "UISDKCommandGroupLabel",
-                                        ["className:sx_b3a771bb97_c"],
+                                        ["className:sx_30c4b7ab3d_c"],
                                         ['"G"'],
                                     ),
                                     (
                                         "UISDKCommandItem",
                                         [
-                                            "className:sx_45a493f110_c",
+                                            "className:sx_df424457f1_c",
                                             'keywords:["me"]',
                                             'label:"Profile"',
                                             'shortcut:"mod+p"',
@@ -184,7 +184,7 @@ def test_command_parts(ui_plugin: UIPlugin):
                                     (
                                         "UISDKCommandItem",
                                         [
-                                            "className:sx_45a493f110_c",
+                                            "className:sx_df424457f1_c",
                                             "disabled:true",
                                             'page:"theme"',
                                             'value:"t"',
@@ -195,7 +195,7 @@ def test_command_parts(ui_plugin: UIPlugin):
                             ),
                             (
                                 "UISDKCommandSeparator",
-                                ["className:sx_b1fc53caa1_c"],
+                                ["className:sx_0ba0c2248f_c"],
                                 [],
                             ),
                         ],
@@ -206,7 +206,7 @@ def test_command_parts(ui_plugin: UIPlugin):
                         [
                             (
                                 "UISDKCommandItem",
-                                ["className:sx_45a493f110_c", 'value:"dark"'],
+                                ["className:sx_df424457f1_c", 'value:"dark"'],
                                 ['"Dark"'],
                             )
                         ],
@@ -239,7 +239,7 @@ def test_command_of_a_list(ui_plugin: UIPlugin):
         return (
             "UISDKCommandItem",
             [
-                "className:sx_45a493f110_c",
+                "className:sx_df424457f1_c",
                 f'label:"{label}"',
                 *props,
                 f'value:"{value}"',
@@ -250,7 +250,7 @@ def test_command_of_a_list(ui_plugin: UIPlugin):
     assert tree(component.render()) == (
         "UISDKCommand",
         [
-            "className:sx_5d82918bc1_c",
+            "className:sx_e620eab538_c",
             "onAction:" + _handler("run", '{ ["value"] : _ev_0 }', "_ev_0"),
         ],
         [
@@ -265,7 +265,7 @@ def test_command_of_a_list(ui_plugin: UIPlugin):
             ),
             (
                 "UISDKCommandEmpty",
-                ["className:sx_eef3603cb4_c"],
+                ["className:sx_bb6b05c97f_c"],
                 ['"No results found."'],
             ),
             (
@@ -278,14 +278,14 @@ def test_command_of_a_list(ui_plugin: UIPlugin):
                         [
                             (
                                 "UISDKCommandGroupLabel",
-                                ["className:sx_b3a771bb97_c"],
+                                ["className:sx_30c4b7ab3d_c"],
                                 ['"Settings"'],
                             ),
                             item("profile", "Profile", 'shortcut:"mod+p"'),
                             item("Billing", "Billing"),
                         ],
                     ),
-                    ("UISDKCommandSeparator", ["className:sx_b1fc53caa1_c"], []),
+                    ("UISDKCommandSeparator", ["className:sx_0ba0c2248f_c"], []),
                     item("Logout", "Logout"),
                 ],
             ),
@@ -337,7 +337,7 @@ def test_command_of_a_list_of_dicts_in_state(ui_plugin: UIPlugin):
     assert item == (
         "UISDKCommandItem",
         [
-            "className:sx_45a493f110_c",
+            "className:sx_df424457f1_c",
             'disabled:item_rx_state_?.["disabled"]',
             f"key:{KEY}",
             'keywords:item_rx_state_?.["keywords"]',

@@ -13,7 +13,25 @@ from typing import Any
 
 from reflex_components_ui import tokens
 from reflex_components_ui.style import ComponentStyles, CompoundStyle, unchecked
+from reflex_components_ui.styles.listing import (
+    ListVars,
+    list_item,
+    list_label,
+    list_popup,
+    list_row,
+    list_separator,
+    list_size,
+)
 from reflex_components_ui.styles.popup import POPUP, placed
+from reflex_components_ui.styles.text_field import (
+    FOCUS_COLOR,
+    INPUT_OFF,
+    INPUT_RESET,
+    PLACEHOLDER,
+    SELECTION,
+)
+from reflex_components_ui.styles.text_field import FOCUSED as FIELD_FOCUSED
+from reflex_components_ui.styles.text_field import VARIANTS as TEXT_FIELD_VARIANTS
 from reflex_components_ui.tokens import Step9
 
 accent, gray, black = tokens.accent, tokens.gray, tokens.black
@@ -23,12 +41,13 @@ _FIELD_HEIGHT = "--rx-field-height"
 _FIELD_PADDING = "--rx-field-padding"
 _FIELD_ICON = "--rx-field-icon-size"
 _FIELD_COLOR = "--rx-field-placeholder-color"
+_FIELD_OPACITY = "--rx-field-placeholder-opacity"
 
 # What a list hands its items.
 _PADDING = "--rx-list-padding"
 _ITEM_HEIGHT = "--rx-list-item-height"
 _INDENT = "--rx-list-item-indent"
-_END = "--rx-list-item-end"
+_SEPARATOR = "--rx-list-separator-margin-right"
 _FONT_SIZE = "--rx-list-font-size"
 _LINE_HEIGHT = "--rx-list-line-height"
 _LETTER_SPACING = "--rx-list-letter-spacing"
@@ -47,15 +66,8 @@ _DISABLED = "[data-disabled]"
 _HIGHLIGHTED = "[data-highlighted]"
 _SELECTED_STATE = "[data-selected]"
 _FOCUS = ":focus-visible"
-# A field that holds the focus, or whose input does.
+# A list that holds the focus on one of its options.
 _FOCUSED = ":focus-within"
-
-# The sunken box of a classic text field.
-_CLASSIC_SHADOW = (
-    f"inset 0 0 0 1px {gray.a[5]}, inset 0 1.5px 2px 0 {gray.a[2]}, "
-    f"inset 0 1.5px 2px 0 {black.a[2]}"
-)
-
 _FIELD_SIZES: dict[str, tuple[str, str, Step9, str, str]] = {
     "1": (tokens.space[5], tokens.space[1], 1, tokens.radius[2], "14px"),
     "2": (tokens.space[6], tokens.space[2], 2, tokens.radius[2], "15px"),
@@ -91,30 +103,16 @@ def _field_size(
     }
 
 
+# The look of each variant: a text field's, its fill, border and focus ring,
+# which follow the state of the input inside, and the placeholder of that
+# input, which the box hands it.
 _FIELD_VARIANTS: dict[str, Any] = {
-    "surface": {
-        "color": gray[12],
-        _FIELD_COLOR: gray.a[10],
-        "background_color": {"default": tokens.color.surface, _DISABLED: gray.a[2]},
-        "box_shadow": {
-            "default": f"inset 0 0 0 1px {gray.a[7]}",
-            _DISABLED: f"inset 0 0 0 1px {gray.a[6]}",
-        },
-        "outline_color": {_FOCUSED: tokens.focus[8]},
-    },
-    "classic": {
-        "color": gray[12],
-        _FIELD_COLOR: gray.a[10],
-        "background_color": {"default": tokens.color.surface, _DISABLED: gray.a[2]},
-        "box_shadow": _CLASSIC_SHADOW,
-        "outline_color": {_FOCUSED: tokens.focus[8]},
-    },
-    "soft": {
-        "color": accent[12],
-        _FIELD_COLOR: accent[12],
-        "background_color": {"default": accent.a[3], _DISABLED: gray.a[3]},
-        "outline_color": {_FOCUSED: accent[8]},
-    },
+    variant: unchecked({
+        **style,
+        _FIELD_COLOR: PLACEHOLDER[variant]["color"],
+        _FIELD_OPACITY: PLACEHOLDER[variant]["opacity"]["default"],
+    })
+    for variant, style in TEXT_FIELD_VARIANTS.items()
 }
 
 # The box of a combobox or an autocomplete: the look of a text field, around
@@ -132,17 +130,19 @@ FIELD: ComponentStyles = {
         "font_style": "normal",
         "text_align": "start",
         "cursor": {"default": "text", _DISABLED: tokens.cursor.disabled},
-        "outline_style": {"default": "none", _FOCUSED: "solid"},
-        "outline_width": {"default": "medium", _FOCUSED: "2px"},
-        "outline_offset": {"default": "0", _FOCUSED: "-1px"},
+        FIELD_FOCUSED: {
+            "outline_width": "2px",
+            "outline_style": "solid",
+            "outline_color": f"var({FOCUS_COLOR})",
+            "outline_offset": "-1px",
+        },
+        "_selection": {"background_color": f"var({SELECTION})"},
     }),
     "variants": {
         "size": {
             size: unchecked(_field_size(*args)) for size, args in _FIELD_SIZES.items()
         },
-        "variant": {
-            variant: unchecked(style) for variant, style in _FIELD_VARIANTS.items()
-        },
+        "variant": _FIELD_VARIANTS,
     },
     "defaults": {"size": "2", "variant": "surface"},
 }
@@ -158,31 +158,25 @@ CHIPS: ComponentStyles = {
     }),
 }
 
-# The input of a field: no box of its own, the field draws it.
+# The input of a field: no box of its own, the field draws it, and the text
+# of a text field's input.
 FIELD_INPUT: ComponentStyles = {
     "base": unchecked({
-        "appearance": "none",
+        **INPUT_RESET,
+        **INPUT_OFF,
         "flex_grow": 1,
         "flex_shrink": 1,
         "flex_basis": "4em",
         "min_width": "0",
-        "box_sizing": "border-box",
         "height": f"var({_FIELD_HEIGHT}, {tokens.space[6]})",
-        "margin": "0",
         "padding": "0",
-        "border_width": "0",
-        "border_style": "none",
-        "background_color": "transparent",
-        "font_family": "inherit",
-        "font_size": "inherit",
-        "font_weight": "inherit",
-        "line_height": "inherit",
-        "letter_spacing": "inherit",
-        "color": "inherit",
         "text_align": "inherit",
-        "outline_style": "none",
-        "cursor": {"default": "text", ":disabled": tokens.cursor.disabled},
-        "_placeholder": {"color": f"var({_FIELD_COLOR}, {gray.a[10]})", "opacity": 1},
+        "white_space": "nowrap",
+        "_placeholder": {
+            "color": f"var({_FIELD_COLOR}, {gray.a[10]})",
+            "opacity": f"var({_FIELD_OPACITY}, 1)",
+        },
+        "_selection": {"background_color": f"var({SELECTION})"},
     }),
 }
 
@@ -229,84 +223,48 @@ FIELD_BUTTON: ComponentStyles = {
     },
 }
 
-_CONTENT_SIZES: dict[str, tuple[str, str, str, Step9, Step9, str, str, str]] = {
-    # padding, item height, indent, step, label step, radius, item radius, check
-    "1": (
-        tokens.space[1],
-        tokens.space[5],
-        f"calc({tokens.space[5]} / 1.2)",
-        1,
-        1,
-        tokens.radius[3],
-        tokens.radius[1],
-        "8px",
-    ),
-    "2": (
-        tokens.space[2],
-        tokens.space[6],
-        tokens.space[5],
-        2,
-        2,
-        tokens.radius[4],
-        tokens.radius[2],
-        "10px",
-    ),
-    "3": (
-        tokens.space[2],
-        tokens.space[7],
-        tokens.space[6],
-        3,
-        2,
-        tokens.radius[4],
-        tokens.radius[2],
-        "10px",
-    ),
-}
+# The properties a list hands its items, named for the collections.
+_LIST = ListVars(
+    padding=_PADDING,
+    item_height=_ITEM_HEIGHT,
+    indicator=_INDENT,
+    separator=_SEPARATOR,
+    font_size=_FONT_SIZE,
+    line_height=_LINE_HEIGHT,
+    letter_spacing=_LETTER_SPACING,
+    label_size=_LABEL_SIZE,
+    label_spacing=_LABEL_SPACING,
+    item_radius=_ITEM_RADIUS,
+    check=_CHECK,
+    mark=_MARK,
+    mark_color=_MARK_COLOR,
+)
 
-
-def _list_size(
-    padding: str,
-    height: str,
-    indent: str,
-    step: Step9,
-    label_step: Step9,
-    radius: str,
-    item_radius: str,
-    check: str,
-) -> dict[str, Any]:
-    """Make the styles of a list of one size, which it hands its items.
-
-    Args:
-        padding: The room around its items.
-        height: The height of an item.
-        indent: The room before the text of an item, for its check.
-        step: The step of the type scale of an item.
-        label_step: The one of the label of a group.
-        radius: The radius of the corners of the list.
-        item_radius: The radius of the corners of an item.
-        check: The side of the check of a selected item.
-
-    Returns:
-        The styles.
-    """
-    return {
-        _PADDING: padding,
-        _ITEM_HEIGHT: height,
-        _INDENT: indent,
-        _END: indent,
-        "border_radius": radius,
-        _FONT_SIZE: tokens.font_size[step],
-        _LINE_HEIGHT: tokens.line_height[label_step],
-        _LETTER_SPACING: tokens.letter_spacing[step],
-        _LABEL_SIZE: tokens.font_size[label_step],
-        _LABEL_SPACING: tokens.letter_spacing[label_step],
-        _ITEM_RADIUS: item_radius,
-        _CHECK: f"calc({check} * {tokens.scaling})",
-    }
-
-
+# The sizes of a list, as Radix Themes sizes the list of a select.
+_LARGE = (
+    tokens.space[2],
+    tokens.space[6],
+    tokens.space[5],
+    tokens.space[3],
+    tokens.radius[4],
+)
 _LIST_SIZES = {
-    size: unchecked(_list_size(*args)) for size, args in _CONTENT_SIZES.items()
+    "1": unchecked(
+        list_size(
+            _LIST,
+            tokens.space[1],
+            tokens.space[5],
+            f"calc({tokens.space[5]} / 1.2)",
+            tokens.space[2],
+            tokens.radius[3],
+            1,
+            1,
+            tokens.radius[1],
+            "8px",
+        )
+    ),
+    "2": unchecked(list_size(_LIST, *_LARGE, 2, 2, tokens.radius[2], "10px")),
+    "3": unchecked(list_size(_LIST, *_LARGE, 3, 2, tokens.radius[2], "10px")),
 }
 
 # How the item the keys are on is marked: in solid accent, or softly.
@@ -343,17 +301,10 @@ _LIST_TEXT: dict[str, Any] = {
 # The popup of a combobox or an autocomplete: the list of a select.
 LIST_CONTENT: ComponentStyles = placed({
     "base": unchecked({
-        **POPUP,
-        **_LIST_TEXT,
-        "background_color": tokens.color.panel_solid,
-        "box_shadow": tokens.shadow[5],
+        **list_popup(_LIST, POPUP),
+        # No wider than the viewport, beside a field as wide as it.
         "min_width": "min(var(--anchor-width), calc(100vw - 20px))",
-        "outline_style": "none",
-        "padding": f"var({_PADDING})",
-        "overflow_y": "auto",
         "overscroll_behavior": "contain",
-        "scrollbar_width": "thin",
-        "scrollbar_color": f"{gray.a[8]} transparent",
     }),
     "variants": {"size": _LIST_SIZES, "variant": _LIST_VARIANTS},
     "defaults": {"size": "2", "variant": "solid"},
@@ -403,7 +354,7 @@ LISTBOX: ComponentStyles = {
             }),
             "classic": unchecked({
                 "background_color": tokens.color.surface,
-                "box_shadow": _CLASSIC_SHADOW,
+                "box_shadow": tokens.shadow[1],
                 _MARK: accent[9],
                 _MARK_COLOR: accent.contrast,
                 _MARK_SECONDARY: accent.contrast,
@@ -530,43 +481,35 @@ COMMAND_LIST: ComponentStyles = {
     }),
 }
 
-_ROW: dict[str, Any] = {
-    "display": "flex",
-    "align_items": "center",
-    "gap": tokens.space[2],
-    "box_sizing": "border-box",
-    "min_height": f"var({_ITEM_HEIGHT})",
-    "padding_left": f"var({_INDENT})",
-    "padding_right": f"var({_END})",
-    "user_select": "none",
-    "font_size": f"var({_FONT_SIZE})",
-    "line_height": f"var({_LINE_HEIGHT})",
-    "letter_spacing": f"var({_LETTER_SPACING})",
-}
+# A row of a list, with room between its icon, its text and its shortcut.
+_ROW: dict[str, Any] = {**list_row(_LIST), "gap": tokens.space[2]}
 
-# What an item of a list draws while it is highlighted, by the keys or the
-# pointer, and while it is disabled.
-_ITEM_STATES: dict[str, Any] = {
-    "position": "relative",
-    "outline_style": "none",
-    "scroll_margin_top": f"var({_PADDING})",
-    "scroll_margin_bottom": f"var({_PADDING})",
-    "border_radius": f"var({_ITEM_RADIUS})",
-    "cursor": {"default": tokens.cursor.menu_item, _DISABLED: "default"},
-    "color": {
-        "default": "inherit",
+
+def _item() -> dict[str, Any]:
+    """Make the styles of an item of a list, in the look of an option of a select.
+
+    Returns:
+        The styles: an item is marked while it is highlighted, by the keys
+        or the pointer, and, in a list that says it, while it is selected.
+    """
+    style = {**list_item(_LIST, _HIGHLIGHTED, _DISABLED), "gap": tokens.space[2]}
+    color, fill = style["color"], style["background_color"]
+    # Selected first: the highlight is written over it.
+    style["color"] = {
+        "default": color["default"],
         _SELECTED_STATE: f"var({_SELECTED_COLOR}, inherit)",
-        _HIGHLIGHTED: f"var({_MARK_COLOR}, inherit)",
-        _DISABLED: gray.a[8],
-    },
-    "background_color": {
+        _HIGHLIGHTED: color[_HIGHLIGHTED],
+        _DISABLED: color[_DISABLED],
+    }
+    style["background_color"] = {
         _SELECTED_STATE: f"var({_SELECTED}, transparent)",
-        _HIGHLIGHTED: f"var({_MARK})",
-    },
-}
+        **fill,
+    }
+    return style
+
 
 # An item of a list: its check, if it has one, sits in the room before its text.
-ITEM: ComponentStyles = {"base": unchecked({**_ROW, **_ITEM_STATES})}
+ITEM: ComponentStyles = {"base": unchecked(_item())}
 
 # The check of a selected item, in the room before its text, and the dash
 # of an option that selects all while only some are.
@@ -685,30 +628,14 @@ SHORTCUT: ComponentStyles = {
 }
 
 # The label of a group of items.
-GROUP_LABEL: ComponentStyles = {
-    "base": unchecked({
-        **_ROW,
-        "font_size": f"var({_LABEL_SIZE})",
-        "letter_spacing": f"var({_LABEL_SPACING})",
-        "color": gray.a[10],
-        "cursor": "default",
-    }),
-}
+GROUP_LABEL: ComponentStyles = {"base": unchecked(list_label(_LIST))}
 
 GROUP: ComponentStyles = {
     "base": unchecked({"display": "flex", "flex_direction": "column"}),
 }
 
 SEPARATOR: ComponentStyles = {
-    "base": unchecked({
-        "height": "1px",
-        "flex_shrink": 0,
-        "margin_top": tokens.space[2],
-        "margin_bottom": tokens.space[2],
-        "margin_left": f"var({_INDENT})",
-        "margin_right": f"var({_END})",
-        "background_color": gray.a[6],
-    }),
+    "base": unchecked({**list_separator(_LIST), "flex_shrink": 0}),
 }
 
 # A message in a list: nothing matches, or how many do, or that more load.
@@ -718,7 +645,7 @@ MESSAGE: ComponentStyles = {
         "padding_top": tokens.space[2],
         "padding_bottom": tokens.space[2],
         "padding_left": f"var({_INDENT})",
-        "padding_right": f"var({_END})",
+        "padding_right": f"var({_INDENT})",
         "font_size": f"var({_FONT_SIZE})",
         "line_height": f"var({_LINE_HEIGHT})",
         "letter_spacing": f"var({_LETTER_SPACING})",
@@ -829,14 +756,14 @@ TREE: ComponentStyles = {
     "variants": {
         "size": {
             size: unchecked({
-                **_list_size(*args),
+                **_LIST_SIZES[size],
                 _TREE_INDENT: indent,
                 "border_radius": "0",
             })
-            for (size, args), indent in zip(
-                _CONTENT_SIZES.items(),
-                (tokens.space[3], tokens.space[4], tokens.space[5]),
-                strict=True,
+            for size, indent in (
+                ("1", tokens.space[3]),
+                ("2", tokens.space[4]),
+                ("3", tokens.space[5]),
             )
         },
         "variant": {

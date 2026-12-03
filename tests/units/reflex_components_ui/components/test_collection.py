@@ -36,7 +36,7 @@ def test_a_function_of_no_state_and_a_list_of_children(ui_plugin: UIPlugin):
         "UISDKComboboxStatus",
         [
             'children:((combobox_status_state) => (jsx(Fragment, ({}), "Loading", " results")))',
-            "className:sx_eef3603cb4_c",
+            "className:sx_bb6b05c97f_c",
         ],
         [],
     )

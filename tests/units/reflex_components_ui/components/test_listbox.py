@@ -74,7 +74,7 @@ def test_listbox_parts(ui_plugin: UIPlugin):
         [
             'activation:"automatic"',
             '"aria-label":"Fruit"',
-            "className:sx_058d8e3574_c",
+            "className:sx_6a8e445718_c",
             "deselectable:true",
             "keepInView:false",
             "loop:true",
@@ -102,11 +102,11 @@ def test_listbox_parts(ui_plugin: UIPlugin):
                 "UISDKListboxGroup",
                 ["className:sx_9cfc0d1672_c"],
                 [
-                    ("UISDKListboxGroupLabel", ["className:sx_b3a771bb97_c"], ['"G"']),
+                    ("UISDKListboxGroupLabel", ["className:sx_30c4b7ab3d_c"], ['"G"']),
                     (
                         "UISDKListboxItem",
                         [
-                            "className:sx_45a493f110_c",
+                            "className:sx_df424457f1_c",
                             "index:0",
                             'label:"Apple"',
                             'value:"a"',
@@ -123,7 +123,7 @@ def test_listbox_parts(ui_plugin: UIPlugin):
                     ),
                     (
                         "UISDKListboxItem",
-                        ["className:sx_45a493f110_c", "disabled:true", 'value:"b"'],
+                        ["className:sx_df424457f1_c", "disabled:true", 'value:"b"'],
                         [
                             '"Banana"',
                             (
@@ -135,7 +135,7 @@ def test_listbox_parts(ui_plugin: UIPlugin):
                     ),
                 ],
             ),
-            ("UISDKListboxSeparator", ["className:sx_b1fc53caa1_c"], []),
+            ("UISDKListboxSeparator", ["className:sx_0ba0c2248f_c"], []),
         ],
     )
 
@@ -151,17 +151,17 @@ def test_listbox_of_a_list(ui_plugin: UIPlugin):
     )
     assert tree(component.render()) == (
         "UISDKListbox",
-        ['"aria-label":"Fruit"', "className:sx_f6e10433ef_c"],
+        ['"aria-label":"Fruit"', "className:sx_18815d1848_c"],
         [
             (
                 "UISDKListboxItem",
-                ["className:sx_45a493f110_c", 'label:"Apple"', 'value:"Apple"'],
+                ["className:sx_df424457f1_c", 'label:"Apple"', 'value:"Apple"'],
                 [CHECK, '"Apple"'],
             ),
             (
                 "UISDKListboxItem",
                 [
-                    "className:sx_45a493f110_c",
+                    "className:sx_df424457f1_c",
                     "disabled:true",
                     'label:"Banana"',
                     'value:"b"',
@@ -195,7 +195,7 @@ def test_listbox_of_a_list_of_dicts_in_state(ui_plugin: UIPlugin):
     assert item == (
         "UISDKListboxItem",
         [
-            "className:sx_45a493f110_c",
+            "className:sx_df424457f1_c",
             'disabled:item_rx_state_?.["disabled"]',
             f"key:{KEY}",
             f"label:{label}",

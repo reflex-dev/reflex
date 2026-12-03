@@ -42,7 +42,7 @@ CHECKBOX = (
     [("svg",), ("svg",)],
 )
 ITEM = "className:sx_fe4b01f5a3_c"
-LABEL = "className:sx_04cd6c3fd0_c"
+LABEL = "className:sx_11101172bb_c"
 
 # The keys of the items of a Var, from the bytecode of their render function.
 ITEM_KEY = "index_ab6f373d36fdb3acfeb1f105e97bc6ad"
@@ -107,7 +107,7 @@ def test_tree_parts(ui_plugin: UIPlugin):
             '"aria-label":"Files"',
             'checkStrategy:"trunk"',
             "checkable:true",
-            "className:sx_828825b893_c",
+            "className:sx_7e03236a72_c",
             'current:"docs"',
             'defaultExpanded:["app"]',
             "expandOnPress:false",
@@ -217,7 +217,7 @@ def test_tree_of_data(ui_plugin: UIPlugin):
         "UISDKTree",
         [
             '"aria-label":"Files"',
-            "className:sx_836cb5ca1d_c",
+            "className:sx_9bc66b2c3a_c",
             (
                 'items:[({ ["value"] : "app", ["label"] : "app", ["children"] : [({ ["value"] : '
                 '"a/p", ["label"] : "p" })] }), ({ ["value"] : "lazy", ["label"] : "lazy", '
@@ -362,7 +362,7 @@ def test_tree_of_state(ui_plugin: UIPlugin):
         [
             '"aria-label":"Files"',
             "checkable:true",
-            "className:sx_836cb5ca1d_c",
+            "className:sx_9bc66b2c3a_c",
             f"items:reflex___state____state__{STATE}.files_rx_state_",
         ],
         [("", [], [item("item", ITEM_KEY, group)])],

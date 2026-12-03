@@ -45,7 +45,7 @@ ITEM_TEXT = ("UISDKAutocompleteItemText", [MARKED, "className:sx_d506e70f4a_c"],
 
 CONTENT_PROPS = [
     'align:"start"',
-    "className:sx_301780da50_c",
+    "className:sx_7b4b4be279_c",
     "collisionPadding:10",
     'side:"bottom"',
     "sideOffset:4",
@@ -94,11 +94,11 @@ def test_autocomplete_parts(ui_plugin: UIPlugin):
             ("UISDKAutocompleteLabel", ["className:sx_b3e4b4ff1d_c"], ['"Fruit"']),
             (
                 '"div"',
-                ["className:sx_df34a06a8b_c", '"data-slot":"autocomplete-control"'],
+                ["className:sx_a9f83515ed_c", '"data-slot":"autocomplete-control"'],
                 [
                     (
                         "UISDKAutocompleteInput",
-                        ["className:sx_668970aed1_c", 'placeholder:"Type"'],
+                        ["className:sx_17ce9d495a_c", 'placeholder:"Type"'],
                         [],
                     ),
                     (
@@ -122,10 +122,10 @@ def test_autocomplete_parts(ui_plugin: UIPlugin):
                 CONTENT_PROPS,
                 [
                     ("UISDKAutocompleteArrow", ["className:sx_743bf2791e_c"], []),
-                    ("UISDKAutocompleteStatus", ["className:sx_eef3603cb4_c"], ['"2"']),
+                    ("UISDKAutocompleteStatus", ["className:sx_bb6b05c97f_c"], ['"2"']),
                     (
                         "UISDKAutocompleteEmpty",
-                        ["className:sx_eef3603cb4_c"],
+                        ["className:sx_bb6b05c97f_c"],
                         ['"None"'],
                     ),
                     (
@@ -138,13 +138,13 @@ def test_autocomplete_parts(ui_plugin: UIPlugin):
                                 [
                                     (
                                         "UISDKAutocompleteGroupLabel",
-                                        ["className:sx_b3a771bb97_c"],
+                                        ["className:sx_30c4b7ab3d_c"],
                                         ['"G"'],
                                     ),
                                     (
                                         "UISDKAutocompleteItem",
                                         [
-                                            "className:sx_45a493f110_c",
+                                            "className:sx_df424457f1_c",
                                             'label:"Apple"',
                                             'value:"a"',
                                         ],
@@ -160,7 +160,7 @@ def test_autocomplete_parts(ui_plugin: UIPlugin):
                                     (
                                         "UISDKAutocompleteItem",
                                         [
-                                            "className:sx_45a493f110_c",
+                                            "className:sx_df424457f1_c",
                                             "disabled:true",
                                             'value:"b"',
                                         ],
@@ -170,7 +170,7 @@ def test_autocomplete_parts(ui_plugin: UIPlugin):
                             ),
                             (
                                 "UISDKAutocompleteSeparator",
-                                ["className:sx_b1fc53caa1_c"],
+                                ["className:sx_0ba0c2248f_c"],
                                 [],
                             ),
                         ],
@@ -214,11 +214,11 @@ def test_autocomplete_of_a_list(ui_plugin: UIPlugin):
             ("UISDKAutocompleteLabel", ["className:sx_b3e4b4ff1d_c"], ['"Fruit"']),
             (
                 '"div"',
-                ["className:sx_df34a06a8b_c", '"data-slot":"autocomplete-control"'],
+                ["className:sx_a9f83515ed_c", '"data-slot":"autocomplete-control"'],
                 [
                     (
                         "UISDKAutocompleteInput",
-                        ["className:sx_668970aed1_c", 'placeholder:"Type"'],
+                        ["className:sx_17ce9d495a_c", 'placeholder:"Type"'],
                         [],
                     ),
                     (
@@ -234,7 +234,7 @@ def test_autocomplete_of_a_list(ui_plugin: UIPlugin):
                 [
                     (
                         "UISDKAutocompleteEmpty",
-                        ["className:sx_eef3603cb4_c"],
+                        ["className:sx_bb6b05c97f_c"],
                         ['"None"'],
                     ),
                     (
@@ -244,7 +244,7 @@ def test_autocomplete_of_a_list(ui_plugin: UIPlugin):
                             (
                                 "UISDKAutocompleteItem",
                                 [
-                                    "className:sx_45a493f110_c",
+                                    "className:sx_df424457f1_c",
                                     f'label:"{fruit}"',
                                     f'value:"{fruit}"',
                                 ],

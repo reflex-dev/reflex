@@ -1,7 +1,7 @@
 """Tests for reflex_components_ui.components.combobox."""
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from reflex_base.utils.imports import ImportVar
@@ -110,9 +110,9 @@ ITEM_TEXT = ("UISDKComboboxItemText", [MARKED, "className:sx_d506e70f4a_c"], [])
 
 CONTROL = (
     '"div"',
-    ["className:sx_df34a06a8b_c", '"data-slot":"combobox-control"'],
+    ["className:sx_a9f83515ed_c", '"data-slot":"combobox-control"'],
     [
-        ("UISDKComboboxInput", ["className:sx_668970aed1_c"], []),
+        ("UISDKComboboxInput", ["className:sx_17ce9d495a_c"], []),
         (
             "UISDKComboboxClear",
             ['"aria-label":"Clear"', "className:sx_e9d6b49227_c"],
@@ -129,13 +129,13 @@ CONTROL = (
 # Where Radix Themes places the list of a select, and the look of the list.
 CONTENT_PROPS = [
     'align:"start"',
-    "className:sx_301780da50_c",
+    "className:sx_7b4b4be279_c",
     "collisionPadding:10",
     'side:"bottom"',
     "sideOffset:4",
 ]
 
-EMPTY = ("UISDKComboboxEmpty", ["className:sx_eef3603cb4_c"], ['"No results found."'])
+EMPTY = ("UISDKComboboxEmpty", ["className:sx_bb6b05c97f_c"], ['"No results found."'])
 
 
 def _handler(name: str, payload: str, args: str, actions: str = "({  })") -> str:
@@ -223,12 +223,12 @@ def test_combobox_parts(ui_plugin: UIPlugin):
             ("UISDKComboboxLabel", ["className:sx_b3e4b4ff1d_c"], ['"Fruit"']),
             (
                 '"div"',
-                ["className:sx_df34a06a8b_c", '"data-slot":"combobox-control"'],
+                ["className:sx_a9f83515ed_c", '"data-slot":"combobox-control"'],
                 [
                     ("UISDKComboboxValueIcon", ["className:sx_002f53fcda_c"], []),
                     (
                         "UISDKComboboxInput",
-                        ["className:sx_668970aed1_c", 'placeholder:"Pick"'],
+                        ["className:sx_17ce9d495a_c", 'placeholder:"Pick"'],
                         [],
                     ),
                     *CONTROL[2][1:],
@@ -241,7 +241,7 @@ def test_combobox_parts(ui_plugin: UIPlugin):
                     "alignOffset:2",
                     'anchor:"#field"',
                     "arrowPadding:6",
-                    "className:sx_99d8b324b0_c",
+                    "className:sx_700f3a37d4_c",
                     "collisionPadding:4",
                     "keepMounted:true",
                     'side:"top"',
@@ -251,12 +251,12 @@ def test_combobox_parts(ui_plugin: UIPlugin):
                     ("UISDKComboboxArrow", ["className:sx_743bf2791e_c"], []),
                     (
                         "UISDKComboboxStatus",
-                        ["className:sx_eef3603cb4_c"],
+                        ["className:sx_bb6b05c97f_c"],
                         ['"2 results"'],
                     ),
                     (
                         "UISDKComboboxEmpty",
-                        ["className:sx_eef3603cb4_c"],
+                        ["className:sx_bb6b05c97f_c"],
                         ['"Nothing"'],
                     ),
                     (
@@ -269,13 +269,13 @@ def test_combobox_parts(ui_plugin: UIPlugin):
                                 [
                                     (
                                         "UISDKComboboxGroupLabel",
-                                        ["className:sx_b3a771bb97_c"],
+                                        ["className:sx_30c4b7ab3d_c"],
                                         ['"Fruit"'],
                                     ),
                                     (
                                         "UISDKComboboxItem",
                                         [
-                                            "className:sx_45a493f110_c",
+                                            "className:sx_df424457f1_c",
                                             'keywords:["red"]',
                                             'label:"Apple"',
                                             'value:"a"',
@@ -296,7 +296,7 @@ def test_combobox_parts(ui_plugin: UIPlugin):
                                     (
                                         "UISDKComboboxItem",
                                         [
-                                            "className:sx_45a493f110_c",
+                                            "className:sx_df424457f1_c",
                                             "disabled:true",
                                             "index:1",
                                             'value:"b"',
@@ -317,12 +317,12 @@ def test_combobox_parts(ui_plugin: UIPlugin):
                             ),
                             (
                                 "UISDKComboboxSeparator",
-                                ["className:sx_b1fc53caa1_c"],
+                                ["className:sx_0ba0c2248f_c"],
                                 [],
                             ),
                             (
                                 "UISDKComboboxSelectAll",
-                                ["className:sx_45a493f110_c"],
+                                ["className:sx_df424457f1_c"],
                                 [
                                     (
                                         '"span"',
@@ -334,7 +334,7 @@ def test_combobox_parts(ui_plugin: UIPlugin):
                             ),
                             (
                                 "UISDKComboboxCreate",
-                                ["className:sx_45a493f110_c", "minLength:2"],
+                                ["className:sx_df424457f1_c", "minLength:2"],
                                 ['"Create"'],
                             ),
                         ],
@@ -434,7 +434,7 @@ def test_combobox_events(ui_plugin: UIPlugin):
     assert tree(create.render()) == (
         "UISDKComboboxCreate",
         [
-            "className:sx_45a493f110_c",
+            "className:sx_df424457f1_c",
             "onCreate:" + _handler("create", '{ ["query"] : _ev_0 }', "_ev_0"),
         ],
         ['"New"'],
@@ -468,7 +468,7 @@ def test_combobox_hands_its_look_to_its_parts(ui_plugin: UIPlugin):
     assert rendered[2] == [tree(part.render()) for part in alone]
     assert rendered[2][0][1] == [
         (
-            'className:sx_7b3777157d_c + " " + reflexUIClasses_01ac7ed29f + " " + '
+            'className:sx_a91c135699_c + " " + reflexUIClasses_01ac7ed29f + " " + '
             "reflexUIClasses_4c7cd6a7ce"
         ),
         '"data-slot":"combobox-control"',
@@ -487,7 +487,7 @@ def test_combobox_parts_render_from_their_state(ui_plugin: UIPlugin):
         "UISDKComboboxStatus",
         [
             'children:((combobox_status_state) => (jsx(Fragment, ({}), (isTrue(combobox_status_state?.["loading"]) ? "Loading" : combobox_status_state?.["count"]))))',
-            "className:sx_eef3603cb4_c",
+            "className:sx_bb6b05c97f_c",
         ],
         [],
     )
@@ -557,7 +557,7 @@ def test_combobox_of_a_list(ui_plugin: UIPlugin):
                 [
                     (
                         "UISDKComboboxInput",
-                        ["className:sx_668970aed1_c", 'placeholder:"Pick"'],
+                        ["className:sx_17ce9d495a_c", 'placeholder:"Pick"'],
                         [],
                     ),
                     *CONTROL[2][1:],
@@ -575,7 +575,7 @@ def test_combobox_of_a_list(ui_plugin: UIPlugin):
                             (
                                 "UISDKComboboxItem",
                                 [
-                                    "className:sx_45a493f110_c",
+                                    "className:sx_df424457f1_c",
                                     'label:"Apple"',
                                     'value:"Apple"',
                                 ],
@@ -584,7 +584,7 @@ def test_combobox_of_a_list(ui_plugin: UIPlugin):
                             (
                                 "UISDKComboboxItem",
                                 [
-                                    "className:sx_45a493f110_c",
+                                    "className:sx_df424457f1_c",
                                     "disabled:true",
                                     'keywords:["yellow"]',
                                     'label:"Banana"',
@@ -623,7 +623,7 @@ def test_combobox_of_several_values(ui_plugin: UIPlugin):
     ]
     assert rendered[2][0] == (
         "UISDKComboboxChips",
-        ["className:sx_0c0361da6d_c"],
+        ["className:sx_edcfddbb27_c"],
         [
             (
                 "UISDKComboboxValue",
@@ -635,7 +635,7 @@ def test_combobox_of_several_values(ui_plugin: UIPlugin):
                 ],
                 [],
             ),
-            ("UISDKComboboxInput", ["className:sx_668970aed1_c"], []),
+            ("UISDKComboboxInput", ["className:sx_17ce9d495a_c"], []),
             CONTROL[2][2],
         ],
     )
@@ -654,7 +654,7 @@ def test_combobox_of_several_values(ui_plugin: UIPlugin):
                             (
                                 "UISDKComboboxItem",
                                 [
-                                    "className:sx_45a493f110_c",
+                                    "className:sx_df424457f1_c",
                                     "key:index_d2c72c9b715f1091050019027a2c3671",
                                     "label:item_rx_state_",
                                     "value:item_rx_state_",
@@ -676,7 +676,7 @@ def test_combobox_of_a_list_of_dicts_in_state(ui_plugin: UIPlugin):
     assert item == (
         "UISDKComboboxItem",
         [
-            "className:sx_45a493f110_c",
+            "className:sx_df424457f1_c",
             'disabled:item_rx_state_?.["disabled"]',
             "key:index_6a91aeed974cc17d3f98f3bc5fb61b73",
             'keywords:item_rx_state_?.["keywords"]',
@@ -765,10 +765,27 @@ def test_combobox_of_a_list_of_dicts_in_state_keeps_their_props(ui_plugin: UIPlu
     component = rx.ui.combobox(ComboboxState.stocked)
     (item,) = tree(component.render())[2][1][2][1][2][0][2]
     assert item[1] == [
-        "className:sx_45a493f110_c",
+        "className:sx_df424457f1_c",
         'disabled:item_rx_state_?.["disabled"]',
         "key:index_6a91aeed974cc17d3f98f3bc5fb61b73",
         'keywords:item_rx_state_?.["keywords"]',
         'label:(item_rx_state_?.["label"] ?? item_rx_state_?.["value"])',
         'value:item_rx_state_?.["value"]',
     ]
+
+
+@pytest.mark.parametrize("variant", ["surface", "classic", "soft"])
+def test_combobox_field_draws_a_text_field(
+    ui_plugin: UIPlugin,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+    variant: Literal["surface", "classic", "soft"],
+):
+    """The field of a combobox has the fill, the border and the disabled look of a text field, in both appearances."""
+    field, _ = declared_styles(
+        rx.ui.combobox.control(rx.ui.combobox.input(), variant=variant)
+    )
+    text_field = declared_styles(rx.ui.text_field(variant=variant))[0]
+    keys = ("backgroundColor", "backgroundImage", "boxShadow", "color")
+    assert {key: field.get(key) for key in keys} == {
+        key: text_field.get(key) for key in keys
+    }
