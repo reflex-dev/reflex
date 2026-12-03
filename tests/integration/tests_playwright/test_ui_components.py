@@ -1047,7 +1047,7 @@ def UIComponentsApp(radix: bool = False):
         """What the navigation, layout and feedback components are bound to."""
 
         shown: bool = False
-        changes: list[str] = []
+        changes: rx.Field[list[str]] = rx.field([])
 
         @rx.event
         def set_shown(self, shown: bool):

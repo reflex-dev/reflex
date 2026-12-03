@@ -25,7 +25,7 @@ _PADDING_X = "--collapsible-padding-x"
 _PADDING_Y = "--collapsible-padding-y"
 
 
-def _size(step: Step9, padding_y: str, padding_x: str) -> dict[str, Any]:
+def _size(step: Step9, padding_y: str, padding_x: str) -> Any:
     """Make the styles of a collapsible of one size.
 
     Args:
