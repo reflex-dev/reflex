@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from reflex_base.utils import lazy_loader
 
-_SUBMODULES: set[str] = {"tokens"}
+_SUBMODULES: set[str] = {"color", "tokens"}
 
 _SUBMOD_ATTRS: lazy_loader.SubmodAttrsType = {
     "components.accordion": ["accordion"],
@@ -19,6 +19,7 @@ _SUBMOD_ATTRS: lazy_loader.SubmodAttrsType = {
     "components.checkbox_cards": ["checkbox_cards"],
     "components.checkbox_group": ["checkbox_group"],
     "components.color_mode": ["color_mode"],
+    "components.color_picker": ["color_picker"],
     "components.data_list": ["data_list"],
     "components.context_menu": ["context_menu"],
     "components.dialog": ["dialog"],
