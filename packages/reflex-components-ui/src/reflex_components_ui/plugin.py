@@ -218,6 +218,13 @@ class UIPlugin(Plugin):
             children: tuple[BaseComponent, ...],
             in_prop_tree: bool,
         ) -> None:
+            """Import the color scales the vars of a component outside rx.ui name.
+
+            Args:
+                comp: The component the compiler leaves.
+                children: Its compiled children.
+                in_prop_tree: Whether it is rendered inside a prop.
+            """
             if not isinstance(comp, Component) or isinstance(comp, UIComponent):
                 return
             found: set[str] = set()
