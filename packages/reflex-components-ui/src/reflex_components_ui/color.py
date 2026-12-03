@@ -5,12 +5,12 @@ the browser computes as they change, such as the value of a color picker
 written in hex, or its contrast against white::
 
     rx.ui.text(rx.ui.color.format(State.brand, "hex"))
-    rx.ui.text(round(rx.ui.color.contrast_ratio(State.brand, "white"), 2))
+    rx.ui.text(rx.ui.color.contrast_ratio(State.brand, "white"))
 
 Text that isn't a CSS color gives null: an empty text, a ratio of nothing. A
-ratio or a distance is a float: round it before showing it, as above. The
-server that renders a page first and the browser can differ in its last
-digit, and React then renders the page again, as text that does not match.
+ratio and a distance are rounded, so the server that renders a page first
+and the browser, whose engines can differ in a float's last digit, write the
+same text.
 """
 
 from __future__ import annotations
@@ -257,18 +257,22 @@ def contrast_ratio(first: str | Var[str], second: str | Var[str]) -> NumberVar:
     """Get the WCAG 2 contrast ratio of two colors, from 1 to 21.
 
     Text needs 4.5 against its background, or 3 when it is large. Alpha
-    doesn't count. Round it before showing it, as with ``round(ratio, 2)``:
-    the server's and the browser's last digit can differ.
+    doesn't count.
 
     Args:
         first: Any CSS color.
         second: Another one.
 
     Returns:
-        The ratio, or null when either isn't a color.
+        The ratio, to two decimals as WCAG tools report it, or null when
+        either isn't a color.
     """
     return _call(
-        ("contrastRatio",), (first, second), "contrastRatio(c0, c1)", (), float
+        ("contrastRatio",),
+        (first, second),
+        "Math.round(contrastRatio(c0, c1) * 100) / 100",
+        (),
+        float,
     )  # pyright: ignore[reportReturnType]
 
 
@@ -276,17 +280,21 @@ def distance(first: str | Var[str], second: str | Var[str]) -> NumberVar:
     """Get how different two colors look, as their distance in Oklab (ΔEOK).
 
     About 0.02 is the smallest difference most people notice. Alpha doesn't
-    count. Round it before showing it, as a contrast ratio.
+    count.
 
     Args:
         first: Any CSS color.
         second: Another one.
 
     Returns:
-        The distance, or null when either isn't a color.
+        The distance, to four decimals, or null when either isn't a color.
     """
     return _call(
-        ("colorDistance",), (first, second), "colorDistance(c0, c1)", (), float
+        ("colorDistance",),
+        (first, second),
+        "Math.round(colorDistance(c0, c1) * 10000) / 10000",
+        (),
+        float,
     )  # pyright: ignore[reportReturnType]
 
 

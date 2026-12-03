@@ -212,8 +212,8 @@ def ui_color_picker_form_example():
 - `rx.ui.color.convert(color, space, precision=None)` writes it in another space, such as `"hsl"`, `"lab"` or `"display-p3"`.
 - `rx.ui.color.to_gamut(color, gamut="srgb", to=None, precision=None)` gives the closest color a screen can show, keeping its lightness and hue, and `rx.ui.color.is_in_gamut(color, gamut="srgb")` says whether it already fits.
 - `rx.ui.color.mix(first, second, amount=0.5, space=None, hue=None, to=None, precision=None)` mixes two colors as CSS `color-mix()` does, in Oklab unless `space` says otherwise; `hue` is `"shorter"`, `"longer"`, `"increasing"` or `"decreasing"`.
-- `rx.ui.color.contrast_ratio(first, second)` gives the WCAG 2 contrast ratio, from 1 to 21: text needs 4.5 against its background. Round a ratio or a distance before showing it, as with `round(ratio, 2)`: the server that renders the page first and the browser can differ in its last digit, which React reports as text that does not match.
-- `rx.ui.color.distance(first, second)` says how different two colors look, as their distance in Oklab; about 0.02 is the smallest difference most people notice.
+- `rx.ui.color.contrast_ratio(first, second)` gives the WCAG 2 contrast ratio, from 1 to 21: text needs 4.5 against its background. The ratio has two decimals, as WCAG tools report it.
+- `rx.ui.color.distance(first, second)` says how different two colors look, as their distance in Oklab, to four decimals; about 0.02 is the smallest difference most people notice.
 - `rx.ui.color.is_color(text)` says whether a text is a CSS color.
 
 ```python demo exec
@@ -242,8 +242,8 @@ def ui_color_data_example():
             rx.ui.data_list.item(
                 rx.ui.data_list.label("Contrast on white"),
                 rx.ui.data_list.value(
-                    round(
-                        rx.ui.color.contrast_ratio(UIColorDataState.color, "white"), 2
+                    rx.ui.color.contrast_ratio(
+                        UIColorDataState.color, "white"
                     ).to_string()
                 ),
             ),
