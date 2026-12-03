@@ -15,11 +15,17 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from reflex_base.vars.base import LiteralVar, Var
+from reflex_base.vars.base import LiteralVar, Var, VarData
 
 from reflex_components_ui._radix_tokens import MATCHING_GRAY
 from reflex_components_ui.constants import JS_SRC
-from reflex_components_ui.themes import OPTIONS
+from reflex_components_ui.themes import (
+    OPTIONS,
+    auto_gray,
+    is_custom,
+    light_dark,
+    palettes,
+)
 
 # A step of a scale, as the scale's module defines it.
 _STEP = re.compile(
@@ -71,12 +77,12 @@ def scale(name: str) -> dict[str, str]:
     """
     # The pure gray is defined as the theme of the gray tokens, with no
     # scale of its own, and its contrast is white, as Radix Themes has it.
-    path = (
-        JS_SRC / "themes" / "gray" / "gray.js"
+    paths = (
+        [JS_SRC / "themes" / "gray" / "gray.js"]
         if name == "gray"
-        else JS_SRC / "colors" / f"{name}.stylex.js"
+        else sorted((JS_SRC / "colors" / name).glob("*.stylex.js"))
     )
-    source = path.read_text(encoding="utf-8")
+    source = "".join(path.read_text(encoding="utf-8") for path in paths)
     steps = {"contrast": "white"} if name == "gray" else {}
     return steps | {
         match["step"]: match["value"]
@@ -195,12 +201,41 @@ def _tables() -> dict[str, dict[str, dict[str, str]]]:
     }
 
 
+def _custom(
+    color: str,
+    gray: bool,
+    backgrounds: tuple[str, str] | None,
+    steps: Mapping[str, str],
+) -> dict[str, str]:
+    """Get the tokens of a color of the app's own, from the scales made of it.
+
+    Args:
+        color: The color.
+        gray: Whether it is the gray, rather than the accent.
+        backgrounds: The background of each appearance, or None.
+        steps: The step each token takes.
+
+    Returns:
+        The color of each token, light and dark.
+    """
+    light, dark = palettes(color, gray, backgrounds)
+
+    def step(palette: Any, name: str) -> str:
+        return palette.contrast if name == "contrast" else palette.steps[int(name) - 1]
+
+    return {
+        token: light_dark(step(light, name), step(dark, name))
+        for token, name in steps.items()
+    }
+
+
 def theme_tokens(
     accent_color: Any = None,
     gray_color: Any = None,
     radius: Any = None,
     scaling: Any = None,
     has_background: Any = None,
+    backgrounds: tuple[str, str] | None = None,
 ) -> dict[str, Any]:
     """Get the style that sets UI SDK's tokens from the options of a theme.
 
@@ -213,6 +248,8 @@ def theme_tokens(
         radius: The radius.
         scaling: The scaling.
         has_background: Whether the element paints the background.
+        backgrounds: The background of each appearance, which the scales of a
+            color of the app's own are made against.
 
     Returns:
         The style of the element.
@@ -222,27 +259,77 @@ def theme_tokens(
     )
     tables = _tables()
     style: dict[str, Any] = {}
-    if accent_color is not None:
+    if is_custom("accent_color", accent_color):
+        style |= _custom(accent_color, False, backgrounds, _ACCENT_TOKENS)
+    elif accent_color is not None:
         style |= _option(accent_color, tables["accent_color"])
     if gray_color is not None:
-        if isinstance(gray_color, str) and gray_color == "auto":
-            if isinstance(accent_color, str):
-                gray_color = MATCHING_GRAY[accent_color]
-            elif accent_color is not None:
-                gray_color = Var(
-                    f"({json.dumps(MATCHING_GRAY)}[{accent_color!s}])",
-                    _var_type=str,
-                    _var_data=Var.create(accent_color)._get_all_var_data(),
-                )
-        if not (isinstance(gray_color, str) and gray_color == "auto"):
+        gray_color = _gray(gray_color, accent_color)
+        if is_custom("gray_color", gray_color):
+            style |= _custom(gray_color, True, backgrounds, _GRAY_TOKENS)
+        elif not (isinstance(gray_color, str) and gray_color == "auto"):
             style |= _option(gray_color, tables["gray_color"])
     if radius is not None:
         style |= _option(radius, tables["radius"])
     if scaling is not None:
         style |= _option(scaling, tables["scaling"])
     if has_background is True:
+        style |= _PAINTED
+    elif isinstance(has_background, Var):
+        # Painted while the state holds True: otherwise the properties are
+        # not set, and the element shows what is behind it.
         style |= {
-            "background_color": "var(--ui-background)",
-            "color": "var(--ui-foreground)",
+            prop: Var(
+                f'({has_background!s} ? "{value}" : undefined)',
+                _var_type=str,
+                _var_data=has_background._get_all_var_data(),
+            )
+            for prop, value in _PAINTED.items()
         }
     return style
+
+
+# The background and the text of an element that paints its background.
+_PAINTED = {
+    "background_color": "var(--ui-background)",
+    "color": "var(--ui-foreground)",
+}
+
+
+def _gray(gray_color: Any, accent_color: Any) -> Any:
+    """Resolve the gray "auto" to the one that matches the accent.
+
+    Args:
+        gray_color: The gray, a value or a Var.
+        accent_color: The accent color, a value, a Var or None.
+
+    Returns:
+        The gray: a value where both are known, else a Var that chooses it
+        in the browser. "auto" stays where there is no accent to match.
+    """
+    matching = json.dumps(MATCHING_GRAY)
+    if isinstance(gray_color, Var):
+        accent = (
+            json.dumps(accent_color)
+            if isinstance(accent_color, str)
+            else "undefined"
+            if accent_color is None
+            else str(accent_color)
+        )
+        return Var(
+            f'(({gray_color!s}) === "auto" ? {matching}[{accent}] : ({gray_color!s}))',
+            _var_type=str,
+            _var_data=VarData.merge(
+                gray_color._get_all_var_data(),
+                Var.create(accent_color)._get_all_var_data(),
+            ),
+        )
+    if gray_color != "auto" or accent_color is None:
+        return gray_color
+    if isinstance(accent_color, str):
+        return auto_gray(accent_color)
+    return Var(
+        f"({matching}[{accent_color!s}])",
+        _var_type=str,
+        _var_data=Var.create(accent_color)._get_all_var_data(),
+    )

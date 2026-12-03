@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from reflex_base.utils.imports import ImportVar
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import StyleError
 
@@ -42,10 +43,10 @@ def test_text_area(
     )
     assert component.render() == {
         "name": '"div"',
-        "props": ['className:"mine " + sx_a60f107124_c'],
+        "props": ['className:"mine " + sx_20fb8c0cec_c'],
         "children": [
             {
-                "name": '"textarea"',
+                "name": "UISDKTextarea",
                 "props": [
                     '"aria-label":"Notes"',
                     "className:sx_8eecb42f44_c",
@@ -91,12 +92,14 @@ def test_text_area(
             "boxShadow": {
                 "default": "inset 0 0 0 var(--text-area-border-width) var(--gray-a7)",
                 ":has(> :is(input, textarea):autofill:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--focus-a5), inset 0 0 0 1px var(--gray-a5)",
+                ":has(> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--red-a8)",
                 ":has(> :is(input, textarea):is(:disabled, :read-only))": "inset 0 0 0 var(--text-area-border-width) var(--gray-a6)",
             },
             "color": "var(--gray-12)",
             "outlineColor": {
                 ":focus-within:not(:has(> :is(input, textarea):is(:disabled, :read-only)))": "var(--focus-8)",
                 ":focus-within:has(> :is(input, textarea):is(:disabled, :read-only))": "var(--gray-8)",
+                ":focus-within:has(> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)))": "var(--red-8)",
             },
             "marginTop": "1px",
             "marginRight": "1px",
@@ -261,11 +264,11 @@ def test_text_area_soft(
     assert component.render() == {
         "name": '"div"',
         "props": [
-            'className:sx_7ad8a315b7_c + " " + reflexUIClasses_e201574881 + " " + reflexUIClasses_1df0c09a3a'
+            'className:sx_25be28d85b_c + " " + reflexUIClasses_e201574881 + " " + reflexUIClasses_1df0c09a3a'
         ],
         "children": [
             {
-                "name": '"textarea"',
+                "name": "UISDKTextarea",
                 "props": [
                     "className:sx_9c17918843_c",
                     '"data-rx-text-area-input":""',
@@ -301,12 +304,14 @@ def test_text_area_soft(
                 ":has(> :is(input, textarea):is(:disabled, :read-only))": "var(--gray-a3)",
             },
             "boxShadow": {
-                ":has(> :is(input, textarea):autofill:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--accent-a5), inset 0 0 0 1px var(--gray-a4)"
+                ":has(> :is(input, textarea):autofill:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--accent-a5), inset 0 0 0 1px var(--gray-a4)",
+                ":has(> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--red-a8)",
             },
             "color": "var(--accent-12)",
             "outlineColor": {
                 ":focus-within:not(:has(> :is(input, textarea):is(:disabled, :read-only)))": "var(--accent-8)",
                 ":focus-within:has(> :is(input, textarea):is(:disabled, :read-only))": "var(--gray-8)",
+                ":focus-within:has(> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)))": "var(--red-8)",
             },
             "resize": {"default": "none", "@media (min-width: 1024px)": "both"},
         },
@@ -467,7 +472,7 @@ def test_text_area_bound_to_state(
     )
     assert component.render() == {
         "name": '"div"',
-        "props": ["className:sx_246a7bce17_c"],
+        "props": ["className:sx_e203309830_c"],
         "children": [
             {
                 "name": "DebounceInput",
@@ -475,7 +480,7 @@ def test_text_area_bound_to_state(
                     "className:sx_8eecb42f44_c",
                     '"data-rx-text-area-input":""',
                     "debounceTimeout:300",
-                    'element:"textarea"',
+                    "element:UISDKTextarea",
                     'id:"bound"',
                     "inputRef:ref_bound",
                     'onChange:((_e) => (addEvents([(ReflexEvent("reflex___state____state.tests___units___reflex_components_ui___components___test_text_area____area_state.set_text", ({ ["text"] : _e?.["target"]?.["value"] }), ({  })))], [_e], ({  }))))',
@@ -494,4 +499,70 @@ def test_text_area_unknown_resize(ui_plugin: UIPlugin):
     assert (
         str(error.value)
         == 'rx.ui.text_area: unknown resize "diagonal". The values are "none", "vertical", "horizontal", "both".'
+    )
+
+
+def test_text_area_takes_the_options_of_ui_sdk(ui_plugin: UIPlugin):
+    """UI SDK's textarea grows with its text, submits on its shortcut and hands the value to its handlers."""
+    component = rx.ui.text_area(
+        auto_resize=True,
+        submit_shortcut="mod+enter",
+        on_submit=AreaState.set_text,
+        on_value_change=AreaState.set_text,
+        id="chat",
+    )
+    submit, change = (
+        f"(({args}) => (addEvents([(ReflexEvent("
+        '"reflex___state____state.tests___units___reflex_components_ui___components___'
+        'test_text_area____area_state.set_text", ({ ["text"] : _ev_0 }), ({  })))], '
+        f"[{args}], ({{  }}))))"
+        for args in ("_ev_0", "_ev_0, _ev_1")
+    )
+    assert component.render() == {
+        "name": '"div"',
+        "props": ["className:sx_e203309830_c"],
+        "children": [
+            {
+                "name": "UISDKTextarea",
+                "props": [
+                    "autoResize:true",
+                    "className:sx_8eecb42f44_c",
+                    '"data-rx-text-area-input":""',
+                    'id:"chat"',
+                    f"onSubmit:{submit}",
+                    f"onValueChange:{change}",
+                    "ref:ref_chat",
+                    'submitShortcut:"mod+enter"',
+                ],
+                "children": [],
+            }
+        ],
+    }
+
+
+def test_text_area_imports_ui_sdk(ui_plugin: UIPlugin):
+    """A page with a text area imports UI SDK's textarea, pinned, bound to state or not."""
+    for component in (
+        rx.ui.text_area(),
+        rx.ui.text_area(value=AreaState.text, on_change=AreaState.set_text),
+    ):
+        imports = component._get_all_imports()
+        assert {
+            module: names for module, names in imports.items() if "ui-sdk" in module
+        } == {
+            "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
+            "@ui-sdk/react@0.1.0-beta.17/textarea": [
+                ImportVar(tag="Textarea", alias="UISDKTextarea")
+            ],
+        }
+
+
+def test_text_area_refuses_a_shortcut_it_does_not_have(ui_plugin: UIPlugin):
+    """The submit shortcut is one of UI SDK's two."""
+    with pytest.raises(TypeError) as error:
+        rx.ui.text_area(submit_shortcut="shift+enter")  # pyright: ignore[reportArgumentType]
+    assert str(error.value) == (
+        "Invalid var passed for prop TextAreaInput.submit_shortcut, expected type "
+        "typing.Literal['enter', 'mod+enter'], got value 'shift+enter' of type "
+        "<class 'str'>."
     )

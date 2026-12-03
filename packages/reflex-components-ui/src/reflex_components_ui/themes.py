@@ -9,19 +9,21 @@ and the build emits the CSS of nothing else.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import hashlib
 import json
 import operator
+import re
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Literal, get_args
+from typing import TYPE_CHECKING, Any, Literal, cast, get_args
 
 from reflex_base.utils.exceptions import ReflexError
 from reflex_base.utils.imports import ImportDict, ImportVar
 from reflex_base.vars.base import LiteralVar, Var
 
-from reflex_components_ui import _radix_tokens
+from reflex_components_ui import _palette, _radix_tokens
 from reflex_components_ui.constants import WEB_DIR
-from reflex_components_ui.style.lower import suggest
+from reflex_components_ui.style.lower import NO_SHADOW, suggest
 
 if TYPE_CHECKING:
     from reflex_components_ui.style import StyleProps
@@ -60,6 +62,61 @@ LiteralScaling = Literal["90%", "95%", "100%", "105%", "110%"]
 LiteralAppearance = Literal["inherit", "light", "dark"]
 LiteralPanelBackground = Literal["solid", "translucent"]
 LiteralLook = Literal["radix", "ui-sdk", "none"]
+
+LiteralFont = Literal["body", "heading", "code"]
+
+# The options that take a color of the app's own.
+_COLOR_OPTIONS = ("accent_color", "gray_color")
+
+# A background for each appearance, written as CSS writes one.
+_LIGHT_DARK = re.compile(r"light-dark\((.*)\)")
+
+
+def _split_pair(arguments: str) -> tuple[str, ...]:
+    """Split the arguments of ``light-dark()`` at the commas outside parentheses.
+
+    Args:
+        arguments: What is between its parentheses.
+
+    Returns:
+        Each argument, trimmed.
+    """
+    parts, depth, start = [], 0, 0
+    for index, character in enumerate(arguments):
+        if character == "(":
+            depth += 1
+        elif character == ")":
+            depth -= 1
+        elif character == "," and depth == 0:
+            parts.append(arguments[start:index].strip())
+            start = index + 1
+    return (*parts, arguments[start:].strip())
+
+
+def _check_names(
+    name: str, option: str, value: Mapping[Any, Any], names: Sequence[str]
+) -> None:
+    """Fail on a key of an option that is no name it takes.
+
+    Args:
+        name: What the option was given to, which starts the error message.
+        option: The option.
+        value: Its value.
+        names: The keys it takes.
+
+    Raises:
+        ThemeError: If a key is not one of them, or its value not a string.
+    """
+    for key, item in value.items():
+        if key not in names:
+            suggestion = suggest(key, names) if isinstance(key, str) else ""
+            choices = ", ".join([f'"{choice}"' for choice in names])
+            msg = f"{name}: {option} has no {key!r}.{suggestion} It takes {choices}."
+            raise ThemeError(msg)
+        if item.__class__ is not str:
+            msg = f"{name}: {option}[{key!r}] must be a string, not {item!r}."
+            raise ThemeError(msg)
+
 
 # The looks of the components: Radix Themes', UI SDK's own, or none at all.
 LOOKS: tuple[str, ...] = get_args(LiteralLook)
@@ -125,6 +182,63 @@ def check_option(
         _check(name, option, value, accepts)
 
 
+def is_custom(option: str, value: Any) -> bool:
+    """Tell whether a color option is a color of the app's own, not a scale's name.
+
+    Args:
+        option: ``accent_color`` or ``gray_color``.
+        value: Its value.
+
+    Returns:
+        Whether it is a string that names no scale of Radix Themes.
+    """
+    return value.__class__ is str and value not in OPTIONS[option]
+
+
+def _check_color(name: str, option: str, value: object) -> None:
+    """Fail on a value a color option does not take: a scale, or a CSS color.
+
+    Args:
+        name: What the option was given to, which starts the error message.
+        option: ``accent_color`` or ``gray_color``.
+        value: Its value.
+
+    Raises:
+        ThemeError: If the value is neither.
+    """
+    if not is_custom(option, value):
+        _check(name, option, value)
+        return
+    try:
+        _palette.parse(cast("str", value))
+    except _palette.PaletteError:
+        values = OPTIONS[option]
+        suggestion = suggest(cast("str", value), values)
+        choices = ", ".join([f'"{choice}"' for choice in values])
+        msg = (
+            f'{name}: unknown {option} "{value}".{suggestion} The values are '
+            f"{choices}, or an opaque CSS color: {_palette.COLOR_FORMS}."
+        )
+        raise ThemeError(msg) from None
+
+
+def auto_gray(accent_color: str) -> str:
+    """Name the gray that matches an accent color, a scale's or the app's own.
+
+    Args:
+        accent_color: The accent color.
+
+    Returns:
+        The gray scale: for a color of the app's own, the one that matches
+        the closest scale of Radix Themes, or that scale when it is a gray.
+    """
+    matching = _radix_tokens.MATCHING_GRAY
+    if accent_color in matching:
+        return matching[accent_color]
+    closest = _palette.closest_scale(_palette.parse(accent_color))
+    return closest if closest in _palette.GRAYS else matching[closest]
+
+
 def _check(name: str, option: str, value: object, accepts: str | None = None) -> None:
     """Fail on a value an option does not take.
 
@@ -175,9 +289,13 @@ class Theme:
     """The look of the rx.ui components across an app.
 
     Attributes:
-        accent_color: The color of the components that stand out.
-        gray_color: The gray of text, borders and surfaces. ``"auto"`` is the
-            gray that matches the accent color.
+        accent_color: The color of the components that stand out: a scale of
+            Radix Themes, or any CSS color, such as ``"#d9480f"``, whose
+            scale is made as Radix makes a custom palette, with the color at
+            step 9.
+        gray_color: The gray of text, borders and surfaces: a gray scale,
+            ``"auto"`` for the gray that matches the accent color, or a CSS
+            color the gray is tinted with.
         radius: How round corners are.
         scaling: The size of everything, relative to the default.
         appearance: ``"light"`` or ``"dark"`` to keep one whatever the color
@@ -193,10 +311,20 @@ class Theme:
             as ``{"button": {"border_radius": "999px"}}``: over a
             component's look, under the slots an element around it gives
             and its own style.
+        background: The background of the page: one CSS color, or one for
+            the light appearance and one for the dark, as a pair or as
+            ``"light-dark(light, dark)"``. The scales of a color of the
+            app's own are made against it.
+        fonts: The font families of ``"body"``, ``"heading"`` and ``"code"``.
+        tokens: Custom properties the theme sets on every page, such as
+            ``{"--radius-2": "2px"}``: what is shown over the page, such as
+            a menu or a dialog, has them too.
+        shadows: ``"none"`` takes every shadow away, as a shadow that draws
+            nothing, which stays valid in a list of shadows.
     """
 
-    accent_color: LiteralAccentColor = "blue"
-    gray_color: LiteralGrayColor = "auto"
+    accent_color: LiteralAccentColor | str = "blue"
+    gray_color: LiteralGrayColor | str = "auto"
     radius: LiteralRadius = "medium"
     scaling: LiteralScaling = "100%"
     appearance: LiteralAppearance = "inherit"
@@ -208,22 +336,86 @@ class Theme:
     slots: Mapping[str, StyleProps] = dataclasses.field(
         default_factory=dict, hash=False
     )
+    background: str | tuple[str, str] | None = None
+    fonts: Mapping[LiteralFont, str] = dataclasses.field(
+        default_factory=dict, hash=False
+    )
+    tokens: Mapping[str, str] = dataclasses.field(default_factory=dict, hash=False)
+    shadows: Literal["none"] | None = None
 
     def __post_init__(self):
         """Check every option, so that a mistake stops the app where it is made.
 
         Raises:
             ThemeError: If an option has a value it does not take.
+            StyleError: If a slot is no element's, or its style does not
+                compile.
         """
         for option in OPTIONS:
-            _check("rx.ui.Theme", option, getattr(self, option))
+            if option in _COLOR_OPTIONS:
+                _check_color("rx.ui.Theme", option, getattr(self, option))
+            else:
+                _check("rx.ui.Theme", option, getattr(self, option))
         _check_flag("rx.ui.Theme", "has_background", self.has_background)
+        self.backgrounds()
+        _check_names("rx.ui.Theme", "fonts", self.fonts, get_args(LiteralFont))
+        for key, value in self.tokens.items():
+            if key.__class__ is not str or not key.startswith("--"):
+                msg = (
+                    f"rx.ui.Theme: tokens are custom properties, whose names "
+                    f'start with "--", not {key!r}.'
+                )
+                raise ThemeError(msg)
+            if value.__class__ is not str:
+                msg = f"rx.ui.Theme: token {key} must be a string, not {value!r}."
+                raise ThemeError(msg)
+        if self.shadows is not None and self.shadows != "none":
+            msg = (
+                f'rx.ui.Theme: shadows takes "none" to take every shadow away, '
+                f"not {self.shadows!r}."
+            )
+            raise ThemeError(msg)
         if self.look.__class__ is not str or self.look not in LOOKS:
             shown = f'"{self.look}"' if isinstance(self.look, str) else repr(self.look)
             suggestion = suggest(self.look, LOOKS) if isinstance(self.look, str) else ""
             choices = ", ".join(f'"{look}"' for look in LOOKS)
             msg = f"rx.ui.Theme: unknown look {shown}.{suggestion} The values are {choices}."
             raise ThemeError(msg)
+        if self.slots:
+            # The components, which name the slots, import this module.
+            from reflex_components_ui.base import check_slots
+
+            check_slots("rx.ui.Theme", self.slots)
+
+    def backgrounds(self) -> tuple[str, str] | None:
+        """Read the background of each appearance.
+
+        Returns:
+            The light background and the dark one, or None when the theme
+            keeps those of Radix Themes.
+
+        Raises:
+            ThemeError: If the background is not a CSS color, or one of each.
+        """
+        value = self.background
+        if value is None:
+            return None
+        if isinstance(value, str) and (pair := _LIGHT_DARK.fullmatch(value.strip())):
+            value = _split_pair(pair[1])
+        pair = (value, value) if isinstance(value, str) else value
+        if not isinstance(pair, tuple) or len(pair) != 2:
+            msg = (
+                "rx.ui.Theme: background is a CSS color, or a pair of them for "
+                f"the light and the dark appearance, not {value!r}."
+            )
+            raise ThemeError(msg)
+        for color in pair:
+            try:
+                _palette.parse(color)
+            except (_palette.PaletteError, AttributeError) as error:
+                msg = f"rx.ui.Theme: background {color!r} cannot be used: {error}"
+                raise ThemeError(msg) from None
+        return pair
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -430,7 +622,7 @@ def _matching_gray(
         if app_theme is None:
             return None
         accent_color = app_theme.accent_color
-    return builder.add(_radix_tokens.GRAY_THEMES[matching[accent_color]])
+    return builder.add(_radix_tokens.GRAY_THEMES[auto_gray(accent_color)])
 
 
 def theme_styles(
@@ -445,6 +637,7 @@ def theme_styles(
     has_background: Any = None,
     app_theme: Theme | None = None,
     style: str | None = None,
+    own_colors: bool = False,
 ) -> ThemeStyles:
     """Work out the StyleX themes of a theme element.
 
@@ -477,6 +670,9 @@ def theme_styles(
         app_theme: The theme of the app.
         style: The compiled style of the element itself, which wins over
             what a theme element sets, such as its text color.
+        own_colors: Whether the accent and the gray may be colors of the
+            app's own, as the theme of the app's may: their scales are then
+            set as custom properties by `theme_properties`, not as themes.
 
     Returns:
         What the element needs to carry the theme.
@@ -495,15 +691,19 @@ def theme_styles(
         builder.refs.append(builder.add(scope))
     builder.refs.append(builder.add(tokens.FOCUS_THEME))
 
+    check_color = _check_color if own_colors else _check
     if gray_color is not None and not isinstance(gray_color, Var):
-        _check(name, "gray_color", gray_color)
+        check_color(name, "gray_color", gray_color)
     if accent_color is None:
         if gray_color is not None and app_theme and app_theme.accent_color == "gray":
             accent_color = "gray"
     elif not isinstance(accent_color, Var):
-        _check(name, "accent_color", accent_color)
+        check_color(name, "accent_color", accent_color)
 
-    builder.pick("accent_color", accent_color, tokens.ACCENT_THEMES, _ACCENT_MAP)
+    # A color of the app's own is no theme: its scale is set as custom
+    # properties of the element, by `theme_properties`.
+    if not is_custom("accent_color", accent_color):
+        builder.pick("accent_color", accent_color, tokens.ACCENT_THEMES, _ACCENT_MAP)
     if gray_color.__class__ is str and gray_color == "auto":
         matching = _matching_gray(builder, accent_color, app_theme)
         if matching is None:
@@ -522,7 +722,7 @@ def theme_styles(
             if matching is None
             else f'({gray_color!s} === "auto" ? {matching} : {chosen})'
         )
-    else:
+    elif not is_custom("gray_color", gray_color):
         builder.pick("gray_color", gray_color, tokens.GRAY_THEMES, _GRAY_MAP)
     builder.pick("radius", radius, tokens.RADIUS_THEMES, _RADIUS_MAP)
     builder.pick("scaling", scaling, tokens.SCALING_THEMES, _SCALING_MAP)
@@ -586,6 +786,129 @@ def look_theme_styles(name: str, style: str | None) -> ThemeStyles:
     return builder.finish(f'"{THEME_CLASS} " + {builder.call(builder.refs)}')
 
 
+# The custom properties of each font of a theme, and those of UI SDK's look.
+_FONTS: dict[str, tuple[str, str | None]] = {
+    "body": ("--default-font-family", "--ui-font-sans"),
+    "heading": ("--heading-font-family", None),
+    "code": ("--code-font-family", "--ui-font-mono"),
+}
+
+
+def light_dark(light: str, dark: str) -> str:
+    """Write a value for each appearance.
+
+    Args:
+        light: The value in the light appearance.
+        dark: The one in the dark appearance.
+
+    Returns:
+        The value, as ``light-dark()`` where the two differ.
+    """
+    return light if light == dark else f"light-dark({light}, {dark})"
+
+
+@functools.cache
+def palettes(
+    color: str, gray: bool, backgrounds: tuple[str, str] | None
+) -> tuple[_palette.Palette, _palette.Palette]:
+    """Make the scales of a color of an app's own, for both appearances.
+
+    Args:
+        color: The color.
+        gray: Whether the scale is a gray, rather than an accent.
+        backgrounds: The background of each appearance, or None for those of
+            Radix Themes.
+
+    Returns:
+        The light scale and the dark one.
+    """
+    source = _palette.parse(color)
+    make = _palette.gray_palette if gray else _palette.accent_palette
+    pair = backgrounds or _palette.BACKGROUNDS
+    light, dark = (
+        make(source, _palette.parse(background), index == 1)
+        for index, background in enumerate(pair)
+    )
+    return light, dark
+
+
+def scale_properties(
+    prefix: str, light: _palette.Palette, dark: _palette.Palette
+) -> dict[str, str]:
+    """Write a scale as the custom properties of Radix Themes' accent or gray.
+
+    Args:
+        prefix: ``accent`` or ``gray``.
+        light: The light scale.
+        dark: The dark scale.
+
+    Returns:
+        The value of each custom property, light and dark.
+    """
+    properties = {
+        f"--{prefix}-{step}": light_dark(first, second)
+        for step, first, second in zip(
+            range(1, 13), light.steps, dark.steps, strict=True
+        )
+    }
+    properties |= {
+        f"--{prefix}-a{step}": light_dark(first, second)
+        for step, first, second in zip(
+            range(1, 13), light.alpha, dark.alpha, strict=True
+        )
+    }
+    properties |= {
+        f"--{prefix}-contrast": light_dark(light.contrast, dark.contrast),
+        f"--{prefix}-surface": light_dark(light.surface, dark.surface),
+        f"--{prefix}-indicator": f"var(--{prefix}-9)",
+        f"--{prefix}-track": f"var(--{prefix}-9)",
+    }
+    return properties
+
+
+def theme_properties(theme: Theme, look: str) -> dict[str, str]:
+    """Get the custom properties the theme of an app sets beside its themes.
+
+    Args:
+        theme: The theme of the app.
+        look: The look of the app.
+
+    Returns:
+        Under Radix's look, the scales of a color of the app's own; under
+        every look, the background, the fonts, no shadows when there are
+        none, and the tokens, which win over the rest. Under another look
+        than Radix's, the font of the body is the element's font too.
+    """
+    properties: dict[str, str] = {}
+    backgrounds = theme.backgrounds()
+    if look == "radix":
+        for option, prefix in (("accent_color", "accent"), ("gray_color", "gray")):
+            color = getattr(theme, option)
+            if is_custom(option, color):
+                properties |= scale_properties(
+                    prefix, *palettes(color, prefix == "gray", backgrounds)
+                )
+    if backgrounds is not None:
+        background = light_dark(*backgrounds)
+        properties["--color-background"] = background
+        if look == "ui-sdk":
+            properties["--ui-background"] = background
+    for font, family in theme.fonts.items():
+        radix, ui_sdk = _FONTS[font]
+        properties[radix] = family
+        if look == "ui-sdk" and ui_sdk is not None:
+            properties[ui_sdk] = family
+    if look != "radix" and "body" in theme.fonts:
+        # Radix's theme sets the font of the page from its token; under
+        # another look no stylesheet does, UI SDK's included.
+        properties["font_family"] = theme.fonts["body"]
+    if theme.shadows == "none":
+        properties |= dict.fromkeys(_radix_tokens.VAR_GROUPS["shadow"][1], NO_SHADOW)
+        if look == "ui-sdk":
+            properties["--ui-shadow"] = NO_SHADOW
+    return properties | dict(theme.tokens)
+
+
 def app_theme_styles(theme: Theme, style: str | None = None) -> ThemeStyles:
     """Work out the StyleX themes of the element that wraps an app.
 
@@ -600,7 +923,7 @@ def app_theme_styles(theme: Theme, style: str | None = None) -> ThemeStyles:
     options = {
         option: getattr(theme, option) for option in (*OPTIONS, "has_background")
     }
-    return theme_styles("rx.ui.Theme", **options, style=style)
+    return theme_styles("rx.ui.Theme", **options, style=style, own_colors=True)
 
 
 def color_scheme_styles(name: str, color_scheme: Any) -> ThemeStyles:

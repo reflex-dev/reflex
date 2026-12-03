@@ -109,6 +109,8 @@ Title component to display inside a Dialog modal.
 
 | Prop | Type | Description |
 | --- | --- | --- |
+| `truncate` | `bool` | Whether to cut the text off at the end of one line, with an ellipsis |
+| `wrap` | `Responsive["balance" \| "nowrap" \| "pretty" \| "wrap"]` | How the text wraps: "wrap" \| "nowrap" \| "pretty" \| "balance" |
 | `size` | `Responsive["1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Text size: "1" - "9" |
 | `weight` | `Responsive["bold" \| "light" \| "medium" \| "regular"]` | Thickness of text: "light" \| "regular" \| "medium" \| "bold" |
 | `align` | `Responsive["center" \| "left" \| "right"]` | Alignment of text in element: "left" \| "center" \| "right" |
@@ -150,6 +152,8 @@ Description component to display inside a Dialog modal.
 
 | Prop | Type | Description |
 | --- | --- | --- |
+| `truncate` | `bool` | Whether to cut the text off at the end of one line, with an ellipsis |
+| `wrap` | `Responsive["balance" \| "nowrap" \| "pretty" \| "wrap"]` | How the text wraps: "wrap" \| "nowrap" \| "pretty" \| "balance" |
 | `size` | `Responsive["1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Text size: "1" - "9" |
 | `weight` | `Responsive["bold" \| "light" \| "medium" \| "regular"]` | Thickness of text: "light" \| "regular" \| "medium" \| "bold" |
 | `align` | `Responsive["center" \| "left" \| "right"]` | Alignment of text in element: "left" \| "center" \| "right" |

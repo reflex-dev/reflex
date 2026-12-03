@@ -452,6 +452,26 @@ into `.claude/skills/rx-ui`.
   namespace: `rx.ui.select.root(...)`, `rx.ui.select.item(...)`; calling the
   namespace, `rx.ui.select([...])`, builds the common composition.
 - Children are positional, props are keyword arguments in snake_case.
+- **Icons are `rx.icon`.** `rx.icon("plus")` (Lucide) is the icon set of
+  rx.ui: put it in any rx.ui component, as in
+  `rx.ui.button(rx.icon("plus"), "Add")` or
+  `rx.ui.icon_button(rx.icon("trash-2"), aria_label="Delete")`. Building with
+  rx.ui does not mean avoiding every `rx.*`: `rx.icon`, `rx.cond`,
+  `rx.foreach`, `rx.el` and `rx.State` are meant to be used with it. Never
+  draw icons as hand-written SVG.
+
+## Responsive values
+
+A value per breakpoint, `rx.breakpoints(initial=..., sm=..., md=...)`,
+switches at different widths depending on where it goes:
+
+| Given to | `xs` | `sm` | `md` | `lg` | `xl` |
+| --- | --- | --- | --- | --- | --- |
+{breakpoint_rows}
+
+So `md` is {prop_md} in a prop and {style_md} in a style. Use the prop
+where the component has one, such as `columns` on `rx.ui.grid`, and don't
+mix the two in one layout.
 
 ## Conventions
 
@@ -479,10 +499,6 @@ into `.claude/skills/rx-ui`.
   `high_contrast` first. Then keyword styles or `style={{...}}` with the tokens
   of `rx.ui.tokens`. Select a state with a condition key, such as
   `"[data-open]"` or `":hover"`, on the part that has it.
-- **Breakpoints.** A prop given per breakpoint, such as
-  `size=rx.breakpoints(...)`, uses the widths of Radix Themes:
-  {prop_widths}. A style value given per breakpoint, such as
-  `style={{"padding": rx.breakpoints(...)}}`, uses the app's: {style_widths}.
 - **Colors.** `AccentColor` in a type is one of {accents}.
   `rx.ui.tokens.accent` and `rx.ui.tokens.gray` are defined everywhere. A
   scale by name, `rx.ui.tokens.scale("ruby")` or `rx.color("ruby", 9)`, is
@@ -496,17 +512,19 @@ into `.claude/skills/rx-ui`.
 """
 
 
-def _widths(widths: Iterable[str]) -> str:
-    """List the widths of breakpoints in a sentence.
+def _with_pixels(width: str) -> str:
+    """Write a width in em with the pixels it is at the default font size.
 
     Args:
-        widths: The widths, smallest first, such as ``"520px"``.
+        width: The width, such as ``"62em"`` or ``"768px"``.
 
     Returns:
-        The widths, such as ``520px, 768px and 1024px``.
+        The width, such as ``62em (992px)``, or as it is when not in em.
     """
-    *first, last = widths
-    return f"{', '.join(first)} and {last}"
+    if not width.endswith("em") or width.endswith("rem"):
+        return width
+    pixels = float(width.removesuffix("em")) * 16
+    return f"{width} ({pixels:g}px)"
 
 
 def index(components: Sequence[ComponentReference]) -> str:
@@ -534,6 +552,11 @@ def index(components: Sequence[ComponentReference]) -> str:
         )
         for event in named:
             value_events.setdefault(event, []).append(_code(f"rx.ui.{component.name}"))
+    prop_widths = [
+        value.removeprefix("@media (min-width: ").removesuffix(")")
+        for value in PROP_BREAKPOINTS.values()
+    ]
+    style_widths = [_with_pixels(width) for width in breakpoints.breakpoints_values]
     intro = INDEX_INTRO.format(
         accents=", ".join(f'"{color}"' for color in ACCENT_COLORS),
         value_events="\n".join(
@@ -543,11 +566,16 @@ def index(components: Sequence[ComponentReference]) -> str:
         ),
         no_element=", ".join(no_element),
         ui_sdk_version=UI_SDK_VERSION,
-        prop_widths=_widths(
-            value.removeprefix("@media (min-width: ").removesuffix(")")
-            for value in PROP_BREAKPOINTS.values()
-        ),
-        style_widths=_widths(breakpoints.breakpoints_values),
+        breakpoint_rows="\n".join([
+            "| A prop: `size`, `spacing`, `columns`, `direction`... | "
+            + " | ".join(prop_widths)
+            + " |",
+            "| A style: a keyword style or a key of `style` | "
+            + " | ".join(style_widths)
+            + " |",
+        ]),
+        prop_md=prop_widths[2],
+        style_md=style_widths[2],
     )
     lines = []
     for component in components:

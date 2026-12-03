@@ -14,7 +14,7 @@ from tests.units.reflex_components_ui.render import tree
 
 
 def _text(text: str) -> tuple[str, list[str], list[Any]]:
-    """The text of an item, twice: medium while chosen, regular otherwise.
+    """The text of an item, once, in a label whose ``data-text`` keeps its medium width.
 
     Args:
         text: The text.
@@ -24,15 +24,8 @@ def _text(text: str) -> tuple[str, list[str], list[Any]]:
     """
     return (
         '"span"',
-        ["className:sx_f91740a5b0_c"],
-        [
-            ('"span"', ["className:sx_48fb0dc076_c"], [f'"{text}"']),
-            (
-                '"span"',
-                ['"aria-hidden":true', "className:sx_d60de3577e_c"],
-                [f'"{text}"'],
-            ),
-        ],
+        ["className:sx_1ea80633b0_c", f'"data-text":"{text}"'],
+        [('"span"', ["className:sx_c8c8b2b897_c"], [f'"{text}"'])],
     )
 
 
@@ -76,7 +69,7 @@ def _item(
             (
                 "ReflexUIScoped",
                 sorted([
-                    "className:sx_8e51139181_c",
+                    "className:sx_ca0c838d94_c",
                     'form:""',
                     'rxAs:"input"',
                     'rxIds:({ ["name"] : "" })',
@@ -92,7 +85,7 @@ def _item(
 
 
 def test_segmented_control(ui_plugin: UIPlugin):
-    """A segmented control is a group of native radio buttons, each in a label with the line before it and its text twice.
+    """A segmented control is a group of native radio buttons, each in a label with the line before it and its text.
 
     The radio buttons take the id of the scope of the control as their name,
     and belong to no form. The control counts its items for what marks the
@@ -113,7 +106,7 @@ def test_segmented_control(ui_plugin: UIPlugin):
         "ReflexUIScoped",
         [
             (
-                'className:sx_af36c8cd83_c + " " + reflexUIClasses_e201574881 + " " + '
+                'className:sx_4c265a574a_c + " " + reflexUIClasses_e201574881 + " " + '
                 "reflexUIClasses_4c7cd6a7ce"
             ),
             'id:"views"',
@@ -126,9 +119,9 @@ def test_segmented_control(ui_plugin: UIPlugin):
             _item(
                 "One",
                 ['id:"one"', "ref:ref_one", 'value:"1"'],
-                "sx_ad2be6e876_c",
+                "sx_85f43043df_c",
             ),
-            _item("Two", ["defaultChecked:true", 'value:"2"'], "sx_6bf381d924_c"),
+            _item("Two", ["defaultChecked:true", 'value:"2"'], "sx_be16aa482f_c"),
             ('"div"', ["className:sx_3a340e571a_c"], []),
         ],
     )
@@ -179,7 +172,7 @@ def test_segmented_control_bound_to_state(ui_plugin: UIPlugin):
     )
     rendered = control.render()
     assert rendered["props"] == [
-        "className:sx_1d0757e16c_c",
+        "className:sx_4de2dc7390_c",
         (
             "onChange:((_e) => (addEvents([(ReflexEvent("
             f'"{name}.set_view", ({{ ["view"] : _e?.["target"]?.["value"] }}), '
@@ -193,7 +186,7 @@ def test_segmented_control_bound_to_state(ui_plugin: UIPlugin):
         "ReflexUIScoped",
         [
             f'checked:({SegmentedState.view!s} === "1")',
-            "className:sx_8e51139181_c",
+            "className:sx_ca0c838d94_c",
             'form:""',
             "readOnly:true",
             'rxAs:"input"',
@@ -211,11 +204,11 @@ def test_segmented_control_with_a_name(ui_plugin: UIPlugin):
         rx.ui.segmented_control.item("One", value="1"), name="view"
     )
     rendered = control.render()
-    assert rendered["props"] == ["className:sx_1d0757e16c_c", 'role:"radiogroup"']
+    assert rendered["props"] == ["className:sx_4de2dc7390_c", 'role:"radiogroup"']
     assert tree(rendered["children"][0]["children"][0]) == (
         '"input"',
         [
-            "className:sx_8e51139181_c",
+            "className:sx_ca0c838d94_c",
             'name:"view"',
             'type:"radio"',
             'value:"1"',
@@ -304,3 +297,78 @@ def test_segmented_control_imports_no_ui_sdk(ui_plugin: UIPlugin):
     } == {
         "$/reflex-ui/scoped-id.js": [ImportVar(tag="ReflexUIScoped", is_default=False)],
     }
+
+
+def test_segmented_control_text_is_written_once(ui_plugin: UIPlugin):
+    """An item's text is one text node, whose medium width a hidden copy of ``data-text`` keeps; text bound to state too.
+
+    A screen reader and a test find the text once, where the item of Radix
+    Themes writes it twice.
+    """
+    item = rx.ui.segmented_control.item
+    control = rx.ui.segmented_control.root(
+        item("7 days", value="7"), item(SegmentedState.view, value="bound")
+    )
+    first, bound = (tree(child) for child in control.render()["children"][:2])
+    view = f"{SegmentedState.view!s}"
+    assert (first[2][2], bound[2][2]) == (
+        _text("7 days"),
+        (
+            '"span"',
+            ["className:sx_1ea80633b0_c", f'"data-text":{view}'],
+            [('"span"', ["className:sx_c8c8b2b897_c"], [view])],
+        ),
+    )
+
+
+def test_segmented_control_fits_its_container_and_its_radio_is_the_target(
+    ui_plugin: UIPlugin, declared_styles: Callable[[Any], list[dict[str, Any]]]
+):
+    """Items share the width of the control down to nothing, and each radio button covers its item, unseen, to be pressed itself."""
+    item = rx.ui.segmented_control.item
+    control = rx.ui.segmented_control.root(item("One", value="1"))
+    root, label, radio, *_ = declared_styles(control)
+    assert (
+        root["gridAutoColumns"],
+        "minWidth" in root,
+        label["position"],
+        label["minWidth"],
+    ) == ("minmax(0, 1fr)", False, "relative", "0")
+    assert radio == {
+        "appearance": "none",
+        "position": "absolute",
+        "top": "0",
+        "right": "0",
+        "bottom": "0",
+        "left": "0",
+        "marginTop": "0",
+        "marginRight": "0",
+        "marginBottom": "0",
+        "marginLeft": "0",
+        "opacity": 0,
+        "zIndex": 1,
+        "cursor": "inherit",
+    }
+
+
+def test_segmented_control_item_with_an_icon_keeps_its_text_twice(ui_plugin: UIPlugin):
+    """An item that shows more than text, such as an icon, keeps Radix's two copies: medium shown while chosen, the other hidden from assistive technology."""
+    control = rx.ui.segmented_control.root(
+        rx.ui.segmented_control.item(rx.icon("list"), "List", value="list")
+    )
+    assert tree(control.render())[2][0][2][2] == (
+        '"span"',
+        ["className:sx_9bbcf13e07_c"],
+        [
+            (
+                '"span"',
+                ["className:sx_48fb0dc076_c"],
+                [("LucideList", [], []), '"List"'],
+            ),
+            (
+                '"span"',
+                ['"aria-hidden":true', "className:sx_d60de3577e_c"],
+                [("LucideList", [], []), '"List"'],
+            ),
+        ],
+    )

@@ -221,7 +221,7 @@ The box of the field, around the input and its buttons, as a text field's.
 
 Styling hooks:
 
-- rx.ui's own styles select it by `[data-disabled]`, `:focus`, `:disabled`, `:read-only`, `:autofill`.
+- rx.ui's own styles select it by `[data-disabled]`, `:focus`, `:disabled`, `:read-only`, `[aria-invalid='true']`, `:autofill`.
 
 ### rx.ui.combobox.input
 
@@ -303,7 +303,7 @@ Styling hooks:
 - `data-disabled`: Present when the combobox is disabled, by its own prop, a field or a `<fieldset>`.
 - `data-readonly`: Present when the combobox is read-only.
 - `data-required`: Present when the combobox is required.
-- rx.ui's own styles select it by `[data-disabled]`, `:focus`, `:disabled`, `:read-only`, `:autofill`.
+- rx.ui's own styles select it by `[data-disabled]`, `:focus`, `:disabled`, `:read-only`, `[aria-invalid='true']`, `:autofill`.
 
 ### rx.ui.combobox.value
 

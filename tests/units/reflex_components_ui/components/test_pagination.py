@@ -72,6 +72,7 @@ class PaginationState(rx.State):
     """What a pagination is bound to."""
 
     page: int = 1
+    total: int = 95
 
     @rx.event
     def set_page(self, page: int):
@@ -326,3 +327,44 @@ def test_pagination_refuses_a_variant_it_does_not_have(ui_plugin: UIPlugin):
         'rx.ui.pagination.root: unknown variant "ghost". The values are "solid", '
         '"soft", "surface", "outline".'
     )
+
+
+def test_pagination_takes_numbers_computed_from_state(ui_plugin: UIPlugin):
+    """A number computed from state, an int or a float to Python, is a page or a count.
+
+    JavaScript has one kind of number, and arithmetic on a Var of state is a
+    Var of ``int | float``: each number prop takes it as it is.
+    """
+    computed = PaginationState.total * 1.5
+    component = rx.ui.pagination.root(
+        page=computed,
+        default_page=computed,
+        page_count=computed,
+        total=computed,
+        page_size=computed,
+        siblings=computed,
+        boundaries=computed,
+    )
+    number = (
+        "(reflex___state____state__tests___units___reflex_components_ui___"
+        "components___test_pagination____pagination_state.total_rx_state_ * 1.5)"
+    )
+    assert component.render()["props"] == [
+        f"boundaries:{number}",
+        "className:sx_fc81d4ff5f_c",
+        f"defaultPage:{number}",
+        f"page:{number}",
+        f"pageCount:{number}",
+        f"pageSize:{number}",
+        f"siblings:{number}",
+        f"total:{number}",
+    ]
+    link = rx.ui.pagination.link(page=computed)
+    assert link.render()["props"][-1] == f"page:{number}"
+
+
+def test_pagination_numbers_computed_from_state_type_check(
+    pyright: Callable[[str], list[tuple[int, str, str]]],
+):
+    """Pyright takes a Var of arithmetic, a ``NumberVar`` of any number, for each number prop."""
+    assert pyright("pagination_numbers") == []

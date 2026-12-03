@@ -13,7 +13,6 @@ from reflex_components_core.el.elements.inline import A
 from reflex_components_core.react_router.dom import ReactRouterLink
 
 from reflex_components_ui import tokens
-from reflex_components_ui.base import UIComponent
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.link import LINK
 from reflex_components_ui.themes import LiteralAccentColor
@@ -21,6 +20,7 @@ from reflex_components_ui.typography.base import (
     LiteralTextSize,
     LiteralTextTrim,
     LiteralTextWeight,
+    TextFlow,
 )
 
 LiteralLinkUnderline = Literal["auto", "hover", "always", "none"]
@@ -28,7 +28,7 @@ LiteralLinkUnderline = Literal["auto", "hover", "always", "none"]
 _KNOWN_REACT_ROUTER_LINK_PROPS = frozenset(ReactRouterLink.get_props())
 
 
-class Link(UIComponent, A, MemoizationLeaf, MarkdownComponentMap):
+class Link(TextFlow, A, MemoizationLeaf, MarkdownComponentMap):
     """A semantic element for navigation between pages."""
 
     tag = "a"

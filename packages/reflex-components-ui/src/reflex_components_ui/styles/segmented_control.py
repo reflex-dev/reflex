@@ -34,6 +34,10 @@ _INACTIVE = "--rx-segmented-inactive-opacity"
 _ACTIVE_EASING = "--rx-segmented-active-easing"
 _INACTIVE_EASING = "--rx-segmented-inactive-easing"
 _HOVER = "--rx-segmented-hover"
+# How the one text of an item is written, chosen or not.
+_WEIGHT = "--rx-segmented-text-weight"
+_TEXT_LETTERS = "--rx-segmented-text-letter-spacing"
+_TEXT_WORDS = "--rx-segmented-text-word-spacing"
 
 # The state of an item, which its radio button has.
 _ON = ":has(> :checked)"
@@ -87,13 +91,14 @@ SEGMENTED_CONTROL: ComponentStyles = {
         "display": "inline-grid",
         "vertical_align": "top",
         "grid_auto_flow": "column",
-        "grid_auto_columns": "1fr",
+        # The items share the width of the control, down to nothing: a
+        # narrow container ellipsizes their text.
+        "grid_auto_columns": "minmax(0, 1fr)",
         "align_items": "stretch",
         "color": gray[12],
         "background_color": tokens.color.surface,
         "background_image": f"linear-gradient({gray.a[3]}, {gray.a[3]})",
         "position": "relative",
-        "min_width": "max-content",
         "font_family": tokens.default.font_family,
         "font_style": "normal",
         "text_align": "center",
@@ -177,9 +182,28 @@ SEGMENTED_CONTROL: ComponentStyles = {
     },
 }
 
-# An item: a label around its radio button.
+# The label of an item: what it shows, between its paddings.
+_LABEL: dict[str, Any] = {
+    "box_sizing": "border-box",
+    "display": "flex",
+    "flex_grow": 1,
+    "min_width": "0",
+    "align_items": "center",
+    "justify_content": "center",
+    "border_radius": "inherit",
+    "font_size": f"var({_FONT_SIZE})",
+    "letter_spacing": f"var({_LETTER_SPACING})",
+    "padding_left": f"var({_PADDING})",
+    "padding_right": f"var({_PADDING})",
+    "gap": f"var({_GAP})",
+    "background_color": f"var({_HOVER}, transparent)",
+}
+
+# An item: a label around its radio button, which covers it.
 SEGMENTED_CONTROL_ITEM: ComponentStyles = {
     "base": unchecked({
+        "position": "relative",
+        "min_width": "0",
         "display": "flex",
         "align_items": "stretch",
         "user_select": "none",
@@ -206,6 +230,18 @@ SEGMENTED_CONTROL_ITEM: ComponentStyles = {
         _INACTIVE: {"default": 1, _ON: 0},
         _ACTIVE_EASING: {"default": "ease-in", _ON: "ease-out"},
         _INACTIVE_EASING: {"default": "ease-out", _ON: "ease-in"},
+        _WEIGHT: {
+            "default": tokens.font_weight.regular,
+            _ON: tokens.font_weight.medium,
+        },
+        _TEXT_LETTERS: {
+            "default": tokens.tab.inactive_letter_spacing,
+            _ON: tokens.tab.active_letter_spacing,
+        },
+        _TEXT_WORDS: {
+            "default": tokens.tab.inactive_word_spacing,
+            _ON: tokens.tab.active_word_spacing,
+        },
         _HOVER: {
             "@media (hover: hover)": {f":hover:not({_ON})": gray.a[2]},
         },
@@ -230,24 +266,53 @@ SEGMENTED_CONTROL_ITEM: ComponentStyles = {
                 ),
             }),
         },
-        "label": {
+        "label": {"base": unchecked(_LABEL)},
+        # The label of an item that shows text alone, which it writes once.
+        # A copy of its `data-text` that is neither seen nor read out, in the
+        # same cell of a grid, gives the item the width of the medium text,
+        # chosen or not, as the medium text gives the item of Radix Themes
+        # its width; the copy is cut, so that a narrow item shrinks.
+        "text_label": {
             "base": unchecked({
-                "box_sizing": "border-box",
-                "display": "flex",
-                "flex_grow": 1,
-                "align_items": "center",
+                **_LABEL,
+                "display": "grid",
+                "grid_auto_columns": "minmax(0, auto)",
                 "justify_content": "center",
-                "border_radius": "inherit",
-                "font_size": f"var({_FONT_SIZE})",
-                "letter_spacing": f"var({_LETTER_SPACING})",
-                "padding_left": f"var({_PADDING})",
-                "padding_right": f"var({_PADDING})",
-                "gap": f"var({_GAP})",
-                "background_color": f"var({_HOVER}, transparent)",
+                "_after": {
+                    "content": "attr(data-text)",
+                    "grid_area": "1 / 1",
+                    "overflow": "hidden",
+                    "visibility": "hidden",
+                    "white_space": "nowrap",
+                    "user_select": "none",
+                    "font_weight": tokens.font_weight.medium,
+                    "letter_spacing": tokens.tab.active_letter_spacing,
+                    "word_spacing": tokens.tab.active_word_spacing,
+                },
             }),
         },
-        # The text of an item twice, medium and regular: the chosen item
-        # shows the first, and both take the room of the wider.
+        # The text, medium while chosen. It is as wide as the copy, and the
+        # room beside it, so that the regular text, which may be wider, is
+        # not cut where the item has room; a narrow item ellipsizes it.
+        "text": {
+            "base": unchecked({
+                "grid_area": "1 / 1",
+                "width": "0",
+                "min_width": f"calc(100% + 2 * var({_PADDING}))",
+                "margin_left": f"calc(-1 * var({_PADDING}))",
+                "margin_right": f"calc(-1 * var({_PADDING}))",
+                "overflow": "hidden",
+                "text_overflow": "ellipsis",
+                "white_space": "nowrap",
+                "text_align": "center",
+                "font_weight": f"var({_WEIGHT})",
+                "letter_spacing": f"var({_TEXT_LETTERS})",
+                "word_spacing": f"var({_TEXT_WORDS})",
+            }),
+        },
+        # The text of an item that holds more than text twice, medium and
+        # regular: the chosen item shows the first, and both take the room of
+        # the wider.
         "active": {
             "base": unchecked({
                 "transition_property": "opacity",
@@ -271,5 +336,19 @@ SEGMENTED_CONTROL_ITEM: ComponentStyles = {
                 "opacity": f"var({_INACTIVE})",
             }),
         },
+    },
+}
+
+# The radio button of an item: not seen, over the whole item, so a press
+# anywhere on the item is a press on it, as on a native radio button.
+SEGMENTED_CONTROL_INPUT: ComponentStyles = {
+    "base": {
+        "appearance": "none",
+        "position": "absolute",
+        "inset": "0",
+        "margin": "0",
+        "opacity": 0,
+        "z_index": 1,
+        "cursor": "inherit",
     },
 }

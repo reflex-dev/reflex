@@ -33,8 +33,8 @@ from reflex.compiler.plugins.builtin import ApplyStylePlugin
 
 # A page whose elements use the tokens of two modules, two of them equally.
 PAGE = """import * as stylex from "@stylexjs/stylex"
-import "$/reflex-ui/colors/jade.stylex.js"
-import "$/reflex-ui/colors/ruby.stylex.js"
+import "$/reflex-ui/colors/jade/3.stylex.js"
+import "$/reflex-ui/colors/ruby/9.stylex.js"
 import {Fragment,createElement as jsx,useEffect} from "react"
 
 
@@ -57,7 +57,7 @@ export default Component;
 """
 
 # A page whose only element was moved into a module of its own.
-MEMO_PAGE = """import {Button_button_f1bbe1600e526de2c75f843fcd30a1d1} from "$/utils/components/Button_button_f1bbe1600e526de2c75f843fcd30a1d1"
+MEMO_PAGE = """import {Button_button_16aebb6dc2507b2d9dbd113f4fe86da0} from "$/utils/components/Button_button_16aebb6dc2507b2d9dbd113f4fe86da0"
 import {Fragment,createElement as jsx,useEffect} from "react"
 
 
@@ -68,7 +68,7 @@ function Component() {
 
 
   return (
-    jsx(Fragment,{},jsx(Button_button_f1bbe1600e526de2c75f843fcd30a1d1,{},"hello"),jsx("title",{}," | Index"))
+    jsx(Fragment,{},jsx(Button_button_16aebb6dc2507b2d9dbd113f4fe86da0,{},"hello"),jsx("title",{}," | Index"))
   )
 }
 Component.displayName = "Component(/)";
@@ -81,7 +81,7 @@ export default Component;
 MEMO_MODULE = """
 import {useStateContext} from "$/utils/context-registry"
 import * as stylex from "@stylexjs/stylex"
-import "$/reflex-ui/colors/ruby.stylex.js"
+import "$/reflex-ui/colors/ruby/9.stylex.js"
 import {Fragment,createElement as jsx,memo,useEffect} from "react"
 import {mergeSlotProps} from "$/utils/state"
 
@@ -93,22 +93,22 @@ const sx_a860bb1ca1_0 = { __proto__: null, "solid": stylex.props(sx_a860bb1ca1.a
 const sx_a860bb1ca1_0d = stylex.props(sx_a860bb1ca1.a0).className;
 
 
-export const Button_button_f1bbe1600e526de2c75f843fcd30a1d1 = /*#__PURE__*/ (() => {
-const Button_button_f1bbe1600e526de2c75f843fcd30a1d1 = memo(({children, ...rest}) => {
+export const Button_button_16aebb6dc2507b2d9dbd113f4fe86da0 = /*#__PURE__*/ (() => {
+const Button_button_16aebb6dc2507b2d9dbd113f4fe86da0 = memo(({children, ...rest}) => {
     const reflex___state____state__tests___units___reflex_components_ui___test_base____base_test_state = useStateContext("reflex___state____state.tests___units___reflex_components_ui___test_base____base_test_state", ["kind_rx_state_", "color_rx_state_"])
     return(
         jsx("button",{...mergeSlotProps(rest, ({ className:sx_a860bb1ca1_c + " " + (sx_a860bb1ca1_0[reflex___state____state__tests___units___reflex_components_ui___test_base____base_test_state.kind_rx_state_] ?? sx_a860bb1ca1_0d), style:({ "--v0": (reflex___state____state__tests___units___reflex_components_ui___test_base____base_test_state.color_rx_state_) ?? "initial" }) }))},children)
     )
 });
-Button_button_f1bbe1600e526de2c75f843fcd30a1d1.displayName = "Button";
-return Button_button_f1bbe1600e526de2c75f843fcd30a1d1;
+Button_button_16aebb6dc2507b2d9dbd113f4fe86da0.displayName = "Button";
+return Button_button_16aebb6dc2507b2d9dbd113f4fe86da0;
 })();
 """
 
 # The module of an rx.memo component, which is named after where it is defined.
 RX_MEMO_MODULE = """
 import * as stylex from "@stylexjs/stylex"
-import "$/reflex-ui/colors/ruby.stylex.js"
+import "$/reflex-ui/colors/ruby/9.stylex.js"
 import {Fragment,createElement as jsx,memo,useEffect} from "react"
 
 
@@ -370,7 +370,10 @@ def test_keyword_arguments_are_props_events_attributes_or_styles(ui_plugin: UIPl
         (
             # A layout prop of another component is not one of this one.
             lambda: Card.create(spacing="3"),
-            'rx.ui.card: unknown CSS property "spacing". Did you mean "padding"?',
+            (
+                'rx.ui.card: no prop "spacing", and no CSS property of that name. '
+                "rx.ui.center, rx.ui.checkbox, rx.ui.flex and 8 others take it."
+            ),
         ),
         (
             lambda: Card.create(style=NOT_A_STYLE),
@@ -1343,10 +1346,11 @@ def test_under_another_look_an_element_has_no_look_of_radix_and_says_its_slot(
     declared_styles: Callable[[Any], list[dict[str, Any]]],
     look: str,
 ):
-    """Under UI SDK's look or none, a button has none of Radix's styles nor themes, and says its slot and its variants, with Radix's defaults, for a stylesheet to select it by.
+    """Under UI SDK's look or none, a button has none of Radix's styles nor themes, and says its variants, with Radix's defaults, for a stylesheet to select it by.
 
-    Its accent color is UI SDK's tokens under UI SDK's look, and nothing under
-    none: no scale of Radix Themes is loaded.
+    UI SDK's button says its slot itself. Its accent color is UI SDK's tokens
+    under UI SDK's look, and nothing under none: no scale of Radix Themes is
+    loaded.
     """
     monkeypatch.setattr(
         get_config(),
@@ -1357,7 +1361,6 @@ def test_under_another_look_an_element_has_no_look_of_radix_and_says_its_slot(
     attributes = [
         '"data-accent-color":"ruby"',
         '"data-size":"2"',
-        '"data-slot":"button"',
         '"data-variant":"solid"',
     ]
     if look == "none":
@@ -1366,9 +1369,11 @@ def test_under_another_look_an_element_has_no_look_of_radix_and_says_its_slot(
     else:
         assert button.render()["props"] == ["className:sx_7f1d8b8dfa_c", *attributes]
         assert declared_styles(button) == [theme_tokens(accent_color="ruby")]
-    # StyleX alone, for the tokens: no theme module of the javascript package.
+    # UI SDK's button, and StyleX for the tokens: no theme module of the
+    # javascript package.
+    sdk = {"@ui-sdk/core@0.1.0-beta.17", "@ui-sdk/react@0.1.0-beta.17/button"}
     assert set(button._get_all_imports()) == (
-        {"@stylexjs/stylex"} if look == "ui-sdk" else set()
+        {"@stylexjs/stylex", *sdk} if look == "ui-sdk" else sdk
     )
 
 
@@ -1387,13 +1392,11 @@ def test_under_another_look_a_value_for_each_breakpoint_is_no_attribute(
     )
     responsive = rx.ui.button("Save", size={"initial": "1", "md": "2"})  # pyright: ignore[reportArgumentType]
     assert responsive.render()["props"] == [
-        '"data-slot":"button"',
         '"data-variant":"solid"',
     ]
     bound = rx.ui.button("Save", size=LookSizeState.size)  # pyright: ignore[reportArgumentType]
     assert bound.render()["props"] == [
         f'"data-size":{LookSizeState.size!s}',
-        '"data-slot":"button"',
         '"data-variant":"solid"',
     ]
 
@@ -1678,27 +1681,6 @@ def test_slots_are_checked_where_they_are_given(slots: Any, message: str):
     assert str(error.value) == message
 
 
-def test_the_slots_of_the_app_are_checked_when_a_component_reads_them(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """The theme is created with the configuration, before rx.ui's components are imported.
-
-    A slot named as an app creates the element, when that is not its slot, is
-    answered with the slot.
-    """
-    monkeypatch.setattr(
-        get_config(),
-        "plugins",
-        [UIPlugin(theme=rx.ui.Theme(slots={"tabs-trigger": {"color": "red"}}))],
-    )
-    with pytest.raises(StyleError) as error:
-        rx.ui.button()
-    assert str(error.value) == (
-        'rx.ui.Theme: no element has the slot "tabs-trigger". '
-        'rx.ui.tabs.trigger has the slot "tabs-tab".'
-    )
-
-
 def test_a_namespace_of_ui_sdk_names_the_css_variables_of_its_parts():
     """A variable UI SDK sets, such as the width of a popover's anchor, is a value of a style."""
     assert (
@@ -1735,3 +1717,42 @@ def test_under_another_look_a_component_keeps_its_structure_under_the_looks_tabl
             }
         },
     }
+
+
+def test_a_prop_of_other_components_is_no_css_property(ui_plugin: UIPlugin):
+    """A prop another component takes is named as one, with no CSS suggested."""
+    with pytest.raises(StyleError) as error:
+        rx.ui.text.kbd("K", truncate=True)
+    assert str(error.value) == (
+        'rx.ui.text.kbd: no prop "truncate", and no CSS property of that name. '
+        "rx.ui.blockquote, rx.ui.code, rx.ui.heading and 10 others take it."
+    )
+    # A misspelt property is still suggested the closest one.
+    with pytest.raises(StyleError) as error:
+        rx.ui.text.kbd("K", paddng="2px")
+    assert str(error.value) == (
+        'rx.ui.text.kbd: unknown CSS property "paddng". Did you mean "padding"?'
+    )
+
+
+@pytest.mark.parametrize("look", ["ui-sdk", "none"])
+def test_text_flow_applies_under_every_look(
+    monkeypatch: pytest.MonkeyPatch,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+    look: Literal["ui-sdk", "none"],
+):
+    """Truncating and wrapping are what the text does, not a look: every look keeps them."""
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(look=look))]
+    )
+    truncated = {
+        "overflowX": "hidden",
+        "overflowY": "hidden",
+        "textOverflow": "ellipsis",
+        "whiteSpace": "nowrap",
+    }
+    for create in (rx.ui.code, rx.ui.link, rx.ui.blockquote):
+        [plain] = declared_styles(create("a"))
+        assert declared_styles(create("a", truncate=True, wrap="pretty")) == [
+            {**plain, **truncated, "textWrap": "pretty"}
+        ]

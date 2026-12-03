@@ -42,7 +42,7 @@ from reflex_base.utils import format
 from reflex_base.utils.exceptions import ReflexError
 from reflex_base.vars.base import LiteralVar, Var
 
-from reflex_components_ui._radix_tokens import VAR_GROUPS
+from reflex_components_ui._radix_tokens import STEP_MODULES, VAR_GROUPS
 from reflex_components_ui.constants import WEB_DIR
 from reflex_components_ui.style._css_props import (
     CSS_PROPS,
@@ -151,8 +151,10 @@ class StyleError(ReflexError, ValueError):
 # ``--radius-factor`` are different groups and a dozen first words are
 # typography. A custom property that is not in the generated list, such as one
 # an app defines, imports nothing.
+# A step of a color scale is read from a module of its own, so that a page
+# declares the steps it reads, not the whole scale a theme maps.
 VAR_MODULES: dict[str, str] = {
-    name: f"$/{WEB_DIR}/{module}"
+    name: f"$/{WEB_DIR}/{STEP_MODULES.get(name, module)}"
     for module, names in VAR_GROUPS.values()
     for name in names
 }
@@ -393,6 +395,25 @@ def suggest(key: str, candidates: Any) -> str:
     """
     close = difflib.get_close_matches(key, candidates, n=1)
     return f' Did you mean "{close[0]}"?' if close else ""
+
+
+def explains(key: str) -> bool:
+    """Tell whether lowering takes a style key, or explains why it does not.
+
+    Args:
+        key: The style key.
+
+    Returns:
+        Whether it is a CSS property in any of its spellings, a custom
+        property, or a margin or padding prop of Radix, whose error names the
+        style to use.
+    """
+    return (
+        key in _ENTRIES
+        or key in _SPACING_SHORTHANDS
+        or key.startswith("--")
+        or format.to_camel_case(key) in _BY_CAMEL
+    )
 
 
 def _condition(name: str, key: str) -> str | None:
@@ -706,6 +727,30 @@ def _unsupported(instead: str) -> Callable[[str, str, Any], list[tuple[str, Any]
     return expand
 
 
+# A shadow that draws nothing, and is still a layer of a list of shadows.
+NO_SHADOW = "0 0 #0000"
+
+
+def _shadow_token(name: str, key: str, value: Any) -> list[tuple[str, Any]]:
+    """Keep a shadow token a layer when it is set to draw no shadow.
+
+    Components compose the tokens into lists of shadows, such as the ring and
+    the shadow of a radio button, and "none" is no layer of a list: the whole
+    list would be invalid, and the ring gone with the shadow.
+
+    Args:
+        name: The display name of the component, for error messages.
+        key: The token, such as ``--shadow-1``.
+        value: Its value.
+
+    Returns:
+        The token, set to a shadow that draws nothing where it is "none".
+    """
+    if value.__class__ is str and value.strip().lower() == "none":
+        value = NO_SHADOW
+    return [(key, value)]
+
+
 def _entries() -> tuple[dict[str, _Entry], dict[str, _Entry]]:
     """Build the tables of style keys from the generated CSS properties.
 
@@ -732,6 +777,9 @@ def _entries() -> tuple[dict[str, _Entry], dict[str, _Entry]]:
         entry = (camel, targets, None, None)
         by_key[format.to_snake_case(camel)] = by_camel[camel] = entry
     by_key["bg"] = by_camel["bg"] = by_camel["background"]
+    for step in range(1, 7):
+        token = f"--shadow-{step}"
+        by_key[token] = by_camel[token] = (token, (), _shadow_token, None)
     return by_key, by_camel
 
 

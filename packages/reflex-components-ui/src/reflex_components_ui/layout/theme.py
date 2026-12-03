@@ -33,6 +33,7 @@ from reflex_components_ui.themes import (
     app_theme_styles,
     literal_option,
     look_theme_styles,
+    theme_properties,
     theme_styles,
 )
 from reflex_components_ui.ui_sdk_theme import theme_tokens
@@ -158,17 +159,23 @@ class ThemeElement(UIComponent):
         """
         return "rx.ui.theme"
 
-    def _ui_sdk_tokens(self, props: Mapping[str, Any]) -> Mapping[str, Any] | None:
-        """Get the style that sets UI SDK's tokens from the options given.
+    def _theme_tokens(
+        self, look: str, props: Mapping[str, Any]
+    ) -> Mapping[str, Any] | None:
+        """Get the style that sets UI SDK's tokens from the options given, under its look.
 
         Args:
+            look: The look of the app.
             props: The props the theme is created with, its options among them.
 
         Returns:
-            The tokens of each option the element sets; the others it takes
-            from the theme around it. It paints the background where it
-            sets an appearance of its own, as under Radix's look.
+            Under UI SDK's look, the tokens of each option the element sets;
+            the others it takes from the theme around it. It paints the
+            background where it sets an appearance of its own, as under
+            Radix's look. Under another look, nothing: its themes set them.
         """
+        if look != "ui-sdk":
+            return None
         appearance = literal_option(props.get("appearance"))
         background = literal_option(props.get("has_background"))
         if background is None:
@@ -312,23 +319,46 @@ class AppTheme(ThemeElement):
 
     styles: ClassVar[ComponentStyles] = APP_THEME
 
-    def _ui_sdk_tokens(self, props: Mapping[str, Any]) -> Mapping[str, Any] | None:
-        """Get the style that sets UI SDK's tokens from the theme of the app.
+    @classmethod
+    def _slot_name(cls) -> str | None:  # pyright: ignore[reportIncompatibleMethodOverride]
+        """Get the slot of the element around the app, which every theme has.
+
+        Returns:
+            ``theme``: the slots of the app's theme style it as a theme in a
+            page.
+        """
+        return "theme"
+
+    def _theme_tokens(
+        self, look: str, props: Mapping[str, Any]
+    ) -> Mapping[str, Any] | None:
+        """Get the custom properties the theme of the app sets beside its themes.
 
         Args:
+            look: The look of the app.
             props: The props the element is created with, which hold no option.
 
         Returns:
-            The tokens of every option of the theme.
+            Under UI SDK's look, the tokens of every option of the theme; under
+            every look, its background, fonts, shadows and tokens, and under
+            Radix's the scales of a color of its own. None without a plugin.
         """
-        theme = cast("Theme", self._theme)  # pyright: ignore[reportAttributeAccessIssue]
-        return theme_tokens(
-            accent_color=theme.accent_color,
-            gray_color=theme.gray_color,
-            radius=theme.radius,
-            scaling=theme.scaling,
-            has_background=theme.has_background,
-        )
+        theme = cast("Theme | None", self._theme)  # pyright: ignore[reportAttributeAccessIssue]
+        if theme is None:
+            # No plugin: rendering the element fails, naming the plugin.
+            return None
+        properties: dict[str, Any] = {}
+        if look == "ui-sdk":
+            properties |= theme_tokens(
+                accent_color=theme.accent_color,
+                gray_color=theme.gray_color,
+                radius=theme.radius,
+                scaling=theme.scaling,
+                has_background=theme.has_background,
+                backgrounds=theme.backgrounds(),
+            )
+        properties |= theme_properties(theme, look)
+        return properties or None
 
     def _resolve_theme_styles(self, plugin: UIPlugin, style: str | None) -> ThemeStyles:
         """Work out the StyleX themes of the theme of the app.

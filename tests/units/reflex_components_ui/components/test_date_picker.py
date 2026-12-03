@@ -88,7 +88,7 @@ def test_date_picker_given_no_parts_renders_a_field_and_a_calendar(ui_plugin: UI
             'mode:"range"',
             'name:"stay"',
         ],
-        ["className:sx_ef2a84dd30_c"],
+        ["className:sx_99c612c617_c"],
         [INPUT, DASH, END],
         "UISDKDatePickerTrigger",
         ["className:sx_59ddd5cf55_c"],

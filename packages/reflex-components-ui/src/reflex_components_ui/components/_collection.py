@@ -57,12 +57,7 @@ from reflex_components_ui.styles.collection import (
     MESSAGE,
     SEPARATOR,
 )
-from reflex_components_ui.themes import (
-    LiteralAccentColor,
-    LiteralRadius,
-    color_scheme_styles,
-    radius_styles,
-)
+from reflex_components_ui.themes import LiteralAccentColor, LiteralRadius
 
 LiteralSize = Literal["1", "2", "3"]
 LiteralFieldVariant = Literal["classic", "surface", "soft"]
@@ -244,19 +239,15 @@ class Joins(UIComponent):
         Args:
             root: The root of the collection.
         """
-        taken = False
-        name = self._display_name()  # pyright: ignore[reportAttributeAccessIssue]
+        taken: dict[str, Any] = {}
         for prop, source in self._inherits.items():
             value = getattr(root, source, None)
             if value is None or getattr(self, prop, None) is not None:
                 continue
             setattr(self, prop, value)
-            taken = True
-            if prop == "color_scheme":
-                self._accent = color_scheme_styles(name, value)
-            elif prop == "radius":
-                self._radius = radius_styles(name, value)
+            taken[prop] = value
         if taken:
+            self._take_look(taken.get("color_scheme"), taken.get("radius"))  # pyright: ignore[reportAttributeAccessIssue]
             # The parts take their styles again: the look is one of theirs.
             for part in _own_parts(self):
                 part._merged = None  # pyright: ignore[reportAttributeAccessIssue]

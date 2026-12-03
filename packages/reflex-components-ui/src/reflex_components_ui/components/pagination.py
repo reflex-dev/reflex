@@ -42,6 +42,11 @@ from reflex_components_ui.themes import LiteralAccentColor
 
 _LIBRARY = entry("pagination")
 
+# How the stubs type a page or a count: any number, as JavaScript has one, and
+# the NumberVar arithmetic on a Var of state gives.
+_NUMBER_STUB = "Var[int | float] | NumberVar | int | float | None"
+_NUMBER_STUB_IMPORTS = {"reflex_base.vars.number": ["NumberVar"]}
+
 LiteralPaginationSize = Literal["1", "2", "3"]
 LiteralPaginationVariant = Literal["solid", "soft", "surface", "outline"]
 
@@ -116,29 +121,53 @@ class PaginationRoot(SDKPart, elements.Nav):
 
     _sdk_names: ClassVar[dict[str, str]] = {"href": "getHref"}
 
-    page: Var[int] = field(
+    _pyi_overwrite_types: ClassVar[dict[str, str]] = {
+        # The stub of the base class leaves its private members out.
+        **SDKPart._pyi_overwrite_types,  # pyright: ignore[reportAttributeAccessIssue]
+        **dict.fromkeys(
+            (
+                "page",
+                "default_page",
+                "page_count",
+                "total",
+                "page_size",
+                "siblings",
+                "boundaries",
+            ),
+            _NUMBER_STUB,
+        ),
+    }
+    _pyi_imports: ClassVar[dict[str, list[str]]] = {
+        # The stub of the base class leaves its private members out.
+        **SDKPart._pyi_imports,  # pyright: ignore[reportAttributeAccessIssue]
+        **_NUMBER_STUB_IMPORTS,
+    }
+
+    page: Var[int | float] = field(
         doc="The current page, from 1. Pass it with on_page_change to control the pagination."
     )
 
-    default_page: Var[int] = field(doc="The page it starts on, when uncontrolled.")
+    default_page: Var[int | float] = field(
+        doc="The page it starts on, when uncontrolled."
+    )
 
-    page_count: Var[int] = field(
+    page_count: Var[int | float] = field(
         doc="How many pages there are. Or pass total and page_size."
     )
 
-    total: Var[int] = field(
+    total: Var[int | float] = field(
         doc="How many items there are, for the page count from page_size."
     )
 
-    page_size: Var[int] = field(
+    page_size: Var[int | float] = field(
         doc="How many items fit on a page, with total. 10 by default."
     )
 
-    siblings: Var[int] = field(
+    siblings: Var[int | float] = field(
         doc="How many pages show on each side of the current one."
     )
 
-    boundaries: Var[int] = field(doc="How many pages always show at each end.")
+    boundaries: Var[int | float] = field(doc="How many pages always show at each end.")
 
     href: Var[str] = field(
         doc='The URL of a page, with "{page}" where its number goes, such as "/results?page={page}". With it the pages are links that navigate and work before JavaScript loads; without it they are buttons.'  # noqa: RUF027
@@ -275,7 +304,18 @@ class PaginationLink(AsChildPart):
 
     styles: ClassVar[ComponentStyles] = PAGINATION_BUTTON
 
-    page: Var[int] = field(doc="The page the link goes to, from 1.")
+    _pyi_overwrite_types: ClassVar[dict[str, str]] = {
+        # The stub of the base class leaves its private members out.
+        **AsChildPart._pyi_overwrite_types,  # pyright: ignore[reportAttributeAccessIssue]
+        "page": _NUMBER_STUB,
+    }
+    _pyi_imports: ClassVar[dict[str, list[str]]] = {
+        # The stub of the base class leaves its private members out.
+        **AsChildPart._pyi_imports,  # pyright: ignore[reportAttributeAccessIssue]
+        **_NUMBER_STUB_IMPORTS,
+    }
+
+    page: Var[int | float] = field(doc="The page the link goes to, from 1.")
 
 
 class PaginationStep(AsChildPart):

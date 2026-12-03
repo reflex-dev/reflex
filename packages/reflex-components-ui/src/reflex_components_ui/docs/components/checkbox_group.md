@@ -23,6 +23,7 @@ def ui_checkbox_group_example():
             rx.ui.checkbox_group.item("Rust", value="rust"),
             value=UICheckboxGroupState.selected,
             on_value_change=UICheckboxGroupState.set_selected,
+            aria_label="Languages",
         ),
         rx.ui.text("Selected: ", UICheckboxGroupState.selected.join(", ")),
         direction="column",
@@ -57,6 +58,8 @@ Root element for a CheckboxGroup component.
 
 | Prop | Type | Description |
 | --- | --- | --- |
+| `aria_label` | `str` | The name of the group for assistive technology, where no visible label names it. |
+| `aria_labelledby` | `str` | The id of the element whose text names the group, such as its heading. |
 | `size` | `Responsive["1" \| "2" \| "3"]` | Use the size prop to control the checkbox size. |
 | `variant` | `"classic" \| "soft" \| "surface"` | Variant of button: "classic" \| "surface" \| "soft" |
 | `color_scheme` | `AccentColor` | Override theme color for button |

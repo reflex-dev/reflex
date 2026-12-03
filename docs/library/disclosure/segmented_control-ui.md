@@ -61,3 +61,39 @@ rx.ui.flex(
     align="start",
 )
 ```
+
+## Narrow Containers
+
+The control is never wider than its container: its items share its width, and
+an item too narrow for its text ends it with an ellipsis. Give it
+`width="100%"` to fill the container.
+
+```python demo
+rx.ui.box(
+    rx.ui.segmented_control.root(
+        rx.ui.segmented_control.item("Today", value="1"),
+        rx.ui.segmented_control.item("7 days", value="7"),
+        rx.ui.segmented_control.item("30 days", value="30"),
+        rx.ui.segmented_control.item("90 days", value="90"),
+        rx.ui.segmented_control.item("All time", value="all"),
+        default_value="7",
+        size="1",
+        width="100%",
+    ),
+    width="240px",
+)
+```
+
+## Testing and Assistive Technology
+
+The radio button of each item covers the item, unseen, so a press anywhere on
+the item is a press on the radio button: in a Playwright test,
+`page.get_by_role("radio", name="7 days").click()` chooses it. A control bound
+to state checks the radio button once the state has the new value, so a test
+waits for that with `expect(...).to_be_checked()` rather than with `.check()`,
+which looks right after its click. An item that
+shows text writes it once, so a screen reader reads it once and
+`page.get_by_text("7 days")` finds one element: a copy that is neither seen nor
+read out, from the item's `data-text`, keeps the item as wide chosen as not. An
+item that shows more than text, such as an icon, holds what it shows twice, as
+in Radix Themes, the second copy hidden from assistive technology.

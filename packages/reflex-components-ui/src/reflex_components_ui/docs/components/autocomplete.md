@@ -210,7 +210,7 @@ The box of the field, around the input and its buttons, as a text field's.
 
 Styling hooks:
 
-- rx.ui's own styles select it by `[data-disabled]`, `:focus`, `:disabled`, `:read-only`, `:autofill`.
+- rx.ui's own styles select it by `[data-disabled]`, `:focus`, `:disabled`, `:read-only`, `[aria-invalid='true']`, `:autofill`.
 
 ### rx.ui.autocomplete.input
 

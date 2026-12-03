@@ -473,7 +473,7 @@ def test_an_attribute_a_factory_refuses_is_not_dropped():
     assert part_references()["rx.ui.color_mode.button"].landings == (
         Landing(
             attributes=("aria_label", "id", "class_name", "style", "custom_attrs"),
-            elements=("`<button>`",),
+            elements=('UI SDK\'s `Button` `[data-slot="button"]`',),
             outcome="reaches",
         ),
         Landing(attributes=("on_click",), elements=(), outcome="refused"),

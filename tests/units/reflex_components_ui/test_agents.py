@@ -306,5 +306,6 @@ def test_skill_has_examples():
         ("references/styling.md", 2),
         ("references/styling.md", 3),
         ("references/styling.md", 4),
+        ("references/styling.md", 5),
         ("references/testing.md", 0),
     ]

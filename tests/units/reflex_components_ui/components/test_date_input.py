@@ -33,7 +33,7 @@ def test_date_input_renders_a_segment_for_each_part(ui_plugin: UIPlugin):
         {
             "name": "UISDKDateInput",
             "props": [
-                "className:sx_2e3c5156cc_c",
+                "className:sx_c6952eb378_c",
                 'locale:"en-GB"',
                 'name:"born"',
                 "required:true",
@@ -87,7 +87,7 @@ def test_date_input_writes_dates_and_times_as_ui_sdk_reports_them(ui_plugin: UIP
         # Without a handler of its change, it shows the state's value alone.
         "UISDKDateInput",
         [
-            "className:sx_2e3c5156cc_c",
+            "className:sx_c6952eb378_c",
             'granularity:"minute"',
             'max:"2026-12-31T18:00"',
             'min:"2026-01-01T09:00"',

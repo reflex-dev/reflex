@@ -68,7 +68,7 @@ Styling hooks:
 - `data-required`: Present when required.
 - `data-invalid`: Present while the time is before `min` or after `max`.
 - `data-empty`: Present while every segment is empty.
-- rx.ui's own styles select it by `:focus`, `[data-side='left']`, `[data-side='right']`, `:disabled`, `:read-only`, `:placeholder-shown`, `[data-invalid]`, `:autofill`.
+- rx.ui's own styles select it by `:focus`, `[data-side='left']`, `[data-side='right']`, `:disabled`, `:read-only`, `:placeholder-shown`, `[data-invalid]`, `[aria-invalid='true']`, `:autofill`.
 
 ### rx.ui.time_input.root
 
@@ -110,7 +110,7 @@ Styling hooks:
 - `data-required`: Present when required.
 - `data-invalid`: Present while the time is before `min` or after `max`.
 - `data-empty`: Present while every segment is empty.
-- rx.ui's own styles select it by `:focus`, `[data-side='left']`, `[data-side='right']`, `:disabled`, `:read-only`, `:placeholder-shown`, `[data-invalid]`, `:autofill`.
+- rx.ui's own styles select it by `:focus`, `[data-side='left']`, `[data-side='right']`, `:disabled`, `:read-only`, `:placeholder-shown`, `[data-invalid]`, `[aria-invalid='true']`, `:autofill`.
 
 ### rx.ui.time_input.segment
 

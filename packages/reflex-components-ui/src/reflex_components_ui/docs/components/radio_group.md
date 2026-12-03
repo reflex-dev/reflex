@@ -71,6 +71,8 @@ High level wrapper for the RadioGroup component.
 | `disabled` | `bool` | Whether the radio group is disabled |
 | `name` | `str` | The name of the group. Submitted with its owning form as part of a name/value pair. |
 | `required` | `bool` | Whether the radio group is required |
+| `aria_label` | `str` | The name of the group for assistive technology, where no visible label names it. |
+| `aria_labelledby` | `str` | The id of the element whose text names the group, such as its heading. |
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
@@ -86,6 +88,8 @@ A set of interactive radio buttons where only one can be selected at a time.
 
 | Prop | Type | Description |
 | --- | --- | --- |
+| `aria_label` | `str` | The name of the group for assistive technology, where no visible label names it. |
+| `aria_labelledby` | `str` | The id of the element whose text names the group, such as its heading. |
 | `size` | `Responsive["1" \| "2" \| "3"]` | The size of the radio group: "1" \| "2" \| "3" |
 | `variant` | `"classic" \| "soft" \| "surface"` | The variant of the radio group |
 | `color_scheme` | `AccentColor` | The color of the radio group |
@@ -95,6 +99,8 @@ A set of interactive radio buttons where only one can be selected at a time.
 | `disabled` | `bool` | Whether the radio group is disabled |
 | `name` | `str` | The name of the group. Submitted with its owning form as part of a name/value pair. |
 | `required` | `bool` | Whether the radio group is required |
+| `direction` | `Responsive["column" \| "column-reverse" \| "row" \| "row-reverse"]` | How the items are laid out: "column" by default, or "row" \| "row-reverse" \| "column-reverse". |
+| `spacing` | `Responsive["0" \| "1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | The gap between the items: "0" - "9", "1" by default. |
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |

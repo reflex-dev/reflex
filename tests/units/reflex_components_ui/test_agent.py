@@ -174,7 +174,6 @@ def test_plugin_wraps_the_app_in_the_bridge():
         ),
         # The input itself, which the field's box holds.
         (lambda: rx.ui.input(placeholder="Name").children[0], "input"),
-        (lambda: rx.ui.text_area(placeholder="Notes").children[0], "textarea"),
     ],
 )
 def test_native_controls_are_parts_of_the_bridge_only_when_it_is_on(
@@ -194,6 +193,24 @@ def test_native_controls_are_parts_of_the_bridge_only_when_it_is_on(
         else sorted([*off["props"], f"rxAs:{off['name']}"])
     )
     assert on["name"] == "ReflexUIScoped"
+
+
+def test_ui_sdks_textarea_is_no_native_control_of_the_bridge(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The textarea of a text area is UI SDK's, which the bridge sees itself: it is rendered as it is."""
+    from reflex_base.config import get_config
+
+    monkeypatch.setattr(get_config(), "plugins", [UIPlugin(agent=True)])
+    rendered = rx.ui.text_area(placeholder="Notes").children[0].render()
+    assert (rendered["name"], rendered["props"]) == (
+        "UISDKTextarea",
+        [
+            "className:sx_8eecb42f44_c",
+            '"data-rx-text-area-input":""',
+            'placeholder:"Notes"',
+        ],
+    )
 
 
 class AgentFormState(rx.State):

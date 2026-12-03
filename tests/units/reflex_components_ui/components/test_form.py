@@ -122,7 +122,7 @@ def test_form_parts(
                     ),
                     (
                         '"div"',
-                        ["className:sx_ff3fb9d45c_c"],
+                        ["className:sx_629705dd3e_c"],
                         [
                             (
                                 '"input"',
@@ -221,6 +221,7 @@ def test_form_parts(
             "--text-field-focus-color": {
                 "default": "var(--focus-8)",
                 ":has(> :is(input, textarea):is(:disabled, :read-only))": "var(--gray-8)",
+                ":has(> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)))": "var(--red-8)",
             },
             "--text-field-border-width": "1px",
             "color": "var(--gray-12)",
@@ -229,6 +230,7 @@ def test_form_parts(
                 "default": "inset 0 0 0 var(--text-field-border-width) var(--gray-a7)",
                 ":has(> :is(input, textarea):is(:disabled, :read-only))": "inset 0 0 0 var(--text-field-border-width) var(--gray-a6)",
                 ":has(> :is(input, textarea):autofill:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--focus-a5), inset 0 0 0 1px var(--gray-a5)",
+                ":has(> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--red-a8)",
             },
             "backgroundImage": {
                 ":has(> :is(input, textarea):is(:disabled, :read-only))": "linear-gradient(var(--gray-a2), var(--gray-a2))",
@@ -443,10 +445,10 @@ def test_form_without_messages(
                     },
                     {
                         "name": '"div"',
-                        "props": ["className:sx_246a7bce17_c"],
+                        "props": ["className:sx_e203309830_c"],
                         "children": [
                             {
-                                "name": '"textarea"',
+                                "name": "UISDKTextarea",
                                 "props": [
                                     "className:sx_8eecb42f44_c",
                                     '"data-rx-text-area-input":""',
@@ -462,7 +464,7 @@ def test_form_without_messages(
             },
             {"name": '"span"', "props": [], "children": [{"contents": '"x"'}]},
             {
-                "name": '"button"',
+                "name": "UISDKButton",
                 "props": ["className:sx_16addd9092_c", 'type:"submit"'],
                 "children": [{"contents": '"Send"'}],
             },

@@ -48,7 +48,7 @@ def test_text_field(
     )
     assert component.render() == {
         "name": '"div"',
-        "props": ['className:"mine " + sx_9bc77afb58_c'],
+        "props": ['className:"mine " + sx_b145658ca5_c'],
         "children": [
             {
                 "name": '"input"',
@@ -133,6 +133,7 @@ def test_text_field(
             "--text-field-focus-color": {
                 "default": "var(--focus-8)",
                 ":has(> :is(input, textarea):is(:disabled, :read-only))": "var(--gray-8)",
+                ":has(> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)))": "var(--red-8)",
             },
             "--text-field-border-width": "1px",
             "color": "var(--gray-12)",
@@ -141,6 +142,7 @@ def test_text_field(
                 "default": "inset 0 0 0 var(--text-field-border-width) var(--gray-a7)",
                 ":has(> :is(input, textarea):is(:disabled, :read-only))": "inset 0 0 0 var(--text-field-border-width) var(--gray-a6)",
                 ":has(> :is(input, textarea):autofill:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--focus-a5), inset 0 0 0 1px var(--gray-a5)",
+                ":has(> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--red-a8)",
             },
             "backgroundImage": {
                 ":has(> :is(input, textarea):is(:disabled, :read-only))": "linear-gradient(var(--gray-a2), var(--gray-a2))",
@@ -282,7 +284,7 @@ def test_text_field_with_slots(
     assert component.render() == {
         "name": "UISDKInputGroup",
         "props": [
-            'className:sx_59632c79fd_c + " " + reflexUIClasses_e201574881 + " " + reflexUIClasses_4c7cd6a7ce',
+            'className:sx_b25ca98986_c + " " + reflexUIClasses_e201574881 + " " + reflexUIClasses_4c7cd6a7ce',
         ],
         "children": [
             {
@@ -380,12 +382,14 @@ def test_text_field_with_slots(
             "--text-field-focus-color": {
                 "default": "var(--accent-8)",
                 ":has(> :is(input, textarea):is(:disabled, :read-only))": "var(--gray-8)",
+                ":has(> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)))": "var(--red-8)",
             },
             "--text-field-border-width": "0px",
             "color": "var(--accent-12)",
             "--rx-text-field-slot-color": "var(--accent-12)",
             "boxShadow": {
-                ":has(> :is(input, textarea):autofill:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--accent-a5), inset 0 0 0 1px var(--gray-a4)"
+                ":has(> :is(input, textarea):autofill:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--accent-a5), inset 0 0 0 1px var(--gray-a4)",
+                ":has(> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--red-a8)",
             },
         },
         {
@@ -555,7 +559,7 @@ def test_text_field_bound_to_state(
     )
     assert component.render() == {
         "name": '"div"',
-        "props": ["className:sx_14080a3bf5_c"],
+        "props": ["className:sx_a249200215_c"],
         "children": [
             {
                 "name": "DebounceInput",
@@ -587,7 +591,7 @@ def test_text_field_optional_value(
     )
     assert component.render() == {
         "name": '"div"',
-        "props": ["className:sx_ff3fb9d45c_c"],
+        "props": ["className:sx_629705dd3e_c"],
         "children": [
             {
                 "name": '"input"',
@@ -687,7 +691,7 @@ def test_debounced_control_keeps_the_inline_style_of_its_control(
             "className:sx_0a033d6452_c",
             '"data-rx-text-area-input":""',
             "debounceTimeout:300",
-            'element:"textarea"',
+            "element:UISDKTextarea",
             'onChange:((_e) => (addEvents([(ReflexEvent("reflex___state____state.tests___units___reflex_components_ui___components___test_text_field____field_state.set_text", ({ ["text"] : _e?.["target"]?.["value"] }), ({  })))], [_e], ({  }))))',
             f'style:({{ "--v0": ({padding!s}) ?? "initial" }})',
             f"value:{FieldState.text!s}",
@@ -698,3 +702,14 @@ def test_debounced_control_keeps_the_inline_style_of_its_control(
 def test_text_field_not_bound_drops_the_props_of_a_wrapper(ui_plugin: UIPlugin):
     """Without a wrapper, the debounce props go nowhere, as in rx."""
     assert rx.ui.input(debounce_timeout=1000).render() == rx.ui.input().render()
+
+
+def test_the_invalid_state_declares_the_two_steps_of_red_it_reads(
+    ui_plugin: UIPlugin,
+):
+    """An input reads the border and the ring of an error from red: a page with one declares those two steps, not the scale."""
+    root: Any = rx.ui.input()
+    assert [module for module in root._emit().imports if "/colors/" in module] == [
+        "$/reflex-ui/colors/red/8.stylex.js",
+        "$/reflex-ui/colors/red/a8.stylex.js",
+    ]

@@ -44,6 +44,14 @@ class ToastState(rx.State):
         """Undo what the toast says was done."""
 
     @rx.event
+    def record(self, toast_id: str):
+        """Note a toast.
+
+        Args:
+            toast_id: Its id.
+        """
+
+    @rx.event
     def closed(self, reason: str):
         """Hear why a toast closed.
 
@@ -175,7 +183,7 @@ def test_toast_region_renders_its_children_for_each_toast(ui_plugin: UIPlugin):
             'align:"start"',
             '"aria-label":"Alerts"',
             (
-                "children:((toast) => ((jsx(Fragment, ({}), (jsx(UISDKToast, "
+                "children:((rx_tpl_toast) => ((jsx(Fragment, ({}), (jsx(UISDKToast, "
                 '({className:sx_20a7cf6cb0_c + " " + reflexUIClasses_e201574881}), '
                 "(jsx(UISDKToastTitle, ({className:sx_07b55f3834_c}))), "
                 "(jsx(UISDKToastDescription, ({className:sx_ff80b394f5_c}))), "
@@ -211,9 +219,9 @@ def test_toast_region_takes_a_function_of_the_toast(ui_plugin: UIPlugin):
         "props": [
             'align:"end"',
             (
-                "children:((toast) => ((jsx(UISDKToast, ({className:sx_20a7cf6cb0_c}), "
+                "children:((rx_tpl_toast) => ((jsx(UISDKToast, ({className:sx_20a7cf6cb0_c}), "
                 "(jsx(UISDKToastTitle, ({className:sx_07b55f3834_c}), "
-                'toast?.["data"]?.["name"]))))))'
+                'rx_tpl_toast?.["data"]?.["name"]))))))'
             ),
             REGION,
             'side:"top"',
@@ -246,7 +254,7 @@ def test_default_toast(ui_plugin: UIPlugin):
     toast shows by its ``data-type``. The cancel button and the cross are
     there when the toast asks for them.
     """
-    projected = tree(default_toast(ObjectVar("toast", _var_type=dict)).render())
+    projected = tree(default_toast(ObjectVar("rx_tpl_toast", _var_type=dict)).render())
     leaf = ('"span"', ["className:sx_32f6bd5200_c"], [])
     assert projected == (
         "UISDKToast",
@@ -284,15 +292,18 @@ def test_default_toast(ui_plugin: UIPlugin):
                 [
                     (
                         "cond",
-                        'isTrue(toast?.["cancel"])',
+                        'isTrue(rx_tpl_toast?.["cancel"])',
                         (
                             "Fragment",
                             [],
                             [
                                 (
                                     "UISDKToastClose",
-                                    ['action:toast?.["cancel"]?.["onCancel"]', GRAY],
-                                    ['toast?.["cancel"]?.["label"]'],
+                                    [
+                                        'action:rx_tpl_toast?.["cancel"]?.["onCancel"]',
+                                        GRAY,
+                                    ],
+                                    ['rx_tpl_toast?.["cancel"]?.["label"]'],
                                 )
                             ],
                         ),
@@ -306,7 +317,7 @@ def test_default_toast(ui_plugin: UIPlugin):
                 [
                     (
                         "cond",
-                        '!((toast?.["dismissible"]?.valueOf?.() === false?.valueOf?.()))',
+                        '!((rx_tpl_toast?.["dismissible"]?.valueOf?.() === false?.valueOf?.()))',
                         (
                             "Fragment",
                             [],
@@ -560,4 +571,32 @@ def test_toast_region_refuses_another_placement_on_another_page(ui_plugin: UIPlu
         "rx.ui.toast.region: the app has one region of toasts, and it is placed "
         "with other props or children on /1 than on /0. Place it once, or the "
         "same everywhere."
+    )
+
+
+def test_toast_region_refuses_a_hook_that_reads_the_toast(ui_plugin: UIPlugin):
+    """What a toast renders runs inside UI SDK's function: a hook there cannot read the toast.
+
+    Its hooks would run once, in the region, where no toast is: so an
+    on_mount handler given the toast's id is refused, as in a collection.
+    """
+    with pytest.raises(StyleError) as error:
+        rx.ui.toast.region(
+            lambda toast: rx.ui.toast.item(
+                rx.ui.toast.title(),
+                on_mount=ToastState.record(toast.id.to(str)),
+            )
+        )
+    assert str(error.value) == (
+        "rx.ui.toast.region: the element it renders for each toast runs a hook "
+        "that reads the toast, such as an on_mount handler given it. UI SDK "
+        "renders the element inside a function, where a hook cannot run: handle "
+        "an event of an element of the toast instead, such as on_click."
+    )
+    # A handler of an event the toast fires reads it where it runs.
+    rx.ui.toast.region(
+        lambda toast: rx.ui.toast.item(
+            rx.ui.toast.title(),
+            on_click=ToastState.record(toast.id.to(str)),
+        )
     )

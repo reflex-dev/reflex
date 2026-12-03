@@ -118,7 +118,7 @@ rx.ui.toast.region(side="top", align="center", max_visible=4, shortcut="alt+t")
 
 ## Your Own Toast
 
-The region renders its children for each toast: the title and description show the toast's own text unless given children. A function child gets the toast's data, such as `toast.type`, or what the toast was shown with in `data`.
+The region renders its children for each toast: the title and description show the toast's own text unless given children. A function child gets the toast's data, such as `toast.type`, or what the toast was shown with in `data`. UI SDK renders them inside a function, where no hook runs: an element there can handle an event of the toast, such as `on_click`, with the toast's data, but an `on_mount` handler that reads the toast is refused.
 
 ```python
 rx.ui.toast.region(

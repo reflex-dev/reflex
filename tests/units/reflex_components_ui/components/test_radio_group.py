@@ -823,3 +823,57 @@ def test_radio_group_from_items(ui_plugin: UIPlugin):
             }
         ],
     }
+
+
+def test_radio_group_root_lays_its_items_out_and_takes_a_name(
+    ui_plugin: UIPlugin,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+):
+    """The root lays its items out by ``direction`` and ``spacing``, and is named by ``aria_label``.
+
+    An item given children is a label around its radio button and its text,
+    which a press on the text checks.
+    """
+    component = rx.ui.radio_group.root(
+        rx.ui.radio_group.item("Express", value="express"),
+        direction="row",
+        spacing="4",
+        aria_label="Shipping speed",
+        aria_labelledby="speed-label",
+        name="speed",
+    )
+    assert tree(component.render()) == (
+        '"div"',
+        [
+            '"aria-label":"Shipping speed"',
+            '"aria-labelledby":"speed-label"',
+            "className:sx_c6539b7fd3_c",
+            'role:"radiogroup"',
+        ],
+        [
+            (
+                '"label"',
+                ["className:sx_d1083f6dbf_c"],
+                [
+                    (
+                        '"input"',
+                        [
+                            "className:sx_8f60d95144_c",
+                            'name:"speed"',
+                            'type:"radio"',
+                            'value:"express"',
+                        ],
+                        [],
+                    ),
+                    ('"span"', ["className:sx_1107ef58c5_c"], ['"Express"']),
+                ],
+            )
+        ],
+    )
+    assert declared_styles(component)[0] == {
+        "boxSizing": "border-box",
+        "display": "flex",
+        "flexDirection": "row",
+        "rowGap": "var(--space-4)",
+        "columnGap": "var(--space-4)",
+    }

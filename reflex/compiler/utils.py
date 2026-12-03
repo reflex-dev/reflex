@@ -33,6 +33,7 @@ from reflex_base.components.memo import (
 )
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.registry import RegistrationContext
+from reflex_base.state.delta import _resolve_delta
 from reflex_base.style import Style
 from reflex_base.utils import format, imports, memo_paths, serializers, types
 from reflex_base.utils.exceptions import VarTypeError
@@ -47,7 +48,6 @@ from reflex_components_core.el.elements.other import Html
 from reflex_components_core.el.elements.sectioning import Body
 
 from reflex.assets import _unlinked_shared_assets
-from reflex.istate.delta import _resolve_delta
 from reflex.istate.storage import (
     ClientStorageBase,
     Cookie,
@@ -779,7 +779,7 @@ def _root_only_hooks(
 def _root_only_custom_code(
     component: Component, *, analysis: _MemoBodyAnalysis | None = None
 ) -> dict[str, None]:
-    """Return custom code contributed by ``component`` itself, not its subtree.
+    """Return custom code contributed by ``component`` itself and its props, not its children.
 
     Args:
         component: The root component whose own custom code to collect.
@@ -803,6 +803,10 @@ def _root_only_custom_code(
     for items in additions:
         for item in items:
             code[item] = None
+    # A component in a prop of the root renders in the root's module, unlike
+    # the children, which the page renders through the hole.
+    for prop_component in component._get_components_in_props():
+        code.update(prop_component._get_all_custom_code())
     return code
 
 

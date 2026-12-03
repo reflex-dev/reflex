@@ -45,13 +45,13 @@ A pagination of UI SDK's range, in one call.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `page` | `int` | The current page, from 1. Pass it with on_page_change to control the pagination. |
-| `default_page` | `int` | The page it starts on, when uncontrolled. |
-| `page_count` | `int` | How many pages there are. Or pass total and page_size. |
-| `total` | `int` | How many items there are, for the page count from page_size. |
-| `page_size` | `int` | How many items fit on a page, with total. 10 by default. |
-| `siblings` | `int` | How many pages show on each side of the current one. |
-| `boundaries` | `int` | How many pages always show at each end. |
+| `page` | `float \| int` | The current page, from 1. Pass it with on_page_change to control the pagination. |
+| `default_page` | `float \| int` | The page it starts on, when uncontrolled. |
+| `page_count` | `float \| int` | How many pages there are. Or pass total and page_size. |
+| `total` | `float \| int` | How many items there are, for the page count from page_size. |
+| `page_size` | `float \| int` | How many items fit on a page, with total. 10 by default. |
+| `siblings` | `float \| int` | How many pages show on each side of the current one. |
+| `boundaries` | `float \| int` | How many pages always show at each end. |
 | `href` | `str` | The URL of a page, with "{page}" where its number goes, such as "/results?page={page}". With it the pages are links that navigate and work before JavaScript loads; without it they are buttons. |
 | `disabled` | `bool` | Whether every page and step does nothing, like a step at its end. |
 | `size` | `Responsive["1" \| "2" \| "3"]` | The size of the pages: "1" - "3". |
@@ -73,13 +73,13 @@ The navigation between pages. Name it with aria_label.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `page` | `int` | The current page, from 1. Pass it with on_page_change to control the pagination. |
-| `default_page` | `int` | The page it starts on, when uncontrolled. |
-| `page_count` | `int` | How many pages there are. Or pass total and page_size. |
-| `total` | `int` | How many items there are, for the page count from page_size. |
-| `page_size` | `int` | How many items fit on a page, with total. 10 by default. |
-| `siblings` | `int` | How many pages show on each side of the current one. |
-| `boundaries` | `int` | How many pages always show at each end. |
+| `page` | `float \| int` | The current page, from 1. Pass it with on_page_change to control the pagination. |
+| `default_page` | `float \| int` | The page it starts on, when uncontrolled. |
+| `page_count` | `float \| int` | How many pages there are. Or pass total and page_size. |
+| `total` | `float \| int` | How many items there are, for the page count from page_size. |
+| `page_size` | `float \| int` | How many items fit on a page, with total. 10 by default. |
+| `siblings` | `float \| int` | How many pages show on each side of the current one. |
+| `boundaries` | `float \| int` | How many pages always show at each end. |
 | `href` | `str` | The URL of a page, with "{page}" where its number goes, such as "/results?page={page}". With it the pages are links that navigate and work before JavaScript loads; without it they are buttons. |
 | `disabled` | `bool` | Whether every page and step does nothing, like a step at its end. |
 | `size` | `Responsive["1" \| "2" \| "3"]` | The size of the pages: "1" - "3". |
@@ -117,7 +117,7 @@ A page. It shows its number unless given children.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `page` | `int` | The page the link goes to, from 1. |
+| `page` | `float \| int` | The page the link goes to, from 1. |
 
 Styling hooks:
 

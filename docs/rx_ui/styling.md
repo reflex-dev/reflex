@@ -139,10 +139,14 @@ rx.plugins.UIPlugin(
 )
 ```
 
+The theme of the app gives the slot `theme` to the element around every
+page, as to each `rx.ui.theme` in a page.
+
 A slot's style goes over the component's look and under the element's own
 style. The slots of an element nearer to it win over those further out, which
-win over the app's. A slot that no element has raises a `StyleError`, which
-names the slot of an element you named as you create it:
+win over the app's. A slot that no element has raises a `StyleError` where the
+slots are given, `rx.ui.Theme(...)` in `rxconfig.py` included, and names the
+slot of an element you named as you create it:
 
 ```text
 StyleError: rx.ui.box: no element has the slot "tabs-trigger". rx.ui.tabs.trigger has the slot "tabs-tab".

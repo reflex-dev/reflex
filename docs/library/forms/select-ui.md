@@ -71,3 +71,19 @@ the chosen option over the trigger.
 A `value` of `""` chooses nothing, so the trigger shows its placeholder, as
 with `rx.select`. The trigger has the `combobox` role, not `button`, so a test
 that finds it by role looks for a combobox.
+
+## Invalid
+
+`aria_invalid=True` on the trigger marks the select invalid: its border is
+red, and so is the ring while it has the focus. A disabled trigger keeps its
+own look.
+
+```python demo
+rx.ui.select.root(
+    rx.ui.select.trigger(placeholder="Plan", aria_invalid=True),
+    rx.ui.select.content(
+        rx.ui.select.item("Free", value="free"),
+        rx.ui.select.item("Pro", value="pro"),
+    ),
+)
+```

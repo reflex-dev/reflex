@@ -19,6 +19,7 @@ from reflex_components_ui.typography.base import (
     LiteralTextSize,
     LiteralTextTrim,
     LiteralTextWeight,
+    TextFlow,
 )
 
 LiteralType = Literal[
@@ -43,7 +44,7 @@ LiteralType = Literal[
 ]
 
 
-class Text(UIComponent, elements.Span, MarkdownComponentMap):
+class Text(TextFlow, elements.Span, MarkdownComponentMap):
     """A foundational text primitive: a ``p``, or the element ``as_`` names."""
 
     # Layout and type, which every look has.
@@ -101,7 +102,7 @@ class Span(Text):
     as_: Var[LiteralType] = Var.create("span")
 
 
-class Em(UIComponent, elements.Em):
+class Em(TextFlow, elements.Em):
     """Marks text to stress emphasis."""
 
     # Layout and type, which every look has.
@@ -122,7 +123,7 @@ class Kbd(UIComponent, elements.Kbd):
     size: Var[LiteralTextSize] = field(doc='Text size: "1" - "9"')
 
 
-class Quote(UIComponent, elements.Q):
+class Quote(TextFlow, elements.Q):
     """A short inline quotation."""
 
     # Layout and type, which every look has.
@@ -133,7 +134,7 @@ class Quote(UIComponent, elements.Q):
     styles: ClassVar[ComponentStyles] = QUOTE
 
 
-class Strong(UIComponent, elements.Strong):
+class Strong(TextFlow, elements.Strong):
     """Marks text to signify strong importance."""
 
     # Layout and type, which every look has.

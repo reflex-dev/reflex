@@ -149,7 +149,7 @@ def test_skeleton_as_its_child(
     """Around one element a skeleton is that element, which keeps its styles and its corners."""
     component = rx.ui.skeleton(rx.ui.button("Save", id="save"), width="120px")
     assert component.render() == {
-        "name": '"button"',
+        "name": "UISDKButton",
         "props": [
             '"aria-hidden":true',
             'className:(sx_16addd9092_c) + " " + sx_596747f37d_c',
@@ -307,7 +307,7 @@ def test_skeleton_not_loading(
         "props": [],
         "children": [
             {
-                "name": '"button"',
+                "name": "UISDKButton",
                 "props": ["className:sx_16addd9092_c"],
                 "children": [{"contents": '"Save"'}],
             }

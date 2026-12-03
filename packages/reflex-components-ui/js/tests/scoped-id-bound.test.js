@@ -260,3 +260,58 @@ test("two values bound to state are kept apart, changed in turn", () => {
   renderPair(10, 8);
   expect(both()).toEqual(["10", "9"]);
 });
+
+/**
+ * A part bound to a list of text and tokens: a press adds a token.
+ *
+ * @param {{ value: unknown[], onValueChange: (value: unknown[]) => void }} props
+ *   The value the part is given, and the callback that reports a change.
+ * @returns {import("react").ReactElement} A button.
+ */
+function Tokens({ value, onValueChange }) {
+  const token = { type: "mention", value: `p${value.length}`, label: "Ada" };
+  return createElement(
+    "button",
+    { onClick: () => onValueChange([...value, token]) },
+    JSON.stringify(value),
+  );
+}
+
+/**
+ * Render the list part as the state gives it a value.
+ *
+ * @param {unknown[]} state The value of the state, a new copy each time.
+ */
+function renderTokens(state) {
+  act(() =>
+    root.render(
+      createElement(ReflexUIScoped, {
+        rxAs: Tokens,
+        rxValue: "value",
+        rxChange: "onValueChange",
+        value: structuredClone(state),
+        onValueChange: (/** @type {unknown[]} */ value) =>
+          reported.push([value.length, {}]),
+      }),
+    ),
+  );
+}
+
+test("a list of tokens the state sends back as copies answers its reports", () => {
+  renderTokens(["Hi "]);
+  press();
+  press();
+  const two = [
+    "Hi ",
+    { type: "mention", value: "p1", label: "Ada" },
+    { type: "mention", value: "p2", label: "Ada" },
+  ];
+  expect(shown()).toBe(JSON.stringify(two));
+  // The echo of the first report is a copy: the second stays shown.
+  renderTokens(two.slice(0, 2));
+  expect(shown()).toBe(JSON.stringify(two));
+  renderTokens(two);
+  expect(shown()).toBe(JSON.stringify(two));
+  renderTokens(["Bye"]);
+  expect(shown()).toBe(JSON.stringify(["Bye"]));
+});
