@@ -43,7 +43,8 @@ class SDKPart(UIComponent):
     # The props of rx.ui named otherwise by UI SDK, as they are rendered.
     _sdk_names: ClassVar[dict[str, str]] = {}
 
-    # Whether the part renders as its only child, as a trigger does.
+    # Whether the part renders as its only child by default, as a trigger
+    # does; `as_child` given to a part says otherwise.
     _renders_child: ClassVar[bool] = False
 
     @classmethod
@@ -61,8 +62,11 @@ class SDKPart(UIComponent):
             StyleError: If a part that renders as its child is not given
                 exactly one element.
         """
-        if not cls._renders_child or literal(props.get("as_child")) is False:
-            # A part told not to render as its child is an element of its own.
+        as_child = literal(props.get("as_child"))
+        # An `as_child` known while compiling says whether the part renders as
+        # its child; else the part does what it does by default.
+        renders_child = as_child if isinstance(as_child, bool) else cls._renders_child
+        if not renders_child:
             return super().create(*children, **props)
         # Its props are checked first: an error about them is the more useful.
         part = super().create(**props)
