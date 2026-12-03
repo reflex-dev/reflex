@@ -316,6 +316,11 @@ differently:
 | A part's child, `knob.track(lambda state: ...)` | a Reflex var of the slot's state, read while the page renders | the key `default_value` as written: read a camel-case key as `state["defaultValue"]` | `rx.Var` |
 | A primitive's `state`, `api`, `sync`, a slot's `attrs`, `press`, `on`, `bind`; `js.function`, `js.once`, a function given to them | `rx.ui.js.Expr`, compiled to JavaScript once | `defaultValue`: snake case is camel case | `rx.ui.js.Expr` |
 
+One exception: a `js.function` given to a part's event trigger, such as
+`on_double_click`, gets Reflex's event data, whose keys are in snake case.
+Its argument is an `Expr`, but read it by index, `event["shift_key"]`:
+`event.shift_key` reads `shiftKey`, which isn't there.
+
 An `Expr` is a var too, so it goes wherever a var does. A var of the render
 function is not an `Expr`: build styles and children from it, as from any
 state var, not JavaScript calls.

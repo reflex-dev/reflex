@@ -451,7 +451,10 @@ The functions of a primitive and of its parts get one of two kinds of value:
 They read names differently. An `Expr` reads an attribute in camel case:
 `options.default_value` is `options.defaultValue`. A `Var` reads a key as it
 is written, so `state.default_value` is the key `default_value`: read a key in
-camel case by index, `state["defaultValue"]`. An `Expr` is a `Var`, so it
+camel case by index, `state["defaultValue"]`. One `Expr` holds keys in snake
+case: the argument of a `js.function` given to a part's event trigger, such as
+`on_double_click`, is Reflex's event data, not the DOM event, so read it by
+index too, `event["shift_key"]`. An `Expr` is a `Var`, so it
 goes wherever a var does; the `Var` of a render function is not an `Expr`,
 and is used as a state var is, in props, styles and children.
 
