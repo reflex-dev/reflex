@@ -1,3 +1,4 @@
+import inspect
 import json
 import logging
 import shutil
@@ -20,6 +21,7 @@ from reflex_base.event import (
     EventSpec,
     LambdaEventCallback,
     _check_event_args_subclass_of_callback,
+    _is_bound_event_handler,
     call_event_handler,
     event,
     event_sequence,
@@ -264,6 +266,77 @@ def test_state_event_handler_type_hints_are_stable_after_class_patch():
 
     call_event_handler(handler(), args_spec)
     assert handler.prevent_default._type_hints is handler._type_hints
+
+
+async def test_inherited_handler_binds_like_its_function():
+    """An inherited handler accessed on a substate keeps its kind and name, and runs on its state."""
+
+    class BindParent(BaseState):
+        value: int = 0
+
+        def sync_handler(self, amount: int):
+            self.value += amount
+
+        async def async_handler(self, amount: int):
+            self.value += amount
+
+        def gen_handler(self):
+            self.value += 1
+            yield
+            return "returned"  # noqa: B901
+
+        async def async_gen_handler(self):
+            self.value += 1
+            yield
+
+    class BindChild(BindParent):
+        pass
+
+    parent = BindParent()  # pyright: ignore[reportCallIssue]
+    child = cast("BindParent", parent.substates[BindChild.get_name()])
+    for name in ("sync_handler", "async_handler", "gen_handler", "async_gen_handler"):
+        bound = getattr(child, name)
+        assert inspect.ismethod(bound)
+        assert bound.__self__ is child
+        assert bound.__name__ == name
+    assert not inspect.iscoroutinefunction(child.sync_handler)
+    assert inspect.iscoroutinefunction(child.async_handler)
+    assert inspect.isgeneratorfunction(child.gen_handler)
+    assert inspect.isasyncgenfunction(child.async_gen_handler)
+
+    child.sync_handler(1)
+    await child.async_handler(2)
+    gen = child.gen_handler()
+    next(gen)
+    with pytest.raises(StopIteration) as stop:
+        next(gen)
+    assert stop.value.value == "returned"
+    async for _ in child.async_gen_handler():
+        pass
+    assert parent.value == 5
+
+    with pytest.raises(ValueError, match="non-async"):
+        await rx.run_in_thread(child.async_handler)  # pyright: ignore[reportArgumentType]
+
+
+def test_inherited_handler_on_a_substate_is_a_bound_event_handler():
+    """A handler accessed on a state is recognized as bound, inherited or not."""
+
+    class BoundParent(BaseState):
+        def handler(self):
+            pass
+
+        def _helper(self):
+            pass
+
+    class BoundChild(BoundParent):
+        pass
+
+    parent = BoundParent()  # pyright: ignore[reportCallIssue]
+    child = cast("BoundParent", parent.substates[BoundChild.get_name()])
+    assert _is_bound_event_handler(parent.handler) is True
+    assert _is_bound_event_handler(child.handler) is True
+    assert _is_bound_event_handler(child._helper) is False
 
 
 def test_backend_var_event_arg_raises_format_error():

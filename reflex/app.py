@@ -2455,25 +2455,17 @@ class App(MiddlewareMixin, LifespanMixin):
                     token=token.ident, session_token=session_token
                 )
             except LookupError:
-                forked_context = None
+                modify_state = self.state_manager.modify_state_with_links
             else:
                 reset_token = EventContext.set(forked_context)
                 rebind.callback(EventContext.reset, reset_token)
+                modify_state = forked_context.modify_state
             # Get exclusive access to the state.
-            async with self.state_manager.modify_state_with_links(
+            async with modify_state(
                 token, previous_dirty_vars=previous_dirty_vars, **context
             ) as state:
                 # No other event handler can modify the state while in this context.
-                if forked_context is None:
-                    yield state
-                else:
-                    # An awaited handler runs inline on the locked tree. A plain
-                    # try/finally: this is also the shared-state fan-out path.
-                    forked_context.set_locked_root(state._get_root_state())
-                    try:
-                        yield state
-                    finally:
-                        await forked_context.release_lock()
+                yield state
                 delta = await state._get_resolved_delta()
                 state._clean()
                 if delta:
@@ -3292,27 +3284,24 @@ class EventNamespace(AsyncNamespace):
 
         # Update client state to apply new sid/token for running background tasks.
         if update_state and self.app._state is not None:
-            try:
-                context = EventContext.get().fork(
-                    token=new_token or token, session_token=session
-                )
-            except LookupError:
-                # No request scope, for example a harness that connects directly.
-                context = contextlib.nullcontext()
-            with context:
-                async with self.app.state_manager.modify_state(
-                    BaseStateToken(ident=new_token or token, cls=self.app._state)
-                ) as state:
-                    state.router_data[constants.RouteVar.SESSION_ID] = sid
-                    # Record the identity the state was loaded under; duplicate-token
-                    # handling can hand back a fresh one here.
-                    state.router_data[constants.RouteVar.CLIENT_TOKEN] = (
-                        new_token or token
-                    )
-                    # Rebuild from router_data to keep the session var in step with it.
-                    if (
-                        router_session := SessionData.from_router_data(
-                            state.router_data
-                        )
-                    ) != state.rx_router_session:
-                        state.rx_router_session = router_session
+            ident = new_token or token
+            state_token = BaseStateToken(ident=ident, cls=self.app._state)
+            with self.app.set_contexts():
+                try:
+                    ctx = EventContext.get().fork(token=ident, session_token=session)
+                except LookupError:
+                    # No request scope and no event processor, for example a
+                    # harness that connects directly: no event holds the state.
+                    modify_state = self.app.state_manager.modify_state(state_token)
+                else:
+                    modify_state = ctx.modify_state(state_token, with_links=False)
+            async with modify_state as state:
+                state.router_data[constants.RouteVar.SESSION_ID] = sid
+                # Record the identity the state was loaded under; duplicate-token
+                # handling can hand back a fresh one here.
+                state.router_data[constants.RouteVar.CLIENT_TOKEN] = ident
+                # Rebuild from router_data to keep the session var in step with it.
+                if (
+                    router_session := SessionData.from_router_data(state.router_data)
+                ) != state.rx_router_session:
+                    state.rx_router_session = router_session

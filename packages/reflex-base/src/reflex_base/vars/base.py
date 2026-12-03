@@ -57,6 +57,7 @@ from reflex_base.utils.exceptions import (
     BackendVarFormatError,
     ComputedVarSignatureError,
     EventHandlerShadowsBuiltInStateMethodError,
+    ImmutableStateError,
     MixinVarNameConflictError,
     ReflexRuntimeError,
     StateValueError,
@@ -4246,6 +4247,110 @@ def _owner_state(state: Any, owner: type) -> Any:
     return instance
 
 
+class _TreeLock:
+    """Who may write the states of one state tree.
+
+    The states of a tree share one of these, each through its own reference, so
+    a write is checked without walking to the root. An instance that leaves its
+    tree gets one of its own, which nothing ever owns: it stays read-only.
+    """
+
+    __slots__ = ("bound", "owner", "token")
+
+    def __init__(self, bound: Any = None) -> None:
+        """Create the lock of a tree, held by nothing.
+
+        Args:
+            bound: The event context managing the tree, if any.
+        """
+        # The event context that last held the lock; None for a tree that no
+        # event context manages, which is always writable.
+        self.bound = bound
+        # The event context holding the lock now, if any.
+        self.owner: Any = None
+        # The client token the tree was last locked under. An event context
+        # also locks the trees of the tokens its client is linked to, so this
+        # can differ from the token of the context the tree is bound to.
+        self.token: str | None = None
+
+
+def _tree_lock_of(root: Any) -> _TreeLock:
+    """Get the lock of a state tree, creating it for a tree seen for the first time.
+
+    Args:
+        root: The root state of the tree.
+
+    Returns:
+        The lock shared by the states of the tree.
+    """
+    lock = getattr(root, "_tree_lock", None)
+    if lock is None:
+        lock = _TreeLock()
+        object.__setattr__(root, "_tree_lock", lock)
+    return lock
+
+
+def _forget_tree_lock(state: Any) -> None:
+    """Make a state and its substates look their tree's lock up again.
+
+    For a state that was moved to another tree.
+
+    Args:
+        state: The state that was moved.
+    """
+    object.__setattr__(state, "_tree_lock", None)
+    for substate in state.substates.values():
+        _forget_tree_lock(substate)
+
+
+def _check_writable(state: Any) -> None:
+    """Raise unless the running event context holds the lock on a state's tree.
+
+    A state that no event context manages, like one instantiated on its own,
+    is always writable.
+
+    Args:
+        state: The state about to change.
+
+    Raises:
+        ImmutableStateError: If the state is read-only here.
+    """
+    try:
+        lock = state._tree_lock
+        owner = lock.owner
+    except AttributeError:
+        # Not looked up yet: the slot is unset, or was cleared.
+        lock = _find_tree_lock(state)
+        owner = lock.owner
+    if owner is None:
+        if lock.bound is None:
+            return
+    elif owner._context_var.get(None) is owner:
+        return
+    msg = (
+        f"{type(state).__name__} is read-only outside of the event that holds "
+        "its lock. Use `async with self` to modify state."
+    )
+    raise ImmutableStateError(msg)
+
+
+def _find_tree_lock(state: Any) -> _TreeLock:
+    """Look up the lock of the tree a state is in, and keep it on the state.
+
+    Args:
+        state: The state.
+
+    Returns:
+        The lock of its tree.
+    """
+    root = state
+    while (parent := root.parent_state) is not None:
+        root = parent
+    lock = _tree_lock_of(root)
+    object.__setattr__(state, "_tree_lock", lock)
+    return lock
+
+
 class Field(Generic[FIELD_TYPE]):
     """A state field: its declaration, and the descriptor holding its value.
 
@@ -4598,6 +4703,8 @@ class Field(Generic[FIELD_TYPE]):
             if type(instance) is self._owner
             else _owner_state(instance, self._owner)  # pyright: ignore[reportArgumentType]
         )
+        if self._tracked:
+            _check_writable(state)
         if isinstance(value, self._proxy):
             value = value.__wrapped__  # pyright: ignore[reportAttributeAccessIssue]
         if (

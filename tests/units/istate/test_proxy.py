@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping
 from contextlib import asynccontextmanager, suppress
 from operator import attrgetter, itemgetter
 from types import MappingProxyType
-from typing import Any, ClassVar, assert_type
+from typing import Any, ClassVar, TypeVar, assert_type
 
 import pytest
 from reflex_base.constants.state import FIELD_MARKER
@@ -25,16 +25,33 @@ from reflex.istate.data import HeaderData, PageData, RouterData
 from reflex.istate.manager import StateManager
 from reflex.istate.manager.token import BaseStateToken
 from reflex.istate.proxy import (
-    ImmutableMutableProxy,
     MutableProxy,
-    ReadOnlyStateProxy,
-    StateProxy,
     _proxy_class,
     _ProxyItemsView,
     _ProxyValuesView,
     is_mutable_type,
 )
 from reflex.state import BaseState
+
+T_STATE = TypeVar("T_STATE", bound=BaseState)
+
+
+def _detached_state(state: T_STATE, ctx: EventContext) -> T_STATE:
+    """Bind a state's root to an event context without holding its lock.
+
+    Simulates the state instance a background task receives: the event that
+    loaded it already released the lock, so the state stays read-only until
+    something enters it with `async with`.
+
+    Args:
+        state: The state instance to bind.
+        ctx: The event context to bind the state's root to.
+
+    Returns:
+        The same state instance, for chaining.
+    """
+    state._get_root_state()._event_context = ctx
+    return state
 
 
 def test_proxy_does_not_import_sqlalchemy() -> None:
@@ -160,12 +177,11 @@ def test_mutable_proxy_pickle_preserves_object_identity():
 
 
 @pytest.mark.asyncio
-async def test_state_proxy_recovery(
+async def test_state_context_recovery(
     attached_mock_event_context: EventContext, monkeypatch: pytest.MonkeyPatch
 ):
     """Ensure that `async with self` can be re-entered after a lock issue."""
-    state = ProxyTestState()
-    state_proxy = StateProxy(state)
+    state = _detached_state(ProxyTestState(), attached_mock_event_context)
 
     with monkeypatch.context() as m:
 
@@ -182,20 +198,20 @@ async def test_state_proxy_recovery(
         )
 
         with pytest.raises(CancelledError, match="Simulated lock issue"):
-            async with state_proxy:
+            async with state:
                 pass
 
     # After the exception, we should be able to enter the context again without issues
-    async with state_proxy:
+    async with state:
         pass
 
 
 @pytest.mark.asyncio
-async def test_state_proxy_releases_lock_when_rehydrate_fails(
+async def test_state_releases_lock_when_rehydrate_fails(
     attached_mock_event_context: EventContext, monkeypatch: pytest.MonkeyPatch
 ):
     """A failed rehydrate of an expired tree must release the state lock."""
-    state_proxy = StateProxy(ProxyTestState())
+    state = _detached_state(ProxyTestState(), attached_mock_event_context)
 
     async def failing_rehydrate(root_state: BaseState):  # noqa: RUF029
         msg = "Simulated rehydrate failure"
@@ -205,7 +221,7 @@ async def test_state_proxy_releases_lock_when_rehydrate_fails(
         BaseStateEventProcessor, "_rehydrate_snapshot", failing_rehydrate
     )
     with pytest.raises(RuntimeError, match="Simulated rehydrate failure"):
-        async with state_proxy:
+        async with state:
             pass
 
     state_token = BaseStateToken(
@@ -217,34 +233,34 @@ async def test_state_proxy_releases_lock_when_rehydrate_fails(
 
 
 class ProxyLinkedTestState(rx.State):
-    """A state reached from another state's proxy through `get_state`."""
+    """A state reached from another state through `get_state`."""
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cancelled", [False, True])
-async def test_linked_state_proxy_releases_lock_when_entering_fails(
+async def test_linked_state_releases_lock_when_entering_fails(
     attached_mock_event_context: EventContext,
     monkeypatch: pytest.MonkeyPatch,
     cancelled: bool,
 ):
-    """A linked proxy that fails to enter must release the lock its parent took.
+    """A state from `get_state` that fails to enter must release the lock it took.
 
     Args:
         attached_mock_event_context: The attached mock event context.
         monkeypatch: The pytest monkeypatch fixture.
         cancelled: Whether entering is cancelled rather than raising.
     """
-    root_proxy = StateProxy(ProxyTestState())
-    async with root_proxy:
-        linked_proxy = await root_proxy.get_state(ProxyLinkedTestState)
+    root = _detached_state(ProxyTestState(), attached_mock_event_context)
+    async with root:
+        linked = await root.get_state(ProxyLinkedTestState)
 
     entering = asyncio.Event()
 
     async def failing_get_state(self: BaseState, state_cls: type[BaseState]):
-        """Fail to load the linked state, after the parent took the lock.
+        """Fail to load the linked state, after its lock was taken.
 
         Args:
-            self: The parent state.
+            self: The root of the locked tree.
             state_cls: The linked state class.
 
         Raises:
@@ -256,28 +272,30 @@ async def test_linked_state_proxy_releases_lock_when_entering_fails(
         msg = "Simulated get_state failure"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(BaseState, "get_state", failing_get_state)
-
-    async def enter_linked_proxy():
-        """Enter the linked proxy as a background task would."""
-        async with linked_proxy:
+    async def enter_linked():
+        """Enter the linked state as a background task would."""
+        async with linked:
             pass
 
-    task = asyncio.create_task(enter_linked_proxy())
-    try:
-        async with asyncio.timeout(1):
-            await entering.wait()
-            if cancelled:
-                task.cancel()
-                with pytest.raises(CancelledError):
-                    await task
-            else:
-                with pytest.raises(RuntimeError, match="Simulated get_state failure"):
-                    await task
-    finally:
-        task.cancel()
-        with suppress(Exception, CancelledError):
-            await task
+    with monkeypatch.context() as m:
+        m.setattr(BaseState, "get_state", failing_get_state)
+        task = asyncio.create_task(enter_linked())
+        try:
+            async with asyncio.timeout(1):
+                await entering.wait()
+                if cancelled:
+                    task.cancel()
+                    with pytest.raises(CancelledError):
+                        await task
+                else:
+                    with pytest.raises(
+                        RuntimeError, match="Simulated get_state failure"
+                    ):
+                        await task
+        finally:
+            task.cancel()
+            with suppress(Exception, CancelledError):
+                await task
 
     state_token = BaseStateToken(
         ident=attached_mock_event_context.token, cls=ProxyTestState
@@ -285,8 +303,270 @@ async def test_linked_state_proxy_releases_lock_when_entering_fails(
     async with asyncio.timeout(1):
         async with attached_mock_event_context.state_manager.modify_state(state_token):
             pass
-    async with asyncio.timeout(1), root_proxy:
+    async with asyncio.timeout(1), root:
         pass
+
+
+class FetchedBeforeEnteringState(rx.State):
+    """A state a task gets with `get_state` before it takes the lock."""
+
+    value: int = 5
+    items: list[int] = [1]
+
+
+@pytest.mark.asyncio
+async def test_state_fetched_before_entering_is_written_through_the_entered_tree(
+    token: str,
+    state_manager: StateManager,
+    attached_mock_event_context: EventContext,
+):
+    """A state from `get_state` outside the lock is writable once the task enters.
+
+    Entering reloads the tree with a manager like redis, so the fetched state
+    takes its place in the reloaded tree along with the entered one: its
+    writes are saved, on values as fresh as the entered state's.
+
+    Args:
+        token: The client token.
+        state_manager: The state manager to exercise.
+        attached_mock_event_context: The attached event context.
+    """
+    ctx = attached_mock_event_context
+    state_token = BaseStateToken(ident=token, cls=ProxyTestState)
+    fetched_token = BaseStateToken(ident=token, cls=FetchedBeforeEnteringState)
+    async with ctx.modify_state(state_token) as root:
+        # A state missing from the tree is loaded for the client it routes to.
+        root.router = RouterData.from_router_data({
+            "query": {},
+            "token": token,
+            "sid": "test_sid",
+        })
+        state = await root.get_state(ProxyTestState)
+
+    fetched = await state.get_state(FetchedBeforeEnteringState)
+    assert fetched.value == 5
+    with pytest.raises(ImmutableStateError):
+        fetched.value = 0
+    async with state:
+        fetched.value += 1
+        fetched.items.append(2)
+    with pytest.raises(ImmutableStateError):
+        fetched.value = 0
+    assert fetched.value == 6
+
+    # Another event changes the state while this task holds no lock.
+    async with ctx.fork().modify_state(fetched_token) as root:
+        (await root.get_state(FetchedBeforeEnteringState)).value = 10
+    async with state:
+        fetched.value += 1
+    assert fetched.value == 11
+
+    async with ctx.modify_state(fetched_token) as root:
+        saved = await root.get_state(FetchedBeforeEnteringState)
+        assert saved.value == 11
+        assert saved.items == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_state_fetched_again_each_round_keeps_every_write(
+    token: str,
+    state_manager: StateManager,
+    attached_mock_event_context: EventContext,
+):
+    """Fetching a state again before each entry does not lose the writes made to it.
+
+    Each fetch returns a new instance once the tree was reloaded. Only the
+    latest one stands for its state in the entered tree: an earlier instance
+    that is still alive must not hand its stale values back on exit.
+
+    Args:
+        token: The client token.
+        state_manager: The state manager to exercise.
+        attached_mock_event_context: The attached event context.
+    """
+    ctx = attached_mock_event_context
+    state_token = BaseStateToken(ident=token, cls=ProxyTestState)
+    async with ctx.modify_state(state_token) as root:
+        root.router = RouterData.from_router_data({
+            "query": {},
+            "token": token,
+            "sid": "test_sid",
+        })
+        state = await root.get_state(ProxyTestState)
+
+    # Kept alive, as a reference cycle keeps an instance until it is collected.
+    earlier = []
+    for expected in (6, 7, 8):
+        fetched = await state.get_state(FetchedBeforeEnteringState)
+        earlier.append(fetched)
+        async with state:
+            fetched.value += 1
+        assert fetched.value == expected
+
+    async with ctx.modify_state(
+        BaseStateToken(ident=token, cls=FetchedBeforeEnteringState)
+    ) as root:
+        assert (await root.get_state(FetchedBeforeEnteringState)).value == 8
+
+
+@pytest.mark.asyncio
+async def test_state_fetched_from_another_load_follows_the_entered_state(
+    token: str,
+    state_manager: StateManager,
+    attached_mock_event_context: EventContext,
+):
+    """A fetched state goes into the entered tree whichever load it came from.
+
+    Tasks of one process can share state instances, and entering a state
+    relinks the instances it puts into the locked tree. A fetched state is
+    therefore not always linked to the tree the entered state is linked to.
+
+    Args:
+        token: The client token.
+        state_manager: The state manager to exercise.
+        attached_mock_event_context: The attached event context.
+    """
+    ctx = attached_mock_event_context
+    state_token = BaseStateToken(ident=token, cls=ProxyTestState)
+    async with ctx.modify_state(state_token) as root:
+        root.router = RouterData.from_router_data({
+            "query": {},
+            "token": token,
+            "sid": "test_sid",
+        })
+        state = await root.get_state(ProxyTestState)
+    async with ctx.modify_state(state_token) as root:
+        from_another_load = await root.get_state(ProxyTestState)
+
+    fetched = await from_another_load.get_state(FetchedBeforeEnteringState)
+    async with state:
+        fetched.value += 1
+
+    async with ctx.modify_state(
+        BaseStateToken(ident=token, cls=FetchedBeforeEnteringState)
+    ) as root:
+        assert (await root.get_state(FetchedBeforeEnteringState)).value == 6
+
+
+@pytest.mark.asyncio
+async def test_state_fetched_from_a_tree_loaded_by_get_state_follows_it(
+    token: str,
+    state_manager: StateManager,
+    attached_mock_event_context: EventContext,
+):
+    """A state fetched from a tree `rx.get_state` loaded goes into the entered tree.
+
+    `rx.get_state` loads a tree without its lock, so no lock was ever taken on
+    that tree instance.
+
+    Args:
+        token: The client token.
+        state_manager: The state manager to exercise.
+        attached_mock_event_context: The attached event context.
+    """
+    ctx = attached_mock_event_context.fork(token=token)
+    with ctx:
+        async with ctx.modify_state(
+            BaseStateToken(ident=token, cls=ProxyTestState)
+        ) as root:
+            root.router = RouterData.from_router_data({
+                "query": {},
+                "token": token,
+                "sid": "test_sid",
+            })
+
+        state = await rx.get_state(token, ProxyTestState)
+        fetched = await state.get_state(FetchedBeforeEnteringState)
+        async with state:
+            fetched.value += 1
+
+        async with ctx.modify_state(
+            BaseStateToken(ident=token, cls=FetchedBeforeEnteringState)
+        ) as root:
+            assert (await root.get_state(FetchedBeforeEnteringState)).value == 6
+
+
+@pytest.mark.asyncio
+async def test_state_fetched_for_another_token_while_a_lock_is_held(
+    token: str,
+    state_manager: StateManager,
+    attached_mock_event_context: EventContext,
+):
+    """A handler that holds its lock can fetch the states of another client to enter later.
+
+    The handler's task holds a lock through its own context, not through the
+    one the other client's states enter under.
+
+    Args:
+        token: The client token.
+        state_manager: The state manager to exercise.
+        attached_mock_event_context: The attached event context.
+    """
+    ctx = attached_mock_event_context.fork(token=token)
+    other_token = f"{token}-other"
+    other_ctx = ctx.fork(token=other_token)
+    with ctx:
+        async with other_ctx.modify_state(
+            BaseStateToken(ident=other_token, cls=ProxyTestState)
+        ) as root:
+            root.router = RouterData.from_router_data({
+                "query": {},
+                "token": other_token,
+                "sid": "test_sid",
+            })
+
+        async with ctx.modify_state(BaseStateToken(ident=token, cls=ProxyTestState)):
+            state = await rx.get_state(other_token, ProxyTestState)
+            fetched = await state.get_state(FetchedBeforeEnteringState)
+        async with state:
+            fetched.value += 1
+
+        async with other_ctx.modify_state(
+            BaseStateToken(ident=other_token, cls=FetchedBeforeEnteringState)
+        ) as root:
+            assert (await root.get_state(FetchedBeforeEnteringState)).value == 6
+
+
+@pytest.mark.asyncio
+async def test_instance_that_left_its_tree_is_read_only(
+    token: str,
+    state_manager: StateManager,
+    attached_mock_event_context: EventContext,
+):
+    """A write to an instance another one took the place of is refused, not lost.
+
+    The instance keeps its link to the tree, whose lock is held, but it is not
+    in the tree anymore: the state manager would not save what is written to it.
+
+    Args:
+        token: The client token.
+        state_manager: The state manager to exercise.
+        attached_mock_event_context: The attached event context.
+    """
+    ctx = attached_mock_event_context
+    async with ctx.modify_state(
+        BaseStateToken(ident=token, cls=ProxyTestState)
+    ) as root:
+        left = await root.get_state(ProxyTestState)
+        taking = ProxyTestState(_reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+        taking._take_place_of(left)
+        assert left.parent_state is root
+        assert root.substates[ProxyTestState.get_name()] is taking
+
+        taking.items = [Item(1)]
+        with pytest.raises(ImmutableStateError) as err:
+            left.items = [Item(2)]
+        assert str(err.value) == (
+            "ProxyTestState is read-only outside of the event that holds its lock. "
+            "Use `async with self` to modify state."
+        )
+        with pytest.raises(ImmutableStateError):
+            left.items.append(Item(3))
+
+        left._take_place_of(taking)
+        left.items = [Item(4)]
+        with pytest.raises(ImmutableStateError):
+            taking.items = [Item(5)]
 
 
 @dataclasses.dataclass
@@ -321,7 +601,7 @@ class DataclassMutableProxyState(BaseState):
 
 
 class RouterProxyState(BaseState):
-    """A root state for testing the composed router through state proxies."""
+    """A root state for testing the composed router through bound states."""
 
 
 class RouterProxySubState(RouterProxyState):
@@ -329,7 +609,6 @@ class RouterProxySubState(RouterProxyState):
 
 
 @pytest.mark.parametrize("state_cls", [RouterProxyState, RouterProxySubState])
-@pytest.mark.parametrize("proxy_cls", [StateProxy, ReadOnlyStateProxy])
 @pytest.mark.parametrize(
     "path",
     [
@@ -343,15 +622,13 @@ class RouterProxySubState(RouterProxyState):
 def test_router_proxy_rejects_mutation(
     attached_mock_event_context: EventContext,
     state_cls: type[BaseState],
-    proxy_cls: type[StateProxy],
     path: str,
 ) -> None:
-    """Router containers preserve the calling proxy's mutation guard.
+    """Router containers stay read-only on a bound but unlocked state.
 
     Args:
         attached_mock_event_context: The attached event context.
-        state_cls: The root or substate to proxy.
-        proxy_cls: The background or read-only proxy type.
+        state_cls: The root or substate to bind.
         path: The access path to a router container.
     """
     root = RouterProxyState()
@@ -360,8 +637,11 @@ def test_router_proxy_rejects_mutation(
         headers=HeaderData(raw_headers={"x": "before"}),
     )
     root._clean()
-    proxy = proxy_cls(root.get_substate(state_cls.get_full_name().split(".")))
-    container = attrgetter(path)(proxy)
+    state = _detached_state(
+        root.get_substate(state_cls.get_full_name().split(".")),
+        attached_mock_event_context,
+    )
+    container = attrgetter(path)(state)
 
     with pytest.raises(ImmutableStateError):
         container["x"] = "after"
@@ -387,28 +667,28 @@ async def test_router_proxy_mutable_context(
     emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
     state_cls: type[BaseState],
 ) -> None:
-    """Router writes require the owning proxy's lock and dirty the backing field.
+    """Router writes require the entering state's lock and dirty the backing field.
 
     Args:
         token: The client token.
         state_manager: The state manager to exercise.
         attached_mock_event_context: The attached event context.
         emitted_deltas: The captured state updates.
-        state_cls: The root or substate to proxy.
+        state_cls: The root or substate to bind.
     """
     state_token = BaseStateToken(ident=token, cls=state_cls)
     async with state_manager.modify_state(state_token) as root:
         root.router = RouterData(_page=PageData(params={"x": "before"}))
         root._clean()
-        proxy = StateProxy(root.get_substate(state_cls.get_full_name().split(".")))
+        state = _detached_state(
+            root.get_substate(state_cls.get_full_name().split(".")),
+            attached_mock_event_context,
+        )
 
-    async with proxy:
-        router = proxy.router
+    async with state:
+        router = state.router
         router._page.params["x"] = "after"
-        assert proxy.__wrapped__._get_root_state().dirty_vars == {"rx_router_page"}
-        read_only = ReadOnlyStateProxy(proxy.__wrapped__)
-        with pytest.raises(ImmutableStateError):
-            read_only.router._page.params["x"] = "read-only write"
+        assert state._get_root_state().dirty_vars == {"rx_router_page"}
 
     with pytest.raises(ImmutableStateError):
         router._page.params["x"] = "unlocked write"
@@ -470,7 +750,7 @@ async def test_inherited_mutable_var_marks_its_owner(
     attached_mock_event_context: EventContext,
     emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
 ) -> None:
-    """An in-place change to an inherited var through a StateProxy dirties the state storing it.
+    """An in-place change to an inherited var from a background task dirties the state storing it.
 
     Args:
         token: The client token.
@@ -480,14 +760,15 @@ async def test_inherited_mutable_var_marks_its_owner(
     """
     state_token = BaseStateToken(ident=token, cls=InheritedListSubState)
     async with state_manager.modify_state(state_token) as root:
-        proxy = StateProxy(
-            root.get_substate(InheritedListSubState.get_full_name().split("."))
+        state = _detached_state(
+            root.get_substate(InheritedListSubState.get_full_name().split(".")),
+            attached_mock_event_context,
         )
 
     with pytest.raises(ImmutableStateError):
-        proxy.items.append(0)
-    async with proxy:
-        proxy.items.append(1)
+        state.items.append(0)  # pyright: ignore [reportAttributeAccessIssue]
+    async with state:
+        state.items.append(1)  # pyright: ignore [reportAttributeAccessIssue]
 
     assert emitted_deltas == [
         (token, {InheritedListState.get_full_name(): {"items" + FIELD_MARKER: [1]}}),
@@ -497,12 +778,57 @@ async def test_inherited_mutable_var_marks_its_owner(
 
 
 @pytest.mark.asyncio
-async def test_inherited_handler_is_guarded_by_the_proxy(
+async def test_failed_reload_releases_the_lock(
+    token: str,
+    state_manager: StateManager,
+    attached_mock_event_context: EventContext,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Entering a state releases the lock it took when reloading the state fails.
+
+    Args:
+        token: The client token.
+        state_manager: The state manager to exercise.
+        attached_mock_event_context: The attached event context.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    state_token = BaseStateToken(
+        ident=attached_mock_event_context.token, cls=InheritedListSubState
+    )
+    async with attached_mock_event_context.state_manager.modify_state(
+        state_token
+    ) as root:
+        state = _detached_state(
+            root.get_substate(InheritedListSubState.get_full_name().split(".")),
+            attached_mock_event_context,
+        )
+
+    def fail_to_load(self, state_cls):
+        raise RuntimeError
+
+    monkeypatch.setattr(BaseState, "get_state", fail_to_load)
+    with pytest.raises(RuntimeError):
+        async with state:
+            pass
+    monkeypatch.undo()
+
+    ctx = attached_mock_event_context
+    assert not ctx.state_locks.held
+
+    async def reacquire():
+        async with ctx.state_manager.modify_state(state_token):
+            pass
+
+    await asyncio.wait_for(reacquire(), 5)
+
+
+@pytest.mark.asyncio
+async def test_nested_entry_that_took_the_lock_raises(
     token: str,
     state_manager: StateManager,
     attached_mock_event_context: EventContext,
 ) -> None:
-    """An inherited event handler called through a StateProxy runs on the proxy.
+    """Entering a state again inside the `async with` that locked it raises.
 
     Args:
         token: The client token.
@@ -511,16 +837,16 @@ async def test_inherited_handler_is_guarded_by_the_proxy(
     """
     state_token = BaseStateToken(ident=token, cls=InheritedListSubState)
     async with state_manager.modify_state(state_token) as root:
-        proxy = StateProxy(
-            root.get_substate(InheritedListSubState.get_full_name().split("."))
+        state = _detached_state(
+            root.get_substate(InheritedListSubState.get_full_name().split(".")),
+            attached_mock_event_context,
         )
 
-    with pytest.raises(ImmutableStateError):
-        proxy.add_item(0)
-    async with proxy:
-        proxy.add_item(1)
-    async with state_manager.modify_state(state_token) as root:
-        assert root.items == [1]  # pyright: ignore [reportAttributeAccessIssue]
+    async with state:
+        with pytest.raises(ImmutableStateError, match="Do not nest"):
+            async with state:
+                pass
+        state.add_item(1)  # pyright: ignore [reportAttributeAccessIssue]
 
 
 @pytest.mark.asyncio
@@ -529,7 +855,7 @@ async def test_inherited_handler_runs_on_its_state(
     state_manager: StateManager,
     attached_mock_event_context: EventContext,
 ) -> None:
-    """An inherited event handler called through a StateProxy writes its own state's vars.
+    """An inherited event handler writes the vars of the state declaring it.
 
     Args:
         token: The client token.
@@ -538,15 +864,16 @@ async def test_inherited_handler_runs_on_its_state(
     """
     state_token = BaseStateToken(ident=token, cls=RedeclaringSubState)
     async with state_manager.modify_state(state_token) as root:
-        proxy = StateProxy(
-            root.get_substate(RedeclaringSubState.get_full_name().split("."))
+        state = _detached_state(
+            root.get_substate(RedeclaringSubState.get_full_name().split(".")),
+            attached_mock_event_context,
         )
 
-    async with proxy:
-        proxy.bump()
+    async with state:
+        state.bump()  # pyright: ignore [reportAttributeAccessIssue]
     # A handler taken before entering runs on the state reloaded by entering.
-    bump = proxy.bump
-    async with proxy:
+    bump = state.bump  # pyright: ignore [reportAttributeAccessIssue]
+    async with state:
         bump()
     async with state_manager.modify_state(state_token) as root:
         assert root.count == 2  # pyright: ignore [reportAttributeAccessIssue]
@@ -628,9 +955,12 @@ async def test_background_handler_extends_its_base_through_super(
     """
     state_token = BaseStateToken(ident=token, cls=state_cls)
     async with state_manager.modify_state(state_token) as root:
-        proxy = StateProxy(root.get_substate(state_cls.get_full_name().split(".")))
+        state = _detached_state(
+            root.get_substate(state_cls.get_full_name().split(".")),
+            attached_mock_event_context,
+        )
 
-    await state_cls.save.fn(proxy)  # pyright: ignore [reportAttributeAccessIssue]
+    await state_cls.save.fn(state)  # pyright: ignore [reportAttributeAccessIssue]
 
     async with state_manager.modify_state(state_token) as root:
         owner = root.get_substate(steps_owner.get_full_name().split("."))
@@ -638,61 +968,84 @@ async def test_background_handler_extends_its_base_through_super(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("proxy_cls", [StateProxy, ReadOnlyStateProxy])
-@pytest.mark.parametrize("state_cls", [RouterProxyState, RouterProxySubState])
-async def test_router_proxy_nested_context(
+async def test_inherited_handler_is_guarded(
     token: str,
     state_manager: StateManager,
     attached_mock_event_context: EventContext,
-    proxy_cls: type[StateProxy],
-    state_cls: type[BaseState],
 ) -> None:
-    """Nested router contexts refresh the backing field and respect read-only access.
+    """An inherited event handler writes only while the state's lock is held.
 
     Args:
         token: The client token.
         state_manager: The state manager to exercise.
         attached_mock_event_context: The attached event context.
-        proxy_cls: The background or read-only proxy type.
-        state_cls: The root or substate to proxy.
+    """
+    state_token = BaseStateToken(ident=token, cls=InheritedListSubState)
+    async with state_manager.modify_state(state_token) as root:
+        state = _detached_state(
+            root.get_substate(InheritedListSubState.get_full_name().split(".")),
+            attached_mock_event_context,
+        )
+
+    with pytest.raises(ImmutableStateError):
+        state.add_item(0)  # pyright: ignore [reportAttributeAccessIssue]
+    async with state:
+        state.add_item(1)  # pyright: ignore [reportAttributeAccessIssue]
+    async with state_manager.modify_state(state_token) as root:
+        assert root.items == [1]  # pyright: ignore [reportAttributeAccessIssue]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state_cls", [RouterProxyState, RouterProxySubState])
+async def test_router_proxy_nested_context(
+    token: str,
+    state_manager: StateManager,
+    attached_mock_event_context: EventContext,
+    state_cls: type[BaseState],
+) -> None:
+    """Nested router contexts refresh the backing field once the owning state is entered.
+
+    Args:
+        token: The client token.
+        state_manager: The state manager to exercise.
+        attached_mock_event_context: The attached event context.
+        state_cls: The root or substate to bind.
     """
     state_token = BaseStateToken(ident=token, cls=state_cls)
     async with state_manager.modify_state(state_token) as root:
         root.router = RouterData(_page=PageData(params={"x": "before"}))
-        proxy = proxy_cls(root.get_substate(state_cls.get_full_name().split(".")))
-        params = proxy.router._page.params
+        state = _detached_state(
+            root.get_substate(state_cls.get_full_name().split(".")),
+            attached_mock_event_context,
+        )
+        params = state.router._page.params
 
-    async with state_manager.modify_state(state_token) as root:
+    async with attached_mock_event_context.modify_state(state_token) as root:
         root.router = RouterData(_page=PageData(params={"x": "refreshed"}))
 
-    if proxy_cls is ReadOnlyStateProxy:
-        with pytest.raises(ImmutableStateError, match="read-only"):
-            async with params:
-                pass
-    else:
-        async with params:
-            assert params["x"] == "refreshed"
-            params["x"] = "after"
+    with pytest.raises(ImmutableStateError):
+        params["x"] = "unlocked write"
+
+    async with params:  # pyright: ignore [reportGeneralTypeIssues]
+        assert params["x"] == "refreshed"
+        params["x"] = "after"
 
     with pytest.raises(ImmutableStateError):
         params["x"] = "unlocked write"
 
     async with state_manager.modify_state(state_token) as root:
-        assert root.router._page.params["x"] == (
-            "refreshed" if proxy_cls is ReadOnlyStateProxy else "after"
-        )
+        assert root.router._page.params["x"] == "after"
 
 
 @pytest.mark.asyncio
 async def test_rebind_mutable_proxy(
     token: str, attached_mock_event_context: EventContext
 ) -> None:
-    """Test that previously bound MutableProxy instances can be rebound correctly."""
+    """A MutableProxy tracks the state instance it was read from, and requires its lock."""
     state_manager = attached_mock_event_context.state_manager
+    state_token = BaseStateToken(ident=token, cls=MutableProxyState)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=MutableProxyState)
-    ) as state:
+    async with state_manager.modify_state(state_token) as state:
         state.router = RouterData.from_router_data({
             "query": {},
             "token": token,
@@ -700,62 +1053,51 @@ async def test_rebind_mutable_proxy(
         })
         assert isinstance(state, MutableProxyState)
         assert isinstance(state.data, MutableProxy)
-        assert not isinstance(state.data, ImmutableMutableProxy)
-        state_proxy = StateProxy(state)
-        assert isinstance(state_proxy.data, ImmutableMutableProxy)
-    async with state_proxy:
-        # This assigns an ImmutableMutableProxy to data["a"].
-        state_proxy.data["a"] = state_proxy.data["b"]
-    assert isinstance(state_proxy.data["a"], ImmutableMutableProxy)
-    assert state_proxy.data["a"] is not state_proxy.data["b"]
-    assert state_proxy.data["a"].__wrapped__ is state_proxy.data["b"].__wrapped__
+        # This assigns a MutableProxy to data["a"].
+        state.data["a"] = state.data["b"]
+        assert isinstance(state.data["a"], MutableProxy)
+        assert state.data["a"] is not state.data["b"]
+        assert (
+            state.data["a"].__wrapped__  # pyright: ignore [reportAttributeAccessIssue]
+            is state.data["b"].__wrapped__  # pyright: ignore [reportAttributeAccessIssue]
+        )
+        assert state.data["a"]._self_state is state  # pyright: ignore [reportAttributeAccessIssue]
 
-    # Rebinding with a non-proxy should return a MutableProxy object (not ImmutableMutableProxy).
-    assert isinstance(state_proxy.__wrapped__.data["a"], MutableProxy)
-    assert not isinstance(state_proxy.__wrapped__.data["a"], ImmutableMutableProxy)
+    state = _detached_state(state, attached_mock_event_context)
+    with pytest.raises(ImmutableStateError):
+        state.data["a"].append(3)
 
-    # Flush any oplock.
-    await state_manager.close()
+    async with state:
+        state.data["a"].append(3)
 
-    new_state_proxy = StateProxy(state)
-    assert state_proxy is not new_state_proxy
-    assert new_state_proxy.data["a"]._self_state is new_state_proxy
-    assert state_proxy.data["a"]._self_state is state_proxy
-    assert state_proxy.__wrapped__.data["a"]._self_state is state_proxy.__wrapped__
-
-    async with state_proxy:
-        state_proxy.data["a"].append(3)
-
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=MutableProxyState)
-    ) as state:
-        assert isinstance(state, MutableProxyState)
-        assert state.data["a"] == [2, 3]
+    async with state_manager.modify_state(state_token) as final_state:
+        assert isinstance(final_state, MutableProxyState)
+        assert final_state.data["a"] == [2, 3]
         # Object identity persists across serialization, so data["b"] is also mutated.
-        assert state.data["b"] == [2, 3]
+        assert final_state.data["b"] == [2, 3]
 
 
 @pytest.mark.asyncio
-async def test_immutable_mutable_proxy_async_context_manager(
+async def test_mutable_proxy_async_context_manager(
     token: str, attached_mock_event_context: EventContext
 ) -> None:
-    """Mutable state proxies can enter the owning StateProxy context."""
+    """Mutable proxies can enter the owning state's context to become writable."""
     state_manager = attached_mock_event_context.state_manager
+    state_token = BaseStateToken(ident=token, cls=MutableProxyState)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=MutableProxyState)
-    ) as state:
+    async with state_manager.modify_state(state_token) as state:
         state.router = RouterData.from_router_data({
             "query": {},
             "token": token,
             "sid": "test_sid",
         })
-        state_proxy = StateProxy(state)
-        data_proxy = state_proxy.data
+        assert isinstance(state, MutableProxyState)
+        state = _detached_state(state, attached_mock_event_context)
+        data_proxy = state.data
         items_proxy = data_proxy["a"]
 
-    assert isinstance(data_proxy, ImmutableMutableProxy)
-    assert isinstance(items_proxy, ImmutableMutableProxy)
+    assert isinstance(data_proxy, MutableProxy)
+    assert isinstance(items_proxy, MutableProxy)
     # __aexit__ without a prior __aenter__ is a no-op.
     await data_proxy.__aexit__(None, None, None)
     with pytest.raises(ImmutableStateError):
@@ -763,11 +1105,11 @@ async def test_immutable_mutable_proxy_async_context_manager(
     with pytest.raises(ImmutableStateError):
         items_proxy.append(3)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=MutableProxyState)
-    ) as state:
-        assert isinstance(state, MutableProxyState)
-        state.data["a"].append(2)
+    async with attached_mock_event_context.modify_state(
+        state_token
+    ) as concurrent_state:
+        assert isinstance(concurrent_state, MutableProxyState)
+        concurrent_state.data["a"].append(2)
 
     async with data_proxy as mutable_data:
         assert mutable_data is data_proxy
@@ -787,12 +1129,10 @@ async def test_immutable_mutable_proxy_async_context_manager(
     with pytest.raises(ImmutableStateError):
         items_proxy.append(6)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=MutableProxyState)
-    ) as state:
-        assert isinstance(state, MutableProxyState)
-        assert state.data["a"] == [1, 2, 3, 5]
-        assert state.data["b"] == [2, 4]
+    async with state_manager.modify_state(state_token) as final_state:
+        assert isinstance(final_state, MutableProxyState)
+        assert final_state.data["a"] == [1, 2, 3, 5]
+        assert final_state.data["b"] == [2, 4]
 
 
 @pytest.mark.asyncio
@@ -801,25 +1141,25 @@ async def test_immutable_mutable_proxy_async_context_dict_method_paths(
 ) -> None:
     """Dict method proxies refresh to the returned item, not the parent dict."""
     state_manager = attached_mock_event_context.state_manager
+    state_token = BaseStateToken(ident=token, cls=NestedMutableProxyState)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=NestedMutableProxyState)
-    ) as state:
+    async with state_manager.modify_state(state_token) as state:
         state.router = RouterData.from_router_data({
             "query": {},
             "token": token,
             "sid": "test_sid",
         })
-        state_proxy = StateProxy(state)
-        existing_proxy = state_proxy.data.get("a")
-        default_proxy = state_proxy.data.get("missing", {"fallback": 4})
+        assert isinstance(state, NestedMutableProxyState)
+        state = _detached_state(state, attached_mock_event_context)
+        existing_proxy = state.data.get("a")
+        default_proxy = state.data.get("missing", {"fallback": 4})
 
-    async with state_proxy:
-        new_proxy = state_proxy.data.setdefault("c", {"z": 3})
+    async with state:
+        new_proxy = state.data.setdefault("c", {"z": 3})
 
-    assert isinstance(existing_proxy, ImmutableMutableProxy)
-    assert isinstance(new_proxy, ImmutableMutableProxy)
-    assert isinstance(default_proxy, ImmutableMutableProxy)
+    assert isinstance(existing_proxy, MutableProxy)
+    assert isinstance(new_proxy, MutableProxy)
+    assert isinstance(default_proxy, MutableProxy)
 
     async with existing_proxy as mutable_existing:
         mutable_existing["x"] = 10
@@ -831,11 +1171,9 @@ async def test_immutable_mutable_proxy_async_context_dict_method_paths(
         async with default_proxy:
             pass
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=NestedMutableProxyState)
-    ) as state:
-        assert isinstance(state, NestedMutableProxyState)
-        assert state.data == {
+    async with state_manager.modify_state(state_token) as final_state:
+        assert isinstance(final_state, NestedMutableProxyState)
+        assert final_state.data == {
             "a": {"x": 10},
             "b": {"y": 2},
             "c": {"z": 30},
@@ -848,31 +1186,29 @@ async def test_immutable_mutable_proxy_async_context_rejects_iter_proxy(
 ) -> None:
     """Iteration-sourced mutable proxies fail clearly as async context managers."""
     state_manager = attached_mock_event_context.state_manager
+    state_token = BaseStateToken(ident=token, cls=IterableMutableProxyState)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=IterableMutableProxyState)
-    ) as state:
+    async with state_manager.modify_state(state_token) as state:
         state.router = RouterData.from_router_data({
             "query": {},
             "token": token,
             "sid": "test_sid",
         })
-        state_proxy = StateProxy(state)
-        [items_proxy] = state_proxy.data
+        assert isinstance(state, IterableMutableProxyState)
+        state = _detached_state(state, attached_mock_event_context)
+        [items_proxy] = state.data
 
-    assert isinstance(items_proxy, ImmutableMutableProxy)
+    assert isinstance(items_proxy, MutableProxy)
     with pytest.raises(RuntimeError, match="Unable to refresh mutable proxy"):
         async with items_proxy:
             pass
 
-    async with state_proxy:
-        state_proxy.data[0].append(2)
+    async with state:
+        state.data[0].append(2)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=IterableMutableProxyState)
-    ) as state:
-        assert isinstance(state, IterableMutableProxyState)
-        assert state.data == [[1, 2]]
+    async with state_manager.modify_state(state_token) as final_state:
+        assert isinstance(final_state, IterableMutableProxyState)
+        assert final_state.data == [[1, 2]]
 
 
 @pytest.mark.asyncio
@@ -881,35 +1217,33 @@ async def test_immutable_mutable_proxy_async_context_rejects_list_derived_proxie
 ) -> None:
     """List-derived proxies cannot safely refresh after structural changes."""
     state_manager = attached_mock_event_context.state_manager
+    state_token = BaseStateToken(ident=token, cls=IterableMutableProxyState)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=IterableMutableProxyState)
-    ) as state:
+    async with state_manager.modify_state(state_token) as state:
         state.router = RouterData.from_router_data({
             "query": {},
             "token": token,
             "sid": "test_sid",
         })
-        state_proxy = StateProxy(state)
-        items_proxy = state_proxy.data[0]
-        [sliced_items_proxy] = state_proxy.data[:1]
-
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=IterableMutableProxyState)
-    ) as state:
         assert isinstance(state, IterableMutableProxyState)
-        state.data.insert(0, [0])
+        state = _detached_state(state, attached_mock_event_context)
+        items_proxy = state.data[0]
+        [sliced_items_proxy] = state.data[:1]
+
+    async with attached_mock_event_context.modify_state(
+        state_token
+    ) as concurrent_state:
+        assert isinstance(concurrent_state, IterableMutableProxyState)
+        concurrent_state.data.insert(0, [0])
 
     for proxy in (items_proxy, sliced_items_proxy):
         with pytest.raises(RuntimeError, match="Unable to refresh mutable proxy"):
-            async with proxy:
+            async with proxy:  # pyright: ignore [reportGeneralTypeIssues]
                 pass
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=IterableMutableProxyState)
-    ) as state:
-        assert isinstance(state, IterableMutableProxyState)
-        assert state.data == [[0], [1]]
+    async with state_manager.modify_state(state_token) as final_state:
+        assert isinstance(final_state, IterableMutableProxyState)
+        assert final_state.data == [[0], [1]]
 
 
 @pytest.mark.asyncio
@@ -918,29 +1252,29 @@ async def test_immutable_mutable_proxy_async_context_missing_key(
 ) -> None:
     """A path whose key was deleted raises the refresh error, not KeyError."""
     state_manager = attached_mock_event_context.state_manager
+    state_token = BaseStateToken(ident=token, cls=MutableProxyState)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=MutableProxyState)
-    ) as state:
+    async with state_manager.modify_state(state_token) as state:
         state.router = RouterData.from_router_data({
             "query": {},
             "token": token,
             "sid": "test_sid",
         })
-        state_proxy = StateProxy(state)
-        items_proxy = state_proxy.data["a"]
-
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=MutableProxyState)
-    ) as state:
         assert isinstance(state, MutableProxyState)
-        del state.data["a"]
+        state = _detached_state(state, attached_mock_event_context)
+        items_proxy = state.data["a"]
+
+    async with attached_mock_event_context.modify_state(
+        state_token
+    ) as concurrent_state:
+        assert isinstance(concurrent_state, MutableProxyState)
+        del concurrent_state.data["a"]
 
     with pytest.raises(RuntimeError, match="Unable to refresh mutable proxy"):
-        async with items_proxy:
+        async with items_proxy:  # pyright: ignore [reportGeneralTypeIssues]
             pass
 
-    assert items_proxy._self_actx_state is None
+    assert items_proxy._self_actx_state is None  # pyright: ignore [reportAttributeAccessIssue]
 
 
 @pytest.mark.asyncio
@@ -949,28 +1283,26 @@ async def test_immutable_mutable_proxy_async_context_attr_path(
 ) -> None:
     """Proxies reached through attribute access refresh via the attr path."""
     state_manager = attached_mock_event_context.state_manager
+    state_token = BaseStateToken(ident=token, cls=DataclassMutableProxyState)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=DataclassMutableProxyState)
-    ) as state:
+    async with state_manager.modify_state(state_token) as state:
         state.router = RouterData.from_router_data({
             "query": {},
             "token": token,
             "sid": "test_sid",
         })
-        state_proxy = StateProxy(state)
-        ls_proxy = state_proxy.dc.ls
+        assert isinstance(state, DataclassMutableProxyState)
+        state = _detached_state(state, attached_mock_event_context)
+        ls_proxy = state.dc.ls
 
-    assert isinstance(ls_proxy, ImmutableMutableProxy)
+    assert isinstance(ls_proxy, MutableProxy)
     async with ls_proxy as mutable_ls:
         assert mutable_ls is ls_proxy
         mutable_ls.append({"tag": 2})
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=DataclassMutableProxyState)
-    ) as state:
-        assert isinstance(state, DataclassMutableProxyState)
-        assert state.dc.ls == [{"tag": 1}, {"tag": 2}]
+    async with state_manager.modify_state(state_token) as final_state:
+        assert isinstance(final_state, DataclassMutableProxyState)
+        assert final_state.dc.ls == [{"tag": 1}, {"tag": 2}]
 
 
 @pytest.mark.asyncio
@@ -979,7 +1311,6 @@ async def test_mutable_proxy_async_context_plain_state() -> None:
     state = MutableProxyState()
     data_proxy = state.data
     assert isinstance(data_proxy, MutableProxy)
-    assert not isinstance(data_proxy, ImmutableMutableProxy)
 
     async with data_proxy as mutable_data:
         assert mutable_data is data_proxy
@@ -995,32 +1326,33 @@ async def test_immutable_mutable_proxy_async_context_recovers_from_enter_failure
     attached_mock_event_context: EventContext,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A failed owning StateProxy enter does not permanently block the proxy."""
+    """A failed owning-state enter does not permanently block the proxy."""
     state_manager = attached_mock_event_context.state_manager
+    state_token = BaseStateToken(ident=token, cls=MutableProxyState)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=MutableProxyState)
-    ) as state:
+    async with state_manager.modify_state(state_token) as state:
         state.router = RouterData.from_router_data({
             "query": {},
             "token": token,
             "sid": "test_sid",
         })
-        state_proxy = StateProxy(state)
-        data_proxy = state_proxy.data
+        assert isinstance(state, MutableProxyState)
+        state = _detached_state(state, attached_mock_event_context)
+        data_proxy = state.data
 
-    original_aenter = StateProxy.__aenter__
+    original_aenter = BaseState.__aenter__
     fail_once = True
 
-    async def fail_first_enter(self: StateProxy) -> StateProxy:
+    async def fail_first_enter(self: BaseState) -> BaseState:
         nonlocal fail_once
         if fail_once:
             fail_once = False
             raise asyncio.CancelledError
         return await original_aenter(self)
 
-    monkeypatch.setattr(StateProxy, "__aenter__", fail_first_enter)
+    monkeypatch.setattr(BaseState, "__aenter__", fail_first_enter)
 
+    assert isinstance(data_proxy, MutableProxy)
     with pytest.raises(asyncio.CancelledError):
         async with data_proxy:
             pass
@@ -1029,11 +1361,9 @@ async def test_immutable_mutable_proxy_async_context_recovers_from_enter_failure
     async with data_proxy as mutable_data:
         mutable_data["a"].append(2)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=MutableProxyState)
-    ) as state:
-        assert isinstance(state, MutableProxyState)
-        assert state.data["a"] == [1, 2]
+    async with state_manager.modify_state(state_token) as final_state:
+        assert isinstance(final_state, MutableProxyState)
+        assert final_state.data["a"] == [1, 2]
 
 
 @pytest.mark.asyncio
@@ -1044,38 +1374,43 @@ async def test_immutable_mutable_proxy_async_context_clears_state_when_cleanup_f
 ) -> None:
     """A failed cleanup while entering does not leave the proxy marked mutable."""
     state_manager = attached_mock_event_context.state_manager
+    state_token = BaseStateToken(ident=token, cls=IterableMutableProxyState)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=IterableMutableProxyState)
-    ) as state:
+    async with state_manager.modify_state(state_token) as state:
         state.router = RouterData.from_router_data({
             "query": {},
             "token": token,
             "sid": "test_sid",
         })
-        state_proxy = StateProxy(state)
-        data_proxy = state_proxy.data
+        assert isinstance(state, IterableMutableProxyState)
+        state = _detached_state(state, attached_mock_event_context)
+        data_proxy = state.data
 
-    original_getattr = StateProxy.__getattr__
+    original_aenter = BaseState.__aenter__
 
-    def return_unrefreshable_value(self: StateProxy, name: str) -> Any:
-        """Return a non-proxy value while refreshing the test field.
+    async def unrefreshable_enter(self: BaseState) -> BaseState:
+        """Enter normally, then make the target state's `data` field unrefreshable.
 
         Returns:
-            None for the refreshed data field, otherwise the original attribute.
+            The entered state.
         """
-        if name == "data" and self._self_mutable:
-            return None
-        return original_getattr(self, name)
+        entered = await original_aenter(self)
+        if self is state:
+            vars(entered)["data"] = 0
+        return entered
 
-    async def fail_exit(self: StateProxy, *exc_info: Any) -> None:
-        await asyncio.sleep(0)
+    original_aexit = BaseState.__aexit__
+
+    async def fail_exit(self: BaseState, *exc_info: Any) -> None:
+        # Release the lock taken on entering, then fail.
+        await original_aexit(self, *exc_info)
         msg = "cleanup failed"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(StateProxy, "__getattr__", return_unrefreshable_value)
-    monkeypatch.setattr(StateProxy, "__aexit__", fail_exit)
+    monkeypatch.setattr(BaseState, "__aenter__", unrefreshable_enter)
+    monkeypatch.setattr(BaseState, "__aexit__", fail_exit)
 
+    assert isinstance(data_proxy, MutableProxy)
     with pytest.raises(RuntimeError, match="cleanup failed"):
         async with data_proxy:
             pass
@@ -1095,70 +1430,70 @@ async def test_immutable_mutable_proxy_async_context_cleans_up_base_exception(
         """An error outside the Exception hierarchy."""
 
     state_manager = attached_mock_event_context.state_manager
+    state_token = BaseStateToken(ident=token, cls=IterableMutableProxyState)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=IterableMutableProxyState)
-    ) as state:
+    async with state_manager.modify_state(state_token) as state:
         state.router = RouterData.from_router_data({
             "query": {},
             "token": token,
             "sid": "test_sid",
         })
-        state_proxy = StateProxy(state)
-        data_proxy = state_proxy.data
+        assert isinstance(state, IterableMutableProxyState)
+        state = _detached_state(state, attached_mock_event_context)
+        data_proxy = state.data
 
-    original_getattr = StateProxy.__getattr__
+    original_getattribute = IterableMutableProxyState.__getattribute__
 
-    def raise_fatal_refresh_error(self: StateProxy, name: str) -> Any:
-        """Raise a BaseException while reading the refreshed state field.
+    def raise_fatal_refresh_error(self: IterableMutableProxyState, name: str) -> Any:
+        """Raise while reading the refreshed `data` field of the target state.
 
         Returns:
-            The original attribute for all other reads.
+            The attribute value for all other reads.
         """
-        if name == "data" and self._self_mutable:
+        if name == "data" and self is state:
             raise FatalRefreshError
-        return original_getattr(self, name)
+        return original_getattribute(self, name)
 
-    monkeypatch.setattr(StateProxy, "__getattr__", raise_fatal_refresh_error)
+    monkeypatch.setattr(
+        IterableMutableProxyState, "__getattribute__", raise_fatal_refresh_error
+    )
 
-    try:
-        with pytest.raises(FatalRefreshError):
-            async with data_proxy:
-                pass
+    assert isinstance(data_proxy, MutableProxy)
+    with pytest.raises(FatalRefreshError):
+        async with data_proxy:
+            pass
 
-        assert data_proxy._self_actx_state is None
-        assert state_proxy._self_actx is None
-    finally:
-        if state_proxy._self_actx is not None:
-            await state_proxy.__aexit__(None, None, None)
-        data_proxy._self_actx_state = None
+    assert data_proxy._self_actx_state is None
 
 
 @pytest.mark.asyncio
-async def test_read_only_state_proxy_field_rejects_async_context(
+async def test_state_field_writable_after_entering(
     token: str, attached_mock_event_context: EventContext
 ) -> None:
-    """Mutable fields of a read-only state proxy stay read-only under async with."""
+    """A mutable field of a bound-but-unlocked state becomes writable once entered."""
     state_manager = attached_mock_event_context.state_manager
+    state_token = BaseStateToken(ident=token, cls=MutableProxyState)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=MutableProxyState)
-    ) as state:
+    async with state_manager.modify_state(state_token) as state:
         state.router = RouterData.from_router_data({
             "query": {},
             "token": token,
             "sid": "test_sid",
         })
-        read_only_proxy = ReadOnlyStateProxy(state)
-        data_proxy = read_only_proxy.data
+        assert isinstance(state, MutableProxyState)
+        state = _detached_state(state, attached_mock_event_context)
+        data_proxy = state.data
 
-    assert isinstance(data_proxy, ImmutableMutableProxy)
-    with pytest.raises(ImmutableStateError, match="read-only"):
-        async with data_proxy:
-            pass
-    assert data_proxy._self_actx_state is None
+    assert isinstance(data_proxy, MutableProxy)
     with pytest.raises(ImmutableStateError):
         data_proxy["a"].append(3)
+
+    async with data_proxy:
+        data_proxy["a"].append(3)
+
+    async with state_manager.modify_state(state_token) as final_state:
+        assert isinstance(final_state, MutableProxyState)
+        assert final_state.data["a"] == [1, 3]
 
 
 @dataclasses.dataclass
@@ -1187,23 +1522,24 @@ async def test_immutable_mutable_proxy_async_context_rejects_type_change(
 ) -> None:
     """Refreshing a dataclass proxy to a different wrapped type fails loudly."""
     state_manager = attached_mock_event_context.state_manager
+    state_token = BaseStateToken(ident=token, cls=UnionDataclassState)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=UnionDataclassState)
-    ) as state:
+    async with state_manager.modify_state(state_token) as state:
         state.router = RouterData.from_router_data({
             "query": {},
             "token": token,
             "sid": "test_sid",
         })
-        state_proxy = StateProxy(state)
-        result_proxy = state_proxy.result
-
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=UnionDataclassState)
-    ) as state:
         assert isinstance(state, UnionDataclassState)
-        state.result = ErrorData(messages=["boom"])
+        state = _detached_state(state, attached_mock_event_context)
+        result_proxy = state.result
+
+    assert isinstance(result_proxy, MutableProxy)
+    async with attached_mock_event_context.modify_state(
+        state_token
+    ) as concurrent_state:
+        assert isinstance(concurrent_state, UnionDataclassState)
+        concurrent_state.result = ErrorData(messages=["boom"])
 
     with pytest.raises(RuntimeError, match="Unable to refresh mutable proxy"):
         async with result_proxy:
@@ -1211,20 +1547,18 @@ async def test_immutable_mutable_proxy_async_context_rejects_type_change(
     assert result_proxy._self_actx_state is None
 
     # A same-type replacement still refreshes normally.
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=UnionDataclassState)
-    ) as state:
-        assert isinstance(state, UnionDataclassState)
-        state.result = SuccessData(values=[2])
+    async with attached_mock_event_context.modify_state(
+        state_token
+    ) as concurrent_state:
+        assert isinstance(concurrent_state, UnionDataclassState)
+        concurrent_state.result = SuccessData(values=[2])
 
     async with result_proxy as mutable_result:
         mutable_result.values.append(3)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=UnionDataclassState)
-    ) as state:
-        assert isinstance(state, UnionDataclassState)
-        assert state.result == SuccessData(values=[2, 3])
+    async with state_manager.modify_state(state_token) as final_state:
+        assert isinstance(final_state, UnionDataclassState)
+        assert final_state.result == SuccessData(values=[2, 3])
 
 
 @dataclasses.dataclass
@@ -1257,30 +1591,28 @@ async def test_mutable_proxy_custom_get_method_path_tracking(
 ) -> None:
     """A custom `get` method on a proxied dataclass works and tracks paths."""
     state_manager = attached_mock_event_context.state_manager
+    state_token = BaseStateToken(ident=token, cls=CustomGetState)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=CustomGetState)
-    ) as state:
+    async with state_manager.modify_state(state_token) as state:
         state.router = RouterData.from_router_data({
             "query": {},
             "token": token,
             "sid": "test_sid",
         })
-        state_proxy = StateProxy(state)
-        entry_proxy = state_proxy.registry.get("a")
-        assert state_proxy.registry.get("missing") is None
+        assert isinstance(state, CustomGetState)
+        state = _detached_state(state, attached_mock_event_context)
+        entry_proxy = state.registry.get("a")
+        assert state.registry.get("missing") is None
 
-    assert isinstance(entry_proxy, ImmutableMutableProxy)
+    assert isinstance(entry_proxy, MutableProxy)
     assert entry_proxy._self_path == (("attr", "entries"), ("item", "a"))
 
     async with entry_proxy as mutable_entry:
         mutable_entry.append(2)
 
-    async with state_manager.modify_state(
-        BaseStateToken(ident=token, cls=CustomGetState)
-    ) as state:
-        assert isinstance(state, CustomGetState)
-        assert state.registry.entries == {"a": [1, 2]}
+    async with state_manager.modify_state(state_token) as final_state:
+        assert isinstance(final_state, CustomGetState)
+        assert final_state.registry.entries == {"a": [1, 2]}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1353,9 +1685,6 @@ def test_proxy_class_caches_only_dataclass_proxy_classes() -> None:
     assert _proxy_class(MutableProxy, TaggedModel) is _proxy_class(
         MutableProxy, TaggedModel
     )
-    immutable_cls = _proxy_class(ImmutableMutableProxy, TaggedModel)
-    assert issubclass(immutable_cls, ImmutableMutableProxy)
-    assert immutable_cls is _proxy_class(ImmutableMutableProxy, TaggedModel)
 
     class RuntimeList(list):
         pass
@@ -1466,13 +1795,14 @@ def test_frozen_dataclass_proxy_rejects_mutation() -> None:
         proxy.tag = "b"
 
 
-def test_interval_computed_vars_resolve_through_state_proxy(
+def test_interval_computed_vars_resolve_on_state(
     attached_mock_event_context: EventContext,
 ):
-    """Marking dirty through a StateProxy resolves the class cache on the wrapped state.
+    """Marking dirty resolves the interval-var class cache via the state's own class.
 
-    `_expired_computed_vars` caches the interval-var names per class; looked up
-    via `type(self)` that would hit the proxy class and fail.
+    `_expired_computed_vars` caches the interval-var names per class, looked up
+    via `type(self)`. This is exercised directly on a background-task-style
+    state, since no wrapper type is involved in the new design.
 
     Args:
         attached_mock_event_context: The attached mock event context fixture.
@@ -1490,8 +1820,8 @@ def test_interval_computed_vars_resolve_through_state_proxy(
             return self.base
 
     state = IntervalState(_reflex_internal_init=True)  # pyright: ignore [reportCallIssue]
-    proxy = StateProxy(state)
-    assert proxy._expired_computed_vars() == {"timed"}
+    state = _detached_state(state, attached_mock_event_context)
+    assert state._expired_computed_vars() == {"timed"}
     assert IntervalState._interval_computed_var_names == frozenset({"timed"})
 
 
@@ -1623,7 +1953,7 @@ def test_mutable_proxy_dict_values_refresh_cached_var() -> None:
 
 
 @pytest.mark.asyncio
-async def test_immutable_mutable_proxy_async_context_dict_view_paths(
+async def test_mutable_proxy_async_context_dict_view_paths(
     token: str, attached_mock_event_context: EventContext
 ) -> None:
     """Proxies read through dict views refresh by the key they were read under."""
@@ -1637,12 +1967,12 @@ async def test_immutable_mutable_proxy_async_context_dict_view_paths(
             "token": token,
             "sid": "test_sid",
         })
-        state_proxy = StateProxy(state)
-        [a_proxy, b_proxy] = state_proxy.data.values()
-        [(_, a_item_proxy), (_, b_item_proxy)] = state_proxy.data.items()
+        data: Any = _detached_state(state, attached_mock_event_context).data  # pyright: ignore[reportAttributeAccessIssue]
+        [a_proxy, b_proxy] = data.values()
+        [(_, a_item_proxy), (_, b_item_proxy)] = data.items()
 
     for proxy in (a_proxy, a_item_proxy):
-        assert isinstance(proxy, ImmutableMutableProxy)
+        assert isinstance(proxy, MutableProxy)
         assert proxy._self_path == (("item", "a"),)
         with pytest.raises(ImmutableStateError):
             proxy["x"] = 0
@@ -1661,7 +1991,7 @@ async def test_immutable_mutable_proxy_async_context_dict_view_paths(
 
 
 @pytest.mark.asyncio
-async def test_proxy_context_sets_and_clears_locked_root(
+async def test_state_context_sets_and_clears_locked_root(
     attached_mock_event_context: EventContext,
 ):
     """``async with self`` marks the context's locked root for its duration.
@@ -1669,12 +1999,12 @@ async def test_proxy_context_sets_and_clears_locked_root(
     Args:
         attached_mock_event_context: The attached event context fixture.
     """
-    state_proxy = StateProxy(ProxyTestState())
+    state = _detached_state(ProxyTestState(), attached_mock_event_context)
     assert attached_mock_event_context.locked_root is None
-    async with state_proxy as mutable:
+    async with state as mutable:
         locked_root = attached_mock_event_context.locked_root
         assert locked_root is not None
-        assert locked_root is mutable.__wrapped__._get_root_state()  # pyright: ignore[reportAttributeAccessIssue]
+        assert locked_root is mutable._get_root_state()
     assert attached_mock_event_context.locked_root is None
 
 
@@ -1763,27 +2093,25 @@ def test_mutable_proxy_inplace_dict_operations_mark_dirty() -> None:
     }
 
 
-def test_immutable_mutable_proxy_inplace_operations_raise(
+def test_mutable_proxy_inplace_operations_raise_without_the_lock(
     attached_mock_event_context: EventContext,
 ) -> None:
-    """Augmented assignment outside a mutable context leaves the state untouched.
+    """Augmented assignment without the state's lock leaves the state untouched.
 
     Args:
         attached_mock_event_context: The attached event context.
     """
-    state = AugmentedAssignState()
-    proxy = StateProxy(state)
+    state = _detached_state(AugmentedAssignState(), attached_mock_event_context)
 
-    items = proxy.items
-    assert isinstance(items, ImmutableMutableProxy)
+    items = state.items
     with pytest.raises(ImmutableStateError):
         items += [2]
 
-    selected = proxy.selected
+    selected = state.selected
     with pytest.raises(ImmutableStateError):
         selected |= {2}
 
-    mapping = proxy.mapping
+    mapping = state.mapping
     with pytest.raises(ImmutableStateError):
         mapping |= {"b": 2}
 

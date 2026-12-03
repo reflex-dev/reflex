@@ -120,6 +120,37 @@ async def test_get_state_reuses_populated_tree_without_reading():
     await manager.close()
 
 
+@pytest.mark.asyncio
+async def test_get_state_keeps_a_state_attached_while_it_was_reading():
+    """A state another task attached during the read is not replaced by the one read.
+
+    A background task can call ``get_state`` without the lock, on a tree it
+    shares with the other tasks of its process. A task that holds the lock can
+    attach the same state, and write to it, before the read returns.
+    """
+    redis = mock_redis()
+    manager = StateManagerRedis(redis=redis)
+    token = BaseStateToken(ident="racing-read", cls=TreeFirst)
+    root = TreeRoot(init_substates=False, _reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+    stale = TreeFirst(init_substates=False, _reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+    attached = TreeFirst(init_substates=False, _reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+
+    def read_while_another_task_attaches(keys: list[str]) -> list[bytes]:
+        attached.parent_state = root
+        root.substates[TreeFirst.get_name()] = attached
+        attached.first_value = 1
+        return [stale._serialize()]
+
+    redis.mget = AsyncMock(side_effect=read_while_another_task_attaches)
+
+    state = await manager.get_state(token, top_level=False, for_state_instance=root)
+
+    assert state is attached
+    assert root.substates == {TreeFirst.get_name(): attached}
+    assert attached.first_value == 1
+    await manager.close()
+
+
 @pytest.fixture
 def root_state() -> type[RedisTestState]:
 
