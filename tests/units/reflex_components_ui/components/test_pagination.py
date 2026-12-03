@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from reflex_base.config import get_config
 from reflex_base.utils.imports import ImportVar
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import StyleError
@@ -123,6 +124,20 @@ def test_pagination_renders_ui_sdk_range(ui_plugin: UIPlugin):
             }
         ],
     }
+
+
+def test_pagination_renders_its_range_once_the_app_is_configured(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Creating the range renders nothing: its parts render with the page, under the app's plugin.
+
+    A docs page or an app module creates the component before the plugin is
+    known; the range is the same as one created under the plugin.
+    """
+    monkeypatch.setattr(get_config(), "plugins", [])
+    early = rx.ui.pagination(page_count=10)
+    monkeypatch.setattr(get_config(), "plugins", [UIPlugin()])
+    assert early.render() == rx.ui.pagination(page_count=10).render()
 
 
 def test_pagination_parts(ui_plugin: UIPlugin):
@@ -295,9 +310,9 @@ def test_pagination_imports_ui_sdk(ui_plugin: UIPlugin):
             ImportVar(tag="Pagination", alias="UISDKPagination"),
             ImportVar(tag="PaginationList", alias="UISDKPaginationList"),
             ImportVar(tag="PaginationItem", alias="UISDKPaginationItem"),
+            ImportVar(tag="PaginationPrevious", alias="UISDKPaginationPrevious"),
             ImportVar(tag="PaginationLink", alias="UISDKPaginationLink"),
             ImportVar(tag="PaginationEllipsis", alias="UISDKPaginationEllipsis"),
-            ImportVar(tag="PaginationPrevious", alias="UISDKPaginationPrevious"),
             ImportVar(tag="PaginationNext", alias="UISDKPaginationNext"),
         ],
     }

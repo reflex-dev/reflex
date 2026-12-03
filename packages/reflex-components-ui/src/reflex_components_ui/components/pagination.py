@@ -21,12 +21,14 @@ from reflex_base.components.tags import CommonTag
 from reflex_base.event import EventHandler, passthrough_event_spec
 from reflex_base.vars.base import LiteralVar, Var, VarData
 from reflex_components_core.base.bare import Bare
+from reflex_components_core.base.fragment import Fragment
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.el import elements
 
 from reflex_components_ui.base import Part
 from reflex_components_ui.components._as_child import AsChildPart
 from reflex_components_ui.components._sdk import SDKPart, entry
+from reflex_components_ui.components._template import TemplatePart
 from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.pagination import (
@@ -193,7 +195,7 @@ class PaginationRoot(SDKPart, elements.Nav):
         return [*super()._exclude_props(), "href"]
 
 
-class PaginationList(SDKPart):
+class PaginationList(TemplatePart):
     """The list of pages and steps. Given no children, it renders UI SDK's range."""
 
     library = _LIBRARY
@@ -213,28 +215,43 @@ class PaginationList(SDKPart):
         Returns:
             The list.
         """
-        if children:
-            return super().create(*children, **props)
-        item = Var("item", _var_type=int)
-        link = LiteralComponentVar.create(
-            PaginationItem.create(PaginationLink.create(page=item), key=item)
+        part = super().create(*children, **props)
+        if not children:
+            # The step back, a page, a gap and the step forward: rendered with
+            # the page, once the app's plugin and theme are known.
+            item = Var("item", _var_type=int)
+            part._template = Fragment.create(  # pyright: ignore[reportAttributeAccessIssue]
+                PaginationItem.create(PaginationPrevious.create(), key="previous"),
+                PaginationItem.create(PaginationLink.create(page=item), key=item),
+                PaginationItem.create(PaginationEllipsis.create(), key=item),
+                PaginationItem.create(PaginationNext.create(), key="next"),
+            )
+        return part
+
+    def render(self) -> dict:
+        """Render the list, with UI SDK's range as the function of its items.
+
+        Returns:
+            The dictionary for template of the component.
+        """
+        template: Component | None = self._template  # pyright: ignore[reportAttributeAccessIssue]
+        if template is None:
+            return super().render()
+        # The four parts the list was created with, each an element.
+        previous, link, gap, following = (
+            LiteralComponentVar.create(part)  # pyright: ignore[reportArgumentType]
+            for part in template.children
         )
-        gap = LiteralComponentVar.create(
-            PaginationItem.create(PaginationEllipsis.create(), key=item)
-        )
-        previous = LiteralComponentVar.create(
-            PaginationItem.create(PaginationPrevious.create(), key="previous")
-        )
-        following = LiteralComponentVar.create(
-            PaginationItem.create(PaginationNext.create(), key="next")
-        )
-        parts = (link, gap, previous, following)
-        render = Var(
+        function = Var(
             f"(({{ items }}) => [{previous!s}, ...items.map((item) => "
             f'(typeof item === "number" ? {link!s} : {gap!s})), {following!s}])',
-            _var_data=VarData.merge(*(part._get_all_var_data() for part in parts)),
+            _var_data=VarData.merge(
+                *(part._get_all_var_data() for part in (previous, link, gap, following))
+            ),
         )
-        return super().create(Bare.create(render), **props)
+        rendered = self._render().render([Bare.create(function).render()])
+        self._replace_prop_names(rendered)
+        return rendered
 
 
 class PaginationItem(SDKPart):
