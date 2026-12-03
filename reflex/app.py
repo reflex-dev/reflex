@@ -55,6 +55,7 @@ from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionToken, SessionTokenManager, authorize
+from reflex_base.state.token import BaseStateToken
 from reflex_base.telemetry_context import CompileTrigger, TelemetryContext
 from reflex_base.utils import memo_paths
 from reflex_base.utils.compat import MISSING_TYPE
@@ -78,6 +79,7 @@ from reflex_components_core.core.banner import (
 )
 from reflex_components_core.core.breakpoints import set_breakpoints
 from reflex_components_core.core.sticky import sticky
+from reflex_components_core.plugin import UploadPlugin
 from reflex_components_sonner.toast import toast
 from socketio import ASGIApp as EngineIOApp
 from socketio import AsyncNamespace, AsyncServer
@@ -86,17 +88,14 @@ from starlette.datastructures import Headers
 from starlette.middleware import cors
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
-from starlette.staticfiles import StaticFiles
 from typing_extensions import Unpack, evaluate_forward_ref
 
-from reflex._upload import UploadedFilesHeadersMiddleware, upload
 from reflex._upload import UploadFile as UploadFile
 from reflex.app_mixins import AppMixin, LifespanMixin, MiddlewareMixin
 from reflex.compiler import compiler
 from reflex.compiler.compiler import readable_name_from_component
 from reflex.istate.data import SessionData
 from reflex.istate.manager import StateManager, StateModificationContext
-from reflex.istate.manager.token import BaseStateToken
 from reflex.route import (
     get_route_args,
     replace_brackets_with_keywords,
@@ -1089,7 +1088,6 @@ class App(MiddlewareMixin, LifespanMixin):
 
         # Set up the API.
         self._api = Starlette()
-        App._add_cors(self._api)
         self._add_default_endpoints()
 
         for clz in App.__mro__:
@@ -1336,7 +1334,7 @@ class App(MiddlewareMixin, LifespanMixin):
 
         config = get_config()
 
-        for plugin in config.plugins:
+        for plugin in self._lifecycle_plugins():
             plugin.post_compile(app=self)
 
         # We will not be making more vars, so we can clear the global cache to free up memory.
@@ -1375,7 +1373,6 @@ class App(MiddlewareMixin, LifespanMixin):
                     if asgi_app is not api:
                         lifespan_apps.append(asgi_app)
                     # Mount the api to the starlette app.
-                    App._add_cors(api_transformer)
                     api_transformer.add_exception_handler(
                         exceptions.SessionAuthorizationError,
                         session_authorization_error,
@@ -1457,33 +1454,25 @@ class App(MiddlewareMixin, LifespanMixin):
             allowed_origins=trusted_session_origins(config),
         )
 
-    def _add_optional_endpoints(self):
-        """Add optional api endpoints (_upload)."""
-        from reflex_components_core.core.upload import Upload, get_upload_dir
+    @staticmethod
+    def _lifecycle_plugins() -> list[Plugin]:
+        """The plugins the app's lifecycle hooks run, in order.
 
+        Returns:
+            An implicit ``UploadPlugin`` when the config lists none in
+            ``plugins``, first so the upload route precedes any route a
+            configured plugin adds, then the configured plugins.
+        """
+        plugins = list(get_config().plugins)
+        if (upload_plugin := UploadPlugin.create_implicit()) is not None:
+            plugins.insert(0, upload_plugin)
+        return plugins
+
+    def _add_optional_endpoints(self):
+        """Add optional api endpoints (codespaces auth, all routes)."""
         if not self._api:
             return
         config = get_config()
-        upload_is_used_marker = (
-            prerequisites.get_backend_dir() / constants.Dirs.UPLOAD_IS_USED
-        )
-        if Upload.is_used or upload_is_used_marker.exists():
-            # To upload files.
-            self._api.add_route(
-                config.prepend_backend_path(str(constants.Endpoint.UPLOAD)),
-                upload(self),
-                methods=["POST"],
-            )
-
-            # To access uploaded files.
-            self._api.mount(
-                config.prepend_backend_path(str(constants.Endpoint.UPLOAD)),
-                UploadedFilesHeadersMiddleware(StaticFiles(directory=get_upload_dir())),
-                name="uploaded_files",
-            )
-
-            upload_is_used_marker.parent.mkdir(parents=True, exist_ok=True)
-            upload_is_used_marker.touch()
         if codespaces.is_running_in_codespaces():
             self._api.add_route(
                 config.prepend_backend_path(str(constants.Endpoint.AUTH_CODESPACE)),
@@ -1510,18 +1499,6 @@ class App(MiddlewareMixin, LifespanMixin):
             "allow_headers": ["*"],
             "allow_origins": allow_origins,
         }
-
-    @staticmethod
-    def _add_cors(api: Starlette):
-        """Add CORS middleware to the app.
-
-        Args:
-            api: The Starlette app to add CORS middleware to.
-        """
-        options = App._cors_options()
-        if options is None:
-            return
-        api.add_middleware(cors.CORSMiddleware, **options)
 
     @property
     def state_manager(self) -> StateManager:
@@ -1592,7 +1569,7 @@ class App(MiddlewareMixin, LifespanMixin):
             route: The route to display the component at.
             title: The title of the page.
             description: The description of the page.
-            image: The image to display on the page.
+            image: The URL of the page's og:image preview, none if empty.
             on_load: The event handler(s) that will be called each time the page load.
             meta: The metadata of the page.
             context: Values passed to page for custom page-specific logic.
@@ -1638,7 +1615,7 @@ class App(MiddlewareMixin, LifespanMixin):
             route: The route to display the component at.
             title: The title of the page.
             description: The description of the page.
-            image: The image to display on the page.
+            image: The URL of the page's og:image preview, none if empty.
             on_load: The event handler(s) called each time the page loads.
             meta: The metadata of the page.
             context: Values passed to page for custom page-specific logic.
@@ -1670,7 +1647,6 @@ class App(MiddlewareMixin, LifespanMixin):
                 title = constants.Page404.TITLE
             if not is_page_meta_set(description):
                 description = constants.Page404.DESCRIPTION
-            image = image or constants.Page404.IMAGE
         else:
             if component is None:
                 msg = "Component must be set for a non-404 page."
@@ -2470,25 +2446,17 @@ class App(MiddlewareMixin, LifespanMixin):
                     token=token.ident, session_token=session_token
                 )
             except LookupError:
-                forked_context = None
+                modify_state = self.state_manager.modify_state_with_links
             else:
                 reset_token = EventContext.set(forked_context)
                 rebind.callback(EventContext.reset, reset_token)
+                modify_state = forked_context.modify_state
             # Get exclusive access to the state.
-            async with self.state_manager.modify_state_with_links(
+            async with modify_state(
                 token, previous_dirty_vars=previous_dirty_vars, **context
             ) as state:
                 # No other event handler can modify the state while in this context.
-                if forked_context is None:
-                    yield state
-                else:
-                    # An awaited handler runs inline on the locked tree. A plain
-                    # try/finally: this is also the shared-state fan-out path.
-                    forked_context.set_locked_root(state._get_root_state())
-                    try:
-                        yield state
-                    finally:
-                        await forked_context.release_lock()
+                yield state
                 delta = await state._get_resolved_delta()
                 state._clean()
                 if delta:
@@ -3307,27 +3275,24 @@ class EventNamespace(AsyncNamespace):
 
         # Update client state to apply new sid/token for running background tasks.
         if update_state and self.app._state is not None:
-            try:
-                context = EventContext.get().fork(
-                    token=new_token or token, session_token=session
-                )
-            except LookupError:
-                # No request scope, for example a harness that connects directly.
-                context = contextlib.nullcontext()
-            with context:
-                async with self.app.state_manager.modify_state(
-                    BaseStateToken(ident=new_token or token, cls=self.app._state)
-                ) as state:
-                    state.router_data[constants.RouteVar.SESSION_ID] = sid
-                    # Record the identity the state was loaded under; duplicate-token
-                    # handling can hand back a fresh one here.
-                    state.router_data[constants.RouteVar.CLIENT_TOKEN] = (
-                        new_token or token
-                    )
-                    # Rebuild from router_data to keep the session var in step with it.
-                    if (
-                        router_session := SessionData.from_router_data(
-                            state.router_data
-                        )
-                    ) != state.rx_router_session:
-                        state.rx_router_session = router_session
+            ident = new_token or token
+            state_token = BaseStateToken(ident=ident, cls=self.app._state)
+            with self.app.set_contexts():
+                try:
+                    ctx = EventContext.get().fork(token=ident, session_token=session)
+                except LookupError:
+                    # No request scope and no event processor, for example a
+                    # harness that connects directly: no event holds the state.
+                    modify_state = self.app.state_manager.modify_state(state_token)
+                else:
+                    modify_state = ctx.modify_state(state_token, with_links=False)
+            async with modify_state as state:
+                state.router_data[constants.RouteVar.SESSION_ID] = sid
+                # Record the identity the state was loaded under; duplicate-token
+                # handling can hand back a fresh one here.
+                state.router_data[constants.RouteVar.CLIENT_TOKEN] = ident
+                # Rebuild from router_data to keep the session var in step with it.
+                if (
+                    router_session := SessionData.from_router_data(state.router_data)
+                ) != state.rx_router_session:
+                    state.rx_router_session = router_session

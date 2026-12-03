@@ -380,12 +380,7 @@ export const isStateful = () => {
   if (event_queue.length === 0) {
     return false;
   }
-  return event_queue.some(
-    (event) =>
-      typeof event?.name === "string" &&
-      (event.name.startsWith("reflex___state") ||
-        event.name === SYNC_LOCAL_STORAGE),
-  );
+  return event_queue.some(isStatefulEvent);
 };
 
 /** Append nested events to an output array in depth-first order. */
@@ -409,6 +404,16 @@ const normalizeEvents = (events) => {
   appendEvents(events, normalized);
   return normalized;
 };
+
+/**
+ * Whether an event is handled by the backend.
+ * @param event The event.
+ * @returns True if the event is for a backend event handler.
+ */
+const isStatefulEvent = (event) =>
+  typeof event?.name === "string" &&
+  (event.name.startsWith("reflex___state") ||
+    event.name === SYNC_LOCAL_STORAGE);
 
 /**
  * Whether a value is a plain object (not an array, Date or class instance).
@@ -692,6 +697,32 @@ const storageDefault = (state_key) => {
 };
 
 /**
+ * Decode a data: url into a Blob, as fetch does.
+ *
+ * The data is decoded here because a connect-src policy can block fetching a
+ * data: url.
+ * @param href The serialized data: url, which contains a comma.
+ * @returns The decoded Blob.
+ */
+const dataUrlToBlob = (href) => {
+  const [url] = href.split("#", 1);
+  const comma = url.indexOf(",");
+  const meta = url.slice(5, comma);
+  let type = meta.replace(/;\s*base64\s*$/i, "");
+  const base64 = type !== meta;
+  // A data: url without a media type is text/plain, as fetch decodes it.
+  if (!type) type = "text/plain;charset=US-ASCII";
+  else if (type.startsWith(";")) type = "text/plain" + type;
+  // href is serialized ascii, so each percent-decoded char is one byte. "%u"
+  // stays literal, so unescape decodes only %XX escapes.
+  let raw = unescape(url.slice(comma + 1).replace(/%u/g, "%25u"));
+  if (base64) raw = atob(raw);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return new Blob([bytes], { type });
+};
+
+/**
  * Handle frontend event or send the event to the backend via Websocket.
  * @param event The event to send.
  * @param socket The socket object to send the event on.
@@ -803,6 +834,18 @@ export const applyEvent = async (event, socket, navigate, params) => {
       );
     }
     a.download = event.payload.filename;
+    // iOS WebKit ignores the download attribute of data: urls and only shows
+    // the file, so save inline data through a blob: url instead. A data: url
+    // without a comma before its fragment is invalid and stays as it is.
+    if (/^data:[^,#]*,/.test(a.href)) {
+      a.href = URL.createObjectURL(dataUrlToBlob(a.href));
+      // A blob: url names the file after its uuid, so use the name that
+      // Chromium gives a data: url.
+      a.download ||= "download";
+      // Release the blob url after one minute.
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    }
+    document.body.appendChild(a);
     a.click();
     a.remove();
     return;
@@ -832,6 +875,19 @@ export const applyEvent = async (event, socket, navigate, params) => {
       );
     } else {
       current.blur();
+    }
+    return;
+  }
+
+  if (event.name === "_dispatch_value") {
+    // A speculative update, shown until the backend sends the var.
+    const dispatchSubstate = eventLoop.dispatch[event.payload.state];
+    if (dispatchSubstate === undefined) {
+      console.warn(
+        `No state ${event.payload.state} is mounted to dispatch a value to.`,
+      );
+    } else {
+      dispatchSubstate(event.payload.delta);
     }
     return;
   }
@@ -1041,7 +1097,18 @@ export const queueEvents = async (
   if (prepend) {
     event_queue.unshift(...normalized);
   } else {
-    event_queue.push(...normalized);
+    for (const event of normalized) {
+      if (
+        event.name === "_dispatch_value" &&
+        event_queue.every(isStatefulEvent)
+      ) {
+        // A speculative update is shown right away, even before the socket
+        // connects, unless frontend events queued before it must run first.
+        await applyEvent(event, socket, navigate, params);
+      } else {
+        event_queue.push(event);
+      }
+    }
   }
   await processEvent(resolveSocket(socket), navigate, params);
 };
@@ -2272,6 +2339,134 @@ export const pyRstrip = (s, chars) => {
 export const pyStrip = (s, chars) =>
   chars == null ? s.trim() : pyRstrip(pyLstrip(s, chars), chars);
 
+const CASED_RE = /\p{Cased}/u;
+const CASE_IGNORABLE_RE = /\p{Case_Ignorable}/u;
+
+/***
+ * Whether the nearest character before (step -1) or after (step 1) a position
+ * that is not case-ignorable is cased.
+ * @param {string[]} chars The string's code points.
+ * @param {number} index The position.
+ * @param {number} step The direction to look in.
+ * @returns {boolean} Whether that character exists and is cased.
+ */
+const casedBeside = (chars, index, step) => {
+  for (let i = index + step; i >= 0 && i < chars.length; i += step) {
+    if (!CASE_IGNORABLE_RE.test(chars[i])) {
+      return CASED_RE.test(chars[i]);
+    }
+  }
+  return false;
+};
+
+// Python's capitalize() starts the string with the titlecase form of its
+// first character. For these characters that differs from toUpperCase()
+// (the same in CPython 3.12 and 3.14, Unicode 15.0 and 16.0). Two ranges
+// follow a rule instead: Georgian letters keep their own form, and Greek
+// letters with a iota subscript (U+1F80-U+1FAF) take the form with the iota
+// written beside them.
+const TITLECASE = new Map(
+  Object.entries({
+    "\u00df": "Ss",
+    "\u01c4": "\u01c5",
+    "\u01c5": "\u01c5",
+    "\u01c6": "\u01c5",
+    "\u01c7": "\u01c8",
+    "\u01c8": "\u01c8",
+    "\u01c9": "\u01c8",
+    "\u01ca": "\u01cb",
+    "\u01cb": "\u01cb",
+    "\u01cc": "\u01cb",
+    "\u01f1": "\u01f2",
+    "\u01f2": "\u01f2",
+    "\u01f3": "\u01f2",
+    "\u0587": "\u0535\u0582",
+    "\u1fb2": "\u1fba\u0345",
+    "\u1fb3": "\u1fbc",
+    "\u1fb4": "\u0386\u0345",
+    "\u1fb7": "\u0391\u0342\u0345",
+    "\u1fbc": "\u1fbc",
+    "\u1fc2": "\u1fca\u0345",
+    "\u1fc3": "\u1fcc",
+    "\u1fc4": "\u0389\u0345",
+    "\u1fc7": "\u0397\u0342\u0345",
+    "\u1fcc": "\u1fcc",
+    "\u1ff2": "\u1ffa\u0345",
+    "\u1ff3": "\u1ffc",
+    "\u1ff4": "\u038f\u0345",
+    "\u1ff7": "\u03a9\u0342\u0345",
+    "\u1ffc": "\u1ffc",
+    "\ufb00": "Ff",
+    "\ufb01": "Fi",
+    "\ufb02": "Fl",
+    "\ufb03": "Ffi",
+    "\ufb04": "Ffl",
+    "\ufb05": "St",
+    "\ufb06": "St",
+    "\ufb13": "\u0544\u0576",
+    "\ufb14": "\u0544\u0565",
+    "\ufb15": "\u0544\u056b",
+    "\ufb16": "\u054e\u0576",
+    "\ufb17": "\u0544\u056d",
+  }),
+);
+
+/***
+ * Python-semantics titlecase of a single character.
+ * @param {string} char One code point.
+ * @returns {string} Its titlecase form, which may be longer than one character.
+ */
+const toTitlecase = (char) => {
+  const mapped = TITLECASE.get(char);
+  if (mapped !== undefined) return mapped;
+  const cp = char.codePointAt(0);
+  if (cp >= 0x10d0 && cp <= 0x10ff) return char;
+  if (cp >= 0x1f80 && cp <= 0x1faf) return String.fromCodePoint(cp | 8);
+  return char.toUpperCase();
+};
+
+/***
+ * Python-semantics str.capitalize(): the first code point in titlecase and
+ * the rest lower-cased. The rest is cut from the whole string lower-cased,
+ * so a capital sigma takes its final form with the first character as
+ * context, as in Python.
+ * @param {string} s The string.
+ * @returns {string} The capitalized string.
+ */
+export const pyCapitalize = (s) => {
+  const [first = ""] = s;
+  return toTitlecase(first) + s.toLowerCase().slice(first.toLowerCase().length);
+};
+
+/***
+ * Python-semantics str.title(): a character is upper-cased after a character
+ * that is not cased and lower-cased after one that is, so a word starts after
+ * a hyphen, an apostrophe, a digit or any whitespace.
+ * A capital sigma lower-cases to the final form by the rule Python's lower()
+ * uses, which looks past case-ignorable characters on both sides.
+ * @param {string} s The string.
+ * @returns {string} The title-cased string.
+ */
+export const pyTitle = (s) => {
+  const chars = Array.from(s);
+  let previousIsCased = false;
+  return chars
+    .map((char, i) => {
+      let mapped;
+      if (!previousIsCased) {
+        mapped = char.toUpperCase();
+      } else if (char === "\u03a3") {
+        const final = casedBeside(chars, i, -1) && !casedBeside(chars, i, 1);
+        mapped = final ? "\u03c2" : "\u03c3";
+      } else {
+        mapped = char.toLowerCase();
+      }
+      previousIsCased = CASED_RE.test(char);
+      return mapped;
+    })
+    .join("");
+};
+
 const SURROGATE_RE = /[\uD800-\uDFFF]/;
 
 /***
@@ -2516,6 +2711,8 @@ export const mergeSlotProps = (injectedProps, ownProps, refProp) => {
   return merged;
 };
 
+// getRefValue and getRefValues are kept for forms compiled by older
+// reflex-components-core releases, which read field values from refs.
 /**
  * Get the value from a ref.
  * @param ref The ref to get the value from.
@@ -2586,29 +2783,11 @@ const formDataEntries = Symbol("formDataEntries");
 /**
  * Collect the fields of a submitted form.
  * @param form The form element.
- * @param refValues Values read from the refs of controls with an id, keyed by
- * the id. Each replaces the form's own entry of the same name, unless the form
- * submitted that name more than once.
  * @returns An object mapping each field name to its last value, which also
  * carries every entry so repeated names reach the backend.
  */
-export const getFormData = (form, refValues = {}) => {
-  const formEntries = [...new FormData(form).entries()];
-  const counts = new Map();
-  for (const [name] of formEntries) {
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
-  const refEntries = Object.entries(refValues).filter(
-    ([name]) => !(counts.get(name) > 1),
-  );
-  // Replace submitted values in place, then add the refs the form did not
-  // submit, as spreading the refs over the form's entries would.
-  const replaced = new Map(refEntries);
-  const entries = formEntries.map(([name, value]) => [
-    name,
-    replaced.has(name) ? replaced.get(name) : value,
-  ]);
-  entries.push(...refEntries.filter(([name]) => !counts.has(name)));
+export const getFormData = (form) => {
+  const entries = [...new FormData(form).entries()];
   return Object.defineProperty(Object.fromEntries(entries), formDataEntries, {
     value: entries,
   });
