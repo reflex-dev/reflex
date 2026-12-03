@@ -399,8 +399,6 @@ def _part_class(
         for name, kind in ((to_snake_case(name), kind) for name, kind in kinds.items())
         if name not in _RESERVED
     }
-    # A part that takes a name submits a value under it, as a form sees it.
-    submits = "name" in kinds
     if tag is None:
         data_slot = None
     elif slot == "root":
@@ -417,8 +415,11 @@ def _part_class(
         "_named_as": f"{to_snake_case(primitive.name.replace('-', '_'))}.{to_snake_case(slot.replace('-', '_'))}",
         "_alias_prefix": "UIPrimitive" if primitive.defined else "UISDKPrimitive",
         "_controlled": _controlled(primitive.options) if slot == "root" else (),
-        "_is_form_control": submits,
     }
+    # A part that takes a name submits a value under it, as a form sees it;
+    # any other keeps the role of the element it renders, such as an input's.
+    if "name" in kinds:
+        namespace["_is_form_control"] = True
     return type(export, (PrimitivePart, *_element(tag)), namespace)  # pyright: ignore[reportReturnType]
 
 

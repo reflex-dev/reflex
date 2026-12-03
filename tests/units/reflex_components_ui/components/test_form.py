@@ -695,6 +695,12 @@ def test_form_imports_ui_sdk(ui_plugin: UIPlugin):
             id="a checkbox primitive",
         ),
         pytest.param(
+            lambda: rx.ui.primitives.input.create_parts(root="input").root(
+                name="choice"
+            ),
+            id="a primitive part rendered as a native input",
+        ),
+        pytest.param(
             lambda: rx.ui.form.field(rx.ui.form.control(), name="choice"),
             id="field with a control of its own",
         ),
