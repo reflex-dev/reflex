@@ -11,11 +11,14 @@ from playwright.sync_api import Page, expect
 from reflex.testing import AppHarness
 
 
-def LooksApp(look: str):
+def LooksApp(look: str, own: bool = False):
     """An app of a few components, under a look.
 
     Args:
         look: The look of the app.
+        own: Whether the theme has a design of the app's own: its own color,
+            background, fonts, tokens and no shadows, with a menu, a dialog
+            and radio buttons to show them over the page.
     """
     from reflex_base.vars.base import Var
     from reflex_base.vars.function import FunctionStringVar
@@ -88,6 +91,32 @@ def LooksApp(look: str):
             ),
             rx.el.span(rx.color_mode, id="color-mode"),
             rx.ui.visually_hidden("For screen readers", id="hidden"),
+            *(
+                [
+                    rx.ui.dropdown_menu.root(
+                        rx.ui.dropdown_menu.trigger(
+                            rx.ui.button("Options", id="menu-trigger")
+                        ),
+                        rx.ui.dropdown_menu.content(
+                            rx.ui.dropdown_menu.item("Edit", id="menu-item"),
+                            id="menu",
+                        ),
+                    ),
+                    rx.ui.dialog.root(
+                        rx.ui.dialog.trigger(rx.ui.button("Open", id="dialog-trigger")),
+                        rx.ui.dialog.content(
+                            rx.ui.dialog.title("Welcome"),
+                            rx.ui.dialog.close(rx.ui.button("Close")),
+                            id="dialog",
+                        ),
+                    ),
+                    rx.ui.radio_group(["One", "Two"], variant="classic", id="radios"),
+                    rx.ui.select(["Apple", "Pear"], id="select"),
+                    rx.ui.button("Notify", on_click=rx.ui.toast("Saved"), id="notify"),
+                ]
+                if own
+                else []
+            ),
             rx.el.span("ready", id="ready"),
         )
 
@@ -99,8 +128,18 @@ def LooksApp(look: str):
         rx.plugins.UIPlugin(  # pyright: ignore[reportPrivateImportUsage]
             theme=rx.ui.Theme(
                 look=look,  # pyright: ignore[reportArgumentType]
-                accent_color="indigo",
+                accent_color="#D9480F" if own else "indigo",
                 slots={"card": {"padding_left": "21px"}},
+                **(
+                    {
+                        "background": ("#F5F1E8", "#14161A"),
+                        "fonts": {"body": "Georgia", "code": "Courier New"},
+                        "tokens": {"--radius-2": "2px", "--brand-gap": "7px"},
+                        "shadows": "none",
+                    }
+                    if own
+                    else {}
+                ),
             )
         )
     ]
@@ -110,6 +149,7 @@ def _run(
     app_harness_env: type[AppHarness],
     tmp_path_factory: pytest.TempPathFactory,
     look: str,
+    own: bool = False,
 ) -> Generator[AppHarness, None, None]:
     """Run the app under a look, in dev or prod.
 
@@ -117,15 +157,19 @@ def _run(
         app_harness_env: AppHarness (dev) or AppHarnessProd (prod).
         tmp_path_factory: pytest fixture for creating temporary directories.
         look: The look of the app.
+        own: Whether the theme has a design of the app's own.
 
     Yields:
         The running harness.
     """
-    name = f"ui_look_{look.replace('-', '_')}_{app_harness_env.__name__.lower()}"
+    name = (
+        f"ui_look_{look.replace('-', '_')}{'_own' if own else ''}_"
+        f"{app_harness_env.__name__.lower()}"
+    )
     with app_harness_env.create(
         root=tmp_path_factory.mktemp(name),
         app_name=name,
-        app_source=functools.partial(LooksApp, look=look),
+        app_source=functools.partial(LooksApp, look=look, own=own),
     ) as harness:
         assert harness.app_instance is not None, "app is not running"
         yield harness
@@ -161,6 +205,25 @@ def no_look_app(
         The running harness.
     """
     yield from _run(app_harness_env, tmp_path_factory, "none")
+
+
+@pytest.fixture(scope="module", params=["radix", "ui-sdk"])
+def own_theme_app(
+    request: pytest.FixtureRequest,
+    app_harness_env: type[AppHarness],
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Generator[AppHarness, None, None]:
+    """Run the app with a design of its own, under Radix's look and UI SDK's.
+
+    Args:
+        request: Which look.
+        app_harness_env: AppHarness (dev) or AppHarnessProd (prod).
+        tmp_path_factory: pytest fixture for creating temporary directories.
+
+    Yields:
+        The running harness.
+    """
+    yield from _run(app_harness_env, tmp_path_factory, request.param, own=True)
 
 
 # What each element computes to, by selector: a few properties of its look.
@@ -318,4 +381,83 @@ def test_no_look_keeps_what_progress_does(no_look_app: AppHarness, page: Page):
         "input": ["input", "0px"],
         "notes": ["textarea", "0px"],
         "indicator": "matrix(0.4, 0, 0, 1, 0, 0)",
+    }
+
+
+# The background of the page, the solid button and its text, and the shadow
+# of each radio button and of what is drawn before it: Radix's look draws its
+# circle there.
+COLORS = """() => {
+  const style = (selector) => getComputedStyle(document.querySelector(selector));
+  return {
+    page: style(".reflex-ui-theme").backgroundColor,
+    save: [style("#save").backgroundColor, style("#save").color],
+    radios: [...document.querySelectorAll("#radios input")].map((el) => [
+      getComputedStyle(el).boxShadow,
+      getComputedStyle(el, "::before").boxShadow,
+    ]),
+  };
+}"""
+
+
+# What an element and the ones shown over the page compute the theme's design
+# to: the tokens, the accent and the body font, by selector.
+DESIGN = """selectors => Object.fromEntries(selectors.map(selector => {
+  const style = getComputedStyle(document.querySelector(selector));
+  return [selector, [
+    style.getPropertyValue("--radius-2"),
+    style.getPropertyValue("--brand-gap"),
+    style.getPropertyValue("--shadow-5"),
+    style.fontFamily,
+  ]];
+}))"""
+
+
+def test_a_design_of_the_apps_own_reaches_what_is_shown_over_the_page(
+    own_theme_app: AppHarness, page: Page, request: pytest.FixtureRequest
+):
+    """The theme's background, color, fonts, tokens and shadows are on the page, and on a menu, a dialog, a select and a toast in the top layer.
+
+    With no shadows, a radio button of Radix's look keeps its ring: the
+    shadow it is listed with draws nothing, and the list stays valid. UI
+    SDK's look draws a radio button with a border.
+    """
+    look = request.node.callspec.params["own_theme_app"]
+    assert own_theme_app.frontend_url is not None
+    page.emulate_media(color_scheme="light")
+    page.goto(own_theme_app.frontend_url)
+    expect(page.locator("#ready")).to_have_text("ready")
+    page.locator("#menu-trigger").click()
+    expect(page.locator("#menu")).to_be_visible()
+    design = ["2px", "7px", "0 0 #0000", "Georgia"]
+    assert page.evaluate(DESIGN, ["#save", "#menu", "#menu-item"]) == {
+        "#save": design,
+        "#menu": design,
+        "#menu-item": design,
+    }
+    page.keyboard.press("Escape")
+    expect(page.locator("#menu")).to_be_hidden()
+    page.locator("#dialog-trigger").click()
+    expect(page.locator("#dialog")).to_be_visible()
+    assert page.evaluate(DESIGN, ["#dialog"]) == {"#dialog": design}
+    page.keyboard.press("Escape")
+    expect(page.locator("#dialog")).to_be_hidden()
+    page.locator("#select").click()
+    select = page.locator("[data-slot=select-content]")
+    expect(select).to_be_visible()
+    assert page.evaluate(DESIGN, ["[data-slot=select-content]"]) == {
+        "[data-slot=select-content]": design
+    }
+    page.keyboard.press("Escape")
+    expect(select).to_be_hidden()
+    page.locator("#notify").click()
+    expect(page.locator("[data-slot=toast]")).to_be_visible()
+    assert page.evaluate(DESIGN, ["[data-slot=toast]"]) == {"[data-slot=toast]": design}
+    # The page's background, the solid button, which is the color itself, and
+    # the ring of a radio button, which a shadow of none would take away.
+    ring = "rgb(208, 205, 215) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    assert page.evaluate(COLORS) == {
+        "page": "rgb(245, 241, 232)",
+        "save": ["rgb(217, 72, 15)", "rgb(255, 255, 255)"],
+        "radios": [["none", ring if look == "radix" else "none"]] * 2,
     }

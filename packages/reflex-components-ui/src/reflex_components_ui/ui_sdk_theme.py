@@ -19,7 +19,13 @@ from reflex_base.vars.base import LiteralVar, Var, VarData
 
 from reflex_components_ui._radix_tokens import MATCHING_GRAY
 from reflex_components_ui.constants import JS_SRC
-from reflex_components_ui.themes import OPTIONS
+from reflex_components_ui.themes import (
+    OPTIONS,
+    auto_gray,
+    is_custom,
+    light_dark,
+    palettes,
+)
 
 # A step of a scale, as the scale's module defines it.
 _STEP = re.compile(
@@ -195,12 +201,41 @@ def _tables() -> dict[str, dict[str, dict[str, str]]]:
     }
 
 
+def _custom(
+    color: str,
+    gray: bool,
+    backgrounds: tuple[str, str] | None,
+    steps: Mapping[str, str],
+) -> dict[str, str]:
+    """Get the tokens of a color of the app's own, from the scales made of it.
+
+    Args:
+        color: The color.
+        gray: Whether it is the gray, rather than the accent.
+        backgrounds: The background of each appearance, or None.
+        steps: The step each token takes.
+
+    Returns:
+        The color of each token, light and dark.
+    """
+    light, dark = palettes(color, gray, backgrounds)
+
+    def step(palette: Any, name: str) -> str:
+        return palette.contrast if name == "contrast" else palette.steps[int(name) - 1]
+
+    return {
+        token: light_dark(step(light, name), step(dark, name))
+        for token, name in steps.items()
+    }
+
+
 def theme_tokens(
     accent_color: Any = None,
     gray_color: Any = None,
     radius: Any = None,
     scaling: Any = None,
     has_background: Any = None,
+    backgrounds: tuple[str, str] | None = None,
 ) -> dict[str, Any]:
     """Get the style that sets UI SDK's tokens from the options of a theme.
 
@@ -213,6 +248,8 @@ def theme_tokens(
         radius: The radius.
         scaling: The scaling.
         has_background: Whether the element paints the background.
+        backgrounds: The background of each appearance, which the scales of a
+            color of the app's own are made against.
 
     Returns:
         The style of the element.
@@ -222,11 +259,15 @@ def theme_tokens(
     )
     tables = _tables()
     style: dict[str, Any] = {}
-    if accent_color is not None:
+    if is_custom("accent_color", accent_color):
+        style |= _custom(accent_color, False, backgrounds, _ACCENT_TOKENS)
+    elif accent_color is not None:
         style |= _option(accent_color, tables["accent_color"])
     if gray_color is not None:
         gray_color = _gray(gray_color, accent_color)
-        if not (isinstance(gray_color, str) and gray_color == "auto"):
+        if is_custom("gray_color", gray_color):
+            style |= _custom(gray_color, True, backgrounds, _GRAY_TOKENS)
+        elif not (isinstance(gray_color, str) and gray_color == "auto"):
             style |= _option(gray_color, tables["gray_color"])
     if radius is not None:
         style |= _option(radius, tables["radius"])
@@ -286,7 +327,7 @@ def _gray(gray_color: Any, accent_color: Any) -> Any:
     if gray_color != "auto" or accent_color is None:
         return gray_color
     if isinstance(accent_color, str):
-        return MATCHING_GRAY[accent_color]
+        return auto_gray(accent_color)
     return Var(
         f"({matching}[{accent_color!s}])",
         _var_type=str,

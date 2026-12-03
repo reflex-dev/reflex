@@ -47,6 +47,21 @@ tokens.scale("ruby")[9]  # a scale by name: see the trap below
 A wrong step is an error naming the steps that exist. Prefer `accent` and
 `gray`: they follow the theme, a nested `rx.ui.theme` and `color_scheme`.
 
+A brand's design goes on the app's theme, not on each component:
+
+```python
+rx.ui.Theme(
+    accent_color="#D9480F",  # any opaque CSS color: its scale, with it at step 9
+    background=("#F5F1E8", "#14161A"),  # light, dark
+    fonts={"heading": "Fraunces", "body": "Inter", "code": "JetBrains Mono"},
+    tokens={"--radius-2": "2px"},  # any custom property, on every page
+    shadows="none",
+)
+```
+
+Menus, selects, dialogs and toasts inherit all of it. Write `0 0 #0000`, not
+`none`, for a shadow token in a stylesheet of your own.
+
 ## 3. Keyword styles and `style`
 
 Any keyword that isn't a prop or an event is a CSS property in snake_case;

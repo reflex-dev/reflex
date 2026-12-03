@@ -594,6 +594,7 @@ function python(value, indent = "") {
     return `(\n${value.map((item) => `${inner}${python(item, inner)},\n`).join("")}${indent})`;
   }
   const entries = Object.entries(/** @type {object} */ (value));
+  if (entries.length === 0) return "{}";
   return `{\n${entries.map(([key, item]) => `${inner}${JSON.stringify(key)}: ${python(item, inner)},\n`).join("")}${indent}}`;
 }
 
@@ -799,6 +800,27 @@ export function radixTokens(css, { version, defaults, matchingGray }) {
     `export const theme = stylex.create({\n${styles.join("")}});\n`,
   ]);
 
+  // The twelve solid steps of each scale, light and dark, which a palette of
+  // an app's own color is mixed from.
+  /** @type {Record<string, [string[], string[]]>} */
+  const palettes = {};
+  for (const scale of [...scales.keys(), "gray"].sort()) {
+    if (!tokens.has(`--${scale}-12`)) continue;
+    const steps = Array.from({ length: 12 }, (_, index) => {
+      const { light, dark } = /** @type {Token} */ (
+        tokens.get(`--${scale}-${index + 1}`)
+      );
+      if (!light || !dark) {
+        throw new Error(`--${scale}-${index + 1} is not light and dark.`);
+      }
+      return [light, dark];
+    });
+    palettes[scale] = [
+      steps.map(([light]) => light),
+      steps.map(([, dark]) => dark),
+    ];
+  }
+
   /** @type {Record<string, [string, string[]]>} */
   const varGroups = {};
   for (const [module, groups] of modules.groups) {
@@ -832,6 +854,7 @@ export function radixTokens(css, { version, defaults, matchingGray }) {
         ]),
       ),
     ],
+    ["SCALES", "dict[str, tuple[tuple[str, ...], tuple[str, ...]]]", palettes],
     [
       "DEFAULTS",
       "dict[str, str]",
