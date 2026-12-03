@@ -136,7 +136,7 @@ Styling hooks:
 - `data-placeholder`: Present while nothing is selected, so the placeholder shows.
 - `data-readonly`: Present when the select is read-only.
 - `data-required`: Present when the select is required.
-- rx.ui's own styles select it by `:disabled`, `:focus-visible`, `[data-placeholder]`, `:hover`, `[data-state='open']`, `[data-open]`.
+- rx.ui's own styles select it by `:disabled`, `:focus-visible`, `[aria-invalid='true']`, `[data-placeholder]`, `:hover`, `[data-state='open']`, `[data-open]`.
 
 ### rx.ui.select.content
 

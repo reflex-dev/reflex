@@ -100,7 +100,7 @@ def test_select(ui_plugin: UIPlugin):
         [
             (
                 "UISDKSelectTrigger",
-                ["className:sx_590c531cfc_c"],
+                ["className:sx_0c847b1dde_c"],
                 [
                     (
                         "UISDKSelectValue",
@@ -150,7 +150,7 @@ def test_select_of_a_list(ui_plugin: UIPlugin):
         [
             (
                 "UISDKSelectTrigger",
-                ["className:sx_812cedac46_c"],
+                ["className:sx_e09f222a8f_c"],
                 [("UISDKSelectValue", ["className:sx_94480a599d_c"], []), ("svg",)],
             ),
             (

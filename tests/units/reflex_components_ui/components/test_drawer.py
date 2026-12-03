@@ -1,5 +1,7 @@
 """Tests for reflex_components_ui.components.drawer."""
 
+from typing import Any
+
 from reflex_components_ui.plugin import UIPlugin
 
 import reflex as rx
@@ -72,7 +74,7 @@ def test_drawer(ui_plugin: UIPlugin):
                     ("UISDKDrawerBackdrop", ["className:sx_165a6b083a_c"], []),
                     (
                         "UISDKDrawerContent",
-                        ["className:sx_e2d63de2b0_c"],
+                        ["className:sx_437e11b6f7_c"],
                         [
                             (
                                 "UISDKDrawerHandle",
@@ -105,3 +107,44 @@ def test_drawer(ui_plugin: UIPlugin):
             ),
         ],
     )
+
+
+def test_drawer_content_is_sized_and_rounded_by_its_edge(ui_plugin: UIPlugin):
+    """A panel from the top or the bottom is as wide as the page, one from a side as tall; the corners away from its edge are round."""
+    keys = (
+        "width",
+        "height",
+        "maxHeight",
+        "borderTopLeftRadius",
+        "borderTopRightRadius",
+        "borderBottomLeftRadius",
+        "borderBottomRightRadius",
+    )
+    corner = "var(--radius-5)"
+    panels = {}
+    for side in ("bottom", "left"):
+        root = rx.ui.drawer.root(rx.ui.drawer.content(), direction=side)
+        content: Any = root.children[0]
+        style = content._element_styles().style.style
+        panels[side] = {key: style.get(key) for key in keys}
+    assert panels == {
+        "bottom": {
+            "width": "100%",
+            # What continues the panel past its edge, as tall as it may be.
+            "height": {"::after": "200%"},
+            "maxHeight": "96vh",
+            "borderTopLeftRadius": corner,
+            "borderTopRightRadius": corner,
+            "borderBottomLeftRadius": None,
+            "borderBottomRightRadius": None,
+        },
+        "left": {
+            "width": {"default": "min(400px, 90vw)", "::after": "200%"},
+            "height": "100%",
+            "maxHeight": None,
+            "borderTopLeftRadius": None,
+            "borderTopRightRadius": corner,
+            "borderBottomLeftRadius": None,
+            "borderBottomRightRadius": corner,
+        },
+    }

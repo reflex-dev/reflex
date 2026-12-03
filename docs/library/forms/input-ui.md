@@ -53,3 +53,14 @@ rx.ui.flex(
     spacing="3",
 )
 ```
+
+## Invalid
+
+`aria_invalid=True` marks the input invalid: its border is red, and so is the
+ring while it has the focus, as for a date out of range. Bind it to state to
+show an error once the value is checked; a disabled or read-only input keeps
+its own look.
+
+```python demo
+rx.ui.input(placeholder="Email", default_value="ada@", aria_invalid=True)
+```

@@ -138,19 +138,3 @@ GLYPH: ComponentStyles = {
         "_inset": {"1": {"margin": "0 -1px"}, "2": {"margin": "0 -2px"}},
     },
 }
-
-# What only assistive technology reads.
-VISUALLY_HIDDEN: ComponentStyles = {
-    "base": {
-        "position": "absolute",
-        "border_width": "0",
-        "width": "1px",
-        "height": "1px",
-        "padding": "0",
-        "margin": "-1px",
-        "overflow": "hidden",
-        "clip": "rect(0, 0, 0, 0)",
-        "white_space": "nowrap",
-        "word_wrap": "normal",
-    },
-}

@@ -41,3 +41,13 @@ rx.ui.flex(
     spacing="3",
 )
 ```
+
+## Invalid
+
+`aria_invalid=True` marks the text area invalid: its border is red, and so is
+the ring while it has the focus. A disabled or read-only text area keeps its
+own look.
+
+```python demo
+rx.ui.text_area(default_value="Too short", aria_invalid=True)
+```

@@ -1305,6 +1305,13 @@ def UIComponentsApp(radix: bool = False):
     def controls():
         cards, boxes = rx.ui.radio_cards, rx.ui.checkbox_cards
         return rx.el.main(
+            # Controls the app marks invalid, which ring red.
+            rx.ui.input(aria_invalid=True, id="invalid-email"),
+            rx.ui.text_area(aria_invalid=True, id="invalid-notes"),
+            rx.ui.select.root(
+                rx.ui.select.trigger(aria_invalid=True, id="invalid-plan"),
+                rx.ui.select.content(rx.ui.select.item("Free", value="free")),
+            ),
             rx.ui.form.root(
                 # A text field and a select bound to state.
                 rx.ui.input(
@@ -1476,6 +1483,22 @@ def UIComponentsApp(radix: bool = False):
                 rx.ui.accordion.item(header="Seats", content="Five.", value="seats"),
                 default_value="plan",
                 id="account",
+            ),
+            # A drawer from the right, a panel of its own.
+            rx.ui.drawer.root(
+                rx.ui.drawer.trigger(rx.ui.button("Filters")),
+                rx.ui.drawer.portal(
+                    rx.ui.drawer.overlay(),
+                    rx.ui.drawer.content(
+                        # Named for a screen reader, with no title shown.
+                        rx.ui.visually_hidden(
+                            rx.ui.drawer.title("Filters"), id="filters-title"
+                        ),
+                        rx.ui.drawer.close(rx.ui.button("Apply")),
+                        id="filters",
+                    ),
+                ),
+                direction="right",
             ),
             # A dialog that starts open, and one for each row of a list.
             rx.ui.dialog.root(
@@ -2694,7 +2717,7 @@ def UIComponentsApp(radix: bool = False):
 
     config = rx.config.get_config()
     config.plugins = [
-        rx.plugins.UIPlugin(theme=rx.ui.Theme(accent_color="indigo", radius="large")),
+        rx.plugins.UIPlugin(theme=rx.ui.Theme(accent_color="indigo", radius="large")),  # pyright: ignore[reportPrivateImportUsage]
         rx.plugins.TailwindV4Plugin(),
     ]
     if radix:
@@ -3630,6 +3653,24 @@ CONTROLS = {
 }
 
 
+def test_a_control_marked_invalid_rings_red(ui_app: AppHarness, page: Page):
+    """An input, a text area and a select trigger with aria-invalid have a red border, and a red ring while focused."""
+    assert ui_app.frontend_url is not None
+    page.goto(ui_app.frontend_url.rstrip("/") + "/controls")
+    expect(page.locator("#ready")).to_have_text("ready")
+    border = """selectors => selectors.map(selector => {
+      const el = document.querySelector(selector);
+      const box = el.matches("input, textarea") ? el.parentElement : el;
+      const style = getComputedStyle(box);
+      return [style.boxShadow, style.outlineStyle, style.outlineColor];
+    })"""
+    boxes = ["#invalid-email", "#invalid-notes", "#invalid-plan"]
+    red = "rgba(210, 0, 5, 0.443) 0px 0px 0px 1px inset"
+    assert page.evaluate(border, boxes) == [[red, "none", "rgb(28, 32, 36)"]] * 3
+    page.locator("#invalid-email").focus()
+    assert page.evaluate(border, boxes[:1]) == [[red, "solid", "rgb(235, 142, 144)"]]
+
+
 def test_form_controls_work_in_an_app(ui_app: AppHarness, page: Page):
     """The form controls work in a real app, in dev and prod."""
     assert ui_app.frontend_url is not None
@@ -3800,6 +3841,41 @@ def test_menu_checkbox_items_in_a_list_are_checked_alone(
     expect(page.get_by_role("menuitemcheckbox", name="Rulers")).to_have_attribute(
         "aria-checked", "false"
     )
+
+
+# What a panel computes to: its surface, shadow, room, width, and the corners
+# on either side of it.
+PANEL = """selector => {
+  const style = getComputedStyle(document.querySelector(selector));
+  return [style.backgroundColor, style.boxShadow !== "none", style.paddingLeft,
+    style.width, style.borderTopLeftRadius, style.borderTopRightRadius];
+}"""
+
+
+def test_a_drawer_is_a_panel_at_its_edge(ui_app: AppHarness, page: Page):
+    """A drawer's content is a panel of the theme: solid, with a shadow, as wide as it is from a side, rounded where it meets the page."""
+    assert ui_app.frontend_url is not None
+    page.set_viewport_size({"width": 1000, "height": 700})
+    page.goto(ui_app.frontend_url.rstrip("/") + "/overlays")
+    expect(page.locator("#ready")).to_have_text("ready")
+    # The dialog that starts open closes first.
+    page.locator("#start").click()
+    expect(page.locator("#welcome")).to_be_hidden()
+    page.get_by_role("button", name="Filters").click()
+    expect(page.get_by_role("dialog", name="Filters")).to_be_visible()
+    # Its title names it, and takes no room.
+    title = page.locator("#filters-title").bounding_box()
+    assert title is not None
+    assert (title["width"], title["height"]) == (1, 1)
+    # The theme of the app is large: the corner of a panel is 18px.
+    assert page.evaluate(PANEL, "#filters") == [
+        "rgb(255, 255, 255)",
+        True,
+        "16px",
+        "400px",
+        "18px",
+        "0px",
+    ]
 
 
 def test_overlays_and_disclosure_work_in_an_app(ui_app: AppHarness, page: Page):

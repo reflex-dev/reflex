@@ -112,7 +112,7 @@ ITEM_TEXT = ("UISDKComboboxItemText", [MARKED, "className:sx_d506e70f4a_c"], [])
 
 CONTROL = (
     '"div"',
-    ["className:sx_a9f83515ed_c", '"data-slot":"combobox-control"'],
+    ["className:sx_c6a475c137_c", '"data-slot":"combobox-control"'],
     [
         ("UISDKComboboxInput", ["className:sx_17ce9d495a_c"], []),
         (
@@ -225,7 +225,7 @@ def test_combobox_parts(ui_plugin: UIPlugin):
             ("UISDKComboboxLabel", ["className:sx_b3e4b4ff1d_c"], ['"Fruit"']),
             (
                 '"div"',
-                ["className:sx_a9f83515ed_c", '"data-slot":"combobox-control"'],
+                ["className:sx_c6a475c137_c", '"data-slot":"combobox-control"'],
                 [
                     ("UISDKComboboxValueIcon", ["className:sx_002f53fcda_c"], []),
                     (
@@ -470,7 +470,7 @@ def test_combobox_hands_its_look_to_its_parts(ui_plugin: UIPlugin):
     assert rendered[2] == [tree(part.render()) for part in alone]
     assert rendered[2][0][1] == [
         (
-            'className:sx_a91c135699_c + " " + reflexUIClasses_01ac7ed29f + " " + '
+            'className:sx_f3a3b88ff8_c + " " + reflexUIClasses_01ac7ed29f + " " + '
             "reflexUIClasses_4c7cd6a7ce"
         ),
         '"data-slot":"combobox-control"',
@@ -649,7 +649,7 @@ def test_combobox_of_several_values(ui_plugin: UIPlugin):
     ]
     assert rendered[2][0] == (
         "UISDKComboboxChips",
-        ["className:sx_edcfddbb27_c"],
+        ["className:sx_23426d33d2_c"],
         [
             _chips(),
             ("UISDKComboboxInput", ["className:sx_17ce9d495a_c"], []),
@@ -828,7 +828,7 @@ def test_combobox_of_several_values_bound_to_state(ui_plugin: UIPlugin):
                     [
                         (
                             "UISDKComboboxChips",
-                            ["className:sx_edcfddbb27_c"],
+                            ["className:sx_23426d33d2_c"],
                             [_chips(), *CONTROL[2]],
                         )
                     ],

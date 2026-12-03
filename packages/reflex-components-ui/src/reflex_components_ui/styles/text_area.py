@@ -10,6 +10,9 @@ from reflex_components_ui.styles.text_field import (
     AUTOFILLED,
     DISABLED,
     INPUT_RESET,
+    INVALID,
+    INVALID_BORDER,
+    INVALID_RING,
     OFF,
 )
 from reflex_components_ui.tokens import Step9
@@ -38,6 +41,7 @@ def _ring(color: str) -> dict[str, Any]:
         "outline_color": {
             f"{_FOCUSED}:not({DISABLED})": color,
             f"{_FOCUSED}{DISABLED}": gray[8],
+            f"{_FOCUSED}{INVALID}": INVALID_RING,
         },
     }
 
@@ -99,6 +103,7 @@ TEXT_AREA: ComponentStyles = {
                     "default": f"inset 0 0 0 var({_BORDER}) {gray.a[7]}",
                     AUTOFILLED: _FILLED,
                     DISABLED: f"inset 0 0 0 var({_BORDER}) {gray.a[6]}",
+                    INVALID: INVALID_BORDER,
                 },
                 "color": gray[12],
                 **_ring(focus[8]),
@@ -111,7 +116,11 @@ TEXT_AREA: ComponentStyles = {
                     AUTOFILLED: f"linear-gradient({focus.a[2]}, {focus.a[2]})",
                     DISABLED: _DISABLED_FILL,
                 },
-                "box_shadow": {"default": tokens.shadow[1], AUTOFILLED: _FILLED},
+                "box_shadow": {
+                    "default": tokens.shadow[1],
+                    AUTOFILLED: _FILLED,
+                    INVALID: INVALID_BORDER,
+                },
                 "color": gray[12],
                 **_ring(focus[8]),
             }),
@@ -122,6 +131,7 @@ TEXT_AREA: ComponentStyles = {
                     AUTOFILLED: (
                         f"inset 0 0 0 1px {accent.a[5]}, inset 0 0 0 1px {gray.a[4]}"
                     ),
+                    INVALID: INVALID_BORDER,
                 },
                 "color": accent[12],
                 # A gray ring for a gray text area.

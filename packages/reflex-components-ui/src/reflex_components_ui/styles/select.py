@@ -17,6 +17,7 @@ from reflex_components_ui.styles.listing import (
     list_size,
 )
 from reflex_components_ui.styles.popup import OPENS, POPUP
+from reflex_components_ui.styles.text_field import INVALID_BORDER, INVALID_RING
 from reflex_components_ui.tokens import Step9
 
 accent, gray, white, black = tokens.accent, tokens.gray, tokens.white, tokens.black
@@ -50,6 +51,8 @@ _POINTER = "@media (hover: hover)"
 _HOVER = ":hover:not(:disabled)"
 _DISABLED = ":disabled"
 _FOCUS = ":focus-visible"
+# A trigger the app marks invalid, with `aria_invalid`, that can be opened.
+_INVALID = ":is([aria-invalid='true']):not(:disabled)"
 _EMPTY = "[data-placeholder]"
 # The option UI SDK highlights: the one the keys or the pointer are on.
 _HIGHLIGHTED = "[data-highlighted]"
@@ -169,7 +172,7 @@ _TRIGGER_VARIANTS: dict[str, Any] = {
         "color": {"default": accent[12], _DISABLED: gray.a[11]},
         "background_color": _states(accent.a[3], accent.a[4], gray.a[3]),
         # A gray ring for a gray select.
-        "outline_color": {_FOCUS: accent[8]},
+        "outline_color": {_FOCUS: accent[8], f"{_FOCUS}{_INVALID}": INVALID_RING},
     },
     "ghost": {
         **_PLACEHOLDER_ACCENT,
@@ -189,6 +192,10 @@ _TRIGGER_VARIANTS: dict[str, Any] = {
         "background_color": _states("transparent", accent.a[3], "transparent"),
     },
 }
+
+# A trigger marked invalid has the border of an invalid text field.
+for _variant in ("surface", "classic", "soft"):
+    _TRIGGER_VARIANTS[_variant].setdefault("box_shadow", {})[_INVALID] = INVALID_BORDER
 
 _TRIGGER_PADDING = {"1": tokens.space[2], "2": tokens.space[3], "3": tokens.space[4]}
 _GHOST_PADDING = {
@@ -223,7 +230,11 @@ SELECT_TRIGGER: ComponentStyles = {
         "text_align": "start",
         "outline_style": {"default": "none", _FOCUS: "solid"},
         "outline_width": {"default": "medium", _FOCUS: "2px"},
-        "outline_color": {"default": "currentcolor", _FOCUS: tokens.focus[8]},
+        "outline_color": {
+            "default": "currentcolor",
+            _FOCUS: tokens.focus[8],
+            f"{_FOCUS}{_INVALID}": INVALID_RING,
+        },
         "outline_offset": {"default": "0", _FOCUS: "-1px"},
         _ICON_COLOR: {_DISABLED: gray.a[9]},
     }),

@@ -34,14 +34,6 @@ rx.ui.drawer.root(
                 spacing="3",
                 align="start",
             ),
-            style={
-                "top": "auto",
-                "right": "auto",
-                "height": "100%",
-                "width": "20em",
-                "padding": "2em",
-                "background_color": rx.ui.tokens.color.panel_solid,
-            },
         ),
     ),
     direction="right",
@@ -50,3 +42,15 @@ rx.ui.drawer.root(
 
 `direction` is the edge it slides in from: `"left"`, `"right"`, `"top"` or
 `"bottom"`.
+
+The content is a panel of the theme, as a dialog's is: a solid surface with a
+shadow and room inside. From the top or the bottom it is as wide as the page
+and as tall as what it holds, up to nearly the whole page; from a side it is
+as tall as the page and `min(400px, 90vw)` wide. The corners away from its
+edge are rounded by the theme's radius. Any of it is a style of the content:
+
+```python
+rx.ui.drawer.content(..., width="30em", padding="2em", box_shadow="none")
+```
+
+`rx.drawer` draws no panel: its content is styled by the app.
