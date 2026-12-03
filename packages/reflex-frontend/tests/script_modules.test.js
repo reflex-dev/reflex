@@ -414,6 +414,11 @@ test("follows a directory import to the entry its package.json names", async () 
       'import "./exported";',
       'import "./module";',
       'import "./main";',
+      'import "./browser";',
+      'import "./browser-root";',
+      'import "./jsnext";',
+      'import "./nested";',
+      'import "./loop";',
       'import "./unnamed";',
       'import "./nowhere";',
       "export function go() {}",
@@ -428,6 +433,31 @@ test("follows a directory import to the entry its package.json names", async () 
     "module/entry.js": "",
     "main/package.json": JSON.stringify({ main: "lib/start" }),
     "main/lib/start.ts": "",
+    "browser/package.json": JSON.stringify({
+      module: "module.js",
+      browser: "browser.js",
+    }),
+    "browser/browser.js": "",
+    "browser/module.js": "",
+    // An object browser field maps the package's root by ".".
+    "browser-root/package.json": JSON.stringify({
+      browser: { ".": "./web.js" },
+      main: "node.js",
+    }),
+    "browser-root/web.js": "",
+    "browser-root/node.js": "",
+    "jsnext/package.json": JSON.stringify({
+      "jsnext:main": "next.js",
+      main: "x.js",
+    }),
+    "jsnext/next.js": "",
+    // An entry naming a directory follows that directory's package.json.
+    "nested/package.json": JSON.stringify({ main: "dist" }),
+    "nested/dist/package.json": JSON.stringify({ module: "inner.js" }),
+    "nested/dist/inner.js": "",
+    // An entry naming its own directory stops there, at its index.
+    "loop/package.json": JSON.stringify({ main: "." }),
+    "loop/index.js": "",
     "unnamed/package.json": JSON.stringify({ name: "unnamed" }),
     "unnamed/index.js": "",
     "nowhere/package.json": JSON.stringify({ main: "gone.js" }),
@@ -438,6 +468,11 @@ test("follows a directory import to the entry its package.json names", async () 
     "exported/esm.js",
     "module/entry.js",
     "main/lib/start.ts",
+    "browser/browser.js",
+    "browser-root/web.js",
+    "jsnext/next.js",
+    "nested/dist/inner.js",
+    "loop/index.js",
     "unnamed/index.js",
   ]);
   expect(missing).toEqual([{ importer: "party.js", specifier: "./nowhere" }]);
