@@ -2948,7 +2948,10 @@ def UIComponentsApp(radix: bool = False):
                 id="color_picker-hsl",
             ),
             rx.el.span(
-                rx.ui.color.contrast_ratio(ColorPickerState.color, "white").to_string(),
+                # Rounded: the server and the browser can differ in the last digit.
+                round(
+                    rx.ui.color.contrast_ratio(ColorPickerState.color, "white"), 2
+                ).to_string(),
                 id="color_picker-contrast",
             ),
             rx.ui.color_picker.root(
