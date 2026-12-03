@@ -31,11 +31,18 @@ from reflex_components_ui.components._sdk import entry
 _HOOK = entry("async-options")
 
 # What loads a URL for the text and the page: the URL resolves against the
-# backend, so an API route of the app is reached by its path.
+# backend, so an API route of the app is reached by its path. A request to
+# the app's own backend is authorized as the app's uploads are, by the
+# session cookie and the client token, once the session is set up; a URL of
+# another origin gets neither.
 _FETCH = (
-    "((query, {{ signal, page }}) => {{ const url = new URL({url}, getBackendURL()); "
+    "((query, {{ signal, page }}) => {{ const backend = getBackendURL(); "
+    "const url = new URL({url}, backend); "
     'url.searchParams.set("query", query); url.searchParams.set("page", String(page)); '
-    "return fetch(url, {{ signal }}).then((response) => {{ "
+    "const own = url.origin === backend.origin; "
+    "return (own ? waitForSession() : Promise.resolve()).then(() => fetch(url, own "
+    '? {{ signal, credentials: "include", headers: {{ "Reflex-Client-Token": getToken() }} }} '
+    ": {{ signal }})).then((response) => {{ "
     "if (!response.ok) throw new Error(response.statusText); "
     "return response.json(); }}); }})"
 )
@@ -104,7 +111,8 @@ def async_options(
     """Load the options of a list as the user types, from a URL or from state.
 
     From a URL: ``rx.ui.async_options("/api/movies", debounce=300)`` loads
-    ``/api/movies?query=...&page=0`` from the backend, which answers with a
+    ``/api/movies?query=...&page=0`` from the backend, with the browser's
+    session when the URL is the app's own backend, which answers with a
     list of options, or ``{"items": [...], "hasMore": true}`` for one page of
     several. An option is a string, or a dict of a ``value`` and a ``label``.
 
@@ -128,7 +136,8 @@ def async_options(
         query: From a URL, the text loaded first. Give the root the same
             ``default_query``.
         immediate: From a URL, whether the options load as soon as the page
-            does.
+            does. On a first visit that load can run before the browser's
+            session is set up, so a route that checks it refuses that load.
         min_length: From a URL, how many characters the text needs before
             anything loads. Shorter text clears the options.
 
@@ -194,15 +203,35 @@ def async_options(
         },
         imports={
             _HOOK: [ImportVar(tag="useAsyncOptions")],
-            f"$/{Dirs.STATE_PATH}": [ImportVar(tag="getBackendURL")],
+            f"$/{Dirs.STATE_PATH}": [
+                ImportVar(tag="getBackendURL"),
+                ImportVar(tag="getToken"),
+                ImportVar(tag="waitForSession"),
+            ],
         },
     )
     hook = VarData.merge(hook, loader._get_all_var_data()) or hook
 
     def member(attribute: str) -> Var:
+        """Read a value the hook returns.
+
+        Args:
+            attribute: The key of the value, such as ``"items"``.
+
+        Returns:
+            The value, which brings the hook with it.
+        """
         return Var(f"{name}.{attribute}", _var_data=hook)
 
     def function(attribute: str) -> FunctionVar:
+        """Read a function the hook returns.
+
+        Args:
+            attribute: The key of the function, such as ``"setQuery"``.
+
+        Returns:
+            The function, which brings the hook with it.
+        """
         return FunctionStringVar(f"{name}.{attribute}", _var_data=hook)
 
     return AsyncOptions(

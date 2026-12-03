@@ -33,6 +33,7 @@ from reflex_base.components.memo import (
 )
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.registry import RegistrationContext
+from reflex_base.state.delta import _resolve_delta
 from reflex_base.style import Style
 from reflex_base.utils import format, imports, memo_paths, serializers, types
 from reflex_base.utils.exceptions import VarTypeError
@@ -47,7 +48,6 @@ from reflex_components_core.el.elements.other import Html
 from reflex_components_core.el.elements.sectioning import Body
 
 from reflex.assets import _unlinked_shared_assets
-from reflex.istate.delta import _resolve_delta
 from reflex.istate.storage import (
     ClientStorageBase,
     Cookie,

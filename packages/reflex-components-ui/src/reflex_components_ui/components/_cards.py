@@ -11,12 +11,12 @@ from reflex_components_ui.base import UIComponent
 from reflex_components_ui.components._group import (
     GroupInput,
     GroupMember,
-    GroupRoot,
+    LabelledGroupRoot,
     input_props,
 )
 
 
-class CardsRoot(GroupRoot):
+class CardsRoot(LabelledGroupRoot):
     """The root of a grid of cards to choose from."""
 
     tag = "div"

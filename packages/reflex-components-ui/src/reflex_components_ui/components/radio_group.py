@@ -18,7 +18,7 @@ from reflex_components_core.core.foreach import foreach
 from reflex_components_ui.base import UIComponent
 from reflex_components_ui.components._group import (
     GroupInput,
-    GroupRoot,
+    LabelledGroupRoot,
     group_name,
     is_value,
     literal,
@@ -60,7 +60,7 @@ class RadioGroupItem(GroupInput):
     )
 
 
-class RadioGroupRoot(GroupRoot):
+class RadioGroupRoot(LabelledGroupRoot):
     """A set of interactive radio buttons where only one can be selected at a time."""
 
     ui_sdk_styles: ClassVar[ComponentStyles | None] = ui_sdk.RADIO_GROUP
@@ -103,6 +103,14 @@ class RadioGroupRoot(GroupRoot):
     )
 
     required: Var[bool] = field(doc="Whether the radio group is required")
+
+    direction: Var[Responsive[LiteralFlexDirection]] = field(
+        doc='How the items are laid out: "column" by default, or "row" | "row-reverse" | "column-reverse".'
+    )
+
+    spacing: Var[Responsive[LiteralSpacing]] = field(
+        doc='The gap between the items: "0" - "9", "1" by default.'
+    )
 
     on_change: EventHandler[with_native_details(input_event)] = field(
         doc="Fired when the value of the radio group changes."
@@ -237,6 +245,14 @@ class HighLevelRadioGroup(UIComponent):
             default_value = LiteralVar.create(default_value).to_string()
 
         def radio_group_item(value: Var) -> Component:
+            """Render one item of the group.
+
+            Args:
+                value: The item, as given.
+
+            Returns:
+                The radio of the item and its label.
+            """
             item_value = cond(
                 value.js_type() == "string",
                 value,

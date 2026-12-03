@@ -33,8 +33,8 @@ config = rx.Config(
 
 | Option | Values | Default |
 | --- | --- | --- |
-| `accent_color` | the 26 accents, `"gray"` among them | `"blue"`, as `rx.theme` has in Reflex (Radix Themes has `"indigo"`) |
-| `gray_color` | `"auto"`, `"gray"`, `"mauve"`, `"slate"`, `"sage"`, `"olive"`, `"sand"` | `"auto"`: the gray that matches the accent |
+| `accent_color` | the 26 accents, `"gray"` among them, or a CSS color: see [A design of your own](#a-design-of-your-own) | `"blue"`, as `rx.theme` has in Reflex (Radix Themes has `"indigo"`) |
+| `gray_color` | `"auto"`, `"gray"`, `"mauve"`, `"slate"`, `"sage"`, `"olive"`, `"sand"`, or a CSS color | `"auto"`: the gray that matches the accent |
 | `radius` | `"none"`, `"small"`, `"medium"`, `"large"`, `"full"` | `"medium"` |
 | `scaling` | `"90%"`, `"95%"`, `"100%"`, `"105%"`, `"110%"` | `"100%"` |
 | `appearance` | `"inherit"`, `"light"`, `"dark"` | `"inherit"`: the color mode of the app |
@@ -42,6 +42,10 @@ config = rx.Config(
 | `has_background` | `True`, `False` | `True` |
 | `look` | `"radix"`, `"ui-sdk"`, `"none"`: see [Looks](#looks) | `"radix"` |
 | `slots` | the style of each [slot](/docs/rx-ui/styling/#slots) on every page | `{}` |
+| `background` | the page's background: a CSS color, or a light and a dark one | `None`: Radix Themes' |
+| `fonts` | the families of `"body"`, `"heading"` and `"code"` | `{}` |
+| `tokens` | custom properties to set on every page, such as `{"--radius-2": "2px"}` | `{}` |
+| `shadows` | `"none"` takes every shadow away | `None` |
 
 The options are typed as `Literal`s, so a type checker catches a value an
 option does not take. At runtime the app stops where `rxconfig.py` is loaded:
@@ -58,6 +62,54 @@ theme of Radix Themes names an appearance of its own.
 `UIPlugin(theme=...)` takes an `rx.ui.Theme`. The theme of Radix Themes,
 `rx.theme(...)`, goes to `App(theme=...)` or `rx.plugins.RadixThemesPlugin`, and
 themes the `rx` components only.
+
+## A Design of Your Own
+
+The options above name what Radix Themes has. A brand has a color, a page and
+fonts of its own, which the theme takes too:
+
+```python
+rx.plugins.UIPlugin(
+    theme=rx.ui.Theme(
+        accent_color="#D9480F",
+        gray_color="auto",
+        background=("#F5F1E8", "#14161A"),
+        fonts={"heading": "Fraunces", "body": "Inter", "code": "JetBrains Mono"},
+        tokens={"--radius-2": "2px", "--space-4": "20px"},
+        shadows="none",
+    ),
+)
+```
+
+- **`accent_color`** and **`gray_color`** take any opaque CSS color known while
+  the app compiles: a hex color, a named color, or `rgb()`, `hsl()`, `oklch()`
+  or `oklab()`. The scale is made as Radix makes a
+  [custom palette](https://www.radix-ui.com/colors/custom): the two scales of
+  Radix Themes closest to the color are mixed, given its hue and chroma, and
+  eased from the background; the color itself is step 9, and
+  `--accent-contrast` is white, or a dark tint of the color where white text
+  would be hard to read. The twelve steps, the translucent ones and the surface
+  are made for the light and the dark appearance, in Python while the app
+  compiles: every build makes the same scale, and no script runs in the
+  browser. `gray_color="auto"` is the gray of the accent closest to the color.
+- **`background`** is the page's background, `--color-background`: one color
+  for both appearances, or `(light, dark)`, which `"light-dark(light, dark)"`
+  writes too. The scales of a color of your own are made against it.
+- **`fonts`** sets `--default-font-family` (`"body"`),
+  `--heading-font-family` and `--code-font-family`.
+- **`tokens`** sets any custom property, after the rest, so it wins.
+- **`shadows="none"`** sets every `--shadow-*` token to `0 0 #0000`, a shadow
+  that draws nothing: see [A shadow token is one layer of a
+  list](#a-shadow-token-is-one-layer-of-a-list).
+
+All of them are custom properties of the element around the app, so what is
+shown over the page inherits them: a menu, a select, a dialog or a toast is in
+the top layer, but still inside that element. They apply under every
+[look](#looks): under `"ui-sdk"` they set UI SDK's tokens as well
+(`--ui-primary` and the rest from the scales, `--ui-background`,
+`--ui-font-sans`, `--ui-font-mono`, `--ui-shadow`), and under `"none"` they are
+there for the app's own styles. A theme inside a page, `rx.ui.theme(...)`,
+takes the names of the scales only.
 
 ## Looks
 
@@ -96,6 +148,30 @@ stylesheet to select it by: its `data-slot`, such as `button`, `input` or
 state of a part is in its attributes too, such as `data-open`,
 `data-highlighted` or `data-checked` for a part of UI SDK, and `:checked` for a
 native control.
+
+Under `look="none"` that is all a component has, popups included: a dialog's
+content, a select's list, a menu and a popover are placed in the top layer
+by UI SDK, and have no background, border, shadow or padding until the app
+gives them some. Style them from a stylesheet of the app by their
+`data-slot`, such as `[data-slot="dialog-content"]`,
+`[data-slot="select-content"]` or `[data-slot="menu-item"]`, and their state,
+such as `[data-open]`, `[data-highlighted]`, `[data-selected]` or
+`[data-pressed]`. The [agent docs](/rx-ui/agent-docs/) list each part's slot and
+state attributes. The components' own rules are in the `reflex-ui` cascade
+layer, so a rule of an unlayered stylesheet of the app wins over them
+whatever its specificity: see [Beyond a Style
+Dict](/rx-ui/styling/#beyond-a-style-dict).
+
+A slider takes CSS written from UI SDK's docs on its
+`[data-slot="slider-track"]`, `[data-slot="slider-indicator"]` and
+`[data-slot="slider-thumb"]` as written, with one difference: the box a thumb
+is placed in is not the track. It is a span inside
+`[data-slot="slider-control"]`, positioned absolutely, with
+`pointer-events: none`, so a thumb moves along that span and the track keeps
+its `overflow: hidden` without clipping it. Under `look="none"` and
+`"ui-sdk"` the span covers the control (`inset: 0`); under Radix's look it is
+inset by half a thumb at each end, `calc(var(--slider-thumb-size) / 2)`, which
+keeps each thumb on the track while the indicator fills it.
 
 A look costs nothing to an app that does not use it: under `"ui-sdk"` or
 `"none"` no scale of Radix Themes is loaded, and under `"radix"` or `"none"`
@@ -231,6 +307,19 @@ gray and the focus colors are defined wherever a theme is, which in an app with
 `UIPlugin` is everywhere. A cursor, a white, and a scale named with
 `tokens.scale` or `rx.color` are defined by a module that the page imports only
 when a style uses them.
+
+### A shadow token is one layer of a list
+
+Components compose the shadow tokens into lists of shadows: a radio button
+draws its ring and then `var(--shadow-1)`. `none` is no layer of a list, so a
+shadow token set to `none` would void the whole list, ring and all. To take a
+shadow away, set its token to a shadow that draws nothing, `0 0 #0000`. An
+rx.ui style that sets a shadow token to `"none"` is compiled to that value; a
+stylesheet of your own is not.
+
+```python
+rx.ui.theme(content, style={"--shadow-1": "none"})  # compiled to "0 0 #0000"
+```
 
 ```python demo
 rx.ui.grid(

@@ -184,7 +184,17 @@ class SDKComponent(SDKPart):
 
             pressed: rx.Var[bool]
             on_pressed_change: rx.EventHandler[with_details(passthrough_event_spec(bool))]
+
+    A component of the app's own, written with ``definePrimitive`` and
+    ``usePrimitive`` in a module beside the Python file, is named by that
+    module: ``library = rx.ui.js.module("js/mute_button.jsx").specifier``.
     """
+
+    # An app's own primitive renders through UI SDK's adapter for React.
+    lib_dependencies: list[str] = [UI_SDK_CORE, UI_SDK_REACT]
+
+    # The style table is the app's design, not Radix's look: every look has it.
+    _look_free: ClassVar[bool] = True
 
     @staticmethod
     def entry(name: str) -> str:

@@ -333,3 +333,69 @@ def test_kbd_shadow_has_the_layers_of_one_appearance(
         "inset 0 -0.1em var(--black-a11), 0 0 0 0.075em var(--gray-a7), "
         "0 0.08em 0.17em var(--black-a12))"
     )
+
+
+_TRUNCATED = {
+    "overflowX": "hidden",
+    "overflowY": "hidden",
+    "textOverflow": "ellipsis",
+    "whiteSpace": "nowrap",
+}
+
+_BASE = {
+    "marginTop": "0",
+    "marginRight": "0",
+    "marginBottom": "0",
+    "marginLeft": "0",
+    "lineHeight": "var(--line-height, var(--default-line-height))",
+    "letterSpacing": "var(--letter-spacing, inherit)",
+}
+
+
+def test_text_truncate_and_wrap(
+    ui_plugin: UIPlugin, declared_styles: Callable[[Any], list[dict[str, Any]]]
+):
+    """Truncated text ends in an ellipsis on one line, whatever it wraps by."""
+    assert declared_styles(rx.ui.text("a", truncate=True)) == [{**_BASE, **_TRUNCATED}]
+    assert declared_styles(rx.ui.text("a", wrap="balance")) == [
+        {**_BASE, "whiteSpace": "normal", "textWrap": "balance"}
+    ]
+    assert declared_styles(rx.ui.text("a", wrap="pretty", truncate=True)) == [
+        {
+            **_BASE,
+            "whiteSpace": "nowrap",
+            "textWrap": "pretty",
+            "overflowX": "hidden",
+            "overflowY": "hidden",
+            "textOverflow": "ellipsis",
+        }
+    ]
+    assert declared_styles(rx.ui.text("a", truncate=False)) == [_BASE]
+
+
+def test_text_wrap_responsive(
+    ui_plugin: UIPlugin, declared_styles: Callable[[Any], list[dict[str, Any]]]
+):
+    """Text wraps by a value for each breakpoint."""
+    component = rx.ui.text("a", wrap=rx.breakpoints(initial="nowrap", md="wrap"))
+    assert declared_styles(component) == [
+        {
+            **_BASE,
+            "whiteSpace": {
+                "default": "nowrap",
+                "@media (min-width: 1024px)": "normal",
+            },
+        }
+    ]
+
+
+def test_inline_text_truncate(
+    ui_plugin: UIPlugin, declared_styles: Callable[[Any], list[dict[str, Any]]]
+):
+    """Emphasis, strong text and quotations truncate and wrap as text does."""
+    for create in (rx.ui.text.em, rx.ui.text.strong, rx.ui.text.quote):
+        [plain] = declared_styles(create("a"))
+        assert declared_styles(create("a", truncate=True)) == [{**plain, **_TRUNCATED}]
+        assert declared_styles(create("a", wrap="nowrap")) == [
+            {**plain, "whiteSpace": "nowrap"}
+        ]

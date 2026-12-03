@@ -162,6 +162,8 @@ SEGMENTED_CONTROL: ComponentStyles = {
 
 SEGMENTED_CONTROL_ITEM: ComponentStyles = {
     "base": {
+        # Its radio button covers it, to be pressed itself.
+        "position": "relative",
         "background_color": {
             "default": "transparent",
             ":has(> :checked)": _BACKGROUND,
@@ -251,9 +253,4 @@ PROGRESS: ComponentStyles = {
         "background_color": _MUTED,
     },
     "parts": {"indicator": {"base": {"background_color": _PRIMARY}}},
-}
-
-# The bold copy of a tab's text, which keeps its width under Radix's look.
-TABS_TRIGGER: ComponentStyles = {
-    "parts": {"hidden": {"base": {"display": "none"}}},
 }

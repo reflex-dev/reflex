@@ -17,6 +17,7 @@ from reflex_components_ui.styles.typography import (
     LINK_CODE_SOFT,
     LINK_CODE_SOLID,
     SIZE,
+    TEXT_FLOW,
     TRIM,
     WEIGHT,
     underline_color,
@@ -96,6 +97,7 @@ LINK: ComponentStyles = {
         "size": SIZE,
         "weight": WEIGHT,
         "trim": TRIM,
+        **TEXT_FLOW,
         "underline": {
             "auto": {
                 "text_decoration_line": _line(

@@ -370,7 +370,10 @@ def test_keyword_arguments_are_props_events_attributes_or_styles(ui_plugin: UIPl
         (
             # A layout prop of another component is not one of this one.
             lambda: Card.create(spacing="3"),
-            'rx.ui.card: unknown CSS property "spacing". Did you mean "padding"?',
+            (
+                'rx.ui.card: no prop "spacing", and no CSS property of that name. '
+                "rx.ui.center, rx.ui.checkbox, rx.ui.flex and 8 others take it."
+            ),
         ),
         (
             lambda: Card.create(style=NOT_A_STYLE),
@@ -1414,9 +1417,8 @@ def test_under_ui_sdks_look_a_native_control_has_a_look_of_its_own(
     assert look_table(Checkbox, "ui-sdk") is ui_sdk.CHECKBOX
     assert look_table(Checkbox, "none") == {}
     assert look_table(Checkbox, "radix") is Checkbox.styles
-    assert look_table(TabsTrigger, "ui-sdk") == {
-        "parts": {"inner": {}, "hidden": {"base": {"display": "none"}}}
-    }
+    # Its parts have no look there: Radix's look alone renders the hidden copy.
+    assert look_table(TabsTrigger, "ui-sdk") == {"parts": {"inner": {}, "hidden": {}}}
     # The same object each time: the merge keeps tables by their identity.
     assert look_table(TabsTrigger, "none") is look_table(TabsTrigger, "none")
     assert Flex._look_free  # pyright: ignore[reportAttributeAccessIssue]
@@ -1678,27 +1680,6 @@ def test_slots_are_checked_where_they_are_given(slots: Any, message: str):
     assert str(error.value) == message
 
 
-def test_the_slots_of_the_app_are_checked_when_a_component_reads_them(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """The theme is created with the configuration, before rx.ui's components are imported.
-
-    A slot named as an app creates the element, when that is not its slot, is
-    answered with the slot.
-    """
-    monkeypatch.setattr(
-        get_config(),
-        "plugins",
-        [UIPlugin(theme=rx.ui.Theme(slots={"tabs-trigger": {"color": "red"}}))],
-    )
-    with pytest.raises(StyleError) as error:
-        rx.ui.button()
-    assert str(error.value) == (
-        'rx.ui.Theme: no element has the slot "tabs-trigger". '
-        'rx.ui.tabs.trigger has the slot "tabs-tab".'
-    )
-
-
 def test_a_namespace_of_ui_sdk_names_the_css_variables_of_its_parts():
     """A variable UI SDK sets, such as the width of a popover's anchor, is a value of a style."""
     assert (
@@ -1735,3 +1716,42 @@ def test_under_another_look_a_component_keeps_its_structure_under_the_looks_tabl
             }
         },
     }
+
+
+def test_a_prop_of_other_components_is_no_css_property(ui_plugin: UIPlugin):
+    """A prop another component takes is named as one, with no CSS suggested."""
+    with pytest.raises(StyleError) as error:
+        rx.ui.text.kbd("K", truncate=True)
+    assert str(error.value) == (
+        'rx.ui.text.kbd: no prop "truncate", and no CSS property of that name. '
+        "rx.ui.blockquote, rx.ui.code, rx.ui.heading and 10 others take it."
+    )
+    # A misspelt property is still suggested the closest one.
+    with pytest.raises(StyleError) as error:
+        rx.ui.text.kbd("K", paddng="2px")
+    assert str(error.value) == (
+        'rx.ui.text.kbd: unknown CSS property "paddng". Did you mean "padding"?'
+    )
+
+
+@pytest.mark.parametrize("look", ["ui-sdk", "none"])
+def test_text_flow_applies_under_every_look(
+    monkeypatch: pytest.MonkeyPatch,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+    look: Literal["ui-sdk", "none"],
+):
+    """Truncating and wrapping are what the text does, not a look: every look keeps them."""
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(look=look))]
+    )
+    truncated = {
+        "overflowX": "hidden",
+        "overflowY": "hidden",
+        "textOverflow": "ellipsis",
+        "whiteSpace": "nowrap",
+    }
+    for create in (rx.ui.code, rx.ui.link, rx.ui.blockquote):
+        [plain] = declared_styles(create("a"))
+        assert declared_styles(create("a", truncate=True, wrap="pretty")) == [
+            {**plain, **truncated, "textWrap": "pretty"}
+        ]

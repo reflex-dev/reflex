@@ -636,3 +636,18 @@ def test_radio_cards_without_a_name_are_named_by_their_scope(ui_plugin: UIPlugin
             ],
         ),
     ]
+
+
+def test_radio_cards_are_named_for_assistive_technology(ui_plugin: UIPlugin):
+    """``aria_label`` and ``aria_labelledby`` name the group, as ARIA spells them."""
+    rendered = rx.ui.radio_cards.root(
+        aria_label="Plan", aria_labelledby="plan-heading"
+    ).render()
+    assert rendered["props"] == [
+        '"aria-label":"Plan"',
+        '"aria-labelledby":"plan-heading"',
+        "className:sx_a11baf901a_c",
+        'role:"radiogroup"',
+        'rxAs:"div"',
+        "rxScope:true",
+    ]

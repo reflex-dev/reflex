@@ -107,6 +107,25 @@ config = rx.Config(
 
 The [Theming and Tokens](/rx-ui/theming/) page covers the theme options.
 
+## Icons
+
+`rx.icon` (Lucide) is the icon set of `rx.ui`. It is meant to be used with
+`rx.ui` components, inside them or beside them:
+
+```python demo
+rx.ui.flex(
+    rx.ui.button(rx.icon("plus", size=16), "Add", variant="soft"),
+    rx.ui.icon_button(rx.icon("trash-2"), aria_label="Delete", color_scheme="red"),
+    rx.ui.badge(rx.icon("check", size=12), "Paid", color_scheme="green"),
+    spacing="3",
+    align="center",
+)
+```
+
+Moving to `rx.ui` does not mean dropping every `rx` name: `rx.icon`, `rx.cond`,
+`rx.foreach`, `rx.el` and `rx.State` stay. Only components `rx.ui` has its own
+version of move.
+
 ## Components
 
 Each library page that has an `rx.ui` version has an **rx.ui** tab beside the
@@ -142,5 +161,7 @@ rx.el.ul(
   and the design tokens.
 - [Agents](/rx-ui/agents/): let an agent in the browser read and drive the
   components through UI SDK's agent bridge.
+- [Primitives](/rx-ui/primitives/): build new components in Python from UI
+  SDK's primitives, the pieces its own components are made of.
 - [Built for Agents](/rx-ui/agent-docs/): the docs and the skill that rx.ui ships
   for coding agents, and the command that installs the skill.

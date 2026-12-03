@@ -59,7 +59,16 @@ _VAR_CALLS = frozenset(("cond", "match"))
 # The props whose meaning changes, by component and prop: what to know.
 # The props of text that rx.ui's dialog titles and descriptions take and
 # rx's drop.
-_TYPOGRAPHY_PROPS = ("size", "weight", "align", "trim", "color_scheme", "high_contrast")
+_TYPOGRAPHY_PROPS = (
+    "size",
+    "weight",
+    "align",
+    "trim",
+    "truncate",
+    "wrap",
+    "color_scheme",
+    "high_contrast",
+)
 
 _PROP_NOTES: dict[tuple[str, str], str] = {
     **{
@@ -99,6 +108,47 @@ _PROP_NOTES: dict[tuple[str, str], str] = {
             ("alert_dialog.description", "text"),
         )
         for prop in _TYPOGRAPHY_PROPS
+    },
+    **{
+        (component, prop): (
+            f"rx.{component} renders {prop} as an attribute too; "
+            f"rx.ui.{component} declares it, as the name of the group."
+        )
+        for component in (
+            "radio_group",
+            "radio",
+            "checkbox_group",
+            "radio_cards",
+            "checkbox_cards",
+        )
+        for prop in ("aria_label", "aria_labelledby")
+    },
+    **{
+        (component, prop): (
+            f"rx.{component}.root passes {prop} on as a CSS key, which the "
+            f"browser ignores; rx.ui.{component}.root lays its items out by it."
+        )
+        for component in ("radio_group", "radio")
+        for prop in ("direction", "spacing")
+    },
+    **{
+        (component, prop): (
+            f"rx.{component} passes {prop} on as a CSS key, which the browser "
+            f"ignores; rx.ui.{component} takes it as Radix Themes does, so it now "
+            "takes effect."
+        )
+        for component in (
+            "blockquote",
+            "code",
+            "heading",
+            "link",
+            "text",
+            "text.em",
+            "text.quote",
+            "text.span",
+            "text.strong",
+        )
+        for prop in ("truncate", "wrap")
     },
     ("segmented_control", "name"): (
         "rx.segmented_control passes name on as a CSS key, which the browser "
@@ -777,6 +827,12 @@ def _scope_names(node: _Scope) -> tuple[dict[str, set[Any]], set[str]]:
     bindings: dict[str, set[Any]] = {}
 
     def bind(name: str, target: Any = None) -> None:
+        """Record what a name of the scope may be bound to.
+
+        Args:
+            name: The name.
+            target: What it is bound to: ``_MODULE``, ``("from", name)``, or None.
+        """
         bindings.setdefault(name, set()).add(target)
 
     if not isinstance(node, _COMPREHENSIONS):

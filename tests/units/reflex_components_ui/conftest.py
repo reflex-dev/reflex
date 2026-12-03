@@ -5,7 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -116,3 +116,24 @@ def declared_styles() -> Callable[[Any], list[dict[str, Any]]]:
         return found
 
     return declared_styles
+
+
+@pytest.fixture
+def primitive_files() -> Iterator[dict[str, Callable[[], str]]]:
+    """Give a test the files of primitives to itself.
+
+    Yields:
+        What the plugin writes for the primitives the test makes, emptied
+        before it and restored after it, with UI SDK's primitives.
+    """
+    from reflex_components_ui import js
+    from reflex_components_ui.primitive import SDK
+
+    files, made = dict(js.FILES), dict(SDK.made)
+    js.FILES.clear()
+    SDK.made.clear()
+    yield js.FILES
+    js.FILES.clear()
+    js.FILES.update(files)
+    SDK.made.clear()
+    SDK.made.update(made)

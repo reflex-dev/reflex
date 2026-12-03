@@ -12,11 +12,12 @@ from reflex_base.event import Event, get_hydrate_event
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionToken, authorize, is_client_token
+from reflex_base.state.delta import _suppress_delta_recording
+from reflex_base.state.proxy import _forget_tree_lock
+from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import ReflexRuntimeError
 from reflex_base.vars.base import _owner_state
 
-from reflex.istate.delta import _suppress_delta_recording
-from reflex.istate.manager.token import BaseStateToken
 from reflex.state import BaseState, OnLoadInternalState, State, _override_base_method
 
 logger = logging.getLogger(__name__)
@@ -106,6 +107,8 @@ async def _patch_state(
     original_parent_state.substates[state_name] = linked_state
     linked_parent_state = linked_state.parent_state
     linked_state.parent_state = original_parent_state
+    # The linked state is in this client's tree for now.
+    _forget_tree_lock(linked_state)
     try:
         if full_delta:
             linked_cls = type(linked_state)
@@ -128,6 +131,7 @@ async def _patch_state(
     finally:
         original_parent_state.substates[state_name] = original_state
         linked_state.parent_state = linked_parent_state
+        _forget_tree_lock(linked_state)
         # Computed vars reading this state cached the linked state's values:
         # recompute them from the original state it is swapped back for.
         original_cls = type(original_state)
@@ -331,40 +335,36 @@ class SharedStateBaseInternal(State):
         Returns:
             The state that was linked into the tree.
         """
-        from reflex.istate.manager import get_state_manager
-
         holder = self._linked_locks_holder()
         if holder._exit_stack is None or holder._held_locks is None:
             msg = "Cannot link shared state outside of _modify_linked_states context."
             raise ReflexRuntimeError(msg)
 
-        linked_root_state = None
-
+        ctx = EventContext.get()
         # Get the newly linked state and update pointers/delta for subsequent events.
         if token not in holder._held_locks:
             async with holder._held_locks_lock:
                 if token not in holder._held_locks:
-                    linked_root_state = await holder._exit_stack.enter_async_context(
-                        get_state_manager().modify_state(
-                            BaseStateToken(ident=token, cls=type(self))
+                    locked_root: BaseState = (
+                        await holder._exit_stack.enter_async_context(
+                            ctx.modify_state(
+                                BaseStateToken(ident=token, cls=type(self)),
+                                with_links=False,
+                            )
                         )
                     )
                     holder._held_locks.setdefault(token, {})
                     # Set client_token on the linked root so that subsequent get_state
                     # calls when directly modifying a linked token will load the
                     # associated instance.
-                    if (
-                        session := linked_root_state.rx_router_session
-                    ).client_token != token:
+                    if (session := locked_root.rx_router_session).client_token != token:
                         import dataclasses as dc
 
-                        linked_root_state.rx_router_session = dc.replace(
+                        locked_root.rx_router_session = dc.replace(
                             session, client_token=token
                         )
-        if linked_root_state is None:
-            linked_root_state = await get_state_manager().get_state(
-                BaseStateToken(ident=token, cls=type(self))
-            )
+        # Locked in this event, now or earlier.
+        linked_root_state: BaseState = ctx.state_locks.held[token][0]
         linked_state = await linked_root_state.get_state(type(self))
         if not isinstance(linked_state, SharedState):
             msg = f"Linked state for token {token} is not a SharedState."

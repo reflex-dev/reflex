@@ -13,6 +13,7 @@ import reflex as rx
 from reflex_base.components.component import BaseComponent
 from reflex_site_shared.docs.markdown import render_docgen_document
 
+from reflex_docs import sections
 from reflex_docs.pages.docs.metadata import component_title_name, docs_metadata
 
 
@@ -563,7 +564,8 @@ def test_markdown_docs_links_resolve_to_real_routes(routes_fixture):
         bad = [
             link
             for link in _MARKDOWN_DOCS_LINK.findall(prose)
-            if link.removeprefix("/docs").rstrip("/") not in known
+            if not link.startswith(sections.XY_DOCS_URL)
+            and link.removeprefix("/docs").rstrip("/") not in known
         ]
         if bad:
             broken[virtual] = sorted(set(bad))

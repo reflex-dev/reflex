@@ -106,6 +106,7 @@ def get_sidebar_items_frontend():
                 rx_ui.agents,
                 rx_ui.agent_docs,
                 rx_ui.wrapping_ui_sdk,
+                rx_ui.primitives,
             ],
         ),
         create_item(

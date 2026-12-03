@@ -11,7 +11,7 @@ import reflex as rx
 
 ## From an API Route
 
-Give it a URL that answers with JSON. UI SDK's `useAsyncOptions` loads it in the browser. It waits for typing to pause, cancels a request a newer one replaces, keeps the previous results while loading, and asks for the next page at the end of the list. A path is resolved against the backend, so it reaches an [API route](/api-routes/overview/) of the app. The request carries `query` and `page`. The response is a list of options, or `{"items": [...], "hasMore": true}` for one page of several. An option is a string, or a dict with a `value` and a `label`.
+Give it a URL that answers with JSON. UI SDK's `useAsyncOptions` loads it in the browser. It waits for typing to pause, cancels a request a newer one replaces, keeps the previous results while loading, and asks for the next page at the end of the list. A path is resolved against the backend, so it reaches an [API route](/api-routes/overview/) of the app. The request carries `query` and `page`, and a request to the app's own backend carries the browser's session, as the app's uploads do, so a route that checks the session serves it. A whole URL of another origin gets no credentials. The response is a list of options, or `{"items": [...], "hasMore": true}` for one page of several. An option is a string, or a dict with a `value` and a `label`.
 
 ```python
 from fastapi import FastAPI
@@ -52,7 +52,7 @@ app.add_page(index)
 | `load` | In place of a URL, a JavaScript function of the text and `{signal, page}` that returns a Promise of the options. | |
 | `debounce` | How long typing must pause, in milliseconds. | `200` |
 | `query` | The text loaded first. Give the root the same `default_query`. | `""` |
-| `immediate` | Whether the options load as soon as the page does. | `False` |
+| `immediate` | Whether the options load as soon as the page does. On a first visit that load can run before the session is set up, so a route that checks the session refuses it until the user types. | `False` |
 | `min_length` | How many characters the text needs before anything loads. | `0` |
 
 The options' `items` and `status` are Vars, and `set_query` and `load_more` are functions an event trigger takes. Use them on the list they load, which is the only element that holds them.

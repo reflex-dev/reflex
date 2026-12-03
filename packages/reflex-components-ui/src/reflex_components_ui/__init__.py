@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from reflex_base.utils import lazy_loader
 
-_SUBMODULES: set[str] = {"color", "tokens"}
+_SUBMODULES: set[str] = {"color", "js", "primitives", "tokens"}
 
 _SUBMOD_ATTRS: lazy_loader.SubmodAttrsType = {
     "agent": ["Agent"],
@@ -85,6 +85,7 @@ _SUBMOD_ATTRS: lazy_loader.SubmodAttrsType = {
     "components.trigger_menu": ["trigger_menu"],
     "components.waterfall": ["waterfall"],
     "layout.box": ["box"],
+    "primitive": ["Primitive", "core", "define_primitive", "slot"],
     "layout.center": ["center"],
     "layout.container": ["container"],
     "layout.flex": ["flex"],

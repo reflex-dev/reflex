@@ -1,7 +1,7 @@
 """Tests for reflex_components_ui.layout.theme."""
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from pytest_mock import MockerFixture
@@ -510,3 +510,74 @@ def test_under_ui_sdks_look_a_bound_appearance_paints_while_it_is_its_own(
         "background_color": f'({own} ? "var(--ui-background)" : undefined)',
         "color": f'({own} ? "var(--ui-foreground)" : undefined)',
     }
+
+
+def test_the_slot_theme_of_the_app_styles_the_element_around_the_app(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The theme of the app gives the slot "theme" to its own element, as to every theme inside a page."""
+    monkeypatch.setattr(
+        get_config(),
+        "plugins",
+        [UIPlugin(theme=rx.ui.Theme(slots={"theme": {"padding": "3px"}}))],
+    )
+    app: Any = AppTheme.create()
+    style = app._element_styles().style.style
+    assert {key: style[key] for key in ("paddingTop", "paddingLeft")} == {
+        "paddingTop": "3px",
+        "paddingLeft": "3px",
+    }
+
+
+@pytest.mark.parametrize("look", ["radix", "ui-sdk", "none"])
+def test_the_app_theme_declares_its_own_colors_fonts_shadows_and_tokens(
+    monkeypatch: pytest.MonkeyPatch,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+    look: Literal["radix", "ui-sdk", "none"],
+):
+    """The element around the app declares what the theme sets as custom properties, which what it shows over the page inherits."""
+    from reflex_components_ui.themes import theme_properties
+    from reflex_components_ui.ui_sdk_theme import theme_tokens
+
+    theme = rx.ui.Theme(
+        look=look,
+        accent_color="#D9480F",
+        fonts={"body": "Inter"},
+        shadows="none",
+        tokens={"--radius-2": "2px"},
+    )
+    monkeypatch.setattr(get_config(), "plugins", [UIPlugin(theme=theme)])
+    ui_sdk = (
+        theme_tokens("#D9480F", "auto", "medium", "100%", True)
+        if look == "ui-sdk"
+        else {}
+    )
+    painted = {
+        key: ui_sdk.pop(key) for key in ("background_color", "color") if key in ui_sdk
+    }
+    properties = theme_properties(theme, look)
+    # Lowered by its camelCase name, as every property.
+    font = {"fontFamily": properties.pop("font_family")} if look != "radix" else {}
+    assert declared_styles(AppTheme.create()) == [
+        {
+            "position": "relative",
+            "zIndex": 0,
+            "minHeight": {
+                "default": "100vh",
+                "@supports (min-height: 100dvh)": "100dvh",
+            },
+            **ui_sdk,
+            **({"backgroundColor": painted["background_color"]} if painted else {}),
+            **({"color": painted["color"]} if painted else {}),
+            **properties,
+            **font,
+        }
+    ]
+    if look == "ui-sdk":
+        # UI SDK's tokens of the color are its steps, light and dark.
+        assert {
+            key: ui_sdk[key] for key in ("--ui-primary", "--ui-primary-foreground")
+        } == {
+            "--ui-primary": "#d9480f",
+            "--ui-primary-foreground": "#ffffff",
+        }

@@ -41,30 +41,21 @@ def ui_radio_example():
 
 ## Composing the Parts
 
+An item given children is a label around its radio button and its text: a
+press on the text checks it. The root lays its items out by `direction`,
+`"column"` by default, and `spacing`, `"1"` by default, and is named for
+assistive technology by `aria_label`, or by `aria_labelledby` with the id of
+a visible heading.
+
 ```python demo
 rx.ui.radio_group.root(
-    rx.ui.flex(
-        rx.ui.text(
-            rx.ui.flex(rx.ui.radio_group.item(value="default"), "Default", spacing="2"),
-            as_="label",
-            size="2",
-        ),
-        rx.ui.text(
-            rx.ui.flex(
-                rx.ui.radio_group.item(value="comfortable"), "Comfortable", spacing="2"
-            ),
-            as_="label",
-            size="2",
-        ),
-        rx.ui.text(
-            rx.ui.flex(rx.ui.radio_group.item(value="compact"), "Compact", spacing="2"),
-            as_="label",
-            size="2",
-        ),
-        direction="column",
-        spacing="2",
-    ),
+    rx.ui.radio_group.item("Default", value="default"),
+    rx.ui.radio_group.item("Comfortable", value="comfortable"),
+    rx.ui.radio_group.item("Compact", value="compact"),
     default_value="comfortable",
+    direction="column",
+    spacing="2",
+    aria_label="Density",
 )
 ```
 
@@ -77,5 +68,9 @@ rx.ui.radio_cards.root(
     rx.ui.radio_cards.item(rx.ui.text("4-core CPU", weight="bold"), value="3"),
     default_value="1",
     columns=rx.breakpoints(initial="1", sm="3"),
+    aria_label="Processor",
 )
 ```
+
+`aria_label` and `aria_labelledby` name the cards for assistive technology,
+as they name a radio group.

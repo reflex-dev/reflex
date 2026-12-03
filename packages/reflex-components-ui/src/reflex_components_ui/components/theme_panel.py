@@ -20,7 +20,7 @@ from reflex_base.utils.imports import ImportDict
 from reflex_base.vars.base import Var
 from reflex_components_core.el import elements
 
-from reflex_components_ui import _radix_tokens, tokens
+from reflex_components_ui import tokens
 from reflex_components_ui.base import UIComponent, own_scope, scope_ids
 from reflex_components_ui.components._script import listen, script
 from reflex_components_ui.components.button import button
@@ -50,6 +50,7 @@ from reflex_components_ui.themes import (
     LiteralRadius,
     LiteralScaling,
     Theme,
+    auto_gray,
     theme_panel_tables,
 )
 from reflex_components_ui.typography.heading import heading
@@ -862,7 +863,7 @@ class ThemePanel(UIComponent):
         default_open = props.pop("default_open", True)
         plugin = get_plugin(UIPlugin)
         theme = plugin.theme if plugin is not None else Theme()
-        matching = _radix_tokens.MATCHING_GRAY[theme.accent_color]
+        matching = auto_gray(theme.accent_color)
         gray = matching if theme.gray_color == "auto" else theme.gray_color
         tables = theme_panel_tables().classes
         ref = Var(

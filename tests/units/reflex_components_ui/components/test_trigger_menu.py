@@ -4,9 +4,11 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from reflex_base.config import get_config
 from reflex_base.utils.imports import ImportVar
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import StyleError
+from reflex_components_ui.themes import LiteralLook
 
 import reflex as rx
 
@@ -383,3 +385,19 @@ def test_trigger_menu_refuses_a_size_it_does_not_have(ui_plugin: UIPlugin):
     assert str(error.value) == (
         'rx.ui.trigger_menu.input: unknown size "4". The values are "1", "2", "3".'
     )
+
+
+def test_trigger_menu_status_is_hidden_under_every_look(
+    monkeypatch: pytest.MonkeyPatch,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+):
+    """The status is for screen readers alone: no look shows it, none included."""
+
+    def status(look: LiteralLook) -> dict[str, Any]:
+        monkeypatch.setattr(
+            get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(look=look))]
+        )
+        return declared_styles(rx.ui.trigger_menu.status())[0]
+
+    radix = status("radix")
+    assert (status("none"), status("ui-sdk")) == (radix, radix)

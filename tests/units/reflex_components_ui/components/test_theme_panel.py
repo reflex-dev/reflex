@@ -264,3 +264,17 @@ def test_server_render_without_an_appearance_checks_none(ui_plugin: UIPlugin):
     ]
     tooltips = _tooltips(panel)
     assert [tooltips[1], tooltips[-7]] == ["Gray", "Auto (Slate)"]
+
+
+def test_a_color_of_the_apps_own_checks_no_accent(monkeypatch: pytest.MonkeyPatch):
+    """No swatch is the app's own color: none is checked, and "auto" names the gray of its closest scale."""
+    theme = Theme(accent_color="#D9480F")
+    monkeypatch.setattr(get_config(), "plugins", [UIPlugin(theme=theme)])
+    panel = rx.ui.theme_panel()
+    assert _checked(panel) == [
+        ("grayColor", "auto"),
+        ("radius", "medium"),
+        ("scaling", "100%"),
+        ("panelBackground", "translucent"),
+    ]
+    assert _tooltips(panel)[-7] == "Auto (Mauve)"

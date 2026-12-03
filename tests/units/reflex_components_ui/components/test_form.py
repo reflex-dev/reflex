@@ -677,6 +677,7 @@ def test_form_imports_ui_sdk(ui_plugin: UIPlugin):
         pytest.param(lambda: rx.ui.date_picker(name="choice"), id="date_picker"),
         pytest.param(lambda: rx.ui.date_input(name="choice"), id="date_input"),
         pytest.param(lambda: rx.ui.time_input(name="choice"), id="time_input"),
+        pytest.param(lambda: rx.ui.file_input(name="choice"), id="file_input"),
         pytest.param(
             lambda: rx.ui.form.field(rx.ui.form.control(), name="choice"),
             id="field with a control of its own",

@@ -1619,6 +1619,19 @@ def _register_plugin_routes(app: App, plugins: Sequence[Plugin]) -> None:
     app._register_plugin_pages(plugins)
 
 
+def _run_post_frontend_compile(app: App) -> None:
+    """Run the plugins' ``post_frontend_compile`` hooks.
+
+    Call once a compile has built and written the whole frontend (every page,
+    the app root with its wraps, and the initial state), and never on a dry run.
+
+    Args:
+        app: The app that was compiled.
+    """
+    for plugin in app._lifecycle_plugins():
+        plugin.post_frontend_compile(app=app)
+
+
 def _read_stateful_pages_marker() -> list[str] | None:
     """Read the routes that create state classes from a previous compile.
 
@@ -2043,4 +2056,5 @@ def compile_app(
         for output_path, code in output_mapping.items():
             utils.write_file(output_path, code)
 
+    _run_post_frontend_compile(app)
     return True

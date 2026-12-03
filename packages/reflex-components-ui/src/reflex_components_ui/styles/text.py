@@ -10,6 +10,7 @@ from reflex_components_ui.styles.typography import (
     COLOR,
     COLOR_HIGH_CONTRAST,
     SIZE,
+    TEXT_FLOW,
     TRIM,
     WEIGHT,
 )
@@ -28,6 +29,7 @@ TEXT: ComponentStyles = {
         "weight": WEIGHT,
         "align": ALIGN,
         "trim": TRIM,
+        **TEXT_FLOW,
         **COLOR,
         "as_": {
             "label": unchecked({
@@ -70,6 +72,7 @@ def _inline(element: Any, **style: Any) -> ComponentStyles:
             ),
             **style,
         }),
+        "variants": TEXT_FLOW,
     }
 
 

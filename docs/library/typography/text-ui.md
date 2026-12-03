@@ -52,6 +52,32 @@ rx.ui.flex(
 )
 ```
 
+## Truncate and Wrap
+
+`truncate=True` keeps the text to one line and ends it in an ellipsis where it
+overflows. `wrap` sets how it wraps: `"wrap"`, `"nowrap"`, `"pretty"` (no lone
+word on the last line) or `"balance"` (lines of even length), one per
+breakpoint if you like. `rx.ui.heading`, `rx.ui.link`, `rx.ui.code`,
+`rx.ui.blockquote` and the titles and descriptions of dialogs take them too;
+`rx.text` passes both on as CSS keys, which the browser ignores.
+
+```python demo
+rx.ui.flex(
+    rx.ui.text(
+        "A line too long for its box ends in an ellipsis.",
+        truncate=True,
+        max_width="16em",
+    ),
+    rx.ui.text(
+        "A balanced block of text keeps its lines of about the same length.",
+        wrap="balance",
+        max_width="16em",
+    ),
+    direction="column",
+    spacing="2",
+)
+```
+
 ## Inline Elements
 
 ```python demo

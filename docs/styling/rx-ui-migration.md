@@ -163,11 +163,11 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 
 ### alert_dialog.description
 
-- prop `size`, `weight`, `align`, `trim`, `color_scheme`, `high_contrast`: rx.alert_dialog.description declares none of the props of text, so it passes them on as CSS keys, which the browser ignores. rx.ui.alert_dialog.description is text as in Radix Themes and takes them.
+- prop `size`, `weight`, `align`, `trim`, `truncate`, `wrap`, `color_scheme`, `high_contrast`: rx.alert_dialog.description declares none of the props of text, so it passes them on as CSS keys, which the browser ignores. rx.ui.alert_dialog.description is text as in Radix Themes and takes them.
 
 ### alert_dialog.title
 
-- prop `size`, `weight`, `align`, `trim`, `color_scheme`, `high_contrast`: rx.alert_dialog.title declares none of the props of a heading, so it passes them on as CSS keys, which the browser ignores. rx.ui.alert_dialog.title is a heading as in Radix Themes and takes them.
+- prop `size`, `weight`, `align`, `trim`, `truncate`, `wrap`, `color_scheme`, `high_contrast`: rx.alert_dialog.title declares none of the props of a heading, so it passes them on as CSS keys, which the browser ignores. rx.ui.alert_dialog.title is a heading as in Radix Themes and takes them.
 
 ### avatar
 
@@ -176,6 +176,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - behaviour, `rx.ui`, "shows a loaded image and the fallback without JavaScript": UI SDK keeps the image of rx.ui.avatar hidden until it has loaded, which it learns once the page has hydrated: with JavaScript disabled the avatar shows its fallback. rx.avatar shows neither.
 - pixels, size-responsive-large@800: When the size of rx.avatar grows at a breakpoint from one of the four small sizes to a larger one, Radix Themes keeps the smaller letters the small size has for a fallback of two letters. rx.ui.avatar gives the two letters the size they have in an avatar of the larger size alone.
 - style, `font-size`, `line-height`: When the size of rx.avatar grows at a breakpoint from one of the four small sizes to a larger one, Radix Themes keeps the smaller letters the small size has for a fallback of two letters. rx.ui.avatar gives the two letters the size they have in an avatar of the larger size alone.
+
+### blockquote
+
+- prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.blockquote passes them on as CSS keys, which the browser ignores; rx.ui.blockquote takes them as Radix does.
 
 ### button
 
@@ -200,6 +204,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - a11y, *: The checkbox of a checked card of rx.checkbox_cards holds its check as an image without a name. The checkbox of a card of rx.ui.checkbox_cards is one native input: its check is drawn by its styles and is nothing to the accessibility tree.
 - style, `background-color`, `vertical-align`, `overflow-x`, `overflow-y`: The check of rx.checkbox_cards is an icon, an svg element drawn in its color. The check of rx.ui.checkbox_cards is drawn by the checkbox itself: a box of the size and the color of the icon, cut to its shape by a mask. It paints the same.
 
+### checkbox_cards.root
+
+- prop `aria_label`, `aria_labelledby`: rx.checkbox_cards.root renders aria_label and aria_labelledby as attributes without declaring them. rx.ui.checkbox_cards.root declares them, as the name of the group.
+
 ### checkbox_group
 
 - behaviour, `rx`, "checks its items with JavaScript disabled": The items of rx.checkbox_group are buttons that JavaScript turns into checkboxes: until it has run, a click does nothing. The items of rx.ui.checkbox_group are native checkboxes, which a click checks with or without JavaScript.
@@ -209,6 +217,14 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - behaviour, `rx.ui`, "hands over the checked values in the order they were checked in": `on_value_change` of rx.ui.checkbox_group hands over the values of the checked items in the order of the items, whatever the order they were checked in: the group keeps no state of its own and reads its checkboxes. rx.checkbox_group appends each value as it is checked.
 - a11y, *: A checked item of rx.checkbox_group holds its check as an image without a name. An item of rx.ui.checkbox_group is one native input: its check is drawn by its styles and is nothing to the accessibility tree.
 - style, `background-color`, `vertical-align`, `overflow-x`, `overflow-y`: The check of rx.checkbox_group is an icon, an svg element drawn in its color. The check of rx.ui.checkbox_group is drawn by the checkbox itself: a box of the size and the color of the icon, cut to its shape by a mask. It paints the same.
+
+### checkbox_group.root
+
+- prop `aria_label`, `aria_labelledby`: rx.checkbox_group.root renders aria_label and aria_labelledby as attributes without declaring them. rx.ui.checkbox_group.root declares them, as the name of the group.
+
+### code
+
+- prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.code passes them on as CSS keys, which the browser ignores; rx.ui.code takes them as Radix does.
 
 ### color_mode
 
@@ -248,11 +264,11 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 
 ### dialog.description
 
-- prop `size`, `weight`, `align`, `trim`, `color_scheme`, `high_contrast`: rx.dialog.description declares none of the props of text, so it passes them on as CSS keys, which the browser ignores. rx.ui.dialog.description is text as in Radix Themes and takes them.
+- prop `size`, `weight`, `align`, `trim`, `truncate`, `wrap`, `color_scheme`, `high_contrast`: rx.dialog.description declares none of the props of text, so it passes them on as CSS keys, which the browser ignores. rx.ui.dialog.description is text as in Radix Themes and takes them.
 
 ### dialog.title
 
-- prop `size`, `weight`, `align`, `trim`, `color_scheme`, `high_contrast`: rx.dialog.title declares none of the props of a heading, so it passes them on as CSS keys, which the browser ignores. rx.ui.dialog.title is a heading as in Radix Themes and takes them.
+- prop `size`, `weight`, `align`, `trim`, `truncate`, `wrap`, `color_scheme`, `high_contrast`: rx.dialog.title declares none of the props of a heading, so it passes them on as CSS keys, which the browser ignores. rx.ui.dialog.title is a heading as in Radix Themes and takes them.
 
 ### drawer
 
@@ -290,6 +306,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - behaviour, `rx.ui`, "a message outside its field shows for the field it names": A message of rx.ui.form is an error of the field it is in, as UI SDK has it: one given a `name` outside the fields shows only when it is forced, with `force_match`. rx.form shows it with the reasons of the field it names.
 - behaviour, `rx.ui`, "a change forgets the reason, and leaving the control reads it again": Once a submit finds a control of rx.ui.form invalid, UI SDK reads its validity again as its value changes, so its messages follow what is typed: typing into an empty email field says at once that it is not an email. rx.form hides the messages while the value changes, and reads the reason again when the control is left.
 
+### heading
+
+- prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.heading passes them on as CSS keys, which the browser ignores; rx.ui.heading takes them as Radix does.
+
 ### hover_card
 
 - behaviour, `rx.ui`, "Tab does not reach the links inside it": rx.hover_card takes what is inside the card out of the order of Tab: a keyboard user sees the card and cannot reach its links. The card of rx.ui.hover_card comes right after its trigger, so Tab moves into it and through its links, and the card stays open while the focus is inside it.
@@ -301,6 +321,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 
 - prop `focusable_when_disabled`, `pending_announcement`: UI SDK's button adds them: focusable_when_disabled keeps a disabled button in the order of Tab with aria-disabled, so it can hold the focus and host a tooltip that says why, and pending_announcement is what a screen reader hears while a handler that returns a Promise runs. rx.button has neither.
 - behaviour, `rx.ui`, "is a button around an icon in the server render": UI SDK's button says it is disabled with the presence attribute data-disabled="", where rx.icon_button writes data-disabled="true". The styles of rx.ui.icon_button select the attribute, whatever its value.
+
+### link
+
+- prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.link passes them on as CSS keys, which the browser ignores; rx.ui.link takes them as Radix does.
 
 ### popover
 
@@ -316,12 +340,20 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - style, `position`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `max-height`, `max-width`: Radix places a popover with a wrapper element it moves by a transform, and the popover inside it is positioned relatively, with no margins and no bounds of its own. rx.ui.popover is placed itself, in the top layer: fixed, where UI SDK puts it beside its trigger, and no taller than the room UI SDK measures. It is drawn on the same pixels.
 - style, `height`: A popover taller than the page grows past the bottom of the page in rx.popover. rx.ui.popover is no taller than the room the viewport leaves, and scrolls what it holds.
 
+### radio.root
+
+- prop `aria_label`, `aria_labelledby`, `direction`, `spacing`: As for rx.ui.radio_group.root, which rx.ui.radio.root is.
+
 ### radio_cards
 
 - behaviour, `rx`, "checks one card of a group with JavaScript disabled": The cards of rx.radio_cards are buttons that JavaScript turns into radio buttons: until it has run, a click does nothing. A card of rx.ui.radio_cards is a label around a native radio button, which the browser checks with or without JavaScript.
 - behaviour, `rx.ui` in webkit, "the arrow keys go round at the ends of a group": The cards of rx.ui.radio_cards hold native radio buttons, which the arrow keys move through as the browser does it. Safari stops at the first and at the last card of a group, where the other browsers and rx.radio_cards go round to the other end. Every card is reached with the arrow keys in both.
 - behaviour, `rx.ui`, "Enter on a card does not submit its form": The cards of rx.ui.radio_cards hold native inputs, and the browser submits a form when Enter is pressed in one of its inputs, a radio button included. rx.radio_cards swallows the key. Space and the arrow keys check a card in both.
 - a11y, *: A card of rx.ui.radio_cards is a label around a native radio button: what the card holds names the radio button, as in rx.radio_cards, and is also text of the page, as the text of any label is. A card of rx.radio_cards is one button that holds its text.
+
+### radio_cards.root
+
+- prop `aria_label`, `aria_labelledby`: rx.radio_cards.root renders aria_label and aria_labelledby as attributes without declaring them. rx.ui.radio_cards.root declares them, as the name of the group.
 
 ### radio_group
 
@@ -331,6 +363,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - behaviour, `rx` in firefox, "Shift+Tab stops once in a group with nothing checked": In Firefox, Shift+Tab from the checked item of rx.radio_group does not leave the group: the focus comes back to that item. The items of rx.ui.radio_group are native radio buttons, which Shift+Tab leaves in every browser.
 - behaviour, `rx.ui` in webkit, "the arrow keys go round at the ends of a group": The items of rx.ui.radio_group are native radio buttons, which the arrow keys move through as the browser does it. Safari stops at the first and at the last button of a group, where the other browsers and rx.radio_group go round to the other end. Every item is reached with the arrow keys in both.
 - behaviour, `rx.ui`, "Enter on a radio button does not submit its form": The items of rx.ui.radio_group are native inputs, and the browser submits a form when Enter is pressed in one of its inputs, a radio button included. rx.radio_group swallows the key. Space and the arrow keys check an item in both.
+
+### radio_group.root
+
+- prop `aria_label`, `aria_labelledby`, `direction`, `spacing`: rx.radio_group.root renders aria_label and aria_labelledby as attributes without declaring them, and passes direction and spacing on as CSS keys, which the browser ignores. rx.ui.radio_group.root declares the names of the group, and lays its items out by direction and spacing, as rx.radio_group([...]) does.
 
 ### scroll_area
 
@@ -343,7 +379,11 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 
 - behaviour, `rx`, "chooses an item with JavaScript disabled": The items of rx.segmented_control are buttons that JavaScript makes radio buttons: until the page has hydrated, a click does nothing. The items of rx.ui.segmented_control are labels around native radio buttons, which a click chooses before.
 - behaviour, `rx.ui`, "the arrow keys, Home and End move the focus without choosing": The items of rx.ui.segmented_control are labels around native radio buttons, which the arrow keys move through and check as the browser does it; Home and End do nothing there. rx.segmented_control, a group of toggle buttons, moves the focus with the arrow keys without choosing, and goes to the first and the last item with Home and End. Space and a click choose an item in both.
+- behaviour, `rx.ui`, "its items are in the server render": rx.segmented_control writes the text of each item twice, the second copy hidden from assistive technology; rx.ui.segmented_control writes it once, so it is found and read once.
 - a11y, *: An item of rx.ui.segmented_control is a label around a native radio button: what the item holds names the radio button, as in rx.segmented_control, and is also text of the page, as the text of any label is. An item of rx.segmented_control is one button that holds its text.
+- style, `position`, `min-width`, `display`, `width`, `white-space`, `overflow-x`, `overflow-y`, `margin-left`, `margin-right`, `opacity`, `letter-spacing`, `font-weight`, `(element)`: An item of rx.ui.segmented_control shrinks with its control, and writes its text once: a copy that is not seen nor read out, from data-text, gives the item the width of the medium text, as the medium copy of the item of rx.segmented_control does. Its radio button covers the item, to be pressed itself. It paints the same.
+- pixels, *holds-many*: rx.segmented_control keeps the width of its items' text and overflows a narrow container; rx.ui.segmented_control fits it, its items sharing its width and ellipsizing their text.
+- style, `transform`: rx.segmented_control keeps the width of its items' text and overflows a narrow container; rx.ui.segmented_control fits it, its items sharing its width and ellipsizing their text.
 
 ### segmented_control.root
 
@@ -396,12 +436,26 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 
 ### text
 
+- prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.text passes them on as CSS keys, which the browser ignores; rx.ui.text takes them as Radix does.
 - prop `form`, `html_for`: rx.text passes html_for and form on as CSS keys, which the browser ignores, so rx.text(as_="label", html_for=...) names no control. rx.ui.text renders them as the attributes of the label, which names its control: clicking it focuses the control.
 - behaviour, `rx`, "as a label, html_for names its field": rx.text passes html_for on as a CSS key, which the browser ignores, so the label names no field: a click on it moves the focus nowhere. rx.ui.text renders it as the htmlFor attribute of the label.
 
+### text.em
+
+- prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.text.em passes them on as CSS keys, which the browser ignores; rx.ui.text.em takes them as Radix does.
+
+### text.quote
+
+- prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.text.quote passes them on as CSS keys, which the browser ignores; rx.ui.text.quote takes them as Radix does.
+
 ### text.span
 
+- prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.text.span passes them on as CSS keys, which the browser ignores; rx.ui.text.span takes them as Radix does.
 - prop `form`, `html_for`: As for rx.ui.text: rx.text.span passes html_for and form on as CSS keys, which the browser ignores; rx.ui.text.span renders them as attributes when it is a label.
+
+### text.strong
+
+- prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.text.strong passes them on as CSS keys, which the browser ignores; rx.ui.text.strong takes them as Radix does.
 
 ### text_area
 

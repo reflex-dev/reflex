@@ -380,3 +380,12 @@ MENU_SEPARATOR: ComponentStyles = {
 }
 
 MENU_GROUP: ComponentStyles = {"base": {}}
+
+# What a checkbox or radio item keeps under every look: its check shows while
+# it is checked, as the item hands it.
+CHECK_STRUCTURE: ComponentStyles = {
+    "base": unchecked({
+        _CHECK: {"default": "none", "[aria-checked='true']": "inline-flex"},
+    }),
+    "parts": {"indicator": {"base": unchecked({"display": f"var({_CHECK})"})}},
+}

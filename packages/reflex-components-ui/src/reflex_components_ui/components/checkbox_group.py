@@ -14,7 +14,7 @@ from reflex_components_core.core.breakpoints import Responsive
 
 from reflex_components_ui.components._group import (
     GroupInput,
-    GroupRoot,
+    LabelledGroupRoot,
     group_name,
     has_value,
 )
@@ -48,7 +48,7 @@ def checked_values_event(
     )
 
 
-class CheckboxGroupRoot(GroupRoot):
+class CheckboxGroupRoot(LabelledGroupRoot):
     """Root element for a CheckboxGroup component."""
 
     _agent_control: ClassVar[str | None] = "checkbox-group"

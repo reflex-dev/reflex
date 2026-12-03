@@ -126,6 +126,9 @@ def _icon(name: str) -> Component:
 class FileInputRoot(SDKPart):
     """Holds the files someone chooses, drops or pastes, and the rules they are checked by."""
 
+    # A form finds the name this submits under, for a handler that types it.
+    _is_form_control: ClassVar[bool] = True
+
     library = _LIBRARY
 
     tag = "FileInput"
@@ -476,7 +479,10 @@ class FileInputItem(SDKPart):
                 FileInputSize.create(file_size()),
                 FileInputItemRemove.create(),
             )
-        return super().create(state_child(_ITEM, *children), **props)
+        owner = cls._display_name()  # pyright: ignore[reportAttributeAccessIssue]
+        return super().create(
+            state_child(_ITEM, *children, owner=owner, reads="file"), **props
+        )
 
 
 class HighLevelFileInput(FileInputRoot):

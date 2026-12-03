@@ -39,12 +39,14 @@ project's package manager and add `rx.plugins.UIPlugin()` to `plugins` in
    the table of which component does which job.
 2. **Wire state and events**: [references/state-and-events.md](references/state-and-events.md).
 3. **Style it**: [references/styling.md](references/styling.md).
+4. **Build a component rx.ui doesn't ship**, like a knob, a stepper or a
+   rating of your own: [references/new-components.md](references/new-components.md).
 
 Every path ends the same way:
 
-4. **Name every control**: [references/accessibility.md](references/accessibility.md).
-5. **Check the traps**: [references/traps.md](references/traps.md).
-6. **Test it**: [references/testing.md](references/testing.md).
+5. **Name every control**: [references/accessibility.md](references/accessibility.md).
+6. **Check the traps**: [references/traps.md](references/traps.md).
+7. **Test it**: [references/testing.md](references/testing.md).
 
 ## Rules
 
@@ -53,6 +55,18 @@ Every path ends the same way:
   component does: see the table in build-interface.md. `rx.el` elements are
   fine for plain markup; `rx.ui.box`, `rx.ui.flex` and `rx.ui.text` are their
   styled counterparts.
+- **A new component is built in Python, from UI SDK's primitives.** In this
+  order: render a primitive UI SDK already has with parts of your own
+  (`rx.ui.primitives.slider.create_parts(...)`); else define one from UI
+  SDK's behaviours (`rx.ui.define_primitive`, `rx.ui.slot`,
+  `rx.ui.core.create_roving_focus`...); and only for logic that reads better
+  in JavaScript, a module of your own (`rx.ui.js.module("js/knob.js")`), used
+  by the primitive. Never a React component or a `role=` element written by
+  hand for keys, focus, drag or ARIA that UI SDK has.
+- **Icons are `rx.icon`.** `rx.icon("plus")` (Lucide) is rx.ui's icon set, and
+  goes in any rx.ui component: `rx.ui.button(rx.icon("plus"), "Add")`. "Use
+  rx.ui" never means "avoid `rx.icon`", `rx.cond`, `rx.foreach` or `rx.el`.
+  Never draw an icon as hand-written SVG.
 - **Parts nest as the page's Parts table says.** A namespace such as
   `rx.ui.select` has parts (`.root`, `.trigger`, `.content`, `.item`);
   calling the namespace builds the usual composition. Use the parts when you
@@ -82,5 +96,9 @@ Every path ends the same way:
    `StyleError` and prop error at once. Fix them all.
 2. **Write and run the tests** in testing.md: every control by role and name,
    every handler you wired.
-3. **Report** each command you ran with its exit code, and anything the docs
+3. **Check every value per breakpoint.** `md` is 1024px in a prop
+   (`columns=rx.breakpoints(md="3")`) and 62em, 992px, in a style
+   (`padding=rx.breakpoints(md="24px")`): see the table in
+   [references/styling.md](references/styling.md#5-two-breakpoint-scales).
+4. **Report** each command you ran with its exit code, and anything the docs
    got wrong or left out.

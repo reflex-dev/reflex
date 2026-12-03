@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any, ClassVar, TypeVar
 
-from reflex_base.components.component import BaseComponent, Component
+from reflex_base.components.component import BaseComponent, Component, field
 from reflex_base.components.tags import CommonTag
 from reflex_base.vars.base import LiteralVar, Var, VarData
 
@@ -44,6 +44,45 @@ class GroupRoot(UIComponent):
 
     def _bind(self) -> None:
         """Work out what the items of the group are given, before they join."""
+
+
+class LabelledGroupRoot(GroupRoot):
+    """The root of a group that assistive technology names, as a radio group is."""
+
+    aria_label: Var[str] = field(
+        doc="The name of the group for assistive technology, where no visible label names it."
+    )
+
+    aria_labelledby: Var[str] = field(
+        doc="The id of the element whose text names the group, such as its heading."
+    )
+
+    def _exclude_props(self) -> list[str]:
+        """Keep the name off the props: it is rendered under its attributes.
+
+        Returns:
+            The props read as styles, and the name of the group.
+        """
+        return [*super()._exclude_props(), "aria_label", "aria_labelledby"]
+
+    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
+        """Render the group, named as ARIA spells it.
+
+        Args:
+            props: The props to render (if None, then use get_props).
+
+        Returns:
+            The tag, with ``aria-label`` and ``aria-labelledby`` when given.
+        """
+        names = {
+            attribute: value
+            for attribute, value in (
+                ("aria-label", self.aria_label),
+                ("aria-labelledby", self.aria_labelledby),
+            )
+            if value is not None
+        }
+        return super()._render(props).add_props(**names)
 
 
 def group_name(group: GroupRoot, name: Var | None) -> Var | None:

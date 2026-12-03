@@ -16,12 +16,11 @@ from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 
 from reflex_components_ui._ui_sdk_parts import TabsVars
-from reflex_components_ui.base import Part
+from reflex_components_ui.base import Part, current_look
 from reflex_components_ui.components._group import descendants
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
-from reflex_components_ui.styles import ui_sdk
 from reflex_components_ui.styles.tabs import TABS, TABS_CONTENT, TABS_LIST, TABS_TRIGGER
 from reflex_components_ui.themes import LiteralAccentColor
 
@@ -195,8 +194,6 @@ class TabsList(TabsPart):
 class TabsTrigger(TabsPart):
     """The button that activates its associated content."""
 
-    ui_sdk_styles: ClassVar[ComponentStyles | None] = ui_sdk.TABS_TRIGGER
-
     tag = "TabsTab"
 
     styles: ClassVar[ComponentStyles] = TABS_TRIGGER
@@ -220,12 +217,19 @@ class TabsTrigger(TabsPart):
             **props: The properties of the component.
 
         Returns:
-            The TabsTrigger Component: a button around its text, twice.
+            The TabsTrigger Component: a button around its text, twice under
+            Radix's look.
         """
+        inner = Part.create(*children, part="inner", tag="span")
+        if current_look() != "radix":
+            # Only Radix's look holds the trigger's room with a hidden copy.
+            return super().create(inner, **props)
         return super().create(
-            Part.create(*children, part="inner", tag="span"),
-            # Out of the text of the tab, which an agent reads as its label,
-            # as it is out of the accessibility tree by its visibility.
+            inner,
+            # The text in the weight of a selected tab, which keeps the tab as
+            # wide when it is selected. Out of the text of the tab, which an
+            # agent reads as its label, as it is out of the accessibility tree
+            # by its visibility.
             Part.create(
                 *children,
                 part="hidden",

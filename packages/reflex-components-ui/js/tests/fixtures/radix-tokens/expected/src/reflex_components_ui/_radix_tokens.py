@@ -162,6 +162,8 @@ MATCHING_GRAY: dict[str, str] = {
     "red": "slate",
 }
 
+SCALES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {}
+
 DEFAULTS: dict[str, str] = {
     "accent_color": "red",
     "gray_color": "auto",

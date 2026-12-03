@@ -39,6 +39,7 @@ the full list, then pick from this table. Read each picked component's page,
 | A user's image with a fallback                      | `rx.ui.avatar`                                                         |
 | Styled scrolling                                    | `rx.ui.scroll_area`                                                    |
 | Divide content                                      | `rx.ui.separator`                                                      |
+| Show an icon                                        | `rx.icon("name")` (Lucide), in any rx.ui component: never a hand-drawn SVG |
 | Lay out content                                     | `rx.ui.flex`, `rx.ui.vstack`, `rx.ui.hstack`, `rx.ui.grid`, `rx.ui.box`, `rx.ui.center`, `rx.ui.container`, `rx.ui.section`, `rx.ui.spacer`, `rx.ui.aspect_ratio` |
 | Text                                                | `rx.ui.heading`, `rx.ui.text` (`.em`, `.strong`, `.kbd`...), `rx.ui.link`, `rx.ui.code`, `rx.ui.blockquote`, `rx.ui.list` |
 | Theme part of a page                                | `rx.ui.theme`                                                          |

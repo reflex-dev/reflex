@@ -46,7 +46,7 @@ from reflex_components_ui.style import (
     merge,
 )
 from reflex_components_ui.style.emit import Emitted, emit, inline
-from reflex_components_ui.style.lower import EMPTY, suggest
+from reflex_components_ui.style.lower import EMPTY, explains, suggest
 from reflex_components_ui.style.merge import over, spread
 from reflex_components_ui.themes import (
     Theme,
@@ -548,6 +548,9 @@ class UIComponent(Component):
             and not key.startswith(_NOT_A_STYLE)
         ]
         if css:
+            for key in css:
+                if not key.startswith("_") and not explains(key):
+                    _check_not_a_prop(self._display_name(), key)
             written.append({key: kwargs.pop(key) for key in css})
         self._styles: list[Any] = [_combine(written)] if written else []
         if inline is not None:
@@ -571,7 +574,7 @@ class UIComponent(Component):
         radius = self._given_or_default("radius", kwargs) if self._own_radius else None
         self._accent = self._radius = None
         self._take_look(color_scheme, radius)
-        if look == "ui-sdk" and (tokens := self._ui_sdk_tokens(kwargs)) is not None:
+        if (tokens := self._theme_tokens(look, kwargs)) is not None:
             self._styles.insert(0, tokens)
         # Whether a parent with `as_child` renders as this element, and
         # whether this element renders as its only child.
@@ -724,10 +727,13 @@ class UIComponent(Component):
                 0, theme_tokens(accent_color=color_scheme, radius=radius)
             )
 
-    def _ui_sdk_tokens(self, props: Mapping[str, Any]) -> Mapping[str, Any] | None:
-        """Get the tokens of UI SDK an element sets of its options, under UI SDK's look.
+    def _theme_tokens(
+        self, look: str, props: Mapping[str, Any]
+    ) -> Mapping[str, Any] | None:
+        """Get the custom properties an element sets of the options of its theme.
 
         Args:
+            look: The look of the app.
             props: The props the element is created with.
 
         Returns:
@@ -1045,19 +1051,27 @@ class UIComponent(Component):
         return attributes
 
     def _bound(self) -> list[tuple[str, str]]:
-        """Get the props of the values the element is controlled by from state.
+        """Get the props of the values the element is controlled by from the backend state.
+
+        A value of the backend state comes back a round trip after its change,
+        so the element shows what it last reported meanwhile. Client state is
+        back by the next render: a value of it alone is plainly controlled, so
+        a change its handler refuses shows the real value at once.
 
         Returns:
             The props of each value and of the callback that reports a change
-            of it, for each value the element is given from the state with a
-            handler of its change.
+            of it, for each value the element is given from the backend state
+            with a handler of its change.
         """
         bound = []
         for field_name, value_prop, change_prop, trigger in self._controlled:
             if trigger not in self._given_triggers:
                 continue
             value = getattr(self, field_name, None)
-            if isinstance(value, Var) and value._get_all_var_data() is not None:
+            if not isinstance(value, Var):
+                continue
+            var_data = value._get_all_var_data()
+            if var_data is not None and var_data.state:
                 bound.append((value_prop, change_prop))
         return bound
 
@@ -1249,29 +1263,47 @@ _NO_TABLE: ComponentStyles = {}
 # No style for any slot.
 _NO_SLOTS: Mapping[str, Mapping[str, Any]] = types.MappingProxyType({})
 
-# The slots of the theme of the app, once checked, and the theme.
-_app_slots: tuple[Theme | None, Mapping[str, Mapping[str, Any]]] = (None, _NO_SLOTS)
+
+def _check_not_a_prop(name: str, key: str) -> None:
+    """Fail on a keyword that is no CSS property but a prop of other components.
+
+    Without this, the error of the unknown CSS property would suggest the
+    closest property, which a prop has nothing to do with.
+
+    Args:
+        name: The display name of the component given the keyword.
+        key: The keyword.
+
+    Raises:
+        StyleError: If other components of rx.ui take a prop of that name.
+    """
+    # The components an app creates by a name of their own first.
+    owners = sorted(
+        {public for cls, public in _public_names().items() if key in cls.get_fields()},
+        key=lambda public: (public.count("."), public),
+    )
+    if not owners:
+        return
+    if len(owners) == 1:
+        taken = f"{owners[0]} takes it"
+    elif len(owners) <= 3:
+        taken = f"{', '.join(owners[:-1])} and {owners[-1]} take it"
+    else:
+        taken = f"{', '.join(owners[:3])} and {len(owners) - 3} others take it"
+    msg = f'{name}: no prop "{key}", and no CSS property of that name. {taken}.'
+    raise StyleError(msg)
 
 
 def app_slots(theme: Theme | None) -> Mapping[str, Mapping[str, Any]]:
     """Get the style the theme of the app gives each slot.
 
-    The slots are checked the first time a component asks, rather than
-    where the theme is created: that is the configuration of the app, which
-    is read before its components are imported.
-
     Args:
-        theme: The theme of the app.
+        theme: The theme of the app, whose slots it checked when it was made.
 
     Returns:
-        The style of each slot, checked.
+        The style of each slot.
     """
-    global _app_slots
-    if theme is None or not theme.slots:
-        return _NO_SLOTS
-    if _app_slots[0] is not theme:
-        _app_slots = (theme, check_slots("rx.ui.Theme", theme.slots))
-    return _app_slots[1]
+    return _NO_SLOTS if theme is None else theme.slots
 
 
 def part_slot(slot: str, part: str) -> str:
@@ -1440,7 +1472,8 @@ def _join(under: ComponentStyles, over: ComponentStyles) -> ComponentStyles:
         over: The table that wins where both set a property.
 
     Returns:
-        The table of both, with the variants of ``over``.
+        The table of both: the variants of both, those of ``over`` where
+        both have a variant of the same prop.
     """
     parts = dict(under.get("parts", {}))
     for name, part in over.get("parts", {}).items():
@@ -1449,6 +1482,8 @@ def _join(under: ComponentStyles, over: ComponentStyles) -> ComponentStyles:
         **over,
         "base": {**under.get("base", {}), **over.get("base", {})},
     }
+    if "variants" in under:
+        joined["variants"] = {**under["variants"], **over.get("variants", {})}
     if parts:
         joined["parts"] = parts
     return joined

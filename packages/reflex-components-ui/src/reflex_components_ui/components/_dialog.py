@@ -18,7 +18,6 @@ from reflex_components_core.base.fragment import Fragment
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.el import elements
 
-from reflex_components_ui.base import UIComponent
 from reflex_components_ui.components._sdk import (
     PopupContentPart,
     PopupRootPart,
@@ -38,6 +37,7 @@ from reflex_components_ui.typography.base import (
     LiteralTextSize,
     LiteralTextTrim,
     LiteralTextWeight,
+    TextFlow,
 )
 
 # The heading of the first level a title renders as, as in Radix Themes.
@@ -94,7 +94,7 @@ class DialogContentBase(PopupContentPart):
         return Fragment.create(cls._backdrop.create(), content)
 
 
-class _Typography(UIComponent):
+class _Typography(TextFlow):
     """The props of text a title and a description take, as in Radix Themes."""
 
     size: Var[Responsive[LiteralTextSize]] = field(doc='Text size: "1" - "9"')

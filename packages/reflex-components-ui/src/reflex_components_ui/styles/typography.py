@@ -110,6 +110,25 @@ TRIM: dict[str, StyleProps] = {
     "both": {"_before": _TRIM_START, "_after": _TRIM_END},
 }
 
+# How text wraps and whether it is cut off at the end of its one line. A
+# truncated element keeps to one line whatever it wraps by, so the truncate
+# variant comes after the wrap one.
+TEXT_FLOW: dict[str, dict[str, StyleProps]] = {
+    "wrap": {
+        "wrap": {"white_space": "normal"},
+        "nowrap": {"white_space": "nowrap"},
+        "pretty": {"white_space": "normal", "text_wrap": "pretty"},
+        "balance": {"white_space": "normal", "text_wrap": "balance"},
+    },
+    "truncate": {
+        "true": {
+            "overflow": "hidden",
+            "text_overflow": "ellipsis",
+            "white_space": "nowrap",
+        },
+    },
+}
+
 # The color of text with a color of its own, for the variants of
 # `color_scheme` and `high_contrast` and their compound style.
 COLOR: dict[str, dict[str, StyleProps]] = {

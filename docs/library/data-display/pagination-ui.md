@@ -38,7 +38,7 @@ rx.ui.pagination(page_count=10)
 
 ## Controlled
 
-`page` and `on_page_change` keep the page in state. `total` and `page_size` work out the page count from the number of items.
+`page` and `on_page_change` keep the page in state. `total` and `page_size` work out the page count from the number of items. Each number takes a value computed from state as it is, such as `page_count=(State.total + 9) // 10`, with no `.to(int)`.
 
 ```python demo exec
 class UIPaginationState(rx.State):

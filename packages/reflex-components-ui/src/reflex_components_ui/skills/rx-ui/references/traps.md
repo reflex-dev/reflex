@@ -30,7 +30,17 @@ no element.
 A keyword argument that isn't a prop or an event is read as a style, so a
 misspelled prop or an HTML attribute a component doesn't take fails as
 `StyleError: unknown CSS property "title"`. Pass an attribute through
-`custom_attrs={"title": "..."}`, or check the prop's name on the page.
+`custom_attrs={"title": "..."}`, or check the prop's name on the page. A
+prop of other components says so instead:
+`StyleError: rx.ui.text.kbd: no prop "truncate", and no CSS property of that
+name. rx.ui.blockquote, rx.ui.code, rx.ui.heading and 10 others take it.`
+
+## A shadow token set to `none` in your own CSS
+
+Components compose shadow tokens into lists (a radio button's ring, then
+`var(--shadow-1)`), and `none` is no layer of a list: the whole list is
+dropped. An rx.ui style compiles `"--shadow-1": "none"` to `0 0 #0000`; in a
+stylesheet of your own, write `0 0 #0000` yourself.
 
 ## Two breakpoint scales
 

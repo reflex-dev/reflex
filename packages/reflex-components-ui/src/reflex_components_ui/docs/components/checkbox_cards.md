@@ -43,6 +43,8 @@ Root element for a CheckboxCards component.
 
 | Prop | Type | Description |
 | --- | --- | --- |
+| `aria_label` | `str` | The name of the group for assistive technology, where no visible label names it. |
+| `aria_labelledby` | `str` | The id of the element whose text names the group, such as its heading. |
 | `size` | `Responsive["1" \| "2" \| "3"]` | The size of the checkbox cards: "1" \| "2" \| "3" |
 | `variant` | `"classic" \| "surface"` | Variant of button: "classic" \| "surface" \| "soft" |
 | `color_scheme` | `AccentColor` | Override theme color for button |

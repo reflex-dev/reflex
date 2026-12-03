@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from reflex_base.config import get_config
 from reflex_base.utils.imports import ImportVar
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import StyleError
@@ -205,3 +206,24 @@ def test_tabs_refuse_a_size_they_do_not_have(ui_plugin: UIPlugin):
     assert str(error.value) == (
         'rx.ui.tabs.list: unknown size "3". The values are "1", "2".'
     )
+
+
+def test_tabs_trigger_shows_its_text_once_without_radixs_look(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Only Radix's look keeps a copy of the text to hold a trigger's room.
+
+    The copy, in the weight of a selected trigger, keeps the trigger as wide
+    when it is selected, and only Radix's look hides it: with no look, the
+    trigger renders its text once.
+    """
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(look="none"))]
+    )
+    assert rx.ui.tabs.trigger("Mixer", value="mixer").render() == {
+        "name": "UISDKTabsTab",
+        "props": ['value:"mixer"'],
+        "children": [
+            {"name": '"span"', "props": [], "children": [{"contents": '"Mixer"'}]}
+        ],
+    }

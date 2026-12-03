@@ -1,0 +1,275 @@
+"""Tests for reflex_components_ui.js."""
+
+import importlib.util
+import itertools
+from pathlib import Path
+
+import pytest
+from reflex_base.vars.base import Var
+from reflex_components_ui import js
+
+import reflex as rx
+
+
+def test_expressions():
+    """Reading, calling and comparing an expression writes the JavaScript of it."""
+    state, part = js.Expr(_js_expr="state"), js.Expr(_js_expr="part")
+    assert str(part.api.roving.tab_index(state, part)) == (
+        "part.api.roving.tabIndex(state, part)"
+    )
+    assert str(state["to"]) == 'state["to"]'
+    assert (
+        str(js.number(part.key) <= state.value) == "(Number(part.key) <= state.value)"
+    )
+    assert str((state.a == 1) & ~state.b | (state.c != "x")) == (
+        '(((state.a === 1) && !state.b) || (state.c !== "x"))'
+    )
+    assert str(state.a + 1 - state.b) == "((state.a + 1) - state.b)"
+    assert str((state.a < 1) & (state.a > 0) & (state.a >= 0)) == (
+        "(((state.a < 1) && (state.a > 0)) && (state.a >= 0))"
+    )
+    assert str(state.a * 2 / state.b % 3) == "(((state.a * 2) / state.b) % 3)"
+    assert str(1 + state.a) == "(1 + state.a)"
+    assert str(100 - state.a) == "(100 - state.a)"
+    assert str(2.7 * state.a) == "(2.7 * state.a)"
+    assert str(1 / state.a) == "(1 / state.a)"
+    assert str(-state.a) == "(-state.a)"
+    assert str(js.cond(state.on, "")) == '(state.on ? "" : undefined)'
+    assert str(js.coalesce(state.value, state.default_value, 0)) == (
+        "(state.value ?? state.defaultValue ?? 0)"
+    )
+    assert str(js.string(state.on)) == "String(state.on)"
+    assert str(js.raw("new Date()")) == "new Date()"
+    assert hash(state.on) == hash("state.on")
+
+
+def test_values():
+    """A Python value is written as JavaScript, a key in snake case in camel case."""
+    assert js.to_js({
+        "default_value": None,
+        "aria-checked": True,
+        "list": [1, 2.5, "x", False],
+        "empty": {},
+        "var": Var(_js_expr="x"),
+    }) == (
+        '{ defaultValue: null, "aria-checked": true, list: [1, 2.5, "x", false], '
+        "empty: {}, var: x }"
+    )
+    with pytest.raises(js.JSError) as error:
+        js.to_js({1, 2})
+    assert str(error.value) == "Cannot write set {1, 2} as JavaScript."
+
+
+def test_call():
+    """Keyword arguments of a call are one more argument, an object."""
+    change = js.Expr(_js_expr="change")
+    assert str(change("value", 3, reason="item-press", event=None)) == (
+        'change("value", 3, { reason: "item-press", event: null })'
+    )
+    assert str(change()) == "change()"
+
+
+def test_function():
+    """A Python function is called once and written as an arrow function."""
+    core = js.Module("@ui-sdk/core")
+
+    def api(context):
+        change = js.const("change", core.create_change(context))
+        return {"rate": lambda value, event: change("value", value, event=event)}
+
+    function = js.function(api)
+    assert str(function) == (
+        "(context) => { const change = createChange(context); "
+        'return { rate: (value, event) => (change("value", value, { event: event })) }; }'
+    )
+    assert js.imports_of(function) == {"@ui-sdk/core": ["createChange"]}
+    assert str(js.function(lambda: {"a": 1})) == "() => ({ a: 1 })"
+    assert str(js.function(lambda: None)) == "() => {}"
+    assert js.imports_of(js.function(lambda: 1)) == {}
+
+
+def test_statements():
+    """A function longer than one expression: statements, branches and early returns.
+
+    This is UI SDK's "Add a Key": a number key picks its star, any other key
+    goes on to roving focus.
+    """
+    core = js.Module("@ui-sdk/core")
+
+    def keydown(event, el):
+        roving, change = js.Expr(_js_expr="roving"), js.Expr(_js_expr="change")
+        modified = js.const("modified", event.ctrl_key | event.meta_key | event.alt_key)
+        star = js.const(
+            "star",
+            js.cond(
+                modified,
+                js.undefined,
+                roving.items().find(lambda item: item.key == event.key),
+            ),
+        )
+
+        def jump():
+            js.do(
+                event.prevent_default(),
+                roving.focus(star.key),
+                change("value", js.number(star.key), reason="list-navigation"),
+            )
+            return js.undefined
+
+        js.if_(star, jump)
+        moved = js.const("moved", roving.keydown(event, el))
+        js.if_(
+            moved,
+            lambda: js.do(core.announce("moved")),
+            lambda: js.do(core.announce("stayed")),
+        )
+
+    function = js.function(keydown)
+    assert str(function) == (
+        "(event, el) => { "
+        "const modified = ((event.ctrlKey || event.metaKey) || event.altKey); "
+        "const star = (modified ? undefined : "
+        "roving.items().find((item) => ((item.key === event.key)))); "
+        "if (star) { event.preventDefault(); roving.focus(star.key); "
+        'change("value", Number(star.key), { reason: "list-navigation" }); '
+        "return undefined; } "
+        "const moved = roving.keydown(event, el); "
+        'if (moved) { announce("moved"); } else { announce("stayed"); } }'
+    )
+    assert js.imports_of(function) == {"@ui-sdk/core": ["announce"]}
+    assert str(js.function(lambda x: js.do(x.focus()))) == "(x) => { x.focus(); }"
+
+
+def test_statement_errors():
+    """A statement outside a function being written, or a name declared twice, is an error."""
+    with pytest.raises(js.JSError) as error:
+        js.function(lambda *args: args)
+    assert str(error.value) == (
+        "test_statement_errors.<locals>.<lambda>: parameter args must be "
+        "positional: a JavaScript function takes its arguments in order."
+    )
+    for statement, name in (
+        (lambda: js.const("x", 1), "js.const('x')"),
+        (lambda: js.do(1), "js.do"),
+        (lambda: js.if_(1, lambda: None), "js.if_"),
+    ):
+        with pytest.raises(js.JSError) as error:
+            statement()
+        assert str(error.value) == (
+            f"{name}: a statement belongs to a function of a primitive."
+        )
+
+    def twice():
+        js.const("x", 1)
+        return js.const("x", 2)
+
+    with pytest.raises(js.JSError) as error:
+        js.function(twice)
+    assert str(error.value) == "js.const('x'): the function declares x already."
+
+    def branches():
+        js.const("x", 1)
+        js.if_(True, lambda: js.const("x", 2))
+
+    # A branch is a block of its own, which may declare a name again.
+    assert str(js.function(branches)) == (
+        "() => { const x = 1; if (true) { const x = 2; return x; } }"
+    )
+
+
+def test_module():
+    """An export of a module is imported where it is used, by its name in camel case."""
+    module = js.Module("@ui-sdk/core")
+    assert js.imports_of(module.create_change(module.definePrimitive)) == {
+        "@ui-sdk/core": ["createChange", "definePrimitive"]
+    }
+    assert str(module.entry("number").step_by) == "stepBy"
+    assert js.imports_of(module.entry("number").step_by) == {
+        "@ui-sdk/core/number": ["stepBy"]
+    }
+    with pytest.raises(AttributeError):
+        module._private
+    with pytest.raises(AttributeError):
+        js.undefined._private
+
+
+def test_app_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A module of the app is linked with the modules beside it, and read by its exports."""
+    package = tmp_path / "dj"
+    (package / "js" / "lib").mkdir(parents=True)
+    (package / "js" / "knob.js").write_text(
+        'import { decibels } from "./lib/format.js";\n'
+        "export const gainText = (value) => decibels(value);\n"
+    )
+    (package / "js" / "lib" / "format.js").write_text(
+        "export const decibels = (value) => `${value} dB`;\n"
+    )
+    (package / "components.py").write_text(
+        "import reflex as rx\n\nKNOB = rx.ui.js.module('js/knob.js')\n"
+    )
+    app = tmp_path / "app"
+    app.mkdir()
+    monkeypatch.chdir(app)
+    spec = importlib.util.spec_from_file_location(
+        "dj.components", package / "components.py"
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    loaded = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loaded)
+
+    specifier = "$/public/external/dj/components/js/knob.js"
+    assert js.Module(specifier) == loaded.KNOB
+    assert js.imports_of(loaded.KNOB.gain_text) == {specifier: ["gainText"]}
+    linked = app / "assets" / "external" / "dj" / "components"
+    assert sorted(
+        path.relative_to(linked).as_posix()
+        for path in linked.rglob("*")
+        if path.is_file()
+    ) == ["js/knob.js", "js/lib/format.js"]
+
+
+def test_once(monkeypatch: pytest.MonkeyPatch):
+    """A value made once per element is a state of React, each with a name of its own.
+
+    A value made from another declares it first, and a page that reads either
+    imports what they are made of at the version rx.ui pins.
+    """
+    monkeypatch.setattr(js, "_ONCE", itertools.count(1))
+    slider = rx.ui.core.entry("slider")
+    controller = js.once(slider.create_slider_controller())
+
+    def wheel(el):
+        listener = js.const(
+            "listener",
+            lambda event: js.do(controller.set_value(3, reason="wheel")),
+        )
+        js.do(el.add_event_listener("wheel", listener, passive=False))
+        return lambda: js.do(el.remove_event_listener("wheel", listener))
+
+    ref = js.once(wheel)
+    assert str(controller) == "rx_once_1"
+    assert str(ref) == "rx_once_2"
+    data = ref._get_all_var_data()
+    assert data is not None
+    assert list(data.hooks) == [
+        "const [rx_once_1] = useState(() => createSliderController());",
+        (
+            "const [rx_once_2] = useState(() => (el) => { "
+            'const listener = (event) => { rx_once_1.setValue(3, { reason: "wheel" }); }; '
+            'el.addEventListener("wheel", listener, { passive: false }); '
+            'return () => { el.removeEventListener("wheel", listener); }; });'
+        ),
+    ]
+    assert {
+        specifier: sorted(str(tag.tag) for tag in tags)
+        for specifier, tags in data.imports
+    } == {
+        "@ui-sdk/core@0.1.0-beta.17/slider": ["createSliderController"],
+        "react": ["useState"],
+    }
+    # A module of a primitive imports it as installed.
+    assert js.imports_of(ref) == {
+        "@ui-sdk/core/slider": ["createSliderController"],
+        "react": ["useState"],
+    }

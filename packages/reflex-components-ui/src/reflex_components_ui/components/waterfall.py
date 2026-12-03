@@ -29,6 +29,7 @@ from reflex_components_ui.components.select import (
 from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.waterfall import (
+    INDICATOR_STRUCTURE,
     WATERFALL,
     WATERFALL_AXIS,
     WATERFALL_BAR,
@@ -253,6 +254,8 @@ class WaterfallIndicator(WaterfallPart):
     tag = "WaterfallIndicator"
 
     styles: ClassVar[ComponentStyles] = WATERFALL_INDICATOR
+
+    _structure: ClassVar[ComponentStyles | None] = INDICATOR_STRUCTURE
 
     @classmethod
     def create(cls, *children: Any, **props: Any) -> Component:
