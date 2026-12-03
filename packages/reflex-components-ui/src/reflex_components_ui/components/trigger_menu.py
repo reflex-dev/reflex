@@ -16,19 +16,14 @@ from typing import Any, ClassVar, Literal
 from reflex_base.components.component import Component, ComponentNamespace, field
 from reflex_base.components.tags import CommonTag
 from reflex_base.event import EventHandler, passthrough_event_spec
-from reflex_base.vars.base import Var, VarData
+from reflex_base.vars.base import Var
 from reflex_base.vars.object import ObjectVar
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.el import elements
 
 from reflex_components_ui.components._group import descendants
 from reflex_components_ui.components._menu import MenuContent, MenuItemPart
-from reflex_components_ui.components._sdk import (
-    COLLISION_PADDING,
-    SDKPart,
-    element,
-    entry,
-)
+from reflex_components_ui.components._sdk import COLLISION_PADDING, SDKPart, entry
 from reflex_components_ui.components.menubar import dismiss_attempt
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.menu import (
@@ -315,7 +310,7 @@ class TriggerMenuContent(MenuContent):
     )
 
     def _post_init(self, *args, **kwargs):
-        """Initialize the content, and give the items its lists render its look.
+        """Initialize the content, and give its lists its look.
 
         Args:
             *args: Args to initialize the component.
@@ -323,8 +318,7 @@ class TriggerMenuContent(MenuContent):
         """
         super()._post_init(*args, **kwargs)
         for found in descendants(self, TriggerMenuList, TriggerMenuContent):
-            if found._template is not None:
-                found._template._join(self)  # pyright: ignore[reportAttributeAccessIssue]
+            found._join(self)
 
 
 class TriggerMenuItem(MenuItemPart):
@@ -356,7 +350,7 @@ class TriggerMenuItem(MenuItemPart):
 
 
 class TriggerMenuList(SDKPart):
-    """The listbox. Without children, it renders the current trigger's items, filtered."""
+    """The listbox. Without children, UI SDK renders the current trigger's items, filtered."""
 
     library = _LIBRARY
 
@@ -364,57 +358,43 @@ class TriggerMenuList(SDKPart):
 
     styles: ClassVar[ComponentStyles] = TRIGGER_MENU_LIST
 
-    @classmethod
-    def create(cls, *children: Any, **props: Any) -> Component:
-        """Create the list, which renders the data items of a trigger without children.
-
-        Args:
-            *children: The items, or nothing for the data items.
-            **props: The properties of the list.
-
-        Returns:
-            The list.
-        """
-        if children:
-            return super().create(*children, **props)
-        # Each data item UI SDK hands the list, as an item of rx.ui: plain
-        # strings are their own value and label, and the items of a group
-        # are listed in it.
-        value, label = (
-            Var("item.value", _var_type=str),
-            Var("item.label", _var_type=str),
-        )
-        template = TriggerMenuItem.create(
-            label,
-            key=value,
-            value=value,
-            label=label,
-            disabled=Var("item.disabled", _var_type=bool),
-        )
-        rendered = element(template)
-        render = Var(
-            "((state) => (state.items ?? [])"
-            ".flatMap((entry) => entry?.items ?? [entry])"
-            '.filter((entry) => entry?.type !== "separator")'
-            '.map((entry) => (typeof entry === "string" ? '
-            "{ value: entry, label: entry } : entry))"
-            f".map((item) => {rendered!s}))",
-            _var_data=VarData.merge(rendered._get_all_var_data()),
-        )
-        component = super().create(render, **props)
-        component._template = template  # pyright: ignore[reportAttributeAccessIssue]
-        return component
-
     def _post_init(self, *args, **kwargs):
-        """Initialize the list, as one whose items are written in it.
+        """Initialize the list, as one outside a menu.
 
         Args:
             *args: Args to initialize the component.
             **kwargs: Kwargs to initialize the component.
         """
-        # The item each data item renders as, which the content gives its look.
-        self._template: TriggerMenuItem | None = None
+        # The look of the content the list is in, which its content hands it:
+        # the highlight of the items UI SDK renders reads it.
+        self._variant: Any = None
+        self._contrast: Any = None
         super()._post_init(*args, **kwargs)
+
+    def _join(self, content: TriggerMenuContent) -> None:
+        """Take the look of the content the list is in.
+
+        Args:
+            content: The content.
+        """
+        self._variant, self._contrast = content._look  # pyright: ignore[reportAttributeAccessIssue]
+        self._merge_styles()  # pyright: ignore[reportAttributeAccessIssue]
+
+    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
+        """Render the list, which says so when UI SDK renders its items.
+
+        Args:
+            props: The props to render (if None, then use get_props).
+
+        Returns:
+            The tag: without children, it carries ``data-rx-trigger-menu-list``,
+            which the rules of base.css give the items, groups and separators
+            UI SDK renders the look of a menu.
+        """
+        tag = super()._render(props)
+        if self.children:
+            return tag
+        return tag.add_props(**{"data-rx-trigger-menu-list": True})
 
 
 class TriggerMenuItemIcon(SDKPart):
