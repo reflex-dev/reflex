@@ -2053,3 +2053,19 @@ def test_shorthand_that_applies_everywhere_stays_after_its_longhands():
     # A style in which nothing moves is not copied.
     conditional = {"padding": {":hover": "var(--space)"}, "padding_left": "1px"}
     assert list(lower("rx.ui.box", conditional).style) == ["padding", "paddingLeft"]
+
+
+def test_a_shadow_token_set_to_none_stays_a_layer_of_the_lists_it_is_in():
+    """A component composes a shadow token into a list, which "none" would void."""
+    assert lower(
+        "rx.ui.box",
+        {
+            "--shadow-1": "none",
+            "--shadow-6": {"default": " None ", ":hover": "0 1px red"},
+            "--shadow-7": "none",
+        },
+    ) == Lowered({
+        "--shadow-1": "0 0 #0000",
+        "--shadow-6": {"default": "0 0 #0000", ":hover": "0 1px red"},
+        "--shadow-7": "none",
+    })

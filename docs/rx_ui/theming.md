@@ -232,6 +232,19 @@ gray and the focus colors are defined wherever a theme is, which in an app with
 `tokens.scale` or `rx.color` are defined by a module that the page imports only
 when a style uses them.
 
+### A shadow token is one layer of a list
+
+Components compose the shadow tokens into lists of shadows: a radio button
+draws its ring and then `var(--shadow-1)`. `none` is no layer of a list, so a
+shadow token set to `none` would void the whole list, ring and all. To take a
+shadow away, set its token to a shadow that draws nothing, `0 0 #0000`. An
+rx.ui style that sets a shadow token to `"none"` is compiled to that value; a
+stylesheet of your own is not.
+
+```python
+rx.ui.theme(content, style={"--shadow-1": "none"})  # compiled to "0 0 #0000"
+```
+
 ```python demo
 rx.ui.grid(
     *[
