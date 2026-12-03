@@ -567,8 +567,8 @@ class EventProcessor:
         token: str,
         event: Event,
         ev_ctx: EventContext | None = None,
-        request_id: str | None = None,
         *,
+        request_id: str | None = None,
         session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
     ) -> EventFuture:
         """Enqueue an event to be processed.

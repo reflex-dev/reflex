@@ -375,8 +375,8 @@ class EventContext(BaseContext):
         self,
         token: str | None = None,
         router_data: dict[str, Any] | None = None,
-        request_id: str | None = None,
         *,
+        request_id: str | None = None,
         session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
     ) -> EventContext:
         """Return a new EventContext with the specified fields replaced.
