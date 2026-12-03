@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from reflex_base.components.component import NoSSRComponent, field
 from reflex_base.components.tags import CommonTag
-from reflex_base.utils import format, types
+from reflex_base.utils import types
 from reflex_base.utils.imports import ImportDict
 from reflex_base.utils.serializers import serialize
 from reflex_base.vars.base import LiteralVar, Var, is_computed_var
@@ -33,6 +32,9 @@ _MUTED_TEXT = "var(--gray-11, #6b7280)"
 _HOVER = "var(--gray-3, #f7f7f7)"
 
 _THEME_STYLE = {
+    # Sizing props such as height land on the wrapping div; scroll inside it
+    # rather than spill over the content below.
+    "overflow": "auto",
     "& .gridjs-container": {"color": "var(--gray-12, #000)"},
     "& .gridjs-wrapper": {"border_color": _BORDER},
     "& .gridjs-footer": {"background_color": _BACKGROUND, "border_color": _BORDER},
@@ -199,21 +201,17 @@ class DataTable(Gridjs):
 
         Returns:
             The dynamic import for the datatable component.
-
-        Raises:
-            ValueError: If the library is not set.
         """
-        import_name = self._get_import_name()
-        if import_name is None:
-            msg = "Undefined library for NoSSRComponent"
-            raise ValueError(msg)
-        name = self.alias or self.tag
         return (
-            f"const {name} = ClientSide(() => "
-            f"import('{format.format_library_name(import_name)}').then((mod) => "
-            f"(({{ className, gridClassName, ...props }}) => jsx('div', {{ className }}, "
-            f"jsx(mod.{self.tag}, gridClassName === undefined ? props : "
-            f"{{ ...props, className: gridClassName }})))), {json.dumps(name)})"
+            super()
+            ._get_dynamic_imports()
+            .replace(
+                f"(mod) => mod.{self.tag}",
+                "(mod) => ({ className, gridClassName, ...props }) => "
+                f"jsx('div', {{ className }}, jsx(mod.{self.tag}, "
+                "gridClassName === undefined ? props : "
+                "{ ...props, className: gridClassName }))",
+            )
         )
 
     def _render(self) -> CommonTag:

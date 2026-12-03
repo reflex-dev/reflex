@@ -142,9 +142,9 @@ def test_grid_is_wrapped_in_a_div_that_takes_the_class_name():
     table = DataTable.create(data=[["a", 1]], columns=["x", "y"])
     assert table._get_dynamic_imports() == (
         "const DataTableGrid = ClientSide(() => import('gridjs-react').then("
-        "(mod) => (({ className, gridClassName, ...props }) => jsx('div', "
+        "(mod) => ({ className, gridClassName, ...props }) => jsx('div', "
         "{ className }, jsx(mod.Grid, gridClassName === undefined ? props : "
-        '{ ...props, className: gridClassName })))), "DataTableGrid")'
+        '{ ...props, className: gridClassName }))), "DataTableGrid")'
     )
 
 
@@ -155,9 +155,21 @@ def test_dict_class_name_is_passed_to_grid_js():
     table = DataTable.create(
         data=[["a", 1]], columns=["x", "y"], class_name={"table": "my-table"}
     )
-    props = table.render()["props"]
-    assert 'gridClassName:({ ["table"] : "my-table" })' in props
-    assert not any(p.startswith("className") for p in props)
+    assert table.render()["props"] == [
+        'columns:["x", "y"]',
+        'data:[["a", 1]]',
+        'gridClassName:({ ["table"] : "my-table" })',
+    ]
+
+
+def test_sized_table_scrolls_inside_its_wrapper():
+    """A height passed to the table sizes the wrapping div, so the grid scrolls
+    inside it instead of spilling over the content below.
+    """
+    table = DataTable.create(data=[["a", 1]], columns=["x", "y"], height="260px")
+    style = table._add_style_recursive({}).style
+    assert str(style["height"]) == '"260px"'
+    assert str(style["overflow"]) == '"auto"'
 
 
 def test_default_style_uses_theme_colors():
