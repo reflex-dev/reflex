@@ -171,17 +171,23 @@ def test_knob_and_crossfader_by_keyboard_and_drag(
     open_controller(page, dj_url)
     page.mouse.click(720, 5)
     high = page.get_by_role("slider", name="Channel 1 high")
+    face = page.locator('[data-param="1.hi"] .knob')
+
+    def expect_high(value: int):
+        expect(high).to_have_value(str(value))
+        assert state(page)["params"]["1.hi"] == value
+        wait_for(
+            page,
+            "(s, db) => Math.abs(s.decks[0].graph.highDb - db) < 0.05",
+            eq_db(value),
+        )
 
     high.focus()
     page.keyboard.press("ArrowDown")
     page.keyboard.press("PageDown")
-    expect(high).to_have_attribute("aria-valuenow", "39")
-    assert state(page)["params"]["1.hi"] == 39
-    wait_for(
-        page, "(s, db) => Math.abs(s.decks[0].graph.highDb - db) < 0.05", eq_db(39)
-    )
+    expect_high(39)
 
-    box = high.bounding_box()
+    box = face.bounding_box()
     assert box is not None
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
     page.mouse.move(x, y)
@@ -189,11 +195,25 @@ def test_knob_and_crossfader_by_keyboard_and_drag(
     page.mouse.move(x, y - 60, steps=6)
     page.mouse.up()
     # 200px is the whole sweep: 60px up turns it 30 of 100.
-    expect(high).to_have_attribute("aria-valuenow", "69")
-    assert state(page)["params"]["1.hi"] == 69
-    wait_for(
-        page, "(s, db) => Math.abs(s.decks[0].graph.highDb - db) < 0.05", eq_db(69)
-    )
+    expect_high(69)
+
+    # A wheel notch is a fiftieth of the range, 2; UI SDK's steps first move a
+    # value off their grid onto it, so 69 goes to 70. With Shift, a tenth.
+    page.mouse.move(x, y)
+    page.mouse.wheel(0, -100)
+    expect_high(70)
+    page.mouse.wheel(0, -100)
+    expect_high(72)
+    page.keyboard.down("Shift")
+    page.mouse.wheel(0, 100)
+    page.keyboard.up("Shift")
+    expect_high(62)
+    # The wheel steps commit nothing on their own: the engine reports them once they settle.
+    page.wait_for_timeout(800)
+
+    # A double click puts it back to the center.
+    face.dblclick()
+    expect_high(50)
 
     crossfader = page.get_by_role("slider", name="Crossfader")
     page.mouse.click(720, 5)
@@ -241,3 +261,37 @@ def test_hot_cue_shortcut_jumps_back(page: Page, dj_url: str, console: list[str]
     after = state(page)["decks"][0]
     assert after["playing"] is True
     assert 0 <= after["position"] - cue < 0.25
+
+
+def test_refused_toggles_show_the_real_state_at_once(
+    page: Page, dj_url: str, console: list[str]
+):
+    """Shift+SYNC and Shift+KEY LOCK refuse what the toggle asks: it shows the truth at once."""
+    open_controller(page, dj_url)
+    sync = page.get_by_role("button", name="Deck 2 sync")
+    key_lock = page.get_by_role("button", name="Deck 1 key lock")
+
+    page.keyboard.down("Shift")
+    sync.click()
+    # Shift turns sync off: the toggle asked for on, and stays off.
+    expect(sync).to_have_attribute("aria-pressed", "false", timeout=300)
+    key_lock.click()
+    # Shift changes the tempo range instead: key lock stays off.
+    expect(key_lock).to_have_attribute("aria-pressed", "false", timeout=300)
+    page.keyboard.up("Shift")
+    after = state(page)["decks"]
+    assert after[1]["synced"] is False
+    assert after[0]["keylock"] is False
+    assert after[0]["range"] == 16
+    expect(
+        page.get_by_label("Deck 1 display").locator(".display-pill em")
+    ).to_have_text("±16")
+
+    sync.click()
+    expect(sync).to_have_attribute("aria-pressed", "true")
+    assert state(page)["decks"][1]["synced"] is True
+    page.keyboard.down("Shift")
+    sync.click()
+    expect(sync).to_have_attribute("aria-pressed", "false", timeout=300)
+    page.keyboard.up("Shift")
+    assert state(page)["decks"][1]["synced"] is False

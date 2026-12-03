@@ -22,9 +22,15 @@ are reported when a control is let go. Three demo tracks of about 80 s each (112
 Visually it is very close to the reference at 1440×900 and 390×844 (see
 `screenshots/compare-*.png`). The stage scales with the same formula as the reference. A
 Playwright test (`tests/test_dj.py`) runs against the production build. It covers loading,
-playing, a knob and the crossfader by keyboard and by drag (with the audio graph checked
-through `window.__dj.state()`), and a hot cue jump, and it requires a console with no
-errors or warnings.
+playing, a knob by keyboard, drag, wheel, Shift+wheel and double-click, the crossfader by
+keyboard and by drag (with the audio graph checked through `window.__dj.state()`), a hot
+cue jump, and Shift+SYNC and Shift+KEY LOCK showing the real state at once. It requires a
+console with no errors or warnings.
+
+**Update, after merging the rx.ui PR (`ccr-5792db6b-a8cwgd`).** The branch now carries the
+rx.ui fixes this report asked for, so two workarounds are gone. The knobs are rebuilt in
+Python on UI SDK's slider with `rx.ui.primitives`, and `js/knob.jsx` is deleted. See
+"The knob on rx.ui primitives" below, and `screenshots/knobs-before-after.png`.
 
 To run it, from `showcase/dj/`: `uv run reflex run`. For a production build,
 `uv run reflex export --frontend-only --no-zip`. For the tests, from the repo root:
@@ -50,7 +56,7 @@ To run it, from `showcase/dj/`: `uv run reflex run`. For a production build,
 | Pad modes and pads (Hot cue, Auto loop, Manual loop, Sampler) | Matched | Hot cue: set, jump, preview while held when paused, Shift deletes, Shift+HOT CUE gives bank 5–8. Auto loop: 1/2/4/8 beats, quantized, Shift+AUTO LOOP gives roll. Manual: In, Out, Reloop, ½× (Shift doubles). Sampler: two banks of four synthesized one-shots. |
 | Shift+MANUAL LOOP "Hotloop" | Missing | Printed but does nothing. |
 | Transport (Play, Cue, Sync, Shift) | Matched | CUE follows CDJ behaviour: set when paused, preview while held, return on release. Shift+CUE goes to the start. SYNC matches tempo and phase, and the synced deck follows the other deck's tempo. Shift+SYNC turns it off. The play tag shows an icon where the reference prints "▷ / ⏸". |
-| Mixer knobs (HI/MID/LOW/FILTER, master, headphones mix/level, browse) | Matched | Drag, wheel and keyboard work, and double-click resets. EQ ranges from a kill to +6 dB. The filter is LPF left of center and HPF right of it, with a dead zone. |
+| Mixer knobs (HI/MID/LOW/FILTER, master, headphones mix/level, browse) | Matched | Drag (200 screen px end to end, as on the reference), wheel (Shift for large steps), keyboard and double-click reset all work. Shift for a finer drag, which the hand-written knob had, is gone: the slider has no such mode. EQ ranges from a kill to +6 dB. The filter is LPF left of center and HPF right of it, with a dead zone. |
 | Channel faders, CUE buttons, Ch fader start | Matched | Holding Shift while raising a fader from 0 starts the deck. |
 | Crossfader, filter fade | Matched | The curve is constant power with both decks at full in the center. With filter fade on, the deck being faded out gets a high-pass. |
 | Browse/Load/FX/Back/Panel row | Matched | |
@@ -66,13 +72,13 @@ showcase/dj/
   rxconfig.py        UIPlugin(theme=rx.ui.Theme(look="none", appearance="dark"))
   dj/dj.py           the page, composed from rx.ui and rx.el
   dj/state.py        DJState: library, deck_ids, params, deck_settings
-  dj/components.py   SDKComponent wrappers (Knob, JogWheel), React wrappers
+  dj/components.py   SDKComponent wrapper (JogWheel), React wrappers
                      (DeckLive, Stage, Bridge), engine(), client-state helpers
+  dj/knob.py         the knobs: rx.ui.primitives.slider parts, drawn as a dial
   dj/js/engine.js    the audio engine, its state, and window.__dj.state()
   dj/js/worklet.js   AudioWorklet deck player (source string, loaded via Blob URL)
   dj/js/synth.js     track and sample synthesis
   dj/js/display.js   canvas waveforms
-  dj/js/knob.jsx     knob: a UI SDK primitive (definePrimitive + usePrimitive/usePart)
   dj/js/jog.jsx      jog wheel: a UI SDK primitive (+ @ui-sdk/core/gesture velocity tracker)
   dj/js/live.jsx     DeckLive (parts the engine paints), Stage (scaling), Bridge (state <-> engine)
   assets/dj.css      the skin
@@ -91,14 +97,18 @@ showcase/dj/
 - `rx.ui.select` for the cue output.
 - `rx.ui.dialog` for the shortcuts list.
 - `rx.ui.shortcuts` for every key that is a press.
-- `rx.ui.SDKComponent` wraps the app's own UI SDK primitives, the knob and the jog wheel.
-  Both have a slider role and a value, work by pointer drag, wheel and keyboard, and report
-  `on_change` and `on_value_commit` to Reflex.
+- `rx.ui.primitives.slider.create_parts` for the 15 knobs, in Python (`dj/knob.py`). The
+  slider gives each knob its keys, drag, ARIA and commit. The track's render function draws
+  the dial from the slider's value. A `js.once` controller and a `ref` on the root add the
+  wheel, and the focus ring comes from `:has(:focus-visible)`.
+- `rx.ui.SDKComponent` wraps the app's own UI SDK primitive, the jog wheel: a slider role
+  whose value is the platter's angle, worked by pointer drag, wheel and keyboard, which
+  reports `on_value_commit` to Reflex.
 
 **Custom JS:**
 
 - The engine, the worklet, the synthesizer and the waveform drawing.
-- The two primitives.
+- The jog wheel primitive.
 - Three small React components: `DeckLive` registers an element whose text or canvas the
   engine paints every frame, `Stage` does the scaling, and `Bridge` connects the engine
   and state.
@@ -109,24 +119,29 @@ showcase/dj/
 `components.py` returns a `FunctionStringVar` that imports `dj` from the engine module.
 Reflex calls a FunctionVar in an event chain in the browser, with the trigger's arguments
 appended. So `rx.ui.slider(on_change=engine("set", "xfader"))` compiles to
-`(v, d) => dj.set("xfader", v, d)`. The knob and the jog call the engine from their own
-callbacks.
+`(v, d) => dj.set("xfader", v, d)`. The knobs do the same through their root's
+`on_value_change`. The jog calls the engine from its own callbacks.
 
 **What state lives where:**
 
 | Where | What |
 | --- | --- |
 | Engine (`dj` in `engine.js`) | The source of truth for everything that moves: params (knob and fader values), deck positions, cues, loops, sync, shift. |
-| Reflex client state (`rx.client_state(..., name=...)`) | Written by the engine (`setClientState`). The rx.ui controls that show it read from here: slider values (`p_xfader`, `p_1_vol`, …), toggle `pressed`, pad `data-lit` and labels, the pad mode, the tab, the library selection, the shift lights. A shortcut that moves the crossfader moves the slider through it. |
+| Reflex client state (`rx.client_state(..., name=...)`) | Written by the engine (`setClientState`). The rx.ui controls that show it read from here: fader and knob values (`p_xfader`, `p_1_vol`, `p_1_hi`, …), toggle `pressed`, pad `data-lit` and labels, the pad mode, the tab, the library selection, the shift lights. A shortcut that moves the crossfader moves the slider through it. |
 | Written straight to the DOM every frame | Times, BPM, pitch, the beat meter and the waveforms (via `DeckLive`), and the jog angle (via the primitive's `live` attributes and a CSS variable). Nothing re-renders at 60 fps. |
 | Reflex state (`DJState`) | The library, the track on each deck (the bridge loads it into the engine), and settings kept on release (`commit`) or change (`deck_setting`). They are restored once, at hydration, after a reload. |
 
 ## rx.ui friction
 
-These are ordered by how much each cost. Every one is worked around in the app; the
-framework is unchanged.
+These are ordered by how much each cost. When the report was first written, every one was
+worked around in the app and the framework was unchanged. Items 1, 4 (the tabs) and 6 have
+since been fixed in rx.ui, and their workarounds are removed (see the update in the
+summary).
 
-1. **A bound value whose handler refuses the change shows the wrong state for 5 s.** rx.ui
+1. **Fixed in rx.ui (`e300ed51b`): a control bound only to client state is now plainly
+   controlled.** `engine.settle()` is gone, and the test checks that Shift+SYNC and
+   Shift+KEY LOCK show the real state at once. The original finding: **a bound value whose
+   handler refuses the change shows the wrong state for 5 s.** rx.ui
    wraps a value bound to state (client state included) in its `Scoped` runtime, which
    keeps showing the value the component reported until the bound value echoes it, for up
    to 5 s (`scoped-id.js`, `KEPT_FOR`). A DJ controller refuses requests all the time:
@@ -157,8 +172,8 @@ framework is unchanged.
    `reflex-ui` cascade layer, an unlayered sheet always wins, with no specificity fights.
 
 4. **`look="none"` leaves pieces that relied on the look.**
-   - `rx.ui.tabs.trigger` renders its label twice, the second in an `aria-hidden` span that
-     only the look hides. Workaround: `.screen-tab > span[aria-hidden] { display: none }`.
+   - `rx.ui.tabs.trigger` rendered its label twice, the second in an `aria-hidden` span that
+     only the look hid. This is fixed in rx.ui, and the CSS workaround is removed.
    - The slider still renders `data-size="2" data-variant="surface"`.
    - The dialog and select popups are fully unstyled (expected, but the docs could say so).
    - The slider's thumbs sit in an extra `span` part ("thumbs") rather than in the track
@@ -171,7 +186,9 @@ framework is unchanged.
    - The first dev load after a new dependency also logs "Invalid hook call" errors while
      Vite re-optimizes; a reload fixes it. The production build has neither problem.
 
-6. **Writing a new UI SDK primitive and wrapping it isn't documented.**
+6. **Addressed by rx.ui's primitive layer (`rx.ui.define_primitive`, `rx.ui.primitives`,
+   `rx.ui.js.module`).** The knob now uses it; see the next section. The original finding:
+   **writing a new UI SDK primitive and wrapping it isn't documented.**
    `docs/rx_ui/wrapping_ui_sdk.md` covers wrapping a part UI SDK ships, through
    `SDKComponent.entry(...)`. For the app's own primitive I had to:
    - set `library = f"$/public{rx.asset('js/knob.jsx', shared=True)}"` by hand;
@@ -183,7 +200,9 @@ framework is unchanged.
    An `rx.ui.SDKComponent.local("js/knob.jsx")` helper and a doc section on
    `definePrimitive` + `usePrimitive` would save an hour.
 
-7. **A controlled UI SDK primitive whose value comes from an external store lost updates.**
+7. **No longer applies to the knob, which is now UI SDK's slider bound to client state.**
+   The original finding: **a controlled UI SDK primitive whose value comes from an external
+   store lost updates.**
    With `controlled: ["value"]` + `sync` and the value fed back from the engine through
    `useSyncExternalStore`, fast steps (ArrowDown then PageDown) sometimes left the
    primitive's store on a stale value. This happened while another primitive (the jog) was
@@ -226,15 +245,100 @@ Not rx.ui, but worth knowing:
 - Rendering a track through `OfflineAudioContext` with thousands of scheduled nodes took
   24.6 s. Plain DSP into `Float32Array`s takes 0.8 s.
 
+## The knob on rx.ui primitives
+
+The 15 knobs are now `rx.ui.primitives.slider.create_parts(root="div", control="div",
+track="div", thumb="div", thumb_input="input")`, following "The Knob's Recipe" in
+`docs/rx_ui/primitives.md`:
+- The control is the face, with `overflow: hidden`.
+- The track is the drag length.
+- The thumb is twice the track's height, so a press anywhere on the face drags from where
+  it lands.
+- The dial is drawn by the track's render function from `state.value`.
+- `js.once` makes the slider controller and the wheel `ref`, both on the root.
+- The wheel listener is non-passive.
+- The focus ring uses `.knob:has(:focus-visible)`.
+
+`js/knob.jsx` (252 lines of JS) is replaced by `dj/knob.py` (183 lines of Python). The
+behaviour and look are the same (`screenshots/knobs-before-after.png`), with the
+exceptions listed below.
+
+What got in the way, most costly first:
+
+1. **The drag length is measured in screen pixels.** The slider maps a drag over its
+   track's on-screen height. The controller is drawn at a fixed size and scaled to the
+   viewport with a `transform`, so a 200px track in design pixels became a 151-screen-pixel
+   sweep at 1440×900: a third more sensitive than before or on the reference. *Workaround:*
+   `height: calc(200px / var(--stage-scale))` on the track. A primitive-level "pixels per
+   range" (or a `drag_scale` option) would separate the drag length from the drawing.
+
+2. **There is no fine drag, and no way to add one.** The hand-written knob turned five
+   times finer with Shift held. The slider has no such mode, and "a primitive can't be
+   extended" (its pointer handling isn't reachable through its api), so this is lost.
+
+3. **The recipe's Shift+wheel doesn't work in Chromium.** Chromium sends Shift+wheel as a
+   horizontal scroll: `deltaY` is 0 and `deltaX` carries the notch. The recipe reads only
+   `delta_y`, so every Shift+wheel notch turns the knob down. *Fix:* the direction is
+   `js.cond((event.delta_y < 0) | (event.delta_x < 0), 1, -1)`. The recipe should do the
+   same.
+
+4. **A wheel step commits nothing, and the commit has nowhere to go.** The recipe commits
+   wheel steps from `on_value_change` by checking `details["reason"] == "wheel"` in a
+   backend handler. Here `on_value_change` is a FunctionVar into the engine, because the
+   sound mustn't wait for a round trip, and sending every change to the backend just to
+   filter it would flood it during a drag. *Workaround:* the engine sees
+   `details.reason === "wheel"` and reports the value 400 ms after the last notch.
+   `controller.set_value(..., commit=True)` or `controller.commit()` would keep this in
+   UI SDK.
+
+5. **The wheel's range can't come from state.** `numbers.step_by` needs `min` and `max`,
+   but a function can't read a state var. The browse knob's maximum is the library's length,
+   which is in state. *Workaround:* pass `1e9` and let the slider clamp. The wheel also needs
+   one `js.once` per configuration, so `wheel_ref` is `functools.cache`d on
+   `(min, max, step, large_step)`. Reading the slider's own range from the controller
+   (`controller.get_range()`?) would remove both.
+
+6. **`step_by` snaps to the grid first.** With a wheel step of 2, a knob at 69 goes to 70,
+   not 71. That's consistent with UI SDK's keys, but it surprised me: the hand-written knob
+   added the step.
+
+7. **The double-click reset bypasses the slider.** `on_double_click` on the root is a
+   Reflex trigger, which can't reach the controller made by `js.once`. So it calls the
+   engine and commits directly, instead of going through `controller.set_value`. A disabled
+   knob would still reset. A way to use a `js.once` value from an event trigger, or a
+   `js.function` event handler with access to the element's once-values, would fix it.
+
+8. **The face clips its own shadow.** The recipe's `overflow: hidden` on the control, needed
+   to clip the double-height thumb, also clips the knob body's drop shadow at its edge.
+   This is slightly visible under the large browse knob. The way out would be to clip the
+   thumb with a separate wrapper, which the parts don't offer.
+
+9. **Two expression languages in one component.** The definition's functions build
+   `rx.ui.js` expressions (`js.cond`, `|`, `event.delta_y`). The track's render function
+   gets a Reflex `Var` (`state.value.to(float)`, `rx.cond`, `.to_string() + "deg"`). They
+   look alike but don't mix, and the docs don't say which one a given callback receives.
+   Placeholder parameters need a type to satisfy ruff's annotation rule:
+   `rx.ui.js.Expr` works, but no example shows it.
+
+10. **Smaller ones:**
+    - The accessible name and the value move to the hidden range input. Tests read
+      `input_value()` instead of `aria-valuenow`, and drag the face element (`.knob`)
+      because the input's box is the clipped thumb.
+    - The defaults are now duplicated: client state needs one at compile time, so
+      `DEFAULT_PARAMS` in `dj.py` mirrors `DEFAULTS` in `engine.js`.
+    - After merging, pyright reported `rx.ui.js` / `primitives` / `core` missing until the
+      local, untracked `reflex_components_ui/__init__.pyi` was regenerated with
+      `scripts/make_pyi.py`. That's a stale stub in a checkout, not a code issue.
+
 ## Metrics
 
 | | |
 | --- | --- |
-| Python | 1,549 lines: `dj/` 1,532 and `rxconfig.py` 17 (after `ruff format`, which wraps long lines). Tests are another 267 lines. |
-| JavaScript | 2,869 lines: engine 1,546, synth 421, knob 252, jog 208, display 178, worklet 152, live 112 |
-| CSS | 1,719 lines (`assets/dj.css`) |
-| Production JS, gzipped | 270.5 KB in total for the page (the largest chunks are the page at 102.8 KB, `entry.client` at 68.0 KB and the rx.ui components at 40.2 KB) |
+| Python | 1,712 lines: `dj/` 1,695 (with `knob.py` 183) and `rxconfig.py` 17 (after `ruff format`, which wraps long lines). Tests are another 321 lines. Before the knob rebuild: 1,549. |
+| JavaScript | 2,569 lines: engine 1,498, synth 421, jog 208, display 178, worklet 152, live 112. Before the knob rebuild: 2,869, with `knob.jsx` at 252. |
+| CSS | 1,747 lines (`assets/dj.css`) |
+| Production JS, gzipped | 277.3 KB after the merge and the knob rebuild (270.5 KB before). The difference includes the merged rx.ui changes, so it isn't all the knob. Before, the total for the page was 270.5 KB (the largest chunks are the page at 102.8 KB, `entry.client` at 68.0 KB and the rx.ui components at 40.2 KB) |
 | Production CSS, gzipped | 18.2 KB (bundled 10.4 KB + `dj.css` 7.8 KB). Fonts are self-hosted woff2 files from `@fontsource-variable`. |
 | Track load | About 0.6 s from page load until both decks are ready (synthesis + analysis) |
-| Checks | `ruff check`, `ruff format` and `pyright showcase/dj` are clean. 3 Playwright tests pass in production via `AppHarnessProd` (~17 s) and against the dev server. |
-| Time | About 1 h 10 min of wall-clock time in this session, from first opening the reference to the report |
+| Checks | `ruff check`, `ruff format` and `pyright showcase/dj` are clean. 4 Playwright tests pass in production, via `AppHarnessProd` (~22 s) and against a running prod server. |
+| Time | About 1 h 10 min for the first build and report; about 40 min for the merge, the two removed workarounds and the knob rebuild |

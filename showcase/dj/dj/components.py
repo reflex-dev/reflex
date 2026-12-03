@@ -1,8 +1,8 @@
 """The parts of the controller that are written in javascript, wrapped for Reflex.
 
-The knob and the jog wheel are UI SDK primitives of the app's own, wrapped with
-``rx.ui.SDKComponent``. The deck displays' live parts, the stage and the bridge
-are plain React components. ``engine`` calls the audio engine from an event
+The jog wheel is a UI SDK primitive of the app's own, wrapped with
+``rx.ui.SDKComponent`` (the knobs are UI SDK's slider, in ``knob.py``). The
+deck displays' live parts, the stage and the bridge are plain React components. ``engine`` calls the audio engine from an event
 trigger in the browser, with no round trip to the backend.
 """
 
@@ -27,13 +27,11 @@ _JS = {
         "synth.js",
         "worklet.js",
         "display.js",
-        "knob.jsx",
         "jog.jsx",
         "live.jsx",
     )
 }
 ENGINE = f"$/public{_JS['engine.js']}"
-KNOB = f"$/public{_JS['knob.jsx']}"
 JOG = f"$/public{_JS['jog.jsx']}"
 LIVE = f"$/public{_JS['live.jsx']}"
 
@@ -90,29 +88,6 @@ Var = rx.Var
 
 _UI_SDK = [UI_SDK_CORE, UI_SDK_REACT]
 _commit_spec = with_details(passthrough_event_spec(float))
-
-
-class Knob(rx.ui.SDKComponent):
-    """A rotary knob: a slider role turned by a drag, the wheel or the keys."""
-
-    library = KNOB
-    tag = "Knob"
-    lib_dependencies: list[str] = _UI_SDK
-
-    param: Var[str]
-    value: Var[float | int]
-    default_value: Var[float | int]
-    min: Var[float | int]
-    max: Var[float | int]
-    step: Var[float | int]
-    large_step: Var[float | int]
-    center: Var[float | int]
-    reset_value: Var[float | int]
-    scale: Var[str]
-    disabled: Var[bool]
-
-    on_change: rx.EventHandler[_commit_spec]
-    on_value_commit: rx.EventHandler[_commit_spec]
 
 
 class JogWheel(rx.ui.SDKComponent):
@@ -206,7 +181,6 @@ class Bridge(rx.Component):
     on_deck_settings: rx.EventHandler[_deck_settings_spec]
 
 
-knob = Knob.create
 jog_wheel = JogWheel.create
 deck_live = DeckLive.create
 stage = Stage.create

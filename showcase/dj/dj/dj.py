@@ -14,16 +14,8 @@ from typing import Any, Literal
 import reflex as rx
 from reflex.vars import ObjectVar
 
-from .components import (
-    bridge,
-    client,
-    deck_live,
-    deck_state,
-    engine,
-    jog_wheel,
-    knob,
-    stage,
-)
+from .components import bridge, client, deck_live, deck_state, engine, jog_wheel, stage
+from .knob import knob
 from .state import DJState
 
 DECK_LETTER = {1: "A", 2: "B"}
@@ -135,12 +127,7 @@ def knob_field(
     aria_label = props.pop("aria_label", label)
     return rx.el.div(
         rx.el.span(label, class_name="print") if label else rx.fragment(),
-        knob(
-            param=param,
-            aria_label=aria_label,
-            on_value_commit=lambda value: DJState.commit(param, value),
-            **props,
-        ),
+        knob(param, aria_label=aria_label, default=DEFAULT_PARAMS[param], **props),
         rx.el.span(
             rx.el.span(ends[0]),
             rx.el.span(ends[1]),
@@ -203,7 +190,28 @@ def fader(
     )
 
 
-DEFAULT_PARAMS = {"xfader": 50, "1.vol": 80, "2.vol": 80, "1.tempo": 0, "2.tempo": 0}
+# The engine's defaults (DEFAULTS in js/engine.js), which the controls show
+# until the engine writes their client state.
+DEFAULT_PARAMS = {
+    "xfader": 50,
+    "master": 72,
+    "hpmix": 50,
+    "hplevel": 60,
+    "browse": 0,
+    **{
+        f"{d}.{name}": value
+        for d in (1, 2)
+        for name, value in {
+            "hi": 50,
+            "mid": 50,
+            "low": 50,
+            "filter": 50,
+            "vol": 80,
+            "tempo": 0,
+            "fxlevel": 35,
+        }.items()
+    },
+}
 
 
 def deck_display(d: int) -> rx.Component:
@@ -389,7 +397,7 @@ def fx_unit(d: int) -> rx.Component:
                 rx.el.span(name, class_name="print"),
                 rx.ui.toggle(
                     pressed=fx[i],
-                    on_pressed_change=engine("fxPressed", d, i),
+                    on_pressed_change=engine("toggleFx", d, i),
                     aria_label=f"Deck {d} effect {i + 1}",
                     class_name="led-button",
                 ),
@@ -601,7 +609,7 @@ def transport(d: int) -> rx.Component:
             ),
             keycap(play_key),
             pressed=deck_state(d, "playing", False),
-            on_pressed_change=engine("playPressed", d),
+            on_pressed_change=engine("play", d),
             aria_label=f"Deck {d} play or pause",
             class_name="transport-button",
             custom_attrs={"data-kind": "play", "aria-keyshortcuts": play_key},
@@ -624,7 +632,7 @@ def transport(d: int) -> rx.Component:
             keycap(sync_key),
             rx.el.span(shift_label("Off"), class_name="transport-shift"),
             pressed=deck_state(d, "synced", False),
-            on_pressed_change=engine("syncPressed", d),
+            on_pressed_change=engine("sync", d),
             aria_label=f"Deck {d} sync",
             class_name="transport-button",
             custom_attrs={"data-kind": "sync", "aria-keyshortcuts": sync_key},
@@ -698,7 +706,7 @@ def deck(d: int) -> rx.Component:
                 rx.el.span("Key lock", class_name="print"),
                 rx.ui.toggle(
                     pressed=deck_state(d, "keylock", False),
-                    on_pressed_change=engine("keylockPressed", d),
+                    on_pressed_change=engine("keylock", d),
                     aria_label=f"Deck {d} key lock",
                     class_name="led-button",
                 ),
@@ -902,7 +910,7 @@ def mixer() -> rx.Component:
                             "master",
                             size="sm",
                             ends=("−∞", "0"),
-                            reset_value=72,
+                            reset=72,
                         ),
                         knob_field(
                             "Headphones mix",
@@ -911,9 +919,7 @@ def mixer() -> rx.Component:
                             ends=("Cue", "Master"),
                             center=50,
                         ),
-                        knob_field(
-                            "Headphones level", "hplevel", size="sm", reset_value=60
-                        ),
+                        knob_field("Headphones level", "hplevel", size="sm", reset=60),
                         class_name="master-well",
                     ),
                     class_name="mixer-center",

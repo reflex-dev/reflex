@@ -39,11 +39,9 @@ for (const d of DECKS) {
     [`${d}.fxlevel`]: 35,
   });
 }
-// The controls rx.ui sliders show: they read the value from client state.
-const SLIDER_PARAMS = new Set(["xfader", "1.vol", "2.vol", "1.tempo", "2.tempo"]);
 
 /**
- * The client state name a slider reads a param from.
+ * The client state name a fader or a knob reads a param from.
  * @param {string} name The param.
  * @returns {string} The client state name.
  */
@@ -251,7 +249,6 @@ function newDeck(n) {
 class Engine {
   constructor() {
     this.params = { ...DEFAULTS };
-    this.listeners = new Map();
     this.decks = { 1: newDeck(1), 2: newDeck(2) };
     this.ctx = null;
     this.audio = null;
@@ -496,32 +493,27 @@ class Engine {
   }
 
   /**
-   * Subscribe to a param, for the knobs.
-   * @param {string} name The param.
-   * @param {() => void} fn Called when it changes.
-   * @returns {() => void} Unsubscribes.
-   */
-  subscribe(name, fn) {
-    let set = this.listeners.get(name);
-    if (!set) this.listeners.set(name, (set = new Set()));
-    set.add(fn);
-    return () => set.delete(fn);
-  }
-
-  /**
-   * Set a continuous control: the audio follows at once.
+   * Set a continuous control: the audio follows at once, and the fader or knob
+   * that shows it reads it from client state.
    * @param {string} name The param.
    * @param {number|number[]} value Its value, or a slider's list of one.
+   * @param {object} [details] The details of the change, from a control.
    * @returns {void}
    */
-  set(name, value) {
+  set(name, value, details) {
     const v = Array.isArray(value) ? value[0] : value;
     if (typeof v !== "number" || Number.isNaN(v) || this.params[name] === v) return;
     const before = this.params[name];
     this.params[name] = v;
-    if (SLIDER_PARAMS.has(name)) setClientState(sliderState(name), v);
-    this.listeners.get(name)?.forEach((fn) => fn());
+    setClientState(sliderState(name), v);
     this.apply(name, before);
+    // A wheel step through a slider's controller commits nothing: report it once it settles.
+    if (details?.reason === "wheel") this.commitLater(name);
+  }
+
+  commitLater(name) {
+    clearTimeout(this.commitTimers.get(name));
+    this.commitTimers.set(name, setTimeout(() => this.bridge.onCommit?.(name, this.params[name]), 400));
   }
 
   /**
@@ -533,8 +525,7 @@ class Engine {
    */
   nudge(name, delta, min = 0, max = 100) {
     this.set(name, clamp(this.params[name] + delta, min, max));
-    clearTimeout(this.commitTimers.get(name));
-    this.commitTimers.set(name, setTimeout(() => this.bridge.onCommit?.(name, this.params[name]), 400));
+    this.commitLater(name);
   }
 
   ramp(param, value) {
@@ -768,45 +759,6 @@ class Engine {
 
   togglePlay(d) {
     this.play(d, !this.decks[d].playing);
-  }
-
-  /**
-   * After a toggle bound to client state asked for `pressed`, make sure it shows
-   * the truth. rx.ui keeps showing a reported value until the bound value
-   * answers it, for five seconds, so a request the engine refused (Shift+SYNC
-   * turning sync off, PLAY with nothing loaded) would stay shown: answer it,
-   * then put the real value back on the next frame.
-   * @param {number} d The deck.
-   * @param {string} key The client state, without the deck's prefix.
-   * @param {unknown} reported What the toggle reported.
-   */
-  settle(d, key, reported) {
-    const name = `d${d}_${key}`;
-    if (JSON.stringify(getClientState(name)) === JSON.stringify(reported)) return;
-    setClientState(name, reported);
-    requestAnimationFrame(() => this.show(this.decks[d]));
-  }
-
-  playPressed(d, pressed) {
-    this.play(d, pressed);
-    this.settle(d, "playing", pressed);
-  }
-
-  syncPressed(d, pressed) {
-    this.sync(d);
-    this.settle(d, "synced", pressed);
-  }
-
-  keylockPressed(d, pressed) {
-    this.keylock(d);
-    this.settle(d, "keylock", pressed);
-  }
-
-  fxPressed(d, i, pressed) {
-    this.toggleFx(d, i);
-    const fx = [...this.decks[d].fx];
-    fx[i] = pressed;
-    this.settle(d, "fx", fx);
   }
 
   modeClick(d, mode) {

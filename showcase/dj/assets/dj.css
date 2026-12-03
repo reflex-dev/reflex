@@ -289,17 +289,50 @@ body {
   --knob: 54px;
   --gap: 10px;
 }
+.knob-root {
+  display: grid;
+  place-items: center;
+}
+/* The control is the knob's face. The track inside it is 200 screen pixels tall
+   whatever the stage's scale, so a drag of 200px turns it end to end, as on the
+   reference; the control clips the track and the thumb,
+   twice the track's height, to the face, so a press anywhere on the face is a
+   press on the thumb and drags from where it lands. */
 .knob {
   --face: calc(var(--knob) + var(--gap) * 2);
   position: relative;
-  display: grid;
-  place-items: center;
   width: var(--face);
   height: var(--face);
+  overflow: hidden;
   border-radius: 999px;
-  outline: none;
   cursor: ns-resize;
   touch-action: none;
+}
+.knob-track {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: calc(200px / var(--stage-scale, 1));
+  translate: 0 -50%;
+}
+.knob-face {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: var(--face);
+  translate: 0 -50%;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.knob-thumb {
+  width: 100%;
+  height: 200%;
+  border: 0;
+  background: transparent;
+  outline: none;
 }
 .knob-scale {
   --tick: oklch(100% 0 0 / 0.16);
@@ -336,7 +369,7 @@ body {
 .knob-marker::before {
   content: "";
   position: absolute;
-  top: -1px;
+  top: 0;
   left: 50%;
   width: 4px;
   height: 8px;
@@ -356,7 +389,7 @@ body {
   box-shadow: 0 0 0 1px #0009, inset 0 1px #ffffff21, inset 0 -2px 3px #00000059, 0 3px 5px #00000080, 0 10px 18px -6px #000000b3;
   transition: box-shadow 0.12s ease-out;
 }
-.knob:focus-visible .knob-body {
+.knob:has(:focus-visible) .knob-body {
   box-shadow: 0 0 0 1px #0009, 0 0 0 4px color-mix(in oklab, var(--ring) 50%, transparent), inset 0 1px 0 #ffffff21, 0 3px 5px #00000080;
 }
 .knob-cap {
@@ -1707,11 +1740,6 @@ body {
   }
 }
 
-/* rx.ui's tab trigger repeats its label in an aria-hidden span, which its own
-   look hides; with the theme's look "none" it shows, so it is hidden here. */
-.console .screen-tab > span[aria-hidden="true"] {
-  display: none;
-}
 .console .screen-tab > span {
   display: inline-flex;
   align-items: center;
