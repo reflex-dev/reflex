@@ -1051,19 +1051,27 @@ class UIComponent(Component):
         return attributes
 
     def _bound(self) -> list[tuple[str, str]]:
-        """Get the props of the values the element is controlled by from state.
+        """Get the props of the values the element is controlled by from the backend state.
+
+        A value of the backend state comes back a round trip after its change,
+        so the element shows what it last reported meanwhile. Client state is
+        back by the next render: a value of it alone is plainly controlled, so
+        a change its handler refuses shows the real value at once.
 
         Returns:
             The props of each value and of the callback that reports a change
-            of it, for each value the element is given from the state with a
-            handler of its change.
+            of it, for each value the element is given from the backend state
+            with a handler of its change.
         """
         bound = []
         for field_name, value_prop, change_prop, trigger in self._controlled:
             if trigger not in self._given_triggers:
                 continue
             value = getattr(self, field_name, None)
-            if isinstance(value, Var) and value._get_all_var_data() is not None:
+            if not isinstance(value, Var):
+                continue
+            var_data = value._get_all_var_data()
+            if var_data is not None and var_data.state:
                 bound.append((value_prop, change_prop))
         return bound
 
