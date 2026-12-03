@@ -390,27 +390,13 @@ def test_primitives_namespace(primitive_files: dict[str, Any]):
     )
 
 
-def test_plugin_writes_the_modules(
-    primitive_files: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """The plugin writes the module of each primitive with parts, and the app's modules."""
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / "knob.js").write_text("export const knob = 1;\n")
-    js.module(tmp_path / "knob.js")
+def test_plugin_writes_the_modules(primitive_files: dict[str, Any]):
+    """The plugin writes the module of each primitive the app made parts of."""
     rx.ui.primitives.toggle.create_parts(root="button")
     assets = dict(UIPlugin().get_static_assets())
-    assert {
-        path: assets[path]
-        for path in (
-            Path("reflex-ui/modules/knob.js"),
-            Path("reflex-ui/primitives/ui-sdk/toggle.js"),
-        )
-    } == {
-        Path("reflex-ui/modules/knob.js"): "export const knob = 1;\n",
-        Path("reflex-ui/primitives/ui-sdk/toggle.js"): (
-            'import { toggle } from "@ui-sdk/core/toggle";\n'
-            'import { createParts } from "@ui-sdk/react/primitive";\n'
-            'const parts = /* @__PURE__ */ createParts(toggle, { root: "button" });\n'
-            "export const ToggleRoot = parts.Root;\n"
-        ),
-    }
+    assert assets[Path("reflex-ui/primitives/ui-sdk/toggle.js")] == (
+        'import { toggle } from "@ui-sdk/core/toggle";\n'
+        'import { createParts } from "@ui-sdk/react/primitive";\n'
+        'const parts = /* @__PURE__ */ createParts(toggle, { root: "button" });\n'
+        "export const ToggleRoot = parts.Root;\n"
+    )

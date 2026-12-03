@@ -10,28 +10,25 @@ before:
 
 is ``(state, part) => ({ "aria-checked": String((part.key === state.value)) })``.
 
-What is longer than that is written in a JavaScript module of the app's own,
-which `module` ships with the app and whose exports a primitive reads.
+What is longer than a few lines is clearer in a JavaScript module of the app's
+own, which `module` links into the app and whose exports a primitive reads.
 """
 
 from __future__ import annotations
 
 import dataclasses
-import functools
 import inspect
 import json
 import operator
-import re
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from pathlib import Path
 from typing import Any
 
 from reflex_base.utils.format import to_camel_case
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import Var, VarData
 
-from reflex_components_ui.constants import WEB_DIR
+from reflex_components_ui._local import link
 
 
 class JSError(TypeError):
@@ -728,80 +725,28 @@ def imports_of(expr: Var) -> dict[str, list[str]]:
     }
 
 
-# What the plugin writes into the web directory for the primitives and the
-# modules of the app: a function that writes each file, by its path there.
+# What the plugin writes into the web directory for the primitives: a function
+# that writes each file, by its path there.
 FILES: dict[str, Callable[[], str]] = {}
 
-# The modules of the app's own, by where they are written.
-_MODULES: dict[str, Path] = {}
 
-# Where they are written.
-MODULES_DIR = f"{WEB_DIR}/modules"
+def module(path: str) -> Module:
+    """Use functions of a JavaScript module of the app's own in a primitive.
 
-# A module a module imports by a relative path: `import ... from "./x.js"`,
-# `export ... from "../x.js"` and `import("./x.js")`.
-_RELATIVE_IMPORT = re.compile(
-    r"""(?:\bfrom|\bimport)\s*\(?\s*(["'])(\.{1,2}/[^"']+)\1"""
-)
-
-
-def _ship(path: Path, root: Path) -> None:
-    """Ship a module of the app's own, and those it imports by a relative path.
+    The module is linked into the app as `rx.ui.SDKComponent.local` links
+    one: with every script, style and JSON file of its directory, so its
+    relative imports resolve. It imports packages, such as ``@ui-sdk/core``,
+    as any page does.
 
     Args:
-        path: The module.
-        root: The directory of the app, which holds every module shipped.
-
-    Raises:
-        JSError: For a module that is missing, or outside the app.
-    """
-    if not path.is_file():
-        msg = f"rx.ui.js.module: no file {path}."
-        raise JSError(msg)
-    try:
-        relative = path.relative_to(root)
-    except ValueError:
-        msg = (
-            f"rx.ui.js.module: {path} is outside the app's directory {root}: "
-            "move it into the app."
-        )
-        raise JSError(msg) from None
-    target = f"{MODULES_DIR}/{relative.as_posix()}"
-    if _MODULES.get(target) == path:
-        return
-    _MODULES[target] = path
-    FILES[target] = functools.partial(path.read_text, encoding="utf-8")
-    for match in _RELATIVE_IMPORT.finditer(path.read_text(encoding="utf-8")):
-        _ship((path.parent / match.group(2)).resolve(), root)
-
-
-def module(path: str | Path) -> Module:
-    """Use a JavaScript module of the app's own in a primitive.
-
-    The path is relative to the Python file that calls this, as a module it
-    imports is to it. The module is written into the app's web directory
-    with every module it imports by a relative path, at the same place
-    relative to the app's directory; it imports packages, such as
-    ``@ui-sdk/core``, as any page does.
-
-    Args:
-        path: The module, such as ``"knob.js"``.
+        path: The module, relative to the Python file that calls this, such
+            as ``"js/knob.js"``.
 
     Returns:
         The module, whose exports a primitive reads:
-        ``rx.ui.js.module("knob.js").knob_api``.
+        ``rx.ui.js.module("js/knob.js").knob_api``.
     """
-    frame = inspect.currentframe()
-    caller = frame.f_back if frame is not None else None
-    base = (
-        Path(caller.f_code.co_filename).parent
-        if caller is not None and not caller.f_code.co_filename.startswith("<")
-        else Path.cwd()
-    )
-    resolved = (base / path).resolve()
-    root = Path.cwd().resolve()
-    _ship(resolved, root)
-    return Module(f"$/{MODULES_DIR}/{resolved.relative_to(root).as_posix()}")
+    return Module(link(path, stack_level=1))
 
 
 __all__ = [

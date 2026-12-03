@@ -1,5 +1,6 @@
 """Tests for reflex_components_ui.js."""
 
+import importlib.util
 from pathlib import Path
 
 import pytest
@@ -189,65 +190,43 @@ def test_module():
         js.undefined._private
 
 
-def test_app_module(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    primitive_files: dict[str, object],
-):
-    """A module of the app ships with the modules it imports by a relative path.
+def test_app_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A module of the app is linked as SDKComponent.local links one, and read by its exports.
 
-    Its path is relative to the Python file that names it; a package it
-    imports is the app's to install.
+    The two name the same module the same way: one mechanism.
     """
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / "dj" / "js" / "lib").mkdir(parents=True)
-    knob = (
+    package = tmp_path / "dj"
+    (package / "js" / "lib").mkdir(parents=True)
+    (package / "js" / "knob.js").write_text(
         'import { decibels } from "./lib/format.js";\n'
-        'import { stepBy } from "@ui-sdk/core/number";\n'
         "export const gainText = (value) => decibels(value);\n"
     )
-    fmt = (
-        "export { clamp } from '../clamp.js';\n"
+    (package / "js" / "lib" / "format.js").write_text(
         "export const decibels = (value) => `${value} dB`;\n"
-        'export const later = () => import("./later.js");\n'
     )
-    (tmp_path / "dj" / "js" / "knob.js").write_text(knob)
-    (tmp_path / "dj" / "js" / "lib" / "format.js").write_text(fmt)
-    (tmp_path / "dj" / "js" / "clamp.js").write_text("export const clamp = 1;\n")
-    (tmp_path / "dj" / "js" / "lib" / "later.js").write_text("export {};\n")
-    page = tmp_path / "dj" / "components.py"
-    page.write_text(
-        "from reflex_components_ui import js\nknob = js.module('js/knob.js')\n"
+    (package / "components.py").write_text(
+        "import reflex as rx\n\n"
+        "KNOB = rx.ui.js.module('js/knob.js')\n"
+        "LOCAL = rx.ui.SDKComponent.local('js/knob.js')\n"
     )
-    namespace: dict[str, object] = {}
-    exec(compile(page.read_text(), str(page), "exec"), namespace)
-    module = namespace["knob"]
-    assert module == js.Module("$/reflex-ui/modules/dj/js/knob.js")
-    assert js.imports_of(module.gain_text) == {  # pyright: ignore[reportAttributeAccessIssue]
-        "$/reflex-ui/modules/dj/js/knob.js": ["gainText"]
-    }
-    assert {path: write() for path, write in primitive_files.items()} == {  # pyright: ignore[reportCallIssue, reportAttributeAccessIssue]
-        "reflex-ui/modules/dj/js/knob.js": knob,
-        "reflex-ui/modules/dj/js/lib/format.js": fmt,
-        "reflex-ui/modules/dj/js/clamp.js": "export const clamp = 1;\n",
-        "reflex-ui/modules/dj/js/lib/later.js": "export {};\n",
-    }
+    app = tmp_path / "app"
+    app.mkdir()
+    monkeypatch.chdir(app)
+    spec = importlib.util.spec_from_file_location(
+        "dj.components", package / "components.py"
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    loaded = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loaded)
 
-
-def test_app_module_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """A module that is missing, or outside the app, is an error."""
-    (tmp_path / "app").mkdir()
-    monkeypatch.chdir(tmp_path / "app")
-    with pytest.raises(js.JSError) as error:
-        js.module(tmp_path / "app" / "missing.js")
-    assert (
-        str(error.value)
-        == f"rx.ui.js.module: no file {tmp_path / 'app' / 'missing.js'}."
-    )
-    (tmp_path / "outside.js").write_text("export {};\n")
-    with pytest.raises(js.JSError) as error:
-        js.module(tmp_path / "outside.js")
-    assert str(error.value) == (
-        f"rx.ui.js.module: {tmp_path / 'outside.js'} is outside the app's "
-        f"directory {tmp_path / 'app'}: move it into the app."
-    )
+    specifier = "$/public/external/dj/components/js/knob.js"
+    assert js.Module(specifier) == loaded.KNOB
+    assert specifier == loaded.LOCAL
+    assert js.imports_of(loaded.KNOB.gain_text) == {specifier: ["gainText"]}
+    linked = app / "assets" / "external" / "dj" / "components"
+    assert sorted(
+        path.relative_to(linked).as_posix()
+        for path in linked.rglob("*")
+        if path.is_file()
+    ) == ["js/knob.js", "js/lib/format.js"]

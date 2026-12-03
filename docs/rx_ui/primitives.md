@@ -282,11 +282,17 @@ knob.root(..., format=knob_js.gain_text)
 ```
 
 `rx.ui.js.module` takes the path relative to the Python file that calls it.
-The module ships with the app, with every module it imports by a relative
-path, and imports UI SDK as any page does. Its exports work wherever a value
-does: as an option of a root, or as a field of a definition, such as
-`api=knob_js.knob_api`. An edit to the module reaches the app on its next
-compile.
+It is linked into the app with every script, style and JSON file of its
+directory and the directories under it (not `node_modules` or hidden ones),
+at the same places relative to each other, so its relative imports resolve;
+it imports UI SDK as any page does. Its exports work wherever a value does:
+as an option of a root, or as a field of a definition, such as
+`api=knob_js.knob_api`. Keep Python for a few lines of glue, and put anything
+longer in the module.
+
+It is the same linking as
+[`rx.ui.SDKComponent.local`](/docs/rx-ui/wrapping-ui-sdk/#a-component-of-your-own-in-javascript),
+which names a React component of the module instead of its functions.
 
 ## Everything rx.ui Gives a Part
 

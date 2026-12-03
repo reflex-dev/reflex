@@ -22,6 +22,7 @@ from reflex_base.components.tags import CommonTag
 from reflex_base.utils import format
 from reflex_base.vars.base import LiteralVar, Var, VarData
 
+from reflex_components_ui._local import link
 from reflex_components_ui.base import UIComponent
 from reflex_components_ui.components._group import descendants, literal
 from reflex_components_ui.constants import UI_SDK_CORE, UI_SDK_REACT
@@ -184,7 +185,34 @@ class SDKComponent(SDKPart):
 
             pressed: rx.Var[bool]
             on_pressed_change: rx.EventHandler[with_details(passthrough_event_spec(bool))]
+
+    A primitive of the app's own, written with ``definePrimitive`` and
+    ``usePrimitive``, is named by its module with ``local``.
     """
+
+    # An app's own primitive renders through UI SDK's adapter for React.
+    lib_dependencies: list[str] = [UI_SDK_CORE, UI_SDK_REACT]
+
+    # The style table is the app's design, not Radix's look: every look has it.
+    _look_free: ClassVar[bool] = True
+
+    @staticmethod
+    def local(path: str) -> str:
+        """Name a module of the app's own, beside the python file that wraps it.
+
+        The module, and every script, style and JSON file in its directory
+        and the directories under it (but ``node_modules`` and hidden ones),
+        are linked into the app as shared assets, at the same places relative
+        to each other: the module's relative imports resolve.
+
+        Args:
+            path: The module, relative to the python file that calls this,
+                such as ``js/knob.jsx``.
+
+        Returns:
+            The library of a component the module exports.
+        """
+        return link(path, stack_level=1)
 
     @staticmethod
     def entry(name: str) -> str:

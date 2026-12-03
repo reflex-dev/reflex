@@ -528,7 +528,8 @@ drag or ARIA logic UI SDK already has.
   read in camel case, `js.const`, `js.do`, `js.if_`, `js.cond`; UI SDK's
   behaviours are `rx.ui.core.create_change`, `rx.ui.core.create_roving_focus`...
 - **JavaScript of your own**: `rx.ui.js.module("js/knob.js")`, relative to
-  the Python file, ships the module and those it imports; its exports go
+  the Python file, links the module and the scripts of its directory (as
+  `rx.ui.SDKComponent.local` does for a React component); its exports go
   where a value does: `format=knob_js.gain_text`, `api=knob_js.knob_api`.
 - **A part's child can be a function of its slot's state**, as in React:
   `knob.track(lambda state: rx.ui.box(rotate=...))`. Parts take styles,

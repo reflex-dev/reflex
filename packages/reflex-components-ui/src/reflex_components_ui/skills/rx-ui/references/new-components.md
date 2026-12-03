@@ -147,8 +147,11 @@ Python file that calls it. Use its exports as values:
 `knob.root(..., format=knob_js.gain_text)`, or
 `rx.ui.define_primitive(..., api=knob_js.knob_api)`.
 
-The module ships with the modules it imports by relative path. Import UI SDK
-from `@ui-sdk/core` in it. No `rx.asset`, no `lib_dependencies`.
+It is linked with every script, style and JSON file of its directory, so its
+relative imports resolve. Import UI SDK from `@ui-sdk/core` in it. No
+`rx.asset`, no `lib_dependencies`. A React component of your own, in such a
+module, is wrapped with `rx.ui.SDKComponent.local("js/knob.jsx")` as its
+`library`: the same linking.
 
 ## Test it
 
