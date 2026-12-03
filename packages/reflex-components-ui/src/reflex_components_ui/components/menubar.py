@@ -463,10 +463,11 @@ class MenubarRadioItem(_CheckedItem):
 class MenubarRadioGroup(SDKPart):
     """Radio items that share one value."""
 
-    _controlled: ClassVar[tuple[str, str, str] | None] = (
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
         "value",
         "value",
         "onValueChange",
+        "on_value_change",
     )
 
     library = LIBRARY

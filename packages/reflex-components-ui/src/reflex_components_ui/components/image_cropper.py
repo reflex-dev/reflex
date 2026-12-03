@@ -62,10 +62,11 @@ def crop_event(crop: Var[dict[str, Any]]) -> tuple[Var[dict[str, Any]]]:
 class ImageCropperRoot(SDKPart):
     """The cropper: holds the crop and the image's ``src``, and groups its parts."""
 
-    _controlled: ClassVar[tuple[str, str, str] | None] = (
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
         "crop",
         "crop",
         "onCropChange",
+        "on_crop_change",
     )
 
     library = _LIBRARY

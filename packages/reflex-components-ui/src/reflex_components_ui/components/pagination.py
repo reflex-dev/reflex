@@ -97,10 +97,11 @@ def _icon(path: str, forward: bool) -> Component:
 class PaginationRoot(SDKPart, elements.Nav):
     """The navigation between pages. Name it with aria_label."""
 
-    _controlled: ClassVar[tuple[str, str, str] | None] = (
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
         "page",
         "page",
         "onPageChange",
+        "on_page_change",
     )
 
     library = _LIBRARY

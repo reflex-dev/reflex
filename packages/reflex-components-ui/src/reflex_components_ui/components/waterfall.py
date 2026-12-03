@@ -97,10 +97,11 @@ class WaterfallPart(SDKPart):
 class WaterfallRoot(WaterfallPart):
     """The spans of a trace as a treegrid of rows, with one tab stop."""
 
-    _controlled: ClassVar[tuple[str, str, str] | None] = (
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
         "value",
         "value",
         "onValueChange",
+        "on_value_change",
     )
 
     tag = "Waterfall"

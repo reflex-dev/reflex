@@ -102,10 +102,11 @@ def icon(path: str, part: str | None = None) -> Component:
 class CarouselRoot(SDKPart):
     """The carousel: a region that holds the slides and the controls that page them."""
 
-    _controlled: ClassVar[tuple[str, str, str] | None] = (
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
         "page",
         "page",
         "onPageChange",
+        "on_page_change",
     )
 
     library = _LIBRARY
