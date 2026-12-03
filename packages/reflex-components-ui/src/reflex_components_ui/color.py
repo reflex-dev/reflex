@@ -5,9 +5,12 @@ the browser computes as they change, such as the value of a color picker
 written in hex, or its contrast against white::
 
     rx.ui.text(rx.ui.color.format(State.brand, "hex"))
-    rx.ui.text(rx.ui.color.contrast_ratio(State.brand, "white"))
+    rx.ui.text(round(rx.ui.color.contrast_ratio(State.brand, "white"), 2))
 
-Text that isn't a CSS color gives null: an empty text, a ratio of nothing.
+Text that isn't a CSS color gives null: an empty text, a ratio of nothing. A
+ratio or a distance is a float: round it before showing it, as above. The
+server that renders a page first and the browser can differ in its last
+digit, and React then renders the page again, as text that does not match.
 """
 
 from __future__ import annotations
@@ -254,7 +257,8 @@ def contrast_ratio(first: str | Var[str], second: str | Var[str]) -> NumberVar:
     """Get the WCAG 2 contrast ratio of two colors, from 1 to 21.
 
     Text needs 4.5 against its background, or 3 when it is large. Alpha
-    doesn't count.
+    doesn't count. Round it before showing it, as with ``round(ratio, 2)``:
+    the server's and the browser's last digit can differ.
 
     Args:
         first: Any CSS color.
@@ -272,7 +276,7 @@ def distance(first: str | Var[str], second: str | Var[str]) -> NumberVar:
     """Get how different two colors look, as their distance in Oklab (ΔEOK).
 
     About 0.02 is the smallest difference most people notice. Alpha doesn't
-    count.
+    count. Round it before showing it, as a contrast ratio.
 
     Args:
         first: Any CSS color.

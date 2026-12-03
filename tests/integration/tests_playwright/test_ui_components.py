@@ -2948,7 +2948,10 @@ def UIComponentsApp(radix: bool = False):
                 id="color_picker-hsl",
             ),
             rx.el.span(
-                rx.ui.color.contrast_ratio(ColorPickerState.color, "white").to_string(),
+                # Rounded: the server and the browser can differ in the last digit.
+                round(
+                    rx.ui.color.contrast_ratio(ColorPickerState.color, "white"), 2
+                ).to_string(),
                 id="color_picker-contrast",
             ),
             rx.ui.color_picker.root(
@@ -5062,10 +5065,23 @@ def test_theme_panel_and_color_mode_controls_work_in_an_app(
 
 # Resolves once React has attached its props to the elements of the page, and
 # then two frames later, once the root committed and its effects ran.
+# Wait until React has hydrated the page, or give up after 15 seconds: the
+# first element of the body that is not a script is React's once it has. A
+# page whose server render React rejects is rendered again in the browser,
+# which reports why as an error.
 SETTLED = """async () => {
-    while (!document.querySelector("body *") ||
-        !Object.keys(document.querySelector("body *")).some(
-            (key) => key.startsWith("__reactProps$"))) {
+    const deadline = Date.now() + 15000;
+    const hydrated = () => {
+        const first = document.querySelector("body > :not(script)");
+        return first && Object.keys(first).some(
+            (key) => key.startsWith("__reactProps$"));
+    };
+    while (!hydrated()) {
+        if (Date.now() > deadline) {
+            const first = document.querySelector("body > :not(script)");
+            throw new Error(
+                `not hydrated after 15 s: ${first ? first.outerHTML.slice(0, 200) : "no element"}`);
+        }
         await new Promise((resolve) => setTimeout(resolve, 50));
     }
     await new Promise((resolve) =>
@@ -5952,7 +5968,7 @@ def test_color_picker_keys_and_presets_reach_state(ui_app: AppHarness, page: Pag
     expect(value).to_have_text("#0ea5e9")
     # The helpers of rx.ui.color follow the value in the browser.
     expect(page.locator("#color_picker-hsl")).to_have_text("hsl(199 89% 48%)")
-    expect(page.locator("#color_picker-contrast")).to_have_text("2.7715429942044336")
+    expect(page.locator("#color_picker-contrast")).to_have_text("2.77")
 
     # A key moves the thumb a step and commits, like the end of a drag.
     thumb = page.locator("#color_picker-brand [data-slot='color-picker-area-thumb']")
