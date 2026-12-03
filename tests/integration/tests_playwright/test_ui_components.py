@@ -172,6 +172,43 @@ PANEL_MEMO_DECLARATIONS = [
     "const sx_fd86994bd3_c = stylex.props(sx_fd86994bd3.s).className;",
 ]
 
+# What the collections page declares in the module of the components the
+# compile memoizes: the parts bound to state, and those they hold.
+COLLECTIONS_MEMO_DECLARATIONS = [
+    'const sx_a4c1391f97 = stylex.create({ s: {"color": "var(--gray-12)", "fontFamily": "var(--default-font-family)", "fontWeight": "var(--font-weight-regular)", "fontStyle": "normal", "textAlign": "start", "display": "flex", "flexDirection": "column", "boxSizing": "border-box", "overflowX": "hidden", "overflowY": "hidden", "width": "100%", "--rx-list-padding": "var(--space-2)", "--rx-list-item-height": "var(--space-6)", "--rx-list-item-indent": "var(--space-5)", "--rx-list-item-end": "var(--space-5)", "borderTopLeftRadius": "0", "borderTopRightRadius": "0", "borderBottomRightRadius": "0", "borderBottomLeftRadius": "0", "--rx-list-font-size": "var(--font-size-2)", "--rx-list-line-height": "var(--line-height-2)", "--rx-list-letter-spacing": "var(--letter-spacing-2)", "--rx-list-label-font-size": "var(--font-size-2)", "--rx-list-label-letter-spacing": "var(--letter-spacing-2)", "--rx-list-item-radius": "var(--radius-2)", "--rx-list-check-size": "calc(10px * var(--scaling))", "--rx-list-highlight": "var(--accent-a4)", "--rx-list-highlight-color": "var(--accent-12)", "--rx-list-highlight-secondary": "var(--accent-a11)"} });',
+    "const sx_a4c1391f97_c = stylex.props(sx_a4c1391f97.s).className;",
+    'const sx_f6e10433ef = stylex.create({ s: {"color": "var(--gray-12)", "fontFamily": "var(--default-font-family)", "fontWeight": "var(--font-weight-regular)", "fontStyle": "normal", "textAlign": "start", "display": "flex", "flexDirection": "column", "boxSizing": "border-box", "padding": "var(--rx-list-padding)", "overflowY": "auto", "outlineStyle": {"default": "none", ":focus-within": "solid"}, "outlineWidth": {"default": "medium", ":focus-within": "2px"}, "outlineOffset": {"default": "0", ":focus-within": "-1px"}, "outlineColor": {":focus-within": "var(--focus-8)"}, "scrollbarWidth": "thin", "scrollbarColor": "var(--gray-a8) transparent", "--rx-list-selected": "var(--accent-a3)", "--rx-list-selected-color": "var(--accent-12)", "--rx-list-padding": "var(--space-2)", "--rx-list-item-height": "var(--space-6)", "--rx-list-item-indent": "var(--space-5)", "--rx-list-item-end": "var(--space-5)", "borderTopLeftRadius": "var(--radius-4)", "borderTopRightRadius": "var(--radius-4)", "borderBottomRightRadius": "var(--radius-4)", "borderBottomLeftRadius": "var(--radius-4)", "--rx-list-font-size": "var(--font-size-2)", "--rx-list-line-height": "var(--line-height-2)", "--rx-list-letter-spacing": "var(--letter-spacing-2)", "--rx-list-label-font-size": "var(--font-size-2)", "--rx-list-label-letter-spacing": "var(--letter-spacing-2)", "--rx-list-item-radius": "var(--radius-2)", "--rx-list-check-size": "calc(10px * var(--scaling))", "backgroundColor": "var(--color-surface)", "boxShadow": "inset 0 0 0 1px var(--gray-a7)", "--rx-list-highlight": "var(--accent-9)", "--rx-list-highlight-color": "var(--accent-contrast)", "--rx-list-highlight-secondary": "var(--accent-contrast)"} });',
+    "const sx_f6e10433ef_c = stylex.props(sx_f6e10433ef.s).className;",
+    'const sx_fe4b01f5a3 = stylex.create({ s: {"display": "flex", "flexDirection": "column", "outlineStyle": "none"} });',
+    "const sx_fe4b01f5a3_c = stylex.props(sx_fe4b01f5a3.s).className;",
+    'const sx_04cd6c3fd0 = stylex.create({ s: {"display": "flex", "alignItems": "center", "rowGap": "var(--space-1)", "columnGap": "var(--space-1)", "boxSizing": "border-box", "minHeight": "var(--rx-list-item-height)", "paddingLeft": "calc(var(--space-1) + (var(--tree-level, 1) - 1) * var(--rx-tree-indent))", "paddingRight": "var(--space-2)", "userSelect": "none", "fontSize": "var(--rx-list-font-size)", "lineHeight": "var(--rx-list-line-height)", "letterSpacing": "var(--rx-list-letter-spacing)", "borderRadius": "var(--rx-list-item-radius)", "cursor": {"default": "var(--cursor-menu-item)", "[data-disabled]": "default"}, "color": {"default": "inherit", "[data-selected]": "var(--rx-tree-selected-color)", "[data-disabled]": "var(--gray-a8)"}, "backgroundColor": {"default": "transparent", "@media (hover: hover)": {":hover": "var(--gray-a3)"}, "[data-selected]": "var(--rx-tree-selected)"}, "fontWeight": {"default": "inherit", "[data-current]": "var(--font-weight-medium)"}, "outlineStyle": {"default": "none", ":is(:focus-visible > *)": "solid"}, "outlineWidth": {"default": "medium", ":is(:focus-visible > *)": "2px"}, "outlineColor": {"default": "currentcolor", ":is(:focus-visible > *)": "var(--focus-8)"}, "outlineOffset": {"default": "0", ":is(:focus-visible > *)": "-2px"}, "opacity": {"default": 1, "[data-loading]": 0.6}} });',
+    "const sx_04cd6c3fd0_c = stylex.props(sx_04cd6c3fd0.s).className;",
+    'const sx_3950aec0bf = stylex.create({ s: {"display": "inline-flex", "alignItems": "center", "justifyContent": "center", "flexShrink": 0, "width": "1.25em", "height": "1.25em", "color": "var(--gray-a11)", "visibility": {"default": "hidden", "[data-branch]": "visible"}, "transform": {"default": "none", "[data-expanded]": "rotate(90deg)"}, "transitionProperty": "transform", "transitionDuration": {"default": "0s", "@media (prefers-reduced-motion: no-preference)": "150ms"}} });',
+    "const sx_3950aec0bf_c = stylex.props(sx_3950aec0bf.s).className;",
+    'const sx_64906054d6 = stylex.create({ s: {"width": "1em", "height": "1em"} });',
+    "const sx_64906054d6_c = stylex.props(sx_64906054d6.s).className;",
+    'const sx_bc965078b6 = stylex.create({ s: {"display": "inline-flex", "alignItems": "center", "justifyContent": "center", "flexShrink": 0, "boxSizing": "border-box", "width": "calc(var(--space-4) * 0.9)", "height": "calc(var(--space-4) * 0.9)", "borderTopLeftRadius": "var(--radius-1)", "borderTopRightRadius": "var(--radius-1)", "borderBottomRightRadius": "var(--radius-1)", "borderBottomLeftRadius": "var(--radius-1)", "backgroundColor": {"default": "var(--color-surface)", "[data-checked]": "var(--accent-9)", "[data-indeterminate]": "var(--accent-9)"}, "boxShadow": {"default": "inset 0 0 0 1px var(--gray-a7)", "[data-checked]": "none", "[data-indeterminate]": "none"}, "color": "var(--accent-contrast)"} });',
+    "const sx_bc965078b6_c = stylex.props(sx_bc965078b6.s).className;",
+    'const sx_0f73559f24 = stylex.create({ s: {"width": "70%", "height": "70%", "display": {"default": "none", ":is([data-checked] > *)": "block"}} });',
+    "const sx_0f73559f24_c = stylex.props(sx_0f73559f24.s).className;",
+    'const sx_f69446dec3 = stylex.create({ s: {"width": "70%", "height": "70%", "display": {"default": "none", ":is([data-indeterminate] > *)": "block"}} });',
+    "const sx_f69446dec3_c = stylex.props(sx_f69446dec3.s).className;",
+    'const sx_9cfc0d1672 = stylex.create({ s: {"display": "flex", "flexDirection": "column"} });',
+    "const sx_9cfc0d1672_c = stylex.props(sx_9cfc0d1672.s).className;",
+    'const sx_836cb5ca1d = stylex.create({ s: {"color": "var(--gray-12)", "fontFamily": "var(--default-font-family)", "fontWeight": "var(--font-weight-regular)", "fontStyle": "normal", "textAlign": "start", "display": "flex", "flexDirection": "column", "boxSizing": "border-box", "outlineStyle": "none", "--rx-list-padding": "var(--space-2)", "--rx-list-item-height": "var(--space-6)", "--rx-list-item-indent": "var(--space-5)", "--rx-list-item-end": "var(--space-5)", "borderTopLeftRadius": "0", "borderTopRightRadius": "0", "borderBottomRightRadius": "0", "borderBottomLeftRadius": "0", "--rx-list-font-size": "var(--font-size-2)", "--rx-list-line-height": "var(--line-height-2)", "--rx-list-letter-spacing": "var(--letter-spacing-2)", "--rx-list-label-font-size": "var(--font-size-2)", "--rx-list-label-letter-spacing": "var(--letter-spacing-2)", "--rx-list-item-radius": "var(--radius-2)", "--rx-list-check-size": "calc(10px * var(--scaling))", "--rx-tree-indent": "var(--space-4)", "--rx-tree-selected": "var(--accent-a4)", "--rx-tree-selected-color": "var(--accent-a11)"} });',
+    "const sx_836cb5ca1d_c = stylex.props(sx_836cb5ca1d.s).className;",
+    'const sx_45a493f110 = stylex.create({ s: {"display": "flex", "alignItems": "center", "rowGap": "var(--space-2)", "columnGap": "var(--space-2)", "boxSizing": "border-box", "minHeight": "var(--rx-list-item-height)", "paddingLeft": "var(--rx-list-item-indent)", "paddingRight": "var(--rx-list-item-end)", "userSelect": "none", "fontSize": "var(--rx-list-font-size)", "lineHeight": "var(--rx-list-line-height)", "letterSpacing": "var(--rx-list-letter-spacing)", "position": "relative", "outlineStyle": "none", "scrollMarginTop": "var(--rx-list-padding)", "scrollMarginBottom": "var(--rx-list-padding)", "borderRadius": "var(--rx-list-item-radius)", "cursor": {"default": "var(--cursor-menu-item)", "[data-disabled]": "default"}, "color": {"default": "inherit", "[data-selected]": "var(--rx-list-selected-color, inherit)", "[data-highlighted]": "var(--rx-list-highlight-color, inherit)", "[data-disabled]": "var(--gray-a8)"}, "backgroundColor": {"[data-selected]": "var(--rx-list-selected, transparent)", "[data-highlighted]": "var(--rx-list-highlight)"}} });',
+    "const sx_45a493f110_c = stylex.props(sx_45a493f110.s).className;",
+    'const sx_df2de0cf46 = stylex.create({ s: {"position": "absolute", "left": "0", "top": "0", "bottom": "0", "width": "var(--rx-list-item-indent)", "display": "inline-flex", "alignItems": "center", "justifyContent": "center"} });',
+    "const sx_df2de0cf46_c = stylex.props(sx_df2de0cf46.s).className;",
+    'const sx_0dcc9e2ebf = stylex.create({ s: {"width": "var(--rx-list-check-size)", "height": "var(--rx-list-check-size)", "display": {"default": "block", ":is([aria-checked] > * > *)": "none", ":is([aria-checked=\'true\'] > * > *)": "block"}} });',
+    "const sx_0dcc9e2ebf_c = stylex.props(sx_0dcc9e2ebf.s).className;",
+    'const sx_7ac9535936 = stylex.create({ s: {"backgroundColor": "transparent", "color": "inherit", "fontWeight": "var(--font-weight-bold)", "textDecorationLine": "underline", "textDecorationThickness": "1px", "textUnderlineOffset": "2px"} });',
+    "const sx_7ac9535936_c = stylex.props(sx_7ac9535936.s).className;",
+    'const sx_d506e70f4a = stylex.create({ s: {"flexGrow": 1, "minWidth": "0", "overflowX": "hidden", "overflowY": "hidden", "textOverflow": "ellipsis", "whiteSpace": "nowrap"} });',
+    "const sx_d506e70f4a_c = stylex.props(sx_d506e70f4a.s).className;",
+]
+
 # The declarations of its elements that read state, which the compiler moves
 # into a module of their own: a custom property for the width, and the class
 # names of each value of the variant.
@@ -1043,6 +1080,228 @@ def UIComponentsApp(radix: bool = False):
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
+    class CollectionsState(rx.State):
+        """What the collections of the collections page are bound to."""
+
+        fruit: rx.Field[str] = rx.field("")
+        reason: rx.Field[str] = rx.field("")
+        colors: rx.Field[list[str]] = rx.field([])
+        search: rx.Field[str] = rx.field("")
+        submitted: rx.Field[str] = rx.field("")
+        ran: rx.Field[str] = rx.field("")
+        palette: rx.Field[bool] = rx.field(False)
+        topics: rx.Field[list[str]] = rx.field(["Mentions"])
+        file: rx.Field[str] = rx.field("")
+        checked: rx.Field[list[str]] = rx.field([])
+        files: rx.Field[list[dict[str, Any]]] = rx.field([
+            {
+                "value": "app",
+                "label": "app",
+                "children": [{"value": "app/page.py", "label": "page.py"}],
+            },
+            {"value": "assets", "label": "assets", "children": []},
+            {"value": "README.md", "label": "README.md"},
+        ])
+        cities: rx.Field[list[str]] = rx.field([])
+        movie: rx.Field[str] = rx.field("")
+
+        @rx.event
+        def pick_fruit(self, value: str | None, reason: str):
+            """Follow the fruit, and why it changed."""
+            self.fruit = value or ""
+            self.reason = reason
+
+        @rx.event
+        def pick_colors(self, value: list[str]):
+            """Follow the colors."""
+            self.colors = value
+
+        @rx.event
+        def type_search(self, value: str):
+            """Follow the text of the search."""
+            self.search = value
+
+        @rx.event
+        def submit(self, value: str):
+            """Search for the text."""
+            self.submitted = value
+
+        @rx.event
+        def run(self, value: str):
+            """Run a command of the palette, which closes it."""
+            self.ran = value
+            self.palette = False
+
+        @rx.event
+        def show_palette(self, value: bool):
+            """Open or close the palette."""
+            self.palette = value
+
+        @rx.event
+        def pick_topics(self, value: list[str]):
+            """Follow the topics."""
+            self.topics = value
+
+        @rx.event
+        def pick_file(self, value: str | None):
+            """Follow the selected file."""
+            self.file = value or ""
+
+        @rx.event
+        def check(self, value: list[str]):
+            """Follow the checked files."""
+            self.checked = value
+
+        @rx.event
+        def load_children(self, value: str):
+            """Load the files of a folder the first time it opens."""
+            self.files = [
+                {
+                    **item,
+                    "children": [{"value": f"{value}/logo.svg", "label": "logo.svg"}],
+                }
+                if item["value"] == value
+                else item
+                for item in self.files
+            ]
+
+        @rx.event
+        def search_cities(self, query: str):
+            """Load the cities for a text."""
+            self.cities = [
+                city
+                for city in ("Paris", "Prague", "Porto", "Berlin")
+                if query and query.lower() in city.lower()
+            ]
+
+        @rx.event
+        def pick_movie(self, value: str | None):
+            """Follow the movie."""
+            self.movie = value or ""
+
+    fruits = ["Apple", "Apricot", "Banana", "Cherry"]
+
+    def collections():
+        return rx.ui.flex(
+            rx.ui.combobox(
+                fruits,
+                label="Fruit",
+                placeholder="Pick a fruit",
+                value=CollectionsState.fruit,
+                on_value_change=CollectionsState.pick_fruit,
+            ),
+            rx.el.p(CollectionsState.fruit, id="fruit"),
+            rx.el.p(CollectionsState.reason, id="fruit-reason"),
+            rx.ui.combobox(
+                ["Red", "Green", "Blue"],
+                label="Colors",
+                multiple=True,
+                value=CollectionsState.colors,
+                on_value_change=CollectionsState.pick_colors,
+            ),
+            rx.el.p(CollectionsState.colors.join(","), id="colors"),
+            rx.ui.autocomplete(
+                fruits,
+                label="Search",
+                on_value_change=CollectionsState.type_search,
+                on_submit=CollectionsState.submit,
+            ),
+            rx.el.p(CollectionsState.search, id="search"),
+            rx.el.p(CollectionsState.submitted, id="submitted"),
+            # A command palette: a command list in a dialog, closed by a command.
+            rx.ui.dialog.root(
+                rx.ui.dialog.trigger(rx.ui.button("Open palette")),
+                rx.ui.dialog.content(
+                    rx.ui.dialog.title("Command palette"),
+                    rx.ui.command(
+                        [
+                            {
+                                "type": "group",
+                                "label": "Settings",
+                                "items": [
+                                    {
+                                        "value": "profile",
+                                        "label": "Profile",
+                                        "shortcut": "mod+p",
+                                    },
+                                    {"value": "billing", "label": "Billing"},
+                                ],
+                            },
+                        ],
+                        variant="ghost",
+                        on_action=CollectionsState.run,
+                    ),
+                ),
+                open=CollectionsState.palette,
+                on_open_change=CollectionsState.show_palette,
+            ),
+            rx.el.p(CollectionsState.ran, id="ran"),
+            rx.ui.listbox(
+                ["Comments", "Mentions", "Reactions"],
+                multiple=True,
+                aria_label="Topics",
+                value=CollectionsState.topics,
+                on_value_change=CollectionsState.pick_topics,
+            ),
+            rx.el.p(CollectionsState.topics.join(","), id="topics"),
+            rx.ui.tree(
+                CollectionsState.files,
+                aria_label="Files",
+                checkable=True,
+                on_value_change=CollectionsState.pick_file,
+                on_checked_change=CollectionsState.check,
+                on_load_children=CollectionsState.load_children,
+            ),
+            rx.el.p(CollectionsState.file, id="file"),
+            rx.el.p(CollectionsState.checked.join(","), id="checked"),
+            rx.ui.combobox(
+                rx.ui.async_options(
+                    items=CollectionsState.cities,
+                    on_query=CollectionsState.search_cities,
+                ),
+                label="City",
+            ),
+            rx.ui.combobox(
+                rx.ui.async_options("/api/movies", debounce=50, immediate=True),
+                label="Movie",
+                on_value_change=CollectionsState.pick_movie,
+            ),
+            rx.el.p(CollectionsState.movie, id="movie"),
+            rx.ui.command(["Light"], id="light-command"),
+            rx.ui.theme(rx.ui.command(["Dark"], id="dark-command"), appearance="dark"),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+            direction="column",
+            spacing="2",
+            width="360px",
+        )
+
+    def movies_api():
+        """Answer with a page of the movies that match a text, as an API route of the app.
+
+        Returns:
+            The app that serves the route.
+        """
+        from starlette.applications import Starlette
+        from starlette.requests import Request
+        from starlette.responses import JSONResponse
+        from starlette.routing import Route
+
+        titles = ["Alien", "Amelie", "Arrival", "Inception", "Interstellar", "Parasite"]
+
+        def movies(request: Request) -> JSONResponse:
+            query = request.query_params.get("query", "").lower()
+            page = int(request.query_params.get("page", "0"))
+            found = [title for title in titles if query in title.lower()]
+            return JSONResponse({
+                "items": [
+                    {"value": title.lower(), "label": title}
+                    for title in found[page * 3 : page * 3 + 3]
+                ],
+                "hasMore": len(found) > page * 3 + 3,
+            })
+
+        return Starlette(routes=[Route("/api/movies", movies)])
+
     def panel():
         return rx.el.main(
             rx.ui.theme_panel(),
@@ -1063,6 +1322,7 @@ def UIComponentsApp(radix: bool = False):
     app = rx.App(
         stylesheets=["unlayered.css"],
         style={rx.ui.heading: {"text_transform": "uppercase"}},
+        api_transformer=movies_api(),
     )
     app.add_page(index)
     app.add_page(wave, route="/wave")
@@ -1070,6 +1330,7 @@ def UIComponentsApp(radix: bool = False):
     app.add_page(controls, route="/controls")
     app.add_page(overlays, route="/overlays")
     app.add_page(panel, route="/panel")
+    app.add_page(collections, route="/collections")
     app.add_page(literal, route="/literal")
     app.add_page(styled, route="/styled")
     app.add_page(theme, route="/theme")
@@ -1312,6 +1573,7 @@ def test_equal_styles_share_one_declaration(ui_app: AppHarness, page: Page):
         *ACTIONS_MEMO_DECLARATIONS,
         *CONTROLS_MEMO_DECLARATIONS,
         *PANEL_MEMO_DECLARATIONS,
+        *COLLECTIONS_MEMO_DECLARATIONS,
         *STYLED_MEMO_DECLARATIONS,
     ]
 
@@ -2282,6 +2544,133 @@ def test_overlays_and_disclosure_work_in_an_app(ui_app: AppHarness, page: Page):
     )
 
 
+def test_collections_work_in_an_app(ui_app: AppHarness, page: Page):
+    """The collections of UI SDK work in a real app: the keys, the focus, and the value reaching state."""
+    assert ui_app.frontend_url is not None
+    page.goto(ui_app.frontend_url.rstrip("/") + "/collections")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+    # A combobox filters as the user types, highlights with the arrow keys
+    # while the focus stays in the input, and hands its value and the reason
+    # to state; the input shows the chosen label.
+    fruit = page.get_by_role("combobox", name="Fruit")
+    fruit.fill("ap")
+    expect(
+        page.get_by_role("listbox", name="Fruit").get_by_role("option")
+    ).to_have_text(["Apple", "Apricot"])
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    expect(fruit).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#fruit")).to_have_text("Apricot")
+    expect(page.locator("#fruit-reason")).to_have_text("item-press")
+    expect(fruit).to_have_value("Apricot")
+    # What the input matched is marked in each option.
+    fruit.fill("an")
+    expect(page.locator("[data-slot=combobox-item-text] mark")).to_have_text(["an"])
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Clear").first.click()
+    expect(page.locator("#fruit")).to_have_text("")
+    expect(page.locator("#fruit-reason")).to_have_text("clear-press")
+
+    # A combobox of several values shows a chip for each, which removes it.
+    colors = page.get_by_role("combobox", name="Colors")
+    colors.click()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(page.locator("#colors")).to_have_text("Red")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(page.locator("#colors")).to_have_text("Red,Green")
+    page.keyboard.press("Escape")
+    expect(page.locator("[data-slot=combobox-chip]")).to_have_text(["Red", "Green"])
+    page.get_by_role("button", name="Remove").first.click()
+    expect(page.locator("#colors")).to_have_text("Green")
+
+    # An autocomplete takes any text, fills in a suggestion, and submits.
+    search = page.get_by_role("combobox", name="Search", exact=True)
+    search.fill("che")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(page.locator("#search")).to_have_text("Cherry")
+    search.fill("kiwi")
+    expect(page.locator("#search")).to_have_text("kiwi")
+    page.keyboard.press("Enter")
+    expect(page.locator("#submitted")).to_have_text("kiwi")
+
+    # A command palette: the dialog opens with the focus in the search, the
+    # first match is highlighted, Enter runs it and the dialog closes.
+    page.get_by_role("button", name="Open palette").click()
+    palette = page.get_by_role("dialog", name="Command palette")
+    expect(palette).to_be_visible()
+    command = palette.get_by_role("combobox", name="Search commands")
+    expect(command).to_be_focused()
+    command.fill("bil")
+    expect(palette.get_by_role("option", name="Billing")).to_have_attribute(
+        "data-highlighted", ""
+    )
+    page.keyboard.press("Enter")
+    expect(page.locator("#ran")).to_have_text("billing")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+
+    # A listbox is one tab stop: the focus lands on its selected option, the
+    # arrow keys move it, Space toggles an option, and Shift selects a range.
+    listbox = page.get_by_role("listbox", name="Topics")
+    listbox.focus()
+    expect(listbox.get_by_role("option", name="Mentions")).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    expect(listbox.get_by_role("option", name="Comments")).to_be_focused()
+    page.keyboard.press("Space")
+    expect(page.locator("#topics")).to_have_text("Mentions,Comments")
+    page.keyboard.press("Shift+ArrowDown")
+    page.keyboard.press("Shift+ArrowDown")
+    expect(page.locator("#topics")).to_have_text("Mentions,Comments,Reactions")
+    expect(listbox.get_by_role("option", selected=True)).to_have_count(3)
+
+    # A tree selects with a press, opens a branch with ArrowRight, checks with
+    # Space, and loads the children of a folder the first time it opens.
+    tree = page.get_by_role("tree", name="Files")
+    tree.get_by_role("treeitem", name="README.md").click()
+    expect(page.locator("#file")).to_have_text("README.md")
+    page.keyboard.press("Home")
+    expect(tree.get_by_role("treeitem", name="app")).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(tree.get_by_role("treeitem", name="page.py")).to_be_visible()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Space")
+    expect(page.locator("#checked")).to_have_text("app/page.py")
+    expect(tree.get_by_role("treeitem", name="app")).to_have_attribute(
+        "aria-checked", "true"
+    )
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowRight")
+    expect(tree.get_by_role("treeitem", name="logo.svg")).to_be_visible()
+
+    # Options load as the user types: from state, and from an API route of
+    # the app through UI SDK's hook, page by page.
+    city = page.get_by_role("combobox", name="City")
+    city.fill("pr")
+    expect(
+        page.get_by_role("listbox", name="City").get_by_role("option")
+    ).to_have_text(["Prague"])
+    page.keyboard.press("Escape")
+    movie = page.get_by_role("combobox", name="Movie")
+    movie.fill("in")
+    expect(
+        page.get_by_role("listbox", name="Movie").get_by_role("option")
+    ).to_have_text(["Inception", "Interstellar"])
+    page.get_by_role("option", name="Interstellar").click()
+    expect(page.locator("#movie")).to_have_text("interstellar")
+
+    # A command list in a dark theme draws the dark panel.
+    expect(page.locator("#light-command")).to_have_css(
+        "background-color", "rgb(255, 255, 255)"
+    )
+    expect(page.locator("#dark-command")).to_have_css(
+        "background-color", SLATE_2["dark"]
+    )
+
+
 def _panel_probe(page: Page) -> list[str]:
     """Read what the probe of the panel page takes from the theme of the app.
 
@@ -2412,6 +2801,7 @@ def _console_problems(harness: AppHarness, page: Page, route: str) -> list[str]:
         "/controls",
         "/overlays",
         "/panel",
+        "/collections",
         "/literal",
         "/styled",
         "/theme",
