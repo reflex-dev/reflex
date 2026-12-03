@@ -149,6 +149,19 @@ state of a part is in its attributes too, such as `data-open`,
 `data-highlighted` or `data-checked` for a part of UI SDK, and `:checked` for a
 native control.
 
+Under `look="none"` that is all a component has, popups included: a dialog's
+content, a select's list, a menu and a popover are placed in the top layer
+by UI SDK, and have no background, border, shadow or padding until the app
+gives them some. Style them from a stylesheet of the app by their
+`data-slot`, such as `[data-slot="dialog-content"]`,
+`[data-slot="select-content"]` or `[data-slot="menu-item"]`, and their state,
+such as `[data-open]`, `[data-highlighted]`, `[data-selected]` or
+`[data-pressed]`. The [agent docs](/rx-ui/agent-docs/) list each part's slot and
+state attributes. The components' own rules are in the `reflex-ui` cascade
+layer, so a rule of an unlayered stylesheet of the app wins over them
+whatever its specificity: see [Beyond a Style
+Dict](/rx-ui/styling/#beyond-a-style-dict).
+
 A look costs nothing to an app that does not use it: under `"ui-sdk"` or
 `"none"` no scale of Radix Themes is loaded, and under `"radix"` or `"none"`
 no stylesheet of UI SDK. The look is the app's: a theme inside a page takes

@@ -338,6 +338,58 @@ The parity allowlist records the difference every component shares:
 rx.box(render_markdown(shared_differences_markdown()))
 ```
 
+## Beyond a Style Dict
+
+A `style` dict styles one element, under conditions on that element. That
+covers more than hover:
+
+```md definition
+# Pseudo-elements
+`"::before"`, `"::after"`, `"::placeholder"`, `"::selection"`, and the same
+after a condition, such as `":hover::after"`.
+
+# Pseudo-classes of the element
+`":nth-child(2)"`, `":first-child"`, `":has(> img)"`, `":focus-within"`, and
+any state attribute the element has, such as `"[data-open]"`.
+
+# Queries
+`"@media (...)"` and `"@container (...)"`, and values per breakpoint.
+
+# Several background layers
+`background_image`, `background_size`, `background_position` and
+`background_repeat` with comma-separated layers. The `background` shorthand
+takes one layer only.
+```
+
+What a dict cannot say is a rule that reaches from one element to another:
+a child (`"& > div"`), or the state of a parent (`"[data-open] &"`, "the title
+of a card while the card is hovered"). Write those in a stylesheet of the
+app, and give the elements a `class_name`:
+
+```python
+rx.ui.card(
+    rx.ui.heading("Night Drive", class_name="track-title"),
+    class_name="track-card",
+)
+```
+
+```css
+/* assets/styles.css, given to rx.App(stylesheets=["/styles.css"]) */
+.track-card:hover .track-title {
+  color: var(--accent-11);
+}
+[data-slot="accordion-trigger"][data-open] > .chevron {
+  rotate: 180deg;
+}
+```
+
+The rules of `rx.ui` are in the `reflex-ui` cascade layer, and a stylesheet of
+the app is in none, so its rules win over the components' own whatever their
+specificity, without `!important` (see
+[Cascade Layers](#cascade-layers-and-tailwind)). A token is a custom property,
+so `var(--accent-11)` in a stylesheet follows the theme as `tokens.accent[11]`
+does in a style.
+
 ## Cascade Layers and Tailwind
 
 `UIPlugin` declares the order of the cascade layers once:
