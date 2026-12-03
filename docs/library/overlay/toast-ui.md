@@ -15,7 +15,7 @@ import reflex as rx
 
 `rx.ui.toast` shows short messages at an edge of the viewport. It renders the parts of a UI SDK toast, whose styles are compiled at build time: UI SDK keeps the queue, announces each toast to screen readers once, times it out, pauses the timers under the pointer, the focus or a hidden page, stacks the toasts and expands them on hover, dismisses one on a swipe or Escape, and moves the focus to the newest one on F6. [rx.ui](/rx-ui/overview/) covers installing the package.
 
-Show a toast from any event handler with `rx.ui.toast("Saved")`. The app is given a region for its toasts as soon as it shows one, which wraps every page, so a toast shows wherever the browser is, even from a backend handler; `rx.ui.toast.region(...)` configures that region.
+Show a toast from any event handler with `rx.ui.toast("Saved")`. A page that shows a toast gives the app a region for its toasts, which wraps every page, so a toast shows wherever the browser is; `rx.ui.toast.region(...)` configures that region. An app whose toasts all come from backend handlers places `rx.ui.toast.region()` on a page, as [One Region for the App](#one-region-for-the-app) says.
 
 ## Parts
 
@@ -98,7 +98,7 @@ def ui_toast_actions():
 
 ## One Region for the App
 
-UI SDK keeps one queue of toasts, so an app has one region. `rx.ui.toast.region(...)` placed on a page, such as in a layout every page shares, gives that region its props and children for the whole app: it renders nothing where it is placed. Place it once: where pages place it with different props, one of them configures the app. An app that shows a toast from a page and places no region gets one with the default props. Only a toast an event of a page shows asks for it: an app whose toasts all come from backend handlers places `rx.ui.toast.region()` on a page.
+UI SDK keeps one queue of toasts, so an app has one region. `rx.ui.toast.region(...)` placed on a page, such as in a layout every page shares, gives that region its props and children for the whole app: it renders nothing where it is placed. Place it once, or the same everywhere: the app refuses to compile where it is placed with other props or children than elsewhere, on the same page (both branches of an `rx.cond`, say) or on another one. An app that shows a toast from a page and places no region gets one with the default props. Only a toast an event of a page shows asks for it: an app whose toasts all come from backend handlers places `rx.ui.toast.region()` on a page.
 
 ## Beside rx.toast
 

@@ -2156,6 +2156,10 @@ class App(MiddlewareMixin, LifespanMixin):
     def _app_root(self, app_wrappers: dict[tuple[int, str], Component]) -> Component:
         for component in tuple(app_wrappers.values()):
             app_wrappers.update(component._get_all_app_wrap_components())
+        # With the wraps final, a wrap that stands in for another gives way to it.
+        for key, wrapper in tuple(app_wrappers.items()):
+            if wrapper._app_wrap_yields_to in app_wrappers:
+                del app_wrappers[key]
         # A toast call asks for the toaster with a marker wrap, which the
         # compiler answered when it resolved the wraps: it is not rendered.
         order = sorted(

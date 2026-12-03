@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from reflex_components_ui.constants import (
     STYLEX_VERSION,
     WEB_DIR,
 )
+from reflex_components_ui.style import StyleError
 from reflex_components_ui.style.lower import var_modules
 from reflex_components_ui.themes import Theme, ThemeError
 
@@ -77,6 +79,18 @@ def add_base_stylesheet(content: str) -> str:
     return "\n".join(lines)
 
 
+@functools.cache
+def _toast_region_placement() -> type:
+    """Get the class of a placement of the region of toasts.
+
+    Returns:
+        The class, imported once: the toast module imports this one.
+    """
+    from reflex_components_ui.components.toast import ToastRegionPlacement
+
+    return ToastRegionPlacement
+
+
 @dataclasses.dataclass
 class UIPlugin(Plugin):
     """Compile the styles of the rx.ui components into the app's stylesheet.
@@ -106,6 +120,9 @@ class UIPlugin(Plugin):
             )
             raise ThemeError(msg)
         self._agent = options(self.agent)
+        # The region of toasts the app places: the compile that found it, the
+        # route of its page, and the region.
+        self._toast_region: tuple[object, str, Component] | None = None
 
     def get_frontend_development_dependencies(self, **context) -> list[str]:
         """Get the packages that compile the styles.
@@ -185,6 +202,43 @@ class UIPlugin(Plugin):
             wraps[APP_APPEARANCE_WRAP] = Appearance.create(
                 class_name=self.theme.appearance
             )
+
+    def enter_component(
+        self,
+        comp: BaseComponent,
+        /,
+        *,
+        page_context: PageContext,
+        compile_context: Any,
+        in_prop_tree: bool = False,
+    ) -> None:
+        """Check that the app places its region of toasts one way.
+
+        Args:
+            comp: The component being compiled.
+            page_context: The page being compiled.
+            compile_context: The compile the page is part of.
+            in_prop_tree: Whether the component is held in a prop.
+
+        Raises:
+            StyleError: If the region is placed with other props or children
+                than where it was placed first: the app has one region.
+        """
+        if type(comp) is not _toast_region_placement():
+            return
+        region = comp._region  # pyright: ignore[reportAttributeAccessIssue]
+        placed = self._toast_region
+        if placed is None or placed[0] is not compile_context:
+            self._toast_region = (compile_context, page_context.route, region)
+            return
+        _, route, first = placed
+        if region is not first and region != first:
+            msg = (
+                "rx.ui.toast.region: the app has one region of toasts, and it is "
+                f"placed with other props or children on {page_context.route} "
+                f"than on {route}. Place it once, or the same everywhere."
+            )
+            raise StyleError(msg)
 
     def leave_component(
         self,
