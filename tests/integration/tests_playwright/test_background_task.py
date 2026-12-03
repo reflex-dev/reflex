@@ -171,6 +171,15 @@ def BackgroundTask():
                 state.counter += 1
                 await state.triple_count()
 
+        @rx.event(background=True)
+        async def retain_state_across_locks(self):
+            """Update a sibling obtained before the current lock."""
+            async with self:
+                state = await self.get_state(State)
+            await State.increment()
+            async with self:
+                state.counter += 1
+
     class ThirdState(rx.State):
         async def _triple_count(self):
             state = await self.get_state(State)
@@ -229,6 +238,11 @@ def BackgroundTask():
                 "Increment from OtherState",
                 on_click=OtherState.get_other_state,
                 id="increment-from-other-state",
+            ),
+            rx.button(
+                "Increment through retained state",
+                on_click=OtherState.retain_state_across_locks,
+                id="increment-through-retained-state",
             ),
             rx.button(
                 "Yield in Async with Self",
@@ -474,6 +488,22 @@ def test_await_handlers_from_background_task(
 
     await_handlers_button.click()
     expect(counter).to_have_text("7", timeout=5_000)
+
+
+def test_background_task_retains_state(background_page: Page, token: str):
+    """A sibling reference still sees and writes the current value after relocking.
+
+    Args:
+        background_page: The app page.
+        token: The token for the connected client.
+    """
+    counter = background_page.locator("#counter")
+    expect(counter).to_have_text("0")
+
+    background_page.locator("#increment-through-retained-state").click()
+    expect(counter).to_have_text("2")
+    background_page.locator("#increment").click()
+    expect(counter).to_have_text("3")
 
 
 def test_await_failing_handler_from_background_task(

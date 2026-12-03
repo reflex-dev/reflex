@@ -7,6 +7,7 @@ import gc
 import os
 import time
 import uuid
+import weakref
 from collections import Counter
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from types import ModuleType
@@ -72,6 +73,195 @@ class RedisAppObjectState(BaseState):
     """A root state holding an instance of an app-defined class."""
 
     _value: Any = None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("oplock", [False, True])
+async def test_reacquiring_lock_refreshes_retained_states(
+    state_manager_redis: StateManagerRedis,
+    other_state_manager: Callable[[], Awaitable[StateManagerRedis]],
+    oplock: bool,
+):
+    """Refresh an already-loaded branch even if the new lock targets its sibling.
+
+    Args:
+        state_manager_redis: The first worker's state manager.
+        other_state_manager: A factory for the second worker's state manager.
+        oplock: Whether the managers can hold a local lease between events.
+    """
+    manager = state_manager_redis
+    other_manager = await other_state_manager()
+    manager._oplock_enabled = other_manager._oplock_enabled = oplock
+    first_token = BaseStateToken(ident=str(uuid.uuid4()), cls=TreeFirst)
+    second_token = first_token.with_cls(TreeSecond)
+
+    async with manager.modify_state(first_token) as root:
+        assert isinstance(root, TreeRoot)
+        first = root.substates[TreeFirst.get_name()]
+        assert isinstance(first, TreeFirst)
+        first.first_value = 1
+
+    async with other_manager.modify_state(first_token) as other_root:
+        assert other_root is not root
+        other_first = other_root.substates[TreeFirst.get_name()]
+        assert isinstance(other_first, TreeFirst)
+        assert other_first.first_value == 1
+        other_first.first_value = 2
+
+    async with manager.modify_state(second_token) as current:
+        assert current is root
+        assert current.substates[TreeFirst.get_name()] is first
+        assert first.first_value == 2
+        first.first_value += 1
+
+    async with other_manager.modify_state(first_token) as latest:
+        assert latest is other_root
+        assert other_first.first_value == 3
+
+
+@pytest.mark.asyncio
+async def test_missing_state_refreshes_in_place_and_tree_is_collectible(
+    state_manager_redis: StateManagerRedis,
+):
+    """Reset expired data in place and collect the tree when no references remain.
+
+    Args:
+        state_manager_redis: The Redis state manager.
+    """
+    manager = state_manager_redis
+    manager._oplock_enabled = False
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=TreeFirst)
+    key = token._state_key(TreeFirst)
+
+    async with manager.modify_state(token) as root:
+        first = root.substates[TreeFirst.get_name()]
+        assert isinstance(first, TreeFirst)
+        first.first_value = 9
+    root_ref = weakref.ref(root)
+    del root
+    gc.collect()
+    assert root_ref() is first.parent_state
+    assert await manager.redis.delete(key) == 1
+
+    async with manager.modify_state(token.with_cls(TreeSecond)) as current:
+        assert current is root_ref()
+        assert current.substates[TreeFirst.get_name()] is first
+        assert first.first_value == 0
+        assert not first.dirty_vars
+    assert await manager.redis.get(key) is None
+
+    del first, current
+    gc.collect()
+    assert root_ref() is None
+
+
+@pytest.mark.asyncio
+async def test_expired_lock_does_not_allow_overlapping_local_edits(
+    state_manager_redis: StateManagerRedis,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A second lock cannot refresh the tree while its old holder is editing it.
+
+    Args:
+        state_manager_redis: The Redis state manager.
+        monkeypatch: The pytest patch fixture.
+    """
+    manager = state_manager_redis
+    manager._oplock_enabled = False
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=RedisTestState)
+    lock_key = manager._lock_key(token)
+    acquired = asyncio.Event()
+    wait_lock = manager._wait_lock
+    first: RedisTestState | None = None
+
+    async def record_acquisition(key: bytes, lock_id: bytes):
+        """Signal when the second writer has acquired the Redis lock.
+
+        Args:
+            key: The Redis lock key.
+            lock_id: The second writer's lock ID.
+        """
+        await wait_lock(key, lock_id)
+        acquired.set()
+
+    async def edit():
+        """Write to the refreshed tree after the earlier lock is released."""
+        async with manager.modify_state(token) as current:
+            assert current is first
+            assert isinstance(current, RedisTestState)
+            assert current.count == 0
+            current.count = 2
+
+    task = None
+    try:
+        with pytest.raises(LockExpiredError):
+            async with manager.modify_state(token) as state:
+                assert isinstance(state, RedisTestState)
+                first = state
+                first.count = 1
+                assert await manager.redis.delete(lock_key) == 1
+                monkeypatch.setattr(manager, "_wait_lock", record_acquisition)
+                task = asyncio.create_task(edit())
+                await asyncio.wait_for(acquired.wait(), timeout=1)
+                assert manager._cached_states_locks[token.lock_key].users == 2
+                assert first.count == 1
+                assert not task.done()
+        assert task is not None
+        await asyncio.wait_for(task, timeout=1)
+    finally:
+        if task is not None and not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    assert first is not None
+    assert first.count == 2
+    persisted = await manager.get_state(token)
+    assert isinstance(persisted, RedisTestState)
+    assert persisted.count == 2
+
+
+@pytest.mark.asyncio
+async def test_oplock_retries_when_lock_expires_before_refresh(
+    state_manager_redis: StateManagerRedis,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Retry a lease that loses its lock before reading the tree.
+
+    Args:
+        state_manager_redis: The Redis state manager.
+        monkeypatch: The pytest patch fixture.
+    """
+    manager = state_manager_redis
+    manager._oplock_enabled = True
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=RedisTestState)
+    lock_key = manager._lock_key(token)
+    mget = manager.redis.mget
+
+    async def expire_before_read(keys: list[str | bytes]):
+        """Invalidate the first lock before reading and restore Redis's usual read.
+
+        Args:
+            keys: The keys for the batched read.
+
+        Returns:
+            The values from Redis.
+        """
+        monkeypatch.setattr(manager.redis, "mget", mget)
+        assert await manager.redis.delete(lock_key) == 1
+        return await mget(keys)
+
+    monkeypatch.setattr(manager.redis, "mget", expire_before_read)
+
+    async with manager.modify_state(token) as state:
+        assert isinstance(state, RedisTestState)
+        assert state.count == 0
+        state.count = 1
+
+    await manager.close()
+    persisted = await manager.get_state(token)
+    assert isinstance(persisted, RedisTestState)
+    assert persisted.count == 1
 
 
 @pytest.mark.asyncio

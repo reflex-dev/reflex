@@ -7,6 +7,7 @@ import logging
 import os
 import time
 import uuid
+import weakref
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import timedelta
 from typing import Any, TypedDict, cast
@@ -279,9 +280,19 @@ class StateManagerRedis(StateManager):
         default_factory=environment.REFLEX_OPLOCK_ENABLED.get, init=False
     )
 
-    # Cached states
+    # The identity map does not keep idle trees alive. A held substate keeps its
+    # root alive through its parents; a lease keeps the same root alive until flush.
+    _state_trees: weakref.WeakValueDictionary[
+        tuple[str, type[BaseState]], BaseState
+    ] = dataclasses.field(default_factory=weakref.WeakValueDictionary, init=False)
+    # Serialize refreshes with lazy loads that attach states to an existing tree.
+    _state_load_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
+        dataclasses.field(default_factory=weakref.WeakValueDictionary, init=False)
+    )
+
+    # Strong references to the state each local lease is using.
     _cached_states: dict[str, Any] = dataclasses.field(default_factory=dict, init=False)
-    # A registered lease keeps the lock of its token registered.
+    # Serializes local mutations even if the distributed lock expires.
     _cached_states_locks: dict[str, _CachedStateLock] = dataclasses.field(
         default_factory=dict, init=False
     )
@@ -462,7 +473,7 @@ class StateManagerRedis(StateManager):
         top_level: bool = True,
         for_state_instance: BaseState | None = None,
     ) -> TOKEN_TYPE:
-        """Get the state for a token.
+        """Read a stored snapshot or load missing states into an existing tree.
 
         Args:
             token: The token to get the state for.
@@ -471,9 +482,6 @@ class StateManagerRedis(StateManager):
 
         Returns:
             The state for the token.
-
-        Raises:
-            RuntimeError: when the parent state for a requested state was not fetched.
         """
         token = self._coerce_token(token)
         if not isinstance(token, BaseStateToken):
@@ -483,33 +491,83 @@ class StateManagerRedis(StateManager):
                 return token.deserialize(data=redis_data)
             return token.cls()
 
+        if for_state_instance is not None:
+            async with self._state_load_lock(token.lock_key):
+                return cast(
+                    TOKEN_TYPE,
+                    await self._load_state_tree(
+                        token,
+                        top_level=top_level,
+                        for_state_instance=for_state_instance,
+                    ),
+                )
+        return cast(TOKEN_TYPE, await self._load_state_tree(token, top_level=top_level))
+
+    def _state_load_lock(self, lock_key: str) -> asyncio.Lock:
+        """Get the mutex for loading or attaching states for a token.
+
+        Args:
+            lock_key: The token's lock key.
+
+        Returns:
+            The mutex shared by concurrent loads for the token.
+        """
+        if (lock := self._state_load_locks.get(lock_key)) is None:
+            lock = self._state_load_locks[lock_key] = asyncio.Lock()
+        return lock
+
+    async def _load_state_tree(
+        self,
+        token: BaseStateToken,
+        *,
+        top_level: bool = True,
+        for_state_instance: BaseState | None = None,
+        lock_id: bytes | None = None,
+    ) -> BaseState:
+        """Load the requested tree, optionally refreshing its existing states.
+
+        Args:
+            token: The token and state class to load.
+            top_level: Whether to return the root instead of the requested state.
+            for_state_instance: A state in the tree to extend or refresh.
+            lock_id: The Redis lock expected to protect the refresh.
+
+        Returns:
+            The root or requested state in the populated tree.
+
+        Raises:
+            LockExpiredError: If this worker no longer holds the lock at read time.
+            RuntimeError: If a state was loaded without its parent.
+        """
         requested_state_cls = token.cls
-
-        # Determine which states we already have.
-        flat_state_tree: dict[str, BaseState] = (
-            self._get_populated_states(for_state_instance) if for_state_instance else {}
+        flat_state_tree = (
+            self._get_populated_states(for_state_instance)
+            if for_state_instance is not None
+            else {}
         )
-
-        # Determine which states from the tree need to be fetched.
+        required = self._get_required_state_classes(
+            requested_state_cls, subclasses=True
+        )
+        populated = {type(state) for state in flat_state_tree.values()}
         required_state_classes = sorted(
-            self._get_required_state_classes(requested_state_cls, subclasses=True)
-            - {type(s) for s in flat_state_tree.values()},
+            required | populated if lock_id is not None else required - populated,
             key=lambda x: x.get_full_name(),
         )
 
-        # Read the tree atomically with one command instead of a transaction
-        # containing a GET for each state. An already populated tree needs no IO.
+        # Read all values and confirm lock ownership in the same Redis command.
+        keys: list[str | bytes] = [
+            token._state_key(state_cls) for state_cls in required_state_classes
+        ]
+        if lock_id is not None:
+            keys.append(self._lock_key(token))
         redis_states = (
-            cast(
-                "list[bytes | None]",
-                await self.redis.mget([
-                    token._state_key(state_cls) for state_cls in required_state_classes
-                ]),
-            )
-            if required_state_classes
-            else []
+            cast("list[bytes | None]", await self.redis.mget(keys)) if keys else []
         )
+        if lock_id is not None and redis_states.pop() != lock_id:
+            msg = f"Lock expired for token {token} before refreshing its state tree."
+            raise LockExpiredError(msg)
 
+        loaded: dict[str, BaseState] = {}
         for state_cls, redis_state in zip(
             required_state_classes,
             redis_states,
@@ -528,7 +586,19 @@ class StateManagerRedis(StateManager):
                     init_substates=False,
                     _reflex_internal_init=True,
                 )
-            state_full_name = state.get_full_name()
+            loaded[state_cls.get_full_name()] = state
+
+        for state_full_name, state in loaded.items():
+            if (existing := flat_state_tree.get(state_full_name)) is not None:
+                # Keep the instance and its links, replacing only its values and
+                # the bookkeeping that belongs to the previous lock.
+                vars(existing).clear()
+                vars(existing).update(vars(state))
+                existing.dirty_vars.clear()
+                existing.dirty_substates.clear()
+                existing._was_touched = False
+                existing._mutations = 0
+                continue
             flat_state_tree[state_full_name] = state
             if state.get_parent_state() is not None:
                 parent_state_name, _dot, state_name = state_full_name.rpartition(".")
@@ -543,14 +613,34 @@ class StateManagerRedis(StateManager):
                 parent_state.substates[state_name] = state
                 state.parent_state = parent_state
 
-        # To retain compatibility with previous implementation, by default, we return
-        # the top-level state which should always be fetched or already cached.
         if top_level:
-            return cast(
-                TOKEN_TYPE,
-                flat_state_tree[requested_state_cls.get_root_state().get_full_name()],
+            requested_state_cls = requested_state_cls.get_root_state()
+        return flat_state_tree[requested_state_cls.get_full_name()]
+
+    async def _get_locked_state(
+        self, token: StateToken[TOKEN_TYPE], lock_id: bytes
+    ) -> TOKEN_TYPE:
+        """Refresh the worker's tree after acquiring a new Redis lock.
+
+        Args:
+            token: The token and state class required by this lock.
+            lock_id: The acquired Redis lock ID.
+
+        Returns:
+            The refreshed state for the token.
+        """
+        if not isinstance(token, BaseStateToken):
+            return await self.get_state(token)
+
+        tree_key = (token.cache_key, token.cls.get_root_state())
+        async with self._state_load_lock(token.lock_key):
+            root = await self._load_state_tree(
+                token,
+                for_state_instance=self._state_trees.get(tree_key),
+                lock_id=lock_id,
             )
-        return cast(TOKEN_TYPE, flat_state_tree[requested_state_cls.get_full_name()])
+            self._state_trees[tree_key] = root
+        return cast(TOKEN_TYPE, root)
 
     @override
     async def set_state(
@@ -661,6 +751,21 @@ class StateManagerRedis(StateManager):
             stack.extend(state.substates.values())
         return writes
 
+    def _local_state_lock(self, lock_key: str) -> _CachedStateLock:
+        """Get the per-token mutex for a local mutation.
+
+        Args:
+            lock_key: The token's lock key.
+
+        Returns:
+            The mutex for the token, to be entered before the next await.
+        """
+        if (lock := self._cached_states_locks.get(lock_key)) is None:
+            lock = self._cached_states_locks[lock_key] = _CachedStateLock(
+                self, lock_key
+            )
+        return lock
+
     @contextlib.asynccontextmanager
     async def _modify_state_with_lock(
         self,
@@ -678,16 +783,17 @@ class StateManagerRedis(StateManager):
         Yields:
             The state for the token.
         """
-        state = await self.get_state(token)
-        try:
-            yield state
-        except (Exception, asyncio.CancelledError):
-            # A handler may already have yielded these writes to the client.
-            await _save_after_failure(
-                self.set_state(token, state, lock_id=lock_id, **context)
-            )
-            raise
-        await self.set_state(token, state, lock_id=lock_id, **context)
+        async with self._local_state_lock(token.lock_key):
+            state = await self._get_locked_state(token, lock_id)
+            try:
+                yield state
+            except (Exception, asyncio.CancelledError):
+                # A handler may already have yielded these writes to the client.
+                await _save_after_failure(
+                    self.set_state(token, state, lock_id=lock_id, **context)
+                )
+                raise
+            await self.set_state(token, state, lock_id=lock_id, **context)
 
     @contextlib.asynccontextmanager
     async def _try_modify_state(
@@ -917,18 +1023,17 @@ class StateManagerRedis(StateManager):
             # Until it is, update without a lease rather than wait for it.
             return None
 
-        # No await between creating the lock and entering it, which registers its user.
-        if (state_lock := self._cached_states_locks.get(lock_key)) is None:
-            state_lock = self._cached_states_locks[lock_key] = _CachedStateLock(
-                self, lock_key
-            )
-        async with state_lock:
+        async with self._local_state_lock(lock_key):
             # Create the task now if one didn't sneak past us.
             if (
                 lock_key not in self._local_leases
                 and await self._n_lock_contenders(redis_lock_key) == 0
             ):
-                state = await self.get_state(token)
+                try:
+                    state = await self._get_locked_state(token, lock_id)
+                except LockExpiredError:
+                    # No handler has run. Let the caller retry the acquisition.
+                    return None
                 # The lease may start long after the lock was taken (behind the
                 # previous lease's flush), so it gets a full expiration of its
                 # own, unless the lock already expired.
@@ -1424,6 +1529,7 @@ class StateManagerRedis(StateManager):
             # Leases cancelled before they started flush in their own tasks.
             await asyncio.gather(*self._lease_cleanups, return_exceptions=True)
         finally:
+            self._state_trees.clear()
             await self.redis.aclose(close_connection_pool=True)
 
 
