@@ -1043,6 +1043,38 @@ def UIComponentsApp(radix: bool = False):
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
+    class NavigationState(rx.State):
+        """What the navigation, layout and feedback components are bound to."""
+
+        shown: bool = False
+        changes: list[str] = []
+
+        @rx.event
+        def set_shown(self, shown: bool):
+            """Follow the collapsible bound to state.
+
+            Args:
+                shown: Whether its panel is open.
+            """
+            self.shown = shown
+            self.changes.append(f"shown {shown}")
+
+    def navigation():
+        return rx.el.main(
+            rx.el.button("toggle", id="nav-toggle", on_click=rx.toggle_color_mode),
+            # A collapsible bound to state, in a card.
+            rx.ui.collapsible.root(
+                rx.ui.collapsible.trigger("Order #4189", id="order-trigger"),
+                rx.ui.collapsible.panel("Linen shirt", id="order-panel"),
+                open=NavigationState.shown,
+                on_open_change=NavigationState.set_shown,
+                variant="surface",
+                id="order",
+            ),
+            rx.el.span(NavigationState.changes.join(", "), id="nav-changes"),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
     def panel():
         return rx.el.main(
             rx.ui.theme_panel(),
@@ -1070,6 +1102,7 @@ def UIComponentsApp(radix: bool = False):
     app.add_page(controls, route="/controls")
     app.add_page(overlays, route="/overlays")
     app.add_page(panel, route="/panel")
+    app.add_page(navigation, route="/navigation")
     app.add_page(literal, route="/literal")
     app.add_page(styled, route="/styled")
     app.add_page(theme, route="/theme")
@@ -2412,6 +2445,7 @@ def _console_problems(harness: AppHarness, page: Page, route: str) -> list[str]:
         "/controls",
         "/overlays",
         "/panel",
+        "/navigation",
         "/literal",
         "/styled",
         "/theme",
@@ -2456,3 +2490,37 @@ def test_pages_beside_radix_themes_report_no_problem(
         route: The route of the page.
     """
     assert _console_problems(mixed_app, page, route) == []
+
+
+def _goto_navigation(harness: AppHarness, page: Page) -> None:
+    """Open the page of the navigation, layout and feedback components.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/navigation")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_collapsible_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK opens the panel from the keyboard, and the state follows it, in both modes."""
+    _goto_navigation(ui_app, page)
+    trigger, panel = page.locator("#order-trigger"), page.locator("#order-panel")
+    expect(trigger).to_have_attribute("aria-expanded", "false")
+    expect(panel).to_have_count(0)
+    trigger.focus()
+    page.keyboard.press("Enter")
+    expect(panel).to_have_text("Linen shirt")
+    expect(trigger).to_have_attribute("aria-expanded", "true")
+    expect(trigger).to_be_focused()
+    page.keyboard.press("Space")
+    expect(panel).to_have_count(0)
+    expect(page.locator("#nav-changes")).to_have_text("shown True, shown False")
+    # The card follows the color mode: its line is gray-a6 of each appearance.
+    order = page.locator("#order")
+    expect(order).to_have_css("border-top-color", "rgba(0, 0, 47, 0.15)")
+    page.locator("#nav-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(order).to_have_css("border-top-color", "rgba(214, 235, 253, 0.19)")
