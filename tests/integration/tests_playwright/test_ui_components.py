@@ -427,6 +427,15 @@ COLLECTIONS_MEMO_DECLARATIONS = [
 # The declarations of its elements that read state, which the compiler moves
 # into a module of their own: a custom property for the width, and the class
 # names of each value of the variant.
+# The rating and the knob of the primitives page: the styles of their roots,
+# which the page binds to state.
+PRIMITIVES_MEMO_DECLARATIONS = [
+    'const sx_293eff2a48 = stylex.create({ s: {"display": "flex"} });',
+    "const sx_293eff2a48_c = stylex.props(sx_293eff2a48.s).className;",
+    'const sx_26ab4fa2ee = stylex.create({ s: {"width": "64px", "minWidth": "0"} });',
+    "const sx_26ab4fa2ee_c = stylex.props(sx_26ab4fa2ee.s).className;",
+]
+
 STYLED_MEMO_DECLARATIONS = [
     (
         'const sx_723c142d42 = stylex.create({ s: {"boxSizing": "border-box", '
@@ -4154,6 +4163,7 @@ def test_equal_styles_share_one_declaration(ui_app: AppHarness, page: Page):
         *NAVIGATION_MEMO_DECLARATIONS,
         *DATES_MEMO_DECLARATIONS,
         *STYLED_MEMO_DECLARATIONS,
+        *PRIMITIVES_MEMO_DECLARATIONS,
     ]
 
     page.goto(_styled_url(ui_app))
