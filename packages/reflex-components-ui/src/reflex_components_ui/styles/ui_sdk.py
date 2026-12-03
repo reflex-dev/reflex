@@ -254,8 +254,3 @@ PROGRESS: ComponentStyles = {
     },
     "parts": {"indicator": {"base": {"background_color": _PRIMARY}}},
 }
-
-# The bold copy of a tab's text, which keeps its width under Radix's look.
-TABS_TRIGGER: ComponentStyles = {
-    "parts": {"hidden": {"base": {"display": "none"}}},
-}

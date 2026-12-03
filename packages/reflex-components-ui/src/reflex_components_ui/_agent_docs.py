@@ -500,6 +500,12 @@ mix the two in one layout.
   `high_contrast` first. Then keyword styles or `style={{...}}` with the tokens
   of `rx.ui.tokens`. Select a state with a condition key, such as
   `"[data-open]"` or `":hover"`, on the part that has it.
+- **A custom brand.** Set a brand color, fonts and look once, on the theme
+  of the app: `rx.ui.Theme(accent_color="#0f62fe", background=(light, dark),
+  fonts={{"body": ..., "heading": ..., "code": ...}}, radius="none",
+  shadows="none")` in `UIPlugin(theme=...)`. The accent takes any CSS color,
+  and every component and `rx.ui.tokens` value follows it
+  (https://reflex.dev/docs/rx-ui/theming/#a-design-of-your-own).
 - **Colors.** `AccentColor` in a type is one of {accents}.
   `rx.ui.tokens.accent` and `rx.ui.tokens.gray` are defined everywhere. A
   scale by name, `rx.ui.tokens.scale("ruby")` or `rx.color("ruby", 9)`, is

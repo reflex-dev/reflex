@@ -1417,9 +1417,8 @@ def test_under_ui_sdks_look_a_native_control_has_a_look_of_its_own(
     assert look_table(Checkbox, "ui-sdk") is ui_sdk.CHECKBOX
     assert look_table(Checkbox, "none") == {}
     assert look_table(Checkbox, "radix") is Checkbox.styles
-    assert look_table(TabsTrigger, "ui-sdk") == {
-        "parts": {"inner": {}, "hidden": {"base": {"display": "none"}}}
-    }
+    # Its parts have no look there: Radix's look alone renders the hidden copy.
+    assert look_table(TabsTrigger, "ui-sdk") == {"parts": {"inner": {}, "hidden": {}}}
     # The same object each time: the merge keeps tables by their identity.
     assert look_table(TabsTrigger, "none") is look_table(TabsTrigger, "none")
     assert Flex._look_free  # pyright: ignore[reportAttributeAccessIssue]

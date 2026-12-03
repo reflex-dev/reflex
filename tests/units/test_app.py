@@ -4167,30 +4167,207 @@ def upload_enabled(monkeypatch):
     monkeypatch.setattr(Upload, "is_used", False)
 
 
-@pytest.mark.usefixtures("upload_enabled")
-def test_app_with_optional_endpoints(tmp_path: Path):
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_frontend_compile_runs_post_frontend_compile_unless_dry(
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    clean_registration_context: RegistrationContext,
+    dry_run: bool,
+):
+    """A frontend compile tells plugins it evaluated every page, unless a dry run.
+
+    Args:
+        compilable_app: compilable_app fixture.
+        mocker: pytest mocker object.
+        clean_registration_context: Fresh registration context, entered after the
+            app's, so the `_get_config` mock below is not masked by a cached config.
+        dry_run: Whether the compile is a dry run.
+    """
+    plugin = rx.plugins.Plugin()
+    post_frontend_compile = mocker.patch.object(plugin, "post_frontend_compile")
+    conf = rx.Config(app_name="testing", plugins=[plugin])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+
+    app._compile(dry_run=dry_run)
+
+    assert post_frontend_compile.call_args_list == (
+        [] if dry_run else [mocker.call(app=app)]
+    )
+
+
+@pytest.mark.usefixtures("clean_registration_context")
+def test_the_implicit_upload_plugin_runs_before_configured_plugins(
+    mocker: MockerFixture,
+):
+    """The upload route precedes any route a configured plugin adds.
+
+    Args:
+        mocker: pytest mocker object.
+    """
+    from reflex_components_core.plugin import _ImplicitUploadPlugin
+
+    sitemap = rx.plugins.SitemapPlugin()
+    conf = rx.Config(app_name="testing", plugins=[sitemap])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+
+    assert App._lifecycle_plugins() == [_ImplicitUploadPlugin(), sitemap]
+
+
+@pytest.mark.parametrize(
+    ("used_in", "dry_run", "stale_marker", "marked"),
+    [
+        (None, False, True, False),
+        ("app_wrap", False, False, True),
+        ("initial_state", False, False, True),
+        (None, True, True, True),
+    ],
+    ids=[
+        "no-uploads-drops-the-stale-marker",
+        "upload-in-an-app-wrap",
+        "upload-in-the-initial-state",
+        "dry-run",
+    ],
+)
+def test_frontend_compile_records_uploads_for_a_backend_start(
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context: RegistrationContext,
+    used_in: str | None,
+    dry_run: bool,
+    stale_marker: bool,
+    marked: bool,
+):
+    """The upload marker follows what the last frontend compile built.
+
+    That includes the app wraps and the initial state, which a backend start
+    that builds no frontend never sees.
+
+    Args:
+        compilable_app: compilable_app fixture.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        clean_registration_context: Fresh registration context, entered after the
+            app's, so the `_get_config` mock below is not masked by a cached config.
+        used_in: The part of the frontend that uses uploads, if any.
+        dry_run: Whether the compile is a dry run.
+        stale_marker: Whether an earlier compile left the upload marker.
+        marked: Whether the upload marker exists after the compile.
+    """
+    from reflex_components_core.core.upload import Upload
+
+    from reflex.compiler import utils as compiler_utils
+
+    conf = rx.Config(app_name="testing")
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+    monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(web_dir))
+    monkeypatch.setattr(Upload, "is_used", False)
+    marker = web_dir / constants.Dirs.BACKEND / constants.Dirs.UPLOAD_IS_USED
+    if stale_marker:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
+    if used_in == "app_wrap":
+        app.extra_app_wraps[10, "Uploader"] = lambda _: rx.upload(id="upload")
+    serialized = []
+    if used_in == "initial_state":
+        compile_initial_state = compiler_utils._compile_initial_state
+
+        def initial_state_using_uploads(*args, **kwargs):
+            """Serialize the initial state as one whose computed var builds an upload URL.
+
+            Args:
+                *args: The serializer's arguments.
+                **kwargs: The serializer's keyword arguments.
+
+            Returns:
+                The serialized initial state.
+            """
+            rx.get_upload_url("avatar.png")
+            serialized.append(True)
+            return compile_initial_state(*args, **kwargs)
+
+        mocker.patch.object(
+            compiler_utils,
+            "_compile_initial_state",
+            side_effect=initial_state_using_uploads,
+        )
+
+    app._compile(dry_run=dry_run)
+
+    assert serialized == ([True] if used_in == "initial_state" else [])
+    assert marker.exists() is marked
+
+
+def test_frontend_compile_refuses_an_upload_in_an_app_wrap_with_uploads_disabled(
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context: RegistrationContext,
+):
+    """An ``rx.upload`` built only by an app wrap still meets a disabled UploadPlugin.
+
+    Args:
+        compilable_app: compilable_app fixture.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        clean_registration_context: Fresh registration context, entered after the
+            app's, so the `_get_config` mock below is not masked by a cached config.
+    """
+    from reflex_components_core.core.upload import Upload
+
+    conf = rx.Config(app_name="testing", disable_plugins=[rx.plugins.UploadPlugin])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+    monkeypatch.setattr(Upload, "is_used", False)
+    app.extra_app_wraps[10, "Uploader"] = lambda _: rx.upload(id="upload")
+
+    with pytest.raises(exceptions.ConfigError) as error:
+        app._compile()
+
+    assert str(error.value) == (
+        "rx.upload needs the upload endpoint, /_upload, but UploadPlugin is in "
+        "disable_plugins. Remove the rx.upload call, or remove UploadPlugin from "
+        "disable_plugins."
+    )
+
+
+@pytest.mark.parametrize(
+    "plugins",
+    [[], [rx.plugins.UploadPlugin()]],
+    ids=["implicit-upload-plugin", "configured-upload-plugin"],
+)
+@pytest.mark.usefixtures("upload_enabled", "clean_registration_context")
+def test_calling_the_app_serves_upload_once_through_the_upload_plugin(
+    tmp_path: Path, mocker: MockerFixture, plugins: list[Plugin]
+):
+    """An app that uses uploads serves the endpoint once, configured plugin or not.
+
+    Args:
+        tmp_path: The directory the app runs in.
+        mocker: pytest mocker object.
+        plugins: The configured plugins.
+    """
     from starlette.routing import Mount, Route
 
+    conf = rx.Config(app_name="testing", plugins=plugins)
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
     with chdir(tmp_path):
         app = App()
-        app._add_optional_endpoints()
+        app._compile = unittest.mock.Mock()
+        app()
 
-        assert app._api is not None
-        upload_path = str(constants.Endpoint.UPLOAD)
-        routes = list(app._api.routes)
-
-        assert any(
-            isinstance(r, Route)
-            and r.path == upload_path
-            and "POST" in getattr(r, "methods", set())
-            for r in routes
-        )
-        assert any(
-            isinstance(r, Mount)
-            and r.path == upload_path
-            and r.name == "uploaded_files"
-            for r in routes
-        )
+    assert app._api is not None
+    upload_path = str(constants.Endpoint.UPLOAD)
+    assert [
+        (type(route).__name__, route.name)
+        for route in app._api.routes
+        if isinstance(route, (Mount, Route)) and route.path == upload_path
+    ] == [("Route", "upload_file"), ("Mount", "uploaded_files")]
 
 
 def test_app_state_manager():

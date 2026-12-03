@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from reflex_base.config import get_config
 from reflex_base.utils.imports import ImportVar
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import StyleError
@@ -350,3 +351,16 @@ def test_waterfall_of_what_is_no_list_is_refused(ui_plugin: UIPlugin):
         "rx.ui.waterfall takes a list of spans, each a dict of value, label, start, "
         "duration and children. Build one part by part with rx.ui.waterfall.root."
     )
+
+
+def test_waterfall_indicator_shows_on_a_branch_alone_under_every_look(
+    monkeypatch: pytest.MonkeyPatch,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+):
+    """A span without children has no indicator to show, with no look as with Radix's."""
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(look="none"))]
+    )
+    assert declared_styles(rx.ui.waterfall.indicator())[0] == {
+        "visibility": {"default": "hidden", "[data-branch]": "visible"}
+    }

@@ -30,6 +30,7 @@ from reflex_components_ui.components.select import (
 )
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.menu import (
+    CHECK_STRUCTURE,
     MENU_GROUP,
     MENU_ITEM,
     MENU_LABEL,
@@ -301,6 +302,8 @@ class MenuCheckboxItem(MenuItemPart):
     )
 
     tag = "MenuCheckboxItem"
+
+    _structure: ClassVar[ComponentStyles | None] = CHECK_STRUCTURE
 
     _sdk_names: ClassVar[dict[str, str]] = {
         "textValue": "label",

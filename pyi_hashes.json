@@ -189,7 +189,7 @@
   "packages/reflex-components-ui/src/reflex_components_ui/components/spinner.pyi": "1b0fca508fee082741dd9ee2c4fa7c60",
   "packages/reflex-components-ui/src/reflex_components_ui/components/switch.pyi": "87fc1c86bed999622155a315935210c5",
   "packages/reflex-components-ui/src/reflex_components_ui/components/table.pyi": "b47f2123f7e134dd114d25a34b27ba60",
-  "packages/reflex-components-ui/src/reflex_components_ui/components/tabs.pyi": "26702c20c66ceb24cfc0b4b52b0db284",
+  "packages/reflex-components-ui/src/reflex_components_ui/components/tabs.pyi": "4cfa94e84669258cf2b0472841fd4afc",
   "packages/reflex-components-ui/src/reflex_components_ui/components/text_area.pyi": "287f6b399c28bdb3898e25148c41ef8d",
   "packages/reflex-components-ui/src/reflex_components_ui/components/text_field.pyi": "2ab1a44e5db10c960ae1fe61f92496f8",
   "packages/reflex-components-ui/src/reflex_components_ui/components/theme_panel.pyi": "8965bfa659552c20283b31bcf5cd4378",

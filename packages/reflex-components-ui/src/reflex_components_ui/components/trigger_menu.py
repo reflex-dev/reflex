@@ -246,6 +246,9 @@ class TriggerMenuStatus(SDKPart):
 
     styles: ClassVar[ComponentStyles] = TRIGGER_MENU_STATUS
 
+    # Hidden but to screen readers under every look, none included.
+    _structure: ClassVar[ComponentStyles | None] = TRIGGER_MENU_STATUS
+
 
 class TriggerMenuContent(MenuContent):
     """The popup of the suggestions, anchored at the caret."""

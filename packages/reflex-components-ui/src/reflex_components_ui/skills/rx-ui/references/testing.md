@@ -71,7 +71,7 @@ app's name from that directory's name: pass `app_name=` when they differ.
 | `rx.ui.link`                                  | `link`                                       |
 | `rx.ui.switch`                                | `switch`                                     |
 | `rx.ui.checkbox`, a checkbox group's item     | `checkbox`                                   |
-| `rx.ui.radio_group` item, `rx.ui.segmented_control` item | `radio`                           |
+| `rx.ui.radio_group`, `rx.ui.segmented_control` | `radiogroup`, named by its `aria_label`, with a `radio` per item named by its text |
 | `rx.ui.input`                                 | `textbox` (`searchbox` with `type="search"`) |
 | `rx.ui.text_area`                             | `textbox`                                    |
 | `rx.ui.select` trigger, and its list          | `combobox`, then `listbox` with `option`s    |
@@ -82,6 +82,36 @@ app's name from that directory's name: pass `app_name=` when they differ.
 | `rx.ui.alert_dialog`                          | `alertdialog`, named by its title            |
 | `rx.ui.progress`                              | `progressbar`                                |
 | `rx.ui.table`                                 | `table`, `row`, `columnheader`, `cell`       |
+
+## A group of radio buttons
+
+A radio group or a segmented control is a `radiogroup` with a `radio` per
+item. Give the group an `aria_label`, find it by that name, and press an item
+by its role and its text: each item's radio covers the item, so a real click
+on it lands, as a person's does. Then assert exactly what changed, on the page:
+
+```python
+from playwright.sync_api import Page, expect
+
+
+def check_view_switches_to_grid(page: Page):
+    view = page.get_by_role("radiogroup", name="View")
+    view.get_by_role("radio", name="Grid").click()
+    expect(view.get_by_role("radio", name="Grid")).to_be_checked()
+    expect(view.get_by_role("radio", name="List")).not_to_be_checked()
+    expect(page.get_by_test_id("layout")).to_have_text("Showing 12 items in a grid")
+```
+
+for a page built from
+
+```python
+rx.ui.segmented_control.root(
+    rx.ui.segmented_control.item("List", value="list"),
+    rx.ui.segmented_control.item("Grid", value="grid"),
+    aria_label="View",
+    default_value="list",
+)
+```
 
 ## What to cover
 
