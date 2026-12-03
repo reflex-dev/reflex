@@ -2038,16 +2038,11 @@ class BaseState(EvenMoreBasicBaseState, state_root=True):
             state = await self._get_state_from_redis(state_cls)
         running = EventContext._context_var.get(None)
         if (
-            (
-                running is None
-                or (
-                    id(root) not in running.state_locks.held_roots
-                    # Not a state the framework gets for itself while this
-                    # task takes or releases a lock.
-                    and asyncio.current_task() not in running.state_locks.locking
-                )
-            )
+            (running is None or id(root) not in running.state_locks.held_roots)
             and (ctx := _entering_context(root)) is not None
+            # Not a state the framework gets for itself while this task takes
+            # or releases a lock through the context the state would enter.
+            and asyncio.current_task() not in ctx.state_locks.locking
             # A tree of a token the client is linked to is bound to the
             # client's context as well, but is not the tree its states enter.
             and _tree_lock_of(root).token == ctx.token

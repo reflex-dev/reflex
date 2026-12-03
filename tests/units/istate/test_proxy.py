@@ -487,6 +487,47 @@ async def test_state_fetched_from_a_tree_loaded_by_get_state_follows_it(
 
 
 @pytest.mark.asyncio
+async def test_state_fetched_for_another_token_while_a_lock_is_held(
+    token: str,
+    state_manager: StateManager,
+    attached_mock_event_context: EventContext,
+):
+    """A handler that holds its lock can fetch the states of another client to enter later.
+
+    The handler's task holds a lock through its own context, not through the
+    one the other client's states enter under.
+
+    Args:
+        token: The client token.
+        state_manager: The state manager to exercise.
+        attached_mock_event_context: The attached event context.
+    """
+    ctx = attached_mock_event_context.fork(token=token)
+    other_token = f"{token}-other"
+    other_ctx = ctx.fork(token=other_token)
+    with ctx:
+        async with other_ctx.modify_state(
+            BaseStateToken(ident=other_token, cls=ProxyTestState)
+        ) as root:
+            root.router = RouterData.from_router_data({
+                "query": {},
+                "token": other_token,
+                "sid": "test_sid",
+            })
+
+        async with ctx.modify_state(BaseStateToken(ident=token, cls=ProxyTestState)):
+            state = await rx.get_state(other_token, ProxyTestState)
+            fetched = await state.get_state(FetchedBeforeEnteringState)
+        async with state:
+            fetched.value += 1
+
+        async with other_ctx.modify_state(
+            BaseStateToken(ident=other_token, cls=FetchedBeforeEnteringState)
+        ) as root:
+            assert (await root.get_state(FetchedBeforeEnteringState)).value == 6
+
+
+@pytest.mark.asyncio
 async def test_instance_that_left_its_tree_is_read_only(
     token: str,
     state_manager: StateManager,
