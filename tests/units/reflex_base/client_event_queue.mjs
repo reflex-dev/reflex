@@ -57,6 +57,7 @@ async function createAddEvents() {
       actionKeys.push(key);
       return true;
     },
+    dispatch: { test_state: (delta) => output.push(delta.value) },
   });
   const [addEvents] = runtime.useEventLoop({});
   return {
@@ -362,6 +363,16 @@ test("addEvents flattens nested event lists before applying actions", async () =
     "_call_function+++_call_function+++_call_function",
   ]);
   assert.deepEqual(q.output, [1, 2, 3]);
+});
+
+test("a speculative update applied at once completes its stream", async () => {
+  const q = await createAddEvents();
+  const timeout = new Promise((resolve) => setTimeout(resolve, 1000, "open"));
+  const settled = await Promise.race([
+    Promise.resolve(q.addEvents([speculative("shown")])).then(() => "closed"),
+    timeout,
+  ]);
+  assert.deepEqual([settled, q.output], ["closed", ["shown"]]);
 });
 
 test("a malformed event does not strand later queued events", async () => {

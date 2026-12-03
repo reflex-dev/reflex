@@ -1277,6 +1277,26 @@ const resolveSocket = (socket) => {
 };
 
 /**
+ * Apply an event, then settle the result stream it still carries.
+ *
+ * An event handled without reaching the backend (frontend-only events,
+ * uploads) has no results to wait for, so its stream completes once applied,
+ * or fails if applying it throws. A sent event no longer carries its stream.
+ * @param event The event being applied.
+ * @param apply Applies the event.
+ */
+const applySettlingStream = async (event, apply) => {
+  try {
+    await apply();
+  } catch (error) {
+    event[RESULT_STREAM]?.fail(error);
+    throw error;
+  } finally {
+    event[RESULT_STREAM]?.close();
+  }
+};
+
+/**
  * Queue events to be processed and trigger processing of queue.
  * @param events Array of events to queue.
  * @param socket The socket object to send the event on.
@@ -1302,7 +1322,9 @@ export const queueEvents = async (
       ) {
         // A speculative update is shown right away, even before the socket
         // connects, unless frontend events queued before it must run first.
-        await applyEvent(event, socket, navigate, params);
+        await applySettlingStream(event, () =>
+          applyEvent(event, socket, navigate, params),
+        );
       } else {
         event_queue.push(event);
       }
@@ -1333,18 +1355,12 @@ export const processEvent = async (socket, navigate, params) => {
 
   try {
     // Process events with handlers via REST and all others via websockets.
-    if (event.handler) {
-      await applyRestEvent(event, socket, navigate, params);
-    } else {
-      await applyEvent(event, socket, navigate, params);
-    }
-  } catch (error) {
-    event[RESULT_STREAM]?.fail(error);
-    throw error;
+    await applySettlingStream(event, () =>
+      event.handler
+        ? applyRestEvent(event, socket, navigate, params)
+        : applyEvent(event, socket, navigate, params),
+    );
   } finally {
-    // An event handled without reaching the backend (frontend-only events,
-    // uploads) has no results to wait for.
-    event[RESULT_STREAM]?.close();
     // Continue draining queued events even if this dispatch fails.
     if (event_queue.length > 0) {
       await processEvent(socket, navigate, params);
