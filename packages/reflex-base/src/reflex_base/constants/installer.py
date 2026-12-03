@@ -96,7 +96,7 @@ fetch-retries=0
 def _determine_react_router_version() -> str:
     # Requires Node >= 22.22.0 and React >= 19.2.7; keep Node.MIN_VERSION and
     # _determine_react_version in step when bumping.
-    default_version = "8.4.0"
+    default_version = "8.5.3"
     if (version := os.getenv("REACT_ROUTER_VERSION")) and version != default_version:
         logger.warning(
             f"You have requested react-router@{version} but the supported version is {default_version}, abandon all hope ye who enter here."
@@ -174,4 +174,8 @@ class PackageJson(SimpleNamespace):
     # every transitive requirer, and unlike an override it is not persisted into
     # a project's `reflex.lock/package.json` (where a later removal here cannot
     # clean it up again). Reserve overrides for packages we do not declare.
-    OVERRIDES: dict[str, str] = {}
+    OVERRIDES: dict[str, str] = {
+        # socket.io-client 4.8.4 pulls in ws ~8.21.0 (via engine.io-client),
+        # which is affected by GHSA-37g9-w4hg-h9qr; 8.23.0 is the patched release.
+        "ws": "8.23.0",
+    }
