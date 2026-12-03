@@ -850,7 +850,7 @@ def keyframes(
             for prop, value in props.items():
                 cls = value.__class__
                 if cls is str:
-                    _modules(value, found)
+                    var_modules(value, found)
                 elif cls is not int and cls is not float:
                     msg = (
                         f'{name}: the style "{prop}" of the frame "{frame}" must be '
@@ -1601,7 +1601,7 @@ def freeze(value: LoweredValue) -> Any:
     return (Var, value._hash_key())
 
 
-def _modules(value: LoweredValue, found: set[str]) -> None:
+def var_modules(value: LoweredValue, found: set[str]) -> None:
     """Collect the modules that define the custom properties a value uses.
 
     Args:
@@ -1616,7 +1616,7 @@ def _modules(value: LoweredValue, found: set[str]) -> None:
                     found.add(module)
     elif value.__class__ is dict:
         for item in value.values():
-            _modules(item, found)
+            var_modules(item, found)
     elif value.__class__ is Keyframes:
         found.update(value.imports)
 
@@ -1769,9 +1769,9 @@ def finish(
         cls = value.__class__
         if cls is str:
             if "var(--" in value:
-                _modules(value, found)
+                var_modules(value, found)
         elif cls is dict or cls is Keyframes:
-            _modules(value, found)
+            var_modules(value, found)
         elif value is None:
             dropped = True
     if dropped and not unset:

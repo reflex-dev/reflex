@@ -11,11 +11,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, ClassVar
 
-from reflex_base.components.component import BaseComponent, Component
+from reflex_base.components.component import BaseComponent, Component, field
 from reflex_base.components.tags import CommonTag
+from reflex_base.vars.base import Var
 from reflex_components_core.base.fragment import Fragment
+from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.el import elements
 
+from reflex_components_ui.base import UIComponent
 from reflex_components_ui.components._sdk import (
     PopupContentPart,
     PopupRootPart,
@@ -28,6 +31,13 @@ from reflex_components_ui.styles.dialog import (
     DIALOG_CONTENT,
     DIALOG_DESCRIPTION,
     DIALOG_TITLE,
+)
+from reflex_components_ui.themes import LiteralAccentColor
+from reflex_components_ui.typography.base import (
+    LiteralTextAlign,
+    LiteralTextSize,
+    LiteralTextTrim,
+    LiteralTextWeight,
 )
 
 # The heading of the first level a title renders as, as in Radix Themes.
@@ -84,7 +94,33 @@ class DialogContentBase(PopupContentPart):
         return Fragment.create(cls._backdrop.create(), content)
 
 
-class DialogTitleBase(SDKPart):
+class _Typography(UIComponent):
+    """The props of text a title and a description take, as in Radix Themes."""
+
+    size: Var[Responsive[LiteralTextSize]] = field(doc='Text size: "1" - "9"')
+
+    weight: Var[Responsive[LiteralTextWeight]] = field(
+        doc='Thickness of text: "light" | "regular" | "medium" | "bold"'
+    )
+
+    align: Var[Responsive[LiteralTextAlign]] = field(
+        doc='Alignment of text in element: "left" | "center" | "right"'
+    )
+
+    trim: Var[Responsive[LiteralTextTrim]] = field(
+        doc='Removes the leading trim space: "normal" | "start" | "end" | "both"'
+    )
+
+    color_scheme: Var[LiteralAccentColor] = field(
+        doc="Overrides the accent color inherited from the Theme."
+    )
+
+    high_contrast: Var[bool] = field(
+        doc="Whether to render the text with higher contrast color"
+    )
+
+
+class DialogTitleBase(SDKPart, _Typography):
     """The title of a dialog, which names it: a heading of the first level."""
 
     styles: ClassVar[ComponentStyles] = DIALOG_TITLE
@@ -109,7 +145,7 @@ class DialogTitleBase(SDKPart):
         return super()._render(props).add_props(render=element(_H1))
 
 
-class DialogDescriptionBase(SDKPart):
+class DialogDescriptionBase(SDKPart, _Typography):
     """The description of a dialog, which a screen reader reads with its name."""
 
     styles: ClassVar[ComponentStyles] = DIALOG_DESCRIPTION

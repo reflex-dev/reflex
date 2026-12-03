@@ -79,10 +79,27 @@ def test_button_toggles_the_color_mode(
     component = compiled(rx.ui.color_mode.button())
     assert component.render() == {
         "name": '"button"',
-        "props": ["className:sx_7c9bd25a71_c", TOGGLE],
+        "props": [
+            '"aria-label":"Toggle color mode"',
+            "className:sx_7c9bd25a71_c",
+            TOGGLE,
+        ],
         "children": [ICON],
     }
     assert declared_styles(component) == [_icon_button_style(declared_styles, compiled)]
+
+
+def test_button_takes_the_name_it_is_given(
+    ui_plugin: UIPlugin, compiled: Callable[[Component], Component]
+):
+    """A name given to the button replaces the one it has by default.
+
+    Args:
+        ui_plugin: The plugin that compiles rx.ui styles.
+        compiled: Compiles a component's styles.
+    """
+    component = compiled(rx.ui.color_mode.button(aria_label="Switch theme"))
+    assert component.render()["props"][0] == '"aria-label":"Switch theme"'
 
 
 def test_button_in_a_corner_is_fixed_there(
@@ -137,7 +154,9 @@ def test_button_placed_by_state(
     """Each edge is a custom property the browser chooses a value of."""
     position = rx.Var("corner", _var_type=str)
     component = compiled(rx.ui.color_mode.button(position=position))
-    styles = component.render()["props"][2]
+    [styles] = [
+        prop for prop in component.render()["props"] if prop.startswith("style:")
+    ]
     assert styles == (
         'style:({ "--v0": ((["top-left", "top-right", "bottom-left", '
         '"bottom-right"].includes(corner) ? "fixed" : corner)) ?? "initial", '
@@ -166,7 +185,8 @@ def test_button_that_allows_the_system_mode_opens_a_menu(
         "name": "UISDKMenuTrigger",
         "props": [
             (
-                'render:(jsx("button", ({className:sx_7c9bd25a71_c}), (jsx(Fragment, '
+                'render:(jsx("button", ({"aria-label":"Choose color mode",'
+                "className:sx_7c9bd25a71_c}), (jsx(Fragment, "
                 '({}), ((resolvedColorMode?.valueOf?.() === "light"?.valueOf?.()) ? '
                 "(jsx(Fragment, ({}), (jsx(LucideSun, ({}))))) : (jsx(Fragment, ({}), "
                 "(jsx(LucideMoon, ({}))))))))))"
