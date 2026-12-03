@@ -578,6 +578,16 @@ class SelectSeparator(SDKPart):
     styles: ClassVar[ComponentStyles] = SELECT_SEPARATOR
 
 
+# What the root of a select keeps: what it is given as the root of UI SDK,
+# and what Reflex reads from any component.
+_ROOT_PROPS = frozenset({
+    *(SelectRoot.get_fields().keys() - SDKPart.get_fields().keys()),
+    "key",
+    "on_mount",
+    "on_unmount",
+})
+
+
 class HighLevelSelect(SelectRoot):
     """High level wrapper for the Select component."""
 
@@ -665,33 +675,22 @@ class HighLevelSelect(SelectRoot):
         Returns:
             The select component.
         """
-        trigger_prop_list = [
-            "id",
-            "placeholder",
-            "variant",
-            "radius",
-            "width",
-            "flex_shrink",
-            "custom_attrs",
-        ]
-
         content_props = {
             prop: props.pop(prop)
             for prop in ["high_contrast", "position"]
             if prop in props
         }
-
-        trigger_props = {
-            prop: props.pop(prop) for prop in trigger_prop_list if prop in props
-        }
-
         color_scheme = props.pop("color_scheme", None)
+        label = props.pop("label", None)
+        # UI SDK's root renders no element: what reaches the page goes on the
+        # trigger, the button that stands for the select.
+        trigger_props = {
+            prop: props.pop(prop) for prop in list(props) if prop not in _ROOT_PROPS
+        }
 
         if color_scheme is not None:
             content_props["color_scheme"] = color_scheme
             trigger_props["color_scheme"] = color_scheme
-
-        label = props.pop("label", None)
 
         if isinstance(items, Var):
             child = [foreach(items, lambda item: SelectItem.create(item, value=item))]
