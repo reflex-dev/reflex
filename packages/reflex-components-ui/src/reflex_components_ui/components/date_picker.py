@@ -375,7 +375,7 @@ class DatePickerHint(TemplatePart, DatePickerPart):
 
     styles: ClassVar[ComponentStyles] = DATE_PICKER_HINT
 
-    _signature: ClassVar[str] = "((state) => ({body}))"
+    _signature: ClassVar[str] = "((rx_tpl_state) => ({body}))"
 
     _arguments: ClassVar[tuple[tuple[str, Any], ...]] = (
         ("state", DatePickerHintState),

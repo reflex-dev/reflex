@@ -248,7 +248,7 @@ def _iter_form_controls(
             names = getattr(component, "_form_control_names", None)
             if names is not None:
                 for name in names():
-                    yield component, name
+                    yield component, control_name if name is None else name
             else:
                 name = _get_control_prop(component, "name")
                 yield component, control_name if name is None else name

@@ -10,8 +10,8 @@ import reflex as rx
 DATE_INPUT = "@ui-sdk/react@0.1.0-beta.17/date-input"
 
 SEGMENTS = (
-    "((state) => state.segments.map((segment) => ((jsx(UISDKDateInputSegment, "
-    "({className:sx_7396ce3201_c,key:segment.key,segment:segment}))))))"
+    "((rx_tpl_state) => rx_tpl_state.segments.map((rx_tpl_segment) => ((jsx(UISDKDateInputSegment, "
+    "({className:sx_7396ce3201_c,key:rx_tpl_segment.key,segment:rx_tpl_segment}))))))"
 )
 
 
@@ -43,9 +43,9 @@ def test_date_input_renders_a_segment_for_each_part(ui_plugin: UIPlugin):
         [
             {
                 "contents": (
-                    "((state) => state.segments.map((segment) => ((jsx("
+                    "((rx_tpl_state) => rx_tpl_state.segments.map((rx_tpl_segment) => ((jsx("
                     'UISDKDateInputSegment, ({className:"seg " + sx_7396ce3201_c,'
-                    "key:segment.key,segment:segment}))))))"
+                    "key:rx_tpl_segment.key,segment:rx_tpl_segment}))))))"
                 )
             }
         ],

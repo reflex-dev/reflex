@@ -24,11 +24,25 @@ from reflex_components_ui.components._sdk import SDKPart
 from reflex_components_ui.style import StyleError
 
 
+def argument(name: str) -> str:
+    """Name an argument of a function UI SDK calls, as the template reads it.
+
+    Args:
+        name: What it is, such as ``cell``.
+
+    Returns:
+        A JavaScript name no other code of a page has, so that a hook that
+        reads it is told from one that names a thing of its own the same.
+    """
+    return f"rx_tpl_{name}"
+
+
 class TemplatePart(SDKPart):
     """A part whose children UI SDK calls as a function.
 
     ``_signature`` is the JavaScript function, around ``{body}``: the
-    template, rendered with the names ``_arguments`` gives it as Vars.
+    template, rendered with the arguments ``_arguments`` names as Vars. Each
+    argument is named in JavaScript by ``argument``, which nothing else is.
     """
 
     # The function UI SDK calls, with ``{body}`` where the template goes.
@@ -95,7 +109,7 @@ class TemplatePart(SDKPart):
         """
         result = function(
             *(
-                Var(name, _var_type=var_type).guess_type()
+                Var(argument(name), _var_type=var_type).guess_type()
                 for name, var_type in cls._arguments
             )
         )
@@ -105,7 +119,7 @@ class TemplatePart(SDKPart):
             *template._get_all_hooks(),
         ])
         for name, _ in cls._arguments:
-            if re.search(rf"(?<![\w$.]){name}\b", hooks):
+            if re.search(rf"\b{argument(name)}\b", hooks):
                 msg = (
                     f"{cls._display_name()}: the element it renders for each "  # pyright: ignore[reportAttributeAccessIssue]
                     f"{name} runs a hook that reads the {name}, such as an "

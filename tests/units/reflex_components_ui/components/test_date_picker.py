@@ -143,8 +143,8 @@ def test_date_picker_parts(ui_plugin: UIPlugin):
             "children": [
                 {
                     "contents": (
-                        '((state) => ((jsx("span", ({}), "Like ", '
-                        'state?.["example"]))))'
+                        '((rx_tpl_state) => ((jsx("span", ({}), "Like ", '
+                        'rx_tpl_state?.["example"]))))'
                     )
                 }
             ],
