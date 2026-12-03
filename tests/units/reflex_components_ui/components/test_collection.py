@@ -1,8 +1,10 @@
 """Tests for reflex_components_ui.components._collection."""
 
+import pytest
 from reflex_base.plugins import get_plugin
 from reflex_components_ui.components._collection import item_props
 from reflex_components_ui.plugin import UIPlugin
+from reflex_components_ui.style import StyleError
 
 import reflex as rx
 from tests.units.reflex_components_ui.render import tree
@@ -20,9 +22,9 @@ def test_a_function_inside_another_reads_the_state_of_either(ui_plugin: UIPlugin
         "UISDKComboboxValue",
         [
             (
-                "children:((combobox_value_state) => (jsx(UISDKComboboxChip, "
-                "({children:((combobox_chip_state) => (jsx(Fragment, ({}), "
-                'combobox_chip_state?.["label"], " of ", combobox_value_state?.["label"]))),'
+                "children:((rx_tpl_combobox_value_state) => (jsx(UISDKComboboxChip, "
+                "({children:((rx_tpl_combobox_chip_state) => (jsx(Fragment, ({}), "
+                'rx_tpl_combobox_chip_state?.["label"], " of ", rx_tpl_combobox_value_state?.["label"]))),'
                 'className:sx_9a760d2ab3_c,value:"a"}))))'
             )
         ],
@@ -36,7 +38,7 @@ def test_a_function_of_no_state_and_a_list_of_children(ui_plugin: UIPlugin):
     assert tree(status.render()) == (
         "UISDKComboboxStatus",
         [
-            'children:((combobox_status_state) => (jsx(Fragment, ({}), "Loading", " results")))',
+            'children:((rx_tpl_combobox_status_state) => (jsx(Fragment, ({}), "Loading", " results")))',
             "className:sx_bb6b05c97f_c",
         ],
         [],
@@ -73,3 +75,37 @@ def test_parts_render_their_state_only_when_they_render():
     rx.ui.autocomplete(["a"])
     rx.ui.command([{"value": "a", "shortcut": "mod+a"}])
     rx.ui.combobox(rx.ui.async_options("/api/fruits"))
+
+
+class CollectionState(rx.State):
+    """A state whose handler records a count."""
+
+    count: int = 0
+
+    @rx.event
+    def record(self, count: int):
+        """Record a count.
+
+        Args:
+            count: The count.
+        """
+        self.count = count
+
+
+def test_a_hook_that_reads_the_state_is_refused(ui_plugin: UIPlugin):
+    """A hook runs in the component, outside the function that has the state, so one that reads it is refused."""
+    status = rx.ui.combobox.status(
+        lambda state: rx.el.span(on_mount=CollectionState.record(state.count.to(int)))
+    )
+    with pytest.raises(StyleError) as error:
+        status.render()
+    assert str(error.value) == (
+        "rx.ui.combobox.status: what it renders from its state runs a hook that "
+        "reads the state, such as an on_mount handler given it. UI SDK renders "
+        "it inside a function, where a hook cannot run: handle an event of the "
+        "component instead."
+    )
+    # A hook that reads none of it stays.
+    rx.ui.combobox.status(
+        lambda state: rx.el.span(state.count, on_mount=CollectionState.record(1))
+    ).render()

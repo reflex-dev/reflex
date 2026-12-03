@@ -34,10 +34,11 @@ from reflex_components_core.el import elements
 from reflex_components_ui.base import _NO_ELEMENT, Part, UIComponent
 from reflex_components_ui.components._group import descendants
 from reflex_components_ui.components._sdk import PlacedContent, SDKPart, element
+from reflex_components_ui.components._template import argument, hook_reading
 from reflex_components_ui.components.async_options import AsyncOptions
 from reflex_components_ui.event import with_details
 from reflex_components_ui.plugin import UIPlugin
-from reflex_components_ui.style import ComponentStyles
+from reflex_components_ui.style import ComponentStyles, StyleError
 from reflex_components_ui.styles.collection import (
     ARROW,
     FIELD,
@@ -390,7 +391,9 @@ def is_render_function(children: Sequence[Any]) -> bool:
     )
 
 
-def render_state(function: Callable[..., Any], name: str) -> tuple[Component, str]:
+def render_state(
+    function: Callable[..., Any], name: str, display: str
+) -> tuple[Component, str]:
     """Call a function of a part's state with a Var that stands for it in the browser.
 
     Args:
@@ -398,9 +401,15 @@ def render_state(function: Callable[..., Any], name: str) -> tuple[Component, st
         name: The name of the argument of the function the browser runs:
             one for each part, so that a function inside another reads the
             state of either.
+        display: How the part is named in an error, such as
+            ``rx.ui.combobox.status``.
 
     Returns:
         What the function renders, as one component, and the name.
+
+    Raises:
+        StyleError: If a hook of what it renders reads the state: the hook
+            runs in the component, where the state is not.
     """
     takes = len(inspect.signature(function).parameters)
     rendered = function(Var(name).to(ObjectVar)) if takes else function()
@@ -408,6 +417,14 @@ def render_state(function: Callable[..., Any], name: str) -> tuple[Component, st
         rendered = Fragment.create(
             *(rendered if isinstance(rendered, (list, tuple)) else (rendered,))
         )
+    if takes and hook_reading(rendered, (name,)) is not None:
+        msg = (
+            f"{display}: what it renders from its state runs a hook that reads "
+            "the state, such as an on_mount handler given it. UI SDK renders it "
+            "inside a function, where a hook cannot run: handle an event of the "
+            "component instead."
+        )
+        raise StyleError(msg)
     return rendered, name
 
 
@@ -484,15 +501,18 @@ class StatePart(CollectionPart):
         if self._rendering is not None or self._function is None:
             return self._rendering
         cls = type(self)
-        name = f"{format.to_snake_case(cls.tag or 'part')}_state"
+        name = argument(f"{format.to_snake_case(cls.tag or 'part')}_state")
+        display = cls._display_name()  # pyright: ignore[reportAttributeAccessIssue]
         if not self._by_default:
-            self._rendering = render_state(self._function, name)
+            self._rendering = render_state(self._function, name, display)
             return self._rendering
         # What a part renders by default is the same for each of them.
         key = (cls, id(get_plugin(UIPlugin)))
         rendered = _DEFAULT_RENDERS.get(key)
         if rendered is None:
-            rendered = _DEFAULT_RENDERS[key] = render_state(self._function, name)
+            rendered = _DEFAULT_RENDERS[key] = render_state(
+                self._function, name, display
+            )
         self._rendering = rendered
         return rendered
 

@@ -764,7 +764,7 @@ DATES_MEMO_DECLARATIONS = [
     ),
     "const sx_7396ce3201_c = stylex.props(sx_7396ce3201.s).className;",
     (
-        'const sx_2e3c5156cc = stylex.create({ s: {"display": "inline-flex", "ali'
+        'const sx_c6952eb378 = stylex.create({ s: {"display": "inline-flex", "ali'
         'gnItems": "center", "fontFamily": "var(--default-font-family)", "fontWei'
         'ght": "var(--font-weight-regular)", "fontStyle": "normal", "textAlign": '
         '"start", "boxSizing": "border-box", "height": "var(--text-field-height)"'
@@ -793,24 +793,27 @@ DATES_MEMO_DECLARATIONS = [
         'ut, textarea):is(:disabled, :read-only))": "inset 0 0 0 var(--text-field'
         '-border-width) var(--gray-a6)", ":has(> :is(input, textarea):autofill:no'
         't(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--focus-a5), inset'
-        ' 0 0 0 1px var(--gray-a5)"}, "--text-field-focus-color": {"default": "va'
-        'r(--focus-8)", ":has(> :is(input, textarea):is(:disabled, :read-only))":'
-        ' "var(--gray-8)"}, "--text-field-height": "var(--space-6)", "--text-fiel'
-        'd-padding": "calc(var(--space-2) - var(--text-field-border-width))", "--'
-        'text-field-border-radius": "max(var(--radius-2), var(--radius-full))", "'
-        '--text-field-native-icon-size": "var(--space-4)", "fontSize": "var(--fon'
-        't-size-2)", "letterSpacing": "var(--letter-spacing-2)", "--rx-text-field'
-        '-slot-gap": "var(--space-2)", "--rx-text-field-slot-padding": "var(--spa'
-        'ce-2)", "--text-field-selection-color": {"default": "var(--focus-a5)", "'
-        ':has(> :is(input, textarea):is(:disabled, :read-only))": "var(--gray-a5)'
-        '"}, "--text-field-border-width": "1px", "color": "var(--gray-12)", "--rx'
-        '-text-field-slot-color": "var(--gray-a11)", "backgroundImage": {":has(> '
-        ':is(input, textarea):is(:disabled, :read-only))": "linear-gradient(var(-'
-        '-gray-a2), var(--gray-a2))", ":has(> :is(input, textarea):autofill:not(:'
-        'is(:disabled, :read-only)))": "linear-gradient(var(--focus-a2), var(--fo'
-        'cus-a2))"}, "backgroundClip": "content-box"} });'
+        ' 0 0 0 1px var(--gray-a5)", ":has(> :is(input, textarea)[aria-invalid=\'t'
+        'rue\']:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--red-a8)"'
+        '}, "--text-field-focus-color": {"default": "var(--focus-8)", ":has(> :is'
+        '(input, textarea):is(:disabled, :read-only))": "var(--gray-8)", ":has(> '
+        ":is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)"
+        '))": "var(--red-8)"}, "--text-field-height": "var(--space-6)", "--text-f'
+        'ield-padding": "calc(var(--space-2) - var(--text-field-border-width))", '
+        '"--text-field-border-radius": "max(var(--radius-2), var(--radius-full))"'
+        ', "--text-field-native-icon-size": "var(--space-4)", "fontSize": "var(--'
+        'font-size-2)", "letterSpacing": "var(--letter-spacing-2)", "--rx-text-fi'
+        'eld-slot-gap": "var(--space-2)", "--rx-text-field-slot-padding": "var(--'
+        'space-2)", "--text-field-selection-color": {"default": "var(--focus-a5)"'
+        ', ":has(> :is(input, textarea):is(:disabled, :read-only))": "var(--gray-'
+        'a5)"}, "--text-field-border-width": "1px", "color": "var(--gray-12)", "-'
+        '-rx-text-field-slot-color": "var(--gray-a11)", "backgroundImage": {":has'
+        '(> :is(input, textarea):is(:disabled, :read-only))": "linear-gradient(va'
+        'r(--gray-a2), var(--gray-a2))", ":has(> :is(input, textarea):autofill:no'
+        't(:is(:disabled, :read-only)))": "linear-gradient(var(--focus-a2), var(-'
+        '-focus-a2))"}, "backgroundClip": "content-box"} });'
     ),
-    "const sx_2e3c5156cc_c = stylex.props(sx_2e3c5156cc.s).className;",
+    "const sx_c6952eb378_c = stylex.props(sx_c6952eb378.s).className;",
 ]
 
 
@@ -818,7 +821,7 @@ DATES_MEMO_DECLARATIONS = [
 # state: a text field, and the parts of a select.
 CONTROLS_MEMO_DECLARATIONS = [
     (
-        'const sx_ff3fb9d45c = stylex.create({ s: {"display": {"default": "flex",'
+        'const sx_629705dd3e = stylex.create({ s: {"display": {"default": "flex",'
         ' ":has(> input:is([hidden], [type=\'hidden\' i]))": "none"}, "alignItems":'
         ' "stretch", "fontFamily": "var(--default-font-family)", "fontWeight": "v'
         'ar(--font-weight-regular)", "fontStyle": "normal", "textAlign": "start",'
@@ -850,19 +853,22 @@ CONTROLS_MEMO_DECLARATIONS = [
         ': "var(--focus-a5)", ":has(> :is(input, textarea):is(:disabled, :read-on'
         'ly))": "var(--gray-a5)"}, "--text-field-focus-color": {"default": "var(-'
         '-focus-8)", ":has(> :is(input, textarea):is(:disabled, :read-only))": "v'
-        'ar(--gray-8)"}, "--text-field-border-width": "1px", "color": "var(--gray'
-        '-12)", "--rx-text-field-slot-color": "var(--gray-a11)", "boxShadow": {"d'
-        'efault": "inset 0 0 0 var(--text-field-border-width) var(--gray-a7)", ":'
-        'has(> :is(input, textarea):is(:disabled, :read-only))": "inset 0 0 0 var'
-        '(--text-field-border-width) var(--gray-a6)", ":has(> :is(input, textarea'
-        '):autofill:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--foc'
-        'us-a5), inset 0 0 0 1px var(--gray-a5)"}, "backgroundImage": {":has(> :i'
-        's(input, textarea):is(:disabled, :read-only))": "linear-gradient(var(--g'
-        'ray-a2), var(--gray-a2))", ":has(> :is(input, textarea):autofill:not(:is'
-        '(:disabled, :read-only)))": "linear-gradient(var(--focus-a2), var(--focu'
-        's-a2))"}, "backgroundClip": "content-box"} });'
+        "ar(--gray-8)\", \":has(> :is(input, textarea)[aria-invalid='true']:not(:is"
+        '(:disabled, :read-only)))": "var(--red-8)"}, "--text-field-border-width"'
+        ': "1px", "color": "var(--gray-12)", "--rx-text-field-slot-color": "var(-'
+        '-gray-a11)", "boxShadow": {"default": "inset 0 0 0 var(--text-field-bord'
+        'er-width) var(--gray-a7)", ":has(> :is(input, textarea):is(:disabled, :r'
+        'ead-only))": "inset 0 0 0 var(--text-field-border-width) var(--gray-a6)"'
+        ', ":has(> :is(input, textarea):autofill:not(:is(:disabled, :read-only)))'
+        '": "inset 0 0 0 1px var(--focus-a5), inset 0 0 0 1px var(--gray-a5)", ":'
+        "has(> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read"
+        '-only)))": "inset 0 0 0 1px var(--red-a8)"}, "backgroundImage": {":has(>'
+        ' :is(input, textarea):is(:disabled, :read-only))": "linear-gradient(var('
+        '--gray-a2), var(--gray-a2))", ":has(> :is(input, textarea):autofill:not('
+        ':is(:disabled, :read-only)))": "linear-gradient(var(--focus-a2), var(--f'
+        'ocus-a2))"}, "backgroundClip": "content-box"} });'
     ),
-    "const sx_ff3fb9d45c_c = stylex.props(sx_ff3fb9d45c.s).className;",
+    "const sx_629705dd3e_c = stylex.props(sx_629705dd3e.s).className;",
     (
         'const sx_345c25de08 = stylex.create({ s: {"appearance": {"default": "non'
         'e", "[type=\'number\']": "textfield", "::-webkit-inner-spin-button": "none'
@@ -2354,6 +2360,7 @@ def UIComponentsApp(radix: bool = False):
         view: str = ""
         densities: rx.Field[list[str]] = rx.field(["cozy", "compact"])
         density: str = "cozy"
+        scheme: str = ""
 
         @rx.event
         def compact(self):
@@ -2386,6 +2393,15 @@ def UIComponentsApp(radix: bool = False):
                 view: Its value.
             """
             self.view = view
+
+        @rx.event
+        def set_scheme(self, scheme: str):
+            """Follow the color scheme.
+
+            Args:
+                scheme: "system", "light" or "dark".
+            """
+            self.scheme = scheme
 
         @rx.event
         def notify(self):
@@ -2447,6 +2463,18 @@ def UIComponentsApp(radix: bool = False):
                 id="density-preference",
             ),
             rx.el.button("Compact", id="compact", on_click=FeedbackState.compact),
+            # The color scheme, which Reflex's color mode keeps.
+            rx.ui.preferences.root(
+                attribute="data-color-scheme",
+                on_value_change=FeedbackState.set_scheme,
+                id="scheme-preference",
+            ),
+            rx.el.button(
+                "Dark",
+                id="dark-scheme",
+                on_click=rx.ui.preferences.set("data-color-scheme", "dark"),
+            ),
+            rx.el.span(FeedbackState.scheme, id="feedback-scheme"),
             rx.el.span(FeedbackState.log.join(", "), id="feedback-log"),
             rx.el.span(FeedbackState.view, id="feedback-view"),
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
@@ -2574,6 +2602,7 @@ def UIComponentsApp(radix: bool = False):
             rx.ui.calendar(
                 value=DateState.day,
                 on_value_change=DateState.set_day,
+                month=DateState.month,
                 on_month_change=DateState.set_month,
                 today="2026-10-20",
                 id="calendar",
@@ -4772,6 +4801,25 @@ def test_preferences_work_in_an_app(ui_app: AppHarness, page: Page):
     expect(density).to_have_attribute("data-density", "compact")
 
 
+def test_color_scheme_preference_is_the_color_mode(ui_app: AppHarness, page: Page):
+    """The color scheme a preference shows is Reflex's color mode, both ways.
+
+    Setting the scheme sets the color mode; toggling the color mode moves the
+    scheme; the handler hears both.
+    """
+    _goto_feedback(ui_app, page)
+    html = page.locator("html")
+    page.locator("#dark-scheme").click()
+    expect(html).to_have_class("dark")
+    expect(html).to_have_attribute("data-color-scheme", "dark")
+    expect(page.locator("#feedback-scheme")).to_have_text("dark")
+    page.locator("#feedback-toggle").click()
+    expect(html).to_have_class("light")
+    expect(html).to_have_attribute("data-color-scheme", "light")
+    expect(page.locator("#feedback-scheme")).to_have_text("light")
+    assert page.evaluate("localStorage.getItem('theme')") == "light"
+
+
 def test_dates_and_times_work_in_an_app(ui_app: AppHarness, page: Page):
     """The calendar, the date picker and the date and time inputs work in a real app.
 
@@ -4801,8 +4849,8 @@ def test_dates_and_times_work_in_an_app(ui_app: AppHarness, page: Page):
     expect(calendar.locator("[aria-current=date]")).to_have_attribute(
         "data-value", "2026-10-20"
     )
-    # Next turns the month, which the handler hears; Page Down turns it
-    # again and keeps the focus on the same day of the month.
+    # Next turns the month state holds; Page Down turns it again and keeps
+    # the focus on the same day of the month while state catches up.
     calendar.get_by_role("button", name="Next month").click()
     expect(page.locator("#month")).to_have_text("2026-11")
     expect(calendar.get_by_role("heading")).to_have_text("November 2026")

@@ -25,6 +25,7 @@ from reflex_base.event import (
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import LiteralVar, Var, VarData, get_unique_variable_name
 
+from reflex_components_ui.color_scheme import COLOR_SCHEME
 from reflex_components_ui.components._group import literal
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.constants import UI_SDK_CORE
@@ -43,9 +44,11 @@ _STORAGE = {
 }
 
 
-# The attributes of the color scheme: UI SDK's, and the class Reflex's color
-# mode sets on the page.
-_COLOR_SCHEME_ATTRIBUTES = frozenset({"data-color-scheme", "class"})
+# The attribute of UI SDK's color scheme, which Reflex's color mode keeps.
+_COLOR_SCHEME_ATTRIBUTE = "data-color-scheme"
+
+# The options of a preference the color scheme has from the color mode.
+_SCHEME_OPTIONS = ("values", "default_value", "global_", "storage", "storage_key")
 
 
 class PreferencesRoot(SDKPart):
@@ -122,15 +125,32 @@ class PreferencesRoot(SDKPart):
                 'string, like "data-view".'
             )
             raise StyleError(msg)
-        if attribute in _COLOR_SCHEME_ATTRIBUTES:
+        if attribute == "class":
             msg = (
-                f'{self._display_name()}: attribute "{attribute}" is the color '  # pyright: ignore[reportAttributeAccessIssue]
-                "scheme, which Reflex's color mode keeps. Use rx.color_mode or "
-                "rx.toggle_color_mode."
+                f'{self._display_name()}: attribute "class" holds the class of '  # pyright: ignore[reportAttributeAccessIssue]
+                "Reflex's color mode. For the color scheme, use "
+                f'attribute="{_COLOR_SCHEME_ATTRIBUTE}".'
             )
             raise StyleError(msg)
+        # The color scheme is rx.ui's, kept by the color mode, not a new one.
+        self._scheme = attribute == _COLOR_SCHEME_ATTRIBUTE
+        if self._scheme:
+            given = [
+                option.removesuffix("_").replace("_", " ")
+                for option in _SCHEME_OPTIONS
+                if kwargs.get(option) is not None
+            ]
+            if given:
+                msg = (
+                    f"{self._display_name()}: the color scheme takes no "  # pyright: ignore[reportAttributeAccessIssue]
+                    f'{" or ".join(given)}: its values are "system", "light" '
+                    'and "dark", on <html>, and Reflex\'s color mode keeps it.'
+                )
+                raise StyleError(msg)
         super()._post_init(*args, **kwargs)
-        self._preference = get_unique_variable_name()
+        self._preference = (
+            str(COLOR_SCHEME) if self._scheme else get_unique_variable_name()
+        )
 
     def _exclude_props(self) -> list[str]:
         """Keep the options of the preference off the element.
@@ -148,6 +168,8 @@ class PreferencesRoot(SDKPart):
         """
         name = self._preference
         attribute = LiteralVar.create(self.attribute)
+        if self._scheme:
+            return [self._register(attribute), *self._subscribe()]
         key = (
             LiteralVar.create(self.storage_key)
             if self.storage_key is not None
@@ -202,27 +224,44 @@ class PreferencesRoot(SDKPart):
                 ),
             )
         ]
-        # Where an event finds the preference to set it, by its attribute.
-        hooks.append(
-            Var(
-                f"refs[{json.dumps(_REGISTRY)} + {attribute!s}] = {name};",
-                _var_data=VarData(
-                    imports={f"$/{Dirs.REFS_PATH}": [ImportVar(tag="refs")]}
-                ),
-            )
+        return [*hooks, self._register(attribute), *self._subscribe()]
+
+    def _register(self, attribute: Var) -> Var:
+        """Leave the preference where an event finds it to set it, by its attribute.
+
+        Args:
+            attribute: The attribute of the preference.
+
+        Returns:
+            The hook.
+        """
+        return Var(
+            f"refs[{json.dumps(_REGISTRY)} + {attribute!s}] = {self._preference};",
+            _var_data=VarData.merge(
+                VarData(imports={f"$/{Dirs.REFS_PATH}": [ImportVar(tag="refs")]}),
+                # The scheme's imports, and its hook that hands it the color mode.
+                COLOR_SCHEME._get_all_var_data() if self._scheme else None,
+            ),
         )
-        handler = self.event_triggers.get("on_value_change")
-        if handler is not None:
-            callback = get_memoized_event_triggers(self)["on_value_change"]
-            hooks.append(
-                Var(
-                    f"useEffect(() => {{ const changed = {callback!s}; "
-                    f"return {name}.subscribe(() => changed({name}.get().value)); }}, "
-                    f"[{name}, {callback!s}]);",
-                    _var_data=callback._get_all_var_data(),
-                )
+
+    def _subscribe(self) -> list[Var]:
+        """Hand each change of the preference to the root's handler.
+
+        Returns:
+            The hook, when the root has a handler.
+        """
+        if self.event_triggers.get("on_value_change") is None:
+            return []
+        name = self._preference
+        callback = get_memoized_event_triggers(self)["on_value_change"]
+        return [
+            Var(
+                f"useEffect(() => {{ const changed = {callback!s}; "
+                f"return {name}.subscribe(() => changed({name}.get().value)); }}, "
+                f"[{name}, {callback!s}]);",
+                _var_data=callback._get_all_var_data(),
             )
-        return hooks
+        ]
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
         """Render the root, given the preference it shows.
