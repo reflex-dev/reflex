@@ -1,4 +1,8 @@
-"""A button."""
+"""A button: UI SDK's ``Button``, in the look of Radix Themes.
+
+UI SDK renders a native ``button``, keeps one that renders a link a link that
+cannot navigate while disabled, and can keep a disabled button focusable.
+"""
 
 from __future__ import annotations
 
@@ -10,10 +14,11 @@ from reflex_base.vars.base import LiteralVar, Var, VarData
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.el import elements
 
-from reflex_components_ui.base import Part, UIComponent
+from reflex_components_ui.base import Part
+from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.components.spinner import leaves, while_loading
 from reflex_components_ui.props import LiteralVariant, literal_value
-from reflex_components_ui.style import ComponentStyles
+from reflex_components_ui.style import ComponentStyles, StyleError
 from reflex_components_ui.styles.button import BUTTON
 from reflex_components_ui.themes import LiteralAccentColor, LiteralRadius
 
@@ -41,10 +46,14 @@ def _either(first: Var | None, second: Var | None) -> Var | None:
     )
 
 
-class BaseButton(UIComponent, elements.Button):
-    """What a button and an icon button share."""
+class BaseButton(SDKPart, elements.Button):
+    """What a button and an icon button share: the ``Button`` of UI SDK."""
 
-    tag = "button"
+    library = entry("button")
+
+    tag = "Button"
+
+    _renders_child: ClassVar[bool] = True
 
     as_child: Var[bool] = field(
         doc="Change the default rendered element for the one passed as a child, merging their props and behavior."
@@ -66,6 +75,14 @@ class BaseButton(UIComponent, elements.Button):
         doc="If set, show an rx.spinner instead of the component children."
     )
 
+    focusable_when_disabled: Var[bool] = field(
+        doc="Keep a disabled button in the tab order, with aria-disabled in place of the native attribute, so that it can hold focus and host a tooltip that says why it is disabled. Presses still do nothing."
+    )
+
+    pending_announcement: Var[str] = field(
+        doc='What screen readers hear once the button has been pending for a second, while a Promise its click handler returned runs. Defaults to "Loading"; an empty string says nothing.'
+    )
+
     @classmethod
     def create(cls, *children, **props) -> Component:
         """Create a button, with a spinner over its children while it loads.
@@ -78,9 +95,14 @@ class BaseButton(UIComponent, elements.Button):
             The button.
         """
         loading = props.get("loading")
-        # Bound to state it has no truth value: the element then says why
-        # as_child cannot be.
         as_child = literal_value(props.get("as_child"))
+        if isinstance(as_child, Var):
+            msg = (
+                f"{cls._display_name()}: as_child is bound to state, but the "  # pyright: ignore[reportAttributeAccessIssue]
+                "element is chosen at compile time. Give it True or False, and "
+                "choose between two components with rx.cond."
+            )
+            raise StyleError(msg)
         if loading is not None and not (isinstance(as_child, Var) or as_child):
             # As Radix Themes renders it: the children keep their place
             # without being shown, and are still read out.
@@ -102,6 +124,9 @@ class BaseButton(UIComponent, elements.Button):
                 ],
                 children,
             )
+        if not as_child:
+            # Rendered as its own element: UI SDK's `render` is not given.
+            props["as_child"] = False
         return super().create(*children, **props)
 
     def _exclude_props(self) -> list[str]:
@@ -113,33 +138,31 @@ class BaseButton(UIComponent, elements.Button):
         return [*super()._exclude_props(), "loading"]
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the button, disabled while it loads.
+        """Render the button, disabled while it loads, and a submit button by default.
 
         Args:
             props: The props to render (if None, then use get_props).
 
         Returns:
-            The tag: a disabled button says so in ``data-disabled`` too,
-            which is what its styles select on, so that an element rendered
-            in its place with ``as_child`` looks disabled as well.
+            The tag. UI SDK says a disabled button in ``data-disabled``, which
+            its styles select on, and makes a button ``type="button"`` unless
+            told otherwise: it stays the submit button a native one is,
+            unless a part of UI SDK, such as a trigger, renders it.
         """
         tag = super()._render(props)
+        if (
+            getattr(self, "type", None) is None
+            and self._child is None  # pyright: ignore[reportAttributeAccessIssue]
+            and not getattr(self, "_part_child", False)
+        ):
+            # A trigger that renders the button makes it a plain button.
+            tag = tag.add_props(type="submit")
         disabled = _either(getattr(self, "disabled", None), self.loading)
-        if disabled is None:
+        if disabled is None or (
+            isinstance(disabled, LiteralVar) and not disabled._var_value
+        ):
             return tag
-        if isinstance(disabled, LiteralVar):
-            if not disabled._var_value:
-                return tag
-            return tag.add_props(disabled=True, **{"data-disabled": True})
-        return tag.add_props(
-            disabled=disabled,
-            **{
-                "data-disabled": Var(
-                    f"({disabled!s} || undefined)",
-                    _var_data=disabled._get_all_var_data(),
-                )
-            },
-        )
+        return tag.add_props(disabled=disabled)
 
 
 class Button(BaseButton):

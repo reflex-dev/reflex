@@ -73,6 +73,8 @@ class SDKPart(UIComponent):
             )
             raise StyleError(msg)
         part._child = children[0]  # pyright: ignore[reportAttributeAccessIssue]
+        # The element is told it is a part's: UI SDK gives it the part's props.
+        children[0]._part_child = True  # pyright: ignore[reportAttributeAccessIssue]
         return part
 
     def _post_init(self, *args, **kwargs):

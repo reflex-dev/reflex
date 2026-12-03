@@ -78,8 +78,8 @@ def test_button_toggles_the_color_mode(
     """A transparent icon button in the flow of the page."""
     component = compiled(rx.ui.color_mode.button())
     assert component.render() == {
-        "name": '"button"',
-        "props": ["className:sx_7c9bd25a71_c", TOGGLE],
+        "name": "UISDKButton",
+        "props": ["className:sx_7c9bd25a71_c", TOGGLE, 'type:"submit"'],
         "children": [ICON],
     }
     assert declared_styles(component) == [_icon_button_style(declared_styles, compiled)]
@@ -166,7 +166,7 @@ def test_button_that_allows_the_system_mode_opens_a_menu(
         "name": "UISDKMenuTrigger",
         "props": [
             (
-                'render:(jsx("button", ({className:sx_7c9bd25a71_c}), (jsx(Fragment, '
+                "render:(jsx(UISDKButton, ({className:sx_7c9bd25a71_c}), (jsx(Fragment, "
                 '({}), ((resolvedColorMode?.valueOf?.() === "light"?.valueOf?.()) ? '
                 "(jsx(Fragment, ({}), (jsx(LucideSun, ({}))))) : (jsx(Fragment, ({}), "
                 "(jsx(LucideMoon, ({}))))))))))"

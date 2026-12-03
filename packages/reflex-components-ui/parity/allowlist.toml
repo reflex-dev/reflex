@@ -38,6 +38,36 @@ names = ["length without a unit"]
 reason = "rx passes a length written as a number without a unit, such as gap=\"3\", on to CSS, where the browser drops it: rx.flex(gap=\"3\") has no gap. rx.ui refuses it and names the spellings that work, gap=\"3px\" or the step of the spacing scale gap=\"var(--space-3)\". Zero, the properties that take a plain number (line_height, opacity, z_index, flex) and the props Radix declares, such as spacing, take one as before."
 
 [[api]]
+component = "button"
+kind = "prop"
+names = ["focusable_when_disabled", "pending_announcement"]
+reason = "UI SDK's button adds them: focusable_when_disabled keeps a disabled button in the order of Tab with aria-disabled, so it can hold the focus and host a tooltip that says why, and pending_announcement is what a screen reader hears while a handler that returns a Promise runs. rx.button has neither."
+
+[[api]]
+component = "color_mode.button"
+kind = "prop"
+names = ["focusable_when_disabled", "pending_announcement"]
+reason = "UI SDK's button adds them: focusable_when_disabled keeps a disabled button in the order of Tab with aria-disabled, so it can hold the focus and host a tooltip that says why, and pending_announcement is what a screen reader hears while a handler that returns a Promise runs. rx.button has neither."
+
+[[api]]
+component = "icon_button"
+kind = "prop"
+names = ["focusable_when_disabled", "pending_announcement"]
+reason = "UI SDK's button adds them: focusable_when_disabled keeps a disabled button in the order of Tab with aria-disabled, so it can hold the focus and host a tooltip that says why, and pending_announcement is what a screen reader hears while a handler that returns a Promise runs. rx.button has neither."
+
+[[api]]
+component = "text_area"
+kind = "prop"
+names = ["auto_resize", "submit_shortcut"]
+reason = "UI SDK's textarea adds them: auto_resize grows the text area with its text, and submit_shortcut submits on Enter or Cmd/Ctrl+Enter, with a new line on the other. rx.text_area has neither."
+
+[[api]]
+component = "text_area"
+kind = "event"
+names = ["on_submit", "on_value_change"]
+reason = "UI SDK's textarea adds them: on_submit fires on the submit shortcut with the text, and on_value_change with the new text, as UI SDK's other inputs say a change. rx.text_area has neither."
+
+[[api]]
 component = "segmented_control.root"
 kind = "prop"
 names = ["name"]
@@ -950,3 +980,21 @@ step = "Tab stops on the selected trigger, then on its panel"
 system = "rx"
 engines = ["firefox"]
 reason = "In Firefox, Shift+Tab from the selected tab of rx.tabs leaves the focus on that tab, where the roving focus of Radix gives it back; in Chromium and WebKit it goes back to the panel before. rx.ui.tabs goes back to the panel before in every engine."
+
+[[look]]
+component = "button"
+check = "a11y"
+cells = "disabled-true_holds-link"
+reason = "A disabled rx.button rendered as a link stays an active link that navigates. rx.ui.button renders UI SDK's button, which marks a disabled link aria-disabled and keeps it from navigating."
+
+[[contract]]
+component = "button"
+step = "is a button with its text in the server render"
+system = "rx.ui"
+reason = "UI SDK's button says it is disabled with the presence attribute data-disabled=\"\", where rx.button writes data-disabled=\"true\". The styles of rx.ui.button select the attribute, whatever its value."
+
+[[contract]]
+component = "icon_button"
+step = "is a button around an icon in the server render"
+system = "rx.ui"
+reason = "UI SDK's button says it is disabled with the presence attribute data-disabled=\"\", where rx.icon_button writes data-disabled=\"true\". The styles of rx.ui.icon_button select the attribute, whatever its value."

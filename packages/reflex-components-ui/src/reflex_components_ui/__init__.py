@@ -30,6 +30,7 @@ _SUBMOD_ATTRS: lazy_loader.SubmodAttrsType = {
     "components.hover_card": ["hover_card"],
     "components.icon_button": ["icon_button"],
     "components.inset": ["inset"],
+    "components.label": ["label"],
     "components.meter": ["meter"],
     "components.number_input": ["number_input"],
     "components.otp_input": ["otp_input"],

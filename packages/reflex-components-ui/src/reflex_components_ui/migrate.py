@@ -67,6 +67,21 @@ _PROP_NOTES: dict[tuple[str, str], str] = {
         for component in ("text", "text.span")
         for prop in ("html_for", "form")
     },
+    **{
+        (component, prop): (
+            f"rx.{component} passes {prop} on as a CSS key, which the browser "
+            f"ignores; rx.ui.{component} renders UI SDK's button, which takes it."
+        )
+        for component in ("button", "icon_button", "color_mode.button")
+        for prop in ("focusable_when_disabled", "pending_announcement")
+    },
+    **{
+        ("text_area", prop): (
+            f"rx.text_area passes {prop} on as a CSS key, which the browser "
+            "ignores; rx.ui.text_area renders UI SDK's textarea, which takes it."
+        )
+        for prop in ("auto_resize", "submit_shortcut")
+    },
     ("segmented_control", "name"): (
         "rx.segmented_control passes name on as a CSS key, which the browser "
         "ignores; rx.ui.segmented_control submits the value of the chosen item "
