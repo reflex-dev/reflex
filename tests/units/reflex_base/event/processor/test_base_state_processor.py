@@ -37,6 +37,8 @@ from reflex_base.event.processor.base_state_processor import (
     _transform_event_payload,
 )
 from reflex_base.registry import RegistrationContext
+from reflex_base.state.token import BaseStateToken
+from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
 from reflex_base.utils.form import FORM_DATA_ENTRIES_KEY, FormData
 from reflex_base.utils.types import Receive, Scope, Send
 
@@ -50,7 +52,6 @@ from reflex.istate.manager import StateManager
 from reflex.istate.manager.disk import StateManagerDisk
 from reflex.istate.manager.memory import StateManagerMemory
 from reflex.istate.manager.redis import StateManagerRedis
-from reflex.istate.manager.token import BaseStateToken
 from reflex.middleware.middleware import Middleware
 from reflex.state import (
     BaseState,
@@ -969,6 +970,76 @@ async def test_background_event_raising_without_context_still_flushes_a_delta(
     )
 
 
+async def test_background_event_failing_to_enter_still_flushes_a_delta(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    token: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A background handler whose ``async with self`` fails to reload still flushes.
+
+    Regression: the lock taken to enter counted as entered before the tree
+    was reloaded, so when reloading failed, the fallback flush was skipped
+    although the handler never entered.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        token: The client token.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    entering: list[bool] = []
+    handled: list[Exception] = []
+
+    class FailedEnterBgState(State):
+        @rx.var(cache=False)
+        def beat(self) -> int:
+            return 13
+
+        @event(background=True)
+        async def bg(self):
+            entering.append(True)
+            async with self:
+                pass
+
+    original_get_state = BaseState.get_state
+
+    async def get_state_failing_to_enter(self, state_cls):
+        if entering and len(entering) == 1:
+            entering.append(False)
+            msg = "reload failed"
+            raise RuntimeError(msg)
+        return await original_get_state(self, state_cls)
+
+    monkeypatch.setattr(BaseState, "get_state", get_state_failing_to_enter)
+    real_base_state_processor.backend_exception_handler = handled.append
+
+    assert real_base_state_processor._root_context is not None
+    state_manager = real_base_state_processor._root_context.state_manager
+    async with state_manager.modify_state(
+        BaseStateToken(ident=token, cls=State)
+    ) as seed_root:
+        seed_root.router_data = {"pathname": "/", "query": {}}
+
+    try:
+        async with real_base_state_processor as processor:
+            await processor.enqueue(
+                token, Event.from_event_type(FailedEnterBgState.bg())[0]
+            )
+            await processor.join(5)
+    finally:
+        State._always_dirty_substates.discard(FailedEnterBgState.get_name())
+
+    assert [type(ex) for ex in handled] == [RuntimeError]
+    state_name = FailedEnterBgState.get_full_name()
+    beat_key = "beat" + FIELD_MARKER
+    assert any(d.get(state_name, {}).get(beat_key) == 13 for _, d in emitted_deltas), (
+        f"no delta refreshed the uncached var after entering failed: {emitted_deltas}"
+    )
+
+
 async def test_background_flush_failure_does_not_mask_handler_exception(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
@@ -1050,7 +1121,7 @@ async def test_background_event_releases_the_dispatch_state_tree(
     long as the background handler ran. With a manager that loads a fresh
     tree for every lock, like redis, each running background task pinned an
     extra copy of the session's state. Once the handler has entered
-    ``async with self``, its proxy wraps the tree loaded there, and nothing
+    ``async with self``, its state belongs to the tree loaded there, and nothing
     should reference the dispatch-time one anymore.
 
     Args:
@@ -1065,9 +1136,7 @@ async def test_background_event_releases_the_dispatch_state_tree(
     class RetainingBgState(State):
         @event(background=True)
         async def bg(self):
-            dispatch_root.append(
-                weakref.ref(self.__wrapped__._get_root_state())  # pyright: ignore [reportAttributeAccessIssue]
-            )
+            dispatch_root.append(weakref.ref(self._get_root_state()))
             async with self:
                 pass
             ticked.set()
@@ -1217,8 +1286,9 @@ async def test_ensure_locked_returns_a_root_only_while_the_lock_is_held(
 ):
     """ensure_locked passes a locked root through and refuses everything else.
 
-    Foreground callers hand in the root they locked; a plain substate or an
-    un-entered proxy holds no lock, so there is nothing safe to flush.
+    Foreground callers hand in the root they locked, and a background handler
+    inside ``async with self`` holds the lock through its event context; a
+    state outside of the lock has nothing safe to flush.
 
     Args:
         wired_app: The App wired to the processor's state manager.
@@ -1227,27 +1297,28 @@ async def test_ensure_locked_returns_a_root_only_while_the_lock_is_held(
     """
     from reflex_base.event.processor.base_state_processor import ensure_locked
 
-    from reflex.istate.proxy import StateProxy
-
     root_ctx = real_base_state_processor._root_context
     assert root_ctx is not None
-    EventContext.set(root_ctx.fork(token=token))
-    root = await root_ctx.state_manager.get_state(
-        BaseStateToken(ident=token, cls=State)
-    )
+    ctx = root_ctx.fork(token=token)
+    EventContext.set(ctx)
+    state_token = BaseStateToken(ident=token, cls=OnLoadInternalState)
+    root = await root_ctx.state_manager.get_state(state_token)
     substate = await root.get_state(OnLoadInternalState)
 
     assert ensure_locked(substate, root) is root
     assert ensure_locked(substate, None) is None
-    assert ensure_locked(StateProxy(substate), None) is None
+    async with ctx.modify_state(state_token) as locked_root:
+        locked_substate = await locked_root.get_state(OnLoadInternalState)
+        assert ensure_locked(locked_substate, None) is locked_root
+    assert ensure_locked(locked_substate, None) is None
 
 
-async def test_failed_context_enter_does_not_mark_the_proxy_entered(
+async def test_failed_context_enter_does_not_mark_the_state_entered(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
 ):
-    """A proxy whose enter failed still gets the compatibility flush.
+    """A background state whose enter failed still gets the compatibility flush.
 
     The entered flag means "a context opened whose exit will flush". If
     ``__aenter__`` raises before that and the handler swallows it, the
@@ -1259,17 +1330,16 @@ async def test_failed_context_enter_does_not_mark_the_proxy_entered(
         real_base_state_processor: The unmocked BaseStateEventProcessor.
         token: The client token.
     """
-    from reflex.istate.proxy import StateProxy
-
     root_ctx = real_base_state_processor._root_context
     assert root_ctx is not None
-    EventContext.set(root_ctx.fork(token=token))
+    ctx = root_ctx.fork(token=token)
+    EventContext.set(ctx)
     root = await root_ctx.state_manager.get_state(
         BaseStateToken(ident=token, cls=State)
     )
+    # As loaded by an event whose lock was released since.
+    root._event_context = ctx
     substate = await root.get_state(OnLoadInternalState)
-
-    proxy = StateProxy(substate)
 
     def raise_on_modify(*args, **kwargs):
         msg = "state manager unavailable"
@@ -1281,12 +1351,13 @@ async def test_failed_context_enter_does_not_mark_the_proxy_entered(
     )
     try:
         with pytest.raises(RuntimeError, match="state manager unavailable"):
-            async with proxy:
+            async with substate:
                 pass
     finally:
         object.__setattr__(root_ctx.state_manager, "modify_state_with_links", original)
 
-    assert proxy._self_entered_context is False
+    assert not ctx.state_locks.entered
+    assert not ctx.state_locks.entered_states
 
 
 def _client_event(spec: Any, router_data: dict[str, Any]) -> Event:
@@ -4537,9 +4608,7 @@ async def test_locked_root_is_set_only_while_the_lock_is_held(
             ctx = EventContext.get()
             seen["bg_outside"] = ctx.locked_root
             async with self:
-                seen["bg_inside"] = (
-                    ctx.locked_root is self.__wrapped__._get_root_state()  # pyright: ignore[reportAttributeAccessIssue]
-                )
+                seen["bg_inside"] = ctx.locked_root is self._get_root_state()
             seen["bg_after"] = ctx.locked_root
 
         @event
@@ -6521,3 +6590,172 @@ async def test_returned_undecorated_state_method_raises_type_error(
             await future
         await processor.join(5)
     assert len(captured) == 1
+
+
+def _record_browser_calls(
+    processor: BaseStateEventProcessor, results: list[Any]
+) -> list[tuple[str, str, dict[str, Any], float | None]]:
+    """Answer the processor's browser calls with the given results, in order.
+
+    Args:
+        processor: The processor whose root context sends the calls.
+        results: The values the browser returns, one per call.
+
+    Returns:
+        The calls made: token, event name, payload and timeout.
+    """
+    calls: list[tuple[str, str, dict[str, Any], float | None]] = []
+
+    async def call_frontend_impl(  # noqa: RUF029
+        token: str, event: Event, timeout: float | None
+    ) -> Any:
+        calls.append((token, event.name, event.payload, timeout))
+        return results[len(calls) - 1]
+
+    assert processor._root_context is not None
+    processor._root_context = dataclasses.replace(
+        processor._root_context, call_frontend_impl=call_frontend_impl
+    )
+    return calls
+
+
+async def test_await_browser_call_from_background_returns_the_browser_result(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+):
+    """A background handler awaits a script's result; the timeout is not sent to the browser.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+    """
+    calls = _record_browser_calls(real_base_state_processor, [2, {"w": 800}, None])
+    results: list[Any] = []
+
+    class BrowserCallState(State):
+        @event(background=True)
+        async def run(self):
+            results.append(await rx.call_script("1 + 1"))
+            results.append(await rx.call_function("() => ({w: 800})", timeout=2))
+            results.append(await rx.run_script("null", timeout=None))
+
+    async with real_base_state_processor as processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(BrowserCallState.run())[0]
+        )
+        await future.wait_all()
+
+    assert results == [2, {"w": 800}, None]
+    assert calls == [
+        (
+            token,
+            "_call_script",
+            {"javascript_code": "1 + 1", "callback": None},
+            get_config().browser_call_timeout,
+        ),
+        (
+            token,
+            "_call_function",
+            {"function": "() => ({w: 800})", "callback": None},
+            2,
+        ),
+        (token, "_call_function", {"function": "(() => null)", "callback": None}, None),
+    ]
+
+
+async def test_await_browser_call_under_the_lock_or_with_a_callback_raises(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+):
+    """A browser call is not awaited while the lock is held, nor with a callback too.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+    """
+    calls = _record_browser_calls(real_base_state_processor, [])
+    errors: dict[str, str] = {}
+    lock_error = (
+        "`_call_script` cannot be awaited while the state lock is held, as every "
+        "other event of this tab would wait for the browser's answer; await it in "
+        "a background event handler, outside `async with self`."
+    )
+
+    class LockedBrowserCallState(State):
+        @event
+        async def foreground(self):
+            try:
+                await rx.call_script("1")
+            except EventHandlerTypeError as ex:
+                errors["foreground"] = str(ex)
+
+        @event(background=True)
+        async def background(self):
+            async with self:
+                try:
+                    await rx.call_script("1")
+                except EventHandlerTypeError as ex:
+                    errors["async with self"] = str(ex)
+            try:
+                await rx.call_function("() => 1", callback=rx.console_log)
+            except EventHandlerTypeError as ex:
+                errors["callback"] = str(ex)
+
+    async with real_base_state_processor as processor:
+        for handler in (
+            LockedBrowserCallState.foreground,
+            LockedBrowserCallState.background,
+        ):
+            future = await processor.enqueue(token, Event.from_event_type(handler())[0])
+            await future.wait_all()
+
+    assert errors == {
+        "foreground": lock_error,
+        "async with self": lock_error,
+        "callback": "`_call_function` was given a callback and awaited; pass "
+        "either callback= or await its result, not both.",
+    }
+    assert calls == []
+
+
+async def test_await_browser_call_without_a_frontend_raises(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+):
+    """With no frontend attached to the processor, a browser call fails at once.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+    """
+    errors: list[str] = []
+
+    class NoFrontendState(State):
+        @event(background=True)
+        async def run(self):
+            try:
+                await rx.call_script("1")
+            except BrowserDisconnectedError as ex:
+                errors.append(str(ex))
+
+    async with real_base_state_processor as processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(NoFrontendState.run())[0]
+        )
+        await future.wait_all()
+
+    assert errors == [
+        (
+            "`_call_script` cannot run in a browser: the app is running without a "
+            "frontend connection (for example in a test, or a process that runs "
+            "only the backend), so no tab can return a result. Await browser "
+            "scripts in handlers triggered from a page of the running app, and "
+            "catch BrowserDisconnectedError where no page may be connected."
+        )
+    ]

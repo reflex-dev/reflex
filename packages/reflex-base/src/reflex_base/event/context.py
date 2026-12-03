@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import functools
 import logging
 import os
-from collections.abc import Callable, Mapping, Sequence
+import weakref
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 from reflex_base import otel
 from reflex_base.context.base import BaseContext
 from reflex_base.session import SessionToken, authorize
+from reflex_base.state.proxy import _tree_lock_of
 from reflex_base.utils.compat import MISSING_TYPE
 from reflex_base.utils.format import to_snake_case
 
@@ -23,7 +26,9 @@ if TYPE_CHECKING:
     from reflex.istate.manager import StateManager
     from reflex.state import BaseState
     from reflex_base.event import Event
+    from reflex_base.event.processor.browser_calls import ClientToken
     from reflex_base.event.processor.future import EventFuture
+    from reflex_base.state.token import StateToken
 
 
 logger = logging.getLogger(__name__)
@@ -79,6 +84,22 @@ class EmitEventProtocol(Protocol):
         ...
 
 
+class CallFrontendProtocol(Protocol):
+    """Protocol for the call_frontend function in the event context."""
+
+    async def __call__(
+        self, token: ClientToken, event: Event, timeout: float | None
+    ) -> Any:
+        """Run a frontend event in the browser and wait for its result.
+
+        Args:
+            token: The client token whose browser runs the event.
+            event: The frontend event to run.
+            timeout: Seconds to wait for the result, or None to wait until it arrives.
+        """
+        ...
+
+
 class EmitDeltaProtocol(Protocol):
     """Protocol for the emit_delta function in the event context."""
 
@@ -113,6 +134,100 @@ class EmitResultProtocol(Protocol):
             delta: A delta to apply before the records, in the same message.
         """
         ...
+
+
+@dataclasses.dataclass(eq=False, slots=True)
+class StateLocks:
+    """The state locks an event context holds, making those states writable in it."""
+
+    # The root state of each locked tree, and the task that took the lock, by token.
+    held: dict[str, tuple[Any, asyncio.Task | None]] = dataclasses.field(
+        default_factory=dict
+    )
+
+    # The token of each locked tree, by the id of its root state.
+    held_roots: dict[int, str] = dataclasses.field(default_factory=dict)
+
+    # Whether a state lock was taken by entering a state (`async with state`).
+    entered: bool = False
+
+    # The states entered in this context, by id and entering task: how many
+    # times, the exit stack releasing the lock taken entering it (None if held
+    # already) and each state put into the locked tree with the instance it
+    # replaced there, the entered state first.
+    entered_states: dict[tuple[int, Any], list[Any]] = dataclasses.field(
+        default_factory=dict
+    )
+
+    # The latest state of each class that `get_state` returned while its tree
+    # was not locked, for as long as something refers to it. Entering a state
+    # of its tree puts it into the locked tree as well. One instance per
+    # class: two would both take the place of the same state in that tree.
+    fetched: weakref.WeakValueDictionary[type, Any] = dataclasses.field(
+        default_factory=weakref.WeakValueDictionary
+    )
+
+    # How many locks each task is taking, holding or releasing through this
+    # context. A state the framework gets meanwhile is not one a handler
+    # fetched, even before the lock is recorded as held and after its release.
+    locking: dict[asyncio.Task | None, int] = dataclasses.field(default_factory=dict)
+
+    def holds(self, root: Any) -> bool:
+        """Whether a state tree is locked.
+
+        Args:
+            root: The root state of the tree.
+
+        Returns:
+            True if the lock on the tree is held.
+        """
+        return id(root) in self.held_roots
+
+    def hold(
+        self, token: str, root: Any, task: asyncio.Task | None
+    ) -> tuple[Any, asyncio.Task | None] | None:
+        """Record the lock on a token's tree as held.
+
+        Args:
+            token: The locked token.
+            root: The root state of the tree.
+            task: The task that took the lock.
+
+        Returns:
+            What was held for the token before, to restore on release.
+        """
+        previous = self.held.get(token)
+        if previous is not None:
+            del self.held_roots[id(previous[0])]
+        self.held[token] = (root, task)
+        self.held_roots[id(root)] = token
+        return previous
+
+    def release(
+        self, token: str, previous: tuple[Any, asyncio.Task | None] | None
+    ) -> None:
+        """Record the lock on a token's tree as released.
+
+        Args:
+            token: The released token.
+            previous: What was held for the token before, returned by hold().
+        """
+        root, _ = self.held.pop(token)
+        self.held_roots.pop(id(root), None)
+        if previous is not None:
+            self.held[token] = previous
+            self.held_roots[id(previous[0])] = token
+
+    def replace_root(self, old: Any, new: Any) -> None:
+        """Make the lock held on a tree cover a new root state taking its place.
+
+        Args:
+            old: The root state being replaced.
+            new: The root state replacing it.
+        """
+        if (token := self.held_roots.pop(id(old), None)) is not None:
+            self.held[token] = (new, self.held[token][1])
+            self.held_roots[id(new)] = token
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True, slots=True, eq=False)
@@ -155,17 +270,13 @@ class EventContext(BaseContext):
     # Whether the request's completion record was already sent with the
     # handler's final delta, so the event processor does not send another.
     result_sent: bool = dataclasses.field(default=False, init=False, repr=False)
+    # None when no frontend is attached.
+    call_frontend_impl: CallFrontendProtocol | None = dataclasses.field(
+        default=None, repr=False
+    )
     # The app middleware an event passes through before its handler runs,
     # whether it is queued or awaited inline.
     middleware: MiddlewareMixin | None = dataclasses.field(default=None, repr=False)
-    # The root of the state tree this task holds the token's state lock on,
-    # while it does: set by the event processor around a foreground handler,
-    # by ``async with self`` in a background handler, and by
-    # ``App.modify_state``. An awaited handler runs inline on it; with no lock
-    # held, the handler is enqueued instead. Never inherited by fork().
-    locked_root: BaseState | None = dataclasses.field(
-        default=None, init=False, repr=False
-    )
     # The tasks running an awaited handler inline on the locked tree. The
     # lock is released only once they are done, so a task spawned from a
     # handler cannot keep writing to the tree after the lock is gone.
@@ -178,6 +289,79 @@ class EventContext(BaseContext):
     # Routing data of the event being processed. Inherited by fork(), so an
     # event a handler yields resolves against the view that produced it.
     router_data: dict[str, Any] = dataclasses.field(default_factory=dict, repr=False)
+
+    # The state locks held in this context. Not inherited by fork().
+    state_locks: StateLocks = dataclasses.field(
+        default_factory=StateLocks, init=False, repr=False
+    )
+
+    @contextlib.asynccontextmanager
+    async def modify_state(
+        self, token: StateToken, *, with_links: bool = True, **context: Any
+    ) -> AsyncIterator[Any]:
+        """Hold the lock on a state tree; its states are writable in this context meanwhile.
+
+        Binds the tree to this context, so its states are read-only once the lock
+        is released, and entering one of them takes the lock again here. This
+        context is the active one while the lock is held.
+
+        Args:
+            token: The token of the state to modify.
+            with_links: Whether to patch in the linked states of the tree.
+            **context: The state modification context.
+
+        Yields:
+            The root state of the locked tree.
+        """
+        manager = self.state_manager
+        modify = manager.modify_state_with_links if with_links else manager.modify_state
+        reset = (
+            self._context_var.set(self)
+            if self._context_var.get(None) is not self
+            else None
+        )
+        locks = self.state_locks
+        task = asyncio.current_task()
+        locks.locking[task] = locks.locking.get(task, 0) + 1
+        try:
+            async with modify(token, **context) as root:
+                # The states of the tree are writable in this context while
+                # it owns their lock.
+                tree_lock = _tree_lock_of(root)
+                tree_lock.bound = self
+                tree_lock.token = token.ident
+                previous_owner = tree_lock.owner
+                tree_lock.owner = self
+                previous = locks.hold(token.ident, root, task)
+                try:
+                    yield root
+                finally:
+                    try:
+                        if self.inline_tasks and token.ident == self.token:
+                            await self._finish_inline_tasks()
+                    finally:
+                        locks.release(token.ident, previous)
+                        tree_lock.owner = previous_owner
+        finally:
+            if locks.locking[task] == 1:
+                del locks.locking[task]
+            else:
+                locks.locking[task] -= 1
+            if reset is not None:
+                self._context_var.reset(reset)
+
+    @property
+    def locked_root(self) -> BaseState | None:
+        """The root of the state tree this context holds its token's lock on.
+
+        An awaited handler runs inline on it; with no lock held, the handler is
+        enqueued instead.
+
+        Returns:
+            The locked root state, or None while the lock is not held.
+        """
+        held = self.state_locks.held.get(self.token)
+        return None if held is None else held[0]
 
     def __post_init__(self) -> None:
         """Validate the requested client state against the session.
@@ -219,6 +403,7 @@ class EventContext(BaseContext):
             emit_event_impl=self.emit_event_impl,
             emit_result_impl=self.emit_result_impl,
             request_id=request_id,
+            call_frontend_impl=self.call_frontend_impl,
             middleware=self.middleware,
             router_data=router_data or self.router_data,
             otel_context=otel.capture_context(),
@@ -228,58 +413,43 @@ class EventContext(BaseContext):
         """Record that the request's completion record went out with the final delta."""
         object.__setattr__(self, "result_sent", True)
 
-    def set_locked_root(self, root_state: BaseState | None) -> None:
-        """Record the state tree the current task holds the lock on, or None.
-
-        Args:
-            root_state: The locked root state, or None once the lock is released.
-        """
-        object.__setattr__(self, "locked_root", root_state)
-
-    async def release_lock(self) -> None:
-        """Wait for the inline handler runs started under the lock, then unmark it.
+    async def _finish_inline_tasks(self) -> None:
+        """Wait for the inline handler runs started under the lock.
 
         A handler run that another task started inline (``asyncio.ensure_future``
         on a handler) still holds references to the locked tree, so the lock
         stays held until it finishes. When the releasing task is being
         cancelled, those runs are cancelled too.
         """
-        if not self.inline_tasks:
-            # The common case: nothing was started inline.
-            self.set_locked_root(None)
-            return
         current = asyncio.current_task()
         # A task already being cancelled (the cancellation arrived inside
         # the locked block) is not interrupted again while it waits, so the
         # runs it waits for are cancelled up front.
         cancelling = current is not None and current.cancelling()
-        try:
-            # Drain until nothing is left: a run may start another while
-            # the earlier ones are awaited.
-            while pending := [
-                t for t in self.inline_tasks if t is not current and not t.done()
-            ]:
-                if cancelling:
-                    for task in pending:
-                        task.cancel()
-                try:
-                    results = await asyncio.gather(*pending, return_exceptions=True)
-                except asyncio.CancelledError:
-                    for task in pending:
-                        task.cancel()
-                    raise
-                for task, result in zip(pending, results, strict=True):
-                    if isinstance(result, BaseException) and not isinstance(
-                        result, asyncio.CancelledError
-                    ):
-                        # Gathering retrieved the exception, so asyncio would
-                        # not report it as unretrieved; keep it visible.
-                        logger.error(
-                            f"Inline event handler task {task.get_name()} failed:",
-                            exc_info=result,
-                        )
-        finally:
-            self.set_locked_root(None)
+        # Drain until nothing is left: a run may start another while
+        # the earlier ones are awaited.
+        while pending := [
+            t for t in self.inline_tasks if t is not current and not t.done()
+        ]:
+            if cancelling:
+                for task in pending:
+                    task.cancel()
+            try:
+                results = await asyncio.gather(*pending, return_exceptions=True)
+            except asyncio.CancelledError:
+                for task in pending:
+                    task.cancel()
+                raise
+            for task, result in zip(pending, results, strict=True):
+                if isinstance(result, BaseException) and not isinstance(
+                    result, asyncio.CancelledError
+                ):
+                    # Gathering retrieved the exception, so asyncio would
+                    # not report it as unretrieved; keep it visible.
+                    logger.error(
+                        f"Inline event handler task {task.get_name()} failed:",
+                        exc_info=result,
+                    )
 
     async def emit_delta(self, delta: Mapping[str, Mapping[str, Any]]) -> None:
         """Emit a delta to the frontend.

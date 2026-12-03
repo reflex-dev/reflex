@@ -1,9 +1,11 @@
 """This module provides utilities for renaming directories and files in a Reflex app."""
 
+import ast
 import logging
 import re
 import sys
 import tokenize
+from collections.abc import Iterator
 from pathlib import Path
 
 from reflex_base import constants
@@ -86,6 +88,7 @@ def rename_app(new_app_name: str, loglevel: constants.LogLevel):
         config.app_name,
         new_app_name,
         exclude_dirs=[constants.Dirs.WEB, constants.Dirs.APP_ASSETS],
+        main_module=tuple(config.module.split(".")),
     )
 
     rename_path_up_tree(module_path, config.app_name, new_app_name)
@@ -97,13 +100,149 @@ def rename_app(new_app_name: str, loglevel: constants.LogLevel):
     )
 
 
-def rename_imports_and_app_name(file_path: str | Path, old_name: str, new_name: str):
+_Renames = dict[tuple[str, ...], tuple[str, ...]]
+# A fenced Python code block in a Markdown file.
+_PYTHON_BLOCK = re.compile(
+    r"(?P<open>^```[ \t]*py(?:thon)?\b[^\n]*\n)(?P<code>.*?)(?P<close>^```)",
+    re.MULTILINE | re.DOTALL,
+)
+
+
+def _renamed(path: tuple[str, ...], renames: _Renames) -> tuple[str, ...]:
+    """Get the path of a module after the rename.
+
+    Args:
+        path: The parts of the module's path.
+        renames: The renamed module paths, each mapped to its path after the rename.
+
+    Returns:
+        The path after the rename, or the same path if it is not renamed.
+    """
+    for old in sorted(renames, key=len, reverse=True):
+        if path[: len(old)] == old:
+            return renames[old] + path[len(old) :]
+    return path
+
+
+def _offset(content: str, lines: list[int], lineno: int, col: int) -> int:
+    """Get the offset in a source of a position the parser reported.
+
+    Args:
+        content: The source.
+        lines: The offset where each line of the source starts.
+        lineno: The line number, counted from 1.
+        col: The column, which counts UTF-8 bytes rather than characters.
+
+    Returns:
+        The offset of the position in the source.
+    """
+    line = lines[lineno - 1]
+    return line + len(content[line : line + col].encode()[:col].decode())
+
+
+def _import_edits(
+    content: str,
+    lines: list[int],
+    node: ast.Import | ast.ImportFrom,
+    package: tuple[str, ...],
+    renames: _Renames,
+) -> Iterator[tuple[int, str, str]]:
+    """Get the replacements that point an import statement at the renamed modules.
+
+    Args:
+        content: The source of the file.
+        lines: The offset where each line of the source starts.
+        node: The import statement.
+        package: The path parts of the package holding the file, from the app root.
+        renames: The renamed module paths, each mapped to its path after the rename.
+
+    Yields:
+        The start of each name to replace, the name, and the text to put there.
+    """
+    if isinstance(node, ast.Import):
+        for alias in node.names:
+            new = ".".join(_renamed(tuple(alias.name.split(".")), renames))
+            if new != alias.name:
+                start = _offset(content, lines, alias.lineno, alias.col_offset)
+                yield start, alias.name, new
+        return
+
+    if node.level > len(package) + 1:
+        return
+    base = package[: len(package) + 1 - node.level] if node.level else ()
+    path = base + (tuple(node.module.split(".")) if node.module else ())
+    if node.module:
+        # Renaming keeps each path the same length, so the dots stay valid.
+        new = ".".join(_renamed(path, renames)[len(base) :])
+        if new != node.module:
+            start = _offset(content, lines, node.lineno, node.col_offset) + len("from")
+            first = node.names[0]
+            # Between `from` and the module are only spaces, dots and backslashes.
+            gap = content[
+                start : _offset(content, lines, first.lineno, first.col_offset)
+            ]
+            yield start + len(gap) - len(gap.lstrip(" \t\r\n\f\\.")), node.module, new
+    for alias in node.names:
+        new = _renamed((*path, alias.name), renames)[-1]
+        if new != alias.name:
+            start = _offset(content, lines, alias.lineno, alias.col_offset)
+            # The uses of the name in the file keep their old name.
+            alias_suffix = "" if alias.asname else f" as {alias.name}"
+            yield start, alias.name, new + alias_suffix
+
+
+def _rename_main_module_imports(
+    content: str, package: tuple[str, ...], renames: _Renames
+) -> str:
+    """Point the imports of the app module in a Python file at its new path.
+
+    Absolute imports and imports relative to the file's package are renamed,
+    including imports of the module's submodules when it is a package and
+    imports of the module by name from its parent package. Text in strings and
+    comments is left alone, and so is a file that does not parse.
+
+    Args:
+        content: The source of the file.
+        package: The path parts of the package holding the file, from the app root.
+        renames: The renamed module paths, each mapped to its path after the rename.
+
+    Returns:
+        The source with the imports of the app module renamed.
+    """
+    try:
+        tree = ast.parse(content)
+    except SyntaxError:
+        return content
+    lines = [0, *(match.end() for match in re.finditer(r"\r\n?|\n", content))]
+    edits = sorted(
+        edit
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        for edit in _import_edits(content, lines, node, package, renames)
+    )
+    for start, old, new in reversed(edits):
+        # A name written with spaces around its dots is left as it is.
+        if content.startswith(old, start):
+            content = content[:start] + new + content[start + len(old) :]
+    return content
+
+
+def rename_imports_and_app_name(
+    file_path: str | Path,
+    old_name: str,
+    new_name: str,
+    package: tuple[str, ...] = (),
+    main_module: tuple[str, ...] = (),
+):
     """Rename imports the file using string replacement as well as app_name in rxconfig.py.
 
     Args:
         file_path: The file to process.
         old_name: The old name to replace.
         new_name: The new name to use.
+        package: The path parts of the package holding the file, from the app root.
+        main_module: The parts of the app module's import path, which is renamed
+            along with its file and directories.
     """
     file_path = Path(file_path)
     if file_path.suffix == constants.Ext.PY:
@@ -114,6 +253,36 @@ def rename_imports_and_app_name(file_path: str | Path, old_name: str, new_name: 
     with file_path.open("r", encoding=encoding, newline="") as source:
         content = source.read()
 
+    if old_name in main_module:
+        new_main_module = tuple(
+            new_name if part == old_name else part for part in main_module
+        )
+        # The module's file and the directories named old_name above it are renamed.
+        renames = {
+            main_module[: i + 1]: new_main_module[: i + 1]
+            for i, part in enumerate(main_module)
+            if part == old_name
+        }
+        # Parsing is slow, so only a file that names the module is parsed.
+        if re.search(rf"\b{re.escape(old_name)}\b", content):
+            if file_path.suffix == constants.Ext.PY:
+                content = _rename_main_module_imports(content, package, renames)
+            else:
+                # Markdown holds its Python samples in fenced code blocks.
+                content = _PYTHON_BLOCK.sub(
+                    lambda block: (
+                        block["open"]
+                        + _rename_main_module_imports(block["code"], package, renames)
+                        + block["close"]
+                    ),
+                    content,
+                )
+        content = re.sub(
+            rf"""(\bapp_module_import\s*=\s*["']){re.escape(".".join(main_module))}(["'])""",
+            rf"\g<1>{'.'.join(new_main_module)}\g<2>",
+            content,
+        )
+
     # Replace `from old_name.` or `from old_name` with `from new_name`
     content = re.sub(
         rf"\bfrom {re.escape(old_name)}(\b|\.|\s)",
@@ -121,12 +290,14 @@ def rename_imports_and_app_name(file_path: str | Path, old_name: str, new_name: 
         content,
     )
 
-    # Replace `import old_name` with `import new_name`
-    content = re.sub(
-        rf"\bimport {re.escape(old_name)}\b",
-        f"import {new_name}",
-        content,
-    )
+    # Replace `import old_name` with `import new_name`, unless the step above already
+    # did. That one leaves `from .pages import old_name` alone.
+    if main_module[:1] != (old_name,):
+        content = re.sub(
+            rf"\bimport {re.escape(old_name)}\b",
+            f"import {new_name}",
+            content,
+        )
 
     # Replace `app_name="old_name"` in rx.Config
     content = re.sub(
@@ -151,6 +322,7 @@ def process_directory(
     new_name: str,
     exclude_dirs: list | None = None,
     extensions: list | None = None,
+    main_module: tuple[str, ...] = (),
 ):
     """Process files with specified extensions in a directory, excluding specified directories.
 
@@ -160,6 +332,8 @@ def process_directory(
         new_name: The new name to use.
         exclude_dirs: List of directory names to exclude. Defaults to None.
         extensions: List of file extensions to process.
+        main_module: The parts of the app module's import path, which is renamed
+            along with its file and directories.
     """
     exclude_dirs = exclude_dirs or []
     extensions = extensions or [
@@ -172,13 +346,21 @@ def process_directory(
     root_exclude_dirs = {directory / exclude_dir for exclude_dir in exclude_dirs}
 
     files = (
-        p.resolve()
+        p
         for p in directory.glob("**/*")
         if p.is_file() and p.suffix.lstrip(".") in extensions_set
     )
 
-    for file_path in files:
+    for path in files:
+        file_path = path.resolve()
         if not any(
             file_path.is_relative_to(exclude_dir) for exclude_dir in root_exclude_dirs
         ):
-            rename_imports_and_app_name(file_path, old_name, new_name)
+            rename_imports_and_app_name(
+                file_path,
+                old_name,
+                new_name,
+                # Taken before resolving, so a link to a file outside the app is fine.
+                package=path.parent.relative_to(directory).parts,
+                main_module=main_module,
+            )

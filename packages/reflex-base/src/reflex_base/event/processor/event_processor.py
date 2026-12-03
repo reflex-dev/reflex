@@ -27,11 +27,13 @@ from reflex_base.event.processor.blocking import (
     EVENT_TASK_PREFIX,
     EventLoopBlockingMonitor,
 )
+from reflex_base.event.processor.browser_calls import BrowserCalls, ClientToken
 from reflex_base.event.processor.future import EventFuture
 from reflex_base.event.processor.timeout import DrainTimeoutManager
 from reflex_base.registry import RegisteredEventHandler, RegistrationContext
 from reflex_base.session import SessionToken
 from reflex_base.utils.compat import MISSING_TYPE
+from reflex_base.utils.exceptions import BrowserDisconnectedError
 
 logger = logging.getLogger(__name__)
 
@@ -173,6 +175,7 @@ class EventProcessor:
         middleware: An optional middleware mixin to apply to all events processed by this processor.
         backend_exception_handler: An optional function to handle exceptions raised during event processing. The function should take an Exception as input and return an EventSpec or list of EventSpecs to be emitted in response, or None to not emit any events.
         graceful_shutdown_timeout: An optional amount of time in seconds to wait for the queue to drain before forcefully cancelling tasks when stopping the processor. If None, the processor will not wait and will cancel tasks immediately.
+        browser_call_grace_period: Seconds an awaited browser call waits for its disconnected tab to reconnect before it fails.
 
         _queue: The asyncio queue for events to be processed.
         _queue_task: The task responsible for processing the event queue.
@@ -187,6 +190,7 @@ class EventProcessor:
     ) = None
     graceful_shutdown_timeout: float | None = None
     event_loop_blocking_threshold: float = 0
+    browser_call_grace_period: float = 5.0
 
     _queue: asyncio.Queue[EventQueueEntry] | None = dataclasses.field(
         default=None, init=False
@@ -223,6 +227,9 @@ class EventProcessor:
     _result_tasks: set[asyncio.Task] = dataclasses.field(
         default_factory=set, init=False, repr=False
     )
+    _browser_calls: BrowserCalls = dataclasses.field(
+        default_factory=BrowserCalls, init=False, repr=False
+    )
 
     def configure(
         self,
@@ -252,7 +259,7 @@ class EventProcessor:
             )
             raise RuntimeError(msg)
 
-        emit_delta_impl = emit_event_impl = emit_result_impl = None
+        emit_delta_impl = emit_event_impl = emit_result_impl = call_frontend_impl = None
         if event_namespace is not None:
 
             async def emit_delta(
@@ -306,6 +313,49 @@ class EventProcessor:
 
             emit_result_impl = emit_result
 
+            async def call_frontend(
+                token: ClientToken, event: Event, timeout: float | None
+            ) -> Any:
+                """Run a frontend event in the browser and wait for its result.
+
+                Args:
+                    token: The client token whose browser runs the event.
+                    event: The frontend event to run.
+                    timeout: Seconds to wait for the result, or None to wait until it arrives.
+
+                Returns:
+                    The value the browser sent back.
+
+                Raises:
+                    BrowserDisconnectedError: If the client is not connected to
+                        this backend, or runs a frontend that cannot return a result.
+                """
+                if (page := event_namespace._page_of(token)) is None:
+                    msg = (
+                        f"`{event.name}` cannot run in the browser tab: the tab "
+                        "is not connected to this backend worker, because it "
+                        "was closed, is reconnecting, or reconnected to another "
+                        "worker. Catch BrowserDisconnectedError where the tab may "
+                        "be gone; with several backend workers, route each tab "
+                        "to one worker (sticky sessions)."
+                    )
+                    raise BrowserDisconnectedError(msg)
+                # Only a frontend that returns results sends a page id.
+                if not page:
+                    msg = (
+                        f"`{event.name}` cannot run in the browser tab: the page "
+                        "runs a frontend built by an older version of Reflex, "
+                        "which cannot return a result. Rebuild the frontend "
+                        "(restart `reflex run`, or export the app again) and "
+                        "reload the page."
+                    )
+                    raise BrowserDisconnectedError(msg)
+                return await self._browser_calls.call(
+                    token, page, event, timeout, emit_event
+                )
+
+            call_frontend_impl = call_frontend
+
         if state_manager is None:
             # For testing use cases, default to a new in-memory state manager if one is not provided.
             state_manager = StateManagerMemory()
@@ -321,6 +371,7 @@ class EventProcessor:
             emit_delta_impl=emit_delta_impl,
             emit_event_impl=emit_event_impl,
             emit_result_impl=emit_result_impl,
+            call_frontend_impl=call_frontend_impl,
             middleware=self.middleware,
         )
         return self
@@ -463,6 +514,7 @@ class EventProcessor:
         await asyncio.sleep(0)
         while self._result_tasks:
             await asyncio.gather(*tuple(self._result_tasks), return_exceptions=True)
+        self._browser_calls.close()
         if self._blocking_monitor is not None:
             self._blocking_monitor.stop()
             self._blocking_monitor = None
@@ -612,10 +664,15 @@ class EventProcessor:
         """Handle a client disconnect without cancelling independent event work.
 
         Subclasses may cancel work tied to the disconnected page's lifecycle.
+        The browser calls awaiting the client's results get a grace period to
+        reconnect in.
 
         Args:
             token: The disconnected client token.
         """
+        self._browser_calls.disconnect(
+            ClientToken(token), self.browser_call_grace_period
+        )
 
     async def enqueue_many(self, token: str, *events: Event) -> Sequence[EventFuture]:
         """Enqueue multiple events to be processed.
@@ -693,6 +750,7 @@ class EventProcessor:
                 ),
                 emit_delta_impl=_emit_delta_impl,
                 emit_event_impl=root.emit_event_impl,
+                call_frontend_impl=root.call_frontend_impl,
                 middleware=root.middleware,
                 # Like fork(): the handler span nests under the caller's span
                 # (the upload request, a custom route).
@@ -1093,31 +1151,38 @@ class EventProcessor:
             token_queue = self._token_queues[token] = collections.deque()
         token_queue.append((entry, registered_handler))
         if len(token_queue) == 1:
-            self._dispatch_next_for_token(token)
+            self._dispatch_next_for_token(token, token_queue)
 
-    def _dispatch_next_for_token(self, token: str) -> None:
-        """Create a task for the front entry in the per-token queue.
+    def _dispatch_next_for_token(
+        self,
+        token: str,
+        token_queue: collections.deque[tuple[EventQueueEntry, RegisteredEventHandler]],
+    ) -> None:
+        """Create a task for the first live entry in the per-token queue.
+
+        Cancelled entries at the front are dropped, and a queue left empty is
+        removed. A loop rather than recursion: it runs in a task's done
+        callback, where a RecursionError from a long cancelled backlog would
+        leave the token's queue stuck for good.
 
         Args:
             token: The client token whose queue to dispatch from.
+            token_queue: The token's queue, as registered in _token_queues.
         """
-        token_queue = self._token_queues.get(token)
-        if not token_queue:
-            return
-        entry, registered_handler = token_queue[0]
-        # Skip cancelled futures. Before a task exists, the only way a future
-        # can be done is cancellation, and its _try_clean_future done callback
-        # removes it from _futures, so a missing future also means the entry
-        # was cancelled.
-        future = self._futures.get(entry.ctx.txid)
-        if future is None or future.cancelled():
+        while token_queue:
+            entry, registered_handler = token_queue[0]
+            # Skip cancelled futures. Before a task exists, the only way a future
+            # can be done is cancellation, and its _try_clean_future done callback
+            # removes it from _futures, so a missing future also means the entry
+            # was cancelled.
+            future = self._futures.get(entry.ctx.txid)
+            if future is not None and not future.cancelled():
+                self._create_event_task(
+                    entry=entry, registered_handler=registered_handler
+                )
+                return
             token_queue.popleft()
-            if token_queue:
-                self._dispatch_next_for_token(token)
-            else:
-                del self._token_queues[token]
-            return
-        self._create_event_task(entry=entry, registered_handler=registered_handler)
+        del self._token_queues[token]
 
     async def _process_queue(self):
         """Process events from the queue in a task."""
@@ -1225,10 +1290,7 @@ class EventProcessor:
         token_queue = self._token_queues.get(task_ctx.token)
         if token_queue and token_queue[0][0].ctx.txid == task_ctx.txid:
             token_queue.popleft()
-            if token_queue:
-                self._dispatch_next_for_token(task_ctx.token)
-            else:
-                del self._token_queues[task_ctx.token]
+            self._dispatch_next_for_token(task_ctx.token, token_queue)
         if handling_exception:
             return
         if future is not None:
