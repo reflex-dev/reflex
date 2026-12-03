@@ -29,7 +29,8 @@ class HandedPart(SDKPart):
         Returns:
             The names, which start with an underscore.
         """
-        return frozenset(name for name in cls._style_props()[1] if name.startswith("_"))
+        _, variants = cls._style_props()  # pyright: ignore[reportAttributeAccessIssue]
+        return frozenset(name for name in variants if name.startswith("_"))
 
     def _post_init(self, *args, **kwargs):
         """Initialize the part, as one outside its root.
