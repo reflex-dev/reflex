@@ -14,6 +14,7 @@ from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_ui.components.checkbox import CheckedInput
 from reflex_components_ui.event import with_native_details
 from reflex_components_ui.style import ComponentStyles
+from reflex_components_ui.styles import ui_sdk
 from reflex_components_ui.styles.switch import SWITCH
 from reflex_components_ui.themes import LiteralAccentColor
 
@@ -22,6 +23,10 @@ LiteralSwitchSize = Literal["1", "2", "3"]
 
 class Switch(CheckedInput):
     """A toggle switch alternative to the checkbox."""
+
+    ui_sdk_styles: ClassVar[ComponentStyles | None] = ui_sdk.SWITCH
+
+    _ui_slot: ClassVar[str | None] = "switch"
 
     styles: ClassVar[ComponentStyles] = SWITCH
 

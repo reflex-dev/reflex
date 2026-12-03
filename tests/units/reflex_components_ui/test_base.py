@@ -9,17 +9,22 @@ from reflex_base.components.component import Component, field
 from reflex_base.components.dynamic import _RENDERING_DYNAMIC_COMPONENT
 from reflex_base.components.memo import MEMOS
 from reflex_base.config import get_config
+from reflex_base.event import EventHandler, passthrough_event_spec
 from reflex_base.plugins import CompileContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.exceptions import ConfigError
 from reflex_base.utils.serializers import serialize
 from reflex_base.vars.base import LiteralVar, Var
+from reflex_components_core.base.bare import Bare
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_ui import tokens
-from reflex_components_ui.base import Part, UIComponent
+from reflex_components_ui.base import Part, UIComponent, look_table
+from reflex_components_ui.components.progress import Progress
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import ComponentStyles, StyleError
+from reflex_components_ui.styles import progress, ui_sdk
 from reflex_components_ui.themes import LiteralAccentColor, ThemeError
+from reflex_components_ui.ui_sdk_theme import theme_tokens
 
 import reflex as rx
 from reflex.compiler import compiler
@@ -28,8 +33,8 @@ from reflex.compiler.plugins.builtin import ApplyStylePlugin
 
 # A page whose elements use the tokens of two modules, two of them equally.
 PAGE = """import * as stylex from "@stylexjs/stylex"
-import "$/reflex-ui/colors/jade.stylex.js"
-import "$/reflex-ui/colors/ruby.stylex.js"
+import "$/reflex-ui/colors/jade/3.stylex.js"
+import "$/reflex-ui/colors/ruby/9.stylex.js"
 import {Fragment,createElement as jsx,useEffect} from "react"
 
 
@@ -52,7 +57,7 @@ export default Component;
 """
 
 # A page whose only element was moved into a module of its own.
-MEMO_PAGE = """import {Button_button_f1bbe1600e526de2c75f843fcd30a1d1} from "$/utils/components/Button_button_f1bbe1600e526de2c75f843fcd30a1d1"
+MEMO_PAGE = """import {Button_button_16aebb6dc2507b2d9dbd113f4fe86da0} from "$/utils/components/Button_button_16aebb6dc2507b2d9dbd113f4fe86da0"
 import {Fragment,createElement as jsx,useEffect} from "react"
 
 
@@ -63,7 +68,7 @@ function Component() {
 
 
   return (
-    jsx(Fragment,{},jsx(Button_button_f1bbe1600e526de2c75f843fcd30a1d1,{},"hello"),jsx("title",{}," | Index"))
+    jsx(Fragment,{},jsx(Button_button_16aebb6dc2507b2d9dbd113f4fe86da0,{},"hello"),jsx("title",{}," | Index"))
   )
 }
 Component.displayName = "Component(/)";
@@ -76,7 +81,7 @@ export default Component;
 MEMO_MODULE = """
 import {useStateContext} from "$/utils/context-registry"
 import * as stylex from "@stylexjs/stylex"
-import "$/reflex-ui/colors/ruby.stylex.js"
+import "$/reflex-ui/colors/ruby/9.stylex.js"
 import {Fragment,createElement as jsx,memo,useEffect} from "react"
 import {mergeSlotProps} from "$/utils/state"
 
@@ -88,22 +93,22 @@ const sx_a860bb1ca1_0 = { __proto__: null, "solid": stylex.props(sx_a860bb1ca1.a
 const sx_a860bb1ca1_0d = stylex.props(sx_a860bb1ca1.a0).className;
 
 
-export const Button_button_f1bbe1600e526de2c75f843fcd30a1d1 = /*#__PURE__*/ (() => {
-const Button_button_f1bbe1600e526de2c75f843fcd30a1d1 = memo(({children, ...rest}) => {
+export const Button_button_16aebb6dc2507b2d9dbd113f4fe86da0 = /*#__PURE__*/ (() => {
+const Button_button_16aebb6dc2507b2d9dbd113f4fe86da0 = memo(({children, ...rest}) => {
     const reflex___state____state__tests___units___reflex_components_ui___test_base____base_test_state = useStateContext("reflex___state____state.tests___units___reflex_components_ui___test_base____base_test_state", ["kind_rx_state_", "color_rx_state_"])
     return(
         jsx("button",{...mergeSlotProps(rest, ({ className:sx_a860bb1ca1_c + " " + (sx_a860bb1ca1_0[reflex___state____state__tests___units___reflex_components_ui___test_base____base_test_state.kind_rx_state_] ?? sx_a860bb1ca1_0d), style:({ "--v0": (reflex___state____state__tests___units___reflex_components_ui___test_base____base_test_state.color_rx_state_) ?? "initial" }) }))},children)
     )
 });
-Button_button_f1bbe1600e526de2c75f843fcd30a1d1.displayName = "Button";
-return Button_button_f1bbe1600e526de2c75f843fcd30a1d1;
+Button_button_16aebb6dc2507b2d9dbd113f4fe86da0.displayName = "Button";
+return Button_button_16aebb6dc2507b2d9dbd113f4fe86da0;
 })();
 """
 
 # The module of an rx.memo component, which is named after where it is defined.
 RX_MEMO_MODULE = """
 import * as stylex from "@stylexjs/stylex"
-import "$/reflex-ui/colors/ruby.stylex.js"
+import "$/reflex-ui/colors/ruby/9.stylex.js"
 import {Fragment,createElement as jsx,memo,useEffect} from "react"
 
 
@@ -1330,3 +1335,403 @@ def test_a_value_bound_to_state_without_a_handler_is_the_states_alone(
         "UISDKSlider",
         ["className:sx_9d165cc942_c", f"value:{ShownState.level!s}"],
     )
+
+
+@pytest.mark.parametrize("look", ["ui-sdk", "none"])
+def test_under_another_look_an_element_has_no_look_of_radix_and_says_its_slot(
+    monkeypatch: pytest.MonkeyPatch,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+    look: str,
+):
+    """Under UI SDK's look or none, a button has none of Radix's styles nor themes, and says its variants, with Radix's defaults, for a stylesheet to select it by.
+
+    UI SDK's button says its slot itself. Its accent color is UI SDK's tokens
+    under UI SDK's look, and nothing under none: no scale of Radix Themes is
+    loaded.
+    """
+    monkeypatch.setattr(
+        get_config(),
+        "plugins",
+        [UIPlugin(theme=rx.ui.Theme(look=look))],  # pyright: ignore[reportArgumentType]
+    )
+    button = rx.ui.button("Save", color_scheme="ruby")
+    attributes = [
+        '"data-accent-color":"ruby"',
+        '"data-size":"2"',
+        '"data-variant":"solid"',
+    ]
+    if look == "none":
+        assert button.render()["props"] == attributes
+        assert declared_styles(button) == [{}]
+    else:
+        assert button.render()["props"] == ["className:sx_7f1d8b8dfa_c", *attributes]
+        assert declared_styles(button) == [theme_tokens(accent_color="ruby")]
+    # UI SDK's button, and StyleX for the tokens: no theme module of the
+    # javascript package.
+    sdk = {"@ui-sdk/core@0.1.0-beta.17", "@ui-sdk/react@0.1.0-beta.17/button"}
+    assert set(button._get_all_imports()) == (
+        {"@stylexjs/stylex", *sdk} if look == "ui-sdk" else sdk
+    )
+
+
+class LookSizeState(rx.State):
+    """What the size of an element is bound to under another look."""
+
+    size: rx.Field[str] = rx.field("1")
+
+
+def test_under_another_look_a_value_for_each_breakpoint_is_no_attribute(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A size given for each breakpoint is left off, as no stylesheet could select it; one bound to state is said as it is."""
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(look="none"))]
+    )
+    responsive = rx.ui.button("Save", size={"initial": "1", "md": "2"})  # pyright: ignore[reportArgumentType]
+    assert responsive.render()["props"] == [
+        '"data-variant":"solid"',
+    ]
+    bound = rx.ui.button("Save", size=LookSizeState.size)  # pyright: ignore[reportArgumentType]
+    assert bound.render()["props"] == [
+        f'"data-size":{LookSizeState.size!s}',
+        '"data-variant":"solid"',
+    ]
+
+
+def test_under_ui_sdks_look_a_native_control_has_a_look_of_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A native control, which UI SDK's stylesheet does not draw, has its table for UI SDK's look; a component with parts keeps them, with no look; layout has its table under every look."""
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(look="ui-sdk"))]
+    )
+    from reflex_components_ui.base import look_table
+    from reflex_components_ui.components.checkbox import Checkbox
+    from reflex_components_ui.components.tabs import TabsTrigger
+    from reflex_components_ui.layout.flex import Flex
+    from reflex_components_ui.styles import ui_sdk
+
+    assert look_table(Checkbox, "ui-sdk") is ui_sdk.CHECKBOX
+    assert look_table(Checkbox, "none") == {}
+    assert look_table(Checkbox, "radix") is Checkbox.styles
+    assert look_table(TabsTrigger, "ui-sdk") == {
+        "parts": {"inner": {}, "hidden": {"base": {"display": "none"}}}
+    }
+    # The same object each time: the merge keeps tables by their identity.
+    assert look_table(TabsTrigger, "none") is look_table(TabsTrigger, "none")
+    assert Flex._look_free  # pyright: ignore[reportAttributeAccessIssue]
+
+
+class Paged(UIComponent):
+    """A component with two values a state controls: a value and a page."""
+
+    tag = "Paged"
+
+    library = "paged"
+
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        ("value", "value", "onChange", "on_change"),
+        ("month", "month", "onMonthChange", "on_month_change"),
+    )
+
+    value: Var[str] = field(doc="The value.")
+
+    month: Var[int] = field(doc="The page.")
+
+    on_change: EventHandler[passthrough_event_spec(str)] = field(doc="")
+
+    on_month_change: EventHandler[passthrough_event_spec(int)] = field(doc="")
+
+
+class PagedState(rx.State):
+    """What a component with two controlled values is bound to."""
+
+    value: str = ""
+    month: int = 1
+
+    @rx.event
+    def set_value(self, value: str):
+        """Take the value.
+
+        Args:
+            value: The value.
+        """
+        self.value = value
+
+    @rx.event
+    def set_month(self, month: int):
+        """Take the page.
+
+        Args:
+            month: The page.
+        """
+        self.month = month
+
+
+def test_each_value_bound_to_state_with_a_handler_is_kept_on_its_own(
+    ui_plugin: UIPlugin,
+):
+    """Two values bound to state, each given a handler, are listed as pairs; one alone keeps its two props; one without a handler is not kept."""
+    both = Paged.create(
+        value=PagedState.value,
+        month=PagedState.month,
+        on_change=PagedState.set_value,
+        on_month_change=PagedState.set_month,
+    )
+    name = PagedState.get_full_name()
+
+    def handler(event: str, arg: str) -> str:
+        return (
+            f'((_ev_0) => (addEvents([(ReflexEvent("{name}.{event}", '
+            f'({{ ["{arg}"] : _ev_0 }}), ({{  }})))], [_ev_0], ({{  }}))))'
+        )
+
+    assert both.render()["props"] == [
+        f"month:{PagedState.month!s}",
+        f"onChange:{handler('set_value', 'value')}",
+        f"onMonthChange:{handler('set_month', 'month')}",
+        "rxAs:Paged",
+        'rxBound:[["value", "onChange"], ["month", "onMonthChange"]]',
+        f"value:{PagedState.value!s}",
+    ]
+    one = Paged.create(
+        value=PagedState.value,
+        month=PagedState.month,
+        on_month_change=PagedState.set_month,
+    )
+    assert one.render()["props"] == [
+        f"month:{PagedState.month!s}",
+        f"onMonthChange:{handler('set_month', 'month')}",
+        "rxAs:Paged",
+        'rxChange:"onMonthChange"',
+        'rxValue:"month"',
+        f"value:{PagedState.value!s}",
+    ]
+
+
+class LookFormState(rx.State):
+    """What an input is bound to under another look."""
+
+    name: str = ""
+
+    @rx.event
+    def set_name(self, value: str):
+        """Take the text.
+
+        Args:
+            value: The text of the input.
+        """
+        self.name = value
+
+
+def test_under_no_look_an_input_bound_to_state_has_no_class(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The wrapper that keeps what is typed takes the class of its control, which has none under no look."""
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(look="none"))]
+    )
+    wrapper = rx.ui.input(
+        value=LookFormState.name, on_change=LookFormState.set_name
+    ).children[0]
+    assert [prop.split(":")[0] for prop in wrapper.render()["props"]] == [
+        '"data-rx-text-field-input"',
+        '"data-slot"',
+        "debounceTimeout",
+        "element",
+        "onChange",
+        "spellCheck",
+        "value",
+    ]
+
+
+class SlotState(rx.State):
+    """What a list of styled elements is rendered from."""
+
+    labels: rx.Field[list[str]] = rx.field(["a", "b"])
+
+
+def _styled(component: Component) -> list[Any]:
+    """Get the merged styles of each rx.ui element inside a component.
+
+    Args:
+        component: The component.
+
+    Returns:
+        The styles of each element with a slot, by the slot, in the order of the tree.
+    """
+    found = []
+    stack: list[Any] = [component]
+    while stack:
+        current = stack.pop(0)
+        slot = getattr(current, "_slot_key", None)
+        if slot is not None:
+            found.append((slot, current._element_styles()))
+        stack[:0] = [*current.children, *current._get_components_in_props()]
+        if isinstance(current, Bare):
+            stack[:0] = list(current._contents_components())
+    return found
+
+
+def test_slots_style_an_element_over_its_look_and_the_app_under_its_own_style(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The app's theme, then each element around, the nearest last, then the element's own style."""
+    app: Any = {"color": "red", "padding": "1px", "margin": "1px", "gap": "1px"}
+    outer: Any = {"padding": "2px", "margin": "2px", "gap": "2px"}
+    inner: Any = {"margin": "3px", "gap": "3px"}
+    own: Any = {"gap": "4px"}
+    # Each style given to the element itself, in the same order.
+    expected = _styled(
+        rx.ui.theme(rx.ui.box(rx.ui.button("Save", style=[app, outer, inner, own])))
+    )
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(slots={"button": app}))]
+    )
+    page = rx.ui.theme(
+        rx.ui.box(rx.ui.button("Save", style=own), slots={"button": inner}),
+        slots={"button": outer, "badge": {"color": "blue"}},
+    )
+    assert _styled(page) == expected
+
+
+def test_slots_reach_an_element_under_a_condition_in_a_list_and_in_a_var():
+    """What is rendered under rx.cond, once per item of rx.foreach, or in the contents of a Var is styled as a child is."""
+    style: Any = {"color": {"default": "blue", "[data-disabled]": "gray"}}
+    page = rx.ui.box(
+        rx.cond(SlotState.labels, rx.ui.badge("some"), rx.ui.badge("none")),
+        rx.foreach(SlotState.labels, lambda label: rx.ui.badge(label)),
+        slots={"badge": style},
+    )
+    styled = [merged for slot, merged in _styled(page) if slot == "badge"]
+    assert styled == [_styled(rx.ui.badge("b", style=style))[0][1]] * 3
+
+
+def test_slots_style_the_parts_of_a_component_by_the_slot_of_each():
+    """A part's slot is its component's, then its name: the thumb of a slider is `slider-thumb`."""
+    page = rx.ui.box(
+        rx.ui.slider(default_value=[3]),
+        slots={"slider-thumb": {"opacity": "0.3"}, "slider": {"opacity": "0.5"}},
+    )
+    opacities = {
+        slot: merged.style.style.get("opacity")
+        for slot, merged in _styled(page)
+        if slot.startswith("slider")
+    }
+    assert opacities == {
+        "slider": "0.5",
+        "slider-control": None,
+        "slider-track": None,
+        "slider-range": None,
+        "slider-thumbs": None,
+        "slider-thumb": "0.3",
+    }
+
+
+def test_a_part_of_ui_sdk_has_the_slot_ui_sdk_renders():
+    """The slot of a part UI SDK renders is its `data-slot`; another element's is the name an app creates it by."""
+    assert [
+        getattr(component, "_slot_key", None)
+        for component in (
+            rx.ui.tabs.trigger("One", value="one"),
+            rx.ui.select.item("One", value="one"),
+            rx.ui.popover.content(),
+            rx.ui.button(),
+            rx.ui.data_list.item(),
+        )
+    ] == ["tabs-tab", "select-item", "popover-content", "button", "data-list-item"]
+
+
+@pytest.mark.parametrize(
+    ("slots", "message"),
+    [
+        (
+            [{"color": "red"}],
+            (
+                "rx.ui.box: slots must be a dict from the slot of an element "
+                "to its style, not list."
+            ),
+        ),
+        (
+            {"btn": {"color": "red"}},
+            'rx.ui.box: no element has the slot "btn". Did you mean "button"?',
+        ),
+        (
+            {"button": "red"},
+            (
+                'rx.ui.box: the style of the slot "button" must be a dict of '
+                "styles, not str."
+            ),
+        ),
+        (
+            {"button": {"colr": "red"}},
+            (
+                'rx.ui.box: the slot "button": unknown CSS property "colr". '
+                'Did you mean "color"?'
+            ),
+        ),
+    ],
+)
+def test_slots_are_checked_where_they_are_given(slots: Any, message: str):
+    with pytest.raises(StyleError) as error:
+        rx.ui.box(slots=slots)
+    assert str(error.value) == message
+
+
+def test_the_slots_of_the_app_are_checked_when_a_component_reads_them(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The theme is created with the configuration, before rx.ui's components are imported.
+
+    A slot named as an app creates the element, when that is not its slot, is
+    answered with the slot.
+    """
+    monkeypatch.setattr(
+        get_config(),
+        "plugins",
+        [UIPlugin(theme=rx.ui.Theme(slots={"tabs-trigger": {"color": "red"}}))],
+    )
+    with pytest.raises(StyleError) as error:
+        rx.ui.button()
+    assert str(error.value) == (
+        'rx.ui.Theme: no element has the slot "tabs-trigger". '
+        'rx.ui.tabs.trigger has the slot "tabs-tab".'
+    )
+
+
+def test_a_namespace_of_ui_sdk_names_the_css_variables_of_its_parts():
+    """A variable UI SDK sets, such as the width of a popover's anchor, is a value of a style."""
+    assert (
+        rx.ui.popover.vars.anchor_width,
+        rx.ui.select.vars.available_height,
+        rx.ui.tabs.vars.active_tab_width,
+        rx.ui.dropdown_menu.vars.transform_origin,
+    ) == (
+        "var(--anchor-width)",
+        "var(--available-height)",
+        "var(--active-tab-width)",
+        "var(--transform-origin)",
+    )
+    content = rx.ui.popover.content(min_width=rx.ui.popover.vars.anchor_width)
+    assert _styled(content)[0][1].style.style["minWidth"] == "var(--anchor-width)"
+
+
+def test_under_another_look_a_component_keeps_its_structure_under_the_looks_table():
+    """A progress bar keeps an indicator as wide as its value under every look; UI SDK's look draws the track and the indicator over it."""
+    structure: Any = progress.STRUCTURE
+    look: Any = ui_sdk.PROGRESS
+    assert look_table(Progress, "none") == {
+        "base": structure["base"],
+        "parts": structure["parts"],
+    }
+    assert look_table(Progress, "ui-sdk") == {
+        "base": {**structure["base"], **look["base"]},
+        "parts": {
+            "indicator": {
+                "base": {
+                    **structure["parts"]["indicator"]["base"],
+                    "background_color": "var(--ui-primary)",
+                }
+            }
+        },
+    }

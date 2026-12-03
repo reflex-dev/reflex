@@ -9,8 +9,8 @@ from reflex_components_ui.style.emit import Emitted, emit, inline
 
 import reflex as rx
 
-RUBY = "$/reflex-ui/colors/ruby.stylex.js"
-JADE = "$/reflex-ui/colors/jade.stylex.js"
+RUBY = "$/reflex-ui/colors/ruby/9.stylex.js"
+JADE = "$/reflex-ui/colors/jade/3.stylex.js"
 
 
 class EmitState(rx.State):

@@ -31,7 +31,6 @@ from reflex_docs.pages.docs.component import (
     LIBRARY_VARIANTS,
     library_variant_path,
     multi_docs,
-    ui_only_docs,
 )
 from reflex_docs.pages.docs.metadata import truncate_meta_description
 from reflex_docs.pages.library_previews import components_previews_pages
@@ -194,6 +193,17 @@ UI_VARIANT = "-ui"
 # key: its route, the doc's display title and the components it documents.
 ui_library_pages: dict[str, tuple[str, str, list]] = {}
 
+# A component of rx.ui alone has no rx page to sit beside: its rx.ui page is
+# the library page of its name.
+for _virtual in [
+    doc
+    for doc in all_docs
+    if doc.startswith("docs/library/") and doc.endswith(f"{UI_VARIANT}.md")
+]:
+    _main = _virtual.removesuffix(f"{UI_VARIANT}.md") + ".md"
+    if _main not in all_docs:
+        all_docs[_main] = all_docs.pop(_virtual)
+
 doc_markdown_sources: dict[str, str] = {}
 
 
@@ -245,6 +255,8 @@ manual_titles = {
 nav_titles = {
     FAN_OUT_DOC: "Fan-Out",
     "docs/rx_ui/theming.md": "Theming and Tokens",
+    "docs/rx_ui/wrapping_ui_sdk.md": "Wrapping UI SDK",
+    "docs/rx_ui/agent_docs.md": "Built for Agents",
 }
 
 
@@ -273,6 +285,23 @@ def doc_route_from_path(doc: str) -> str:
     return route
 
 
+def standalone_ui_base(doc: str) -> str | None:
+    """Find the page an rx.ui page of a component Radix has none of stands in for.
+
+    Args:
+        doc: The doc's virtual path, such as ``docs/library/forms/combobox-ui.md``.
+
+    Returns:
+        The path of the main page it takes the place of, such as
+        ``docs/library/forms/combobox.md``, when the doc is an rx.ui page whose
+        component has no rx page; otherwise None.
+    """
+    if not doc.startswith("docs/library/") or not doc.endswith(f"{UI_VARIANT}.md"):
+        return None
+    base = doc.removesuffix(f"{UI_VARIANT}.md") + ".md"
+    return None if base in all_docs else base
+
+
 def library_variant_suffix(doc: str) -> str | None:
     """Tell whether a doc is a variant page of a library doc, and which.
 
@@ -283,7 +312,7 @@ def library_variant_suffix(doc: str) -> str | None:
         The variant's file suffix, such as ``"-ui"``, or None for any other doc,
         such as the changelog of ``reflex-components-ui``.
     """
-    if not doc.startswith("docs/library/"):
+    if not doc.startswith("docs/library/") or standalone_ui_base(doc) is not None:
         return None
     return next(
         (suffix for suffix, *_ in LIBRARY_VARIANTS if doc.endswith(f"{suffix}.md")),
@@ -299,7 +328,7 @@ def resolve_doc_route(doc: str, title: str) -> ResolvedDoc | None:
     if doc.endswith("-style.md") or library_variant_suffix(doc) is not None:
         return None
     doc = doc.replace("\\", "/")
-    route = doc_route_from_path(doc)
+    route = doc_route_from_path(standalone_ui_base(doc) or doc)
     if not _check_whitelisted_path(route):
         return None
     display_title = manual_titles.get(doc) or uppercase_acronyms(to_title_case(title))
@@ -508,12 +537,18 @@ def handle_library_doc(
         # clist[0] is the filename-based key the sidebar links from; record the
         # frontmatter title so the sidebar can show it as the label instead.
         library_display_titles[clist[0]] = display_title
-    if UI_VARIANT in variant_component_lists:
+    if standalone_ui_base(doc) is not None:
+        # The page is the rx.ui page of its component: there is no other.
+        ui_library_pages[clist[0]] = (resolved.route, display_title, clist[1:])
+    elif UI_VARIANT in variant_component_lists:
         ui_library_pages[clist[0]] = (
             resolved.route.rstrip("/") + "/ui/",
             display_title,
             variant_component_lists[UI_VARIANT][1:],
         )
+    elif actual_path.endswith(f"{UI_VARIANT}.md"):
+        # The page of a component of rx.ui alone.
+        ui_library_pages[clist[0]] = (resolved.route, display_title, clist[1:])
     return multi_docs(
         path=resolved.route,
         virtual_path=doc,
@@ -529,58 +564,12 @@ def handle_library_doc(
     )
 
 
-def ui_only_base(doc: str, actual_path: str) -> str | None:
-    """Tell whether a doc is the rx.ui page of a component rx does not have.
-
-    Args:
-        doc: The doc's virtual path, such as ``docs/library/forms/rating-ui.md``.
-        actual_path: The doc's markdown file on disk.
-
-    Returns:
-        The virtual path of the main page the doc stands in for, when there is
-        no such page, else None.
-    """
-    if library_variant_suffix(doc) != UI_VARIANT:
-        return None
-    suffix = f"{UI_VARIANT}.md"
-    if os.path.exists(actual_path.removesuffix(suffix) + ".md"):
-        return None
-    return doc.removesuffix(suffix) + ".md"
-
-
-def handle_ui_only_doc(doc: str, actual_path: str, base: str):
-    """Handle the rx.ui page of a component rx does not have: the library page of its own.
-
-    It is served at the route its main page would have, documents its rx.ui
-    components, and has no switch to an rx page.
-    """
-    title = doc_title_from_path(base)
-    resolved = resolve_doc_route(base, title)
-    if resolved is None:
-        return None
-    components = get_components_from_frontmatter(actual_path)
-    clist = [title, *components]
-    component_list[resolved.category].append(clist)
-    source = Path(actual_path).read_text(encoding="utf-8")
-    document = parse_document(source)
-    display_title = document.frontmatter.title if document.frontmatter else None
-    display_title = display_title or resolved.display_title
-    library_display_titles[title] = display_title
-    ui_library_pages[title] = (resolved.route, display_title, components)
-    return ui_only_docs(
-        path=resolved.route,
-        virtual_path=doc,
-        actual_path=actual_path,
-        component_list=clist,
-        title=display_title,
-        description=extract_doc_description(source),
-    )
-
-
 def get_component_docgen(virtual_doc: str, actual_path: str, title: str):
     """Build a page component for a doc via reflex_docgen."""
-    if (base := ui_only_base(virtual_doc, actual_path)) is not None:
-        return handle_ui_only_doc(virtual_doc, actual_path, base)
+    base = standalone_ui_base(virtual_doc)
+    if base is not None:
+        # Named after its component, as the main page it stands in for is.
+        title = doc_title_from_path(base)
     resolved = resolve_doc_route(virtual_doc, title)
     if resolved is None:
         return None
@@ -651,11 +640,6 @@ for _package, _changelog_path in discover_changelogs(_docs_dir.parent).items():
 for _virtual, _actual in all_docs.items():
     if _virtual.endswith("-style.md"):
         continue
-    if (_base := ui_only_base(_virtual, _actual)) is not None:
-        _route = doc_route_from_path(_base)
-        if _check_whitelisted_path(_route):
-            doc_markdown_sources[_route] = _actual
-        continue
     if (_variant := library_variant_suffix(_virtual)) is not None:
         # Register variant docs at /<path>-ll.md and /<path>-ui.md so the copy
         # button can fetch them from the served URL.
@@ -664,7 +648,7 @@ for _virtual, _actual in all_docs.items():
             continue
         doc_markdown_sources[_hl_route.rstrip("/") + _variant] = _actual
         continue
-    _route = doc_route_from_path(_virtual)
+    _route = doc_route_from_path(standalone_ui_base(_virtual) or _virtual)
     if not _check_whitelisted_path(_route):
         continue
     doc_markdown_sources[_route] = _actual
@@ -694,6 +678,7 @@ for ref in cloud_cliref_pages:
 
 def register_doc(virtual_doc: str, comp):
     """Register a doc into the namespace, doc_routes, and recipes_list."""
+    virtual_doc = standalone_ui_base(virtual_doc) or virtual_doc
     path = virtual_doc.split("/")[1:-1]
     title = doc_title_from_path(virtual_doc)
     title2 = nav_titles.get(virtual_doc, to_title_case(title))

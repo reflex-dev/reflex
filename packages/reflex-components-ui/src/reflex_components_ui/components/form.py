@@ -101,7 +101,7 @@ def _give(control: Component, prop: str, value: Any) -> Any:
 
 
 class FormRoot(HTMLForm, UIComponent):
-    """The root component of a radix form.
+    """A form: a ``form`` element that hands the values of its controls to a handler.
 
     The form element of Reflex comes first: it renders the submit it handles
     over what an rx.ui element renders.

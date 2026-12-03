@@ -1,6 +1,7 @@
 """Tests for reflex_components_ui.layout.theme."""
 
 from collections.abc import Callable
+from typing import Any
 
 import pytest
 from pytest_mock import MockerFixture
@@ -441,3 +442,71 @@ def test_theme_held_in_state_cannot_be_applied():
         "is evaluated in the browser and never reaches the StyleX compiler. "
         "Render the theme in a page, and what comes from state inside it."
     )
+
+
+def test_a_theme_inside_a_page_takes_no_look(ui_plugin: UIPlugin):
+    """The look is the app's, so that a page loads one: a theme inside a page that is given one says where it goes."""
+    with pytest.raises(ThemeError) as error:
+        rx.ui.theme(look="ui-sdk")
+    assert str(error.value) == (
+        "rx.ui.theme: look is the app's, so that a page loads one look. Set it "
+        "on the theme of the app: "
+        'rx.plugins.UIPlugin(theme=rx.ui.Theme(look="ui-sdk")) in rxconfig.py.'
+    )
+
+
+def test_under_ui_sdks_look_the_app_theme_sets_ui_sdks_tokens(
+    monkeypatch: pytest.MonkeyPatch,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+):
+    """The theme of the app sets UI SDK's tokens of every option, and imports no theme of Radix Themes."""
+    from reflex_base.config import get_config
+    from reflex_components_ui.layout.theme import AppTheme
+    from reflex_components_ui.ui_sdk_theme import theme_tokens
+
+    theme = rx.ui.Theme(look="ui-sdk", accent_color="indigo", radius="large")
+    monkeypatch.setattr(get_config(), "plugins", [UIPlugin(theme=theme)])
+    app = AppTheme.create()
+    tokens = theme_tokens("indigo", "auto", "large", "100%", True)
+    del tokens["background_color"], tokens["color"]
+    assert declared_styles(app) == [
+        {
+            # The table of the app's element, under every look.
+            "position": "relative",
+            "zIndex": 0,
+            "minHeight": {
+                "default": "100vh",
+                "@supports (min-height: 100dvh)": "100dvh",
+            },
+            **tokens,
+            "backgroundColor": "var(--ui-background)",
+            "color": "var(--ui-foreground)",
+        }
+    ]
+    assert {module for module in app._get_all_imports() if module.startswith("$/")} == {
+        "$/reflex-ui/class-name.js"
+    }
+
+
+class BoundAppearanceState(rx.State):
+    """What the appearance of a theme inside a page binds to."""
+
+    mode: rx.Field[str] = rx.field("dark")
+
+
+def test_under_ui_sdks_look_a_bound_appearance_paints_while_it_is_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A theme whose appearance the state holds paints UI SDK's background and text unless it inherits the one around it."""
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(look="ui-sdk"))]
+    )
+    element: Any = rx.ui.theme(
+        appearance=BoundAppearanceState.mode  # pyright: ignore[reportArgumentType]
+    ).children[0]
+    own = str(BoundAppearanceState.mode.to(str) != "inherit")
+    (tokens,) = element._styles
+    assert {key: str(value) for key, value in tokens.items()} == {
+        "background_color": f'({own} ? "var(--ui-background)" : undefined)',
+        "color": f'({own} ? "var(--ui-foreground)" : undefined)',
+    }

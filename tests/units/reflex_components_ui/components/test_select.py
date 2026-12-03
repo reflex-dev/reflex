@@ -59,7 +59,9 @@ def test_select(ui_plugin: UIPlugin):
 
     The select hands its size to its trigger and its list. The trigger shows
     UI SDK's value, with the placeholder, the list is placed as Radix Themes
-    places it, and lies over its trigger where it is aligned with it.
+    places it, and lies over its trigger where it is aligned with it. An
+    empty value from state is sent as null, which UI SDK shows as nothing
+    chosen, with the placeholder, as Radix shows ``""``.
     """
     component = rx.ui.select.root(
         rx.ui.select.trigger(placeholder="Pick", variant="soft"),
@@ -93,12 +95,12 @@ def test_select(ui_plugin: UIPlugin):
             "rxAs:UISDKSelect",
             'rxChange:"onValueChange"',
             'rxValue:"value"',
-            f"value:reflex___state____state__{STATE}.fruit_rx_state_",
+            f"value:(reflex___state____state__{STATE}.fruit_rx_state_ || null)",
         ],
         [
             (
                 "UISDKSelectTrigger",
-                ["className:sx_590c531cfc_c"],
+                ["className:sx_0c847b1dde_c"],
                 [
                     (
                         "UISDKSelectValue",
@@ -148,7 +150,7 @@ def test_select_of_a_list(ui_plugin: UIPlugin):
         [
             (
                 "UISDKSelectTrigger",
-                ["className:sx_812cedac46_c"],
+                ["className:sx_e09f222a8f_c"],
                 [("UISDKSelectValue", ["className:sx_94480a599d_c"], []), ("svg",)],
             ),
             (
@@ -207,6 +209,12 @@ def test_select_of_a_list_gives_its_trigger_what_reaches_the_page(ui_plugin: UIP
         on_change=SelectState.set_fruit,
     )
     assert component.render() == expected.render()
+
+
+def test_select_empty_literal_value_chooses_nothing(ui_plugin: UIPlugin):
+    """A literal value of ``""`` is null, and stays controlled, and an empty default is no default, as in Radix."""
+    component = rx.ui.select.root(rx.ui.select.trigger(), value="", default_value="")
+    assert component.render()["props"] == ["loop:false", "value:null"]
 
 
 def test_select_position_bound_to_state(ui_plugin: UIPlugin):

@@ -207,7 +207,36 @@ class MenuSubContent(MenuContent):
         return tag.add_props(alignOffset=raised(getattr(self, "size", None)))
 
 
-class MenuItemPart(SDKPart):
+class MenuLookPart(SDKPart):
+    """A part whose style table reads the look of the menu it is in.
+
+    The content hands it its variant and whether it is high contrast, as
+    Radix hands them down, as ``_variant`` and ``_contrast``.
+    """
+
+    def _post_init(self, *args, **kwargs):
+        """Initialize the part, as one outside a menu.
+
+        Args:
+            *args: Args to initialize the component.
+            **kwargs: Kwargs to initialize the component.
+        """
+        # The look of the menu the part is in, which Radix hands down.
+        self._variant: Any = None
+        self._contrast: Any = None
+        super()._post_init(*args, **kwargs)
+
+    def _join(self, menu: MenuContent) -> None:
+        """Take the look of the menu the part is in.
+
+        Args:
+            menu: The content of the menu.
+        """
+        self._variant, self._contrast = menu._look
+        self._merge_styles()  # pyright: ignore[reportAttributeAccessIssue]
+
+
+class MenuItemPart(MenuLookPart):
     """An item of a menu, which its menu gives its look."""
 
     library = LIBRARY
@@ -215,27 +244,6 @@ class MenuItemPart(SDKPart):
     styles: ClassVar[ComponentStyles] = MENU_ITEM
 
     _sdk_names: ClassVar[dict[str, str]] = {"textValue": "label"}
-
-    def _post_init(self, *args, **kwargs):
-        """Initialize the item, as one outside a menu.
-
-        Args:
-            *args: Args to initialize the component.
-            **kwargs: Kwargs to initialize the component.
-        """
-        # The look of the menu the item is in, which Radix hands down.
-        self._variant: Any = None
-        self._contrast: Any = None
-        super()._post_init(*args, **kwargs)
-
-    def _join(self, menu: MenuContent) -> None:
-        """Take the look of the menu the item is in.
-
-        Args:
-            menu: The content of the menu.
-        """
-        self._variant, self._contrast = menu._look
-        self._merge_styles()  # pyright: ignore[reportAttributeAccessIssue]
 
     def _exclude_props(self) -> list[str]:
         """Keep the props UI SDK has no use for off the item.
@@ -283,11 +291,13 @@ class MenuItem(MenuItemPart):
 class MenuCheckboxItem(MenuItemPart):
     """An item of a menu that is checked or not."""
 
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "checked",
-        "checked",
-        "onCheckedChange",
-        "on_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "checked",
+            "checked",
+            "onCheckedChange",
+            "on_change",
+        ),
     )
 
     tag = "MenuCheckboxItem"

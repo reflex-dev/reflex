@@ -14,6 +14,9 @@ from reflex_components_ui.styles.box import BOX
 class Box(UIComponent, elements.Div):
     """A fundamental layout building block, based on `div` element."""
 
+    # Layout and type, which every look has.
+    _look_free: ClassVar[bool] = True
+
     tag = "div"
 
     styles: ClassVar[ComponentStyles] = BOX

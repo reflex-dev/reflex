@@ -18,9 +18,10 @@ from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.debounce import DebounceInput
 from reflex_components_core.el import elements
 
-from reflex_components_ui.base import UIComponent
+from reflex_components_ui.base import LOOK_ATTRIBUTES, SCOPED, UIComponent
 from reflex_components_ui.components._group import literal
 from reflex_components_ui.components._sdk import SDKPart, entry
+from reflex_components_ui.event import with_native_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.text_field import (
     TEXT_FIELD,
@@ -122,15 +123,48 @@ class DebouncedControl(DebounceInput):
             read the variables set there.
         """
         control: UIComponent = self._control  # pyright: ignore[reportAttributeAccessIssue]
-        rendered = control._render().props
-        tag = super()._render().add_props(class_name=rendered["className"])
-        if (style := rendered.get("style")) is not None:
+        rendered = control._render()
+        props = rendered.props
+        tag = super()._render()
+        # Under another look than Radix's, a control may have no style at all,
+        # and says what a stylesheet selects it by.
+        if (class_name := props.get("className")) is not None:
+            tag = tag.add_props(class_name=class_name)
+        tag = tag.add_props(**{
+            name: value
+            for name, value in props.items()
+            if name in LOOK_ATTRIBUTES and name not in tag.props
+        })
+        if (style := props.get("style")) is not None:
             tag = tag.add_props(style=style)
+        if rendered.name == SCOPED:
+            # The control is rendered through the element that reads its
+            # scope, or hands it to the agent bridge: the wrapper renders
+            # that element in its place, with what the element reads.
+            tag = tag.add_props(
+                element=Var(
+                    _js_expr=SCOPED, _var_data=props["rxAs"]._get_all_var_data()
+                ),
+                **{
+                    name: value
+                    for name, value in props.items()
+                    if name.startswith("rx")
+                },
+            )
         return tag
 
 
 class TextFieldInput(UIComponent, elements.Input):
     """The input of a text field."""
+
+    # The value, then the details of the change, which a handler may take.
+    on_change: EventHandler[with_native_details(input_event)] = field(
+        doc="Fired when the value changes."
+    )
+
+    _agent_control: ClassVar[str | None] = "input"
+
+    _ui_slot: ClassVar[str | None] = "input"
 
     tag = "input"
 
@@ -153,6 +187,8 @@ class TextFieldInput(UIComponent, elements.Input):
 
 class TextFieldRoot(UIComponent, elements.Input):
     """Captures user input with an optional slot for buttons and icons."""
+
+    _ui_slot: ClassVar[str | None] = "input-group"
 
     tag = "div"
 
@@ -204,17 +240,13 @@ class TextFieldRoot(UIComponent, elements.Input):
 
     list: Var[str] = field(doc="References a datalist for suggested options")
 
-    on_change: EventHandler[input_event] = field(
-        doc="Fired when the value of the textarea changes."
+    on_change: EventHandler[with_native_details(input_event)] = field(
+        doc="Fired when the value of the input changes."
     )
 
-    on_focus: EventHandler[input_event] = field(
-        doc="Fired when the textarea is focused."
-    )
+    on_focus: EventHandler[input_event] = field(doc="Fired when the input is focused.")
 
-    on_blur: EventHandler[input_event] = field(
-        doc="Fired when the textarea is blurred."
-    )
+    on_blur: EventHandler[input_event] = field(doc="Fired when the input is blurred.")
 
     on_key_down: EventHandler[key_event] = field(
         doc="Fired when a key is pressed down."

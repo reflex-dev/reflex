@@ -109,11 +109,13 @@ def join_parts(root: Any, root_type: type) -> None:
 class NumberInputRoot(SDKPart):
     """Holds a number, which its parts show, type and step."""
 
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "value",
-        "value",
-        "onValueChange",
-        "on_value_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "value",
+            "value",
+            "onValueChange",
+            "on_value_change",
+        ),
     )
 
     # A form finds the name this submits under, for a handler that types it.

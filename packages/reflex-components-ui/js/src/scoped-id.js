@@ -47,6 +47,9 @@ const Scope = createContext(/** @type {string | undefined} */ (undefined));
  *   element is shown as it last reported it until the state changes it.
  * @property {string} [rxChange] The prop of the callback that reports a
  *   change of that value, with the value first.
+ * @property {Array<[string, string]>} [rxBound] The props of each value
+ *   bound to state and of the callback that reports its change, for an
+ *   element with more than one: each is kept on its own.
  * @property {string} [rxAgent] The kind of native control the element is to
  *   UI SDK's agent bridge, whose module registers how each kind is rendered:
  *   see `agent-controls.js`. Without the bridge, the element is rendered as
@@ -108,6 +111,75 @@ function same(one, other) {
 }
 
 /**
+ * What a part keeps of one value bound to state.
+ *
+ * @typedef {object} Field
+ * @property {unknown[]} reported The values reported that the state has not
+ *   sent back yet, oldest first.
+ * @property {unknown[]} dropped Those given up on, whose echo is still an
+ *   answer.
+ * @property {unknown} given The value of the state the last render was given.
+ * @property {number} heard When the last report or state value came.
+ * @property {ReturnType<typeof setTimeout> | undefined} timer When to give up.
+ */
+
+/**
+ * Show a part the value it last reported, until the state sends it back.
+ *
+ * @param {Field} field What the part keeps of the value.
+ * @param {Record<string, unknown>} props The props of the part, changed in
+ *   place: the value shown and the callback that reports a change.
+ * @param {string} valueProp The prop of the value.
+ * @param {string} changeProp The prop of the callback.
+ * @param {() => void} rerender Render the part again.
+ */
+function keep(field, props, valueProp, changeProp, rerender) {
+  const value = props[valueProp];
+  if (!same(field.given, value)) {
+    field.given = value;
+    field.heard = Date.now();
+    // The state answers the reports up to the one it sends back. A value
+    // none of them asked for, nor any given up on, comes from elsewhere,
+    // and is the one shown.
+    const answered = field.reported.findIndex((one) => same(one, value));
+    if (answered !== -1) {
+      field.reported = field.reported.slice(answered + 1);
+    } else if (!field.dropped.some((one) => same(one, value))) {
+      field.reported = [];
+      field.dropped = [];
+    }
+  }
+  const waiting = field.reported;
+  if (waiting.length > 0) props[valueProp] = waiting[waiting.length - 1];
+  const change =
+    /** @type {((value: unknown, ...rest: unknown[]) => unknown) | undefined} */ (
+      props[changeProp]
+    );
+  /** Give up on the reports the state has said nothing of for a while. */
+  const expire = () => {
+    const left = field.heard + KEPT_FOR - Date.now();
+    if (left > 0) {
+      field.timer = setTimeout(expire, left);
+      return;
+    }
+    field.dropped = [...field.dropped, ...field.reported];
+    field.reported = [];
+    rerender();
+  };
+  props[changeProp] = (
+    /** @type {unknown} */ reported,
+    /** @type {unknown[]} */ ...rest
+  ) => {
+    field.reported = [...field.reported, reported];
+    field.heard = Date.now();
+    clearTimeout(field.timer);
+    field.timer = setTimeout(expire, KEPT_FOR);
+    rerender();
+    return change?.(reported, ...rest);
+  };
+}
+
+/**
  * Render an element, with the props that name it set from its scope's id, and
  * the value it last reported.
  *
@@ -124,6 +196,7 @@ export function ReflexUIScoped({
   rxScope,
   rxValue,
   rxChange,
+  rxBound,
   rxAgent,
   ...props
 }) {
@@ -133,62 +206,33 @@ export function ReflexUIScoped({
   if (rxIds && id !== undefined) {
     for (const prop in rxIds) props[prop] = id + rxIds[prop];
   }
-  // The values reported that the state has not sent back yet, oldest first;
-  // those given up on, whose echo is still an answer; the value of the state
-  // the last render was given; and when the last report or state value came.
-  const reported = useRef(/** @type {unknown[]} */ ([]));
-  const dropped = useRef(/** @type {unknown[]} */ ([]));
-  const given = useRef(/** @type {unknown} */ (undefined));
-  const heard = useRef(0);
+  // What each value bound to state keeps, by its prop.
+  const fields = useRef(/** @type {Record<string, Field>} */ ({}));
   const [, rerender] = useState(0);
-  const timer = useRef(
-    /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined),
+  useEffect(
+    () => () => {
+      for (const field of Object.values(fields.current)) {
+        clearTimeout(field.timer);
+      }
+    },
+    [],
   );
-  useEffect(() => () => clearTimeout(timer.current), []);
-  if (rxValue !== undefined && rxChange !== undefined) {
-    const value = props[rxValue];
-    if (!same(given.current, value)) {
-      given.current = value;
-      heard.current = Date.now();
-      // The state answers the reports up to the one it sends back. A value
-      // none of them asked for, nor any given up on, comes from elsewhere,
-      // and is the one shown.
-      const answered = reported.current.findIndex((one) => same(one, value));
-      if (answered !== -1) {
-        reported.current = reported.current.slice(answered + 1);
-      } else if (!dropped.current.some((one) => same(one, value))) {
-        reported.current = [];
-        dropped.current = [];
-      }
-    }
-    const waiting = reported.current;
-    if (waiting.length > 0) props[rxValue] = waiting[waiting.length - 1];
-    const change =
-      /** @type {((value: unknown, ...rest: unknown[]) => unknown) | undefined} */ (
-        props[rxChange]
-      );
-    /** Give up on the reports the state has said nothing of for a while. */
-    const expire = () => {
-      const left = heard.current + KEPT_FOR - Date.now();
-      if (left > 0) {
-        timer.current = setTimeout(expire, left);
-        return;
-      }
-      dropped.current = [...dropped.current, ...reported.current];
-      reported.current = [];
-      rerender((count) => count + 1);
-    };
-    props[rxChange] = (
-      /** @type {unknown} */ value,
-      /** @type {unknown[]} */ ...rest
-    ) => {
-      reported.current = [...reported.current, value];
-      heard.current = Date.now();
-      clearTimeout(timer.current);
-      timer.current = setTimeout(expire, KEPT_FOR);
-      rerender((count) => count + 1);
-      return change?.(value, ...rest);
-    };
+  const bound =
+    rxBound ??
+    (rxValue !== undefined && rxChange !== undefined
+      ? [[rxValue, rxChange]]
+      : []);
+  for (const [valueProp, changeProp] of bound) {
+    const field = (fields.current[valueProp] ??= {
+      reported: [],
+      dropped: [],
+      given: undefined,
+      heard: 0,
+      timer: undefined,
+    });
+    keep(field, props, valueProp, changeProp, () =>
+      rerender((count) => count + 1),
+    );
   }
   const control =
     rxAgent === undefined

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable
-from typing import TypedDict, get_args, get_type_hints
+from typing import Any, TypedDict, get_args, get_type_hints
 
+from reflex_base.event import EventHandler
 from reflex_base.vars.base import Var
 
 
@@ -65,6 +66,8 @@ def with_details(
 
     def inner(ev_0: Var, ev_1: Var) -> tuple[Var, ...]:
         return (*spec(ev_0), _details(ev_1))
+
+    inner.sends_details = True  # pyright: ignore[reportFunctionMemberAccess]
 
     inner.__signature__ = inspect.Signature(  # pyright: ignore[reportFunctionMemberAccess]
         parameters=[
@@ -130,8 +133,54 @@ def with_native_details(
     def inner(e: Var) -> tuple[Var, ...]:
         return (*spec(e), _native_details(e))
 
+    inner.sends_details = True  # pyright: ignore[reportFunctionMemberAccess]
+
     inner.__signature__ = inspect.Signature(  # pyright: ignore[reportFunctionMemberAccess]
         parameters=[event], return_annotation=tuple[returns]
     )
     inner.__annotations__ = {"e": event.annotation, "return": tuple[returns]}
     return inner
+
+
+def takes_details(handler: EventHandler) -> bool:
+    """Whether a handler of a change is given its details after its value.
+
+    The details go to the parameter after the value, unless it has a default
+    and is not annotated ``ChangeDetails`` or ``ChangeDetails | None``: a
+    handler such as ``def set_name(self, value: str, strip: bool = True)``
+    keeps its default.
+
+    Args:
+        handler: The handler, not called.
+
+    Returns:
+        False when the parameter after the value is one of the handler's own.
+    """
+    parameters = list(handler._parameters.values())[
+        1 if handler.state is not None else 0 :
+    ]
+    if len(parameters) < 2:
+        return True
+    second = parameters[1]
+    if second.default is inspect.Parameter.empty:
+        return True
+    hint = handler._get_type_hints().get(second.name)
+    return hint is ChangeDetails or ChangeDetails in get_args(hint)
+
+
+def value_only(handler: Any) -> Any:
+    """Give a handler a change sends no details to the value alone.
+
+    Args:
+        handler: What a trigger whose spec sends the details is given: a
+            handler, a list of them, or anything else.
+
+    Returns:
+        A handler that takes the details as it is, else a function of the
+        value and the details that calls it with the value.
+    """
+    if isinstance(handler, (list, tuple)):
+        return type(handler)(value_only(item) for item in handler)
+    if isinstance(handler, EventHandler) and not takes_details(handler):
+        return lambda value, details: handler(value)
+    return handler

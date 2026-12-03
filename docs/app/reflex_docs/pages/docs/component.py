@@ -17,6 +17,13 @@ from reflex.components.component import Component
 from reflex.components.radix.primitives.base import RadixPrimitiveComponent
 from reflex.components.radix.themes.base import RadixThemesComponent
 from reflex_components_core.el.elements.base import BaseHTML
+from reflex_components_ui._agent_docs import events_markdown
+from reflex_components_ui._reference import (
+    EventReference,
+    PartReference,
+    PropReference,
+    part_references,
+)
 from reflex_docgen import (
     EventHandlerDocumentation,
     PropDocumentation,
@@ -1068,75 +1075,117 @@ _COMPACT_CODE_CLASS = "code-style text-xs [overflow-wrap:anywhere]"
 _COMPACT_TEXT_CLASS = "text-sm leading-6 text-muted-foreground"
 
 
-def compact_props_table(props: Sequence[PropDocumentation]) -> rx.Component:
-    """Render a component's props as plain text cells.
-
-    It lists what ``props_table`` does, without the controls and the expandable
-    type cells, so a page that repeats a reference documented elsewhere costs
-    a few elements per prop.
+def ui_props_table(props: Sequence[PropReference]) -> rx.Component:
+    """Render the props of an rx.ui part as plain text cells.
 
     Args:
-        props: The props to list, in display order. Event triggers are skipped.
+        props: The props, in display order.
 
     Returns:
         The props table.
     """
-    rows = []
-    for prop in props:
-        if prop.name.startswith("on_"):
-            continue
-        type_ = prop.type
-        if safe_issubclass(get_origin(type_), rx.Var):
-            type_ = get_args(type_)[0]
-        default = f" Defaults to {prop.default_value}." if prop.default_value else ""
-        rows.append(
+    return docs_api_table(
+        *(
             docs_api_row(
                 docs_api_cell(
                     rx.el.code(prop.name, class_name=_COMPACT_CODE_CLASS), "w-[20%]"
                 ),
                 docs_api_cell(
-                    rx.el.code(_type_label(type_), class_name=_COMPACT_CODE_CLASS),
-                    "w-[25%]",
+                    rx.el.code(prop.type, class_name=_COMPACT_CODE_CLASS), "w-[25%]"
                 ),
                 docs_api_cell(
-                    rx.el.span(
-                        f"{prop.description or ''}{default}",
-                        class_name=_COMPACT_TEXT_CLASS,
-                    ),
+                    rx.el.span(prop.description, class_name=_COMPACT_TEXT_CLASS),
                     "w-[55%]",
                 ),
             )
+            for prop in props
         )
-    return docs_api_table(*rows)
+    )
 
 
-def compact_component_docs(
-    component_tuple: tuple[type[Component], str],
-) -> rx.Component:
-    """Generate the compact API reference of one component.
+def ui_events_table(events: Sequence[EventReference]) -> rx.Component:
+    """Render the events of an rx.ui part with what their handlers receive.
+
+    Args:
+        events: The events, in display order.
+
+    Returns:
+        The events table.
+    """
+    return docs_api_table(
+        *(
+            docs_api_row(
+                docs_api_cell(
+                    rx.el.code(event.name, class_name=_COMPACT_CODE_CLASS), "w-[20%]"
+                ),
+                docs_api_cell(
+                    rx.el.code(
+                        ", ".join(event.payload) or "nothing",
+                        class_name=_COMPACT_CODE_CLASS,
+                    ),
+                    "w-[25%]",
+                ),
+                docs_api_cell(
+                    rx.el.span(event.description, class_name=_COMPACT_TEXT_CLASS),
+                    "w-[55%]",
+                ),
+            )
+            for event in events
+        ),
+        headers=("Event", "Handler receives", "Fires"),
+    )
+
+
+def ui_part_facts(part: PartReference) -> str:
+    """Say what an rx.ui part renders and where what an app passes it lands.
+
+    Args:
+        part: The part.
+
+    Returns:
+        A Markdown list.
+    """
+    facts = [f"- **Renders** {part.element}."]
+    if part.parents:
+        facts.append(
+            "- **Goes inside** " + ", ".join(f"`{p}`" for p in part.parents) + "."
+        )
+    for landing in part.landings:
+        names = ", ".join(f"`{name}`" for name in landing.attributes)
+        if landing.outcome == "reaches":
+            facts.append(f"- {names} reach {', '.join(landing.elements)}.")
+        elif landing.outcome == "dropped":
+            facts.append(f"- {names} reach no element: they are dropped.")
+        else:
+            facts.append(f"- {names} are refused: passing them is an error.")
+    if part.html_attributes:
+        facts.append("- Also takes the global HTML attributes.")
+    return "\n".join(facts)
+
+
+def ui_component_docs(component_tuple: tuple[type[Component], str]) -> rx.Component:
+    """Generate the API reference of one rx.ui part, from its reference.
+
+    The same reference renders the agent docs of rx.ui, so both list the same
+    props, events and payloads.
 
     Args:
         component_tuple: The component class and its public name.
 
     Returns:
-        The component's heading, description, props and the count of the HTML
-        attributes it takes.
+        The part's heading, description, what it renders, its props and its
+        events.
     """
-    component, name = component_tuple
-    doc = component_documentation(component)
-    own, global_props = split_props(component, doc.props)
+    _, name = component_tuple
+    part = part_references()[name]
     return rx.el.div(
         h3_comp(text=name),
-        rx.el.div(render_markdown(doc.description or ""), class_name="pb-2"),
-        compact_props_table(own)
-        if any(not prop.name.startswith("on_") for prop in own)
+        rx.el.div(render_markdown(part.description), class_name="pb-2"),
+        rx.el.div(render_markdown(ui_part_facts(part)), class_name="pb-2"),
+        ui_props_table(part.props)
+        if part.props
         else rx.el.p("No component specific props.", class_name=_COMPACT_TEXT_CLASS),
-        rx.el.p(
-            f"Also accepts the {len(global_props)} global HTML attributes.",
-            class_name="mb-4 " + _COMPACT_TEXT_CLASS,
-        )
-        if global_props
-        else rx.fragment(),
+        ui_events_table(part.events) if part.events else rx.fragment(),
         class_name="pb-6 w-full text-left",
     )
 
@@ -1320,9 +1369,9 @@ def ui_api_reference(
 ) -> tuple[list[tuple[int, str]], list[rx.Component]]:
     """Build an rx.ui page's API reference and its table of contents entries.
 
-    The props are the rx components', which the parity tests hold equal but
-    for the differences the page lists, so each component's own props are
-    listed in a compact table, without the controls of ``api_reference``.
+    Each part lists what it renders, where the attributes an app passes it
+    land, its props and its events with what their handlers receive, from
+    the reference the agent docs of rx.ui are rendered from.
 
     Args:
         component_list: The ``(component, name)`` pairs the page documents.
@@ -1336,7 +1385,7 @@ def ui_api_reference(
     return api_reference_toc([name for _, name in component_list], False), [
         h2_comp(text="API Reference"),
         rx.el.div(
-            *(compact_component_docs(item) for item in component_list),
+            *(ui_component_docs(item) for item in component_list),
             class_name="flex flex-col",
         ),
     ]
@@ -1423,6 +1472,30 @@ link_class_name = "rounded-full focus-visible:outline-2 focus-visible:outline-of
 
 UI_DIFFERENCES_HEADING = "Differences from Radix"
 
+UI_EVENTS_HEADING = "Events"
+
+
+def ui_events_section(names: Sequence[str]) -> tuple[list, list[tuple[int, str]]]:
+    """Render the events of an rx.ui page's components in one table.
+
+    The table is the one the agent docs of rx.ui list a component's events
+    in: the event, the parts it goes on, and what its handler receives.
+
+    Args:
+        names: The public names of the documented components.
+
+    Returns:
+        The section and its table of contents entries, both empty when none of
+        the components has an event.
+    """
+    parts = part_references()
+    events = events_markdown(parts[name] for name in names)
+    if not events:
+        return [], []
+    return [h2_comp(text=UI_EVENTS_HEADING), render_markdown(events)], [
+        (2, UI_EVENTS_HEADING)
+    ]
+
 
 def ui_differences_section(names: Sequence[str]) -> tuple[list, list[tuple[int, str]]]:
     """Render the intended differences of an rx.ui page's components.
@@ -1474,12 +1547,12 @@ def library_page(
         A function that renders the page, for ``docpage``.
     """
     if current == "ui":
-        differences, differences_toc = ui_differences_section([
-            name for _, name in component_list[1:]
-        ])
+        names = [name for _, name in component_list[1:]]
+        events, events_toc = ui_events_section(names)
+        differences, differences_toc = ui_differences_section(names)
         api_toc, api_ref_section = ui_api_reference(component_list[1:])
     else:
-        differences, differences_toc = [], []
+        events, events_toc, differences, differences_toc = [], [], [], []
         api_toc, api_ref_section = api_reference(component_list[1:], previews)
 
     def page():
@@ -1489,6 +1562,7 @@ def library_page(
             if source is not None
             else Path(actual_path).read_text(encoding="utf-8")
         )
+        toc.extend(events_toc)
         toc.extend(differences_toc)
         toc.extend(api_toc)
         body, faq_script = render_docgen_document(
@@ -1497,6 +1571,7 @@ def library_page(
         return (toc, doc_content), rx.box(
             variant_switch(path, current, variants),
             body,
+            *events,
             *differences,
             *api_ref_section,
             *([faq_script] if faq_script is not None else []),
@@ -1605,33 +1680,3 @@ def multi_docs(
             )
         )
     return tuple(pages) if len(pages) > 1 else out
-
-
-def ui_only_docs(
-    path: str,
-    virtual_path: str,
-    actual_path: str,
-    component_list: list,
-    title: str,
-    description: str | None = None,
-):
-    """Build the page of an rx.ui component that has no rx counterpart.
-
-    Args:
-        path: The page's route.
-        virtual_path: The page's markdown file, as the docs pipeline names it.
-        actual_path: The page's markdown file on disk.
-        component_list: The doc's key, then the documented components.
-        title: The page's title.
-        description: The page's meta description.
-
-    Returns:
-        The page, which documents the rx.ui API and has no switch to an rx page.
-    """
-    return docpage(
-        set_path=path,
-        t=title,
-        description=description,
-        source_path=actual_path,
-        component_name=component_title_name([c[1] for c in component_list[1:]]),
-    )(library_page(path, virtual_path, actual_path, {}, component_list, "ui", []))

@@ -20,6 +20,9 @@ LiteralGridFlow = Literal["row", "column", "dense", "row-dense", "column-dense"]
 class Grid(UIComponent, elements.Div):
     """Component for creating grid layouts."""
 
+    # Layout and type, which every look has.
+    _look_free: ClassVar[bool] = True
+
     tag = "div"
 
     styles: ClassVar[ComponentStyles] = GRID

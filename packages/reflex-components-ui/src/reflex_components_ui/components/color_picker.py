@@ -105,11 +105,13 @@ class ColorPickerPart(SDKPart):
 class ColorPickerRoot(SDKPart):
     """Choose a color, by dragging across an area and along sliders, typing it or picking a preset."""
 
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "value",
-        "value",
-        "onValueChange",
-        "on_value_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "value",
+            "value",
+            "onValueChange",
+            "on_value_change",
+        ),
     )
 
     # A form finds the name this submits under, for a handler that types it.

@@ -178,14 +178,14 @@ def test_dialog_imports_ui_sdk(ui_plugin: UIPlugin):
             lambda: rx.ui.dialog.trigger("Open"),
             (
                 "rx.ui.dialog.trigger: it is rendered as its child, so it needs exactly "
-                "one child that is an element, such as a button."
+                "one child that is an element."
             ),
         ),
         (
             lambda: rx.ui.dialog.close(rx.el.button("a"), rx.el.button("b")),
             (
                 "rx.ui.dialog.close: it is rendered as its child, so it needs exactly "
-                "one child that is an element, such as a button."
+                "one child that is an element."
             ),
         ),
         (

@@ -8,7 +8,16 @@ from reflex_components_ui import tokens
 from reflex_components_ui.style import ComponentStyles, unchecked
 from reflex_components_ui.styles.appearance import by_appearance
 from reflex_components_ui.styles.button import _CLASSIC_DISABLED_SHADOW
+from reflex_components_ui.styles.listing import (
+    ListVars,
+    list_item,
+    list_label,
+    list_popup,
+    list_separator,
+    list_size,
+)
 from reflex_components_ui.styles.popup import OPENS, POPUP
+from reflex_components_ui.styles.text_field import INVALID_BORDER, INVALID_RING
 from reflex_components_ui.tokens import Step9
 
 accent, gray, white, black = tokens.accent, tokens.gray, tokens.white, tokens.black
@@ -42,6 +51,8 @@ _POINTER = "@media (hover: hover)"
 _HOVER = ":hover:not(:disabled)"
 _DISABLED = ":disabled"
 _FOCUS = ":focus-visible"
+# A trigger the app marks invalid, with `aria_invalid`, that can be opened.
+_INVALID = ":is([aria-invalid='true']):not(:disabled)"
 _EMPTY = "[data-placeholder]"
 # The option UI SDK highlights: the one the keys or the pointer are on.
 _HIGHLIGHTED = "[data-highlighted]"
@@ -161,7 +172,7 @@ _TRIGGER_VARIANTS: dict[str, Any] = {
         "color": {"default": accent[12], _DISABLED: gray.a[11]},
         "background_color": _states(accent.a[3], accent.a[4], gray.a[3]),
         # A gray ring for a gray select.
-        "outline_color": {_FOCUS: accent[8]},
+        "outline_color": {_FOCUS: accent[8], f"{_FOCUS}{_INVALID}": INVALID_RING},
     },
     "ghost": {
         **_PLACEHOLDER_ACCENT,
@@ -181,6 +192,10 @@ _TRIGGER_VARIANTS: dict[str, Any] = {
         "background_color": _states("transparent", accent.a[3], "transparent"),
     },
 }
+
+# A trigger marked invalid has the border of an invalid text field.
+for _variant in ("surface", "classic", "soft"):
+    _TRIGGER_VARIANTS[_variant].setdefault("box_shadow", {})[_INVALID] = INVALID_BORDER
 
 _TRIGGER_PADDING = {"1": tokens.space[2], "2": tokens.space[3], "3": tokens.space[4]}
 _GHOST_PADDING = {
@@ -215,7 +230,11 @@ SELECT_TRIGGER: ComponentStyles = {
         "text_align": "start",
         "outline_style": {"default": "none", _FOCUS: "solid"},
         "outline_width": {"default": "medium", _FOCUS: "2px"},
-        "outline_color": {"default": "currentcolor", _FOCUS: tokens.focus[8]},
+        "outline_color": {
+            "default": "currentcolor",
+            _FOCUS: tokens.focus[8],
+            f"{_FOCUS}{_INVALID}": INVALID_RING,
+        },
         "outline_offset": {"default": "0", _FOCUS: "-1px"},
         _ICON_COLOR: {_DISABLED: gray.a[9]},
     }),
@@ -289,49 +308,21 @@ SELECT_TRIGGER: ComponentStyles = {
 }
 
 
-def _content_size(
-    padding: str,
-    height: str,
-    indicator: str,
-    separator: str,
-    radius: str,
-    step: Step9,
-    label_step: Step9,
-    item_radius: str,
-    check: str,
-) -> dict[str, Any]:
-    """Make the styles of a list of one size.
-
-    Args:
-        padding: The room around its items.
-        height: The height of an item.
-        indicator: The room before the text of an item, for its check.
-        separator: The room after a separator.
-        radius: The radius of the corners of the list.
-        step: The step of the type scale of an item.
-        label_step: The one of the label of a group, and of the height of
-            the lines of both: no larger than the text of size 2.
-        item_radius: The radius of the corners of an item.
-        check: The side of the check of the chosen item.
-
-    Returns:
-        The styles.
-    """
-    return {
-        _PADDING: padding,
-        _ITEM_HEIGHT: height,
-        _INDICATOR: indicator,
-        _SEPARATOR: separator,
-        "border_radius": radius,
-        _FONT_SIZE: tokens.font_size[step],
-        _LINE_HEIGHT: tokens.line_height[label_step],
-        _LETTER_SPACING: tokens.letter_spacing[step],
-        _LABEL_SIZE: tokens.font_size[label_step],
-        _LABEL_SPACING: tokens.letter_spacing[label_step],
-        _ITEM_RADIUS: item_radius,
-        _CHECK: f"calc({check} * {tokens.scaling})",
-    }
-
+_LIST = ListVars(
+    padding=_PADDING,
+    item_height=_ITEM_HEIGHT,
+    indicator=_INDICATOR,
+    separator=_SEPARATOR,
+    font_size=_FONT_SIZE,
+    line_height=_LINE_HEIGHT,
+    letter_spacing=_LETTER_SPACING,
+    label_size=_LABEL_SIZE,
+    label_spacing=_LABEL_SPACING,
+    item_radius=_ITEM_RADIUS,
+    check=_CHECK,
+    mark=_MARK,
+    mark_color=_MARK_COLOR,
+)
 
 _LARGE = (
     tokens.space[2],
@@ -341,39 +332,13 @@ _LARGE = (
     tokens.radius[4],
 )
 
-_ROW: dict[str, Any] = {
-    "display": "flex",
-    "align_items": "center",
-    "height": f"var({_ITEM_HEIGHT})",
-    "padding_left": f"var({_INDICATOR})",
-    "padding_right": f"var({_INDICATOR})",
-    "user_select": "none",
-    "font_size": f"var({_FONT_SIZE})",
-    "line_height": f"var({_LINE_HEIGHT})",
-    "letter_spacing": f"var({_LETTER_SPACING})",
-}
-
 SELECT_CONTENT: ComponentStyles = {
-    "base": unchecked({
-        **POPUP,
-        "color": gray[12],
-        "font_family": tokens.default.font_family,
-        "font_weight": tokens.font_weight.regular,
-        "font_style": "normal",
-        "text_align": "start",
-        "background_color": tokens.color.panel_solid,
-        "box_shadow": tokens.shadow[5],
-        "min_width": "var(--anchor-width)",
-        "outline_style": "none",
-        "padding": f"var({_PADDING})",
-        "overflow_y": "auto",
-        "scrollbar_width": "thin",
-        "scrollbar_color": f"{gray.a[8]} transparent",
-    }),
+    "base": unchecked(list_popup(_LIST, POPUP)),
     "variants": {
         "_size": {
             "1": unchecked(
-                _content_size(
+                list_size(
+                    _LIST,
                     tokens.space[1],
                     tokens.space[5],
                     f"calc({tokens.space[5]} / 1.2)",
@@ -385,8 +350,8 @@ SELECT_CONTENT: ComponentStyles = {
                     "8px",
                 )
             ),
-            "2": unchecked(_content_size(*_LARGE, 2, 2, tokens.radius[2], "10px")),
-            "3": unchecked(_content_size(*_LARGE, 3, 2, tokens.radius[2], "10px")),
+            "2": unchecked(list_size(_LIST, *_LARGE, 2, 2, tokens.radius[2], "10px")),
+            "3": unchecked(list_size(_LIST, *_LARGE, 3, 2, tokens.radius[2], "10px")),
         },
         "variant": {
             "solid": unchecked({_MARK: accent[9], _MARK_COLOR: accent.contrast}),
@@ -406,23 +371,7 @@ SELECT_CONTENT: ComponentStyles = {
 
 SELECT_ITEM: ComponentStyles = {
     "base": unchecked({
-        **_ROW,
-        "position": "relative",
-        "box_sizing": "border-box",
-        "outline_style": "none",
-        "scroll_margin_top": f"var({_PADDING})",
-        "scroll_margin_bottom": f"var({_PADDING})",
-        "border_radius": f"var({_ITEM_RADIUS})",
-        "cursor": {
-            "default": tokens.cursor.menu_item,
-            "[aria-disabled='true']": "default",
-        },
-        "color": {
-            "default": "inherit",
-            _HIGHLIGHTED: f"var({_MARK_COLOR}, inherit)",
-            "[aria-disabled='true']": gray.a[8],
-        },
-        "background_color": {_HIGHLIGHTED: f"var({_MARK})"},
+        **list_item(_LIST, _HIGHLIGHTED, "[aria-disabled='true']"),
         "--rx-select-check": {
             "default": "none",
             "[aria-selected='true']": "inline-flex",
@@ -449,23 +398,6 @@ SELECT_ITEM: ComponentStyles = {
     },
 }
 
-SELECT_LABEL: ComponentStyles = {
-    "base": unchecked({
-        **_ROW,
-        "font_size": f"var({_LABEL_SIZE})",
-        "letter_spacing": f"var({_LABEL_SPACING})",
-        "color": gray.a[10],
-        "cursor": "default",
-    }),
-}
+SELECT_LABEL: ComponentStyles = {"base": unchecked(list_label(_LIST))}
 
-SELECT_SEPARATOR: ComponentStyles = {
-    "base": unchecked({
-        "height": "1px",
-        "margin_top": tokens.space[2],
-        "margin_bottom": tokens.space[2],
-        "margin_left": f"var({_INDICATOR})",
-        "margin_right": f"var({_SEPARATOR})",
-        "background_color": gray.a[6],
-    }),
-}
+SELECT_SEPARATOR: ComponentStyles = {"base": unchecked(list_separator(_LIST))}

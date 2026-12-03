@@ -99,7 +99,7 @@ def test_password_input(ui_plugin: UIPlugin):
         "name": "UISDKPasswordInput",
         "props": [
             'autoComplete:"new-password"',
-            'className:"field " + sx_ff3fb9d45c_c',
+            'className:"field " + sx_629705dd3e_c',
             'defaultValue:"hunter2"',
             "defaultVisible:true",
             'name:"password"',
@@ -159,7 +159,11 @@ def test_password_input_toggle_shows_one_eye_by_its_state(
 
 
 def test_password_input_parts(ui_plugin: UIPlugin):
-    """The parts compose as UI SDK's, a toggle given children showing them."""
+    """The parts compose as UI SDK's, a toggle given children showing them.
+
+    Its visibility bound to state is shown as last reported until the state
+    sends it back, as its value would be.
+    """
     component = rx.ui.password_input.root(
         rx.ui.password_input.control(placeholder="Secret", max_length=64),
         rx.ui.password_input.toggle("Show", aria_label="Reveal"),
@@ -169,14 +173,18 @@ def test_password_input_parts(ui_plugin: UIPlugin):
         read_only=True,
     )
     rendered = component.render()
+    assert rendered["name"] == "ReflexUIScoped"
     assert rendered["props"] == [
-        "className:sx_be711e373f_c",
+        "className:sx_5784f5a519_c",
         (
             "onVisibleChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
             f'"{STATE}.set_shown", ({{ ["shown"] : _ev_0 }}), ({{  }})))], '
             "[_ev_0, _ev_1], ({  }))))"
         ),
         "readOnly:true",
+        "rxAs:UISDKPasswordInput",
+        'rxChange:"onVisibleChange"',
+        'rxValue:"visible"',
         f"visible:{STATE_VALUE}.shown_rx_state_",
     ]
     assert rendered["children"][1] == {
@@ -199,7 +207,7 @@ def test_password_input_bound_to_state(ui_plugin: UIPlugin):
     assert (rendered["name"], rendered["props"]) == (
         "ReflexUIScoped",
         [
-            "className:sx_ff3fb9d45c_c",
+            "className:sx_629705dd3e_c",
             (
                 "onValueChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
                 f'"{STATE}.set_password", ({{ ["password"] : _ev_0 }}), ({{  }})))], '

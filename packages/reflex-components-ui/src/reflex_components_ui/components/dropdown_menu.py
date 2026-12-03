@@ -14,10 +14,13 @@ from reflex_base.event import EventHandler, no_args_event_spec, passthrough_even
 from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 
+from reflex_components_ui._ui_sdk_parts import MenuVars
 from reflex_components_ui.components._menu import (
     LIBRARY,
     MenuContent,
+    MenuGroup,
     MenuItem,
+    MenuLabel,
     MenuRoot,
     MenuSeparator,
     MenuSubContent,
@@ -86,7 +89,7 @@ class DropdownMenuTrigger(SDKPart):
 
 
 class DropdownMenuContent(MenuContent):
-    """The Dropdown Menu Content component that pops out when the dropdown menu is open."""
+    """The menu that pops out when the dropdown menu is open."""
 
     tag = "MenuContent"
 
@@ -101,20 +104,18 @@ class DropdownMenuContent(MenuContent):
     styles: ClassVar[ComponentStyles] = MENU_CONTENT
 
     size: Var[Responsive[LiteralSizeType]] = field(
-        doc='Dropdown Menu Content size "1" - "2"'
+        doc='The size of the menu: "1" - "2"'
     )
 
     variant: Var[LiteralVariantType] = field(
-        doc='Variant of Dropdown Menu Content: "solid" | "soft"'
+        doc='The variant of the menu: "solid" | "soft"'
     )
 
     color_scheme: Var[LiteralAccentColor] = field(
-        doc="Override theme color for Dropdown Menu Content"
+        doc="Override theme color for the menu"
     )
 
-    high_contrast: Var[bool] = field(
-        doc="Renders the Dropdown Menu Content in higher contrast"
-    )
+    high_contrast: Var[bool] = field(doc="Renders the menu in higher contrast")
 
     as_child: Var[bool] = field(
         doc="Change the default rendered element for the one passed as a child, merging their props and behavior. Defaults to False."
@@ -301,8 +302,27 @@ class DropdownMenuSeparator(MenuSeparator):
     """Dropdown Menu Separator Component. Used to visually separate items in the dropdown menu."""
 
 
+class DropdownMenuLabel(MenuLabel):
+    """A label in a dropdown menu, which cannot be chosen."""
+
+    as_child: Var[bool] = field(
+        doc="Change the default rendered element for the one passed as a child, merging their props and behavior. Defaults to False."
+    )
+
+
+class DropdownMenuGroup(MenuGroup):
+    """A group of items in a dropdown menu."""
+
+    as_child: Var[bool] = field(
+        doc="Change the default rendered element for the one passed as a child, merging their props and behavior. Defaults to False."
+    )
+
+
 class DropdownMenu(ComponentNamespace):
     """DropdownMenu components namespace."""
+
+    # The CSS variables UI SDK sets on the parts, as values of a style.
+    vars = MenuVars
 
     root = staticmethod(DropdownMenuRoot.create)
     trigger = staticmethod(DropdownMenuTrigger.create)
@@ -312,6 +332,8 @@ class DropdownMenu(ComponentNamespace):
     sub_content = staticmethod(DropdownMenuSubContent.create)
     item = staticmethod(DropdownMenuItem.create)
     separator = staticmethod(DropdownMenuSeparator.create)
+    label = staticmethod(DropdownMenuLabel.create)
+    group = staticmethod(DropdownMenuGroup.create)
 
 
 menu = dropdown_menu = DropdownMenu()

@@ -80,9 +80,59 @@ def test_var_groups_are_the_exports_of_their_modules():
         path.relative_to(JS_SRC).as_posix()
         for directory in ("colors", "tokens")
         for path in (JS_SRC / directory).iterdir()
+        if path.is_file()
     )
     assert sorted(by_module) == generated
     assert {module: _exports(module) for module in by_module} == by_module
+
+
+def test_a_step_of_a_scale_is_a_module_of_its_own():
+    """Each step of a color scale is defined again in a module of its own, as the scale defines it.
+
+    A style reads a step from there, so a page declares the steps it reads;
+    a theme maps a whole scale, from the module of the scale.
+    """
+    scales = {
+        module: names
+        for module, names in tokens.VAR_GROUPS.values()
+        if module.startswith("colors/")
+    }
+    steps = {name: module for module, names in scales.items() for name in names}
+    assert sorted(tokens.STEP_MODULES) == sorted(steps)
+    on_disk = sorted(
+        path.relative_to(JS_SRC).as_posix()
+        for path in (JS_SRC / "colors").glob("*/*.stylex.js")
+    )
+    assert sorted(tokens.STEP_MODULES.values()) == on_disk
+    for name, module in tokens.STEP_MODULES.items():
+        scale = steps[name].removeprefix("colors/").removesuffix(".stylex.js")
+        step = name.removeprefix(f"--{scale}-")
+        assert module == f"colors/{scale}/{step}.stylex.js"
+        assert _exports(module) == [f"{scale}{step[0].upper()}{step[1:]}"]
+        source = (JS_SRC / module).read_text()
+        # A step that reads another reads it from that step's module alone.
+        read = set(re.findall(r'\w+\["(--[\w-]+)"\]', source))
+        assert re.findall(r'^import .* from "(.*)";$', source, re.MULTILINE) == [
+            "@stylexjs/stylex",
+            *sorted(
+                f"./{other.removeprefix(f'--{scale}-')}.stylex.js" for other in read
+            ),
+        ]
+        # Its definition is the scale's, the steps it reads written as var().
+        body = source.split("stylex.defineVars({\n")[1].removesuffix("});\n")
+        body = re.sub(r'\$\{\w+\["(--[\w-]+)"\]\}', r"var(\1)", body)
+        body = re.sub(r'\w+\["(--[\w-]+)"\]', r'"var(\1)"', body)
+        definition = re.sub(r"`([^`]*)`", r'"\1"', body)
+        scale_definition = re.search(
+            rf'^  "{re.escape(name)}":.*?(?=^  "--|^\}}\);)',
+            (JS_SRC / steps[name]).read_text(),
+            re.MULTILINE | re.DOTALL,
+        )
+        assert scale_definition is not None, name
+        # As written, apart from where the lines break.
+        assert " ".join(definition.split()) == " ".join(scale_definition[0].split()), (
+            name
+        )
 
 
 def test_color_scales_have_the_radix_steps():

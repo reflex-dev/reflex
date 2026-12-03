@@ -308,5 +308,5 @@ def test_context_menu_trigger_needs_an_element(ui_plugin: UIPlugin):
         rx.ui.context_menu.trigger("Area")
     assert str(error.value) == (
         "rx.ui.context_menu.trigger: it is rendered as its child, so it needs "
-        "exactly one child that is an element, such as a button."
+        "exactly one child that is an element."
     )

@@ -900,6 +900,27 @@ reason = "The panel of rx.ui.drawer is laid out by UI SDK in a viewport of its o
 component = "drawer"
 check = "style"
 cells = "*@open"
+properties = [
+    "flex-direction",
+    "max-height",
+    "box-shadow",
+    "border-top-left-radius",
+    "border-top-right-radius",
+    "border-bottom-left-radius",
+    "border-bottom-right-radius",
+]
+reason = "The content of rx.ui.drawer is a panel of the theme, as a dialog's is: a column with the panel's shadow, rounded by the theme's radius on the side away from the edge it comes from, and no taller than nearly the whole page. The content of rx.drawer has no look of its own: an app styles it. A style the app gives the content goes over the panel's."
+
+[[look]]
+component = "drawer"
+check = "pixels"
+cells = "*@open"
+reason = "The panel of an open rx.ui.drawer has a shadow and rounded corners, which the unstyled content of rx.drawer has not."
+
+[[look]]
+component = "drawer"
+check = "style"
+cells = "*@open"
 properties = ["opacity"]
 reason = "Where reduced motion is asked for, rx.ui.drawer and what is drawn over the page behind it fade in and out, where they would slide: UI SDK respects the setting. rx.drawer slides whatever the setting."
 

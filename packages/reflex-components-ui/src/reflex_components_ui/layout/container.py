@@ -19,6 +19,9 @@ LiteralContainerSize = Literal["1", "2", "3", "4"]
 class Container(UIComponent, elements.Div):
     """Constrains the maximum width of page content."""
 
+    # Layout and type, which every look has.
+    _look_free: ClassVar[bool] = True
+
     tag = "div"
 
     styles: ClassVar[ComponentStyles] = CONTAINER

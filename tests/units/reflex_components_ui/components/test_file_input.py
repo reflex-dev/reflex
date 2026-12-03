@@ -269,14 +269,18 @@ def test_file_input_hands_its_files_to_an_upload(
 ):
     """A file input with an ``upload_id`` puts its files where ``rx.upload_files`` reads them.
 
-    Its handler still runs, and the app serves the endpoint of uploads.
+    Its handler still runs, and the app serves the endpoint of uploads once a
+    page renders it: creating it alone, as the API reference does when it
+    tries a prop, serves nothing.
     """
     monkeypatch.setattr(Upload, "is_used", False)
     component = rx.ui.file_input.root(
         upload_id="photos", on_value_change=FileInputState.change
     )
+    assert not Upload.is_used
+    rendered = component.render()
     assert Upload.is_used
-    assert component.render()["props"] == [
+    assert rendered["props"] == [
         "className:sx_832840c55a_c",
         (
             "onValueChange:((value, details) => { (e => setFilesById(filesById => {\n"

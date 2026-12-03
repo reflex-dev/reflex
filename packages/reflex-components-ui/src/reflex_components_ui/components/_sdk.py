@@ -43,7 +43,8 @@ class SDKPart(UIComponent):
     # The props of rx.ui named otherwise by UI SDK, as they are rendered.
     _sdk_names: ClassVar[dict[str, str]] = {}
 
-    # Whether the part renders as its only child, as a trigger does.
+    # Whether the part renders as its only child by default, as a trigger
+    # does; `as_child` given to a part says otherwise.
     _renders_child: ClassVar[bool] = False
 
     @classmethod
@@ -61,15 +62,18 @@ class SDKPart(UIComponent):
             StyleError: If a part that renders as its child is not given
                 exactly one element.
         """
-        if not cls._renders_child or literal(props.get("as_child")) is False:
-            # A part told not to render as its child is an element of its own.
+        as_child = literal(props.get("as_child"))
+        # An `as_child` known while compiling says whether the part renders as
+        # its child; else the part does what it does by default.
+        renders_child = as_child if isinstance(as_child, bool) else cls._renders_child
+        if not renders_child:
             return super().create(*children, **props)
         # Its props are checked first: an error about them is the more useful.
         part = super().create(**props)
         if len(children) != 1 or not isinstance(children[0], Component):
             msg = (
                 f"{cls._display_name()}: it is rendered as its child, so it "  # pyright: ignore[reportAttributeAccessIssue]
-                "needs exactly one child that is an element, such as a button."
+                "needs exactly one child that is an element."
             )
             raise StyleError(msg)
         part._child = children[0]  # pyright: ignore[reportAttributeAccessIssue]
@@ -160,6 +164,39 @@ class SDKPart(UIComponent):
         if self._child is not None:
             tag = tag.add_props(render=element(self._child))
         return tag
+
+
+class SDKComponent(SDKPart):
+    """A part of UI SDK that an app wraps as a component of rx.ui.
+
+    UI SDK gives the part its behaviour: focus, keys, ARIA and the state it
+    says in ``data-*`` attributes. rx.ui gives it what its own components
+    have: a style table and ``style`` compiled to static CSS, ``class_name``,
+    ``as_child``, ``slots`` by the part's ``data-slot``, and the agent bridge,
+    which sees every part of UI SDK.
+
+    A subclass names the entry point of ``@ui-sdk/react`` and the export it
+    renders, and declares the props it passes on::
+
+        class Toggle(rx.ui.SDKComponent):
+            library = rx.ui.SDKComponent.entry("toggle")
+            tag = "Toggle"
+
+            pressed: rx.Var[bool]
+            on_pressed_change: rx.EventHandler[with_details(passthrough_event_spec(bool))]
+    """
+
+    @staticmethod
+    def entry(name: str) -> str:
+        """Name an entry point of ``@ui-sdk/react``, at the version rx.ui pins.
+
+        Args:
+            name: The entry point, such as ``toggle``.
+
+        Returns:
+            The library of a part of it.
+        """
+        return entry(name)
 
 
 def entry(name: str) -> str:
@@ -274,11 +311,13 @@ class PopupRootPart(SDKPart):
     and calls them by the reason.
     """
 
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "open",
-        "open",
-        "onOpenChange",
-        "on_open_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "open",
+            "open",
+            "onOpenChange",
+            "on_open_change",
+        ),
     )
 
     # What UI SDK is given where neither the root nor its content says, by the

@@ -1,0 +1,1 @@
+A page whose styles read a step of a color scale, such as `rx.ui.tokens.scale("red")[8]`, declares that step alone rather than the whole scale, in both gamuts: a page with an input, a text area or a select is about 1 kB of gzipped CSS lighter.

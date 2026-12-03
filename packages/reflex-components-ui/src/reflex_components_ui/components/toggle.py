@@ -50,11 +50,13 @@ class ToggleIcon(SDKPart):
 class ToggleRoot(SDKPart):
     """A button that stays pressed until it is pressed again."""
 
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "pressed",
-        "pressed",
-        "onPressedChange",
-        "on_pressed_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "pressed",
+            "pressed",
+            "onPressedChange",
+            "on_pressed_change",
+        ),
     )
 
     library = _LIBRARY
@@ -166,11 +168,13 @@ class ToggleRoot(SDKPart):
 class ToggleGroupRoot(SDKPart):
     """Toggles that share a value, one tab stop and the arrow keys between them."""
 
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "value",
-        "value",
-        "onValueChange",
-        "on_value_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "value",
+            "value",
+            "onValueChange",
+            "on_value_change",
+        ),
     )
 
     library = _LIBRARY

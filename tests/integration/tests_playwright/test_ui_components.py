@@ -172,6 +172,258 @@ PANEL_MEMO_DECLARATIONS = [
     "const sx_fd86994bd3_c = stylex.props(sx_fd86994bd3.s).className;",
 ]
 
+# What the components of the inputs page that the compile memoizes declare
+# in its module.
+INPUTS_MEMO_DECLARATIONS = [
+    (
+        'const sx_773c4a78ae = stylex.create({ s: {"boxSizing": "border-box", "'
+        'display": "flex", "flexDirection": "column", "rowGap": "var(--space-3)'
+        '", "columnGap": "var(--space-3)", "width": "calc(var(--space-9) * 4)",'
+        ' "maxWidth": "100%", "fontFamily": "var(--default-font-family)"} });'
+    ),
+    "const sx_773c4a78ae_c = stylex.props(sx_773c4a78ae.s).className;",
+    (
+        'const sx_832840c55a = stylex.create({ s: {"boxSizing": "border-box", "'
+        'display": "flex", "flexDirection": "column", "gap": "var(--rx-file-inp'
+        'ut-gap)", "fontFamily": "var(--default-font-family)", "fontWeight": "v'
+        'ar(--font-weight-regular)", "fontStyle": "normal", "textAlign": "start'
+        '", "color": "var(--gray-12)", "fontSize": "var(--rx-file-input-font-si'
+        'ze)", "lineHeight": "var(--rx-file-input-line-height)", "letterSpacing'
+        '": "var(--rx-file-input-letter-spacing)", "--rx-file-input-font-size":'
+        ' "var(--font-size-2)", "--rx-file-input-line-height": "var(--line-heig'
+        'ht-2)", "--rx-file-input-letter-spacing": "var(--letter-spacing-2)", "'
+        '--rx-file-input-gap": "var(--space-3)", "--rx-file-input-padding": "va'
+        'r(--space-5)", "--rx-file-input-radius": "max(var(--radius-4), var(--r'
+        'adius-full))", "--rx-file-input-item-height": "var(--space-7)"} });'
+    ),
+    "const sx_832840c55a_c = stylex.props(sx_832840c55a.s).className;",
+    (
+        'const sx_5b011b49f0 = stylex.create({ s: {"boxSizing": "border-box", "'
+        'display": "inline-flex", "alignItems": "center", "rowGap": "2px", "col'
+        'umnGap": "2px", "verticalAlign": "baseline", "height": "var(--rx-token'
+        '-input-token-height)", "paddingLeft": "var(--rx-token-input-token-padd'
+        'ing)", "paddingRight": "var(--rx-token-input-token-padding)", "borderR'
+        'adius": "var(--rx-token-input-token-radius)", "fontSize": "var(--rx-to'
+        'ken-input-token-font-size)", "lineHeight": "1", "fontWeight": "var(--f'
+        'ont-weight-medium)", "whiteSpace": "nowrap", "color": {"default": "var'
+        '(--accent-a11)", "[data-disabled]": "var(--gray-a11)"}, "backgroundCol'
+        'or": {"default": "var(--accent-a3)", "[data-selected]": "var(--accent-'
+        'a5)", "[data-disabled]": "var(--gray-a3)"}, "boxShadow": {"[data-selec'
+        'ted]": "inset 0 0 0 1px var(--accent-a8)", "[data-unresolved]": "inset'
+        ' 0 0 0 1px var(--gray-a8)"}, "outlineStyle": {"[data-unresolved]": "da'
+        'shed"}, "outlineWidth": {"[data-unresolved]": "1px"}, "outlineColor": '
+        '{"[data-unresolved]": "var(--accent-a8)"}, "outlineOffset": {"[data-un'
+        'resolved]": "-1px"}, "opacity": {"[data-pending]": 0.6}} });'
+    ),
+    "const sx_5b011b49f0_c = stylex.props(sx_5b011b49f0.s).className;",
+    (
+        'const sx_b10531ab65 = stylex.create({ s: {"boxSizing": "border-box", "'
+        'display": {"default": "inline-flex", ":is([data-disabled], [data-reado'
+        'nly])": "none"}, "alignItems": "center", "justifyContent": "center", "'
+        'marginRight": "-2px", "borderRadius": "var(--rx-token-input-token-radi'
+        'us)", "cursor": "default", "opacity": {"default": 0.7, ":hover": 1}, "'
+        'backgroundColor": {":hover": "var(--accent-a4)"}} });'
+    ),
+    "const sx_b10531ab65_c = stylex.props(sx_b10531ab65.s).className;",
+    (
+        'const sx_ba0675bf6c = stylex.create({ s: {"width": "1em", "height": "1'
+        'em", "flexShrink": 0} });'
+    ),
+    "const sx_ba0675bf6c_c = stylex.props(sx_ba0675bf6c.s).className;",
+    (
+        'const sx_036aa990a7 = stylex.create({ s: {"boxSizing": "border-box", "'
+        'display": "grid", "gridTemplateColumns": "1fr auto", "alignItems": "ba'
+        'seline", "columnGap": "var(--space-3)", "rowGap": "var(--space-1)", "f'
+        'lexGrow": 1, "fontFamily": "var(--default-font-family)", "--rx-meter-h'
+        'eight": "calc(var(--space-2) * 0.75)", "--rx-meter-font-size": "var(--'
+        'font-size-1)", "--rx-meter-line-height": "var(--line-height-1)", "--rx'
+        '-meter-letter-spacing": "var(--letter-spacing-1)", "--rx-meter-track-c'
+        'olor": "var(--gray-a3)", "--rx-meter-track-image": "none", "--rx-meter'
+        '-track-shadow": "inset 0 0 0 1px var(--gray-a4)", "--rx-meter-fill-col'
+        'or": "var(--accent-track)", "--rx-meter-fill-image": "none", "width": '
+        '"300px"} });'
+    ),
+    "const sx_036aa990a7_c = stylex.props(sx_036aa990a7.s).className;",
+    (
+        'const sx_d394c1eee5 = stylex.create({ s: {"boxSizing": "border-box", "'
+        'display": "inline-flex", "alignItems": "center", "verticalAlign": "top'
+        '", "--rx-rating-accent": "var(--accent-9)", "--rx-rating-size": "calc('
+        'var(--space-4) * 1.25)"} });'
+    ),
+    "const sx_d394c1eee5_c = stylex.props(sx_d394c1eee5.s).className;",
+    (
+        'const sx_447ca6cb86 = stylex.create({ s: {"marginTop": "0", "marginRig'
+        'ht": "0", "marginBottom": "0", "marginLeft": "0", "borderTopWidth": "0'
+        '", "borderRightWidth": "0", "borderBottomWidth": "0", "borderLeftWidth'
+        '": "0", "borderTopStyle": "none", "borderRightStyle": "none", "borderB'
+        'ottomStyle": "none", "borderLeftStyle": "none", "appearance": "none", '
+        '"boxSizing": "border-box", "display": "inline-flex", "alignItems": "ce'
+        'nter", "justifyContent": "center", "flexShrink": 0, "userSelect": "non'
+        'e", "verticalAlign": "top", "fontFamily": "var(--default-font-family)"'
+        ', "fontStyle": "normal", "fontWeight": "var(--font-weight-medium)", "t'
+        'extAlign": "center", "height": "var(--toggle-height)", "minWidth": "va'
+        'r(--toggle-height)", "backgroundImage": "none", "outlineStyle": {"defa'
+        'ult": "none", ":focus-visible": "solid"}, "WebkitTapHighlightColor": "'
+        'transparent", "cursor": {"default": "var(--cursor-button)", "[data-dis'
+        'abled]": "var(--cursor-disabled)"}, "--toggle-height": "var(--space-6)'
+        '", "borderRadius": "max(var(--radius-2), var(--radius-full))", "paddin'
+        'gLeft": "var(--space-3)", "paddingRight": "var(--space-3)", "rowGap": '
+        '"var(--space-2)", "columnGap": "var(--space-2)", "fontSize": "var(--fo'
+        'nt-size-2)", "lineHeight": "var(--line-height-2)", "letterSpacing": "v'
+        'ar(--letter-spacing-2)", "color": {"default": "var(--gray-a11)", "@med'
+        'ia (hover: hover)": {":hover:not([data-pressed], [data-disabled])": "v'
+        'ar(--gray-a12)"}, "[data-pressed]": "var(--accent-a11)", "[data-disabl'
+        'ed]": "var(--gray-a8)"}, "backgroundColor": {"default": "var(--gray-a3'
+        ')", "@media (hover: hover)": {":hover:not([data-pressed], [data-disabl'
+        'ed])": "var(--gray-a4)"}, "[data-pressed]": "var(--accent-a4)", "[data'
+        '-disabled]": "var(--gray-a3)"}, "outlineWidth": {":focus-visible": "2p'
+        'x"}, "outlineColor": {":focus-visible": "var(--focus-8)"}, "outlineOff'
+        'set": {":focus-visible": "-1px"}} });'
+    ),
+    "const sx_447ca6cb86_c = stylex.props(sx_447ca6cb86.s).className;",
+    (
+        'const sx_d830557f8e = stylex.create({ s: {"boxSizing": "border-box", "'
+        'display": "inline-flex", "alignItems": "center", "rowGap": "var(--spac'
+        'e-1)", "columnGap": "var(--space-1)", "flexDirection": "row"} });'
+    ),
+    "const sx_d830557f8e_c = stylex.props(sx_d830557f8e.s).className;",
+    (
+        'const sx_065d273e24 = stylex.create({ s: {"boxSizing": "border-box", "'
+        'position": "relative", "display": "flex", "alignItems": "center", "row'
+        'Gap": "var(--space-2)", "columnGap": "var(--space-2)", "width": "fit-c'
+        'ontent", "cursor": {"default": "text", "[data-disabled]": "var(--curso'
+        'r-disabled)"}} });'
+    ),
+    "const sx_065d273e24_c = stylex.props(sx_065d273e24.s).className;",
+    (
+        'const sx_e203309830 = stylex.create({ s: {"display": "flex", "flexDire'
+        'ction": "column", "boxSizing": "border-box", "fontFamily": "var(--defa'
+        'ult-font-family)", "fontWeight": "var(--font-weight-regular)", "fontSt'
+        'yle": "normal", "textAlign": "start", "overflowX": "hidden", "overflow'
+        'Y": "hidden", "padding": "var(--text-area-border-width)", "outlineWidt'
+        'h": {":focus-within": "2px"}, "outlineStyle": {":focus-within": "solid'
+        '"}, "outlineOffset": {":focus-within": "-1px"}, "minHeight": "var(--sp'
+        'ace-9)", "borderTopLeftRadius": "var(--radius-2)", "borderTopRightRadi'
+        'us": "var(--radius-2)", "borderBottomRightRadius": "var(--radius-2)", '
+        '"borderBottomLeftRadius": "var(--radius-2)", "--text-area-border-width'
+        '": "1px", "backgroundClip": "content-box", "backgroundColor": "var(--c'
+        'olor-surface)", "backgroundImage": {":has(> :is(input, textarea):autof'
+        'ill:not(:is(:disabled, :read-only)))": "linear-gradient(var(--focus-a2'
+        '), var(--focus-a2))", ":has(> :is(input, textarea):is(:disabled, :read'
+        '-only))": "linear-gradient(var(--gray-a2), var(--gray-a2))"}, "boxShad'
+        'ow": {"default": "inset 0 0 0 var(--text-area-border-width) var(--gray'
+        '-a7)", ":has(> :is(input, textarea):autofill:not(:is(:disabled, :read-'
+        'only)))": "inset 0 0 0 1px var(--focus-a5), inset 0 0 0 1px var(--gray'
+        '-a5)", ":has(> :is(input, textarea):is(:disabled, :read-only))": "inse'
+        't 0 0 0 var(--text-area-border-width) var(--gray-a6)", ":has(> :is(inp'
+        "ut, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)))\": "
+        '"inset 0 0 0 1px var(--red-a8)"}, "color": "var(--gray-12)", "outlineC'
+        'olor": {":focus-within:not(:has(> :is(input, textarea):is(:disabled, :'
+        'read-only)))": "var(--focus-8)", ":focus-within:has(> :is(input, texta'
+        'rea):is(:disabled, :read-only))": "var(--gray-8)", ":focus-within:has('
+        "> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-o"
+        'nly)))": "var(--red-8)"}} });'
+    ),
+    "const sx_e203309830_c = stylex.props(sx_e203309830.s).className;",
+    (
+        'const sx_8eecb42f44 = stylex.create({ s: {"appearance": "none", "margi'
+        'nTop": "0", "marginRight": "0", "marginBottom": "0", "marginLeft": "0"'
+        ', "borderTopWidth": {"default": "0", "::-webkit-scrollbar-track": "var'
+        '(--space-1)", "::-webkit-scrollbar-thumb": "var(--space-1)"}, "borderR'
+        'ightWidth": {"default": "0", "::-webkit-scrollbar-track": "var(--space'
+        '-1)", "::-webkit-scrollbar-thumb": "var(--space-1)"}, "borderBottomWid'
+        'th": {"default": "0", "::-webkit-scrollbar-track": "var(--space-1)", "'
+        '::-webkit-scrollbar-thumb": "var(--space-1)"}, "borderLeftWidth": {"de'
+        'fault": "0", "::-webkit-scrollbar-track": "var(--space-1)", "::-webkit'
+        '-scrollbar-thumb": "var(--space-1)"}, "borderTopStyle": {"default": "n'
+        'one", "::-webkit-scrollbar-track": "solid", "::-webkit-scrollbar-thumb'
+        '": "solid"}, "borderRightStyle": {"default": "none", "::-webkit-scroll'
+        'bar-track": "solid", "::-webkit-scrollbar-thumb": "solid"}, "borderBot'
+        'tomStyle": {"default": "none", "::-webkit-scrollbar-track": "solid", "'
+        '::-webkit-scrollbar-thumb": "solid"}, "borderLeftStyle": {"default": "'
+        'none", "::-webkit-scrollbar-track": "solid", "::-webkit-scrollbar-thum'
+        'b": "solid"}, "backgroundColor": {"default": "transparent", "::-webkit'
+        '-scrollbar-track": "var(--gray-a3)", "::-webkit-scrollbar-thumb": "var'
+        '(--gray-a8)", "::selection": {":is(:disabled, :read-only)": "var(--gra'
+        'y-a5)"}}, "backgroundImage": "none", "boxSizing": "border-box", "color'
+        '": {"default": "inherit", ":is(:disabled, :read-only)": "var(--gray-a1'
+        '1)", "::placeholder": "var(--gray-a10)"}, "fontFamily": "inherit", "fo'
+        'ntSize": "var(--font-size-2)", "fontWeight": "normal", "fontStyle": "n'
+        'ormal", "lineHeight": "var(--line-height-2)", "letterSpacing": "var(--'
+        'letter-spacing-2)", "textTransform": "inherit", "wordSpacing": "inheri'
+        't", "outlineStyle": "none", "outlineWidth": "medium", "outlineColor": '
+        '"currentcolor", "outlineOffset": "0", "whiteSpace": "pre-wrap", "Webki'
+        'tTapHighlightColor": "transparent", "borderTopLeftRadius": {"default":'
+        ' "inherit", "::-webkit-scrollbar-track": "var(--space-3)", "::-webkit-'
+        'scrollbar-thumb": "var(--space-3)"}, "borderTopRightRadius": {"default'
+        '": "inherit", "::-webkit-scrollbar-track": "var(--space-3)", "::-webki'
+        't-scrollbar-thumb": "var(--space-3)"}, "borderBottomRightRadius": {"de'
+        'fault": "inherit", "::-webkit-scrollbar-track": "var(--space-3)", "::-'
+        'webkit-scrollbar-thumb": "var(--space-3)"}, "borderBottomLeftRadius": '
+        '{"default": "inherit", "::-webkit-scrollbar-track": "var(--space-3)", '
+        '"::-webkit-scrollbar-thumb": "var(--space-3)"}, "resize": "none", "dis'
+        'play": "block", "width": {"default": "100%", "::-webkit-scrollbar": "v'
+        'ar(--space-3)"}, "flexGrow": 1, "textAlign": "start", "textIndent": "i'
+        'nitial", "padding": "var(--text-area-padding-y) var(--text-area-paddin'
+        'g-x)", "cursor": {"default": "auto", ":is(:disabled, :read-only):not(:'
+        'placeholder-shown)": "text", ":is(:disabled, :read-only):placeholder-s'
+        'hown": "var(--cursor-disabled)"}, "WebkitTextFillColor": {":is(:disabl'
+        'ed, :read-only)": "var(--gray-a11)", ":autofill": "var(--gray-12)"}, "'
+        'backgroundClip": {":autofill": "text", "::-webkit-scrollbar-track": "c'
+        'ontent-box", "::-webkit-scrollbar-thumb": "content-box"}, "height": {"'
+        '::-webkit-scrollbar": "var(--space-3)"}, "borderTopColor": {"::-webkit'
+        '-scrollbar-track": "transparent", "::-webkit-scrollbar-thumb": "transp'
+        'arent"}, "borderRightColor": {"::-webkit-scrollbar-track": "transparen'
+        't", "::-webkit-scrollbar-thumb": "transparent"}, "borderBottomColor": '
+        '{"::-webkit-scrollbar-track": "transparent", "::-webkit-scrollbar-thum'
+        'b": "transparent"}, "borderLeftColor": {"::-webkit-scrollbar-track": "'
+        'transparent", "::-webkit-scrollbar-thumb": "transparent"}, "--text-are'
+        'a-padding-y": "calc(var(--space-1) * 1.5 - var(--text-area-border-widt'
+        'h))", "--text-area-padding-x": "calc(var(--space-2) - var(--text-area-'
+        'border-width))", "userSelect": {"::placeholder": "none"}, "opacity": {'
+        '"::placeholder": {"default": 1, ":is(:disabled, :read-only)": 0.5}}} }'
+        ");"
+    ),
+    "const sx_8eecb42f44_c = stylex.props(sx_8eecb42f44.s).className;",
+]
+
+# What the collections page declares in the module of the components the
+# compile memoizes: the parts bound to state, and those they hold.
+COLLECTIONS_MEMO_DECLARATIONS = [
+    'const sx_85b08cf278 = stylex.create({ s: {"color": "var(--gray-12)", "fontFamily": "var(--default-font-family)", "fontWeight": "var(--font-weight-regular)", "fontStyle": "normal", "textAlign": "start", "display": "flex", "flexDirection": "column", "boxSizing": "border-box", "overflowX": "hidden", "overflowY": "hidden", "width": "100%", "--rx-list-padding": "var(--space-2)", "--rx-list-item-height": "var(--space-6)", "--rx-list-item-indent": "var(--space-5)", "--rx-list-separator-margin-right": "var(--space-3)", "borderTopLeftRadius": "0", "borderTopRightRadius": "0", "borderBottomRightRadius": "0", "borderBottomLeftRadius": "0", "--rx-list-font-size": "var(--font-size-2)", "--rx-list-line-height": "var(--line-height-2)", "--rx-list-letter-spacing": "var(--letter-spacing-2)", "--rx-list-label-font-size": "var(--font-size-2)", "--rx-list-label-letter-spacing": "var(--letter-spacing-2)", "--rx-list-item-radius": "var(--radius-2)", "--rx-list-check-size": "calc(10px * var(--scaling))", "--rx-list-highlight": "var(--accent-a4)", "--rx-list-highlight-color": "var(--accent-12)", "--rx-list-highlight-secondary": "var(--accent-a11)"} });',
+    "const sx_85b08cf278_c = stylex.props(sx_85b08cf278.s).className;",
+    'const sx_18815d1848 = stylex.create({ s: {"color": "var(--gray-12)", "fontFamily": "var(--default-font-family)", "fontWeight": "var(--font-weight-regular)", "fontStyle": "normal", "textAlign": "start", "display": "flex", "flexDirection": "column", "boxSizing": "border-box", "padding": "var(--rx-list-padding)", "overflowY": "auto", "outlineStyle": {"default": "none", ":focus-within": "solid"}, "outlineWidth": {"default": "medium", ":focus-within": "2px"}, "outlineOffset": {"default": "0", ":focus-within": "-1px"}, "outlineColor": {":focus-within": "var(--focus-8)"}, "scrollbarWidth": "thin", "scrollbarColor": "var(--gray-a8) transparent", "--rx-list-selected": "var(--accent-a3)", "--rx-list-selected-color": "var(--accent-12)", "--rx-list-padding": "var(--space-2)", "--rx-list-item-height": "var(--space-6)", "--rx-list-item-indent": "var(--space-5)", "--rx-list-separator-margin-right": "var(--space-3)", "borderTopLeftRadius": "var(--radius-4)", "borderTopRightRadius": "var(--radius-4)", "borderBottomRightRadius": "var(--radius-4)", "borderBottomLeftRadius": "var(--radius-4)", "--rx-list-font-size": "var(--font-size-2)", "--rx-list-line-height": "var(--line-height-2)", "--rx-list-letter-spacing": "var(--letter-spacing-2)", "--rx-list-label-font-size": "var(--font-size-2)", "--rx-list-label-letter-spacing": "var(--letter-spacing-2)", "--rx-list-item-radius": "var(--radius-2)", "--rx-list-check-size": "calc(10px * var(--scaling))", "backgroundColor": "var(--color-surface)", "boxShadow": "inset 0 0 0 1px var(--gray-a7)", "--rx-list-highlight": "var(--accent-9)", "--rx-list-highlight-color": "var(--accent-contrast)", "--rx-list-highlight-secondary": "var(--accent-contrast)"} });',
+    "const sx_18815d1848_c = stylex.props(sx_18815d1848.s).className;",
+    'const sx_fe4b01f5a3 = stylex.create({ s: {"display": "flex", "flexDirection": "column", "outlineStyle": "none"} });',
+    "const sx_fe4b01f5a3_c = stylex.props(sx_fe4b01f5a3.s).className;",
+    'const sx_3950aec0bf = stylex.create({ s: {"display": "inline-flex", "alignItems": "center", "justifyContent": "center", "flexShrink": 0, "width": "1.25em", "height": "1.25em", "color": "var(--gray-a11)", "visibility": {"default": "hidden", "[data-branch]": "visible"}, "transform": {"default": "none", "[data-expanded]": "rotate(90deg)"}, "transitionProperty": "transform", "transitionDuration": {"default": "0s", "@media (prefers-reduced-motion: no-preference)": "150ms"}} });',
+    "const sx_3950aec0bf_c = stylex.props(sx_3950aec0bf.s).className;",
+    'const sx_64906054d6 = stylex.create({ s: {"width": "1em", "height": "1em"} });',
+    "const sx_64906054d6_c = stylex.props(sx_64906054d6.s).className;",
+    'const sx_bc965078b6 = stylex.create({ s: {"display": "inline-flex", "alignItems": "center", "justifyContent": "center", "flexShrink": 0, "boxSizing": "border-box", "width": "calc(var(--space-4) * 0.9)", "height": "calc(var(--space-4) * 0.9)", "borderTopLeftRadius": "var(--radius-1)", "borderTopRightRadius": "var(--radius-1)", "borderBottomRightRadius": "var(--radius-1)", "borderBottomLeftRadius": "var(--radius-1)", "backgroundColor": {"default": "var(--color-surface)", "[data-checked]": "var(--accent-9)", "[data-indeterminate]": "var(--accent-9)"}, "boxShadow": {"default": "inset 0 0 0 1px var(--gray-a7)", "[data-checked]": "none", "[data-indeterminate]": "none"}, "color": "var(--accent-contrast)"} });',
+    "const sx_bc965078b6_c = stylex.props(sx_bc965078b6.s).className;",
+    'const sx_0f73559f24 = stylex.create({ s: {"width": "70%", "height": "70%", "display": {"default": "none", ":is([data-checked] > *)": "block"}} });',
+    "const sx_0f73559f24_c = stylex.props(sx_0f73559f24.s).className;",
+    'const sx_f69446dec3 = stylex.create({ s: {"width": "70%", "height": "70%", "display": {"default": "none", ":is([data-indeterminate] > *)": "block"}} });',
+    "const sx_f69446dec3_c = stylex.props(sx_f69446dec3.s).className;",
+    'const sx_11101172bb = stylex.create({ s: {"display": "flex", "alignItems": "center", "height": "var(--rx-list-item-height)", "paddingLeft": "calc(var(--space-1) + (var(--tree-level, 1) - 1) * var(--rx-tree-indent))", "paddingRight": "var(--space-2)", "userSelect": "none", "fontSize": "var(--rx-list-font-size)", "lineHeight": "var(--rx-list-line-height)", "letterSpacing": "var(--rx-list-letter-spacing)", "rowGap": "var(--space-1)", "columnGap": "var(--space-1)", "borderRadius": "var(--rx-list-item-radius)", "cursor": {"default": "var(--cursor-menu-item)", "[data-disabled]": "default"}, "color": {"default": "inherit", "[data-selected]": "var(--rx-tree-selected-color)", "[data-disabled]": "var(--gray-a8)"}, "backgroundColor": {"default": "transparent", "@media (hover: hover)": {":hover": "var(--gray-a3)"}, "[data-selected]": "var(--rx-tree-selected)"}, "fontWeight": {"default": "inherit", "[data-current]": "var(--font-weight-medium)"}, "outlineStyle": {"default": "none", ":is(:focus-visible > *)": "solid"}, "outlineWidth": {"default": "medium", ":is(:focus-visible > *)": "2px"}, "outlineColor": {"default": "currentcolor", ":is(:focus-visible > *)": "var(--focus-8)"}, "outlineOffset": {"default": "0", ":is(:focus-visible > *)": "-2px"}, "opacity": {"default": 1, "[data-loading]": 0.6}} });',
+    "const sx_11101172bb_c = stylex.props(sx_11101172bb.s).className;",
+    'const sx_9cfc0d1672 = stylex.create({ s: {"display": "flex", "flexDirection": "column"} });',
+    "const sx_9cfc0d1672_c = stylex.props(sx_9cfc0d1672.s).className;",
+    'const sx_9bc66b2c3a = stylex.create({ s: {"color": "var(--gray-12)", "fontFamily": "var(--default-font-family)", "fontWeight": "var(--font-weight-regular)", "fontStyle": "normal", "textAlign": "start", "display": "flex", "flexDirection": "column", "boxSizing": "border-box", "outlineStyle": "none", "--rx-list-padding": "var(--space-2)", "--rx-list-item-height": "var(--space-6)", "--rx-list-item-indent": "var(--space-5)", "--rx-list-separator-margin-right": "var(--space-3)", "borderTopLeftRadius": "0", "borderTopRightRadius": "0", "borderBottomRightRadius": "0", "borderBottomLeftRadius": "0", "--rx-list-font-size": "var(--font-size-2)", "--rx-list-line-height": "var(--line-height-2)", "--rx-list-letter-spacing": "var(--letter-spacing-2)", "--rx-list-label-font-size": "var(--font-size-2)", "--rx-list-label-letter-spacing": "var(--letter-spacing-2)", "--rx-list-item-radius": "var(--radius-2)", "--rx-list-check-size": "calc(10px * var(--scaling))", "--rx-tree-indent": "var(--space-4)", "--rx-tree-selected": "var(--accent-a4)", "--rx-tree-selected-color": "var(--accent-a11)"} });',
+    "const sx_9bc66b2c3a_c = stylex.props(sx_9bc66b2c3a.s).className;",
+    'const sx_df424457f1 = stylex.create({ s: {"display": "flex", "alignItems": "center", "height": "var(--rx-list-item-height)", "paddingLeft": "var(--rx-list-item-indent)", "paddingRight": "var(--rx-list-item-indent)", "userSelect": "none", "fontSize": "var(--rx-list-font-size)", "lineHeight": "var(--rx-list-line-height)", "letterSpacing": "var(--rx-list-letter-spacing)", "position": "relative", "boxSizing": "border-box", "outlineStyle": "none", "scrollMarginTop": "var(--rx-list-padding)", "scrollMarginBottom": "var(--rx-list-padding)", "borderRadius": "var(--rx-list-item-radius)", "cursor": {"default": "var(--cursor-menu-item)", "[data-disabled]": "default"}, "color": {"default": "inherit", "[data-selected]": "var(--rx-list-selected-color, inherit)", "[data-highlighted]": "var(--rx-list-highlight-color, inherit)", "[data-disabled]": "var(--gray-a8)"}, "backgroundColor": {"[data-selected]": "var(--rx-list-selected, transparent)", "[data-highlighted]": "var(--rx-list-highlight)"}, "rowGap": "var(--space-2)", "columnGap": "var(--space-2)"} });',
+    "const sx_df424457f1_c = stylex.props(sx_df424457f1.s).className;",
+    'const sx_df2de0cf46 = stylex.create({ s: {"position": "absolute", "left": "0", "top": "0", "bottom": "0", "width": "var(--rx-list-item-indent)", "display": "inline-flex", "alignItems": "center", "justifyContent": "center"} });',
+    "const sx_df2de0cf46_c = stylex.props(sx_df2de0cf46.s).className;",
+    'const sx_0dcc9e2ebf = stylex.create({ s: {"width": "var(--rx-list-check-size)", "height": "var(--rx-list-check-size)", "display": {"default": "block", ":is([aria-checked] > * > *)": "none", ":is([aria-checked=\'true\'] > * > *)": "block"}} });',
+    "const sx_0dcc9e2ebf_c = stylex.props(sx_0dcc9e2ebf.s).className;",
+    'const sx_7ac9535936 = stylex.create({ s: {"backgroundColor": "transparent", "color": "inherit", "fontWeight": "var(--font-weight-bold)", "textDecorationLine": "underline", "textDecorationThickness": "1px", "textUnderlineOffset": "2px"} });',
+    "const sx_7ac9535936_c = stylex.props(sx_7ac9535936.s).className;",
+    'const sx_d506e70f4a = stylex.create({ s: {"flexGrow": 1, "minWidth": "0", "overflowX": "hidden", "overflowY": "hidden", "textOverflow": "ellipsis", "whiteSpace": "nowrap"} });',
+    "const sx_d506e70f4a_c = stylex.props(sx_d506e70f4a.s).className;",
+]
+
 # The declarations of its elements that read state, which the compiler moves
 # into a module of their own: a custom property for the width, and the class
 # names of each value of the variant.
@@ -340,11 +592,451 @@ SWEEP_HARNESS = JS_SRC.parent / "tests" / "harness"
 SWEEP_SCRIPTS = "/__reflex_ui_sweep__/"
 
 
+# What the pages of the navigation components declare for their components
+# bound to state.
+NAVIGATION_MEMO_DECLARATIONS = [
+    (
+        'const sx_fff93c14f3 = stylex.create({ s: {"boxSizing": "border-box", "fo'
+        'ntFamily": "var(--default-font-family)", "color": "var(--gray-12)", "fon'
+        'tSize": "var(--font-size-2)", "lineHeight": "var(--line-height-2)", "let'
+        'terSpacing": "var(--letter-spacing-2)", "--collapsible-padding-y": "var('
+        '--space-2)", "--collapsible-padding-x": "var(--space-3)", "borderTopWidt'
+        'h": "1px", "borderRightWidth": "1px", "borderBottomWidth": "1px", "borde'
+        'rLeftWidth": "1px", "borderTopStyle": "solid", "borderRightStyle": "soli'
+        'd", "borderBottomStyle": "solid", "borderLeftStyle": "solid", "borderTop'
+        'Color": "var(--gray-a6)", "borderRightColor": "var(--gray-a6)", "borderB'
+        'ottomColor": "var(--gray-a6)", "borderLeftColor": "var(--gray-a6)", "bor'
+        'derTopLeftRadius": "var(--radius-3)", "borderTopRightRadius": "var(--rad'
+        'ius-3)", "borderBottomRightRadius": "var(--radius-3)", "borderBottomLeft'
+        'Radius": "var(--radius-3)", "backgroundColor": "var(--gray-surface)", "o'
+        'verflowX": "hidden", "overflowY": "hidden"} });'
+    ),
+    "const sx_fff93c14f3_c = stylex.props(sx_fff93c14f3.s).className;",
+    (
+        'const sx_46e53a796c = stylex.create({ s: {"position": "relative", "boxSi'
+        'zing": "border-box", "fontFamily": "var(--default-font-family)", "color"'
+        ': "var(--gray-12)", "fontSize": "var(--font-size-2)", "lineHeight": "var'
+        '(--line-height-2)", "letterSpacing": "var(--letter-spacing-2)", "--navig'
+        'ation-menu-item-height": "var(--space-6)", "--navigation-menu-item-paddi'
+        'ng": "var(--space-3)", "--navigation-menu-item-radius": "var(--radius-2)'
+        '", "--navigation-menu-panel-padding": "var(--space-3)", "--navigation-me'
+        'nu-panel-radius": "var(--radius-4)"} });'
+    ),
+    "const sx_46e53a796c_c = stylex.props(sx_46e53a796c.s).className;",
+    (
+        'const sx_875815e72f = stylex.create({ s: {"marginTop": "0", "marginRight'
+        '": "0", "marginBottom": "0", "marginLeft": "0", "paddingTop": "var(--spa'
+        'ce-1)", "paddingRight": "var(--space-2)", "paddingBottom": "var(--space-'
+        '1)", "paddingLeft": "var(--space-2)", "borderTopWidth": "0", "borderRigh'
+        'tWidth": "0", "borderBottomWidth": "0", "borderLeftWidth": "0", "borderT'
+        'opStyle": "none", "borderRightStyle": "none", "borderBottomStyle": "none'
+        '", "borderLeftStyle": "none", "backgroundColor": {"default": "transparen'
+        't", "@media (hover: hover)": {":hover:not(:active)": "var(--accent-a3)"}'
+        ', ":is([data-state=\'open\'], [data-open])": "var(--accent-a3)", ":active:'
+        'not(:is([data-state=\'open\'], [data-open]))": "var(--accent-a4)", "[data-'
+        'disabled]": "transparent"}, "backgroundImage": "none", "appearance": "no'
+        'ne", "boxSizing": "content-box", "fontSize": "var(--font-size-2)", "line'
+        'Height": "var(--line-height-2)", "letterSpacing": "var(--letter-spacing-'
+        '2)", "fontWeight": "normal", "textTransform": "inherit", "textIndent": "'
+        'initial", "textShadow": "inherit", "wordSpacing": "inherit", "cursor": {'
+        '"default": "inherit", ":where(button)": "var(--cursor-button)", ":any-li'
+        'nk": "var(--cursor-link)", "[data-disabled]": "var(--cursor-disabled)"},'
+        ' "outlineStyle": {"default": "none", ":focus-visible": "solid"}, "Webkit'
+        'TapHighlightColor": "transparent", "display": "inline-flex", "alignItems'
+        '": "center", "justifyContent": "center", "flexShrink": 0, "userSelect": '
+        '"none", "verticalAlign": "top", "fontFamily": "var(--default-font-family'
+        ')", "fontStyle": "normal", "textAlign": "center", "--spinner-opacity": {'
+        '"[data-disabled]": "1"}, "--base-button-classic-active-padding-top": "2p'
+        'x", "--base-button-height": "var(--space-6)", "borderRadius": "max(var(-'
+        '-radius-2), var(--radius-full))", "rowGap": "var(--space-1)", "columnGap'
+        '": "var(--space-1)", "color": {"default": "var(--accent-a11)", "[data-di'
+        'sabled]": "var(--gray-a8)"}, "outlineWidth": {":focus-visible": "2px"}, '
+        '"outlineColor": {":focus-visible": "var(--focus-8)"}, "outlineOffset": {'
+        '":focus-visible": "-1px"}, "height": "fit-content"} });'
+    ),
+    "const sx_875815e72f_c = stylex.props(sx_875815e72f.s).className;",
+    (
+        'const sx_9826122515 = stylex.create({ s: {"appearance": "none", "boxSizi'
+        'ng": "border-box", "marginTop": "0", "marginRight": "0", "marginBottom":'
+        ' "0", "marginLeft": "0", "height": "var(--toolbar-item-height)", "width"'
+        ': "9rem", "paddingTop": "0", "paddingBottom": "0", "paddingLeft": "var(-'
+        '-space-2)", "paddingRight": "var(--space-2)", "borderTopWidth": "0", "bo'
+        'rderRightWidth": "0", "borderBottomWidth": "0", "borderLeftWidth": "0", '
+        '"borderTopStyle": "none", "borderRightStyle": "none", "borderBottomStyle'
+        '": "none", "borderLeftStyle": "none", "borderTopLeftRadius": "var(--radi'
+        'us-2)", "borderTopRightRadius": "var(--radius-2)", "borderBottomRightRad'
+        'ius": "var(--radius-2)", "borderBottomLeftRadius": "var(--radius-2)", "f'
+        'ontFamily": "inherit", "fontSize": "var(--font-size-2)", "lineHeight": "'
+        'var(--line-height-2)", "letterSpacing": "var(--letter-spacing-2)", "colo'
+        'r": {"default": "var(--gray-12)", "[data-disabled]": "var(--gray-a11)", '
+        '"::placeholder": "var(--gray-a10)"}, "backgroundColor": {"default": "var'
+        '(--color-surface)", "[data-disabled]": "var(--gray-a2)"}, "boxShadow": "'
+        'inset 0 0 0 1px var(--gray-a7)", "cursor": {"default": "text", "[data-di'
+        'sabled]": "var(--cursor-disabled)"}, "outlineStyle": {"default": "none",'
+        ' ":focus-visible": "solid"}, "outlineWidth": {":focus-visible": "2px"}, '
+        '"outlineColor": {":focus-visible": "var(--focus-8)"}, "outlineOffset": {'
+        '":focus-visible": "-1px"}, "opacity": {"::placeholder": 1}} });'
+    ),
+    "const sx_9826122515_c = stylex.props(sx_9826122515.s).className;",
+    (
+        'const sx_fc81d4ff5f = stylex.create({ s: {"boxSizing": "border-box", "fo'
+        'ntFamily": "var(--default-font-family)", "fontSize": "var(--font-size-2)'
+        '", "lineHeight": "var(--line-height-2)", "letterSpacing": "var(--letter-'
+        'spacing-2)", "--pagination-item-height": "var(--space-6)", "--pagination'
+        '-item-padding": "var(--space-2)", "--pagination-item-radius": "max(var(-'
+        '-radius-2), var(--radius-full))", "--pagination-gap": "var(--space-1)", '
+        '"--pagination-current-color": "var(--accent-a11)", "--pagination-current'
+        '-background": "var(--accent-a3)", "--pagination-current-hover": "var(--a'
+        'ccent-a4)", "--pagination-current-shadow": "none"} });'
+    ),
+    "const sx_fc81d4ff5f_c = stylex.props(sx_fc81d4ff5f.s).className;",
+    (
+        'const sx_5c93cdaf19 = stylex.create({ s: {"display": "flex", "alignItems'
+        '": "center", "rowGap": "var(--space-2)", "columnGap": "var(--space-2)", '
+        '"height": "var(--base-menu-item-height)", "paddingLeft": "var(--base-men'
+        'u-item-padding-left)", "paddingRight": "var(--base-menu-item-padding-rig'
+        'ht)", "boxSizing": "border-box", "position": "relative", "outlineStyle":'
+        ' "none", "outlineWidth": "medium", "outlineColor": "currentColor", "scro'
+        'llMarginTop": "var(--base-menu-content-padding)", "scrollMarginBottom": '
+        '"var(--base-menu-content-padding)", "userSelect": "none", "cursor": {"de'
+        'fault": "var(--cursor-menu-item)", "[aria-disabled=\'true\']": "default"},'
+        ' "pointerEvents": {"default": "auto", "[aria-disabled=\'true\']": "none"},'
+        ' "fontSize": "var(--rx-menu-font-size)", "lineHeight": "var(--rx-menu-li'
+        'ne-height)", "letterSpacing": "var(--rx-menu-letter-spacing)", "borderRa'
+        'dius": "var(--rx-menu-item-radius)", "color": {"[aria-disabled=\'true\']":'
+        ' "var(--gray-a8)"}, "--rx-menu-shortcut-color": {"default": "var(--gray-'
+        'a11)", "[data-highlighted]": "currentColor", "[aria-disabled=\'true\']": "'
+        'currentColor", "[data-open]": "currentColor"}, "--rx-menu-chevron-color"'
+        ': "var(--gray-12)", "--rx-menu-check": {"default": "none", "[aria-checke'
+        'd=\'true\']": "inline-flex"}, "backgroundColor": {"[data-highlighted]": "v'
+        'ar(--accent-a4)", ":not([data-highlighted])[data-open]": "var(--accent-a'
+        '3)"}} });'
+    ),
+    "const sx_5c93cdaf19_c = stylex.props(sx_5c93cdaf19.s).className;",
+    (
+        'const sx_06cbeb02a6 = stylex.create({ s: {"appearance": "none", "marginT'
+        'op": "0", "marginRight": "0", "marginBottom": "0", "marginLeft": "0", "b'
+        'orderTopWidth": "0", "borderRightWidth": "0", "borderBottomWidth": "0", '
+        '"borderLeftWidth": "0", "borderTopStyle": "none", "borderRightStyle": "n'
+        'one", "borderBottomStyle": "none", "borderLeftStyle": "none", "fontFamil'
+        'y": "var(--default-font-family)", "fontWeight": "var(--font-weight-regul'
+        'ar)", "color": {"default": "var(--gray-12)", ":disabled": "var(--gray-a1'
+        '1)", "::placeholder": "var(--gray-a10)"}, "boxSizing": "border-box", "wi'
+        'dth": "100%", "resize": "vertical", "borderTopLeftRadius": "var(--radius'
+        '-2)", "borderTopRightRadius": "var(--radius-2)", "borderBottomRightRadiu'
+        's": "var(--radius-2)", "borderBottomLeftRadius": "var(--radius-2)", "cur'
+        'sor": {"default": "text", ":disabled": "var(--cursor-disabled)"}, "outli'
+        'neStyle": {"default": "none", ":focus": "solid"}, "outlineWidth": {":foc'
+        'us": "2px"}, "outlineColor": {":focus": "var(--focus-8)"}, "outlineOffse'
+        't": {":focus": "-1px"}, "opacity": {"::placeholder": 1}, "fontSize": "va'
+        'r(--font-size-2)", "lineHeight": "var(--line-height-2)", "letterSpacing"'
+        ': "var(--letter-spacing-2)", "paddingTop": "var(--space-2)", "paddingBot'
+        'tom": "var(--space-2)", "paddingLeft": "var(--space-3)", "paddingRight":'
+        ' "var(--space-3)", "minHeight": "var(--space-9)", "backgroundColor": {"d'
+        'efault": "var(--color-surface)", ":disabled": "var(--gray-a2)"}, "boxSha'
+        'dow": "inset 0 0 0 1px var(--gray-a7)"} });'
+    ),
+    "const sx_06cbeb02a6_c = stylex.props(sx_06cbeb02a6.s).className;",
+    (
+        'const sx_93817127a5 = stylex.create({ s: {"boxSizing": "border-box", "wi'
+        'dth": "100%", "height": "120px", "fontFamily": "var(--default-font-famil'
+        'y)", "color": "var(--gray-12)", "borderTopWidth": "1px", "borderRightWid'
+        'th": "1px", "borderBottomWidth": "1px", "borderLeftWidth": "1px", "borde'
+        'rTopStyle": "solid", "borderRightStyle": "solid", "borderBottomStyle": "'
+        'solid", "borderLeftStyle": "solid", "borderTopColor": "var(--gray-a6)", '
+        '"borderRightColor": "var(--gray-a6)", "borderBottomColor": "var(--gray-a'
+        '6)", "borderLeftColor": "var(--gray-a6)", "borderTopLeftRadius": "var(--'
+        'radius-3)", "borderTopRightRadius": "var(--radius-3)", "borderBottomRigh'
+        'tRadius": "var(--radius-3)", "borderBottomLeftRadius": "var(--radius-3)"'
+        ', "backgroundColor": "var(--color-panel-solid)", "overflowX": "hidden", '
+        '"overflowY": "hidden"} });'
+    ),
+    "const sx_93817127a5_c = stylex.props(sx_93817127a5.s).className;",
+    (
+        'const sx_d006e7c59d = stylex.create({ s: {"boxSizing": "border-box", "po'
+        'sition": "relative", "display": "flex", "flexDirection": "column", "rowG'
+        'ap": "var(--space-3)", "columnGap": "var(--space-3)", "minWidth": "0", "'
+        'fontFamily": "var(--default-font-family)", "color": "var(--gray-12)", "-'
+        '-carousel-gap": "var(--space-3)", "width": "300px"} });'
+    ),
+    "const sx_d006e7c59d_c = stylex.props(sx_d006e7c59d.s).className;",
+    (
+        'const sx_811f932be8 = stylex.create({ s: {"boxSizing": "border-box", "di'
+        'splay": "flex", "flexDirection": "column", "alignItems": "flex-start", "'
+        'rowGap": "var(--space-3)", "columnGap": "var(--space-3)", "width": "320p'
+        'x", "fontFamily": "var(--default-font-family)", "color": "var(--gray-12)'
+        '"} });'
+    ),
+    "const sx_811f932be8_c = stylex.props(sx_811f932be8.s).className;",
+    (
+        'const sx_64d484eb86 = stylex.create({ s: {"boxSizing": "border-box", "po'
+        'sition": "relative", "display": "grid", "gridTemplateColumns": {"default'
+        '": "var(--timeline-marker-size) minmax(0, 1fr)", "[data-orientation=\'hor'
+        'izontal\']": "minmax(0, 1fr)"}, "alignContent": "start", "columnGap": "va'
+        'r(--space-3)", "rowGap": {"default": "0", "[data-orientation=\'horizontal'
+        '\']": "var(--space-1)"}, "paddingBottom": {"default": "var(--timeline-gap'
+        ')", "[data-orientation=\'horizontal\']": "0"}, "paddingRight": {"[data-ori'
+        'entation=\'horizontal\']": "var(--timeline-gap)"}, "borderTopLeftRadius": '
+        '"var(--radius-2)", "borderTopRightRadius": "var(--radius-2)", "borderBot'
+        'tomRightRadius": "var(--radius-2)", "borderBottomLeftRadius": "var(--rad'
+        'ius-2)", "outlineStyle": {"default": "none", ":focus-visible": "solid"},'
+        ' "outlineWidth": {":focus-visible": "2px"}, "outlineColor": {":focus-vis'
+        'ible": "var(--focus-8)"}, "outlineOffset": {":focus-visible": "2px"}, "-'
+        '-rx-timeline-connector": {"default": "block", "[data-last]": "none", ":l'
+        'ast-child": "none"}} });'
+    ),
+    "const sx_64d484eb86_c = stylex.props(sx_64d484eb86.s).className;",
+    (
+        'const sx_dcb24fd0d3 = stylex.create({ s: {"boxSizing": "border-box", "gr'
+        'idColumn": "1", "gridRow": {"default": "1 / span 3", "[data-orientation='
+        '\'horizontal\']": "1"}, "display": "flex", "alignItems": "center", "justif'
+        'yContent": "center", "width": "var(--timeline-marker-size)", "height": "'
+        'var(--timeline-marker-size)", "marginTop": {"default": "calc((var(--time'
+        'line-title-line-height) - var(--timeline-marker-size)) / 2)", "[data-ori'
+        'entation=\'horizontal\']": "0"}, "borderTopWidth": "2px", "borderRightWidt'
+        'h": "2px", "borderBottomWidth": "2px", "borderLeftWidth": "2px", "border'
+        'TopStyle": "solid", "borderRightStyle": "solid", "borderBottomStyle": "s'
+        'olid", "borderLeftStyle": "solid", "borderTopLeftRadius": "9999px", "bor'
+        'derTopRightRadius": "9999px", "borderBottomRightRadius": "9999px", "bord'
+        'erBottomLeftRadius": "9999px", "fontSize": "calc(var(--timeline-marker-s'
+        'ize) * 0.6)", "lineHeight": "1", "position": "relative", "zIndex": 1, "b'
+        'ackgroundColor": {"default": "var(--rx-timeline-marker-fill)", "[data-co'
+        'mplete]": "var(--rx-timeline-marker-done-fill)", "[data-current]": "var('
+        '--rx-timeline-marker-now-fill)"}, "borderColor": {"default": "var(--rx-t'
+        'imeline-marker-edge)", "[data-complete]": "var(--rx-timeline-marker-done'
+        '-edge)", "[data-current]": "var(--rx-timeline-marker-now-edge)"}, "color'
+        '": {"default": "var(--rx-timeline-marker-ink)", "[data-complete]": "var('
+        '--rx-timeline-marker-done-ink)", "[data-current]": "var(--rx-timeline-ma'
+        'rker-now-ink)"}, "boxShadow": {"default": "none", "[data-current]": "0 0'
+        ' 0 3px var(--accent-a4)"}} });'
+    ),
+    "const sx_dcb24fd0d3_c = stylex.props(sx_dcb24fd0d3.s).className;",
+    (
+        'const sx_39cbd49437 = stylex.create({ s: {"display": "var(--rx-timeline-'
+        'connector)", "position": "absolute", "boxSizing": "border-box", "backgro'
+        'undColor": {"default": "var(--gray-a6)", "[data-complete]": "var(--accen'
+        't-9)"}, "top": {"default": "calc(var(--timeline-marker-size) + var(--spa'
+        'ce-1))", "[data-orientation=\'horizontal\']": "calc(var(--timeline-marker-'
+        'size) / 2 - 1px)"}, "bottom": {"default": "var(--space-1)", "[data-orien'
+        'tation=\'horizontal\']": "auto"}, "insetInlineStart": {"default": "calc(va'
+        'r(--timeline-marker-size) / 2 - 1px)", "[data-orientation=\'horizontal\']"'
+        ': "calc(var(--timeline-marker-size) + var(--space-1))"}, "insetInlineEnd'
+        '": {"default": "auto", "[data-orientation=\'horizontal\']": "var(--space-1'
+        ')"}, "width": {"default": "2px", "[data-orientation=\'horizontal\']": "aut'
+        'o"}, "height": {"default": "auto", "[data-orientation=\'horizontal\']": "2'
+        'px"}, "borderTopLeftRadius": "9999px", "borderTopRightRadius": "9999px",'
+        ' "borderBottomRightRadius": "9999px", "borderBottomLeftRadius": "9999px"'
+        "} });"
+    ),
+    "const sx_39cbd49437_c = stylex.props(sx_39cbd49437.s).className;",
+    (
+        'const sx_98e303aa72 = stylex.create({ s: {"boxSizing": "border-box", "gr'
+        'idColumn": {"default": "2", "[data-orientation=\'horizontal\']": "1"}, "ma'
+        'rginTop": "0", "marginRight": "0", "marginBottom": "0", "marginLeft": "0'
+        '", "fontSize": "var(--timeline-title-font-size)", "lineHeight": "var(--t'
+        'imeline-title-line-height)", "fontWeight": "var(--font-weight-medium)", '
+        '"color": "var(--gray-12)"} });'
+    ),
+    "const sx_98e303aa72_c = stylex.props(sx_98e303aa72.s).className;",
+    (
+        'const sx_9f01210e99 = stylex.create({ s: {"boxSizing": "border-box", "gr'
+        'idColumn": {"default": "2", "[data-orientation=\'horizontal\']": "1"}, "ma'
+        'rginTop": "0", "marginRight": "0", "marginBottom": "0", "marginLeft": "0'
+        '", "fontSize": "var(--timeline-text-font-size)", "lineHeight": "var(--ti'
+        'meline-text-line-height)", "display": "block", "color": "var(--gray-a11)'
+        '", "fontVariantNumeric": "tabular-nums"} });'
+    ),
+    "const sx_9f01210e99_c = stylex.props(sx_9f01210e99.s).className;",
+    (
+        'const sx_c9cb041e94 = stylex.create({ s: {"boxSizing": "border-box", "gr'
+        'idColumn": {"default": "2", "[data-orientation=\'horizontal\']": "1"}, "ma'
+        'rginTop": "var(--space-1)", "marginRight": "0", "marginBottom": "0", "ma'
+        'rginLeft": "0", "fontSize": "var(--timeline-text-font-size)", "lineHeigh'
+        't": "var(--timeline-text-line-height)", "color": "var(--gray-a11)"} });'
+    ),
+    "const sx_c9cb041e94_c = stylex.props(sx_c9cb041e94.s).className;",
+    (
+        'const sx_eda56bdb2e = stylex.create({ s: {"boxSizing": "border-box", "di'
+        'splay": "grid", "gridTemplateColumns": "minmax(max-content, 12rem) minma'
+        'x(8rem, 1fr)", "position": "relative", "overflowX": "hidden", "overflowY'
+        '": "hidden", "fontFamily": "var(--default-font-family)", "color": "var(-'
+        '-gray-12)", "fontSize": "var(--font-size-2)", "lineHeight": "var(--line-'
+        'height-2)", "letterSpacing": "var(--letter-spacing-2)", "--waterfall-cel'
+        'l-padding-x": "var(--space-3)", "--waterfall-cell-padding-y": "var(--spa'
+        'ce-2)", "--waterfall-row-height": "36px", "--waterfall-bar-inset": "9px"'
+        ', "--waterfall-indent": "var(--space-4)", "borderTopWidth": "1px", "bord'
+        'erRightWidth": "1px", "borderBottomWidth": "1px", "borderLeftWidth": "1p'
+        'x", "borderTopStyle": "solid", "borderRightStyle": "solid", "borderBotto'
+        'mStyle": "solid", "borderLeftStyle": "solid", "borderColor": "color-mix('
+        'in oklab, var(--gray-a5), var(--gray-6))", "borderTopLeftRadius": "var(-'
+        '-radius-4)", "borderTopRightRadius": "var(--radius-4)", "borderBottomRig'
+        'htRadius": "var(--radius-4)", "borderBottomLeftRadius": "var(--radius-4)'
+        '", "backgroundColor": "var(--color-panel)", "backgroundClip": "padding-b'
+        'ox", "--rx-waterfall-header-background": "var(--gray-a2)"} });'
+    ),
+    "const sx_eda56bdb2e_c = stylex.props(sx_eda56bdb2e.s).className;",
+]
+
+# What the page of the dates and times declares for its components bound to
+# state.
+DATES_MEMO_DECLARATIONS = [
+    (
+        'const sx_acdfdbaa84 = stylex.create({ s: {"display": "inline-flex", "fle'
+        'xDirection": "column", "gap": "var(--rx-calendar-gap)", "boxSizing": "bo'
+        'rder-box", "fontFamily": "var(--default-font-family)", "fontWeight": "va'
+        'r(--font-weight-regular)", "fontStyle": "normal", "color": "var(--gray-1'
+        '2)", "userSelect": "none", "WebkitTapHighlightColor": "transparent", "--'
+        'rx-calendar-cell-size": "var(--space-6)", "--rx-calendar-day-radius": "m'
+        'ax(var(--radius-2), var(--radius-full))", "--rx-calendar-gap": "var(--sp'
+        'ace-3)", "--rx-calendar-weekday-font-size": "var(--font-size-1)", "fontS'
+        'ize": "var(--font-size-2)", "lineHeight": "var(--line-height-2)", "lette'
+        'rSpacing": "var(--letter-spacing-2)", "--rx-calendar-selected-background'
+        '": "var(--accent-9)", "--rx-calendar-selected-hover-background": "var(--'
+        'accent-10)", "--rx-calendar-selected-color": "var(--accent-contrast)", "'
+        '--rx-calendar-range-background": "var(--accent-a3)", "--rx-calendar-rang'
+        'e-color": "var(--accent-a11)"} });'
+    ),
+    "const sx_acdfdbaa84_c = stylex.props(sx_acdfdbaa84.s).className;",
+    (
+        'const sx_4b4ba4aacb = stylex.create({ s: {"display": "inline-flex", "fle'
+        'xDirection": "column", "gap": "var(--rx-calendar-gap)", "boxSizing": "bo'
+        'rder-box", "fontFamily": "var(--default-font-family)", "fontWeight": "va'
+        'r(--font-weight-regular)", "fontStyle": "normal", "color": "var(--gray-1'
+        '2)", "userSelect": "none", "WebkitTapHighlightColor": "transparent", "--'
+        'rx-calendar-cell-size": "var(--space-5)", "--rx-calendar-day-radius": "m'
+        'ax(var(--radius-1), var(--radius-full))", "--rx-calendar-gap": "var(--sp'
+        'ace-2)", "--rx-calendar-weekday-font-size": "var(--font-size-1)", "fontS'
+        'ize": "var(--font-size-1)", "lineHeight": "var(--line-height-1)", "lette'
+        'rSpacing": "var(--letter-spacing-1)", "--rx-calendar-selected-background'
+        '": "var(--accent-9)", "--rx-calendar-selected-hover-background": "var(--'
+        'accent-10)", "--rx-calendar-selected-color": "var(--accent-contrast)", "'
+        '--rx-calendar-range-background": "var(--accent-a3)", "--rx-calendar-rang'
+        'e-color": "var(--accent-a11)"} });'
+    ),
+    "const sx_4b4ba4aacb_c = stylex.props(sx_4b4ba4aacb.s).className;",
+    (
+        'const sx_c81cadab59 = stylex.create({ s: {"display": "inline-flex", "fle'
+        'xDirection": "column", "gap": "var(--rx-calendar-gap)", "boxSizing": "bo'
+        'rder-box", "fontFamily": "var(--default-font-family)", "fontWeight": "va'
+        'r(--font-weight-regular)", "fontStyle": "normal", "color": "var(--gray-1'
+        '2)", "userSelect": "none", "WebkitTapHighlightColor": "transparent", "--'
+        'rx-calendar-cell-size": "var(--space-6)", "--rx-calendar-day-radius": "m'
+        'ax(var(--radius-2), var(--radius-full))", "--rx-calendar-gap": "var(--sp'
+        'ace-3)", "--rx-calendar-weekday-font-size": "var(--font-size-1)", "fontS'
+        'ize": "var(--font-size-2)", "lineHeight": "var(--line-height-2)", "lette'
+        'rSpacing": "var(--letter-spacing-2)", "--rx-calendar-selected-background'
+        '": "var(--accent-a5)", "--rx-calendar-selected-hover-background": "var(-'
+        '-accent-a6)", "--rx-calendar-selected-color": "var(--accent-a12)", "--rx'
+        '-calendar-range-background": "var(--accent-a3)", "--rx-calendar-range-co'
+        'lor": "var(--accent-a11)"} });'
+    ),
+    "const sx_c81cadab59_c = stylex.props(sx_c81cadab59.s).className;",
+    (
+        'const sx_4c3a00b2af = stylex.create({ s: {"display": "inline-flex", "fle'
+        'xDirection": "column", "rowGap": "var(--space-1)", "columnGap": "var(--s'
+        'pace-1)", "boxSizing": "border-box", "fontFamily": "var(--default-font-f'
+        'amily)", "fontWeight": "var(--font-weight-regular)", "fontStyle": "norma'
+        'l", "color": "var(--gray-12)", "userSelect": "auto", "WebkitTapHighlight'
+        'Color": "transparent", "--rx-calendar-selected-background": "var(--accen'
+        't-9)", "--rx-calendar-selected-hover-background": "var(--accent-10)", "-'
+        '-rx-calendar-selected-color": "var(--accent-contrast)", "--rx-calendar-r'
+        'ange-background": "var(--accent-a3)", "--rx-calendar-range-color": "var('
+        '--accent-a11)", "--rx-calendar-cell-size": "var(--space-6)", "--rx-calen'
+        'dar-day-radius": "max(var(--radius-2), var(--radius-full))", "--rx-calen'
+        'dar-gap": "var(--space-3)", "--rx-calendar-weekday-font-size": "var(--fo'
+        'nt-size-1)", "fontSize": "var(--font-size-2)", "lineHeight": "var(--line'
+        '-height-2)", "letterSpacing": "var(--letter-spacing-2)"} });'
+    ),
+    "const sx_4c3a00b2af_c = stylex.props(sx_4c3a00b2af.s).className;",
+    (
+        'const sx_7396ce3201 = stylex.create({ s: {"appearance": "none", "marginT'
+        'op": "0", "marginRight": "0", "marginBottom": "0", "marginLeft": "0", "b'
+        'orderTopWidth": "0", "borderRightWidth": "0", "borderBottomWidth": "0", '
+        '"borderLeftWidth": "0", "borderTopStyle": "none", "borderRightStyle": "n'
+        'one", "borderBottomStyle": "none", "borderLeftStyle": "none", "backgroun'
+        'dColor": {"default": "transparent", ":focus:not([data-type=\'literal\'])":'
+        ' "var(--text-field-selection-color)", "::selection": "transparent"}, "ba'
+        'ckgroundImage": "none", "boxSizing": "content-box", "color": {"default":'
+        ' "inherit", "[data-type=\'literal\']": "var(--gray-a10)", ":is([data-empty'
+        ']:not([data-type=\'literal\']))": "var(--gray-a10)", ":is([data-disabled],'
+        ' [data-readonly])": "var(--gray-a11)", "::placeholder": "var(--gray-a10)'
+        '"}, "fontFamily": "inherit", "fontSize": "inherit", "fontWeight": "norma'
+        'l", "fontStyle": "normal", "lineHeight": "inherit", "letterSpacing": "in'
+        'herit", "textTransform": "inherit", "wordSpacing": "inherit", "outlineSt'
+        'yle": "none", "outlineWidth": "medium", "outlineColor": "currentcolor", '
+        '"outlineOffset": "0", "whiteSpace": "pre", "WebkitTapHighlightColor": "t'
+        'ransparent", "width": {"default": "2ch", "[data-type=\'year\']": "4ch", "['
+        'data-type=\'dayPeriod\']": "3ch", "[data-type=\'literal\']": "auto"}, "paddi'
+        'ngTop": "0", "paddingBottom": "0", "paddingLeft": {"default": "1px", "[d'
+        'ata-type=\'literal\']": "0"}, "paddingRight": {"default": "1px", "[data-ty'
+        'pe=\'literal\']": "0"}, "textAlign": "center", "fontVariantNumeric": "tabu'
+        'lar-nums", "borderTopLeftRadius": "var(--radius-1)", "borderTopRightRadi'
+        'us": "var(--radius-1)", "borderBottomRightRadius": "var(--radius-1)", "b'
+        'orderBottomLeftRadius": "var(--radius-1)", "caretColor": "transparent", '
+        '"cursor": {"default": "text", "[data-type=\'literal\']": "default", "[data'
+        '-disabled]": "var(--cursor-disabled)"}, "opacity": {"::placeholder": 1}}'
+        " });"
+    ),
+    "const sx_7396ce3201_c = stylex.props(sx_7396ce3201.s).className;",
+    (
+        'const sx_c6952eb378 = stylex.create({ s: {"display": "inline-flex", "ali'
+        'gnItems": "center", "fontFamily": "var(--default-font-family)", "fontWei'
+        'ght": "var(--font-weight-regular)", "fontStyle": "normal", "textAlign": '
+        '"start", "boxSizing": "border-box", "height": "var(--text-field-height)"'
+        ', "padding": "var(--text-field-border-width)", "borderRadius": "var(--te'
+        'xt-field-border-radius)", "outlineWidth": {":has(> :is(input, textarea):'
+        'focus)": "2px"}, "outlineStyle": {":has(> :is(input, textarea):focus)": '
+        '"solid"}, "outlineColor": {":has(> :is(input, textarea):focus)": "var(--'
+        'text-field-focus-color)"}, "outlineOffset": {":has(> :is(input, textarea'
+        '):focus)": "-1px"}, "backgroundColor": {"default": "var(--color-surface)'
+        '", "::selection": "var(--text-field-selection-color)"}, "--rx-text-field'
+        '-indent": {"default": "var(--text-field-padding)", ":has(> [data-side=\'l'
+        'eft\'])": "0"}, "--rx-text-field-padding-left": {"default": "var(--text-f'
+        'ield-padding)", ":has(> [data-side=\'left\'])": "0"}, "--rx-text-field-pad'
+        'ding-right": {"default": "var(--text-field-padding)", ":has(> [data-side'
+        '=\'right\'])": "0"}, "--rx-text-field-radius-left": {"default": "calc(var('
+        '--text-field-border-radius) - var(--text-field-border-width))", ":has(> '
+        '[data-side=\'left\'])": "0"}, "--rx-text-field-radius-right": {"default": '
+        '"calc(var(--text-field-border-radius) - var(--text-field-border-width))"'
+        ', ":has(> [data-side=\'right\'])": "0"}, "--rx-text-field-slot-cursor": {"'
+        'default": "text", ":has(> :is(input, textarea):is(:disabled, :read-only)'
+        ':placeholder-shown)": "var(--cursor-disabled)"}, "paddingTop": "0", "pad'
+        'dingBottom": "0", "paddingLeft": "var(--text-field-padding)", "paddingRi'
+        'ght": "var(--text-field-padding)", "cursor": "text", "fontVariantNumeric'
+        '": "tabular-nums", "whiteSpace": "nowrap", "boxShadow": {"default": "ins'
+        'et 0 0 0 var(--text-field-border-width) var(--gray-a7)", ":has(> :is(inp'
+        'ut, textarea):is(:disabled, :read-only))": "inset 0 0 0 var(--text-field'
+        '-border-width) var(--gray-a6)", ":has(> :is(input, textarea):autofill:no'
+        't(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--focus-a5), inset'
+        ' 0 0 0 1px var(--gray-a5)", ":has(> :is(input, textarea)[aria-invalid=\'t'
+        'rue\']:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--red-a8)"'
+        '}, "--text-field-focus-color": {"default": "var(--focus-8)", ":has(> :is'
+        '(input, textarea):is(:disabled, :read-only))": "var(--gray-8)", ":has(> '
+        ":is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)"
+        '))": "var(--red-8)"}, "--text-field-height": "var(--space-6)", "--text-f'
+        'ield-padding": "calc(var(--space-2) - var(--text-field-border-width))", '
+        '"--text-field-border-radius": "max(var(--radius-2), var(--radius-full))"'
+        ', "--text-field-native-icon-size": "var(--space-4)", "fontSize": "var(--'
+        'font-size-2)", "letterSpacing": "var(--letter-spacing-2)", "--rx-text-fi'
+        'eld-slot-gap": "var(--space-2)", "--rx-text-field-slot-padding": "var(--'
+        'space-2)", "--text-field-selection-color": {"default": "var(--focus-a5)"'
+        ', ":has(> :is(input, textarea):is(:disabled, :read-only))": "var(--gray-'
+        'a5)"}, "--text-field-border-width": "1px", "color": "var(--gray-12)", "-'
+        '-rx-text-field-slot-color": "var(--gray-a11)", "backgroundImage": {":has'
+        '(> :is(input, textarea):is(:disabled, :read-only))": "linear-gradient(va'
+        'r(--gray-a2), var(--gray-a2))", ":has(> :is(input, textarea):autofill:no'
+        't(:is(:disabled, :read-only)))": "linear-gradient(var(--focus-a2), var(-'
+        '-focus-a2))"}, "backgroundClip": "content-box"} });'
+    ),
+    "const sx_c6952eb378_c = stylex.props(sx_c6952eb378.s).className;",
+]
+
+
 # What the page of the form controls declares for the components bound to
 # state: a text field, and the parts of a select.
 CONTROLS_MEMO_DECLARATIONS = [
     (
-        'const sx_ff3fb9d45c = stylex.create({ s: {"display": {"default": "flex",'
+        'const sx_629705dd3e = stylex.create({ s: {"display": {"default": "flex",'
         ' ":has(> input:is([hidden], [type=\'hidden\' i]))": "none"}, "alignItems":'
         ' "stretch", "fontFamily": "var(--default-font-family)", "fontWeight": "v'
         'ar(--font-weight-regular)", "fontStyle": "normal", "textAlign": "start",'
@@ -376,19 +1068,22 @@ CONTROLS_MEMO_DECLARATIONS = [
         ': "var(--focus-a5)", ":has(> :is(input, textarea):is(:disabled, :read-on'
         'ly))": "var(--gray-a5)"}, "--text-field-focus-color": {"default": "var(-'
         '-focus-8)", ":has(> :is(input, textarea):is(:disabled, :read-only))": "v'
-        'ar(--gray-8)"}, "--text-field-border-width": "1px", "color": "var(--gray'
-        '-12)", "--rx-text-field-slot-color": "var(--gray-a11)", "boxShadow": {"d'
-        'efault": "inset 0 0 0 var(--text-field-border-width) var(--gray-a7)", ":'
-        'has(> :is(input, textarea):is(:disabled, :read-only))": "inset 0 0 0 var'
-        '(--text-field-border-width) var(--gray-a6)", ":has(> :is(input, textarea'
-        '):autofill:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--foc'
-        'us-a5), inset 0 0 0 1px var(--gray-a5)"}, "backgroundImage": {":has(> :i'
-        's(input, textarea):is(:disabled, :read-only))": "linear-gradient(var(--g'
-        'ray-a2), var(--gray-a2))", ":has(> :is(input, textarea):autofill:not(:is'
-        '(:disabled, :read-only)))": "linear-gradient(var(--focus-a2), var(--focu'
-        's-a2))"}, "backgroundClip": "content-box"} });'
+        "ar(--gray-8)\", \":has(> :is(input, textarea)[aria-invalid='true']:not(:is"
+        '(:disabled, :read-only)))": "var(--red-8)"}, "--text-field-border-width"'
+        ': "1px", "color": "var(--gray-12)", "--rx-text-field-slot-color": "var(-'
+        '-gray-a11)", "boxShadow": {"default": "inset 0 0 0 var(--text-field-bord'
+        'er-width) var(--gray-a7)", ":has(> :is(input, textarea):is(:disabled, :r'
+        'ead-only))": "inset 0 0 0 var(--text-field-border-width) var(--gray-a6)"'
+        ', ":has(> :is(input, textarea):autofill:not(:is(:disabled, :read-only)))'
+        '": "inset 0 0 0 1px var(--focus-a5), inset 0 0 0 1px var(--gray-a5)", ":'
+        "has(> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read"
+        '-only)))": "inset 0 0 0 1px var(--red-a8)"}, "backgroundImage": {":has(>'
+        ' :is(input, textarea):is(:disabled, :read-only))": "linear-gradient(var('
+        '--gray-a2), var(--gray-a2))", ":has(> :is(input, textarea):autofill:not('
+        ':is(:disabled, :read-only)))": "linear-gradient(var(--focus-a2), var(--f'
+        'ocus-a2))"}, "backgroundClip": "content-box"} });'
     ),
-    "const sx_ff3fb9d45c_c = stylex.props(sx_ff3fb9d45c.s).className;",
+    "const sx_629705dd3e_c = stylex.props(sx_629705dd3e.s).className;",
     (
         'const sx_345c25de08 = stylex.create({ s: {"appearance": {"default": "non'
         'e", "[type=\'number\']": "textfield", "::-webkit-inner-spin-button": "none'
@@ -465,13 +1160,16 @@ def UIComponentsApp(radix: bool = False):
     Args:
         radix: Whether the app also has Radix Themes and its components.
     """
+    import asyncio
+    import datetime
     import json
     from pathlib import Path
     from typing import Any, ClassVar, Literal
 
     from reflex_components_ui import _radix_tokens
     from reflex_components_ui.base import UIComponent
-    from reflex_components_ui.style import ComponentStyles
+    from reflex_components_ui.event import ChangeDetails
+    from reflex_components_ui.style import ComponentStyles, unchecked
 
     import reflex as rx
 
@@ -626,8 +1324,17 @@ def UIComponentsApp(radix: bool = False):
                 themes.append(
                     rx.theme(id=f"radix-{index}", custom_attrs=label, **options)
                 )
-        # The tokens no theme defines are on a page through what uses them.
-        uses = rx.ui.box(cursor=tokens.cursor.button, color=tokens.white.a[1])
+        # The tokens no theme defines are on a page through what uses them: a
+        # step of a color scale is declared by a style that reads it.
+        uses = rx.ui.box(
+            style=unchecked({
+                "cursor": tokens.cursor.button,
+                **{
+                    f"--white-probe-{step}": tokens.white.a[step]  # pyright: ignore[reportArgumentType]
+                    for step in range(1, 13)
+                },
+            })
+        )
         return rx.el.main(*themes, uses)
 
     def buttons():
@@ -786,6 +1493,7 @@ def UIComponentsApp(radix: bool = False):
 
         name: rx.Field[str] = rx.field("Ada")
         plan: rx.Field[str] = rx.field("Free")
+        billing: rx.Field[str] = rx.field("")
         submitted: rx.Field[dict[str, Any]] = rx.field(default_factory=dict)
 
         @rx.event
@@ -807,6 +1515,15 @@ def UIComponentsApp(radix: bool = False):
             self.plan = plan
 
         @rx.event
+        def set_billing(self, billing: str):
+            """Follow the select that starts with nothing chosen.
+
+            Args:
+                billing: The chosen option.
+            """
+            self.billing = billing
+
+        @rx.event
         def submit(self, data: dict[str, Any]):
             """Keep what the form submitted.
 
@@ -818,6 +1535,13 @@ def UIComponentsApp(radix: bool = False):
     def controls():
         cards, boxes = rx.ui.radio_cards, rx.ui.checkbox_cards
         return rx.el.main(
+            # Controls the app marks invalid, which ring red.
+            rx.ui.input(aria_invalid=True, id="invalid-email"),
+            rx.ui.text_area(aria_invalid=True, id="invalid-notes"),
+            rx.ui.select.root(
+                rx.ui.select.trigger(aria_invalid=True, id="invalid-plan"),
+                rx.ui.select.content(rx.ui.select.item("Free", value="free")),
+            ),
             rx.ui.form.root(
                 # A text field and a select bound to state.
                 rx.ui.input(
@@ -833,6 +1557,15 @@ def UIComponentsApp(radix: bool = False):
                     on_change=ControlState.set_plan,
                     id="plan",
                 ),
+                # A select whose state chooses nothing shows its placeholder.
+                rx.ui.select(
+                    ["Monthly", "Yearly"],
+                    placeholder="Billing",
+                    value=ControlState.billing,
+                    on_change=ControlState.set_billing,
+                    id="billing",
+                ),
+                rx.el.span(ControlState.billing, id="billing-value"),
                 rx.ui.text_area(name="notes", default_value="None", id="notes"),
                 rx.ui.checkbox("Agree", name="agree", default_checked=True, id="agree"),
                 # The label that the error of a switch given text names.
@@ -981,6 +1714,22 @@ def UIComponentsApp(radix: bool = False):
                 default_value="plan",
                 id="account",
             ),
+            # A drawer from the right, a panel of its own.
+            rx.ui.drawer.root(
+                rx.ui.drawer.trigger(rx.ui.button("Filters")),
+                rx.ui.drawer.portal(
+                    rx.ui.drawer.overlay(),
+                    rx.ui.drawer.content(
+                        # Named for a screen reader, with no title shown.
+                        rx.ui.visually_hidden(
+                            rx.ui.drawer.title("Filters"), id="filters-title"
+                        ),
+                        rx.ui.drawer.close(rx.ui.button("Apply")),
+                        id="filters",
+                    ),
+                ),
+                direction="right",
+            ),
             # A dialog that starts open, and one for each row of a list.
             rx.ui.dialog.root(
                 rx.ui.dialog.content(
@@ -1039,6 +1788,1115 @@ def UIComponentsApp(radix: bool = False):
                 rx.ui.hover_card.trigger(rx.ui.link("Author", href="#author")),
                 rx.ui.hover_card.content("Writes things"),
                 open_delay=0,
+            ),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
+    class CollectionsState(rx.State):
+        """What the collections of the collections page are bound to."""
+
+        fruit: rx.Field[str] = rx.field("")
+        reason: rx.Field[str] = rx.field("")
+        colors: rx.Field[list[str]] = rx.field([])
+        search: rx.Field[str] = rx.field("")
+        submitted: rx.Field[str] = rx.field("")
+        ran: rx.Field[str] = rx.field("")
+        palette: rx.Field[bool] = rx.field(False)
+        topics: rx.Field[list[str]] = rx.field(["Mentions"])
+        file: rx.Field[str] = rx.field("")
+        checked: rx.Field[list[str]] = rx.field([])
+        files: rx.Field[list[dict[str, Any]]] = rx.field([
+            {
+                "value": "app",
+                "label": "app",
+                "children": [{"value": "app/page.py", "label": "page.py"}],
+            },
+            {"value": "assets", "label": "assets", "children": []},
+            {"value": "README.md", "label": "README.md"},
+        ])
+        cities: rx.Field[list[str]] = rx.field([])
+        movie: rx.Field[str] = rx.field("")
+
+        @rx.event
+        def pick_fruit(self, value: str | None, details: rx.ui.ChangeDetails):
+            """Follow the fruit, and why it changed."""
+            self.fruit = value or ""
+            self.reason = details["reason"]
+
+        @rx.event
+        def pick_colors(self, value: list[str]):
+            """Follow the colors."""
+            self.colors = value
+
+        @rx.event
+        def type_search(self, value: str):
+            """Follow the text of the search."""
+            self.search = value
+
+        @rx.event
+        def submit(self, value: str):
+            """Search for the text."""
+            self.submitted = value
+
+        @rx.event
+        def run(self, value: str):
+            """Run a command of the palette, which closes it."""
+            self.ran = value
+            self.palette = False
+
+        @rx.event
+        def show_palette(self, value: bool):
+            """Open or close the palette."""
+            self.palette = value
+
+        @rx.event
+        def pick_topics(self, value: list[str]):
+            """Follow the topics."""
+            self.topics = value
+
+        @rx.event
+        def pick_file(self, value: str | None):
+            """Follow the selected file."""
+            self.file = value or ""
+
+        @rx.event
+        def check(self, value: list[str]):
+            """Follow the checked files."""
+            self.checked = value
+
+        @rx.event
+        def load_children(self, value: str):
+            """Load the files of a folder the first time it opens."""
+            self.files = [
+                {
+                    **item,
+                    "children": [{"value": f"{value}/logo.svg", "label": "logo.svg"}],
+                }
+                if item["value"] == value
+                else item
+                for item in self.files
+            ]
+
+        @rx.event
+        def search_cities(self, query: str):
+            """Load the cities for a text."""
+            self.cities = [
+                city
+                for city in ("Paris", "Prague", "Porto", "Berlin")
+                if query and query.lower() in city.lower()
+            ]
+
+        @rx.event
+        def pick_movie(self, value: str | None):
+            """Follow the movie."""
+            self.movie = value or ""
+
+    fruits = ["Apple", "Apricot", "Banana", "Cherry"]
+
+    def collections():
+        return rx.ui.flex(
+            rx.ui.combobox(
+                fruits,
+                label="Fruit",
+                placeholder="Pick a fruit",
+                value=CollectionsState.fruit,
+                on_value_change=CollectionsState.pick_fruit,
+            ),
+            rx.el.p(CollectionsState.fruit, id="fruit"),
+            rx.el.p(CollectionsState.reason, id="fruit-reason"),
+            rx.ui.combobox(
+                ["Red", "Green", "Blue"],
+                label="Colors",
+                multiple=True,
+                value=CollectionsState.colors,
+                on_value_change=CollectionsState.pick_colors,
+            ),
+            rx.el.p(CollectionsState.colors.join(","), id="colors"),
+            rx.ui.autocomplete(
+                fruits,
+                label="Search",
+                on_value_change=CollectionsState.type_search,
+                on_submit=CollectionsState.submit,
+            ),
+            rx.el.p(CollectionsState.search, id="search"),
+            rx.el.p(CollectionsState.submitted, id="submitted"),
+            # A command palette: a command list in a dialog, closed by a command.
+            rx.ui.dialog.root(
+                rx.ui.dialog.trigger(rx.ui.button("Open palette")),
+                rx.ui.dialog.content(
+                    rx.ui.dialog.title("Command palette"),
+                    rx.ui.command(
+                        [
+                            {
+                                "type": "group",
+                                "label": "Settings",
+                                "items": [
+                                    {
+                                        "value": "profile",
+                                        "label": "Profile",
+                                        "shortcut": "mod+p",
+                                    },
+                                    {"value": "billing", "label": "Billing"},
+                                ],
+                            },
+                        ],
+                        variant="ghost",
+                        on_action=CollectionsState.run,
+                    ),
+                ),
+                open=CollectionsState.palette,
+                on_open_change=CollectionsState.show_palette,
+            ),
+            rx.el.p(CollectionsState.ran, id="ran"),
+            rx.ui.listbox(
+                ["Comments", "Mentions", "Reactions"],
+                multiple=True,
+                aria_label="Topics",
+                value=CollectionsState.topics,
+                on_value_change=CollectionsState.pick_topics,
+            ),
+            rx.el.p(CollectionsState.topics.join(","), id="topics"),
+            rx.ui.tree(
+                CollectionsState.files,
+                aria_label="Files",
+                checkable=True,
+                on_value_change=CollectionsState.pick_file,
+                on_checked_change=CollectionsState.check,
+                on_load_children=CollectionsState.load_children,
+            ),
+            rx.el.p(CollectionsState.file, id="file"),
+            rx.el.p(CollectionsState.checked.join(","), id="checked"),
+            rx.ui.combobox(
+                rx.ui.async_options(
+                    items=CollectionsState.cities,
+                    on_query=CollectionsState.search_cities,
+                ),
+                label="City",
+            ),
+            rx.ui.combobox(
+                rx.ui.async_options("/api/movies", debounce=50, immediate=True),
+                label="Movie",
+                on_value_change=CollectionsState.pick_movie,
+            ),
+            rx.el.p(CollectionsState.movie, id="movie"),
+            rx.ui.command(["Light"], id="light-command"),
+            rx.ui.theme(rx.ui.command(["Dark"], id="dark-command"), appearance="dark"),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+            direction="column",
+            spacing="2",
+            width="360px",
+        )
+
+    def movies_api():
+        """Answer with a page of the movies that match a text, as an API route of the app.
+
+        Returns:
+            The app that serves the route.
+        """
+        from starlette.applications import Starlette
+        from starlette.requests import Request
+        from starlette.responses import JSONResponse
+        from starlette.routing import Route
+
+        titles = ["Alien", "Amelie", "Arrival", "Inception", "Interstellar", "Parasite"]
+
+        def movies(request: Request) -> JSONResponse:
+            query = request.query_params.get("query", "").lower()
+            page = int(request.query_params.get("page", "0"))
+            found = [title for title in titles if query in title.lower()]
+            return JSONResponse({
+                "items": [
+                    {"value": title.lower(), "label": title}
+                    for title in found[page * 3 : page * 3 + 3]
+                ],
+                "hasMore": len(found) > page * 3 + 3,
+            })
+
+        return Starlette(routes=[Route("/api/movies", movies)])
+
+    class NavigationState(rx.State):
+        """What the navigation, layout and feedback components are bound to."""
+
+        shown: bool = False
+        changes: rx.Field[list[str]] = rx.field([])
+
+        @rx.event
+        def set_shown(self, shown: bool):
+            """Follow the collapsible bound to state.
+
+            Args:
+                shown: Whether its panel is open.
+            """
+            self.shown = shown
+            self.changes.append(f"shown {shown}")
+
+    def navigation():
+        """The page of the collapsible.
+
+        Returns:
+            The page.
+        """
+        return rx.el.main(
+            rx.el.button("toggle", id="nav-toggle", on_click=rx.toggle_color_mode),
+            # A collapsible bound to state, in a card.
+            rx.ui.collapsible.root(
+                rx.ui.collapsible.trigger("Order #4189", id="order-trigger"),
+                rx.ui.collapsible.panel("Linen shirt", id="order-panel"),
+                open=NavigationState.shown,
+                on_open_change=NavigationState.set_shown,
+                variant="surface",
+                id="order",
+            ),
+            rx.el.span(NavigationState.changes.join(", "), id="nav-changes"),
+            # A toast on a page that places no region: the app's shows it.
+            rx.el.button(
+                "Notify", id="nav-notify", on_click=rx.ui.toast("Order placed")
+            ),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
+    class TimelinesState(rx.State):
+        """What the timeline and the waterfall are bound to."""
+
+        events: list[dict[str, str]] = [
+            {
+                "title": "Placed",
+                "time": "Nov 1",
+                "date_time": "2026-11-01",
+                "status": "complete",
+            },
+            {
+                "title": "Shipped",
+                "time": "Nov 3",
+                "date_time": "2026-11-03",
+                "status": "current",
+            },
+            {
+                "title": "Delivered",
+                "time": "Nov 5",
+                "date_time": "2026-11-05",
+                "status": "upcoming",
+            },
+        ]
+        selected: str = ""
+        expanded: rx.Field[list[str]] = rx.field([])
+
+        @rx.event
+        def select(self, value: str | None):
+            """Follow the selected span.
+
+            Args:
+                value: The value of the selected span, or None.
+            """
+            self.selected = value or ""
+
+        @rx.event
+        def expand(self, expanded: list[str]):
+            """Follow the expanded spans.
+
+            Args:
+                expanded: Their values.
+            """
+            self.expanded = expanded
+
+    def navigation_timelines():
+        """The page of the timeline and the waterfall.
+
+        Returns:
+            The page.
+        """
+        return rx.el.main(
+            rx.el.button(
+                "toggle", id="timelines-toggle", on_click=rx.toggle_color_mode
+            ),
+            # A timeline of events in state, and one written part by part.
+            rx.ui.timeline(
+                TimelinesState.events, aria_label="Order", id="order-status"
+            ),
+            rx.ui.timeline.root(
+                rx.ui.timeline.item(
+                    rx.ui.timeline.marker(),
+                    rx.ui.timeline.connector(),
+                    rx.ui.timeline.title("Kickoff"),
+                    rx.ui.timeline.time("January", date_time="2026-01"),
+                    value="kickoff",
+                ),
+                rx.ui.timeline.item(
+                    rx.ui.timeline.marker(),
+                    rx.ui.timeline.title("Launch"),
+                    value="launch",
+                ),
+                orientation="horizontal",
+                loop=False,
+                aria_label="Roadmap",
+            ),
+            # A trace whose selection and expanded spans reach state.
+            rx.ui.waterfall(
+                [
+                    {
+                        "value": "checkout",
+                        "label": "POST /checkout",
+                        "start": 0,
+                        "duration": 900,
+                        "children": [
+                            {
+                                "value": "auth",
+                                "label": "auth.verify",
+                                "start": 10,
+                                "duration": 60,
+                            },
+                            {
+                                "value": "charge",
+                                "label": "payments.charge",
+                                "start": 100,
+                                "duration": 700,
+                            },
+                        ],
+                    },
+                    {
+                        "value": "email",
+                        "label": "email.enqueue",
+                        "start": 880,
+                        "duration": 20,
+                    },
+                ],
+                aria_label="Checkout trace",
+                on_value_change=TimelinesState.select,
+                on_expanded_change=TimelinesState.expand,
+                variant="surface",
+                id="trace",
+            ),
+            rx.el.span(TimelinesState.selected, id="trace-selected"),
+            rx.el.span(TimelinesState.expanded.join(","), id="trace-expanded"),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
+    # A landscape, drawn rather than fetched, as the image cropper's photo.
+    photo = (
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' "
+        "width='640' height='420'%3E%3Crect width='640' height='420' "
+        "fill='%23e5e5e5'/%3E%3Ccircle cx='460' cy='150' r='56' fill='%23fafafa'/%3E"
+        "%3Cpath d='M0 330l160-80 120 70 150-80 210 85v95H0z' fill='%23525252'/%3E"
+        "%3C/svg%3E"
+    )
+
+    class LayoutState(rx.State):
+        """What the resizable group, the carousel and the image cropper are bound to."""
+
+        layout: list[float] = [40, 60]
+        committed: str = ""
+        page: int = 1
+        crop: str = ""
+        avatar: str = ""
+
+        @rx.event
+        def set_layout(self, layout: list[float]):
+            """Follow the layout of the group.
+
+            Args:
+                layout: Each panel's size in percent.
+            """
+            self.layout = layout
+
+        @rx.event
+        def commit_layout(self, layout: list[float]):
+            """Note the layout once a move ends.
+
+            Args:
+                layout: Each panel's size in percent.
+            """
+            self.committed = ", ".join(str(round(size)) for size in layout)
+
+        @rx.event
+        def set_page(self, page: int):
+            """Follow the page of the carousel.
+
+            Args:
+                page: The page, from 1.
+            """
+            self.page = page
+
+        @rx.event
+        def set_crop(self, crop: dict[str, Any]):
+            """Note the crop once a move of the selection ends.
+
+            Args:
+                crop: The crop, in the image's own pixels.
+            """
+            self.crop = f"{crop['x']} {crop['y']} {crop['width']} {crop['height']}"
+
+        @rx.event
+        def set_avatar(self, avatar: str):
+            """Show the image cut out of the photo.
+
+            Args:
+                avatar: The image, as a data URL.
+            """
+            self.avatar = avatar
+
+        @rx.event
+        def crop_on_the_server(self):
+            """Crop the photo from a handler of the backend.
+
+            Returns:
+                The event that crops it in the browser.
+            """
+            return rx.ui.image_cropper.crop_image(
+                photo,
+                {"x": 0, "y": 0, "width": 210, "height": 210},
+                LayoutState.set_avatar,
+                width=32,
+            )
+
+    def navigation_layout():
+        """The page of the resizable group, the carousel and the image cropper.
+
+        Returns:
+            The page.
+        """
+        cropper = rx.ui.image_cropper
+        return rx.el.main(
+            rx.el.button("toggle", id="layout-toggle", on_click=rx.toggle_color_mode),
+            rx.ui.resizable.root(
+                rx.ui.resizable.panel("Files", min_size=20, id="files"),
+                rx.ui.resizable.handle(aria_label="Resize files", id="files-handle"),
+                rx.ui.resizable.panel("Editor", min_size=20, id="editor"),
+                layout=LayoutState.layout,
+                on_layout_change=LayoutState.set_layout,
+                on_layout_commit=LayoutState.commit_layout,
+                step=10,
+                variant="surface",
+                id="ide",
+                height="120px",
+            ),
+            rx.el.span(LayoutState.committed, id="layout-committed"),
+            rx.ui.carousel.root(
+                rx.ui.carousel.viewport(
+                    rx.ui.carousel.content(*[
+                        rx.ui.carousel.item(name, height="60px")
+                        for name in ("Dunes", "Forest", "Glacier")
+                    ]),
+                    id="slides",
+                ),
+                rx.ui.carousel.previous(id="previous-slide"),
+                rx.ui.carousel.next(id="next-slide"),
+                rx.ui.carousel.indicator_group(
+                    *[
+                        rx.ui.carousel.indicator(aria_label=name)
+                        for name in ("Dunes", "Forest", "Glacier")
+                    ],
+                    aria_label="Choose a photo",
+                ),
+                page=LayoutState.page,
+                on_page_change=LayoutState.set_page,
+                aria_label="Photos",
+                id="photos",
+                width="300px",
+            ),
+            rx.el.span(LayoutState.page, id="carousel-page"),
+            cropper.root(
+                cropper.viewport(
+                    cropper.image(alt="Hills"),
+                    cropper.selection(cropper.grid(), id="selection"),
+                    cropper.handle(position="se"),
+                ),
+                cropper.rotate(),
+                src=photo,
+                aspect_ratio=1,
+                default_crop={"x": 100, "y": 100, "width": 200, "height": 200},
+                on_crop_commit=LayoutState.set_crop,
+                id="cropper",
+                width="320px",
+            ),
+            rx.el.span(LayoutState.crop, id="crop"),
+            rx.el.button(
+                "crop",
+                id="crop-button",
+                on_click=cropper.crop_image(
+                    photo,
+                    {"x": 0, "y": 0, "width": 210, "height": 210},
+                    LayoutState.set_avatar,
+                    width=64,
+                ),
+            ),
+            rx.el.button(
+                "crop on the server",
+                id="backend-crop-button",
+                on_click=LayoutState.crop_on_the_server,
+            ),
+            rx.cond(
+                LayoutState.avatar,
+                rx.el.img(src=LayoutState.avatar, id="avatar", alt="Avatar"),
+            ),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
+    class MenusState(rx.State):
+        """What the menubar and the trigger menu are bound to."""
+
+        chosen: rx.Field[list[str]] = rx.field([])
+        ruler: rx.Field[bool] = rx.field(False)
+        appearance: rx.Field[str] = rx.field("system")
+        message: rx.Field[str] = rx.field("")
+
+        @rx.event
+        def choose(self, value: str):
+            """Follow an item of the menubar that runs.
+
+            Args:
+                value: The value of the item.
+            """
+            self.chosen.append(value)
+
+        @rx.event
+        def set_ruler(self, checked: bool):
+            """Follow the checkbox item of the menubar.
+
+            Args:
+                checked: Whether it is checked.
+            """
+            self.ruler = checked
+
+        @rx.event
+        def set_appearance(self, value: str):
+            """Follow the radio group of the menubar.
+
+            Args:
+                value: The selected value.
+            """
+            self.appearance = value
+
+        @rx.event
+        def mention(self, value: str):
+            """Follow a choice of the trigger menu.
+
+            Args:
+                value: The value of the chosen item.
+            """
+            self.chosen.append(f"@{value}")
+
+        @rx.event
+        def set_message(self, message: str):
+            """Follow the text of the trigger menu's field.
+
+            Args:
+                message: The text.
+            """
+            self.message = message
+
+    def navigation_menus():
+        """The page of the menubar and the trigger menu.
+
+        Returns:
+            The page.
+        """
+        mb = rx.ui.menubar
+        return rx.el.main(
+            rx.el.button("toggle", id="menus-toggle", on_click=rx.toggle_color_mode),
+            mb.root(
+                mb.menu(
+                    mb.trigger("File", id="file-trigger"),
+                    mb.content(
+                        mb.item("New", value="new", shortcut="mod+n"),
+                        mb.item("Open", value="open"),
+                        mb.separator(),
+                        mb.sub(
+                            mb.sub_trigger("Share"),
+                            mb.sub_content(mb.item("Mail", value="mail")),
+                        ),
+                    ),
+                    on_action=MenusState.choose,
+                ),
+                mb.menu(
+                    mb.trigger("View", id="view-trigger"),
+                    mb.content(
+                        mb.checkbox_item(
+                            "Ruler",
+                            value="ruler",
+                            checked=MenusState.ruler,
+                            on_checked_change=MenusState.set_ruler,
+                        ),
+                        mb.separator(),
+                        mb.radio_group(
+                            mb.group_label("Appearance"),
+                            mb.radio_item("Light", value="light"),
+                            mb.radio_item("Dark", value="dark"),
+                            mb.radio_item("System", value="system"),
+                            value=MenusState.appearance,
+                            on_value_change=MenusState.set_appearance,
+                        ),
+                        variant="soft",
+                    ),
+                ),
+                mb.menu(
+                    mb.trigger("Help", disabled=True, id="help-trigger"),
+                    mb.content(mb.item("About")),
+                ),
+                aria_label="Application",
+                id="menubar",
+            ),
+            rx.ui.trigger_menu(
+                triggers=[
+                    {
+                        "char": "@",
+                        "items": [
+                            {"value": "hollis", "label": "Hollis Grant"},
+                            {"value": "nina", "label": "Nina Moreau"},
+                            "kofi",
+                        ],
+                    },
+                    {
+                        "char": "#",
+                        "items": [
+                            {
+                                "type": "group",
+                                "label": "Teams",
+                                "items": ["design", "growth"],
+                            },
+                            {"type": "separator"},
+                            {"type": "group", "label": "Rooms", "items": ["general"]},
+                        ],
+                    },
+                ],
+                empty="No one found",
+                on_select=MenusState.mention,
+                on_change=MenusState.set_message,
+                placeholder="Type @ to mention someone",
+                aria_label="Message",
+                id="message",
+            ),
+            rx.el.span(MenusState.chosen.join(", "), id="menus-chosen"),
+            rx.el.span(MenusState.ruler.to_string(), id="menus-ruler"),
+            rx.el.span(MenusState.appearance, id="menus-appearance"),
+            rx.el.span(MenusState.message, id="menus-message"),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
+    class BarsState(rx.State):
+        """What the navigation menu, the toolbar and the pagination are bound to."""
+
+        section: str = ""
+        page: int = 3
+        query: str = ""
+        pressed: rx.Field[list[str]] = rx.field(default_factory=list)
+
+        @rx.event
+        def set_section(self, section: str | None):
+            """Follow the navigation menu.
+
+            Args:
+                section: The value of the open item, or None.
+            """
+            self.section = section or "none"
+
+        @rx.event
+        def set_page(self, page: int):
+            """Follow the pagination.
+
+            Args:
+                page: The new page.
+            """
+            self.page = page
+
+        @rx.event
+        def set_query(self, query: str):
+            """Follow the field of the toolbar.
+
+            Args:
+                query: What it holds.
+            """
+            self.query = query
+
+        @rx.event
+        def press(self, name: str):
+            """Note a button of the toolbar that was pressed.
+
+            Args:
+                name: Its name.
+            """
+            self.pressed.append(name)
+
+    def navigation_bars():
+        """The page of the navigation menu, the toolbar and the pagination.
+
+        Returns:
+            The page.
+        """
+        nm, tb = rx.ui.navigation_menu, rx.ui.toolbar
+        return rx.el.main(
+            rx.el.button("toggle", id="bars-toggle", on_click=rx.toggle_color_mode),
+            nm.root(
+                nm.list(
+                    nm.item(
+                        nm.trigger("Products", id="products"),
+                        nm.content(
+                            nm.link("Analytics", href="#analytics", id="analytics"),
+                            nm.link("Storage", href="#storage"),
+                        ),
+                        value="products",
+                    ),
+                    nm.item(
+                        nm.trigger("Learn", id="learn"),
+                        nm.content(nm.link("Guides", href="#guides")),
+                        value="learn",
+                    ),
+                    nm.item(nm.link("Blog", href="#blog", current=True, id="blog")),
+                ),
+                nm.viewport(id="nav-viewport"),
+                nm.indicator(),
+                on_value_change=BarsState.set_section,
+                aria_label="Main",
+                id="site-nav",
+            ),
+            rx.el.span(BarsState.section, id="nav-section"),
+            tb.root(
+                tb.group(
+                    tb.button("Bold", on_click=BarsState.press("bold"), id="bold"),
+                    tb.button("Italic", on_click=BarsState.press("italic")),
+                    aria_label="Format",
+                ),
+                tb.separator(id="bars-separator"),
+                tb.input(
+                    placeholder="Find",
+                    on_change=BarsState.set_query,
+                    id="find",
+                ),
+                tb.button("Share", disabled=True, id="share"),
+                aria_label="Editor",
+                id="editor",
+            ),
+            rx.el.span(BarsState.pressed.join(","), id="pressed"),
+            rx.el.span(BarsState.query, id="query"),
+            rx.ui.pagination(
+                page=BarsState.page,
+                page_count=20,
+                on_page_change=BarsState.set_page,
+                id="pages",
+            ),
+            rx.el.span(BarsState.page, id="page"),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
+    class FeedbackState(rx.State):
+        """What the toasts, the shortcuts and the preferences are bound to."""
+
+        log: rx.Field[list[str]] = rx.field([])
+        view: str = ""
+        densities: rx.Field[list[str]] = rx.field(["cozy", "compact"])
+        density: str = "cozy"
+        scheme: str = ""
+
+        @rx.event
+        def compact(self):
+            """Make the density preference compact by default."""
+            self.density = "compact"
+
+        @rx.event
+        def note(self, entry: str):
+            """Write down what happened.
+
+            Args:
+                entry: What happened.
+            """
+            self.log.append(entry)
+
+        @rx.event
+        def dismissed(self, reason: str):
+            """Write down why a toast closed.
+
+            Args:
+                reason: Why, as UI SDK says it.
+            """
+            self.log.append(f"dismissed {reason}")
+
+        @rx.event
+        def set_view(self, view: str):
+            """Follow the view preference.
+
+            Args:
+                view: Its value.
+            """
+            self.view = view
+
+        @rx.event
+        def set_scheme(self, scheme: str):
+            """Follow the color scheme.
+
+            Args:
+                scheme: "system", "light" or "dark".
+            """
+            self.scheme = scheme
+
+        @rx.event
+        def notify(self):
+            """Show a toast from the backend.
+
+            Returns:
+                The event that shows it.
+            """
+            return rx.ui.toast.success("From the server", id="server")
+
+    def navigation_feedback():
+        """The page of the toasts, the shortcuts and the preferences.
+
+        Returns:
+            The page.
+        """
+        return rx.el.main(
+            rx.el.button("toggle", id="feedback-toggle", on_click=rx.toggle_color_mode),
+            # A toast shown on the page, and one a backend handler shows.
+            rx.el.button(
+                "Archive",
+                id="archive",
+                on_click=rx.ui.toast(
+                    "Message archived",
+                    description="From the inbox",
+                    duration=float("inf"),
+                    action={"label": "Undo", "on_action": FeedbackState.note("undo")},
+                    on_dismiss=FeedbackState.dismissed,
+                ),
+            ),
+            # No page places a region: the toasts these pages show give the app
+            # its default one, which a toast from the backend reaches too.
+            rx.el.button("Notify", id="notify", on_click=FeedbackState.notify),
+            # Shortcuts bound to handlers, and the keys of one for this platform.
+            rx.ui.shortcuts({"mod+s": FeedbackState.note("saved")}),
+            rx.ui.shortcuts.shortcut(
+                keys="n", on_press=FeedbackState.note("new"), description="New note"
+            ),
+            rx.ui.shortcuts.hint(keys="mod+s", id="save-hint"),
+            # A preference kept in local storage, set from an event.
+            rx.ui.preferences.root(
+                rx.el.span("files", id="files"),
+                attribute="data-view",
+                values=["list", "grid"],
+                default_value="list",
+                storage="local",
+                on_value_change=FeedbackState.set_view,
+                id="view-preference",
+            ),
+            rx.el.button(
+                "Grid", id="grid", on_click=rx.ui.preferences.set("data-view", "grid")
+            ),
+            # A preference whose options are bound to state, and kept nowhere.
+            rx.ui.preferences.root(
+                rx.el.span("rows"),
+                attribute="data-density",
+                values=FeedbackState.densities,
+                default_value=FeedbackState.density,
+                id="density-preference",
+            ),
+            rx.el.button("Compact", id="compact", on_click=FeedbackState.compact),
+            # The color scheme, which Reflex's color mode keeps.
+            rx.ui.preferences.root(
+                attribute="data-color-scheme",
+                on_value_change=FeedbackState.set_scheme,
+                id="scheme-preference",
+            ),
+            rx.el.button(
+                "Dark",
+                id="dark-scheme",
+                on_click=rx.ui.preferences.set("data-color-scheme", "dark"),
+            ),
+            rx.el.span(FeedbackState.scheme, id="feedback-scheme"),
+            rx.el.span(FeedbackState.log.join(", "), id="feedback-log"),
+            rx.el.span(FeedbackState.view, id="feedback-view"),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
+    class DateState(rx.State):
+        """What the dates page is bound to: dates and times, typed as such."""
+
+        day: datetime.date | None = datetime.date(2026, 10, 16)
+        month: str = "2026-10"
+        shown: str = "2026-10"
+        stay: rx.Field[list[str]] = rx.field([])
+        due: datetime.date | None = None
+        born: datetime.date | None = None
+        alarm: datetime.time | None = datetime.time(9, 30)
+        reason: str = ""
+
+        @rx.var
+        def day_text(self) -> str:
+            """The day the calendar chose, as Python holds it.
+
+            Returns:
+                Its type and its value.
+            """
+            return f"{type(self.day).__name__} {self.day}"
+
+        @rx.var
+        def due_text(self) -> str:
+            """The date the date picker chose, as Python holds it.
+
+            Returns:
+                Its type and its value.
+            """
+            return f"{type(self.due).__name__} {self.due}"
+
+        @rx.var
+        def born_text(self) -> str:
+            """The date the date input holds, as Python holds it.
+
+            Returns:
+                Its type and its value.
+            """
+            return f"{type(self.born).__name__} {self.born}"
+
+        @rx.var
+        def alarm_text(self) -> str:
+            """The time the time input holds, as Python holds it.
+
+            Returns:
+                Its type and its value.
+            """
+            return f"{type(self.alarm).__name__} {self.alarm}"
+
+        @rx.event
+        def set_day(self, day: datetime.date | None, details: ChangeDetails):
+            """Follow the calendar, and say why it changed.
+
+            Args:
+                day: The selected date.
+                details: Why it changed, and from what.
+            """
+            self.day = day
+            self.reason = details["reason"]
+
+        @rx.event
+        def set_month(self, month: str):
+            """Follow the month the calendar shows.
+
+            Args:
+                month: The first month shown, like "2026-11".
+            """
+            self.month = month
+
+        @rx.event
+        def show_december(self):
+            """Turn the calendar bound to state to December."""
+            self.shown = "2026-12"
+
+        @rx.event
+        def set_stay(self, stay: list[str] | None):
+            """Follow the range calendar.
+
+            Args:
+                stay: The start and the end, or None.
+            """
+            self.stay = stay or []
+
+        @rx.event
+        def set_due(self, due: datetime.date | None):
+            """Follow the date picker.
+
+            Args:
+                due: The chosen date.
+            """
+            self.due = due
+
+        @rx.event
+        def set_born(self, born: datetime.date | None):
+            """Follow the date input.
+
+            Args:
+                born: The date, or None until every part holds something.
+            """
+            self.born = born
+
+        @rx.event
+        async def set_alarm(self, alarm: datetime.time | None):
+            """Follow the time input.
+
+            Args:
+                alarm: The time, or None until every part holds something.
+            """
+            # Slow, as a server far away is: a second key arrives before
+            # state sends the first value back.
+            await asyncio.sleep(0.3)
+            self.alarm = alarm
+
+    def dates():
+        """The calendar, the date picker and the date and time inputs, bound to state.
+
+        Returns:
+            The page.
+        """
+        return rx.el.main(
+            rx.ui.calendar(
+                value=DateState.day,
+                on_value_change=DateState.set_day,
+                month=DateState.month,
+                on_month_change=DateState.set_month,
+                today="2026-10-20",
+                id="calendar",
+            ),
+            rx.el.span(DateState.day_text, id="day"),
+            rx.el.span(DateState.month, id="month"),
+            rx.el.span(DateState.reason, id="reason"),
+            rx.ui.calendar(month=DateState.shown, size="1", id="shown"),
+            rx.el.button("December", id="december", on_click=DateState.show_december),
+            rx.ui.calendar.root(
+                rx.ui.calendar.grid(
+                    rx.ui.calendar.weekdays(),
+                    rx.ui.calendar.weeks(
+                        lambda cell: rx.ui.calendar.day(
+                            value=cell.date, data_testid="stay-day"
+                        )
+                    ),
+                ),
+                mode="range",
+                default_month="2026-10",
+                week_starts_on=1,
+                on_value_change=DateState.set_stay,
+                variant="soft",
+                color_scheme="grass",
+                id="stay",
+            ),
+            rx.el.span(DateState.stay.join(","), id="stay-value"),
+            rx.ui.calendar(
+                locale="de-DE",
+                default_value="2026-10-16",
+                months=2,
+                weekday_format="short",
+                id="german",
+            ),
+            rx.ui.date_picker.root(
+                rx.ui.date_picker.field(
+                    rx.ui.date_picker.input(aria_label="Due date"),
+                    rx.ui.date_picker.clear(aria_label="Clear date"),
+                    rx.ui.date_picker.trigger(),
+                ),
+                rx.ui.date_picker.hint(id="due-hint"),
+                rx.ui.date_picker.content(),
+                value=DateState.due,
+                on_value_change=DateState.set_due,
+                locale="en-US",
+                today="2026-10-20",
+                id="due",
+            ),
+            rx.el.span(DateState.due_text, id="due-value"),
+            rx.ui.date_picker(mode="range", default_month="2026-10", id="trip"),
+            rx.ui.date_input(
+                value=DateState.born,
+                on_value_change=DateState.set_born,
+                locale="en-US",
+                aria_label="Birthday",
+                id="born",
+            ),
+            rx.el.span(DateState.born_text, id="born-value"),
+            rx.ui.time_input(
+                value=DateState.alarm,
+                on_value_change=DateState.set_alarm,
+                hour_cycle=24,
+                aria_label="Alarm",
+                id="alarm",
+            ),
+            rx.el.span(DateState.alarm_text, id="alarm-value"),
+            rx.ui.theme(
+                rx.ui.calendar(default_value="2026-10-16", id="dark-calendar"),
+                rx.ui.date_input(default_value="2026-11-02", id="dark-input"),
+                appearance="dark",
             ),
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
@@ -1703,6 +3561,7 @@ def UIComponentsApp(radix: bool = False):
     app = rx.App(
         stylesheets=["unlayered.css"],
         style={rx.ui.heading: {"text_transform": "uppercase"}},
+        api_transformer=movies_api(),
     )
     app.add_page(index)
     app.add_page(wave, route="/wave")
@@ -1711,6 +3570,14 @@ def UIComponentsApp(radix: bool = False):
     app.add_page(overlays, route="/overlays")
     app.add_page(panel, route="/panel")
     app.add_page(inputs, route="/inputs")
+    app.add_page(collections, route="/collections")
+    app.add_page(navigation, route="/navigation")
+    app.add_page(navigation_feedback, route="/navigation-feedback")
+    app.add_page(navigation_bars, route="/navigation-bars")
+    app.add_page(navigation_menus, route="/navigation-menus")
+    app.add_page(navigation_layout, route="/navigation-layout")
+    app.add_page(navigation_timelines, route="/navigation-timelines")
+    app.add_page(dates, route="/dates")
     app.add_page(literal, route="/literal")
     app.add_page(styled, route="/styled")
     app.add_page(theme, route="/theme")
@@ -1744,7 +3611,7 @@ def UIComponentsApp(radix: bool = False):
 
     config = rx.config.get_config()
     config.plugins = [
-        rx.plugins.UIPlugin(theme=rx.ui.Theme(accent_color="indigo", radius="large")),
+        rx.plugins.UIPlugin(theme=rx.ui.Theme(accent_color="indigo", radius="large")),  # pyright: ignore[reportPrivateImportUsage]
         rx.plugins.TailwindV4Plugin(),
     ]
     if radix:
@@ -1953,6 +3820,10 @@ def test_equal_styles_share_one_declaration(ui_app: AppHarness, page: Page):
         *ACTIONS_MEMO_DECLARATIONS,
         *CONTROLS_MEMO_DECLARATIONS,
         *PANEL_MEMO_DECLARATIONS,
+        *INPUTS_MEMO_DECLARATIONS,
+        *COLLECTIONS_MEMO_DECLARATIONS,
+        *NAVIGATION_MEMO_DECLARATIONS,
+        *DATES_MEMO_DECLARATIONS,
         *STYLED_MEMO_DECLARATIONS,
     ]
 
@@ -2659,7 +4530,8 @@ def test_display_and_action_components_work_in_an_app(ui_app: AppHarness, page: 
     expect(bound).to_have_text("AB")
     expect(bound).to_have_css("font-size", "18px")
     expect(save).to_be_disabled()
-    expect(save).to_have_attribute("data-disabled", "true")
+    # UI SDK's button says it is disabled with a presence attribute.
+    expect(save).to_have_attribute("data-disabled", "")
     expect(save.locator("span > span > span")).to_have_count(8)
     page.locator("#done").click()
     expect(save).to_be_enabled()
@@ -2675,6 +4547,24 @@ CONTROLS = {
     "alerts": {"width": "35px", "height": "20px"},
     "view": {"height": "32px", "display": "inline-grid"},
 }
+
+
+def test_a_control_marked_invalid_rings_red(ui_app: AppHarness, page: Page):
+    """An input, a text area and a select trigger with aria-invalid have a red border, and a red ring while focused."""
+    assert ui_app.frontend_url is not None
+    page.goto(ui_app.frontend_url.rstrip("/") + "/controls")
+    expect(page.locator("#ready")).to_have_text("ready")
+    border = """selectors => selectors.map(selector => {
+      const el = document.querySelector(selector);
+      const box = el.matches("input, textarea") ? el.parentElement : el;
+      const style = getComputedStyle(box);
+      return [style.boxShadow, style.outlineStyle, style.outlineColor];
+    })"""
+    boxes = ["#invalid-email", "#invalid-notes", "#invalid-plan"]
+    red = "rgba(210, 0, 5, 0.443) 0px 0px 0px 1px inset"
+    assert page.evaluate(border, boxes) == [[red, "none", "rgb(28, 32, 36)"]] * 3
+    page.locator("#invalid-email").focus()
+    assert page.evaluate(border, boxes[:1]) == [[red, "solid", "rgb(235, 142, 144)"]]
 
 
 def test_form_controls_work_in_an_app(ui_app: AppHarness, page: Page):
@@ -2699,6 +4589,14 @@ def test_form_controls_work_in_an_app(ui_app: AppHarness, page: Page):
     page.get_by_role("option", name="Pro").click()
     expect(plan).to_have_text("Pro")
     expect(page.get_by_role("listbox")).to_be_hidden()
+
+    # An empty value from state chooses nothing, and the choice reaches state.
+    billing = page.locator("#billing")
+    expect(billing).to_have_text("Billing")
+    billing.click()
+    page.get_by_role("option", name="Yearly").click()
+    expect(page.locator("#billing-value")).to_have_text("Yearly")
+    expect(billing).to_have_text("Yearly")
 
     # Native inputs: a click, and the keys of the browser.
     page.get_by_text("Alerts", exact=True).click()
@@ -2841,6 +4739,41 @@ def test_menu_checkbox_items_in_a_list_are_checked_alone(
     )
 
 
+# What a panel computes to: its surface, shadow, room, width, and the corners
+# on either side of it.
+PANEL = """selector => {
+  const style = getComputedStyle(document.querySelector(selector));
+  return [style.backgroundColor, style.boxShadow !== "none", style.paddingLeft,
+    style.width, style.borderTopLeftRadius, style.borderTopRightRadius];
+}"""
+
+
+def test_a_drawer_is_a_panel_at_its_edge(ui_app: AppHarness, page: Page):
+    """A drawer's content is a panel of the theme: solid, with a shadow, as wide as it is from a side, rounded where it meets the page."""
+    assert ui_app.frontend_url is not None
+    page.set_viewport_size({"width": 1000, "height": 700})
+    page.goto(ui_app.frontend_url.rstrip("/") + "/overlays")
+    expect(page.locator("#ready")).to_have_text("ready")
+    # The dialog that starts open closes first.
+    page.locator("#start").click()
+    expect(page.locator("#welcome")).to_be_hidden()
+    page.get_by_role("button", name="Filters").click()
+    expect(page.get_by_role("dialog", name="Filters")).to_be_visible()
+    # Its title names it, and takes no room.
+    title = page.locator("#filters-title").bounding_box()
+    assert title is not None
+    assert (title["width"], title["height"]) == (1, 1)
+    # The theme of the app is large: the corner of a panel is 18px.
+    assert page.evaluate(PANEL, "#filters") == [
+        "rgb(255, 255, 255)",
+        True,
+        "16px",
+        "400px",
+        "18px",
+        "0px",
+    ]
+
+
 def test_overlays_and_disclosure_work_in_an_app(ui_app: AppHarness, page: Page):
     """The overlays, the tabs and the accordion work in a real app, in dev and prod."""
     assert ui_app.frontend_url is not None
@@ -2859,12 +4792,15 @@ def test_overlays_and_disclosure_work_in_an_app(ui_app: AppHarness, page: Page):
     expect(page.get_by_role("button", name="bob")).to_be_focused()
 
     # The popovers of a list share the id they are rendered with: UI SDK tells
-    # them apart, and each close button closes its own.
+    # them apart, and each close button closes its own. The region of toasts
+    # is a popover UI SDK keeps open.
     page.get_by_role("button", name="About dye").click()
-    shown = page.locator(":popover-open")
+    shown = page.locator(":popover-open:not([data-slot='toast-region'])")
     expect(shown).to_have_text("All about dyeGot it")
     shown.get_by_role("button", name="Got it").click()
-    expect(page.locator(":popover-open")).to_have_count(0)
+    expect(page.locator(":popover-open:not([data-slot='toast-region'])")).to_have_count(
+        0
+    )
 
     # The panel of the selected tab alone is in the page, with the display an
     # app gives it: UI SDK unmounts the others, as Radix does.
@@ -2920,6 +4856,133 @@ def test_overlays_and_disclosure_work_in_an_app(ui_app: AppHarness, page: Page):
     page.get_by_role("link", name="Author").hover()
     expect(page.locator("[data-slot=hover-card-content][data-open]")).to_have_text(
         "Writes things"
+    )
+
+
+def test_collections_work_in_an_app(ui_app: AppHarness, page: Page):
+    """The collections of UI SDK work in a real app: the keys, the focus, and the value reaching state."""
+    assert ui_app.frontend_url is not None
+    page.goto(ui_app.frontend_url.rstrip("/") + "/collections")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+    # A combobox filters as the user types, highlights with the arrow keys
+    # while the focus stays in the input, and hands its value and the reason
+    # to state; the input shows the chosen label.
+    fruit = page.get_by_role("combobox", name="Fruit")
+    fruit.fill("ap")
+    expect(
+        page.get_by_role("listbox", name="Fruit").get_by_role("option")
+    ).to_have_text(["Apple", "Apricot"])
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    expect(fruit).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#fruit")).to_have_text("Apricot")
+    expect(page.locator("#fruit-reason")).to_have_text("item-press")
+    expect(fruit).to_have_value("Apricot")
+    # What the input matched is marked in each option.
+    fruit.fill("an")
+    expect(page.locator("[data-slot=combobox-item-text] mark")).to_have_text(["an"])
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Clear").first.click()
+    expect(page.locator("#fruit")).to_have_text("")
+    expect(page.locator("#fruit-reason")).to_have_text("clear-press")
+
+    # A combobox of several values shows a chip for each, which removes it.
+    colors = page.get_by_role("combobox", name="Colors")
+    colors.click()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(page.locator("#colors")).to_have_text("Red")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(page.locator("#colors")).to_have_text("Red,Green")
+    page.keyboard.press("Escape")
+    expect(page.locator("[data-slot=combobox-chip]")).to_have_text(["Red", "Green"])
+    page.get_by_role("button", name="Remove").first.click()
+    expect(page.locator("#colors")).to_have_text("Green")
+
+    # An autocomplete takes any text, fills in a suggestion, and submits.
+    search = page.get_by_role("combobox", name="Search", exact=True)
+    search.fill("che")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(page.locator("#search")).to_have_text("Cherry")
+    search.fill("kiwi")
+    expect(page.locator("#search")).to_have_text("kiwi")
+    page.keyboard.press("Enter")
+    expect(page.locator("#submitted")).to_have_text("kiwi")
+
+    # A command palette: the dialog opens with the focus in the search, the
+    # first match is highlighted, Enter runs it and the dialog closes.
+    page.get_by_role("button", name="Open palette").click()
+    palette = page.get_by_role("dialog", name="Command palette")
+    expect(palette).to_be_visible()
+    command = palette.get_by_role("combobox", name="Search commands")
+    expect(command).to_be_focused()
+    command.fill("bil")
+    expect(palette.get_by_role("option", name="Billing")).to_have_attribute(
+        "data-highlighted", ""
+    )
+    page.keyboard.press("Enter")
+    expect(page.locator("#ran")).to_have_text("billing")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+
+    # A listbox is one tab stop: the focus lands on its selected option, the
+    # arrow keys move it, Space toggles an option, and Shift selects a range.
+    listbox = page.get_by_role("listbox", name="Topics")
+    listbox.focus()
+    expect(listbox.get_by_role("option", name="Mentions")).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    expect(listbox.get_by_role("option", name="Comments")).to_be_focused()
+    page.keyboard.press("Space")
+    expect(page.locator("#topics")).to_have_text("Mentions,Comments")
+    page.keyboard.press("Shift+ArrowDown")
+    page.keyboard.press("Shift+ArrowDown")
+    expect(page.locator("#topics")).to_have_text("Mentions,Comments,Reactions")
+    expect(listbox.get_by_role("option", selected=True)).to_have_count(3)
+
+    # A tree selects with a press, opens a branch with ArrowRight, checks with
+    # Space, and loads the children of a folder the first time it opens.
+    tree = page.get_by_role("tree", name="Files")
+    tree.get_by_role("treeitem", name="README.md").click()
+    expect(page.locator("#file")).to_have_text("README.md")
+    page.keyboard.press("Home")
+    expect(tree.get_by_role("treeitem", name="app")).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(tree.get_by_role("treeitem", name="page.py")).to_be_visible()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Space")
+    expect(page.locator("#checked")).to_have_text("app/page.py")
+    expect(tree.get_by_role("treeitem", name="app")).to_have_attribute(
+        "aria-checked", "true"
+    )
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowRight")
+    expect(tree.get_by_role("treeitem", name="logo.svg")).to_be_visible()
+
+    # Options load as the user types: from state, and from an API route of
+    # the app through UI SDK's hook, page by page.
+    city = page.get_by_role("combobox", name="City")
+    city.fill("pr")
+    expect(
+        page.get_by_role("listbox", name="City").get_by_role("option")
+    ).to_have_text(["Prague"])
+    page.keyboard.press("Escape")
+    movie = page.get_by_role("combobox", name="Movie")
+    movie.fill("in")
+    expect(
+        page.get_by_role("listbox", name="Movie").get_by_role("option")
+    ).to_have_text(["Inception", "Interstellar"])
+    page.get_by_role("option", name="Interstellar").click()
+    expect(page.locator("#movie")).to_have_text("interstellar")
+
+    # A command list in a dark theme draws the dark panel.
+    expect(page.locator("#light-command")).to_have_css(
+        "background-color", "rgb(255, 255, 255)"
+    )
+    expect(page.locator("#dark-command")).to_have_css(
+        "background-color", SLATE_2["dark"]
     )
 
 
@@ -3054,6 +5117,14 @@ def _console_problems(harness: AppHarness, page: Page, route: str) -> list[str]:
         "/overlays",
         "/panel",
         "/inputs",
+        "/collections",
+        "/navigation",
+        "/navigation-feedback",
+        "/navigation-bars",
+        "/navigation-menus",
+        "/navigation-layout",
+        "/navigation-timelines",
+        "/dates",
         "/literal",
         "/styled",
         "/theme",
@@ -3098,6 +5169,767 @@ def test_pages_beside_radix_themes_report_no_problem(
         route: The route of the page.
     """
     assert _console_problems(mixed_app, page, route) == []
+
+
+def _goto_navigation(harness: AppHarness, page: Page) -> None:
+    """Open the page of the navigation, layout and feedback components.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/navigation")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_collapsible_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK opens the panel from the keyboard, and the state follows it, in both modes."""
+    _goto_navigation(ui_app, page)
+    trigger, panel = page.locator("#order-trigger"), page.locator("#order-panel")
+    expect(trigger).to_have_attribute("aria-expanded", "false")
+    expect(panel).to_have_count(0)
+    trigger.focus()
+    page.keyboard.press("Enter")
+    expect(panel).to_have_text("Linen shirt")
+    expect(trigger).to_have_attribute("aria-expanded", "true")
+    expect(trigger).to_be_focused()
+    page.keyboard.press("Space")
+    expect(panel).to_have_count(0)
+    expect(page.locator("#nav-changes")).to_have_text("shown True, shown False")
+    # The card follows the color mode: its line is gray-a6 of each appearance.
+    order = page.locator("#order")
+    expect(order).to_have_css("border-top-color", "rgba(0, 0, 47, 0.15)")
+    page.locator("#nav-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(order).to_have_css("border-top-color", "rgba(214, 235, 253, 0.19)")
+
+
+def _goto_timelines(harness: AppHarness, page: Page) -> None:
+    """Open the page of the timeline and the waterfall.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/navigation-timelines")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_timeline_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK gives a timeline one tab stop, the current step first, and the arrow keys."""
+    _goto_timelines(ui_app, page)
+    order = page.get_by_role("list", name="Order")
+    events = order.get_by_role("listitem")
+    expect(events).to_have_count(3)
+    expect(events.nth(1)).to_have_attribute("aria-current", "step")
+    page.locator("#timelines-toggle").focus()
+    page.keyboard.press("Tab")
+    expect(events.nth(1)).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    expect(events.nth(2)).to_be_focused()
+    page.keyboard.press("Home")
+    expect(events.nth(0)).to_be_focused()
+    # The complete step's marker is filled with the accent, the line after the
+    # last step is not drawn.
+    marker = events.nth(0).locator("[data-slot=timeline-marker]")
+    expect(marker).to_have_css("background-color", "rgb(62, 99, 221)")
+    expect(events.nth(2).locator("[data-slot=timeline-connector]")).to_have_css(
+        "display", "none"
+    )
+    # A horizontal timeline that does not loop stops at its end.
+    roadmap = page.get_by_role("list", name="Roadmap").get_by_role("listitem")
+    roadmap.nth(0).focus()
+    page.keyboard.press("ArrowRight")
+    expect(roadmap.nth(1)).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(roadmap.nth(1)).to_be_focused()
+    # An upcoming step's marker follows the color mode.
+    upcoming = events.nth(2).locator("[data-slot=timeline-marker]")
+    expect(upcoming).to_have_css("background-color", "rgb(255, 255, 255)")
+    page.locator("#timelines-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(upcoming).to_have_css("background-color", "rgb(17, 17, 19)")
+
+
+def test_waterfall_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK expands and selects the spans of a waterfall from the keyboard, and state follows."""
+    _goto_timelines(ui_app, page)
+    trace = page.get_by_role("treegrid", name="Checkout trace")
+    rows = trace.locator("[data-slot=waterfall-row]")
+    checkout, auth = rows.nth(0), rows.nth(1)
+    expect(auth).to_be_hidden()
+    page.locator("#timelines-toggle").focus()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    expect(checkout).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(checkout).to_have_attribute("aria-expanded", "true")
+    expect(page.locator("#trace-expanded")).to_have_text("checkout")
+    expect(checkout.locator("[data-slot=waterfall-indicator]")).to_have_css(
+        "transform", "matrix(0, 1, -1, 0, 0, 0)"
+    )
+    page.keyboard.press("ArrowDown")
+    expect(auth).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(auth).to_have_attribute("aria-selected", "true")
+    expect(page.locator("#trace-selected")).to_have_text("auth")
+    # The bar of a span is placed on the axis by what its row says, to the
+    # pixel the browser rounds a length to, and lines up with the axis.
+    placed, share = auth.locator("[data-slot=waterfall-bar]").evaluate(
+        """(bar) => [
+            parseFloat(getComputedStyle(bar, '::before').insetInlineStart),
+            bar.getBoundingClientRect().width
+                * parseFloat(getComputedStyle(bar).getPropertyValue('--waterfall-start'))
+                / 100,
+        ]"""
+    )
+    assert round(placed, 1) == round(share, 1)
+    axis = trace.locator("[data-slot=waterfall-axis]").bounding_box()
+    bar = auth.locator("[data-slot=waterfall-bar]").bounding_box()
+    assert axis is not None
+    assert bar is not None
+    assert (bar["x"], bar["width"]) == (axis["x"], axis["width"])
+    # The selected row follows the color mode.
+    expect(auth).to_have_css("background-color", "rgba(0, 71, 241, 0.07)")
+    page.locator("#timelines-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(auth).to_have_css("background-color", "rgba(47, 98, 255, 0.235)")
+
+
+def _goto_navigation_layout(harness: AppHarness, page: Page) -> None:
+    """Open the page of the resizable group, the carousel and the image cropper.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/navigation-layout")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_resizable_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK moves a handle with the arrow keys, and the layout reaches the state."""
+    _goto_navigation_layout(ui_app, page)
+    handle = page.get_by_role("separator", name="Resize files")
+    expect(handle).to_have_attribute("aria-valuenow", "40")
+    handle.focus()
+    page.keyboard.press("ArrowRight")
+    expect(handle).to_have_attribute("aria-valuenow", "50")
+    expect(handle).to_be_focused()
+    expect(page.locator("#layout-committed")).to_have_text("50, 50")
+    page.keyboard.press("Home")
+    expect(handle).to_have_attribute("aria-valuenow", "20")
+    expect(page.locator("#layout-committed")).to_have_text("20, 80")
+    # The focused handle is drawn in the accent color, and the card follows
+    # the color mode.
+    expect(handle).to_have_css("background-color", "rgb(62, 99, 221)")
+    group = page.locator("#ide")
+    expect(group).to_have_css("border-top-color", "rgba(0, 0, 47, 0.15)")
+    page.locator("#layout-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(group).to_have_css("border-top-color", "rgba(214, 235, 253, 0.19)")
+
+
+def test_carousel_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK pages the slides with its buttons, its dots and the arrow keys, and the page reaches the state."""
+    _goto_navigation_layout(ui_app, page)
+    previous, following = page.locator("#previous-slide"), page.locator("#next-slide")
+    expect(previous).to_have_attribute("aria-label", "Previous slide")
+    expect(previous).to_have_attribute("aria-disabled", "true")
+    following.click()
+    expect(page.locator("#carousel-page")).to_have_text("2")
+    expect(page.get_by_role("tab", name="Forest")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    page.locator("#slides").focus()
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#carousel-page")).to_have_text("3")
+    expect(following).to_have_attribute("aria-disabled", "true")
+    page.get_by_role("tab", name="Dunes").click()
+    expect(page.locator("#carousel-page")).to_have_text("1")
+    # The dot of the page shown is the accent color, the others gray.
+    expect(page.get_by_role("tab", name="Dunes")).to_have_css(
+        "background-color", "rgb(62, 99, 221)"
+    )
+
+
+def test_image_cropper_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK moves the selection with the arrow keys, and crops an image for a handler."""
+    _goto_navigation_layout(ui_app, page)
+    selection = page.locator("#selection")
+    expect(page.locator("#cropper")).not_to_have_attribute("data-loading", "")
+    selection.focus()
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#crop")).to_have_text("102 100 200 200")
+    page.keyboard.press("Shift+ArrowDown")
+    expect(page.locator("#crop")).to_have_text("102 120 200 200")
+    expect(selection).to_be_focused()
+    page.locator("#crop-button").click()
+    avatar = page.locator("#avatar")
+    expect(avatar).to_have_js_property("naturalWidth", 64)
+    expect(avatar).to_have_js_property("naturalHeight", 64)
+    # A handler of the backend crops the image as the page does.
+    page.locator("#backend-crop-button").click()
+    expect(avatar).to_have_js_property("naturalWidth", 32)
+    expect(avatar).to_have_js_property("naturalHeight", 32)
+
+
+def _goto_menus(harness: AppHarness, page: Page) -> None:
+    """Open the page of the menubar and the trigger menu.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/navigation-menus")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_menubar_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK moves between the menus with the keys, and the state follows the items."""
+    _goto_menus(ui_app, page)
+    bar = page.get_by_role("menubar", name="Application")
+    file, view = page.locator("#file-trigger"), page.locator("#view-trigger")
+    expect(bar).to_have_attribute("data-orientation", "horizontal")
+    # One tab stop, on the first trigger; the arrow keys move between them.
+    page.locator("#menus-toggle").focus()
+    page.keyboard.press("Tab")
+    expect(file).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(view).to_be_focused()
+    page.keyboard.press("ArrowLeft")
+    expect(file).to_be_focused()
+    # ArrowDown opens the menu at its first item, which shows its shortcut.
+    page.keyboard.press("ArrowDown")
+    menu = page.get_by_role("menu")
+    expect(menu).to_have_count(1)
+    new = page.get_by_role("menuitem", name="New")
+    expect(new).to_be_focused()
+    expect(new).to_have_attribute("aria-keyshortcuts", "Control+N")
+    shortcut = new.locator("[data-slot=menu-shortcut]")
+    expect(shortcut).to_have_text("\u2066Ctrl+N\u2069")
+    expect(shortcut).to_have_css("padding-left", "16px")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    expect(file).to_be_focused()
+    expect(page.locator("#menus-chosen")).to_have_text("open")
+    # With a menu open, ArrowRight moves to the next menu; its items reach state.
+    page.keyboard.press("Enter")
+    page.keyboard.press("ArrowRight")
+    ruler = page.get_by_role("menuitemcheckbox", name="Ruler")
+    expect(ruler).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#menus-ruler")).to_have_text("true")
+    expect(ruler).to_have_attribute("aria-checked", "true")
+    page.get_by_role("menuitemradio", name="Dark").click()
+    expect(page.locator("#menus-appearance")).to_have_text("dark")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    expect(view).to_be_focused()
+    # A disabled trigger stays focusable and opens nothing.
+    help_ = page.locator("#help-trigger")
+    page.keyboard.press("End")
+    expect(help_).to_be_focused()
+    expect(help_).to_have_attribute("aria-disabled", "true")
+    page.keyboard.press("ArrowDown")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    # The bar follows the color mode: its edge is gray-a5 of each appearance.
+    expect(bar).to_have_css("box-shadow", "rgba(0, 9, 50, 0.12) 0px 0px 0px 1px inset")
+    page.locator("#menus-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(bar).to_have_css(
+        "box-shadow", "rgba(217, 237, 254, 0.145) 0px 0px 0px 1px inset"
+    )
+
+
+def test_trigger_menu_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK opens the suggestions at a typed trigger and inserts the choice."""
+    _goto_menus(ui_app, page)
+    field = page.get_by_role("textbox", name="Message")
+    field.click()
+    page.keyboard.type("Hi @ni")
+    listbox = page.get_by_role("listbox")
+    option = listbox.get_by_role("option")
+    expect(option).to_have_text(["Nina Moreau"])
+    # The items UI SDK lists from the data have the look of a menu's: the
+    # first is highlighted, in the accent color.
+    expect(option).to_have_attribute("data-highlighted", "")
+    expect(option).to_have_css("background-color", "rgb(62, 99, 221)")
+    expect(field).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(field).to_have_value("Hi @Nina Moreau ")
+    expect(page.locator("#menus-chosen")).to_have_text("@nina")
+    expect(page.get_by_role("listbox")).to_have_count(0)
+    # A query that matches nothing keeps the list open on its empty part.
+    page.keyboard.type("@zz")
+    expect(page.locator("[data-slot=trigger-menu-empty]")).to_have_text("No one found")
+    page.keyboard.press("Escape")
+    expect(page.locator("#menus-message")).to_have_text("Hi @Nina Moreau @zz")
+    # UI SDK renders grouped data itself: each group under its label, a line
+    # between them, in the look of a menu.
+    page.keyboard.type(" #")
+    listbox = page.get_by_role("listbox")
+    labels = listbox.locator("[data-slot=trigger-menu-group-label]")
+    expect(labels).to_have_text(["Teams", "Rooms"])
+    expect(labels.first).to_have_css("color", "rgba(0, 7, 27, 0.498)")
+    separator = listbox.locator("[data-slot=trigger-menu-separator]")
+    expect(separator).to_have_count(1)
+    expect(separator).to_have_css("height", "1px")
+    options = listbox.get_by_role("option")
+    expect(options).to_have_text(["design", "growth", "general"])
+    expect(options.first).to_have_attribute("data-highlighted", "")
+    expect(options.first).to_have_css("background-color", "rgb(62, 99, 221)")
+    page.keyboard.press("ArrowDown")
+    expect(options.nth(1)).to_have_attribute("data-highlighted", "")
+    expect(options.first).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    page.keyboard.press("Enter")
+    expect(page.locator("#menus-chosen")).to_have_text("@nina, @growth")
+    expect(field).to_be_focused()
+
+
+def _goto_bars(harness: AppHarness, page: Page) -> None:
+    """Open the page of the navigation menu, the toolbar and the pagination.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/navigation-bars")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_navigation_menu_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK opens a panel in the viewport from the keyboard, and the state follows it."""
+    _goto_bars(ui_app, page)
+    products, viewport = page.locator("#products"), page.locator("#nav-viewport")
+    expect(products).to_have_attribute("aria-expanded", "false")
+    products.focus()
+    page.keyboard.press("Enter")
+    expect(products).to_have_attribute("aria-expanded", "true")
+    expect(page.locator("#nav-section")).to_have_text("products")
+    expect(viewport.get_by_role("link", name="Analytics")).to_be_visible()
+    # The arrow keys move between the triggers, and Escape closes the panel.
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#learn")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.locator("#nav-section")).to_have_text("none")
+    expect(products).to_have_attribute("aria-expanded", "false")
+    # The current page's link says so, in the accent color.
+    blog = page.locator("#blog")
+    expect(blog).to_have_attribute("aria-current", "page")
+    expect(blog).to_have_css("color", "rgba(0, 43, 183, 0.773)")
+
+
+def test_toolbar_works_in_an_app(ui_app: AppHarness, page: Page):
+    """The toolbar is one tab stop, its arrow keys reach every item, and its items reach state."""
+    _goto_bars(ui_app, page)
+    editor = page.get_by_role("toolbar", name="Editor")
+    expect(editor).to_have_attribute("aria-orientation", "horizontal")
+    page.locator("#blog").focus()
+    page.keyboard.press("Tab")
+    expect(page.locator("#bold")).to_be_focused()
+    page.keyboard.press("Enter")
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("Space")
+    expect(page.locator("#pressed")).to_have_text("bold,italic")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#find")).to_be_focused()
+    page.keyboard.type("ui")
+    expect(page.locator("#query")).to_have_text("ui")
+    # The disabled button stays reachable, and says so.
+    page.keyboard.press("ArrowRight")
+    share = page.locator("#share")
+    expect(share).to_be_focused()
+    expect(share).to_have_attribute("aria-disabled", "true")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#bold")).to_be_focused()
+    expect(page.locator("#bars-separator")).to_have_attribute(
+        "aria-orientation", "vertical"
+    )
+
+
+def test_pagination_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK works out the range of pages, and the page reaches state, in both modes."""
+    _goto_bars(ui_app, page)
+    pages = page.locator("#pages")
+    expect(pages.get_by_role("listitem")).to_have_text([
+        "",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "…",
+        "20",
+        "",
+    ])
+    current = pages.locator("[aria-current=page]")
+    expect(current).to_have_text("3")
+    pages.get_by_role("button", name="Next page").click()
+    expect(page.locator("#page")).to_have_text("4")
+    expect(current).to_have_text("4")
+    pages.get_by_role("button", name="20").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#page")).to_have_text("20")
+    expect(pages.get_by_role("button", name="Next page")).to_have_attribute(
+        "aria-disabled", "true"
+    )
+    # The current page is the accent's soft fill, in each appearance.
+    expect(current).to_have_css("background-color", "rgba(0, 71, 241, 0.07)")
+    page.locator("#bars-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(current).to_have_css("background-color", "rgba(47, 98, 255, 0.235)")
+
+
+def _goto_feedback(harness: AppHarness, page: Page) -> None:
+    """Open the page of the toasts, the shortcuts and the preferences.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/navigation-feedback")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_toast_works_in_an_app(ui_app: AppHarness, page: Page):
+    """A toast shown from an event handler is UI SDK's: F6, Escape and its action reach state."""
+    _goto_feedback(ui_app, page)
+    log = page.locator("#feedback-log")
+    toasts = page.locator("[data-slot=toast]")
+    page.locator("#archive").click()
+    expect(toasts).to_have_count(1)
+    expect(toasts.locator("[data-slot=toast-title]")).to_have_text("Message archived")
+    expect(toasts.locator("[data-slot=toast-description]")).to_have_text(
+        "From the inbox"
+    )
+    expect(page.get_by_role("region", name="Notifications", exact=True)).to_be_visible()
+    # F6 moves the focus to the newest toast, and Escape dismisses it.
+    page.keyboard.press("F6")
+    expect(toasts).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(toasts).to_have_count(0)
+    expect(log).to_have_text("dismissed escape-key")
+    # The action runs its handler, then the toast closes.
+    page.locator("#archive").click()
+    page.get_by_role("button", name="Undo").click()
+    expect(toasts).to_have_count(0)
+    expect(log).to_have_text("dismissed escape-key, undo, dismissed action")
+    # A toast a backend handler shows has its type, and the icon of that type.
+    page.locator("#notify").click()
+    expect(toasts).to_have_attribute("data-type", "success")
+    expect(toasts.locator("[data-slot=toast-title]")).to_have_text("From the server")
+    expect(toasts.locator("svg.lucide-circle-check")).to_be_visible()
+    expect(toasts.locator("svg.lucide-circle-x")).to_be_hidden()
+    # The panel follows the color mode.
+    expect(toasts).to_have_css("background-color", "rgb(255, 255, 255)")
+    page.locator("#feedback-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(toasts).to_have_css("background-color", "rgb(24, 25, 27)")
+    toasts.get_by_role("button", name="Close").click()
+    expect(toasts).to_have_count(0)
+
+
+def test_shortcuts_work_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK runs the handler of a shortcut, and writes its keys for the platform."""
+    _goto_feedback(ui_app, page)
+    hint = page.locator("#save-hint")
+    expect(hint).to_have_text("\u2066Ctrl+S\u2069")
+    expect(hint).to_have_attribute("aria-keyshortcuts", "Control+S")
+    page.keyboard.press("Control+s")
+    page.keyboard.press("n")
+    expect(page.locator("#feedback-log")).to_have_text("saved, new")
+
+
+def test_preferences_work_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK puts a preference on its attribute, saves it, and applies it again on load."""
+    _goto_feedback(ui_app, page)
+    preference = page.locator("#view-preference")
+    expect(preference).to_have_attribute("data-view", "list")
+    page.locator("#grid").click()
+    expect(preference).to_have_attribute("data-view", "grid")
+    expect(page.locator("#feedback-view")).to_have_text("grid")
+    page.reload()
+    expect(page.locator("#ready")).to_have_text("ready")
+    expect(preference).to_have_attribute("data-view", "grid")
+    expect(page.locator("#feedback-view")).to_have_text("grid")
+    # An option bound to state creates the preference again when it changes:
+    # with nothing saved, the new default shows.
+    density = page.locator("#density-preference")
+    expect(density).to_have_attribute("data-density", "cozy")
+    page.locator("#compact").click()
+    expect(density).to_have_attribute("data-density", "compact")
+
+
+def test_color_scheme_preference_is_the_color_mode(ui_app: AppHarness, page: Page):
+    """The color scheme a preference shows is Reflex's color mode, both ways.
+
+    Setting the scheme sets the color mode; toggling the color mode moves the
+    scheme; the handler hears both.
+    """
+    _goto_feedback(ui_app, page)
+    html = page.locator("html")
+    page.locator("#dark-scheme").click()
+    expect(html).to_have_class("dark")
+    expect(html).to_have_attribute("data-color-scheme", "dark")
+    expect(page.locator("#feedback-scheme")).to_have_text("dark")
+    page.locator("#feedback-toggle").click()
+    expect(html).to_have_class("light")
+    expect(html).to_have_attribute("data-color-scheme", "light")
+    expect(page.locator("#feedback-scheme")).to_have_text("light")
+    assert page.evaluate("localStorage.getItem('theme')") == "light"
+
+
+def test_dates_and_times_work_in_an_app(ui_app: AppHarness, page: Page):
+    """The calendar, the date picker and the date and time inputs work in a real app.
+
+    UI SDK moves the focus with the keys and picks the dates; each value
+    reaches state as the ``datetime.date`` or ``datetime.time`` its handler
+    takes, and state's dates come back to the components as ISO strings.
+    """
+    assert ui_app.frontend_url is not None
+    page.goto(ui_app.frontend_url.rstrip("/") + "/dates")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+    # The selected date of state holds the tab stop; the arrow keys move the
+    # focus, Enter picks the day, and the handler gets a date and the reason.
+    calendar = page.locator("#calendar")
+    selected = calendar.get_by_role("gridcell", name="Friday, October 16, 2026")
+    expect(selected).to_have_attribute("aria-selected", "true")
+    expect(selected).to_have_attribute("tabindex", "0")
+    selected.focus()
+    page.keyboard.press("ArrowRight")
+    saturday = calendar.get_by_role("gridcell", name="Saturday, October 17, 2026")
+    expect(saturday).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#day")).to_have_text("date 2026-10-17")
+    expect(page.locator("#reason")).to_have_text("item-press")
+    expect(saturday).to_have_attribute("aria-selected", "true")
+    # Today is the one the calendar is given.
+    expect(calendar.locator("[aria-current=date]")).to_have_attribute(
+        "data-value", "2026-10-20"
+    )
+    # Next turns the month state holds; Page Down turns it again and keeps
+    # the focus on the same day of the month while state catches up.
+    calendar.get_by_role("button", name="Next month").click()
+    expect(page.locator("#month")).to_have_text("2026-11")
+    expect(calendar.get_by_role("heading")).to_have_text("November 2026")
+    calendar.get_by_role("gridcell", name="Sunday, November 1, 2026").click()
+    expect(page.locator("#day")).to_have_text("date 2026-11-01")
+    page.keyboard.press("PageDown")
+    expect(page.locator("#month")).to_have_text("2026-12")
+    expect(
+        calendar.get_by_role("gridcell", name="Tuesday, December 1, 2026")
+    ).to_be_focused()
+
+    # A month bound to state turns when state does.
+    page.locator("#december").click()
+    expect(page.locator("#shown").get_by_role("heading")).to_have_text("December 2026")
+
+    # A range from two presses, in a calendar whose weeks start on Monday and
+    # whose days a function renders.
+    stay = page.locator("#stay")
+    expect(stay.get_by_role("columnheader").first).to_have_accessible_name("Monday")
+    stay.get_by_role("gridcell", name="Monday, October 12, 2026").click()
+    stay.get_by_role("gridcell", name="Thursday, October 15, 2026").click()
+    expect(page.locator("#stay-value")).to_have_text("2026-10-12,2026-10-15")
+    expect(stay.locator("[data-range-middle]")).to_have_count(2)
+    expect(stay.get_by_test_id("stay-day")).to_have_count(35)
+
+    # Two months side by side, named in German.
+    expect(page.locator("#german").get_by_role("heading")).to_have_text(
+        "Oktober\u2013November 2026"  # codespell:ignore
+    )
+    expect(page.locator("#german").get_by_role("grid")).to_have_count(2)
+
+    # A typed date is committed on Enter, in the format the hint describes.
+    due = page.locator("#due")
+    expect(page.locator("#due-hint")).to_have_text("MM/DD/YYYY")
+    field = due.get_by_role("textbox", name="Due date")
+    field.fill("10/18/2026")
+    field.press("Enter")
+    expect(page.locator("#due-value")).to_have_text("date 2026-10-18")
+    # The trigger opens the calendar on the chosen day; a picked day closes
+    # it, fills the input, and gives the focus back to the trigger.
+    trigger = due.locator("[data-slot=date-picker-trigger]")
+    trigger.click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    expect(
+        dialog.get_by_role("gridcell", name="Sunday, October 18, 2026")
+    ).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("Enter")
+    expect(dialog).to_be_hidden()
+    expect(page.locator("#due-value")).to_have_text("date 2026-10-19")
+    expect(field).to_have_value("10/19/2026")
+    expect(trigger).to_be_focused()
+    # Escape closes it as it opened, and Clear empties the value.
+    trigger.click()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    due.get_by_role("button", name="Clear date").click()
+    expect(page.locator("#due-value")).to_have_text("NoneType None")
+    expect(field).to_be_focused()
+
+    # A range picker given no parts has an input for each end.
+    expect(page.locator("#trip").get_by_role("textbox")).to_have_count(2)
+
+    # A date typed a part at a time, then stepped with the arrow keys.
+    born = page.get_by_role("group", name="Birthday")
+    born.get_by_role("spinbutton", name="month").click()
+    page.keyboard.type("11022026")
+    expect(page.locator("#born-value")).to_have_text("date 2026-11-02")
+    born.get_by_role("spinbutton", name="day").press("ArrowUp")
+    expect(page.locator("#born-value")).to_have_text("date 2026-11-03")
+
+    # A time of state shows on a 24-hour clock, and comes back as a time.
+    alarm = page.get_by_role("group", name="Alarm")
+    hour = alarm.get_by_role("spinbutton", name="hour")
+    expect(hour).to_have_value("09")
+    # Two steps in quick succession, while state is slow to answer: the value
+    # state sends back is recognized as one the input reported.
+    hour.press("ArrowUp")
+    hour.press("ArrowUp")
+    expect(page.locator("#alarm-value")).to_have_text("time 11:30:00")
+    expect(hour).to_have_value("11")
+    hour.press("Tab")
+    expect(alarm.get_by_role("spinbutton", name="minute")).to_be_focused()
+
+
+def test_dates_and_times_follow_the_theme(ui_app: AppHarness, page: Page):
+    """The days are the theme's colors, in light and in dark, and the inputs are text fields."""
+    assert ui_app.frontend_url is not None
+    page.goto(ui_app.frontend_url.rstrip("/") + "/dates")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+    def day(calendar: str, date: str) -> dict[str, str]:
+        """Read the colors and the size of a day.
+
+        Args:
+            calendar: The id of its calendar.
+            date: Its ISO date.
+
+        Returns:
+            Its computed color, background, width and height.
+        """
+        return page.locator(f"#{calendar} [data-value='{date}']").evaluate(
+            "(day) => { const style = getComputedStyle(day);"
+            " return { color: style.color, background: style.backgroundColor,"
+            " width: style.width, height: style.height }; }"
+        )
+
+    def box(selector: str) -> dict[str, str]:
+        """Read the colors, the height and the border of an input's box.
+
+        Args:
+            selector: Where the box is.
+
+        Returns:
+            Its computed color, background, height and box shadow.
+        """
+        return page.locator(selector).evaluate(
+            "(box) => { const style = getComputedStyle(box);"
+            " return { color: style.color, background: style.backgroundColor,"
+            " height: style.height, shadow: style.boxShadow }; }"
+        )
+
+    # The selected day is solid in the accent, the others gray text, both
+    # 32px squares, in light and in dark.
+    assert [
+        day("calendar", "2026-10-16"),
+        day("calendar", "2026-10-15"),
+        day("dark-calendar", "2026-10-16"),
+        day("dark-calendar", "2026-10-15"),
+    ] == [
+        {
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(62, 99, 221)",
+            "width": "32px",
+            "height": "32px",
+        },
+        {
+            "color": "rgb(28, 32, 36)",
+            "background": "rgba(0, 0, 0, 0)",
+            "width": "32px",
+            "height": "32px",
+        },
+        {
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(62, 99, 221)",
+            "width": "32px",
+            "height": "32px",
+        },
+        {
+            "color": "rgb(237, 238, 240)",
+            "background": "rgba(0, 0, 0, 0)",
+            "width": "32px",
+            "height": "32px",
+        },
+    ]
+    # Today, once selected, is the selected day's colors.
+    page.locator("#calendar [data-value='2026-10-20']").click()
+    expect(page.locator("#day")).to_have_text("date 2026-10-20")
+    page.mouse.move(0, 0)
+    assert day("calendar", "2026-10-20") == {
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(62, 99, 221)",
+        "width": "32px",
+        "height": "32px",
+    }
+    # The date input is the box of a text field, in light and in dark.
+    assert [
+        box("#born"),
+        box("#dark-input"),
+        box("#due [data-slot=date-picker-input]"),
+    ] == [
+        {
+            "color": "rgb(28, 32, 36)",
+            "background": "rgba(255, 255, 255, 0.85)",
+            "height": "32px",
+            "shadow": "rgba(0, 0, 47, 0.15) 0px 0px 0px 1px inset",
+        },
+        {
+            "color": "rgb(237, 238, 240)",
+            "background": "rgba(0, 0, 0, 0.25)",
+            "height": "32px",
+            "shadow": "rgba(214, 235, 253, 0.19) 0px 0px 0px 1px inset",
+        },
+        # The input of a date picker fills its field, inside the border.
+        {
+            "color": "rgb(28, 32, 36)",
+            "background": "rgba(0, 0, 0, 0)",
+            "height": "30px",
+            "shadow": "none",
+        },
+    ]
+
+
+def test_toast_shows_without_a_region_on_its_page(ui_app: AppHarness, page: Page):
+    """A toast shows in the region the app is given, though no page places one.
+
+    The pages that show a toast give the app its default region, which wraps
+    every page: it is still there after navigating.
+    """
+    _goto_feedback(ui_app, page)
+    _goto_navigation(ui_app, page)
+    page.locator("#nav-notify").click()
+    toasts = page.locator("[data-slot=toast]")
+    expect(toasts).to_have_count(1)
+    expect(toasts.locator("[data-slot=toast-title]")).to_have_text("Order placed")
+    # One region for the app, at the top end: rx.toast's is at the bottom end.
+    region = page.locator("[data-slot=toast-region]")
+    expect(region).to_have_count(1)
+    expect(region).to_have_attribute("data-side", "top")
+    expect(region).to_have_attribute("data-align", "end")
 
 
 def _goto_inputs(harness: AppHarness, page: Page) -> None:

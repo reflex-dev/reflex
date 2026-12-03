@@ -1,0 +1,161 @@
+# rx.ui
+
+> rx.ui is a set of Reflex components in Python. Each takes the props of the
+> Radix-backed `rx` component of the same name, compiles its styles to static
+> CSS at build time, and, where it has behaviour (menus, dialogs, selects,
+> tabs...), renders the parts of UI SDK 0.1.0-beta.17 for keyboard, focus
+> and ARIA.
+
+This file is the context an agent needs to build with rx.ui. It is generated
+from the components of the installed reflex-components-ui. Read the pages of
+the components you use: each lists its parts, which element each renders and
+where `aria_label`, `id`, `class_name`, `style`, `custom_attrs` and `on_click`
+end up, every prop, every event with the arguments its handler receives, and
+the attributes to style each state by.
+
+The rx-ui skill adds how to build an interface, style it, name its controls
+and test it: `python -m reflex_components_ui.agents install-skill` copies it
+into `.claude/skills/rx-ui`.
+
+## Setup
+
+- Install `reflex[ui]` and add `rx.plugins.UIPlugin()` to `plugins` in
+  `rxconfig.py`. Without it a compile stops.
+- Call components as `rx.ui.<name>(...)`. A component with parts is a
+  namespace: `rx.ui.select.root(...)`, `rx.ui.select.item(...)`; calling the
+  namespace, `rx.ui.select([...])`, builds the common composition.
+- Children are positional, props are keyword arguments in snake_case.
+
+## Conventions
+
+- **Events.** An event prop takes a handler of your `rx.State`. The handler
+  gets the arguments the page lists under "Handler receives", or fewer. The
+  event that reports a new value is named after the `rx` component each one
+  mirrors, so the name differs between components:
+  - `on_change`: `rx.ui.checkbox`, `rx.ui.color_picker`, `rx.ui.context_menu`, `rx.ui.radio_group`, `rx.ui.segmented_control`, `rx.ui.select`, `rx.ui.slider`, `rx.ui.switch`, `rx.ui.tabs`, `rx.ui.text_area`, `rx.ui.text_field`, `rx.ui.toolbar`, `rx.ui.trigger_menu`.
+  - `on_value_change`: `rx.ui.accordion`, `rx.ui.autocomplete`, `rx.ui.calendar`, `rx.ui.checkbox_cards`, `rx.ui.checkbox_group`, `rx.ui.color_picker`, `rx.ui.combobox`, `rx.ui.command`, `rx.ui.date_input`, `rx.ui.date_picker`, `rx.ui.file_input`, `rx.ui.number_input`, `rx.ui.otp_input`, `rx.ui.password_input`, `rx.ui.listbox`, `rx.ui.menubar`, `rx.ui.navigation_menu`, `rx.ui.preferences`, `rx.ui.radio_cards`, `rx.ui.rating`, `rx.ui.text_area`, `rx.ui.toggle_group`, `rx.ui.token_input`, `rx.ui.time_input`, `rx.ui.tree`, `rx.ui.waterfall`.
+  - `on_checked_change`: `rx.ui.menubar`, `rx.ui.tree`.
+- **Details of a change.** Where "Handler receives" ends in `ChangeDetails`,
+  the handler may take it as a second argument,
+  `def set_plan(self, value: str, details: rx.ui.ChangeDetails)`, or leave it
+  out. It is a dict: `reason` says what asked for the change, such as
+  `"item-press"`; `source` what it came from, `"agent"` for a step of the agent
+  bridge that `rx.plugins.UIPlugin(agent=True)` turns on
+  (https://reflex.dev/docs/rx-ui/agents/).
+- **Controlled or not.** `default_value`/`default_checked`/`default_open` set
+  the starting state; `value`/`checked`/`open` bound to a state var, with the
+  matching event to update it, control it.
+- **Attributes.** A part that renders no element drops the attributes and
+  DOM events it is given, such as `aria_label`, `style` and `on_click`: pass
+  them to the part that renders the control, such as the trigger. Each page
+  says where each one lands. These render no element:
+  `rx.ui.alert_dialog.root`, `rx.ui.context_menu.root`, `rx.ui.context_menu.sub`, `rx.ui.dialog`, `rx.ui.dialog.root`, `rx.ui.dropdown_menu.root`, `rx.ui.dropdown_menu.sub`, `rx.ui.drawer`, `rx.ui.drawer.root`, `rx.ui.drawer.portal`, `rx.ui.hover_card`, `rx.ui.hover_card.root`, `rx.ui.menubar.menu`, `rx.ui.menubar.sub`, `rx.ui.popover.root`, `rx.ui.shortcuts.shortcut`, `rx.ui.shortcuts.scope`, `rx.ui.select.root`, `rx.ui.toast.root`, `rx.ui.toast.region`.
+- **Styling.** Use `size`, `variant`, `color_scheme`, `radius` and
+  `high_contrast` first. Then keyword styles or `style={...}` with the tokens
+  of `rx.ui.tokens`. Select a state with a condition key, such as
+  `"[data-open]"` or `":hover"`, on the part that has it.
+- **Breakpoints.** A prop given per breakpoint, such as
+  `size=rx.breakpoints(...)`, uses the widths of Radix Themes:
+  520px, 768px, 1024px, 1280px and 1640px. A style value given per breakpoint, such as
+  `style={"padding": rx.breakpoints(...)}`, uses the app's: 30em, 48em, 62em, 80em and 96em.
+- **Colors.** `AccentColor` in a type is one of "tomato", "red", "ruby", "crimson", "pink", "plum", "purple", "violet", "iris", "indigo", "blue", "cyan", "teal", "jade", "green", "grass", "brown", "orange", "sky", "mint", "lime", "yellow", "amber", "gold", "bronze", "gray".
+  `rx.ui.tokens.accent` and `rx.ui.tokens.gray` are defined everywhere. A
+  scale by name, `rx.ui.tokens.scale("ruby")` or `rx.color("ruby", 9)`, is
+  defined only on a page where an rx.ui style uses it: a color given only to a
+  chart or another non-rx.ui component stays undefined.
+- **Names.** Name every control: a visible label, or `aria_label` on the part
+  that renders the control.
+
+## Components
+
+- [rx.ui.accordion](./components/accordion.md): An accordion component. `rx.ui.accordion.root` and 5 parts.
+- [rx.ui.alert_dialog](./components/alert_dialog.md): Contains all the parts of the dialog. `rx.ui.alert_dialog.root` and 6 parts.
+- [rx.ui.aspect_ratio](./components/aspect_ratio.md): Displays content with a desired ratio. `rx.ui.aspect_ratio`.
+- [rx.ui.autocomplete](./components/autocomplete.md): Suggest text while someone types, without limiting what they can enter. `rx.ui.autocomplete` and 17 parts.
+- [rx.ui.avatar](./components/avatar.md): An image element with a fallback for representing the user. `rx.ui.avatar`.
+- [rx.ui.badge](./components/badge.md): A stylized badge element. `rx.ui.badge`.
+- [rx.ui.button](./components/button.md): Trigger an action or event, such as submitting a form or displaying a dialog. `rx.ui.button`.
+- [rx.ui.calendar](./components/calendar.md): A month grid to choose one date, several dates, or a range. `rx.ui.calendar` and 11 parts.
+- [rx.ui.callout](./components/callout.md): Groups Icon and Text parts of a Callout. `rx.ui.callout` and 3 parts.
+- [rx.ui.card](./components/card.md): Container that groups related content and actions. `rx.ui.card`.
+- [rx.ui.carousel](./components/carousel.md): The carousel: a region that holds the slides and the controls that page them. `rx.ui.carousel` and 9 parts.
+- [rx.ui.checkbox](./components/checkbox.md): A checkbox component with a label. `rx.ui.checkbox`.
+- [rx.ui.checkbox_cards](./components/checkbox_cards.md): Root element for a CheckboxCards component. `rx.ui.checkbox_cards.root` and 1 part.
+- [rx.ui.checkbox_group](./components/checkbox_group.md): Root element for a CheckboxGroup component. `rx.ui.checkbox_group.root` and 1 part.
+- [rx.ui.collapsible](./components/collapsible.md): Shows and hides one panel, keeping what it holds. `rx.ui.collapsible` and 3 parts.
+- [rx.ui.color_mode](./components/color_mode.md): Displays the current color mode as an icon. `rx.ui.color_mode.icon` and 2 parts.
+- [rx.ui.color_picker](./components/color_picker.md): Choose a color, by dragging across an area and along sliders, typing it or picking a preset. `rx.ui.color_picker` and 12 parts.
+- [rx.ui.combobox](./components/combobox.md): Search a list of options and choose one, or several with ``multiple``. `rx.ui.combobox` and 26 parts.
+- [rx.ui.command](./components/command.md): A search field over an always-open list of commands, in a panel. `rx.ui.command` and 13 parts.
+- [rx.ui.data_list](./components/data_list.md): Root element for a DataList component. `rx.ui.data_list.root` and 3 parts.
+- [rx.ui.date_input](./components/date_input.md): A date typed one part at a time, in the order the locale writes it. `rx.ui.date_input` and 2 parts.
+- [rx.ui.date_picker](./components/date_picker.md): A text field to type a date in, and a calendar in a popup to choose one from. `rx.ui.date_picker` and 19 parts.
+- [rx.ui.context_menu](./components/context_menu.md): Menu representing a set of actions, displayed at the origin of a pointer right-click or long-press. `rx.ui.context_menu.root` and 12 parts.
+- [rx.ui.dialog](./components/dialog.md): Root component for Dialog. `rx.ui.dialog` and 6 parts.
+- [rx.ui.dropdown_menu](./components/dropdown_menu.md): The Dropdown Menu Root Component. `rx.ui.dropdown_menu.root` and 9 parts.
+- [rx.ui.drawer](./components/drawer.md): The Root component of a Drawer, contains all parts of a drawer. `rx.ui.drawer` and 9 parts.
+- [rx.ui.file_input](./components/file_input.md): Holds the files someone chooses, drops or pastes, and the rules they are checked by. `rx.ui.file_input` and 6 parts.
+- [rx.ui.form](./components/form.md): A form: a ``form`` element that hands the values of its controls to a handler. `rx.ui.form` and 7 parts.
+- [rx.ui.hover_card](./components/hover_card.md): For sighted users to preview content available behind a link. `rx.ui.hover_card` and 3 parts.
+- [rx.ui.icon_button](./components/icon_button.md): A button designed specifically for usage with a single icon. `rx.ui.icon_button`.
+- [rx.ui.image_cropper](./components/image_cropper.md): The cropper: holds the crop and the image's ``src``, and groups its parts. `rx.ui.image_cropper` and 9 parts.
+- [rx.ui.inset](./components/inset.md): Applies a negative margin to allow content to bleed into the surrounding container. `rx.ui.inset`.
+- [rx.ui.label](./components/label.md): Names a control, and moves focus to it, checks it or clicks it on a press. `rx.ui.label`.
+- [rx.ui.meter](./components/meter.md): A measurement within a known range, such as the storage used of a quota. `rx.ui.meter` and 5 parts.
+- [rx.ui.number_input](./components/number_input.md): Holds a number, which its parts show, type and step. `rx.ui.number_input` and 7 parts.
+- [rx.ui.otp_input](./components/otp_input.md): Holds a one-time code, which its slots show a character each of. `rx.ui.otp_input` and 4 parts.
+- [rx.ui.password_input](./components/password_input.md): The box of a password field, which holds its value and whether it shows. `rx.ui.password_input` and 3 parts.
+- [rx.ui.listbox](./components/listbox.md): An always-visible list to choose one option from, or several with ``multiple``. `rx.ui.listbox` and 7 parts.
+- [rx.ui.menubar](./components/menubar.md): A row of menus with one tab stop, which sizes their triggers. `rx.ui.menubar` and 17 parts.
+- [rx.ui.navigation_menu](./components/navigation_menu.md): The navigation. Name it with aria_label. `rx.ui.navigation_menu` and 9 parts.
+- [rx.ui.pagination](./components/pagination.md): The navigation between pages. Name it with aria_label. `rx.ui.pagination` and 9 parts.
+- [rx.ui.popover](./components/popover.md): Floating element for displaying rich content, triggered by a button. `rx.ui.popover.root` and 3 parts.
+- [rx.ui.preferences](./components/preferences.md): Shows one preference on a ``data-*`` attribute, for the page inside it or the whole page. `rx.ui.preferences` and 1 part.
+- [rx.ui.progress](./components/progress.md): A progress bar component. `rx.ui.progress`.
+- [rx.ui.radio_cards](./components/radio_cards.md): Root element for RadioCards component. `rx.ui.radio_cards.root` and 1 part.
+- [rx.ui.radio_group](./components/radio_group.md): A set of interactive radio buttons where only one can be selected at a time. `rx.ui.radio_group` and 2 parts.
+- [rx.ui.rating](./components/rating.md): A score out of a number of stars, which a press or the arrow keys pick. `rx.ui.rating` and 2 parts.
+- [rx.ui.resizable](./components/resizable.md): The group: lays its panels out along its orientation. `rx.ui.resizable` and 3 parts.
+- [rx.ui.scroll_area](./components/scroll_area.md): Custom styled, cross-browser scrollable area using native functionality. `rx.ui.scroll_area`.
+- [rx.ui.segmented_control](./components/segmented_control.md): Root element for a SegmentedControl component. `rx.ui.segmented_control.root` and 1 part.
+- [rx.ui.separator](./components/separator.md): Visually or semantically separates content. `rx.ui.separator`.
+- [rx.ui.shortcuts](./components/shortcuts.md): Runs an event handler when its keys are pressed, while it is in the page. `rx.ui.shortcuts.shortcut` and 2 parts.
+- [rx.ui.skeleton](./components/skeleton.md): Skeleton component. `rx.ui.skeleton`.
+- [rx.ui.select](./components/select.md): Displays a list of options for the user to pick from, triggered by a button. `rx.ui.select` and 7 parts.
+- [rx.ui.slider](./components/slider.md): Provides user selection from a range of values. `rx.ui.slider`.
+- [rx.ui.spinner](./components/spinner.md): A spinner component. `rx.ui.spinner`.
+- [rx.ui.switch](./components/switch.md): A toggle switch alternative to the checkbox. `rx.ui.switch`.
+- [rx.ui.table](./components/table.md): A semantic table for presenting tabular data. `rx.ui.table.root` and 6 parts.
+- [rx.ui.tabs](./components/tabs.md): Set of content sections to be displayed one at a time. `rx.ui.tabs` and 4 parts.
+- [rx.ui.text_area](./components/text_area.md): The input part of a TextArea, may be used by itself. `rx.ui.text_area`.
+- [rx.ui.text_field](./components/text_field.md): Captures user input with an optional slot for buttons and icons. `rx.ui.text_field` and 1 part.
+- [rx.ui.theme_panel](./components/theme_panel.md): Visual editor for creating and editing themes. `rx.ui.theme_panel`.
+- [rx.ui.toggle](./components/toggle.md): A button that stays pressed until it is pressed again. `rx.ui.toggle` and 2 parts.
+- [rx.ui.toggle_group](./components/toggle_group.md): Toggles that share a value, one tab stop and the arrow keys between them. `rx.ui.toggle_group` and 2 parts.
+- [rx.ui.token_input](./components/token_input.md): Holds the text and the tokens. It renders no element: its editor is the box. `rx.ui.token_input` and 4 parts.
+- [rx.ui.time_input](./components/time_input.md): A time of day typed one part at a time, on the clock of the locale. `rx.ui.time_input` and 2 parts.
+- [rx.ui.timeline](./components/timeline.md): A list of dated events, with one tab stop and the arrow keys between them. `rx.ui.timeline.root` and 6 parts.
+- [rx.ui.toast](./components/toast.md): Places and configures the region of the app's toasts. `rx.ui.toast.root` and 6 parts.
+- [rx.ui.toolbar](./components/toolbar.md): A row of controls with one tab stop and arrow keys between them. `rx.ui.toolbar` and 6 parts.
+- [rx.ui.tooltip](./components/tooltip.md): Floating element that provides a control with contextual information via pointer or focus. `rx.ui.tooltip`.
+- [rx.ui.visually_hidden](./components/visually_hidden.md): Content a screen reader reads that the page does not show. `rx.ui.visually_hidden`.
+- [rx.ui.tree](./components/tree.md): A hierarchy of items whose branches expand and collapse. Name it with ``aria_label``. `rx.ui.tree` and 6 parts.
+- [rx.ui.trigger_menu](./components/trigger_menu.md): Opens suggestions at the caret when a trigger such as @, / or # is typed. `rx.ui.trigger_menu.root` and 11 parts.
+- [rx.ui.waterfall](./components/waterfall.md): The spans of a trace as a treegrid of rows, with one tab stop. `rx.ui.waterfall.root` and 10 parts.
+- [rx.ui.box](./components/box.md): A fundamental layout building block, based on `div` element. `rx.ui.box`.
+- [rx.ui.center](./components/center.md): A center component. `rx.ui.center`.
+- [rx.ui.container](./components/container.md): Constrains the maximum width of page content. `rx.ui.container`.
+- [rx.ui.flex](./components/flex.md): Component for creating flex layouts. `rx.ui.flex`.
+- [rx.ui.grid](./components/grid.md): Component for creating grid layouts. `rx.ui.grid`.
+- [rx.ui.list](./components/list.md): Base class for ordered and unordered lists. `rx.ui.list` and 3 parts.
+- [rx.ui.section](./components/section.md): Denotes a section of page content. `rx.ui.section`.
+- [rx.ui.spacer](./components/spacer.md): A spacer component. `rx.ui.spacer`.
+- [rx.ui.hstack](./components/hstack.md): A horizontal stack component. `rx.ui.hstack`.
+- [rx.ui.stack](./components/stack.md): A stack component. `rx.ui.stack`.
+- [rx.ui.vstack](./components/vstack.md): A vertical stack component. `rx.ui.vstack`.
+- [rx.ui.theme](./components/theme.md): A block whose content follows a theme of its own. `rx.ui.theme`.
+- [rx.ui.blockquote](./components/blockquote.md): A block level extended quotation. `rx.ui.blockquote`.
+- [rx.ui.code](./components/code.md): Marks inline code, such as a name or a short command. `rx.ui.code`.
+- [rx.ui.heading](./components/heading.md): A heading: an ``h1``, or the level ``as_`` names. `rx.ui.heading`.
+- [rx.ui.link](./components/link.md): A semantic element for navigation between pages. `rx.ui.link`.
+- [rx.ui.text](./components/text.md): A foundational text primitive: a ``p``, or the element ``as_`` names. `rx.ui.text` and 5 parts.

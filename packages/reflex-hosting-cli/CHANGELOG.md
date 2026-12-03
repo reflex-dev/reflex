@@ -1,3 +1,10 @@
+## v0.2.4 (2026-12-02)
+
+### Miscellaneous
+
+- Allow `reflex-build-sdk` 0.1.4. ([#8095](https://github.com/reflex-dev/reflex/issues/8095))
+
+
 ## v0.2.3 (2026-12-02)
 
 ### Bug Fixes

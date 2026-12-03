@@ -160,6 +160,20 @@ def test_plugin_wraps_the_app_in_the_bridge():
             ),
             "radio-group",
         ),
+        (
+            lambda: rx.ui.checkbox_group.root(
+                rx.ui.checkbox_group.item("A", value="a"), name="choice"
+            ),
+            "checkbox-group",
+        ),
+        (
+            lambda: rx.ui.checkbox_cards.root(
+                rx.ui.checkbox_cards.item("A", value="a"), name="choice"
+            ),
+            "checkbox-group",
+        ),
+        # The input itself, which the field's box holds.
+        (lambda: rx.ui.input(placeholder="Name").children[0], "input"),
     ],
 )
 def test_native_controls_are_parts_of_the_bridge_only_when_it_is_on(
@@ -173,9 +187,75 @@ def test_native_controls_are_parts_of_the_bridge_only_when_it_is_on(
     monkeypatch.setattr(get_config(), "plugins", [UIPlugin(agent=True)])
     on = create().render()
     # The props of the element are the same, but for the kind it is.
-    assert [prop for prop in on["props"] if prop != f'rxAgent:"{kind}"'] == (
-        off["props"]
+    assert sorted(prop for prop in on["props"] if prop != f'rxAgent:"{kind}"') == (
+        sorted(off["props"])
         if off["name"] == "ReflexUIScoped"
         else sorted([*off["props"], f"rxAs:{off['name']}"])
     )
     assert on["name"] == "ReflexUIScoped"
+
+
+def test_ui_sdks_textarea_is_no_native_control_of_the_bridge(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The textarea of a text area is UI SDK's, which the bridge sees itself: it is rendered as it is."""
+    from reflex_base.config import get_config
+
+    monkeypatch.setattr(get_config(), "plugins", [UIPlugin(agent=True)])
+    rendered = rx.ui.text_area(placeholder="Notes").children[0].render()
+    assert (rendered["name"], rendered["props"]) == (
+        "UISDKTextarea",
+        [
+            "className:sx_8eecb42f44_c",
+            '"data-rx-text-area-input":""',
+            'placeholder:"Notes"',
+        ],
+    )
+
+
+class AgentFormState(rx.State):
+    """What an input of a form an agent fills in is bound to."""
+
+    email: str = ""
+
+    @rx.event
+    def set_email(self, value: str):
+        """Take the text.
+
+        Args:
+            value: The text of the input.
+        """
+        self.email = value
+
+
+def test_an_input_bound_to_state_is_a_part_of_the_bridge_inside_its_wrapper(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The wrapper that keeps what is typed renders the element that hands the input to the bridge, in place of the input."""
+    from reflex_base.config import get_config
+
+    monkeypatch.setattr(get_config(), "plugins", [UIPlugin(agent=True)])
+    wrapper = rx.ui.input(
+        value=AgentFormState.email, on_change=AgentFormState.set_email
+    ).children[0]
+    rendered = wrapper.render()
+    name = AgentFormState.get_full_name()
+    email = f"{AgentFormState.email!s}"
+    assert (rendered["name"], rendered["props"]) == (
+        "DebounceInput",
+        [
+            "className:sx_345c25de08_c",
+            '"data-rx-text-field-input":""',
+            "debounceTimeout:300",
+            "element:ReflexUIScoped",
+            (
+                f'onChange:((_e) => (addEvents([(ReflexEvent("{name}.set_email", '
+                '({ ["value"] : _e?.["target"]?.["value"] }), ({  })))], [_e], '
+                "({  }))))"
+            ),
+            'rxAgent:"input"',
+            'rxAs:"input"',
+            "spellCheck:false",
+            f'value:(isNotNullOrUndefined({email}) ? {email} : "")',
+        ],
+    )

@@ -8,7 +8,7 @@ import reflex as rx
 
 # Text Area
 
-`rx.ui.text_area` takes the props of `rx.text_area` and renders UI SDK's `Textarea`, a native `textarea` element, inside a box whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
+`rx.ui.text_area` takes the props of `rx.text_area` and renders UI SDK's `Textarea`, a native `textarea` element, inside a box whose styles are compiled at build time. The [API reference](#api-reference) below lists the props of each part, its events with what their handlers receive, and the element it renders; [rx.ui](/rx-ui/overview/) covers installing the package.
 
 ## Basic Example
 
@@ -92,3 +92,13 @@ which keeps what is typed while the state catches up.
 
 The textarea has a `data-slot` of `textarea`, with `data-filled`,
 `data-disabled`, `data-readonly` and `data-required` for its states.
+
+## Invalid
+
+`aria_invalid=True` marks the text area invalid: its border is red, and so is
+the ring while it has the focus. A disabled or read-only text area keeps its
+own look.
+
+```python demo
+rx.ui.text_area(default_value="Too short", aria_invalid=True)
+```

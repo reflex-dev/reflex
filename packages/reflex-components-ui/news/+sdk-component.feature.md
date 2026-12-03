@@ -1,0 +1,1 @@
+Wrap a part of UI SDK that `rx.ui` does not, such as its toggle, by subclassing `rx.ui.SDKComponent`: it gets the style tables, `slots`, change details and agent bridge of `rx.ui`'s own components. See [Wrapping UI SDK](/docs/rx-ui/wrapping-ui-sdk/).

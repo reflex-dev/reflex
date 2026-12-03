@@ -209,8 +209,6 @@ class FileInputRoot(SDKPart):
         self._on_value_change: Var | None = None
         if self.upload_id is None:
             return
-        # The app serves the endpoint of uploads.
-        Upload.is_used = True
         upload = upload_file(self.upload_id)
         handler = self.event_triggers.pop("on_value_change", None)
         call = ""
@@ -260,6 +258,10 @@ class FileInputRoot(SDKPart):
         tag = super()._render(props)
         if self._on_value_change is None:
             return tag
+        if self.upload_id is not None:
+            # A page renders it: the app serves the endpoint of uploads. Not
+            # on creation, which the API reference does to try a prop.
+            Upload.is_used = True
         return tag.add_props(onValueChange=self._on_value_change)
 
 

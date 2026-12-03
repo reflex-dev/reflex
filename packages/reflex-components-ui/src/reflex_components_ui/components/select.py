@@ -19,6 +19,7 @@ from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.foreach import foreach
 from reflex_components_core.el import elements
 
+from reflex_components_ui._ui_sdk_parts import SelectVars
 from reflex_components_ui.base import Part
 from reflex_components_ui.components._group import descendants, literal
 from reflex_components_ui.components._sdk import (
@@ -87,11 +88,13 @@ class SelectRoot(PopupRootPart):
     """Displays a list of options for the user to pick from, triggered by a button."""
 
     # The value: what an app binds most, and the open state a select keeps.
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "value",
-        "value",
-        "onValueChange",
-        "on_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "value",
+            "value",
+            "onValueChange",
+            "on_change",
+        ),
     )
 
     # A form finds the name this submits under, for a handler that types it.
@@ -161,7 +164,7 @@ class SelectRoot(PopupRootPart):
             "The name attribute used when the select is submitted as part of an "
             "HTML form. This becomes the key in the submitted form data. If "
             "omitted, the select's value won't be included in form submissions. "
-            "See [Forms](/docs/library/forms/form) for more on integrating "
+            "See [Forms](/docs/library/forms/form/ui/) for more on integrating "
             "selects with form validation and submission."
         )
     )
@@ -174,14 +177,14 @@ class SelectRoot(PopupRootPart):
             "on other state, like a confirmation step, a permission-restricted "
             "view, or a field that's locked while data is loading. To disable "
             "individual options instead of the entire select, use the "
-            "[low-level Select API](/docs/library/forms/select/low) and set "
-            "`disabled` on specific `rx.select.item` components."
+            "parts of `rx.ui.select` and set "
+            "`disabled` on specific `rx.ui.select.item` components."
         )
     )
 
     required: Var[bool] = field(
         doc=(
-            "When `True` and the select is inside an `rx.form.root`, the form "
+            "When `True` and the select is inside an `rx.ui.form`, the form "
             "cannot be submitted until the user selects a value. Defaults to "
             "`False`. Pairs with `name` to enforce required form fields. Note: "
             "this does not affect the select's visual appearance. For visual "
@@ -209,6 +212,35 @@ class SelectRoot(PopupRootPart):
             "(like a sidebar or tooltip) when the menu appears."
         )
     )
+
+    @classmethod
+    def create(cls, *children: Any, **props: Any) -> Component:
+        """Create a select, which chooses nothing for a value of ``""``, as Radix does.
+
+        UI SDK chooses nothing only for null: an empty value is sent as null,
+        and stays controlled, and an empty default is no default.
+
+        Args:
+            *children: The trigger and the list.
+            **props: The properties of the select.
+
+        Returns:
+            The select.
+        """
+        if "value" in props:
+            value = literal(props["value"])
+            if isinstance(value, Var):
+                props["value"] = Var(
+                    f"({value!s} || null)",
+                    _var_type=value._var_type,
+                    _var_data=value._get_all_var_data(),
+                )
+            elif value == "":
+                props["value"] = Var("null", _var_type=str)
+        default = literal(props.get("default_value"))
+        if not isinstance(default, Var) and default == "":
+            del props["default_value"]
+        return super().create(*children, **props)
 
     def _post_init(self, *args, **kwargs):
         """Initialize the select, and give its trigger and its list its size.
@@ -254,7 +286,7 @@ class SelectTrigger(SDKPart):
     variant: Var[Literal["classic", "surface", "soft", "ghost"]] = field(
         doc=(
             "The visual style of the trigger. Same options and behavior as the "
-            "`variant` prop on `rx.select.root`. Setting it here allows "
+            "`variant` prop on `rx.ui.select.root`. Setting it here allows "
             "different visual styles between the trigger and content when "
             "composing custom selects."
         )
@@ -272,8 +304,8 @@ class SelectTrigger(SDKPart):
     radius: Var[Literal["none", "small", "medium", "large", "full"]] = field(
         doc=(
             "The border radius of the trigger. Same behavior as the `radius` "
-            "prop on `rx.select.root`, but scoped to just the trigger button "
-            "when using the low-level API."
+            "prop on `rx.ui.select.root`, but scoped to just the trigger button "
+            "when composing the parts."
         )
     )
 
@@ -281,8 +313,8 @@ class SelectTrigger(SDKPart):
         doc=(
             "The text displayed in the trigger button when no option is "
             "selected. Same behavior as the `placeholder` prop on "
-            "`rx.select.root`, but set on the trigger directly in the low-level "
-            "API. Hidden automatically once a value is selected."
+            "`rx.ui.select.root`, but set on the trigger directly when composing "
+            "the parts. Hidden automatically once a value is selected."
         )
     )
 
@@ -387,7 +419,7 @@ class SelectContent(PlacedContent):
     position: Var[Literal["item-aligned", "popper"]] = field(
         doc=(
             "Controls how the dropdown menu positions itself relative to the "
-            "trigger. Same behavior as `position` on `rx.select.root`. Defaults "
+            "trigger. Same behavior as `position` on `rx.ui.select.root`. Defaults "
             'to `"item-aligned"`. Set to `"popper"` when placing the select '
             "inside a Drawer, Dialog, or Popover."
         )
@@ -526,8 +558,8 @@ class SelectItem(SDKPart):
             "The value associated with this option. Required. When this item is "
             "selected, the select's `on_change` handler receives this value. "
             "The display label is set via the item's children. Separating value "
-            "from label is the main reason to use the low-level Select API "
-            "instead of the high-level `rx.select`."
+            "from label is the main reason to compose the parts of a select "
+            "instead of calling `rx.ui.select`."
         )
     )
 
@@ -723,6 +755,9 @@ class HighLevelSelect(SelectRoot):
 
 class Select(ComponentNamespace):
     """Select components namespace."""
+
+    # The CSS variables UI SDK sets on the parts, as values of a style.
+    vars = SelectVars
 
     root = staticmethod(SelectRoot.create)
     trigger = staticmethod(SelectTrigger.create)

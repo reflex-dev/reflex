@@ -59,9 +59,9 @@ The list has one tab stop: the arrow keys, Home and End move between files, and 
 
 ## Uploading
 
-Give the file input an `upload_id` and it hands its files to Reflex, as `rx.upload` does: `rx.upload_files(upload_id=...)` uploads them to an event handler, and `rx.selected_files(...)` lists their names.
+Give the file input an `upload_id` and it hands its files to Reflex, as `rx.upload` does: `rx.upload_files(upload_id=...)` uploads them to an event handler, and `rx.selected_files(...)` lists their names. An app with a file input that has an `upload_id` serves the endpoint of uploads, so this example is not run on this page.
 
-```python demo exec
+```python
 class UIFileUploadState(rx.State):
     uploaded: list[str] = []
 

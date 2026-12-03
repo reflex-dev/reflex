@@ -11,7 +11,15 @@ from reflex_components_core.core.breakpoints import Responsive
 
 from reflex_components_ui.base import Part, UIComponent
 from reflex_components_ui.style import ComponentStyles
-from reflex_components_ui.styles.progress import DURATION, FILL, MAX, PROGRESS, VALUE
+from reflex_components_ui.styles import ui_sdk
+from reflex_components_ui.styles.progress import (
+    DURATION,
+    FILL,
+    MAX,
+    PROGRESS,
+    STRUCTURE,
+    VALUE,
+)
 from reflex_components_ui.themes import LiteralAccentColor, LiteralRadius
 
 # The maximum of a bar that is given none, or one that is not above zero.
@@ -130,9 +138,15 @@ def _css_number(value: Any) -> Any:
 class Progress(UIComponent):
     """A progress bar component."""
 
+    _ui_slot: ClassVar[str | None] = "progress"
+
     tag = "div"
 
     styles: ClassVar[ComponentStyles] = PROGRESS
+
+    ui_sdk_styles: ClassVar[ComponentStyles | None] = ui_sdk.PROGRESS
+
+    _structure: ClassVar[ComponentStyles | None] = STRUCTURE
 
     value: Var[int] = field(doc="The value of the progress bar: 0 to max (default 100)")
 

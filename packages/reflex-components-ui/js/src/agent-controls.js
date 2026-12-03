@@ -1,12 +1,13 @@
 // The native controls of rx.ui, as UI SDK's agent bridge sees them.
 //
-// A checkbox, a switch, a radio group, radio cards and a segmented control
-// are native inputs, so that they work before the page's javascript loads,
+// A text field, a text area, a checkbox, a switch, a group of checkboxes or of
+// checkbox cards, a radio group, radio cards and a segmented control are
+// native inputs, so that they work before the page's javascript loads,
 // and the bridge sees only the components UI SDK gives a behaviour. Each
 // kind here is a primitive of UI SDK, `definePrimitive`, that adds nothing to
 // what the element does: it reads the element's state for the bridge, and an
-// agent's step changes the element as a person would, with a click, through
-// the same React handlers. The event of that click says it came from the
+// agent's step changes the element as a person would, clicking or typing, through
+// the same React handlers. The event it dispatches says it came from the
 // agent, which the handler of rx.ui hands over as the source of the change.
 //
 // The module that creates the bridge imports this one, so a page without the
@@ -16,6 +17,8 @@
 import { definePrimitive, labelOf } from "@ui-sdk/core";
 import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import { useEffect } from "react";
+
+import { KEPT_FOR } from "./scoped-id.js";
 
 // What an event an agent's step dispatches carries, for the handler.
 export const SOURCE = "reflexUISource";
@@ -49,7 +52,8 @@ function input(el) {
  *
  * @param {HTMLElement | undefined} root The element of the group.
  * @returns {Array<{ el: HTMLInputElement, value: string, label: string }>} Each
- *   radio button that is not disabled, in page order.
+ *   radio button that is not disabled, in page order: those an agent may
+ *   choose.
  */
 function radios(root) {
   if (!root) return [];
@@ -122,10 +126,15 @@ const choice = (name) =>
     api: (context) => ({
       /** Read the value of the checked radio button, as the page shows it. */
       read() {
-        const checked = radios(context.element("root")).find(
-          (radio) => radio.el.checked,
-        );
-        context.store.set({ value: checked?.value });
+        // Among every radio button: a checked one that is disabled is still
+        // the value the page shows and submits.
+        const checked = context
+          .element("root")
+          ?.querySelector("input[type=radio]:checked");
+        context.store.set({
+          value:
+            checked instanceof HTMLInputElement ? checked.value : undefined,
+        });
       },
       /** @returns {Array<{ value: string, label: string }>} The choices. */
       items() {
@@ -146,6 +155,208 @@ const choice = (name) =>
           choices.find((choice) => choice.value === wanted) ??
           choices.find((choice) => choice.label === wanted);
         if (radio && !radio.el.checked) press(radio.el);
+      },
+    }),
+    agent: {
+      actions: ["setValue"],
+      closed: true,
+      items: (api) => api.items(),
+    },
+    slots: (slot) => ({
+      root: slot({
+        bind: (el, part) => {
+          const read = () => part.api.read();
+          read();
+          el.addEventListener("change", read);
+          return () => el.removeEventListener("change", read);
+        },
+      }),
+    }),
+  });
+
+/**
+ * Type into a text field as a person does, saying the agent did.
+ *
+ * The value is set through the element's own setter, which React's tracker
+ * of the value does not see, so the input event is a change to React.
+ *
+ * @param {HTMLInputElement | HTMLTextAreaElement} el The field.
+ * @param {string} value Its new value.
+ */
+function type(el, value) {
+  const prototype = Object.getPrototypeOf(el);
+  Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(el, value);
+  const event = new InputEvent("input", {
+    bubbles: true,
+    inputType: "insertReplacementText",
+  });
+  Object.defineProperty(event, SOURCE, { value: "agent" });
+  el.dispatchEvent(event);
+}
+
+/**
+ * Read a text field as an element of the page.
+ *
+ * @param {HTMLElement | undefined} el A bound element.
+ * @returns {HTMLInputElement | HTMLTextAreaElement | undefined} The element,
+ *   when it is a field of text.
+ */
+function field(el) {
+  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+    ? el
+    : undefined;
+}
+
+/**
+ * The primitive of a native field of text.
+ *
+ * @param {string} name What the bridge calls it.
+ * @returns {import("@ui-sdk/core").Primitive} The primitive.
+ */
+const text = (name) =>
+  definePrimitive({
+    name,
+    state: () => ({ value: "" }),
+    controlled: ["value"],
+    api: (context) => ({
+      /** Read the text of the field, as the page shows it. */
+      read() {
+        const el = field(context.element("root"));
+        if (el) context.store.set({ value: el.value });
+      },
+      /**
+       * Replace the text of the field.
+       *
+       * @param {string} value The new text.
+       */
+      setValue(value) {
+        const el = field(context.element("root"));
+        if (el && !el.disabled && !el.readOnly) type(el, String(value ?? ""));
+      },
+      /** Empty the field. */
+      clear() {
+        const el = field(context.element("root"));
+        if (el && !el.disabled && !el.readOnly) type(el, "");
+      },
+    }),
+    agent: { actions: ["setValue", "clear"] },
+    slots: (slot) => ({
+      root: slot({
+        bind: (el, part) => {
+          const read = () => part.api.read();
+          read();
+          el.addEventListener("input", read);
+          return () => el.removeEventListener("input", read);
+        },
+      }),
+    }),
+  });
+
+// How often a step looks whether the page shows a change it made: a timer,
+// which runs in a tab that is hidden, where animation frames do not.
+const LOOK_EVERY = 25;
+
+/**
+ * Wait until the page shows something, for as long as a bound control shows
+ * a value it reported without the state answering.
+ *
+ * @param {() => boolean} done Whether it does.
+ * @returns {Promise<boolean>} Whether it did in time.
+ */
+function shown(done) {
+  const until = Date.now() + KEPT_FOR;
+  return new Promise((resolve) => {
+    const check = () => {
+      if (done()) resolve(true);
+      else if (Date.now() > until) resolve(false);
+      else setTimeout(check, LOOK_EVERY);
+    };
+    check();
+  });
+}
+
+/**
+ * The checkboxes of a group, with the text that names each.
+ *
+ * @param {HTMLElement | undefined} root The element of the group.
+ * @returns {Array<{ el: HTMLInputElement, value: string, label: string }>} Each
+ *   checkbox, in page order.
+ */
+function checkboxes(root) {
+  if (!root) return [];
+  return [...root.querySelectorAll("input[type=checkbox]")].map((el) => {
+    const box = /** @type {HTMLInputElement} */ (el);
+    const label = box.labels?.[0] ?? box.closest("label");
+    return {
+      el: box,
+      value: box.value,
+      label: label ? labelOf(label).trim() : box.value,
+    };
+  });
+}
+
+/**
+ * The primitive of the element around a group of native checkboxes.
+ *
+ * @param {string} name What the bridge calls it.
+ * @returns {import("@ui-sdk/core").Primitive} The primitive.
+ */
+const several = (name) =>
+  definePrimitive({
+    name,
+    state: () => ({
+      value: /** @type {string[]} */ ([]),
+      // While a step presses the boxes one at a time, which the bridge
+      // waits for: an action's promise it does not.
+      pending: false,
+      error: /** @type {string | undefined} */ (undefined),
+    }),
+    controlled: ["value"],
+    api: (context) => ({
+      /** Read the values of the checked checkboxes, as the page shows them. */
+      read() {
+        context.store.set({
+          value: checkboxes(context.element("root"))
+            .filter((box) => box.el.checked)
+            .map((box) => box.value),
+        });
+      },
+      /** @returns {Array<{ value: string, label: string }>} The choices. */
+      items() {
+        return checkboxes(context.element("root"))
+          .filter((box) => !box.el.disabled)
+          .map(({ value, label }) => ({ value, label }));
+      },
+      /**
+       * Check the checkboxes of some values, or of their labels, and uncheck
+       * the others.
+       *
+       * One at a time: a group bound to state reads its checkboxes when one
+       * changes, and React shows each as the state has it until the state
+       * answers, so the next waits for the page to show the last.
+       *
+       * @param {string[] | string} values The values to check.
+       * @returns {Promise<void>} When the page shows every one.
+       * @throws {Error} If the page does not show one in time.
+       */
+      async setValue(values) {
+        const wanted = (Array.isArray(values) ? values : [values]).map(String);
+        context.store.set({ pending: true, error: undefined });
+        try {
+          for (const box of checkboxes(context.element("root"))) {
+            const on = wanted.includes(box.value) || wanted.includes(box.label);
+            if (box.el.disabled || box.el.checked === on) continue;
+            press(box.el);
+            // The next press reads the page, which would lose this one.
+            if (!(await shown(() => box.el.checked === on))) {
+              const error = `The page did not show "${box.label}" ${on ? "checked" : "unchecked"}.`;
+              context.store.set({ error });
+              throw new Error(error);
+            }
+          }
+        } finally {
+          context.store.set({ pending: false });
+        }
       },
     }),
     agent: {
@@ -207,6 +418,9 @@ const controls = {
   switch: control(checked("switch")),
   "radio-group": control(choice("radio-group")),
   "segmented-control": control(choice("segmented-control")),
+  input: control(text("input")),
+  textarea: control(text("textarea")),
+  "checkbox-group": control(several("checkbox-group")),
 };
 
 /** @type {any} */ (globalThis).reflexUIAgentControls = controls;

@@ -82,7 +82,7 @@ def group(control: list[str], button: str, icon_class: str) -> dict[str, Any]:
     """
     return {
         "name": "UISDKNumberInputGroup",
-        "props": ["className:sx_ff3fb9d45c_c"],
+        "props": ["className:sx_629705dd3e_c"],
         "children": [
             {
                 "name": "UISDKNumberInputDecrement",

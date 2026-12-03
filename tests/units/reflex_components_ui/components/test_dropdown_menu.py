@@ -71,13 +71,16 @@ def test_dropdown_menu(ui_plugin: UIPlugin):
     The props of Radix take the names of UI SDK, those of the content that
     are the menu's move to it, and the placement of Radix Themes is the
     default: below and at the start of the trigger, 4px from it, 10px from
-    the edges, and a sub-menu as high as the padding of its menu.
+    the edges, and a sub-menu as high as the padding of its menu. A label
+    and a group are parts of their own, as in Radix.
     """
     menu = rx.ui.dropdown_menu
     component = menu.root(
         menu.trigger(rx.el.button("Options")),
         menu.content(
             menu.item("Edit", shortcut="⌘ E", text_value="edit"),
+            menu.label("View"),
+            menu.group(menu.item("Zoom")),
             menu.separator(),
             menu.sub(
                 menu.sub_trigger("More"),
@@ -122,6 +125,8 @@ def test_dropdown_menu(ui_plugin: UIPlugin):
                                 ),
                             ],
                         ),
+                        ('"div"', ["className:sx_b13742d240_c"], ['"View"']),
+                        ("UISDKMenuGroup", [], [("UISDKMenuItem", [item], ['"Zoom"'])]),
                         ("UISDKMenuSeparator", ["className:sx_834f03d11d_c"], []),
                         (
                             "UISDKMenuSub",
@@ -343,5 +348,5 @@ def test_dropdown_menu_trigger_needs_an_element(ui_plugin: UIPlugin):
         rx.ui.dropdown_menu.trigger("Options")
     assert str(error.value) == (
         "rx.ui.dropdown_menu.trigger: it is rendered as its child, so it needs "
-        "exactly one child that is an element, such as a button."
+        "exactly one child that is an element."
     )

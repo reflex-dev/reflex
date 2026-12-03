@@ -122,7 +122,7 @@ def test_form_parts(
                     ),
                     (
                         '"div"',
-                        ["className:sx_ff3fb9d45c_c"],
+                        ["className:sx_629705dd3e_c"],
                         [
                             (
                                 '"input"',
@@ -221,6 +221,7 @@ def test_form_parts(
             "--text-field-focus-color": {
                 "default": "var(--focus-8)",
                 ":has(> :is(input, textarea):is(:disabled, :read-only))": "var(--gray-8)",
+                ":has(> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)))": "var(--red-8)",
             },
             "--text-field-border-width": "1px",
             "color": "var(--gray-12)",
@@ -229,6 +230,7 @@ def test_form_parts(
                 "default": "inset 0 0 0 var(--text-field-border-width) var(--gray-a7)",
                 ":has(> :is(input, textarea):is(:disabled, :read-only))": "inset 0 0 0 var(--text-field-border-width) var(--gray-a6)",
                 ":has(> :is(input, textarea):autofill:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--focus-a5), inset 0 0 0 1px var(--gray-a5)",
+                ":has(> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--red-a8)",
             },
             "backgroundImage": {
                 ":has(> :is(input, textarea):is(:disabled, :read-only))": "linear-gradient(var(--gray-a2), var(--gray-a2))",
@@ -443,7 +445,7 @@ def test_form_without_messages(
                     },
                     {
                         "name": '"div"',
-                        "props": ["className:sx_246a7bce17_c"],
+                        "props": ["className:sx_e203309830_c"],
                         "children": [
                             {
                                 "name": "UISDKTextarea",
@@ -672,6 +674,9 @@ def test_form_imports_ui_sdk(ui_plugin: UIPlugin):
             ),
             id="segmented_control",
         ),
+        pytest.param(lambda: rx.ui.date_picker(name="choice"), id="date_picker"),
+        pytest.param(lambda: rx.ui.date_input(name="choice"), id="date_input"),
+        pytest.param(lambda: rx.ui.time_input(name="choice"), id="time_input"),
         pytest.param(
             lambda: rx.ui.form.field(rx.ui.form.control(), name="choice"),
             id="field with a control of its own",
@@ -693,3 +698,66 @@ def test_form_with_a_typed_submit_sees_the_name_of_each_control(
     """
     form = rx.ui.form(control(), on_submit=TypedFormState.submit)
     assert form._get_static_form_field_names() == ({"choice"}, False)  # pyright: ignore[reportAttributeAccessIssue]
+
+
+class Stay(TypedDict):
+    """What a form with a range picker submits."""
+
+    check_in: str
+    check_out: str
+
+
+class StayState(rx.State):
+    """A state whose submit handler names both ends of a range."""
+
+    @rx.event
+    def submit(self, data: Stay):
+        """Take both ends of the range.
+
+        Args:
+            data: The values of the form.
+        """
+
+
+def test_form_with_a_typed_submit_sees_both_names_of_a_range_picker(
+    ui_plugin: UIPlugin,
+):
+    """A range picker submits each end under its own name, which a typed handler may need."""
+    form = rx.ui.form(
+        rx.ui.date_picker(mode="range", start_name="check_in", end_name="check_out"),
+        on_submit=StayState.submit,
+    )
+    assert form._get_static_form_field_names() == (  # pyright: ignore[reportAttributeAccessIssue]
+        {"check_in", "check_out"},
+        False,
+    )
+
+
+class PickerModeState(rx.State):
+    """A date picker's mode, bound to state."""
+
+    mode: str = "range"
+
+    @rx.event
+    def submit(self, data: dict[str, Any]):
+        """Take what the form submits.
+
+        Args:
+            data: The values of the form.
+        """
+
+
+def test_form_with_a_range_picker_of_a_bound_mode_names_both_ends(ui_plugin: UIPlugin):
+    """A picker whose mode is bound to state may be a range: it names both ends."""
+    form = rx.ui.form(
+        rx.ui.date_picker(
+            mode=PickerModeState.mode,  # pyright: ignore[reportArgumentType]
+            start_name="check_in",
+            end_name="check_out",
+        ),
+        on_submit=PickerModeState.submit,
+    )
+    assert form._get_static_form_field_names() == (  # pyright: ignore[reportAttributeAccessIssue]
+        {"check_in", "check_out"},
+        False,
+    )

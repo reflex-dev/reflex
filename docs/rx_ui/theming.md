@@ -40,6 +40,8 @@ config = rx.Config(
 | `appearance` | `"inherit"`, `"light"`, `"dark"` | `"inherit"`: the color mode of the app |
 | `panel_background` | `"solid"`, `"translucent"` | `"translucent"` |
 | `has_background` | `True`, `False` | `True` |
+| `look` | `"radix"`, `"ui-sdk"`, `"none"`: see [Looks](#looks) | `"radix"` |
+| `slots` | the style of each [slot](/docs/rx-ui/styling/#slots) on every page | `{}` |
 
 The options are typed as `Literal`s, so a type checker catches a value an
 option does not take. At runtime the app stops where `rxconfig.py` is loaded:
@@ -56,6 +58,49 @@ theme of Radix Themes names an appearance of its own.
 `UIPlugin(theme=...)` takes an `rx.ui.Theme`. The theme of Radix Themes,
 `rx.theme(...)`, goes to `App(theme=...)` or `rx.plugins.RadixThemesPlugin`, and
 themes the `rx` components only.
+
+## Looks
+
+The components have a look of Radix Themes by default. The theme of the app
+can choose another look for every component:
+
+```python
+# rxconfig.py
+import reflex as rx
+
+config = rx.Config(
+    app_name="shop",
+    plugins=[
+        rx.plugins.UIPlugin(
+            theme=rx.ui.Theme(look="ui-sdk", accent_color="indigo", radius="large"),
+        ),
+    ],
+)
+```
+
+- `look="radix"`, the default, is the look of Radix Themes.
+- `look="ui-sdk"` is [UI SDK](https://ui-sdk.dev)'s own look, its stylesheet
+  `@ui-sdk/core/web.css`. The options of the theme set UI SDK's tokens:
+  `accent_color` is `--ui-primary`, `gray_color` the background, text, border
+  and muted colors, `radius` is `--ui-radius`, and `scaling` multiplies
+  `--ui-spacing` and `--ui-font-size`. Dark mode follows the color mode of the
+  app, as under Radix's look. A `color_scheme` or a `radius` given to one
+  component sets the same tokens on it.
+- `look="none"` gives the components no look at all, for a design of the
+  app's own: a component keeps what it does and its layout, and nothing else.
+
+Under another look than Radix's, every element says what it is for a
+stylesheet to select it by: its `data-slot`, such as `button`, `input` or
+`segmented-control`, as UI SDK names its parts, and its `variant`, `size` and
+`color_scheme` as `data-variant`, `data-size` and `data-accent-color`. The
+state of a part is in its attributes too, such as `data-open`,
+`data-highlighted` or `data-checked` for a part of UI SDK, and `:checked` for a
+native control.
+
+A look costs nothing to an app that does not use it: under `"ui-sdk"` or
+`"none"` no scale of Radix Themes is loaded, and under `"radix"` or `"none"`
+no stylesheet of UI SDK. The look is the app's: a theme inside a page takes
+it, and `rx.ui.theme(look=...)` is an error.
 
 ## Theming Part of a Page
 
@@ -140,6 +185,12 @@ has the controls of `rx.color_mode`: `rx.ui.color_mode.icon`,
 `rx.ui.color_mode.button` and `rx.ui.color_mode.switch`. They are documented on
 the [Theme](/library/other/theme/ui/) page with `rx.ui.theme_panel`, a panel
 that edits the theme of the page while you design it.
+
+Under UI SDK's look, the components follow the color mode too: UI SDK's
+stylesheet and the tokens of the theme are written with `light-dark()`,
+which the color mode of the page chooses between. UI SDK's own color scheme,
+the `data-color-scheme` its preferences put on the page, is kept by the color
+mode: there is one choice of light or dark in the app, Reflex's.
 
 ## Tokens
 

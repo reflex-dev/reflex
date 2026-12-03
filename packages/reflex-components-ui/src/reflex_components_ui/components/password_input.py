@@ -38,11 +38,19 @@ _LIBRARY = entry("password-input")
 class PasswordInputRoot(SDKPart):
     """The box of a password field, which holds its value and whether it shows."""
 
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "value",
-        "value",
-        "onValueChange",
-        "on_value_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "value",
+            "value",
+            "onValueChange",
+            "on_value_change",
+        ),
+        (
+            "visible",
+            "visible",
+            "onVisibleChange",
+            "on_visible_change",
+        ),
     )
 
     # A form finds the name this submits under, for a handler that types it.
