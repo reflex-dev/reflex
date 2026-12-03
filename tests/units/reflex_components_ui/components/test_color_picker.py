@@ -27,6 +27,7 @@ class ColorPickerState(rx.State):
 
     color: str = "#0ea5e9"
     presets: list[str] = ["#ef4444", "#22c55e"]
+    show_alpha: bool = False
 
     @rx.event
     def set_color(self, color: str):
@@ -392,3 +393,69 @@ def test_color_picker_refuses_a_size_it_does_not_have(ui_plugin: UIPlugin):
         'rx.ui.color_picker.root: unknown variant "ghost". The values are '
         '"classic", "surface", "soft".'
     )
+
+
+def _sliders(picker: Any) -> list[dict[str, Any]]:
+    """Find the column of sliders a high-level color picker renders.
+
+    Args:
+        picker: The color picker.
+
+    Returns:
+        The render of what the column holds.
+    """
+    row = picker.children[1].render()
+    return row["children"][1]["children"]
+
+
+def _slider(channel: str) -> dict[str, Any]:
+    """The render of a slider of a high-level color picker.
+
+    Args:
+        channel: The channel it edits.
+
+    Returns:
+        The render.
+    """
+    return {
+        "name": "UISDKColorPickerSlider",
+        "props": [f'channel:"{channel}"', "className:sx_8f78ec9e85_c"],
+        "children": [
+            {
+                "name": "UISDKColorPickerSliderThumb",
+                "props": ["className:sx_fd5312dfd7_c"],
+                "children": [],
+            }
+        ],
+    }
+
+
+def test_color_picker_alpha_bound_to_state_shows_its_slider_by_it(
+    ui_plugin: UIPlugin,
+):
+    """A bound ``alpha`` shows the alpha slider under a condition; a literal one, or none."""
+    hue, alpha = _slider("hue"), _slider("alpha")
+    assert _sliders(rx.ui.color_picker(alpha=ColorPickerState.show_alpha)) == [
+        hue,
+        {
+            "name": "Fragment",
+            "props": [],
+            "children": [
+                {
+                    "cond_state": (
+                        "reflex___state____state__tests___units___"
+                        "reflex_components_ui___components___test_color_picker"
+                        "____color_picker_state.show_alpha_rx_state_"
+                    ),
+                    "true_value": {
+                        "name": "Fragment",
+                        "props": [],
+                        "children": [alpha],
+                    },
+                    "false_value": {"name": "Fragment", "props": [], "children": []},
+                }
+            ],
+        },
+    ]
+    assert _sliders(rx.ui.color_picker(alpha=rx.Var.create(False))) == [hue]
+    assert _sliders(rx.ui.color_picker(alpha=True)) == [hue, alpha]

@@ -15,11 +15,12 @@ from reflex_base.components.component import Component, ComponentNamespace, fiel
 from reflex_base.event import EventHandler, passthrough_event_spec
 from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
+from reflex_components_core.core.cond import cond
 from reflex_components_core.core.foreach import foreach
 from reflex_components_core.el import elements
 
 from reflex_components_ui.base import Part
-from reflex_components_ui.components._group import descendants
+from reflex_components_ui.components._group import descendants, literal
 from reflex_components_ui.components._icons import icon
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.event import with_details
@@ -349,16 +350,16 @@ class HighLevelColorPicker(ColorPickerRoot):
             The picker.
         """
         presets = props.pop("presets", None)
-        alpha = props.pop("alpha", False)
-        sliders = [
+        alpha = literal(props.pop("alpha", False))
+        sliders: list[Any] = [
             ColorPickerSlider.create(ColorPickerSliderThumb.create(), channel="hue")
         ]
-        if alpha:
-            sliders.append(
-                ColorPickerSlider.create(
-                    ColorPickerSliderThumb.create(), channel="alpha"
-                )
+        if isinstance(alpha, Var) or alpha:
+            slider = ColorPickerSlider.create(
+                ColorPickerSliderThumb.create(), channel="alpha"
             )
+            # Bound to state, the slider is shown by its value in the browser.
+            sliders.append(cond(alpha, slider) if isinstance(alpha, Var) else slider)
         parts: list[Any] = [
             ColorPickerArea.create(ColorPickerAreaThumb.create()),
             Part.create(

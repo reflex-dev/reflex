@@ -116,7 +116,7 @@ class BaseButton(SDKPart, elements.Button):
                 "choose between two components with rx.cond."
             )
             raise StyleError(msg)
-        if loading is not None and not (isinstance(as_child, Var) or as_child):
+        if loading is not None and not as_child:
             # As Radix Themes renders it: the children keep their place
             # without being shown, and are still read out.
             children = while_loading(
@@ -233,6 +233,12 @@ def mark_form_buttons(form: BaseComponent, marked: set[int]) -> None:
     """
 
     def visit(component: BaseComponent, in_form: bool) -> None:
+        """Mark the buttons of a component and of what it renders.
+
+        Args:
+            component: The component, below the form.
+            in_form: Whether a form is around it with no trigger between.
+        """
         if isinstance(component, elements.Form):
             marked.add(id(component))
             in_form = True
