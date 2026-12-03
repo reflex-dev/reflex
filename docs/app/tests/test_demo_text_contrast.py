@@ -1,11 +1,12 @@
-"""The Cond page's demo text stays readable in both themes."""
+"""Demo text stays readable in both themes."""
 
 import ast
 import re
 from pathlib import Path
 
+import pytest
+
 DOCS = Path(__file__).resolve().parents[2]
-COND = DOCS / "library" / "dynamic-rendering" / "cond.md"
 PYTHON_BLOCK = re.compile(r"^```python[^\n]*\n(.*?)^```", re.DOTALL | re.MULTILINE)
 # Radix step 11 is the text step designed to read on both themes' backgrounds.
 THEME_TEXT = re.compile(r"var\(--[a-z]+-11\)")
@@ -44,9 +45,13 @@ def test_color_collection_sees_every_call_shape():
     assert _colors(source) == ["blue", "red", "green"]
 
 
-def test_cond_demo_text_uses_theme_aware_colors():
+@pytest.mark.parametrize(
+    "doc",
+    ["library/dynamic-rendering/cond.md", "state_structure/component_state.md"],
+)
+def test_demo_text_uses_theme_aware_colors(doc):
     """Fixed CSS colors such as blue fall below 4.5:1 on the dark theme."""
-    colors = _colors(COND.read_text())
-    assert colors, "expected colored text in the Cond demos"
+    colors = _colors((DOCS / doc).read_text())
+    assert colors, f"expected colored text in the {doc} demos"
     fixed = [color for color in colors if not THEME_TEXT.fullmatch(color)]
-    assert not fixed, f"Cond demo text uses fixed colors: {fixed}"
+    assert not fixed, f"{doc} demo text uses fixed colors: {fixed}"

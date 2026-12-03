@@ -654,6 +654,14 @@ def test_signature_strips_module_qualifiers_from_forward_refs():
     )
 
 
+def test_signature_renders_missing_sentinel_default_by_name():
+    """A dataclasses.MISSING default renders as MISSING, not its address-bearing repr."""
+
+    def fn(*, token: int | None = dataclasses.MISSING): ...  # pyright: ignore[reportArgumentType]
+
+    assert _format_signature(fn) == "(*, token: Optional[int] = MISSING)"
+
+
 def test_signature_qualifier_stripping_is_quote_safe():
     """A dotted value inside a Literal string is not mistaken for a module path."""
 
