@@ -428,7 +428,7 @@ STYLED = {
     "context_menu.radio": "rx.ui.radio_group.root",
     "radio": "rx.ui.radio_group.root",
     "radio_group": "rx.ui.radio_group.root",
-    "select": "rx.ui.select.root",
+    "select": "rx.ui.select.trigger",
 }
 
 # The components rx.ui does not style: an icon and a portal, which pass what
