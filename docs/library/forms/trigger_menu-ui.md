@@ -29,7 +29,7 @@ import reflex as rx
 | `rx.ui.trigger_menu.input` | a `textarea` | The field the menu suggests into. |
 | `rx.ui.trigger_menu.status` | a `div` | Says the count and the keys to screen readers; hidden from sight. |
 | `rx.ui.trigger_menu.content` | a `div` | The popup of the suggestions, at the caret. |
-| `rx.ui.trigger_menu.list` | a `div` | The listbox. Without children it lists the current trigger's data items. |
+| `rx.ui.trigger_menu.list` | a `div` | The listbox. Without children UI SDK lists the current trigger's data items in it, groups and separators included. |
 | `rx.ui.trigger_menu.item` | a `div` | A suggestion: choosing it inserts it. |
 | `rx.ui.trigger_menu.item_icon` | a `span` | An icon of a suggestion, which filtering and the inserted text skip. |
 | `rx.ui.trigger_menu.group` | a `div` | A group of suggestions, named by its label. |
@@ -65,7 +65,7 @@ Type @, narrow the list with a name, and press Enter to insert the highlighted p
 
 ## Triggers as Data
 
-Each trigger is a dict with a `char` and its `items`: strings, or dicts with `value`, `label`, and optionally `keywords`, `disabled`, `after` (`"compose"`, `"continue"` or `"submit"`) and `arguments`. A trigger may also say where a match may start with `boundary` (`"start"`, `"line"`, `"word"` or `"anywhere"`), whether its query may hold `spaces`, and its `max_length`. An item's `arguments` are asked for in turn, each a dict with a `name`, a `hint`, whether it is `required`, its own `items` and `allow_custom_value`; `rx.ui.trigger_menu.hint` shows those still to type.
+Each trigger is a dict with a `char` and its `items`: strings, groups (`{"type": "group", "label": "Teams", "items": [...]}`), separators (`{"type": "separator"}`), or dicts with `value`, `label`, and optionally `keywords`, `disabled`, `after` (`"compose"`, `"continue"` or `"submit"`) and `arguments`. A trigger may also say where a match may start with `boundary` (`"start"`, `"line"`, `"word"` or `"anywhere"`), whether its query may hold `spaces`, and its `max_length`. A list given no children leaves the data items to UI SDK, which renders each group under its label with a line between groups, in the look of a menu. An item's `arguments` are asked for in turn, each a dict with a `name`, a `hint`, whether it is `required`, its own `items` and `allow_custom_value`; `rx.ui.trigger_menu.hint` shows those still to type.
 
 ```python demo exec
 class UITriggerMenuState(rx.State):
@@ -104,7 +104,18 @@ def ui_trigger_menu_commands():
                         {"value": "clear", "label": "clear"},
                     ],
                 },
-                {"char": "#", "items": ["design", "engineering", "general"]},
+                {
+                    "char": "#",
+                    "items": [
+                        {
+                            "type": "group",
+                            "label": "Teams",
+                            "items": ["design", "engineering"],
+                        },
+                        {"type": "separator"},
+                        {"type": "group", "label": "Rooms", "items": ["general"]},
+                    ],
+                },
             ],
             on_select=UITriggerMenuState.run,
         ),

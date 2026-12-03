@@ -176,6 +176,64 @@ html.dark {
     color: var(--rx-menu-shortcut-color);
   }
 
+  /*
+   * The items, groups and separators UI SDK renders in a trigger menu's
+   * list given no children, which no class reaches: as those of a menu of
+   * Radix Themes. The content hands them its size, and the list the
+   * highlight of its variant.
+   */
+  [data-rx-trigger-menu-list] [data-slot="trigger-menu-item"] {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: var(--base-menu-item-height);
+    padding-left: var(--base-menu-item-padding-left);
+    padding-right: var(--base-menu-item-padding-right);
+    box-sizing: border-box;
+    position: relative;
+    outline: none;
+    scroll-margin-block: var(--base-menu-content-padding);
+    user-select: none;
+    cursor: var(--cursor-menu-item);
+    font-size: var(--rx-menu-font-size);
+    line-height: var(--rx-menu-line-height);
+    letter-spacing: var(--rx-menu-letter-spacing);
+    border-radius: var(--rx-menu-item-radius);
+  }
+
+  [data-rx-trigger-menu-list] [data-slot="trigger-menu-item"][data-highlighted] {
+    background-color: var(--rx-trigger-menu-highlight-background);
+    color: var(--rx-trigger-menu-highlight-color);
+  }
+
+  [data-rx-trigger-menu-list] [data-slot="trigger-menu-item"][data-disabled] {
+    color: var(--gray-a8);
+    cursor: default;
+    pointer-events: none;
+  }
+
+  [data-rx-trigger-menu-list] [data-slot="trigger-menu-group-label"] {
+    display: flex;
+    align-items: center;
+    height: var(--base-menu-item-height);
+    padding-left: var(--base-menu-item-padding-left);
+    padding-right: var(--base-menu-item-padding-right);
+    box-sizing: border-box;
+    color: var(--gray-a10);
+    user-select: none;
+    cursor: default;
+    font-size: var(--rx-menu-font-size);
+    line-height: var(--rx-menu-line-height);
+    letter-spacing: var(--rx-menu-letter-spacing);
+  }
+
+  [data-rx-trigger-menu-list] [data-slot="trigger-menu-separator"] {
+    height: 1px;
+    margin: var(--space-2) var(--base-menu-item-padding-right) var(--space-2)
+      var(--base-menu-item-padding-left);
+    background-color: var(--gray-a6);
+  }
+
   /* The thumb of the scrollbar of a text area, under the pointer. */
   @media (hover: hover) {
     [data-rx-text-area-input]:not(:disabled)::-webkit-scrollbar-thumb:hover {

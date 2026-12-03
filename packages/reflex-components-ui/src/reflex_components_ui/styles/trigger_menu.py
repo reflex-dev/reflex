@@ -113,6 +113,25 @@ TRIGGER_MENU_STATUS: ComponentStyles = {
     }),
 }
 
+# What the list hands the items UI SDK renders in it, which base.css styles
+# as the items of a menu: their highlight, by the look of the content.
+_HIGHLIGHT_BACKGROUND = "--rx-trigger-menu-highlight-background"
+_HIGHLIGHT_COLOR = "--rx-trigger-menu-highlight-color"
+
+
+def _highlight(background: str, color: str) -> Any:
+    """Make the highlight the list hands its items.
+
+    Args:
+        background: The background of the highlighted item.
+        color: Its text.
+
+    Returns:
+        The styles.
+    """
+    return unchecked({_HIGHLIGHT_BACKGROUND: background, _HIGHLIGHT_COLOR: color})
+
+
 TRIGGER_MENU_LIST: ComponentStyles = {
     "base": unchecked({
         "display": "flex",
@@ -120,6 +139,20 @@ TRIGGER_MENU_LIST: ComponentStyles = {
         "outline_style": "none",
         "opacity": {"default": 1, "[aria-busy='true']": 0.6},
     }),
+    "variants": {
+        "_variant": {
+            "solid": _highlight(accent[9], accent.contrast),
+            "soft": _highlight(accent.a[4], "currentColor"),
+        },
+        "_contrast": {"true": {}, "false": {}},
+    },
+    "defaults": {"_variant": "solid", "_contrast": "false"},
+    "compound": [
+        {
+            "props": {"_variant": "solid", "_contrast": "true"},
+            "style": _highlight(accent[12], accent[1]),
+        },
+    ],
 }
 
 # What shows while no suggestion matches, as a label of a menu.

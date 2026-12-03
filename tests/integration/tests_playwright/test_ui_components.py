@@ -1433,7 +1433,19 @@ def UIComponentsApp(radix: bool = False):
                             {"value": "nina", "label": "Nina Moreau"},
                             "kofi",
                         ],
-                    }
+                    },
+                    {
+                        "char": "#",
+                        "items": [
+                            {
+                                "type": "group",
+                                "label": "Teams",
+                                "items": ["design", "growth"],
+                            },
+                            {"type": "separator"},
+                            {"type": "group", "label": "Rooms", "items": ["general"]},
+                        ],
+                    },
                 ],
                 empty="No one found",
                 on_select=MenusState.mention,
@@ -3553,6 +3565,26 @@ def test_trigger_menu_works_in_an_app(ui_app: AppHarness, page: Page):
     expect(page.locator("[data-slot=trigger-menu-empty]")).to_have_text("No one found")
     page.keyboard.press("Escape")
     expect(page.locator("#menus-message")).to_have_text("Hi @Nina Moreau @zz")
+    # UI SDK renders grouped data itself: each group under its label, a line
+    # between them, in the look of a menu.
+    page.keyboard.type(" #")
+    listbox = page.get_by_role("listbox")
+    labels = listbox.locator("[data-slot=trigger-menu-group-label]")
+    expect(labels).to_have_text(["Teams", "Rooms"])
+    expect(labels.first).to_have_css("color", "rgba(0, 7, 27, 0.498)")
+    separator = listbox.locator("[data-slot=trigger-menu-separator]")
+    expect(separator).to_have_count(1)
+    expect(separator).to_have_css("height", "1px")
+    options = listbox.get_by_role("option")
+    expect(options).to_have_text(["design", "growth", "general"])
+    expect(options.first).to_have_attribute("data-highlighted", "")
+    expect(options.first).to_have_css("background-color", "rgb(62, 99, 221)")
+    page.keyboard.press("ArrowDown")
+    expect(options.nth(1)).to_have_attribute("data-highlighted", "")
+    expect(options.first).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    page.keyboard.press("Enter")
+    expect(page.locator("#menus-chosen")).to_have_text("@nina, @growth")
+    expect(field).to_be_focused()
 
 
 def _goto_bars(harness: AppHarness, page: Page) -> None:

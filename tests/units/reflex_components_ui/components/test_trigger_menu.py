@@ -159,7 +159,7 @@ def test_trigger_menu(ui_plugin: UIPlugin):
                 },
                 {
                     "name": "UISDKTriggerMenuList",
-                    "props": ["className:sx_bf30c721c8_c"],
+                    "props": ["className:sx_2b0794cf73_c"],
                     "children": [
                         {
                             "name": "UISDKTriggerMenuGroup",
@@ -221,8 +221,8 @@ def test_trigger_menu(ui_plugin: UIPlugin):
 def test_trigger_menu_in_one_call(ui_plugin: UIPlugin):
     """The one-call form is a field, a status and a list of the triggers' data items.
 
-    The list renders each data item UI SDK hands it as an item of rx.ui; the
-    props that are not the root's are the field's.
+    UI SDK renders the data items in the list; the props that are not the
+    root's are the field's.
     """
     component = tm(
         triggers=[{"char": "@", "items": ["ann"]}],
@@ -256,23 +256,15 @@ def test_trigger_menu_in_one_call(ui_plugin: UIPlugin):
                     "props": ["className:sx_261e57014d_c"],
                     "children": [{"contents": '"No one"'}],
                 },
+                # UI SDK renders the data items itself, groups and separators
+                # included; base.css gives them the look of a menu.
                 {
                     "name": "UISDKTriggerMenuList",
-                    "props": ["className:sx_bf30c721c8_c"],
-                    "children": [
-                        {
-                            "contents": (
-                                "((state) => (state.items ?? []).flatMap((entry) => "
-                                "entry?.items ?? [entry]).filter((entry) => "
-                                'entry?.type !== "separator").map((entry) => (typeof '
-                                'entry === "string" ? { value: entry, label: entry } '
-                                ": entry)).map((item) => (jsx(UISDKTriggerMenuItem, "
-                                "({className:sx_b9894c01e4_c,disabled:item.disabled,"
-                                "key:item.value,label:item.label,value:item.value}), "
-                                "item.label))))"
-                            )
-                        }
+                    "props": [
+                        "className:sx_44e48ef205_c",
+                        '"data-rx-trigger-menu-list":true',
                     ],
+                    "children": [],
                 },
                 align='align:"start"',
                 collision="collisionPadding:10",
@@ -283,16 +275,62 @@ def test_trigger_menu_in_one_call(ui_plugin: UIPlugin):
     }
 
 
+@pytest.mark.parametrize(
+    ("look", "highlight"),
+    [
+        ({}, ("var(--accent-9)", "var(--accent-contrast)")),
+        ({"variant": "soft"}, ("var(--accent-a4)", "currentColor")),
+        ({"high_contrast": True}, ("var(--accent-12)", "var(--accent-1)")),
+    ],
+)
 def test_trigger_menu_data_items_take_the_look_of_the_content(
-    ui_plugin: UIPlugin, declared_styles: Callable[[Any], list[dict[str, Any]]]
+    ui_plugin: UIPlugin,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+    look: dict[str, Any],
+    highlight: tuple[str, str],
 ):
-    """An item the list renders from data is highlighted as the content says."""
-    content = tm.content(tm.list(), variant="soft")
-    template = content.children[0].children[0].children[0]._template  # pyright: ignore[reportAttributeAccessIssue]
-    assert declared_styles(template)[0]["backgroundColor"] == {
-        "[data-highlighted]": "var(--accent-a4)",
-        ":not([data-highlighted])[data-open]": "var(--accent-a3)",
-    }
+    """The list hands the items UI SDK renders the highlight the content's look gives."""
+    content = tm.content(tm.list(), **look)
+    styles = declared_styles(content)[-1]
+    assert (
+        styles["--rx-trigger-menu-highlight-background"],
+        styles["--rx-trigger-menu-highlight-color"],
+    ) == highlight
+
+
+def test_trigger_menu_grouped_data_is_rendered_by_ui_sdk(ui_plugin: UIPlugin):
+    """Groups, their labels and separators reach UI SDK as data, which lists them itself."""
+    component = tm(
+        triggers=[
+            {
+                "char": "@",
+                "items": [
+                    {"type": "group", "label": "People", "items": ["ann", "bo"]},
+                    {"type": "separator"},
+                    {"type": "group", "label": "Teams", "items": ["design"]},
+                ],
+            }
+        ]
+    )
+    rendered = component.render()
+    assert rendered["props"] == [
+        (
+            'triggers:[({ ["char"] : "@", ["items"] : [({ ["type"] : "group", '
+            '["label"] : "People", ["items"] : ["ann", "bo"] }), ({ ["type"] : '
+            '"separator" }), ({ ["type"] : "group", ["label"] : "Teams", '
+            '["items"] : ["design"] })] })]'
+        )
+    ]
+    assert rendered["children"][2]["children"][0]["children"][0]["children"] == [
+        {
+            "name": "UISDKTriggerMenuList",
+            "props": [
+                "className:sx_44e48ef205_c",
+                '"data-rx-trigger-menu-list":true',
+            ],
+            "children": [],
+        }
+    ]
 
 
 def test_trigger_menu_events_bound_to_state(ui_plugin: UIPlugin):
@@ -333,7 +371,6 @@ def test_trigger_menu_imports_ui_sdk(ui_plugin: UIPlugin):
             ImportVar(tag="TriggerMenuStatus", alias="UISDKTriggerMenuStatus"),
             ImportVar(tag="TriggerMenuContent", alias="UISDKTriggerMenuContent"),
             ImportVar(tag="TriggerMenuList", alias="UISDKTriggerMenuList"),
-            ImportVar(tag="TriggerMenuItem", alias="UISDKTriggerMenuItem"),
         ],
     }
 
