@@ -176,7 +176,10 @@ class TokenInputRoot(SDKPart):
             **props,
         )
         component._token = token  # pyright: ignore[reportAttributeAccessIssue]
-        component._render_token = state_function(_TOKEN, token)  # pyright: ignore[reportAttributeAccessIssue]
+        render = state_function(
+            _TOKEN, token, owner="rx.ui.token_input.root", reads="token"
+        )
+        component._render_token = render  # pyright: ignore[reportAttributeAccessIssue]
         return component
 
     def _post_init(self, *args, **kwargs):

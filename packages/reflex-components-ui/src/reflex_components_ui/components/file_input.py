@@ -479,7 +479,10 @@ class FileInputItem(SDKPart):
                 FileInputSize.create(file_size()),
                 FileInputItemRemove.create(),
             )
-        return super().create(state_child(_ITEM, *children), **props)
+        owner = cls._display_name()  # pyright: ignore[reportAttributeAccessIssue]
+        return super().create(
+            state_child(_ITEM, *children, owner=owner, reads="file"), **props
+        )
 
 
 class HighLevelFileInput(FileInputRoot):

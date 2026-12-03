@@ -55,9 +55,12 @@ def test_options_from_a_url_load_through_ui_sdk(ui_plugin: UIPlugin):
     assert list(var_data.hooks) == [
         (
             f"const {name} = useAsyncOptions(((query, {{ signal, page }}) => {{ "
-            'const url = new URL("/api/movies", getBackendURL()); '
+            'const backend = getBackendURL(); const url = new URL("/api/movies", backend); '
             'url.searchParams.set("query", query); url.searchParams.set("page", String(page)); '
-            "return fetch(url, { signal }).then((response) => { "
+            "const own = url.origin === backend.origin; "
+            "return (own ? waitForSession() : Promise.resolve()).then(() => fetch(url, own "
+            '? { signal, credentials: "include", headers: { "Reflex-Client-Token": getToken() } } '
+            ": { signal })).then((response) => { "
             "if (!response.ok) throw new Error(response.statusText); "
             "return response.json(); }); }), "
             '({ ["debounce"] : 300, ["query"] : "a", ["immediate"] : true, ["minLength"] : 1 }));'
@@ -67,7 +70,11 @@ def test_options_from_a_url_load_through_ui_sdk(ui_plugin: UIPlugin):
         "@ui-sdk/react@0.1.0-beta.17/async-options": (
             ImportVar(tag="useAsyncOptions"),
         ),
-        "$/utils/state": (ImportVar(tag="getBackendURL"),),
+        "$/utils/state": (
+            ImportVar(tag="getBackendURL"),
+            ImportVar(tag="getToken"),
+            ImportVar(tag="waitForSession"),
+        ),
     }
 
 
@@ -82,9 +89,13 @@ def test_options_from_a_url_in_state(ui_plugin: UIPlugin):
     assert list(var_data.hooks) == [
         (
             f"const {name} = useAsyncOptions(((query, {{ signal, page }}) => {{ "
-            f"const url = new URL(reflex___state____state__{STATE}.source_rx_state_, getBackendURL()); "
+            "const backend = getBackendURL(); "
+            f"const url = new URL(reflex___state____state__{STATE}.source_rx_state_, backend); "
             'url.searchParams.set("query", query); url.searchParams.set("page", String(page)); '
-            "return fetch(url, { signal }).then((response) => { "
+            "const own = url.origin === backend.origin; "
+            "return (own ? waitForSession() : Promise.resolve()).then(() => fetch(url, own "
+            '? { signal, credentials: "include", headers: { "Reflex-Client-Token": getToken() } } '
+            ": { signal })).then((response) => { "
             "if (!response.ok) throw new Error(response.statusText); "
             "return response.json(); }); }), ({  }));"
         ),
