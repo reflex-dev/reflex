@@ -196,6 +196,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - a11y, *: A checked item of rx.checkbox_group holds its check as an image without a name. An item of rx.ui.checkbox_group is one native input: its check is drawn by its styles and is nothing to the accessibility tree.
 - style, `background-color`, `vertical-align`, `overflow-x`, `overflow-y`: The check of rx.checkbox_group is an icon, an svg element drawn in its color. The check of rx.ui.checkbox_group is drawn by the checkbox itself: a box of the size and the color of the icon, cut to its shape by a mask. It paints the same.
 
+### color_mode
+
+- a11y, *: rx.color_mode.button is an icon button without a name, which a screen reader announces as "button". rx.ui.color_mode.button names itself "Toggle color mode", or "Choose color mode" when it opens the menu of modes, and takes aria_label to name it otherwise.
+
 ### color_mode.switch
 
 - children `*children`: rx.color_mode.switch drops its children, as rx.switch does. rx.ui.color_mode.switch is a native input, which takes none, so it refuses them and names the label to put the text in.
