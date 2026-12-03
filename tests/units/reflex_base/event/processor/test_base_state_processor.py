@@ -5925,12 +5925,79 @@ async def test_request_that_chains_completes_with_its_final_delta(
     assert len(done) == 1
     assert done[0] is not None
     assert done[0][name][f"n{FIELD_MARKER}"] == 1
-    # The chained event still ran, reporting nothing.
-    assert any(
-        delta is not None and delta.get(name, {}).get(f"m{FIELD_MARKER}") == 1
-        for delta, _ in messages
+    # The chained event still ran, reporting nothing, after the completion.
+    completion_index = next(
+        i
+        for i, (_, results) in enumerate(messages)
+        if {"id": "c", "done": True} in list(results)
     )
+    chained_index = next(
+        i
+        for i, (delta, _) in enumerate(messages)
+        if delta is not None and delta.get(name, {}).get(f"m{FIELD_MARKER}") == 1
+    )
+    assert chained_index > completion_index
     assert sum(len(results) for _, results in messages) == 1
+
+
+async def test_request_completes_after_the_inline_runs_it_started(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    wire_log: list[tuple[str, Any]],
+    token: str,
+):
+    """A request whose handler started an inline run completes once that run is done.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        wire_log: The ordered log of what reaches the frontend.
+        token: The client token.
+    """
+    release = asyncio.Event()
+
+    class InlineDoneState(State):
+        n: int = 0
+        m: int = 0
+
+        @event
+        async def child(self):
+            await release.wait()
+            self.m = 1
+
+        @event
+        async def parent(self):
+            asyncio.ensure_future(InlineDoneState.child())  # noqa: RUF006
+            # Let the child start under the lock before returning.
+            await asyncio.sleep(0)
+            self.n = 1
+            return "parent"
+
+    async with real_base_state_processor as processor:
+        future = await processor.enqueue(
+            token, Event.from_event_type(InlineDoneState.parent())[0], request_id="p"
+        )
+        await asyncio.sleep(0.05)
+        # The parent returned, but its request waits for the inline child.
+        assert _records(wire_log, "p") == []
+        release.set()
+        assert await asyncio.wait_for(future, 5) == "parent"
+
+    name = InlineDoneState.get_full_name()
+    trace = [
+        entry
+        if kind == "result"
+        else {key: entry[name][key] for key in sorted(entry[name])}
+        for kind, entry in wire_log
+        if kind == "result" or name in entry
+    ]
+    assert trace == [
+        {f"m{FIELD_MARKER}": 0, f"n{FIELD_MARKER}": 0},
+        # The child's flush carries the parent's change too, as they share
+        # the locked tree; the completion follows with nothing left to send.
+        {f"m{FIELD_MARKER}": 1, f"n{FIELD_MARKER}": 1},
+        {"id": "p", "value": "parent", "done": True},
+    ]
 
 
 async def test_request_with_an_invalid_return_fails_after_its_delta(
