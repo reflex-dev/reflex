@@ -177,6 +177,35 @@ def test_select_of_a_list(ui_plugin: UIPlugin):
     )
 
 
+def test_select_of_a_list_gives_its_trigger_what_reaches_the_page(ui_plugin: UIPlugin):
+    """The root of a select renders no element, so its name and handlers stay on it and the rest goes on the trigger."""
+    component = rx.ui.select(
+        ["a"],
+        name="status",
+        on_change=SelectState.set_fruit,
+        aria_label="Filter by status",
+        data_testid="status",
+        class_name="mine",
+        max_width="320px",
+        style={"margin_top": "8px"},
+    )
+    expected = rx.ui.select.root(
+        rx.ui.select.trigger(
+            aria_label="Filter by status",
+            data_testid="status",
+            class_name="mine",
+            max_width="320px",
+            style={"margin_top": "8px"},
+        ),
+        rx.ui.select.content(
+            rx.ui.select.group(rx.ui.select.item("a", value="a")),
+        ),
+        name="status",
+        on_change=SelectState.set_fruit,
+    )
+    assert component.render() == expected.render()
+
+
 def test_select_position_bound_to_state(ui_plugin: UIPlugin):
     """A list placed by state lies over its trigger while that state is item-aligned."""
     component = rx.ui.select(["a"], position=SelectState.position)

@@ -89,9 +89,7 @@ def AgentApp():
             rx.el.span(AgentState.section, id="section"),
             rx.el.span(AgentState.region, id="region"),
             rx.el.span(AgentState.sources.to_string(), id="sources"),
-            rx.el.span(
-                rx.cond(AgentState.is_hydrated, "ready", "waiting"), id="ready"
-            ),
+            rx.el.span(rx.cond(AgentState.is_hydrated, "ready", "waiting"), id="ready"),
         )
 
     app = rx.App()
