@@ -1574,7 +1574,7 @@ def UIComponentsApp(radix: bool = False):
                     ),
                 ),
                 rx.ui.button("Plain", type="button", id="button-plain"),
-                rx.ui.button("Send", type="submit", id="button-send"),
+                rx.ui.button("Send", id="button-send"),
                 on_submit=ButtonInputsState.submit,
                 reset_on_submit=False,
             ),
@@ -3534,10 +3534,10 @@ def test_password_input_keeps_every_key_and_shows_on_toggle(
     expect(page.locator("#password_input-shown")).to_have_text("false")
 
 
-def test_button_submits_its_form_only_as_a_submit_button(
+def test_button_submits_its_form_unless_a_trigger_renders_it(
     ui_app: AppHarness, page: Page
 ):
-    """A button of type submit submits its form; a trigger's and a plain one do not."""
+    """A button submits its form as a native one does; a trigger's and a typed one do not."""
     _goto_inputs(ui_app, page)
     submitted = page.locator("#button-submitted")
     page.locator("#button-open").click()

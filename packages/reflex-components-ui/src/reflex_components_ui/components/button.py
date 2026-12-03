@@ -1,14 +1,17 @@
 """A button: UI SDK's ``Button``, in the look of Radix Themes.
 
 UI SDK renders a native ``button``, keeps one that renders a link a link that
-cannot navigate while disabled, and can keep a disabled button focusable.
+cannot navigate while disabled, and can keep a disabled button focusable. It
+makes a button ``type="button"`` unless told otherwise; a button in a form is
+a submit button, as a native one is, unless a trigger renders it: the plugin
+finds which while compiling the page, with ``mark_form_buttons``.
 """
 
 from __future__ import annotations
 
 from typing import Any, ClassVar, Literal
 
-from reflex_base.components.component import Component, field
+from reflex_base.components.component import BaseComponent, Component, field
 from reflex_base.components.tags import CommonTag
 from reflex_base.vars.base import LiteralVar, Var, VarData
 from reflex_components_core.core.breakpoints import Responsive
@@ -21,6 +24,14 @@ from reflex_components_ui.props import LiteralVariant, literal_value
 from reflex_components_ui.style import ComponentStyles, StyleError
 from reflex_components_ui.styles.button import BUTTON
 from reflex_components_ui.themes import LiteralAccentColor, LiteralRadius
+
+# The triggers of Radix Themes, which render their child with their props.
+try:
+    from reflex_components_radix.themes.base import RadixThemesTriggerComponent
+
+    _RADIX_TRIGGERS: tuple[type, ...] = (RadixThemesTriggerComponent,)
+except ImportError:  # Without Radix Themes, there is no trigger of it.
+    _RADIX_TRIGGERS = ()
 
 LiteralButtonSize = Literal["1", "2", "3", "4"]
 
@@ -129,6 +140,18 @@ class BaseButton(SDKPart, elements.Button):
             props["as_child"] = False
         return super().create(*children, **props)
 
+    def _post_init(self, *args, **kwargs):
+        """Initialize the button, as one that submits no form.
+
+        Args:
+            *args: Args to initialize the component.
+            **kwargs: Kwargs to initialize the component.
+        """
+        # Whether the button is in a form, and no trigger renders it: set by
+        # `mark_form_buttons` while the page compiles.
+        self._submits = False
+        super()._post_init(*args, **kwargs)
+
     def _exclude_props(self) -> list[str]:
         """Keep the props that are not attributes off the element.
 
@@ -146,9 +169,11 @@ class BaseButton(SDKPart, elements.Button):
         Returns:
             The tag. UI SDK says a disabled button in ``data-disabled``, which
             its styles select on, and makes a button ``type="button"`` unless
-            told otherwise: a button submits its form with ``type="submit"``.
+            told otherwise: a button of a form submits it, as a native one does.
         """
         tag = super()._render(props)
+        if self._submits and getattr(self, "type", None) is None:
+            tag = tag.add_props(type="submit")
         disabled = _either(getattr(self, "disabled", None), self.loading)
         if disabled is None or (
             isinstance(disabled, LiteralVar) and not disabled._var_value
@@ -168,3 +193,51 @@ class Button(BaseButton):
 
 
 button = Button.create
+
+
+def _is_trigger(component: BaseComponent) -> bool:
+    """Tell whether a component hands its child the props of a trigger.
+
+    Args:
+        component: A component inside a form.
+
+    Returns:
+        Whether it renders its child with props of its own, as a trigger of
+        UI SDK, a Radix trigger or any element with ``as_child`` do: the
+        button it renders takes its type from it.
+    """
+    if isinstance(component, SDKPart) and component._child is not None:  # pyright: ignore[reportAttributeAccessIssue]
+        return True
+    if literal_value(getattr(component, "as_child", None)) is True:
+        return True
+    return isinstance(component, _RADIX_TRIGGERS)
+
+
+def mark_form_buttons(form: BaseComponent, marked: set[int]) -> None:
+    """Make the buttons of a form submit it, unless a trigger renders them.
+
+    A native button submits its form; UI SDK's is ``type="button"``. A button
+    below a form, through any element, condition or list, is a submit button,
+    and one a trigger renders below it is not: the trigger gives it a type.
+
+    Args:
+        form: The form.
+        marked: The ids of the forms marked already, which this one and the
+            forms inside it join.
+    """
+
+    def visit(component: BaseComponent, in_form: bool) -> None:
+        if isinstance(component, elements.Form):
+            marked.add(id(component))
+            in_form = True
+        elif _is_trigger(component):
+            in_form = False
+        if isinstance(component, BaseButton):
+            component._submits = in_form
+        for child in component.children:
+            visit(child, in_form)
+        if isinstance(component, Component):
+            for prop_component in component._get_components_in_props():
+                visit(prop_component, in_form)
+
+    visit(form, True)

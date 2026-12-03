@@ -186,6 +186,61 @@ class UIPlugin(Plugin):
                 class_name=self.theme.appearance
             )
 
+    # The enter hook marks buttons and returns nothing in place of a component.
+    _compiler_can_replace_enter_component = False
+
+    def enter_component(
+        self,
+        comp: BaseComponent,
+        /,
+        *,
+        page_context: PageContext,
+        compile_context: Any,
+        in_prop_tree: bool = False,
+    ) -> None:
+        """Make the buttons of a form submit it, as native buttons do.
+
+        Args:
+            comp: The component being compiled.
+            page_context: The page being compiled.
+            compile_context: The compile the page is part of.
+            in_prop_tree: Whether the component is held in a prop.
+        """
+        self._compiler_bind_enter_component(page_context, compile_context)(
+            comp, in_prop_tree
+        )
+
+    def _compiler_bind_enter_component(
+        self, page_context: PageContext, compile_context: Any
+    ) -> Callable[[BaseComponent, bool], None]:
+        """Bind the hook that makes the buttons of each form of a page submit it.
+
+        Args:
+            page_context: The page being compiled.
+            compile_context: The compile the page is part of.
+
+        Returns:
+            The hook, for one page: it does nothing on a page without a form.
+        """
+        # The button module imports this one.
+        from reflex_components_core.el.elements.forms import Form
+
+        from reflex_components_ui.components.button import mark_form_buttons
+
+        marked: set[int] = set()
+
+        def enter_component(comp: BaseComponent, in_prop_tree: bool) -> None:
+            """Mark the buttons of a form the first time the walk reaches it.
+
+            Args:
+                comp: The component the compiler enters.
+                in_prop_tree: Whether it is rendered inside a prop.
+            """
+            if isinstance(comp, Form) and id(comp) not in marked:
+                mark_form_buttons(comp, marked)
+
+        return enter_component
+
     def leave_component(
         self,
         comp: BaseComponent,

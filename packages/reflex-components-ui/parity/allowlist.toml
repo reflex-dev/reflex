@@ -1027,9 +1027,3 @@ component = "icon_button"
 step = "is a button around an icon in the server render"
 system = "rx.ui"
 reason = "UI SDK's button says it is disabled with the presence attribute data-disabled=\"\", where rx.icon_button writes data-disabled=\"true\". The styles of rx.ui.icon_button select the attribute, whatever its value."
-
-[[contract]]
-component = "button"
-step = "a button without a type in a form submits it"
-system = "rx.ui"
-reason = "rx.button is a native button, which submits the form it is in unless told otherwise. rx.ui.button renders UI SDK's button, which is type=\"button\" unless told otherwise, so a trigger or a toolbar button never submits a form by accident: give the button that submits type=\"submit\", or use rx.ui.form.submit."
