@@ -177,7 +177,7 @@ ${variables
  * @param {string} value The string.
  * @returns {string} The literal.
  */
-function pythonString(value) {
+export function pythonString(value) {
   const literal = JSON.stringify(value);
   const doubles = value.split('"').length - 1;
   const singles = value.split("'").length - 1;
@@ -198,7 +198,7 @@ function pythonString(value) {
  *   the key of a dict entry.
  * @returns {string} The literal, followed on its line by a comma.
  */
-function python(value, indent = "", prefix = 0) {
+export function python(value, indent = "", prefix = 0) {
   if (value === null) return "None";
   if (typeof value === "string") return pythonString(value);
   const inner = `${indent}    `;
@@ -206,10 +206,12 @@ function python(value, indent = "", prefix = 0) {
     if (value.length === 0) return "()";
     const flat = `(${value.map((item) => python(item)).join(", ")}${value.length === 1 ? "," : ""})`;
     // The line holds the indent, what precedes the literal, and a comma.
-    if (indent.length + prefix + flat.length + 1 <= 88) return flat;
+    if (!flat.includes("\n") && indent.length + prefix + flat.length + 1 <= 88)
+      return flat;
     return `(\n${value.map((item) => `${inner}${python(item, inner)},\n`).join("")}${indent})`;
   }
   const map = /** @type {Map<string, unknown>} */ (value);
+  if (map.size === 0) return "{}";
   return `{\n${[...map].map(([key, item]) => `${inner}${pythonString(key)}: ${python(item, inner, pythonString(key).length + 2)},\n`).join("")}${indent}}`;
 }
 

@@ -22,6 +22,7 @@ from reflex_components_ui.constants import (
     UI_SDK_CORE,
     WEB_DIR,
 )
+from reflex_components_ui.js import FILES
 from reflex_components_ui.style import StyleError
 from reflex_components_ui.style.lower import var_modules
 from reflex_components_ui.themes import Theme, ThemeError
@@ -176,7 +177,8 @@ class UIPlugin(Plugin):
 
         Returns:
             Every file of the javascript package and where it is written,
-            and the module that creates the agent bridge when it is on.
+            the module that creates the agent bridge when it is on, and the
+            modules of the primitives the app renders.
         """
         assets: list[tuple[Path, str | bytes]] = [
             (WEB_DIR / path.relative_to(JS_SRC), path.read_text(encoding="utf-8"))
@@ -186,6 +188,9 @@ class UIPlugin(Plugin):
         ]
         if self._agent is not None:
             assets.append((Path(WEB_DIR, AGENT_MODULE), agent_module(self._agent)))
+        # The modules of the primitives whose parts the app made, and of the
+        # app's own that they import.
+        assets.extend((Path(path), FILES[path]()) for path in sorted(FILES))
         return assets
 
     def get_vite_plugins(self, **context) -> Sequence[VitePluginEntry]:
