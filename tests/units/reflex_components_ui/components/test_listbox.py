@@ -1,5 +1,7 @@
 """Tests for reflex_components_ui.components.listbox."""
 
+from typing import Any
+
 from reflex_base.utils.imports import ImportVar
 from reflex_components_ui.plugin import UIPlugin
 
@@ -15,6 +17,7 @@ class ListboxState(rx.State):
     """What a listbox is bound to."""
 
     topics: list[str] = []
+    options: list[dict[str, Any]] = [{"value": "b", "disabled": True}]
 
     @rx.event
     def pick(self, value: list[str]):
@@ -34,6 +37,9 @@ class ListboxState(rx.State):
             index: Its row.
         """
 
+
+# The key of an option of a Var, from the bytecode of its render function.
+KEY = "index_6a91aeed974cc17d3f98f3bc5fb61b73"
 
 CHECK = ("UISDKListboxItemIndicator", ["className:sx_df2de0cf46_c"], [("svg",)])
 
@@ -179,3 +185,21 @@ def test_listbox_imports_ui_sdk(ui_plugin: UIPlugin):
             ImportVar(tag="ListboxItemIndicator", alias="UISDKListboxItemIndicator"),
         ],
     }
+
+
+def test_listbox_of_a_list_of_dicts_in_state(ui_plugin: UIPlugin):
+    """An option of a list of dicts in state is disabled as its dict says, and shows its value without a label."""
+    component = rx.ui.listbox(ListboxState.options, aria_label="Fruit")
+    ((_, _, (item,)),) = tree(component.render())[2]
+    label = '(item_rx_state_?.["label"] ?? item_rx_state_?.["value"])'
+    assert item == (
+        "UISDKListboxItem",
+        [
+            "className:sx_45a493f110_c",
+            'disabled:item_rx_state_?.["disabled"]',
+            f"key:{KEY}",
+            f"label:{label}",
+            'value:item_rx_state_?.["value"]',
+        ],
+        [CHECK, label],
+    )

@@ -18,6 +18,7 @@ from reflex_components_core.core.breakpoints import Responsive
 
 from reflex_components_ui.components._collection import (
     HIGHLIGHT_CHANGE,
+    SEARCH_FIELDS,
     STUB_IMPORTS,
     TEXT_CHANGE,
     CollectionPart,
@@ -51,6 +52,9 @@ from reflex_components_ui.themes import LiteralAccentColor, LiteralRadius
 _LIBRARY = entry("command")
 
 PAGES_CHANGE = change_events(list[str])
+
+# The props of a command given as data, beside its value and its label.
+COMMAND_FIELDS: dict[str, Any] = {**SEARCH_FIELDS, "shortcut": str}
 
 
 class CommandRoot(TypedRoot):
@@ -304,12 +308,12 @@ def _command(**props: Any) -> Component:
         **props: The props of the command, its ``label`` included.
 
     Returns:
-        The command, with its shortcut at the end when it has one.
+        The command, with its shortcut at the end when it may have one:
+        the one of a command of a Var shows nothing without one.
     """
-    shortcut = props.get("shortcut")
     return CommandItem.create(
         CommandItemText.create(),
-        *([] if shortcut is None else [CommandShortcut.create()]),
+        *([CommandShortcut.create()] if "shortcut" in props else []),
         **props,
     )
 
@@ -327,7 +331,7 @@ def _commands(items: Sequence[Any] | Var) -> list[Component]:
         The commands.
     """
     if isinstance(items, Var):
-        return render_items(items, _command)
+        return render_items(items, _command, COMMAND_FIELDS)
     rendered = []
     for item in items:
         kind = item.get("type") if isinstance(item, Mapping) else None
@@ -341,10 +345,7 @@ def _commands(items: Sequence[Any] | Var) -> list[Component]:
         elif kind == "separator":
             rendered.append(CommandSeparator.create())
         else:
-            props = item_props(item)
-            if isinstance(item, Mapping) and "shortcut" in item:
-                props["shortcut"] = item["shortcut"]
-            rendered.append(_command(**props))
+            rendered.append(_command(**item_props(item, COMMAND_FIELDS)))
     return rendered
 
 
@@ -380,7 +381,7 @@ class HighLevelCommand(CommandRoot):
             and its commands.
         """
         if isinstance(items, AsyncOptions):
-            commands, loaded = list_contents(items, _command)
+            commands, loaded = list_contents(items, _command, COMMAND_FIELDS)
         else:
             commands, loaded = tuple(_commands(items)), {}
         input_props: dict[str, Any] = {"aria_label": aria_label}

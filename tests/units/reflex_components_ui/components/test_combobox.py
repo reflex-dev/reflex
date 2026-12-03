@@ -24,6 +24,9 @@ class ComboboxState(rx.State):
     fruits: list[str] = []
     options: list[str] = ["a", "b"]
     labelled: list[dict[str, str]] = [{"value": "a", "label": "Apple"}]
+    stocked: list[dict[str, Any]] = [
+        {"value": "b", "disabled": True, "keywords": ["x"]}
+    ]
     reason: str = ""
 
     @rx.event
@@ -674,8 +677,10 @@ def test_combobox_of_a_list_of_dicts_in_state(ui_plugin: UIPlugin):
         "UISDKComboboxItem",
         [
             "className:sx_45a493f110_c",
-            "key:index_ba16aca6079323fe09140fcae94ebc83",
-            'label:item_rx_state_?.["label"]',
+            'disabled:item_rx_state_?.["disabled"]',
+            "key:index_6a91aeed974cc17d3f98f3bc5fb61b73",
+            'keywords:item_rx_state_?.["keywords"]',
+            'label:(item_rx_state_?.["label"] ?? item_rx_state_?.["value"])',
             'value:item_rx_state_?.["value"]',
         ],
         [CHECK, ITEM_TEXT],
@@ -753,3 +758,17 @@ def test_combobox_bound_text_keeps_fast_keys(ui_plugin: UIPlugin):
             f"value:reflex___state____state__{STATE}.fruit_rx_state_",
         ],
     )
+
+
+def test_combobox_of_a_list_of_dicts_in_state_keeps_their_props(ui_plugin: UIPlugin):
+    """An option of a list of dicts in state is disabled and found as its dict says, and shows its value without a label."""
+    component = rx.ui.combobox(ComboboxState.stocked)
+    (item,) = tree(component.render())[2][1][2][1][2][0][2]
+    assert item[1] == [
+        "className:sx_45a493f110_c",
+        'disabled:item_rx_state_?.["disabled"]',
+        "key:index_6a91aeed974cc17d3f98f3bc5fb61b73",
+        'keywords:item_rx_state_?.["keywords"]',
+        'label:(item_rx_state_?.["label"] ?? item_rx_state_?.["value"])',
+        'value:item_rx_state_?.["value"]',
+    ]

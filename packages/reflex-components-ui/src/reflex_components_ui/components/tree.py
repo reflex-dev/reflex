@@ -18,6 +18,7 @@ from reflex_base.vars.object import ObjectVar
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.cond import cond
 from reflex_components_core.core.foreach import foreach
+from reflex_components_core.el import elements
 
 from reflex_components_ui.components._collection import (
     CHECK,
@@ -337,12 +338,29 @@ class TreeItemLabel(CollectionPart):
         return part
 
 
+def _row(label: Any, checkable: bool, href: Any = None) -> Component:
+    """Render the row of an item given as data.
+
+    Args:
+        label: What the row shows.
+        checkable: Whether the row holds a checkbox.
+        href: The address the item links to, or None.
+
+    Returns:
+        The row, rendered as a link to the address when it has one.
+    """
+    shown = (*([TreeItemCheckbox.create()] if checkable else []), label)
+    if href is None:
+        return TreeItemLabel.create(*shown)
+    return TreeItemLabel.create(elements.a(*shown, href=href), as_child=True)
+
+
 def _branch(item: Mapping[str, Any], checkable: bool) -> Component:
     """Render an item given as data, and its children.
 
     Args:
-        item: A dict of a ``value``, a ``label`` and maybe ``children`` and
-            ``disabled``.
+        item: A dict of a ``value``, a ``label`` and maybe ``children``,
+            ``disabled`` and ``href``.
         checkable: Whether its row holds a checkbox.
 
     Returns:
@@ -353,9 +371,7 @@ def _branch(item: Mapping[str, Any], checkable: bool) -> Component:
     if children is not None:
         props["branch"] = True
     return TreeItem.create(
-        TreeItemLabel.create(
-            *([TreeItemCheckbox.create()] if checkable else []), item["label"]
-        ),
+        _row(item.get("label", item["value"]), checkable, item.get("href")),
         *(
             [TreeGroup.create(*[_branch(child, checkable) for child in children])]
             if children
@@ -371,7 +387,7 @@ def _var_branch(item: ObjectVar, checkable: bool, depth: int) -> Component:
 
     Args:
         item: The Var of a dict of a ``value``, a ``label`` and maybe
-            ``children``.
+            ``children``, ``disabled`` and ``href``.
         checkable: Whether its row holds a checkbox.
         depth: How many levels of children are rendered below it.
 
@@ -385,11 +401,11 @@ def _var_branch(item: ObjectVar, checkable: bool, depth: int) -> Component:
     has_children = Var(
         f"(({item!s}?.children?.length ?? 0) > 0)", _var_type=bool, _var_data=data
     )
+    value = item["value"].to(str)
+    label = Var(f'({item["label"]!s} ?? {value!s})', _var_type=str, _var_data=data)
+    href = item["href"].to(str)
     return TreeItem.create(
-        TreeItemLabel.create(
-            *([TreeItemCheckbox.create()] if checkable else []),
-            item["label"].to(str),
-        ),
+        cond(href, _row(label, checkable, href), _row(label, checkable)),
         *(
             [
                 cond(
@@ -407,8 +423,9 @@ def _var_branch(item: ObjectVar, checkable: bool, depth: int) -> Component:
             if depth > 0
             else []
         ),
-        value=item["value"].to(str),
+        value=value,
         branch=is_branch,
+        disabled=item["disabled"].to(bool),
     )
 
 

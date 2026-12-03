@@ -30,6 +30,14 @@ class OptionsState(rx.State):
     def more(self):
         """Load the next page."""
 
+    @rx.event
+    def track(self, text: str):
+        """Follow the text, as an app does beside loading the options.
+
+        Args:
+            text: The text.
+        """
+
 
 def test_options_from_a_url_load_through_ui_sdk(ui_plugin: UIPlugin):
     """Options from a URL are UI SDK's hook, which loads the URL against the backend with the text and the page."""
@@ -167,4 +175,42 @@ def test_options_need_one_source():
     assert (
         str(error.value)
         == "rx.ui.async_options: options from state need on_query, the event handler that loads them."
+    )
+
+
+def test_a_handler_of_the_app_runs_beside_the_loader_of_a_url(ui_plugin: UIPlugin):
+    """An app's handler of the event that loads the options runs after the loader, which still runs."""
+    options = rx.ui.async_options(load=rx.vars.FunctionStringVar("loadMovies"))
+    name = str(options.items).removesuffix(".items")
+    component = rx.ui.autocomplete(options, on_value_change=OptionsState.track)
+    (change,) = [
+        prop
+        for prop in tree(component.render())[1]
+        if prop.startswith("onValueChange:")
+    ]
+    assert change == (
+        f"onValueChange:((_ev_0, _ev_1) => {{(((...args) => ({name}.setQuery(_ev_0, "
+        "({ reason: _ev_1?.reason, source: _ev_1?.source }), ...args)))(_ev_0, _ev_1));"
+        '(addEvents([(ReflexEvent("reflex___state____state.'
+        f'{STATE}.track", ({{ ["text"] : _ev_0 }}), ({{  }})))], [_ev_0, _ev_1], ({{  }})));}})'
+    )
+
+
+def test_a_handler_of_the_app_runs_beside_the_loader_of_state(ui_plugin: UIPlugin):
+    """An app's handler of the text of a combobox runs beside the handler that loads its options."""
+    options = rx.ui.async_options(
+        items=OptionsState.results, on_query=OptionsState.search
+    )
+    component = rx.ui.combobox.root(options=options, on_query_change=OptionsState.track)
+    (change,) = [
+        prop
+        for prop in tree(component.render())[1]
+        if prop.startswith("onQueryChange:")
+    ]
+    assert change == (
+        "onQueryChange:((_ev_0, _ev_1) => {(addEvents([(ReflexEvent("
+        f'"reflex___state____state.{STATE}.search", ({{ ["query"] : _ev_0 }}), ({{  }})))], '
+        "[_ev_0, _ev_1], ({  })));(addEvents([(ReflexEvent("
+        f'"reflex___state____state.{STATE}.track", ({{ ["text"] : _ev_0 }}), ({{  }})))], '
+        "[_ev_0, _ev_1], ({  })));})"
     )

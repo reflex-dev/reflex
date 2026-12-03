@@ -308,7 +308,9 @@ class SearchRoot(CollectionRoot):
         Args:
             *children: The parts of the list.
             **props: The properties of the root, and ``options``, what
-                ``rx.ui.async_options`` returns.
+                ``rx.ui.async_options`` returns. A prop the root is given wins
+                over the one of the options, but a handler of an event the
+                options load on runs after their loader.
 
         Returns:
             The root.
@@ -316,7 +318,15 @@ class SearchRoot(CollectionRoot):
         options = props.pop("options", None)
         if options is not None:
             for prop, value in options.props(cls._query_trigger).items():
-                props.setdefault(prop, value)
+                given = props.get(prop)
+                if given is None:
+                    props[prop] = value
+                elif prop.startswith("on_"):
+                    # The loader runs, then the app's own handlers.
+                    props[prop] = [
+                        value,
+                        *(given if isinstance(given, (list, tuple)) else (given,)),
+                    ]
         return super().create(*children, **props)
 
 
@@ -892,20 +902,51 @@ class SearchItem(ListItem):
     keywords: Var[Sequence[str]] = field(doc="More words the search matches.")
 
 
-def item_props(item: Any) -> dict[str, Any]:
+# The props of an item given as data, beside its value and its label, as a
+# list a search filters takes them.
+SEARCH_FIELDS: dict[str, Any] = {"keywords": list[str], "disabled": bool}
+
+
+def item_props(item: Any, fields: Mapping[str, Any] = SEARCH_FIELDS) -> dict[str, Any]:
     """Read an item given as data: a value, or a dict of its props.
 
     Args:
-        item: A string, or a dict with a ``value``, and maybe a ``label``,
-            ``keywords`` or ``disabled``.
+        item: A string, or a dict with a ``value``, and maybe a ``label`` and
+            the other fields.
+        fields: The other props an item takes, by their type.
 
     Returns:
         Its props, a ``label`` always: the value where it has none.
     """
     if not isinstance(item, Mapping):
         return {"value": item, "label": item}
-    props = {key: item[key] for key in ("keywords", "disabled") if key in item}
+    props = {key: item[key] for key in fields if key in item}
     return {"value": item["value"], "label": item.get("label", item["value"]), **props}
+
+
+def _var_props(item: Var, fields: Mapping[str, Any]) -> dict[str, Any]:
+    """Read the props of an item of a Var of dicts, in the browser.
+
+    Args:
+        item: The Var of the item.
+        fields: The other props an item takes, by their type.
+
+    Returns:
+        Its value, its label (its value where it has none) and the other
+        props, which are undefined where it has none.
+    """
+    item = item.to(ObjectVar)
+    value = item["value"].to(str)
+    label = Var(
+        f'({item["label"]!s} ?? {value!s})',
+        _var_type=str,
+        _var_data=item._get_all_var_data(),
+    )
+    return {
+        "value": value,
+        "label": label,
+        **{key: item[key].to(kind) for key, kind in fields.items()},
+    }
 
 
 def _item_value(item: Var) -> Var:
@@ -937,12 +978,15 @@ def _item_label(item: Var) -> Var:
     )
 
 
-def render_loaded(create: Callable[..., Component]) -> Callable[[ObjectVar], Var]:
+def render_loaded(
+    create: Callable[..., Component], fields: Mapping[str, Any] = SEARCH_FIELDS
+) -> Callable[[ObjectVar], Var]:
     """Render the options a list holds in its state, as a loader gave them.
 
     Args:
-        create: What creates an item from its props: a ``value`` and a
-            ``label``.
+        create: What creates an item from its props: a ``value``, a
+            ``label`` and the other fields.
+        fields: The other props an item takes, by their type.
 
     Returns:
         The function of the list's state that renders its ``items``, each
@@ -950,13 +994,20 @@ def render_loaded(create: Callable[..., Component]) -> Callable[[ObjectVar], Var
     """
 
     def render(state: ObjectVar) -> Var:
-        item = Var("item")
+        item = Var("item").to(ObjectVar)
         value = _item_value(item)
         return map_array_operation(
             state["items"].to(list[Any])._or_empty(),
             ArgsFunctionOperation.create(
                 ("item",),
-                element(create(value=value, label=_item_label(item), key=value)),
+                element(
+                    create(
+                        value=value,
+                        label=_item_label(item),
+                        key=value,
+                        **{key: item[key].to(kind) for key, kind in fields.items()},
+                    )
+                ),
             ),
         )
 
@@ -964,36 +1015,34 @@ def render_loaded(create: Callable[..., Component]) -> Callable[[ObjectVar], Var
 
 
 def render_items(
-    items: Sequence[Any] | Var, create: Callable[..., Component]
+    items: Sequence[Any] | Var,
+    create: Callable[..., Component],
+    fields: Mapping[str, Any] = SEARCH_FIELDS,
 ) -> list[Component]:
     """Render the items of a list given as data.
 
     Args:
         items: Strings, dicts of the props of each item, or a Var of either.
         create: What creates an item from its props: a ``value``, a
-            ``label`` and maybe ``keywords`` and ``disabled``.
+            ``label`` and the other fields.
+        fields: The other props an item takes, by their type.
 
     Returns:
         The items, or a ``foreach`` over a Var.
     """
     if not isinstance(items, Var):
-        return [create(**item_props(item)) for item in items]
+        return [create(**item_props(item, fields)) for item in items]
     args = get_args(items._var_type)
     inner = (get_origin(args[0]) or args[0]) if args else None
     if isinstance(inner, type) and issubclass(inner, Mapping):
-        return [
-            foreach(
-                items,
-                lambda item: create(
-                    value=item["value"].to(str), label=item["label"].to(str)
-                ),
-            )
-        ]
+        return [foreach(items, lambda item: create(**_var_props(item, fields)))]
     return [foreach(items, lambda item: create(value=item, label=item))]
 
 
 def list_contents(
-    items: Any, create: Callable[..., Component]
+    items: Any,
+    create: Callable[..., Component],
+    fields: Mapping[str, Any] = SEARCH_FIELDS,
 ) -> tuple[tuple[Any, ...], dict[str, Any]]:
     """Read the items of the one-call form of a list: data, a Var, or options it loads.
 
@@ -1001,6 +1050,7 @@ def list_contents(
         items: Strings or dicts of the props of each item, a Var of either,
             or what ``rx.ui.async_options`` returns.
         create: What creates an item from its props.
+        fields: The other props an item takes, by their type.
 
     Returns:
         The children of the list, and the props the root takes from options
@@ -1008,8 +1058,8 @@ def list_contents(
         renders them.
     """
     if not isinstance(items, AsyncOptions):
-        return tuple(render_items(items, create)), {}
+        return tuple(render_items(items, create, fields)), {}
     props = {"options": items}
     if items.in_browser:
-        return (render_loaded(create),), props
-    return tuple(render_items(items.items, create)), props
+        return (render_loaded(create, fields),), props
+    return tuple(render_items(items.items, create, fields)), props

@@ -18,6 +18,8 @@ STATE = (
 class CommandState(rx.State):
     """What a command list is bound to."""
 
+    commands: list[dict[str, Any]] = [{"value": "save", "shortcut": "mod+s"}]
+
     @rx.event
     def run(self, value: str):
         """Run a command.
@@ -52,6 +54,9 @@ MARKED = (
 )
 
 ITEM_TEXT = ("UISDKCommandItemText", [MARKED, "className:sx_d506e70f4a_c"], [])
+
+# The key of a command of a Var, from the bytecode of its render function.
+KEY = "index_6a91aeed974cc17d3f98f3bc5fb61b73"
 
 SHORTCUT = ("UISDKCommandShortcut", ["className:sx_3ec1f57ab6_c"], [])
 
@@ -323,3 +328,22 @@ def test_command_imports_ui_sdk(ui_plugin: UIPlugin):
             ImportVar(tag="CommandItemText", alias="UISDKCommandItemText"),
         ],
     }
+
+
+def test_command_of_a_list_of_dicts_in_state(ui_plugin: UIPlugin):
+    """A command of a list of dicts in state takes its shortcut, and is disabled and found as its dict says."""
+    component = rx.ui.command(CommandState.commands)
+    ((_, _, (item,)),) = tree(component.render())[2][2][2]
+    assert item == (
+        "UISDKCommandItem",
+        [
+            "className:sx_45a493f110_c",
+            'disabled:item_rx_state_?.["disabled"]',
+            f"key:{KEY}",
+            'keywords:item_rx_state_?.["keywords"]',
+            'label:(item_rx_state_?.["label"] ?? item_rx_state_?.["value"])',
+            'shortcut:item_rx_state_?.["shortcut"]',
+            'value:item_rx_state_?.["value"]',
+        ],
+        [ITEM_TEXT, SHORTCUT],
+    )

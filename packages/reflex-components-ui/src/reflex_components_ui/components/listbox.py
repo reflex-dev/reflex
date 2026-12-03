@@ -37,6 +37,10 @@ from reflex_components_ui.themes import LiteralAccentColor, LiteralRadius
 
 _LIBRARY = entry("listbox")
 
+# The props of an option given as data, beside its value and its label: an
+# option is found by its text, so it has no keywords.
+OPTION_FIELDS: dict[str, Any] = {"disabled": bool}
+
 
 class ListboxRoot(CollectionRoot):
     """An always-visible list to choose one option from, or several with ``multiple``."""
@@ -226,8 +230,6 @@ def _option(**props: Any) -> Component:
     Returns:
         The option.
     """
-    # An option is found by its text: it has no keywords.
-    props.pop("keywords", None)
     return ListboxItem.create(props["label"], **props)
 
 
@@ -251,7 +253,7 @@ class HighLevelListbox(ListboxRoot):
         Returns:
             The listbox.
         """
-        return ListboxRoot.create(*render_items(items, _option), **props)
+        return ListboxRoot.create(*render_items(items, _option, OPTION_FIELDS), **props)
 
 
 class Listbox(ComponentNamespace):

@@ -1,5 +1,7 @@
 """Tests for reflex_components_ui.components.tree."""
 
+from typing import Any
+
 import pytest
 from reflex_base.utils.imports import ImportVar
 from reflex_components_ui.plugin import UIPlugin
@@ -41,6 +43,10 @@ CHECKBOX = (
 )
 ITEM = "className:sx_fe4b01f5a3_c"
 LABEL = "className:sx_04cd6c3fd0_c"
+
+# The keys of the items of a Var, from the bytecode of their render function.
+ITEM_KEY = "index_ab6f373d36fdb3acfeb1f105e97bc6ad"
+CHILD_KEY = "index_b80887881ce7481e03b06d777ba007a7"
 
 
 def _handler(name: str, payload: str, args: str) -> str:
@@ -246,31 +252,111 @@ def test_tree_of_data(ui_plugin: UIPlugin):
     )
 
 
+def _row(label: str, checkbox: bool, href: str | None = None) -> tuple[Any, ...]:
+    """The projection of the row of an item given as data.
+
+    Args:
+        label: What the row shows, as rendered.
+        checkbox: Whether the row holds a checkbox.
+        href: The address the row links to, as rendered, or None.
+
+    Returns:
+        The projection.
+    """
+    shown = [*([CHECKBOX] if checkbox else []), label]
+    if href is None:
+        return ("UISDKTreeItemLabel", [LABEL], [INDICATOR, *shown])
+    inner = [
+        rx.ui.tree.item_indicator(),
+        *([rx.ui.tree.item_checkbox()] if checkbox else []),
+    ]
+    rendered = ", ".join([*(_element(part) for part in inner), label])
+    return (
+        "UISDKTreeItemLabel",
+        [LABEL, f'render:(jsx("a", ({{href:{href}}}), {rendered}))'],
+        [],
+    )
+
+
+def test_tree_of_data_links_and_disables_its_items(ui_plugin: UIPlugin):
+    """An item of data with an address is a link, one marked disabled is disabled, and one without a label shows its value."""
+    component = rx.ui.tree(
+        [
+            {
+                "value": "docs",
+                "label": "Docs",
+                "href": "https://reflex.dev",
+                "disabled": True,
+            },
+            {"value": "notes"},
+        ],
+        aria_label="Files",
+    )
+    assert tree(component.render())[2] == [
+        (
+            "UISDKTreeItem",
+            [ITEM, "disabled:true", 'value:"docs"'],
+            [_row('"Docs"', False, '"https://reflex.dev"')],
+        ),
+        ("UISDKTreeItem", [ITEM, 'value:"notes"'], [_row('"notes"', False)]),
+    ]
+
+
 def test_tree_of_state(ui_plugin: UIPlugin):
-    """The tree of a Var renders its items down to a depth, a group only where an item has children."""
+    """The tree of a Var renders its items down to a depth, each disabled and linked as its dict says, a group only where it has children."""
     component = rx.ui.tree(TreeState.files, depth=1, aria_label="Files", checkable=True)
 
-    def item(
-        name: str, key: str, *children: object
-    ) -> tuple[str, list[str], list[object]]:
+    def item(name: str, key: str, *children: Any) -> tuple[str, list[str], list[Any]]:
+        var = f"{name}_rx_state_"
+        label = f'({var}?.["label"] ?? {var}?.["value"])'
         return (
             "UISDKTreeItem",
             [
-                f"branch:({name}_rx_state_?.children != null)",
+                f"branch:({var}?.children != null)",
                 ITEM,
+                f'disabled:{var}?.["disabled"]',
                 f"key:{key}",
-                f'value:{name}_rx_state_?.["value"]',
+                f'value:{var}?.["value"]',
             ],
             [
                 (
-                    "UISDKTreeItemLabel",
-                    [LABEL],
-                    [INDICATOR, CHECKBOX, f'{name}_rx_state_?.["label"]'],
+                    "Fragment",
+                    [],
+                    [
+                        (
+                            "cond",
+                            f'isTrue({var}?.["href"])',
+                            ("Fragment", [], [_row(label, True, f'{var}?.["href"]')]),
+                            ("Fragment", [], [_row(label, True)]),
+                        )
+                    ],
                 ),
                 *children,
             ],
         )
 
+    group = (
+        "Fragment",
+        [],
+        [
+            (
+                "cond",
+                "isTrue(((item_rx_state_?.children?.length ?? 0) > 0))",
+                (
+                    "Fragment",
+                    [],
+                    [
+                        (
+                            "UISDKTreeGroup",
+                            ["className:sx_9cfc0d1672_c"],
+                            [("", [], [item("child", CHILD_KEY)])],
+                        )
+                    ],
+                ),
+                ("Fragment", [], []),
+            )
+        ],
+    )
     assert tree(component.render()) == (
         "UISDKTree",
         [
@@ -279,51 +365,7 @@ def test_tree_of_state(ui_plugin: UIPlugin):
             "className:sx_836cb5ca1d_c",
             f"items:reflex___state____state__{STATE}.files_rx_state_",
         ],
-        [
-            (
-                "",
-                [],
-                [
-                    item(
-                        "item",
-                        "index_ab6f373d36fdb3acfeb1f105e97bc6ad",
-                        (
-                            "Fragment",
-                            [],
-                            [
-                                (
-                                    "cond",
-                                    "isTrue(((item_rx_state_?.children?.length ?? 0) > 0))",
-                                    (
-                                        "Fragment",
-                                        [],
-                                        [
-                                            (
-                                                "UISDKTreeGroup",
-                                                ["className:sx_9cfc0d1672_c"],
-                                                [
-                                                    (
-                                                        "",
-                                                        [],
-                                                        [
-                                                            item(
-                                                                "child",
-                                                                "index_b80887881ce7481e03b06d777ba007a7",
-                                                            )
-                                                        ],
-                                                    )
-                                                ],
-                                            )
-                                        ],
-                                    ),
-                                    ("Fragment", [], []),
-                                )
-                            ],
-                        ),
-                    )
-                ],
-            )
-        ],
+        [("", [], [item("item", ITEM_KEY, group)])],
     )
 
 
