@@ -18,9 +18,11 @@ from reflex_base.vars.base import LiteralVar, Var
 from reflex_components_core.base.bare import Bare
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_ui import tokens
-from reflex_components_ui.base import Part, UIComponent
+from reflex_components_ui.base import Part, UIComponent, look_table
+from reflex_components_ui.components.progress import Progress
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import ComponentStyles, StyleError
+from reflex_components_ui.styles import progress, ui_sdk
 from reflex_components_ui.themes import LiteralAccentColor, ThemeError
 from reflex_components_ui.ui_sdk_theme import theme_tokens
 
@@ -1370,6 +1372,32 @@ def test_under_another_look_an_element_has_no_look_of_radix_and_says_its_slot(
     )
 
 
+class LookSizeState(rx.State):
+    """What the size of an element is bound to under another look."""
+
+    size: rx.Field[str] = rx.field("1")
+
+
+def test_under_another_look_a_value_for_each_breakpoint_is_no_attribute(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A size given for each breakpoint is left off, as no stylesheet could select it; one bound to state is said as it is."""
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(look="none"))]
+    )
+    responsive = rx.ui.button("Save", size={"initial": "1", "md": "2"})  # pyright: ignore[reportArgumentType]
+    assert responsive.render()["props"] == [
+        '"data-slot":"button"',
+        '"data-variant":"solid"',
+    ]
+    bound = rx.ui.button("Save", size=LookSizeState.size)  # pyright: ignore[reportArgumentType]
+    assert bound.render()["props"] == [
+        f'"data-size":{LookSizeState.size!s}',
+        '"data-slot":"button"',
+        '"data-variant":"solid"',
+    ]
+
+
 def test_under_ui_sdks_look_a_native_control_has_a_look_of_its_own(
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -1686,3 +1714,24 @@ def test_a_namespace_of_ui_sdk_names_the_css_variables_of_its_parts():
     )
     content = rx.ui.popover.content(min_width=rx.ui.popover.vars.anchor_width)
     assert _styled(content)[0][1].style.style["minWidth"] == "var(--anchor-width)"
+
+
+def test_under_another_look_a_component_keeps_its_structure_under_the_looks_table():
+    """A progress bar keeps an indicator as wide as its value under every look; UI SDK's look draws the track and the indicator over it."""
+    structure: Any = progress.STRUCTURE
+    look: Any = ui_sdk.PROGRESS
+    assert look_table(Progress, "none") == {
+        "base": structure["base"],
+        "parts": structure["parts"],
+    }
+    assert look_table(Progress, "ui-sdk") == {
+        "base": {**structure["base"], **look["base"]},
+        "parts": {
+            "indicator": {
+                "base": {
+                    **structure["parts"]["indicator"]["base"],
+                    "background_color": "var(--ui-primary)",
+                }
+            }
+        },
+    }

@@ -109,6 +109,22 @@ class ThemeError(ReflexError, ValueError):
     """A theme option that cannot be applied."""
 
 
+def check_option(
+    name: str, option: str, value: Any, accepts: str | None = None
+) -> None:
+    """Fail on a value an option of an element does not take, unless it is bound to state.
+
+    Args:
+        name: What the option was given to, which starts the error message.
+        option: The option.
+        value: Its value, or a Var.
+        accepts: The option whose values it takes, when it is another one.
+    """
+    value = literal_option(value)
+    if not isinstance(value, Var):
+        _check(name, option, value, accepts)
+
+
 def _check(name: str, option: str, value: object, accepts: str | None = None) -> None:
     """Fail on a value an option does not take.
 

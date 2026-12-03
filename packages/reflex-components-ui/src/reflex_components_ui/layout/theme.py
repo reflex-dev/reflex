@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import Any, ClassVar, cast
 
 from reflex_base.components.component import Component, field
@@ -14,12 +14,7 @@ from reflex_base.utils.exceptions import ConfigError
 from reflex_base.utils.imports import ImportDict
 from reflex_base.vars.base import Var
 
-from reflex_components_ui.base import (
-    MISSING_PLUGIN_ERROR,
-    UIComponent,
-    add_styles,
-    current_look,
-)
+from reflex_components_ui.base import MISSING_PLUGIN_ERROR, UIComponent, add_styles
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.style.emit import Emitted, style_object
@@ -32,6 +27,7 @@ from reflex_components_ui.themes import (
     LiteralPanelBackground,
     LiteralRadius,
     LiteralScaling,
+    Theme,
     ThemeError,
     ThemeStyles,
     app_theme_styles,
@@ -162,37 +158,26 @@ class ThemeElement(UIComponent):
         """
         return "rx.ui.theme"
 
-    def _post_init(self, *args, **kwargs):
-        """Initialize the theme, which sets UI SDK's tokens under its look.
+    def _ui_sdk_tokens(self, props: Mapping[str, Any]) -> Mapping[str, Any] | None:
+        """Get the style that sets UI SDK's tokens from the options given.
 
         Args:
-            *args: Args to initialize the component.
-            **kwargs: Kwargs to initialize the component.
-        """
-        super()._post_init(*args, **kwargs)
-        if current_look() == "ui-sdk":
-            # Under the element's own styles, which may set a token too. The
-            # generated stub of the base class leaves its private members out.
-            self._styles.insert(0, self._ui_sdk_tokens())  # pyright: ignore [reportAttributeAccessIssue]
-            self._merge_styles()  # pyright: ignore [reportAttributeAccessIssue]
-
-    def _ui_sdk_tokens(self) -> dict[str, Any]:
-        """Get the style that sets UI SDK's tokens from the options given.
+            props: The props the theme is created with, its options among them.
 
         Returns:
             The tokens of each option the element sets; the others it takes
             from the theme around it. It paints the background where it
             sets an appearance of its own, as under Radix's look.
         """
-        appearance = literal_option(self.appearance)
-        background = literal_option(self.has_background)
+        appearance = literal_option(props.get("appearance"))
+        background = literal_option(props.get("has_background"))
         if background is None:
             background = appearance is not None and appearance != "inherit"
         return theme_tokens(
-            accent_color=self.accent_color,
-            gray_color=self.gray_color,
-            radius=self.radius,
-            scaling=self.scaling,
+            accent_color=props.get("accent_color"),
+            gray_color=props.get("gray_color"),
+            radius=props.get("radius"),
+            scaling=props.get("scaling"),
             has_background=background,
         )
 
@@ -327,13 +312,16 @@ class AppTheme(ThemeElement):
 
     styles: ClassVar[ComponentStyles] = APP_THEME
 
-    def _ui_sdk_tokens(self) -> dict[str, Any]:
+    def _ui_sdk_tokens(self, props: Mapping[str, Any]) -> Mapping[str, Any] | None:
         """Get the style that sets UI SDK's tokens from the theme of the app.
+
+        Args:
+            props: The props the element is created with, which hold no option.
 
         Returns:
             The tokens of every option of the theme.
         """
-        theme = cast("UIPlugin", get_plugin(UIPlugin)).theme
+        theme = cast("Theme", self._theme)  # pyright: ignore[reportAttributeAccessIssue]
         return theme_tokens(
             accent_color=theme.accent_color,
             gray_color=theme.gray_color,

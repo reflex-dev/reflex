@@ -31,6 +31,13 @@ def LooksApp(look: str):
 
         preferences: rx.Var[list]
 
+    class LooksState(rx.State):
+        name: rx.Field[str] = rx.field("")
+
+        @rx.event
+        def set_name(self, value: str):
+            self.name = value
+
     def index():
         return rx.el.main(
             rx.ui.button("Save", id="save"),
@@ -43,6 +50,15 @@ def LooksApp(look: str):
                 id="view",
             ),
             rx.ui.badge("New", id="new"),
+            # Bound to state, a text control is rendered by the wrapper that
+            # keeps what is typed.
+            rx.ui.input(
+                value=LooksState.name, on_change=LooksState.set_name, id="bound"
+            ),
+            rx.ui.text_area(
+                value=LooksState.name, on_change=LooksState.set_name, id="notes"
+            ),
+            rx.ui.progress(value=40, id="progress"),
             rx.ui.card("Plan", id="plan"),
             rx.ui.box(
                 rx.ui.button("Saved", id="saved", disabled=True),
@@ -249,3 +265,46 @@ def test_ui_sdks_color_scheme_is_reflexs_color_mode(ui_sdk_app: AppHarness, page
     expect(page.locator("#ready")).to_have_text("ready")
     expect(html).to_have_attribute("data-color-scheme", "dark")
     expect(page.locator("#color-mode")).to_have_text("dark")
+
+
+# What a bound text control and a progress bar compute to: the border of
+# the input and of the text area, and how far the indicator is scaled.
+CONTROLS = """() => {
+  const style = (selector) => getComputedStyle(document.querySelector(selector));
+  return {
+    input: [document.querySelector("#bound").dataset.slot, style("#bound").borderTopWidth],
+    notes: [document.querySelector("#notes").dataset.slot, style("#notes").borderTopWidth],
+    indicator: style("#progress > *").transform,
+  };
+}"""
+
+
+def test_ui_sdks_look_draws_bound_text_controls_and_progress(
+    ui_sdk_app: AppHarness, page: Page
+):
+    """A text control bound to state says its slot, so the group draws the border, not the input; the indicator of a progress bar is as wide as its value."""
+    assert ui_sdk_app.frontend_url is not None
+    page.goto(ui_sdk_app.frontend_url)
+    expect(page.locator("#ready")).to_have_text("ready")
+    assert page.evaluate(CONTROLS) == {
+        "input": ["input", "0px"],
+        "notes": ["textarea", "1px"],
+        "indicator": "matrix(0.4, 0, 0, 1, 0, 0)",
+    }
+    # The track is the muted gray, the indicator the primary.
+    assert page.evaluate(LOOK, ["#progress", "#progress > *"]) == {
+        "#progress": ["rgb(240, 240, 243)", "0px", "solid", "0px"],
+        "#progress > *": ["rgb(62, 99, 221)", "0px", "solid", "0px"],
+    }
+
+
+def test_no_look_keeps_what_progress_does(no_look_app: AppHarness, page: Page):
+    """With no look at all, the indicator still shows the value."""
+    assert no_look_app.frontend_url is not None
+    page.goto(no_look_app.frontend_url)
+    expect(page.locator("#ready")).to_have_text("ready")
+    assert page.evaluate(CONTROLS) == {
+        "input": ["input", "0px"],
+        "notes": ["textarea", "0px"],
+        "indicator": "matrix(0.4, 0, 0, 1, 0, 0)",
+    }

@@ -26,7 +26,8 @@ from reflex_base.utils import format
 from reflex_base.utils.exceptions import ConfigError
 from reflex_base.utils.imports import ImportDict, ImportVar, ParsedImportDict
 from reflex_base.vars.base import LiteralVar, Var, VarData
-from reflex_base.vars.sequence import LiteralStringVar
+from reflex_base.vars.object import ObjectVar
+from reflex_base.vars.sequence import ArrayVar, LiteralStringVar
 from reflex_components_core.base.bare import Bare
 from reflex_components_core.base.fragment import Fragment
 from reflex_components_core.core.cond import Cond
@@ -34,6 +35,7 @@ from reflex_components_core.core.foreach import Foreach
 
 from reflex_components_ui._ui_sdk_parts import SLOTS
 from reflex_components_ui.constants import UI_SDK_REACT, WEB_DIR
+from reflex_components_ui.event import value_only
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.props import literal_value
 from reflex_components_ui.style import (
@@ -49,6 +51,7 @@ from reflex_components_ui.style.merge import over, spread
 from reflex_components_ui.themes import (
     Theme,
     ThemeStyles,
+    check_option,
     color_scheme_styles,
     radius_styles,
 )
@@ -315,6 +318,11 @@ class UIComponent(Component):
     # layout of a flex: it applies under every look.
     _look_free: ClassVar[bool] = False
 
+    # What the element does whatever its look, under another look than
+    # Radix's, whose table has it already: such as an indicator as wide as
+    # the value of a progress bar. The table of the look goes over it.
+    _structure: ClassVar[ComponentStyles | None] = None
+
     # The `data-slot` UI SDK's stylesheet and an app's own styles select the
     # element by, under a look other than Radix's. A part of UI SDK says its
     # own.
@@ -509,6 +517,11 @@ class UIComponent(Component):
         triggers = self.get_event_triggers()
         layout_props, _ = self._style_props()
         self._check_literals(kwargs)
+        # A handler whose parameter after the value is its own, with a
+        # default, is given the value of a change without its details.
+        for key, given in kwargs.items():
+            if hasattr(triggers.get(key), "sends_details"):
+                kwargs[key] = value_only(given)
         written: list[Mapping[str, Any]] = []
         inline = None
         style = kwargs.pop("style", None)
@@ -547,33 +560,37 @@ class UIComponent(Component):
             if layout_props
             else None
         )
+        # The theme of the app, read once: its look, and the styles it gives
+        # the element's slot.
+        self._theme = _app_theme()
+        look = self._app_look = "radix" if self._theme is None else self._theme.look
+        name = self._display_name()
         # Before the props are checked against their types: the error of an
-        # unknown color lists the accent colors and suggests the closest.
+        # unknown color lists the accent colors and suggests the closest. The
+        # same for a radius of its own.
         color_scheme = self._given_or_default("color_scheme", kwargs)
-        self._accent = (
-            None
-            if color_scheme is None
-            else color_scheme_styles(self._display_name(), color_scheme)
-        )
-        # The same for a radius of its own.
         radius = self._given_or_default("radius", kwargs) if self._own_radius else None
-        self._radius = (
-            None if radius is None else radius_styles(self._display_name(), radius)
-        )
-        look = current_look()
-        if look != "radix":
+        self._accent = self._radius = None
+        if look == "radix":
+            if color_scheme is not None:
+                self._accent = color_scheme_styles(name, color_scheme)
+            if radius is not None:
+                self._radius = radius_styles(name, radius)
+        else:
             # No theme of Radix Themes, whose scales another look does not
             # load: under UI SDK's look the element sets UI SDK's tokens of
             # its accent and its radius, under its own styles.
-            if look == "ui-sdk" and (self._accent or self._radius) is not None:
-                self._styles.insert(
-                    0,
-                    theme_tokens(
-                        accent_color=color_scheme if self._accent else None,
-                        radius=radius if self._radius else None,
-                    ),
-                )
-            self._accent = self._radius = None
+            if color_scheme is not None:
+                check_option(name, "color_scheme", color_scheme, "accent_color")
+            if radius is not None:
+                check_option(name, "radius", radius)
+            if look == "ui-sdk":
+                if color_scheme is not None or radius is not None:
+                    self._styles.insert(
+                        0, theme_tokens(accent_color=color_scheme, radius=radius)
+                    )
+                if (tokens := self._ui_sdk_tokens(kwargs)) is not None:
+                    self._styles.insert(0, tokens)
         # Whether a parent with `as_child` renders as this element, and
         # whether this element renders as its only child.
         self._slotted = False
@@ -688,13 +705,25 @@ class UIComponent(Component):
                 # A style table reads whether the element has an accent of
                 # its own, not which one: the tokens resolve against it.
                 props["color_scheme"] = "true"
-        table = cls.styles if cls._look_free else look_table(cls, current_look())
+        table = cls.styles if cls._look_free else look_table(cls, self._app_look)
         merged = self._merged = merge(name, table, props, styles or None, self._layout)
         # A compile gives a copy of the component its styles of the app and
         # of `add_style` by assigning `style`: the merge follows it.
         self._merged_for = self.style
         if merged.parts:
             _bind_parts(self.children, merged.parts, name, self._slot_key)
+
+    def _ui_sdk_tokens(self, props: Mapping[str, Any]) -> Mapping[str, Any] | None:
+        """Get the tokens of UI SDK an element sets of its options, under UI SDK's look.
+
+        Args:
+            props: The props the element is created with.
+
+        Returns:
+            None: an element sets the tokens of its color and radius alone. A
+            theme sets those of each option it is given.
+        """
+        return None
 
     @classmethod
     @functools.cache
@@ -730,7 +759,7 @@ class UIComponent(Component):
         name = self._slot_key
         if name is None:
             return self._from_slots
-        app = app_slots().get(name)
+        app = app_slots(self._theme).get(name)
         return self._from_slots if app is None else [app, *self._from_slots]
 
     def _style_slots(self, slots: Mapping[str, Mapping[str, Any]]) -> None:
@@ -938,7 +967,7 @@ class UIComponent(Component):
             style in code that never reaches the build.
         """
         tag = self._render_styled(props)
-        if current_look() != "radix":
+        if self._app_look != "radix":
             tag = tag.add_props(**self._look_attributes())
         bound = self._bound()
         control = self._agent()
@@ -993,10 +1022,14 @@ class UIComponent(Component):
         for prop, attribute in _LOOK_ATTRIBUTES.items():
             if prop not in variants:
                 continue
-            value = getattr(self, prop, None)
+            value = literal_value(getattr(self, prop, None))
             if value is None:
                 value = defaults.get(prop)
-            if value is not None:
+            # One value, known or bound to state: a value for each breakpoint
+            # is no attribute a stylesheet could select.
+            if isinstance(value, str) or (
+                isinstance(value, Var) and not isinstance(value, (ObjectVar, ArrayVar))
+            ):
                 attributes[attribute] = value
         return attributes
 
@@ -1209,18 +1242,20 @@ _NO_SLOTS: Mapping[str, Mapping[str, Any]] = types.MappingProxyType({})
 _app_slots: tuple[Theme | None, Mapping[str, Mapping[str, Any]]] = (None, _NO_SLOTS)
 
 
-def app_slots() -> Mapping[str, Mapping[str, Any]]:
+def app_slots(theme: Theme | None) -> Mapping[str, Mapping[str, Any]]:
     """Get the style the theme of the app gives each slot.
 
     The slots are checked the first time a component asks, rather than
     where the theme is created: that is the configuration of the app, which
     is read before its components are imported.
 
+    Args:
+        theme: The theme of the app.
+
     Returns:
         The style of each slot, checked.
     """
     global _app_slots
-    theme = _app_theme()
     if theme is None or not theme.slots:
         return _NO_SLOTS
     if _app_slots[0] is not theme:
@@ -1374,6 +1409,8 @@ def look_table(cls: type[UIComponent], look: str) -> ComponentStyles:
     own: ComponentStyles = (
         cls.ui_sdk_styles if look == "ui-sdk" and cls.ui_sdk_styles else {}
     )
+    if cls._structure is not None:
+        own = _join(cls._structure, own)
     parts = cls.styles.get("parts", {})
     if not parts:
         return own
@@ -1382,6 +1419,28 @@ def look_table(cls: type[UIComponent], look: str) -> ComponentStyles:
         **own,
         "parts": {**dict.fromkeys(parts, empty), **own.get("parts", {})},
     }
+
+
+def _join(under: ComponentStyles, over: ComponentStyles) -> ComponentStyles:
+    """Lay the base and the parts of one table over those of another.
+
+    Args:
+        under: The table whose properties the other overrides.
+        over: The table that wins where both set a property.
+
+    Returns:
+        The table of both, with the variants of ``over``.
+    """
+    parts = dict(under.get("parts", {}))
+    for name, part in over.get("parts", {}).items():
+        parts[name] = _join(parts[name], part) if name in parts else part
+    joined: ComponentStyles = {
+        **over,
+        "base": {**under.get("base", {}), **over.get("base", {})},
+    }
+    if parts:
+        joined["parts"] = parts
+    return joined
 
 
 # What renders no element of its own, between a component and its parts.
