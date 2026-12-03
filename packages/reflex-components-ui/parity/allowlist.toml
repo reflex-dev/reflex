@@ -62,6 +62,30 @@ names = ["*children"]
 reason = "rx.switch(\"Sync settings\") renders a switch without its text: the button of Radix drops its children. rx.ui.switch is a native input, which takes none, so it refuses them and names the label to put the text in: rx.ui.text(rx.ui.flex(rx.ui.switch(), \"Sync settings\", spacing=\"2\"), as_=\"label\")."
 
 [[api]]
+component = "dialog.title"
+kind = "prop"
+names = ["size", "weight", "align", "trim", "color_scheme", "high_contrast"]
+reason = "rx.dialog.title declares none of the props of a heading, so it passes them on as CSS keys, which the browser ignores. rx.ui.dialog.title is a heading as in Radix Themes and takes them."
+
+[[api]]
+component = "dialog.description"
+kind = "prop"
+names = ["size", "weight", "align", "trim", "color_scheme", "high_contrast"]
+reason = "rx.dialog.description declares none of the props of text, so it passes them on as CSS keys, which the browser ignores. rx.ui.dialog.description is text as in Radix Themes and takes them."
+
+[[api]]
+component = "alert_dialog.title"
+kind = "prop"
+names = ["size", "weight", "align", "trim", "color_scheme", "high_contrast"]
+reason = "rx.alert_dialog.title declares none of the props of a heading, so it passes them on as CSS keys, which the browser ignores. rx.ui.alert_dialog.title is a heading as in Radix Themes and takes them."
+
+[[api]]
+component = "alert_dialog.description"
+kind = "prop"
+names = ["size", "weight", "align", "trim", "color_scheme", "high_contrast"]
+reason = "rx.alert_dialog.description declares none of the props of text, so it passes them on as CSS keys, which the browser ignores. rx.ui.alert_dialog.description is text as in Radix Themes and takes them."
+
+[[api]]
 component = "color_mode.switch"
 kind = "children"
 names = ["*children"]
