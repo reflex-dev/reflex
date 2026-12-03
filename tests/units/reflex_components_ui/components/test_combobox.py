@@ -100,8 +100,8 @@ class ComboboxState(rx.State):
 # What an option shows by default: its label, with what the input matched
 # marked, keyed by the place of each piece.
 MARKED = (
-    "children:((combobox_item_text_state) => (jsx(Fragment, ({}), "
-    'combobox_item_text_state?.["segments"].map(((segment, segment_index) => '
+    "children:((rx_tpl_combobox_item_text_state) => (jsx(Fragment, ({}), "
+    'rx_tpl_combobox_item_text_state?.["segments"].map(((segment, segment_index) => '
     '(segment?.["match"] ? (jsx("mark", ({className:sx_7ac9535936_c,key:segment_index}), '
     'segment?.["text"])) : segment?.["text"]))))))'
 )
@@ -488,20 +488,20 @@ def test_combobox_parts_render_from_their_state(ui_plugin: UIPlugin):
     assert tree(status.render()) == (
         "UISDKComboboxStatus",
         [
-            'children:((combobox_status_state) => (jsx(Fragment, ({}), (isTrue(combobox_status_state?.["loading"]) ? "Loading" : combobox_status_state?.["count"]))))',
+            'children:((rx_tpl_combobox_status_state) => (jsx(Fragment, ({}), (isTrue(rx_tpl_combobox_status_state?.["loading"]) ? "Loading" : rx_tpl_combobox_status_state?.["count"]))))',
             "className:sx_bb6b05c97f_c",
         ],
         [],
     )
     remove = rx.ui.combobox.chip_remove(
         aria_label=LiteralVar.create("Remove ")
-        + Var("combobox_chip_state").to(ObjectVar)["label"].to(str)
+        + Var("rx_tpl_combobox_chip_state").to(ObjectVar)["label"].to(str)
     )
     assert tree(rx.ui.combobox.chip(value="a").render()) == (
         "UISDKComboboxChip",
         [
             (
-                'children:((combobox_chip_state) => (jsx(Fragment, ({}), combobox_chip_state?.["label"], '
+                'children:((rx_tpl_combobox_chip_state) => (jsx(Fragment, ({}), rx_tpl_combobox_chip_state?.["label"], '
                 f"{element(remove)!s})))"
             ),
             "className:sx_9a760d2ab3_c",
@@ -618,8 +618,8 @@ def _chips() -> tuple[str, list[str], list[Any]]:
         "UISDKComboboxValue",
         [
             (
-                "children:((combobox_value_state) => (jsx(Fragment, ({}), "
-                'combobox_value_state?.["value"]'
+                "children:((rx_tpl_combobox_value_state) => (jsx(Fragment, ({}), "
+                'rx_tpl_combobox_value_state?.["value"]'
                 f".map(((chip_value) => {element(chip)!s})))))"
             )
         ],
@@ -843,9 +843,9 @@ def test_combobox_chip_names_the_value_it_removes(ui_plugin: UIPlugin):
     """The button that removes a chip is named after the chip's value for screen readers."""
     remove = rx.ui.combobox.chip_remove(
         aria_label=LiteralVar.create("Remove ")
-        + Var("combobox_chip_state").to(ObjectVar)["label"].to(str)
+        + Var("rx_tpl_combobox_chip_state").to(ObjectVar)["label"].to(str)
     )
     assert tree(rx.ui.combobox.chip(value="a").render())[1][0] == (
-        "children:((combobox_chip_state) => (jsx(Fragment, ({}), "
-        f'combobox_chip_state?.["label"], {element(remove)!s})))'
+        "children:((rx_tpl_combobox_chip_state) => (jsx(Fragment, ({}), "
+        f'rx_tpl_combobox_chip_state?.["label"], {element(remove)!s})))'
     )
