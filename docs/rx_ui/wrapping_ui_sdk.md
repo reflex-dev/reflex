@@ -101,7 +101,126 @@ The slot of the part is the `data-slot` UI SDK renders, `toggle` here. The
 parts, their `data-slot`, the attributes of their state, and the props and
 callbacks of each.
 
+The style table of a component you wrap is your design: it applies under every
+[look](/docs/rx-ui/theming/#looks) of the app, `"ui-sdk"` and `"none"` too.
+
 ## What Stays in JavaScript
 
 `SDKComponent` wraps a part of UI SDK as it is: the behaviour is UI SDK's,
-written in JavaScript. A new behaviour is written there, not in Python.
+written in JavaScript. A new behaviour is written there, not in Python: as a
+primitive of your own, which you wrap the same way.
+
+## A Primitive of Your Own
+
+A **primitive** describes a component's behaviour with `definePrimitive` from
+`@ui-sdk/core`: its state, what changes it, and the attributes and events of
+each part. [UI SDK's guide](https://ui-sdk.dev) covers it in full. Here is a
+mute button, a button that reports whether it is muted, beside the Python file
+that wraps it:
+
+```text
+my_app/
+├── components.py
+└── js/
+    ├── mute.js
+    └── mute_button.jsx
+```
+
+```javascript
+// js/mute.js: the behaviour.
+import { createChange, definePrimitive } from "@ui-sdk/core";
+
+export const muteButton = definePrimitive({
+  name: "mute-button",
+  options: { muted: "boolean", defaultMuted: "boolean", onMutedChange: "callback" },
+  controlled: ["muted"],
+  state: (options) => ({ muted: options.muted ?? options.defaultMuted ?? false }),
+  sync: (options) => (options.muted === undefined ? {} : { muted: options.muted }),
+  api: (context) => {
+    const change = createChange(context);
+    return {
+      toggle: (event) =>
+        change("muted", !context.store.get().muted, { reason: "press", event }),
+    };
+  },
+  slots: (slot) => ({
+    root: slot({
+      attrs: (state) => ({
+        type: "button",
+        "aria-pressed": String(state.muted),
+        "data-muted": state.muted ? "" : undefined,
+      }),
+      press: ({ api }, event) => api.toggle(event),
+    }),
+  }),
+});
+```
+
+```javascript
+// js/mute_button.jsx: the React component that renders it.
+import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
+import { muteButton } from "./mute.js";
+
+export function MuteButton({ muted, defaultMuted, onMutedChange, ...props }) {
+  const handle = usePrimitive(muteButton, { muted, defaultMuted, onMutedChange });
+  return usePart(handle, "root", {}, props, "button");
+}
+```
+
+`usePrimitive` creates the primitive's instance from its options, and
+`usePart` renders its `root` slot as a `button`, with the slot's attributes and
+events joined to the props it is given: the `className` of the styles of
+`rx.ui`, its `id`, its children. `createChange` calls `onMutedChange` with the
+new value and the details of the change, and waits for the value to come back
+through `muted` when it is given.
+
+In Python, `rx.ui.SDKComponent.local` names the module, relative to the Python
+file:
+
+```python
+# components.py
+from typing import ClassVar
+
+from reflex_base.event import passthrough_event_spec
+from reflex_components_ui.event import with_details
+from reflex_components_ui.style import ComponentStyles
+
+import reflex as rx
+
+
+class MuteButton(rx.ui.SDKComponent):
+    """A button that says whether the sound is muted."""
+
+    library = rx.ui.SDKComponent.local("js/mute_button.jsx")
+    tag = "MuteButton"
+
+    muted: rx.Var[bool]
+    default_muted: rx.Var[bool]
+    on_muted_change: rx.EventHandler[with_details(passthrough_event_spec(bool))]
+
+    styles: ClassVar[ComponentStyles] = {
+        "base": {
+            "padding": "6px 10px",
+            "color": {
+                "default": rx.ui.tokens.gray[12],
+                "[data-muted]": rx.ui.tokens.accent[11],
+            },
+        },
+    }
+
+
+mute_button = MuteButton.create
+```
+
+`local` links the module into the app, with every script, style and JSON file
+in its directory and the directories under it (`.js`, `.jsx`, `.mjs`, `.cjs`,
+`.ts`, `.tsx`, `.mts`, `.css`, `.json`; not `node_modules` or hidden
+directories), at the same places relative to each other: the module's relative imports, such as `./mute.js`, resolve. Keep what
+it imports in that directory. A wrapper of `rx.ui.SDKComponent` installs
+`@ui-sdk/core` and `@ui-sdk/react` at the version `rx.ui` pins, which the
+module imports from.
+
+The wrapper is used, styled and bound to state as any part of UI SDK: its slot
+is the primitive's name, `mute-button`, and a handler of `on_muted_change`
+takes the details of the change. The [agent bridge](/docs/rx-ui/agents/) acts on
+the methods the primitive lists in its own `agent: { actions: [...] }`.

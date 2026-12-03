@@ -10,7 +10,9 @@ selects the state the part renders, such as ``[data-open]`` or
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterator, Sequence
+from pathlib import Path
 from typing import Any, ClassVar
 
 from reflex_base.components.component import (
@@ -184,7 +186,48 @@ class SDKComponent(SDKPart):
 
             pressed: rx.Var[bool]
             on_pressed_change: rx.EventHandler[with_details(passthrough_event_spec(bool))]
+
+    A primitive of the app's own, written with ``definePrimitive`` and
+    ``usePrimitive``, is named by its module with ``local``.
     """
+
+    # An app's own primitive renders through UI SDK's adapter for React.
+    lib_dependencies: list[str] = [UI_SDK_CORE, UI_SDK_REACT]
+
+    # The style table is the app's design, not Radix's look: every look has it.
+    _look_free: ClassVar[bool] = True
+
+    @staticmethod
+    def local(path: str) -> str:
+        """Name a module of the app's own, beside the python file that wraps it.
+
+        The module, and every script, style and JSON file in its directory
+        and the directories under it (but ``node_modules`` and hidden ones),
+        are linked into the app as shared assets, at the same places relative
+        to each other: the module's relative imports resolve.
+
+        Args:
+            path: The module, relative to the python file that calls this,
+                such as ``js/knob.jsx``.
+
+        Returns:
+            The library of a component the module exports.
+        """
+        # Reflex runs every app that renders rx.ui, but is no dependency of
+        # this package.
+        from reflex.assets import asset
+
+        caller = Path(sys._getframe(1).f_code.co_filename).parent
+        module = caller / path
+        for file in sorted(module.parent.rglob("*")):
+            parts = file.relative_to(module.parent).parts
+            if (
+                file.suffix in _MODULE_FILES
+                and file != module
+                and not any(p == "node_modules" or p.startswith(".") for p in parts)
+            ):
+                asset(file.relative_to(caller).as_posix(), shared=True, _stack_level=2)
+        return asset(path, shared=True, _stack_level=2).importable_path
 
     @staticmethod
     def entry(name: str) -> str:
@@ -197,6 +240,20 @@ class SDKComponent(SDKPart):
             The library of a part of it.
         """
         return entry(name)
+
+
+# What a module of an app's own may import beside it.
+_MODULE_FILES = frozenset((
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".cjs",
+    ".ts",
+    ".tsx",
+    ".mts",
+    ".css",
+    ".json",
+))
 
 
 def entry(name: str) -> str:
