@@ -169,7 +169,7 @@
   "packages/reflex-components-ui/src/reflex_components_ui/components/navigation_menu.pyi": "099f4f7c5d393bd418cbba13dfe68921",
   "packages/reflex-components-ui/src/reflex_components_ui/components/number_input.pyi": "6e2c8463c91cdffc0c96f41de444942b",
   "packages/reflex-components-ui/src/reflex_components_ui/components/otp_input.pyi": "d9eb0e16c29530fc092a133b555cddf9",
-  "packages/reflex-components-ui/src/reflex_components_ui/components/pagination.pyi": "d882fc851bc25f33f7f2e8f853040bb2",
+  "packages/reflex-components-ui/src/reflex_components_ui/components/pagination.pyi": "71aced89bc380f45b5937fa304f618a2",
   "packages/reflex-components-ui/src/reflex_components_ui/components/password_input.pyi": "5c7e0e9255b0673d5b2a86bcdf50631b",
   "packages/reflex-components-ui/src/reflex_components_ui/components/popover.pyi": "d077ecfa936b9b4e46a2a1f4f532dc70",
   "packages/reflex-components-ui/src/reflex_components_ui/components/preferences.pyi": "33f0d242db05620fe02a3b9fff815010",
