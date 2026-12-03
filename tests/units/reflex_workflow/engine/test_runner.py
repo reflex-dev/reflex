@@ -22,6 +22,7 @@ import pytest_asyncio
 from sqlalchemy import (
     DateTime,
     ForeignKey,
+    LargeBinary,
     String,
     func,
     insert,
@@ -31,7 +32,12 @@ from sqlalchemy import (
 )
 from sqlalchemy import event as sa_event
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_scoped_session,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.orm.exc import DetachedInstanceError
 
@@ -873,6 +879,23 @@ class Dog(Animal):
         return "woof"
 
 
+class Stamp(Base, Workflow):
+    """A step that reads and writes a bytes column."""
+
+    __tablename__ = "wf_test_stamp"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String, unique=True)
+    status: Mapped[str] = mapped_column(String, default="new")
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+
+    @step
+    async def stamp(self):
+        """Append a byte."""
+        self.data += b"!"
+        self.status = "done"
+
+
 class Cramped(Base, Workflow):
     """A step whose body succeeds and whose commit cannot land."""
 
@@ -1077,6 +1100,7 @@ def slot_at(start: datetime.datetime, minute: int) -> datetime.datetime:
 
 WORKFLOWS = [
     Chain,
+    Stamp,
     Delayed,
     Flaky,
     Doomed,
@@ -1219,6 +1243,7 @@ def status_is(
         | Rendered
         | Piece
         | Ticket
+        | Stamp
     ],
     key: str,
     status: str,
@@ -3074,6 +3099,32 @@ async def test_a_run_started_on_a_sqlalchemy_connection_is_announced(session_fac
     await wait_until(status_is(Chain, key, "done"))
 
 
+async def test_a_run_started_on_a_scoped_session_is_announced(session_factory):
+    key = uuid.uuid4().hex
+    scoped = async_scoped_session(session_factory, asyncio.current_task)
+    try:
+        started = await reflex_workflow.execute(
+            scoped, reflex_workflow.insertion(Chain(key=key), as_call(Chain.first))
+        )
+        await reflex_workflow.announce(scoped, Chain.__tablename__)
+        await scoped.commit()
+    finally:
+        await scoped.remove()
+    assert len(started.all()) == 1
+    await wait_until(status_is(Chain, key, "done"))
+
+
+async def test_a_step_reads_and_writes_bytes(session_factory):
+    key = uuid.uuid4().hex
+    await Stamp(key=key, data=b"\x00\x01").start(Stamp.stamp)
+
+    await wait_until(status_is(Stamp, key, "done"))
+
+    row = await Stamp.by(Stamp.key == key).get()
+    assert row is not None
+    assert row.data == b"\x00\x01!"
+
+
 async def test_a_fan_out_announces_its_children(session_factory):
     key = uuid.uuid4().hex
     heard: list[str] = []
@@ -3143,7 +3194,7 @@ async def test_run_workflows_refuses_settings_that_cannot_work(
     session_factory, settings: dict[str, object]
 ):
     with pytest.raises(ValueError, match="must be"):
-        async with run_workflows(session_factory, workflows=[Parting], **settings):  # pyright: ignore[reportArgumentType]
+        async with run_workflows(session_factory, workflows=[Parting], **settings):  # pyright: ignore[reportCallIssue, reportArgumentType]
             pass
 
 

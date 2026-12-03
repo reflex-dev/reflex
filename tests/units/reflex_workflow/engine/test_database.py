@@ -19,6 +19,7 @@ from reflex_workflow.model import REGISTRY, as_call
 from sqlalchemy import (
     Enum,
     Float,
+    LargeBinary,
     Numeric,
     String,
     Table,
@@ -279,6 +280,43 @@ class Measured(Base):
     exact: Mapped[list[decimal.Decimal]] = mapped_column(ARRAY(Float(asdecimal=True)))
 
 
+class Blob(Base, Workflow):
+    """A run with a bytes column, which SQLAlchemy wraps in the DBAPI's ``Binary``."""
+
+    __tablename__ = "database_blob"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    data: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+
+    @step
+    async def go(self):
+        """Do nothing."""
+
+
+async def test_bytes_are_sent_as_bytes():
+    connection = Recorded()
+
+    await database.execute(connection, update(Blob).values(data=b"\xff"))
+
+    assert connection.sent == [
+        ("UPDATE database_blob SET data=%(data)s", {"data": b"\xff"})
+    ]
+
+
+async def test_a_jsonb_key_is_read_with_the_operator_every_postgres_has():
+    connection = Recorded()
+
+    await database.execute(connection, update(Paint).values(extra=Paint.extra["k"]))
+
+    # Subscripting (extra[...]) only exists from Postgres 14.
+    assert connection.sent == [
+        (
+            "UPDATE database_paint SET extra=(database_paint.extra -> %(extra_1)s::TEXT)",
+            {"extra_1": "k"},
+        )
+    ]
+
+
 async def test_numbers_inside_decorated_and_array_types_are_read_by_their_item_type():
     connection = Recorded([
         (decimal.Decimal("1.5"), [decimal.Decimal("2.5")], [0.5], [0.25])
@@ -339,6 +377,16 @@ async def test_a_database_is_told_from_a_session_factory_by_its_shape():
             runtime.Runtime(factory, asyncio.Event(), MINUTE).session_factory  # pyright: ignore[reportArgumentType]
             is factory
         )
+    await engine.dispose()
+
+
+async def test_a_scoped_session_on_a_pool_of_one_has_no_connection_to_listen_on():
+    engine = create_async_engine(
+        "postgresql+psycopg://nobody@127.0.0.1:1/none", pool_size=1, max_overflow=0
+    )
+    scoped = async_scoped_session(async_sessionmaker(engine), asyncio.current_task)
+
+    assert notify.can_spare_a_connection(scoped) is False  # pyright: ignore[reportArgumentType]
     await engine.dispose()
 
 
@@ -544,7 +592,7 @@ async def test_a_database_is_given_under_one_name():
     sessions = async_sessionmaker()
 
     with pytest.raises(TypeError) as both:
-        async with runner.connect_workflows(on_driver, session_factory=sessions):  # pyright: ignore[reportCallIssue]
+        async with runner.connect_workflows(on_driver, session_factory=sessions):  # pyright: ignore[reportArgumentType]
             pass
     assert str(both.value) == (
         "give reflex_workflow its database as database or session_factory, not both."

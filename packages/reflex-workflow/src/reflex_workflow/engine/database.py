@@ -23,7 +23,12 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import HSTORE, JSON, JSONB
 from sqlalchemy.dialects.postgresql.psycopg import PGDialect_psycopg
 from sqlalchemy.engine import Engine, make_url
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncSession,
+    async_scoped_session,
+    async_sessionmaker,
+)
 from sqlalchemy.orm import Session, undefer
 from sqlalchemy.pool import NullPool
 from sqlalchemy.sql import sqltypes
@@ -247,6 +252,8 @@ class _DBAPI:
     """
 
     paramstyle = "pyformat"
+    # What SQLAlchemy wraps a ``LargeBinary`` value in before sending it.
+    Binary = bytes
 
     class Error(Exception):
         """Never raised: no driver error is one of SQLAlchemy's to wrap."""
@@ -269,9 +276,16 @@ class _Dialect(PGDialect_psycopg):
         HSTORE: _HStoreText,
     }
     supports_statement_cache = True
+    # Never initialised against a server, so it cannot know the server has
+    # jsonb subscripting (Postgres 14); the -> operator works on every version.
+    _supports_jsonb_subscripting = False
 
     def __init__(self) -> None:
-        """Set up without psycopg, which a ``Database`` need not have installed."""
+        """Set up without psycopg, which a ``Database`` need not have installed.
+
+        Range types are the exception: SQLAlchemy sends them as psycopg's own
+        ``Range``, so a model with a range column needs psycopg importable.
+        """
         super().__init__()
         self.dbapi = _DBAPI  # pyright: ignore[reportAttributeAccessIssue]
 
@@ -497,7 +511,11 @@ def _rows(statement: Executable, result: Any) -> Rows:
 
 
 async def execute(
-    connection: AsyncSession | AsyncConnection | Connection | Transaction,
+    connection: AsyncSession
+    | async_scoped_session[AsyncSession]
+    | AsyncConnection
+    | Connection
+    | Transaction,
     statement: Executable,
 ) -> Rows:
     """Run one of the engine's statements in a transaction the caller holds.
@@ -516,7 +534,7 @@ async def execute(
     """
     if isinstance(connection, Transaction):
         return await connection.execute(statement)
-    if isinstance(connection, (AsyncSession, AsyncConnection)):
+    if isinstance(connection, (AsyncSession, AsyncConnection, async_scoped_session)):
         return _rows(statement, await connection.execute(statement))
     with _bound(connection) as bound:
         return await _DriverTransaction(bound).execute(statement)

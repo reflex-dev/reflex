@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncEngine,
     AsyncSession,
+    async_scoped_session,
     async_sessionmaker,
 )
 from sqlalchemy.pool import QueuePool
@@ -34,7 +35,12 @@ MAX_RECONNECT = datetime.timedelta(seconds=30)
 
 
 async def announce(
-    connection: AsyncSession | AsyncConnection | Connection | Transaction, table: str
+    connection: AsyncSession
+    | async_scoped_session[AsyncSession]
+    | AsyncConnection
+    | Connection
+    | Transaction,
+    table: str,
 ) -> None:
     """Say that a table has work ready, when this transaction commits.
 
@@ -172,8 +178,9 @@ def can_spare_a_connection(sessions: async_sessionmaker[AsyncSession]) -> bool:
     Returns:
         Whether the pool has room for the listener and the work beside it.
     """
-    # A scoped session's registry has no settings of its own to read.
-    bind = getattr(sessions, "kw", {}).get("bind")
+    # A scoped session keeps its settings on the factory it wraps.
+    factory = getattr(sessions, "session_factory", sessions)
+    bind = factory.kw.get("bind")
     pool = getattr(getattr(bind, "sync_engine", None), "pool", None)
     if not isinstance(pool, QueuePool):
         return True

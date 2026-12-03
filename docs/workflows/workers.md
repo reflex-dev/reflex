@@ -140,7 +140,7 @@ async with run_workflows(PoolDatabase(pool)):
 The engine still builds every statement with SQLAlchemy against your mapped tables, then compiles it for the connection:
 
 - `sql` is PostgreSQL text with psycopg's `%(name)s` placeholders. A bind the server cannot type from where it stands carries a cast, so a driver that sends strings untyped still lets the server type them.
-- `params` holds Python values the way psycopg adapts them. JSON, JSONB, and hstore values arrive as their text.
+- `params` holds Python values the way psycopg adapts them. JSON, JSONB, and hstore values arrive as their text. Range columns are the exception: they arrive as psycopg's `Range`, so a model with one needs psycopg installed.
 - `execute` returns every row as a sequence of column values, in the order the statement names them, or nothing when the statement returns no rows. Return values the way psycopg does: decoded JSON, `uuid.UUID`, and `datetime`. Hstore may come back as its text or as a `dict`.
 - `transaction()` commits when the block ends and rolls back if it raises. Errors pass through unchanged. A unique violation is recognized by the error's `sqlstate` attribute of `"23505"`, which is how `start(first, key=...)` tells a duplicate run apart from a clash.
 

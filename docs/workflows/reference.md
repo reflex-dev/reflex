@@ -205,21 +205,23 @@ What `run_workflows` and `connect_workflows` take in place of a session factory,
 
 ```python
 def insertion(
-    row: Workflow, first: Call | Step, *, key: InstrumentedAttribute | None = None
+    row: Workflow, first: Call, *, key: InstrumentedAttribute | None = None
 ) -> Insert
 
 def as_call(ref: Call | Step) -> Call
 
 async def execute(
-    connection: AsyncSession | AsyncConnection | Connection, statement: Executable
+    connection: AsyncSession | async_scoped_session | AsyncConnection | Connection,
+    statement: Executable,
 ) -> Rows
 
 async def announce(
-    connection: AsyncSession | AsyncConnection | Connection, table: str
+    connection: AsyncSession | async_scoped_session | AsyncConnection | Connection,
+    table: str,
 ) -> None
 ```
 
-`insertion` builds the statement that starts a run, as `start` would, without running it. `execute` runs it on a connection you hold, a SQLAlchemy session or connection or a `Database`'s connection, and returns its rows: the run's key when it was inserted, nothing when the run already exists. `announce` tells listening workers the table has work, once your transaction commits. `as_call` turns a step that takes no arguments into a call. See [Run on your own database driver](/docs/workflows/workers/#run-on-your-own-database-driver).
+`insertion` builds the statement that starts a run, as `start` would, without running it. Its first step is a call, so pass a step that takes no arguments through `as_call`. `execute` runs it on a connection you hold, a SQLAlchemy session or connection or a `Database`'s connection, and returns its `Rows`: `first()` is the run's key when it was inserted and `None` when the run already exists, and `all()` is every row. `announce` tells listening workers the table has work, once your transaction commits. `as_call` turns a step that takes no arguments into a call. See [Run on your own database driver](/docs/workflows/workers/#run-on-your-own-database-driver).
 
 ## wake
 

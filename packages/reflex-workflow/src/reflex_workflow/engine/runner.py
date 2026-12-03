@@ -417,6 +417,7 @@ def run_workflows(
 
 @overload
 def run_workflows(
+    database: None = None,
     *,
     session_factory: async_sessionmaker[AsyncSession],
     workflows: Iterable[type[Workflow]] | None = None,
@@ -649,6 +650,7 @@ def connect_workflows(
 
 @overload
 def connect_workflows(
+    database: None = None,
     *,
     session_factory: async_sessionmaker[AsyncSession],
     lease: datetime.timedelta = datetime.timedelta(minutes=5),

@@ -359,7 +359,7 @@ async def start_children(
     started = 0
     tables: set[str] = set()
     for entry in children:
-        stmt = handles.insertion(entry.row, entry.first, parent)
+        stmt = handles.child_insertion(entry.row, entry.first, parent)
         if (await tx.execute(stmt)).first() is not None:
             started += 1
             tables.add(type(entry.row).__tablename__)

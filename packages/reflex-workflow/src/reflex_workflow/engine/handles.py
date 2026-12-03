@@ -116,18 +116,34 @@ def _unique_violation(error: Exception) -> tuple[bool, str | None]:
 
 
 def insertion(
-    row: Workflow,
-    first: Call[Any],
-    parent: dict[str, Any] | None = None,
-    *,
-    key: QueryableAttribute[Any] | None = None,
+    row: Workflow, first: Call[Any], *, key: QueryableAttribute[Any] | None = None
 ):
     """Build the statement that starts one run.
 
     Args:
         row: A transient instance of a workflow class.
         first: The first step call.
-        parent: The run fanning this one out, when it has one.
+        key: The unique column whose clash alone means the run already exists.
+
+    Returns:
+        An insert that does nothing if the row is already there, returning its key.
+    """
+    return child_insertion(row, first, None, key=key)
+
+
+def child_insertion(
+    row: Workflow,
+    first: Call[Any],
+    parent: dict[str, Any] | None,
+    *,
+    key: QueryableAttribute[Any] | None = None,
+):
+    """Build the statement that starts one run, fanned out by another.
+
+    Args:
+        row: A transient instance of a workflow class.
+        first: The first step call.
+        parent: The run fanning this one out, or None for a run of its own.
         key: The unique column whose clash alone means the run already exists.
 
     Returns:
