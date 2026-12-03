@@ -123,6 +123,41 @@ test("a change the state never answers is dropped after a while", () => {
   expect(shown()).toBe("30");
 });
 
+test("a slow echo is waited for, the part showing its report all along", () => {
+  render(30);
+  press();
+  press();
+  act(() => vi.advanceTimersByTime(KEPT_FOR - 1000));
+  render(31);
+  expect(shown()).toBe("32");
+  // Each value the state sends gives the reports left as long again.
+  act(() => vi.advanceTimersByTime(KEPT_FOR - 1));
+  expect(shown()).toBe("32");
+  render(32);
+  expect(shown()).toBe("32");
+  press();
+  expect(reported.at(-1)).toEqual([33, { source: "mouse" }]);
+});
+
+test("a late echo answers its report, and leaves the newer ones", () => {
+  render(30);
+  press();
+  act(() => vi.advanceTimersByTime(KEPT_FOR));
+  // Given up on: the part shows the state's value, and starts from it.
+  expect(shown()).toBe("30");
+  press();
+  press();
+  expect(shown()).toBe("32");
+  // The echo of the report given up on is no value from elsewhere: the
+  // reports made since stay.
+  render(31);
+  expect(shown()).toBe("32");
+  render(32);
+  expect(shown()).toBe("32");
+  render(40);
+  expect(shown()).toBe("40");
+});
+
 test("a part bound to no state is shown as it is given", () => {
   act(() =>
     root.render(

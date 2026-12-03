@@ -41,10 +41,11 @@ _LIBRARY = entry("listbox")
 class ListboxRoot(CollectionRoot):
     """An always-visible list to choose one option from, or several with ``multiple``."""
 
-    _controlled: ClassVar[tuple[str, str, str] | None] = (
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
         "value",
         "value",
         "onValueChange",
+        "on_value_change",
     )
 
     _is_form_control: ClassVar[bool] = True

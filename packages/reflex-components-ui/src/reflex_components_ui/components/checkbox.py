@@ -13,6 +13,7 @@ from reflex_components_core.base.bare import Bare
 from reflex_components_core.core.breakpoints import Responsive
 
 from reflex_components_ui.base import UIComponent
+from reflex_components_ui.event import with_native_details
 from reflex_components_ui.layout.flex import Flex
 from reflex_components_ui.props import LiteralSpacing, literal_value
 from reflex_components_ui.style import ComponentStyles, StyleError
@@ -34,6 +35,8 @@ class CheckedInput(UIComponent):
 
     # What the input is called in an error.
     _kind: ClassVar[str] = "checkbox"
+
+    _agent_control: ClassVar[str | None] = "checkbox"
 
     def _post_init(self, *args, **kwargs):
         """Initialize the input, which takes no children.
@@ -124,7 +127,7 @@ class Checkbox(CheckedInput):
         doc="The value of the checkbox control when submitting the form."
     )
 
-    on_change: EventHandler[checked_input_event] = field(
+    on_change: EventHandler[with_native_details(checked_input_event)] = field(
         doc="Fired when the checkbox is checked or unchecked."
     )
 

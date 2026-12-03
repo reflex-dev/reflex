@@ -328,10 +328,11 @@ class TypedRoot(SearchRoot):
     each key, takes precedence.
     """
 
-    _controlled: ClassVar[tuple[str, str, str] | None] = (
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
         "value",
         "value",
         "onValueChange",
+        "on_value_change",
     )
 
     def _bound(self) -> tuple[str, str] | None:
@@ -339,10 +340,14 @@ class TypedRoot(SearchRoot):
 
         Returns:
             The props of the text and of its callback where state binds the
-            text, else those of the value, or None.
+            text and a handler follows it, else those of the value, or None.
         """
         query = getattr(self, "query", None)
-        if isinstance(query, Var) and query._get_all_var_data() is not None:
+        if (
+            isinstance(query, Var)
+            and query._get_all_var_data() is not None
+            and "on_query_change" in self._given_triggers  # pyright: ignore[reportAttributeAccessIssue]
+        ):
             return "query", "onQueryChange"
         return super()._bound()  # pyright: ignore[reportAttributeAccessIssue]
 

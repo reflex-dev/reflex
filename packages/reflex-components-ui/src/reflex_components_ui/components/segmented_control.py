@@ -31,6 +31,7 @@ from reflex_components_ui.components._group import (
     is_value,
     state_of,
 )
+from reflex_components_ui.event import with_native_details
 from reflex_components_ui.props import style_before
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.cards import CARD_INPUT
@@ -48,6 +49,8 @@ from reflex_components_ui.themes import LiteralAccentColor
 
 class SegmentedControlRoot(GroupRoot):
     """Root element for a SegmentedControl component."""
+
+    _agent_control: ClassVar[str | None] = "segmented-control"
 
     tag = "div"
 
@@ -83,7 +86,7 @@ class SegmentedControlRoot(GroupRoot):
         doc="The name of the control, under which its form submits the value of the chosen item. A control without one is no value of its form."
     )
 
-    on_change: EventHandler[input_event] = field(
+    on_change: EventHandler[with_native_details(input_event)] = field(
         doc="Handles the `onChange` event for the SegmentedControl component."
     )
 
