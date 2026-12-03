@@ -286,3 +286,37 @@ def test_a_button_of_a_form_submits_it_unless_a_trigger_renders_it(
         None,
         None,
     ]
+
+
+@rx.memo
+def _memo_save_button(label: rx.Var[str]) -> rx.Component:
+    """A button an app wraps in a memo of its own.
+
+    Args:
+        label: The text of the button.
+
+    Returns:
+        The button.
+    """
+    return rx.ui.button(label)
+
+
+def test_a_button_tied_to_a_form_submits_it_and_a_memo_compiles_alone(
+    ui_plugin: UIPlugin,
+):
+    """A button outside its form, tied to it by ``form``, submits it, as a native one does.
+
+    A button in a memo is compiled once for every place the memo is used, in a
+    form or not: it keeps UI SDK's type, and submits with ``type="submit"``.
+
+    Args:
+        ui_plugin: The plugin, as an app configures it.
+    """
+    tied = rx.ui.button("Save", form="profile")
+    page = rx.fragment(
+        rx.ui.form(_memo_save_button(label="Send"), id="profile"),
+        tied,
+    )
+    _compile(page, ui_plugin)
+    body = _memo_save_button._definition.component  # pyright: ignore[reportFunctionMemberAccess]
+    assert (_type(tied), _type(body)) == ('type:"submit"', None)

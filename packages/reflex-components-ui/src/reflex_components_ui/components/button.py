@@ -2,9 +2,11 @@
 
 UI SDK renders a native ``button``, keeps one that renders a link a link that
 cannot navigate while disabled, and can keep a disabled button focusable. It
-makes a button ``type="button"`` unless told otherwise; a button in a form is
-a submit button, as a native one is, unless a trigger renders it: the plugin
-finds which while compiling the page, with ``mark_form_buttons``.
+makes a button ``type="button"`` unless told otherwise; a button in a form, or
+tied to one with ``form``, is a submit button, as a native one is, unless a
+trigger renders it: the plugin finds which while compiling the page, with
+``mark_form_buttons``. A button in an ``rx.memo`` is compiled once for every
+place the memo is used, so it is a submit button only with ``type="submit"``.
 """
 
 from __future__ import annotations
@@ -172,7 +174,11 @@ class BaseButton(SDKPart, elements.Button):
             told otherwise: a button of a form submits it, as a native one does.
         """
         tag = super()._render(props)
-        if self._submits and getattr(self, "type", None) is None:
+        # A button of a form, or tied to one by its id, submits it unless it
+        # is given a type, as a native one does.
+        if getattr(self, "type", None) is None and (
+            self._submits or getattr(self, "form", None) is not None
+        ):
             tag = tag.add_props(type="submit")
         disabled = _either(getattr(self, "disabled", None), self.loading)
         if disabled is None or (

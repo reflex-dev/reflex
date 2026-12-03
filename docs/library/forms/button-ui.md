@@ -108,7 +108,11 @@ A button in a form submits it, as a native `button` does, unless it is given a
 `type="reset"` to restore the form's default values. A button a trigger renders,
 such as the child of `rx.ui.dialog.trigger` or `rx.popover.trigger`, submits
 nothing, through `rx.cond` or `rx.foreach` too. Outside a form, a button is a
-plain button.
+plain button, unless `form` names the `id` of the form it submits.
+
+A button inside an `rx.memo` component is compiled once for every place the
+component is used, in a form or not, so it does not know it is in one: give
+it `type="submit"` when it submits its form.
 
 ```python demo
 rx.ui.form(
