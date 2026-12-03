@@ -1554,6 +1554,13 @@ def UIComponentsApp(radix: bool = False):
 
         log: rx.Field[list[str]] = rx.field([])
         view: str = ""
+        densities: rx.Field[list[str]] = rx.field(["cozy", "compact"])
+        density: str = "cozy"
+
+        @rx.event
+        def compact(self):
+            """Make the density preference compact by default."""
+            self.density = "compact"
 
         @rx.event
         def note(self, entry: str):
@@ -1627,6 +1634,15 @@ def UIComponentsApp(radix: bool = False):
             rx.el.button(
                 "Grid", id="grid", on_click=rx.ui.preferences.set("data-view", "grid")
             ),
+            # A preference whose options are bound to state, and kept nowhere.
+            rx.ui.preferences.root(
+                rx.el.span("rows"),
+                attribute="data-density",
+                values=FeedbackState.densities,
+                default_value=FeedbackState.density,
+                id="density-preference",
+            ),
+            rx.el.button("Compact", id="compact", on_click=FeedbackState.compact),
             rx.el.span(FeedbackState.log.join(", "), id="feedback-log"),
             rx.el.span(FeedbackState.view, id="feedback-view"),
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
@@ -3723,6 +3739,12 @@ def test_preferences_work_in_an_app(ui_app: AppHarness, page: Page):
     expect(page.locator("#ready")).to_have_text("ready")
     expect(preference).to_have_attribute("data-view", "grid")
     expect(page.locator("#feedback-view")).to_have_text("grid")
+    # An option bound to state creates the preference again when it changes:
+    # with nothing saved, the new default shows.
+    density = page.locator("#density-preference")
+    expect(density).to_have_attribute("data-density", "cozy")
+    page.locator("#compact").click()
+    expect(density).to_have_attribute("data-density", "compact")
 
 
 def test_dates_and_times_work_in_an_app(ui_app: AppHarness, page: Page):
