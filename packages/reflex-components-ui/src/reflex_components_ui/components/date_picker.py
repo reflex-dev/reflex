@@ -127,6 +127,9 @@ class DatePickerRoot(CalendarOptions):
 
     styles: ClassVar[ComponentStyles] = DATE_PICKER
 
+    # A form finds the names this submits under, for a handler that types them.
+    _is_form_control: ClassVar[bool] = True
+
     # The stub names what a handler of a date takes.
     _pyi_imports: ClassVar[dict[str, list[str]]] = {
         # The stub of the base class leaves its private members out.
@@ -241,6 +244,22 @@ class DatePickerRoot(CalendarOptions):
                 DatePickerContent.create(*default_parts(props.get("months"))),
             )
         return super().create(*children, **date_props(props))
+
+    def _form_control_names(self) -> list[Any]:
+        """Name the fields the date picker submits.
+
+        Returns:
+            The name of the date; in range mode, or a mode bound to state, of
+            each end, which is ``start_name`` or ``end_name`` where given, and
+            else ``name``.
+        """
+        mode = literal(self.mode)
+        if mode is None or mode == "single":
+            return [self.name]
+        return [
+            self.name if end is None else end
+            for end in (self.start_name, self.end_name)
+        ]
 
 
 def _inputs(mode: Any) -> tuple[Component, ...]:

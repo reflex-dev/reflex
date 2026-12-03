@@ -8,6 +8,7 @@ or a Python function that makes the template from the arguments as Vars.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any, ClassVar
 
@@ -87,6 +88,10 @@ class TemplatePart(SDKPart):
 
         Returns:
             The template.
+
+        Raises:
+            StyleError: If the template runs a hook that reads an argument:
+                its hooks are the component's, where the argument is not.
         """
         result = function(
             *(
@@ -94,7 +99,22 @@ class TemplatePart(SDKPart):
                 for name, var_type in cls._arguments
             )
         )
-        return result if isinstance(result, Component) else Bare.create(result)
+        template = result if isinstance(result, Component) else Bare.create(result)
+        hooks = " ".join([
+            *template._get_all_hooks_internal(),
+            *template._get_all_hooks(),
+        ])
+        for name, _ in cls._arguments:
+            if re.search(rf"(?<![\w$.]){name}\b", hooks):
+                msg = (
+                    f"{cls._display_name()}: the element it renders for each "  # pyright: ignore[reportAttributeAccessIssue]
+                    f"{name} runs a hook that reads the {name}, such as an "
+                    "on_mount handler given it. UI SDK renders the element "
+                    "inside a function, where a hook cannot run: handle an "
+                    "event of the component instead, such as on_value_change."
+                )
+                raise StyleError(msg)
+        return template
 
     @classmethod
     def _default_template(cls) -> Component | None:

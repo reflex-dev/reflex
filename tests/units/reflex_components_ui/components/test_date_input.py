@@ -19,6 +19,7 @@ class InputState(rx.State):
     """What a date input is bound to."""
 
     at: datetime.datetime | None = None
+    either: datetime.date | datetime.datetime = datetime.date(2026, 11, 2)
 
 
 def test_date_input_renders_a_segment_for_each_part(ui_plugin: UIPlugin):
@@ -115,3 +116,12 @@ def test_date_input_imports_its_entry_alone(ui_plugin: UIPlugin):
             ImportVar(tag="DateInputSegment", alias="UISDKDateInputSegment"),
         ],
     }
+
+
+def test_date_input_cuts_a_field_that_may_hold_a_date_and_time(ui_plugin: UIPlugin):
+    """A field typed ``date | datetime`` is cut as a date and time: a date is no longer."""
+    component = rx.ui.date_input(value=InputState.either, granularity="minute")
+    assert component.render()["props"][-1] == (
+        "value:(reflex___state____state__tests___units___reflex_components_ui___"
+        'components___test_date_input____input_state.either_rx_state_)?.slice(0, 16).replace(" ", "T")'
+    )

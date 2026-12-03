@@ -212,6 +212,35 @@ class SelectRoot(PopupRootPart):
         )
     )
 
+    @classmethod
+    def create(cls, *children: Any, **props: Any) -> Component:
+        """Create a select, which chooses nothing for a value of ``""``, as Radix does.
+
+        UI SDK chooses nothing only for null: an empty value is sent as null,
+        and stays controlled, and an empty default is no default.
+
+        Args:
+            *children: The trigger and the list.
+            **props: The properties of the select.
+
+        Returns:
+            The select.
+        """
+        if "value" in props:
+            value = literal(props["value"])
+            if isinstance(value, Var):
+                props["value"] = Var(
+                    f"({value!s} || null)",
+                    _var_type=value._var_type,
+                    _var_data=value._get_all_var_data(),
+                )
+            elif value == "":
+                props["value"] = Var("null", _var_type=str)
+        default = literal(props.get("default_value"))
+        if not isinstance(default, Var) and default == "":
+            del props["default_value"]
+        return super().create(*children, **props)
+
     def _post_init(self, *args, **kwargs):
         """Initialize the select, and give its trigger and its list its size.
 

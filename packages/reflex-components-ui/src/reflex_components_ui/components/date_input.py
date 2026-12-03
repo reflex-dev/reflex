@@ -25,7 +25,7 @@ from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_ui.components._group import literal
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.components._template import TemplatePart
-from reflex_components_ui.components.calendar import ISODate
+from reflex_components_ui.components.calendar import ISODate, holds_datetime
 from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.date_input import DATE_INPUT, DATE_INPUT_SEGMENT
@@ -115,7 +115,7 @@ def iso(value: Any, cuts: dict[str, int], granularity: Any) -> Any:
     if not isinstance(value, Var):
         return value
     var_type = value_inside_optional(value._var_type)
-    if safe_issubclass(var_type, datetime.datetime):
+    if holds_datetime(var_type):
         expression = f'({value!s})?.slice(0, {cut}).replace(" ", "T")'
     elif safe_issubclass(var_type, datetime.time):
         expression = f"({value!s})?.slice(0, {cut})"
@@ -133,6 +133,9 @@ def iso(value: Any, cuts: dict[str, int], granularity: Any) -> Any:
 
 class SegmentedRoot(TemplatePart):
     """A date or a time typed a part at a time, in a box of a text field."""
+
+    # A form finds the name this submits under, for a handler that types it.
+    _is_form_control: ClassVar[bool] = True
 
     styles: ClassVar[ComponentStyles] = DATE_INPUT
 
