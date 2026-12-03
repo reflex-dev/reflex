@@ -107,7 +107,9 @@ export default [
     },
   },
   {
-    files: ["src/scoped-id.js"],
+    // The value of a component bound to state, which renders the component it
+    // is given as scoped-id.js does.
+    files: ["src/scoped-id.js", "src/controlled-value.js"],
     rules: { "no-restricted-imports": ["error", SCOPED_ID_COMPONENTS] },
   },
   {
