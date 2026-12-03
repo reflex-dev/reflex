@@ -303,3 +303,9 @@ def test_a_function_is_an_event_handler(
             "...args)))(_e)))"
         ),
     ]
+
+
+def test_a_handler_reads_reflexs_event_data_by_its_keys():
+    """Reflex's event data has snake-case keys: an item reads one as written, an attribute in camel case."""
+    reset = js.function(lambda event: js.cond(event["shift_key"], 0, event.shift_key))
+    assert str(reset) == '(event) => ((event["shift_key"] ? 0 : event.shiftKey))'

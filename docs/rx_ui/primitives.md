@@ -191,9 +191,12 @@ knob.root(
     ...,
     controller=controller,
     custom_attrs={"ref": js.once(wheel)},
-    # A double click resets it, through the same controller.
+    # A double click resets it, through the same controller: to the
+    # minimum with Shift held, read from Reflex's event data by its key.
     on_double_click=js.function(
-        lambda event: js.do(controller.set_value(50, reason="reset"))
+        lambda event: js.do(
+            controller.set_value(js.cond(event["shift_key"], 0, 50), reason="reset")
+        )
     ),
 )
 ```
@@ -211,7 +214,11 @@ as a horizontal one, with `deltaY` 0 in Chromium: take the direction from
 An event trigger of a part reaches the controller as well:
 `js.function(...)` is a handler a trigger takes, here a double click that
 resets the knob through `setValue`, which a disabled knob refuses. Reflex
-passes the handler a copy of the DOM event, so leave `event` out of the call.
+passes the handler its own event data rather than the DOM event: an object
+whose keys are in snake case, such as `shift_key` and `client_x`. Read them
+with `event["shift_key"]`: `event.shift_key` is read in camel case, as for a
+DOM event, and is undefined there. Leave `event` out of the call to
+`set_value`, which takes a DOM event.
 
 `setValue` commits nothing, and UI SDK's slider has no public commit: a
 wheel step or a reset calls `on_value_change` with its reason, and never

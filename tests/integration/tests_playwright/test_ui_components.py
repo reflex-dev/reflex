@@ -3932,9 +3932,9 @@ def UIComponentsApp(radix: bool = False):
             """
             self.gain = value
             self.gain_reason = f"{details['reason']} {details['source']}"
-            # A wheel step changes the value through the api, which commits
-            # nothing: each step is final.
-            if details["reason"] == "wheel":
+            # A wheel step or a reset changes the value through the api,
+            # which commits nothing: each is final.
+            if details["reason"] in ("wheel", "reset"):
                 self.committed = value
 
         @rx.event
@@ -4030,8 +4030,13 @@ def UIComponentsApp(radix: bool = False):
                 # the root reads both, so the wheel steps its own controller.
                 custom_attrs={"ref": knob_wheel_ref},
                 # A Reflex trigger reaches the controller too.
+                # Its argument is Reflex's event data: read its keys as written.
                 on_double_click=js.function(
-                    lambda event: js.do(knob_controller.set_value(50, reason="reset"))
+                    lambda event: js.do(
+                        knob_controller.set_value(
+                            js.cond(event["shift_key"], 0, 50), reason="reset"
+                        )
+                    )
                 ),
                 disabled=PrimitiveState.knob_locked,
                 width="64px",
@@ -5292,6 +5297,15 @@ def test_knob_is_ui_sdks_slider(ui_app: AppHarness, page: Page):
     page.locator("#knob-control").dblclick()
     expect(page.locator("#gain")).to_have_text("50")
     expect(page.locator("#gain-reason")).to_have_text("reset programmatic")
+    # The controller commits nothing: the reset is saved on its change.
+    expect(page.locator("#committed")).to_have_text("50")
+    # A trigger's argument is Reflex's event data, read by its own keys: a
+    # double click with Shift held resets it to the minimum.
+    page.locator("#knob-control").dblclick(modifiers=["Shift"])
+    expect(page.locator("#gain")).to_have_text("0")
+    expect(page.locator("#committed")).to_have_text("0")
+    page.locator("#knob-control").dblclick()
+    expect(page.locator("#gain")).to_have_text("50")
     page.keyboard.press("ArrowUp")
     expect(page.locator("#gain")).to_have_text("51")
     page.get_by_role("button", name="Lock the knob").click()
