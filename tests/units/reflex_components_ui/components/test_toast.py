@@ -4,9 +4,13 @@ import math
 from collections.abc import Callable
 from typing import Any
 
+import pytest
+from reflex_base.components.app_wraps import collect_subtree_app_wraps
 from reflex_base.components.component import BaseComponent, Component
 from reflex_base.event import EventSpec
+from reflex_base.plugins import CompileContext, CompilerHooks, PageContext
 from reflex_base.utils.imports import ImportVar
+from reflex_base.vars.base import Var, VarData
 from reflex_base.vars.object import ObjectVar
 from reflex_components_ui.components.toast import (
     AppToastRegion,
@@ -15,8 +19,11 @@ from reflex_components_ui.components.toast import (
     default_toast,
 )
 from reflex_components_ui.plugin import UIPlugin
+from reflex_components_ui.style import StyleError
 
 import reflex as rx
+from reflex.compiler import compiler
+from reflex.compiler.plugins import default_page_plugins
 from tests.units.reflex_components_ui.render import tree
 
 TOAST = "@ui-sdk/react@0.1.0-beta.17/toast"
@@ -123,13 +130,18 @@ def test_toast_asks_for_the_region_of_the_app(ui_plugin: UIPlugin):
     assert (priority, type(wrap), wrap._app_wrap_yields_to) == (
         12,
         DefaultToastRegion,
-        (13, "Fragment"),
+        (13, "UISDKToastRegionWrap"),
     )
-    # The region an app places without props, which renders the default toast.
-    default = rx.ui.toast.region()
-    assert region.render() == _placed(default).render()
-    props = region.render()["props"]
-    assert (props[0], props[-2:]) == ('align:"end"', [REGION, 'side:"top"'])
+    # The region an app places without props, which renders the default toast:
+    # its function of a toast is the one test_default_toast checks.
+    default = _placed(rx.ui.toast.region()).render()
+    assert region.render() == default
+    assert region.render()["props"] == [
+        'align:"end"',
+        default["props"][1],
+        REGION,
+        'side:"top"',
+    ]
 
 
 def test_toast_region_renders_its_children_for_each_toast(ui_plugin: UIPlugin):
@@ -459,3 +471,93 @@ def test_toast_close_runs_its_handler_before_closing(ui_plugin: UIPlugin):
         ),
         GRAY,
     ]
+
+
+def _root_wraps(page: Component) -> list[type]:
+    """Compile the wraps a page asks for into the app's root, as the compiler does.
+
+    Args:
+        page: The page.
+
+    Returns:
+        The class of each wrap of the root, outermost first, below the app's
+        own wraps.
+    """
+    app = rx.App(enable_state=False)
+    wraps = compiler._resolve_app_wrap_components(app, collect_subtree_app_wraps(page))
+    found = []
+    node: BaseComponent = app._app_root(wraps)
+    while isinstance(node, Component):
+        found.append(type(node))
+        node = node.children[-1] if node.children else None  # pyright: ignore[reportAssignmentType]
+    return [
+        kind
+        for kind in found
+        if kind is rx.Fragment or issubclass(kind, AppToastRegion)
+    ]
+
+
+def test_toast_region_keeps_its_place_beside_a_fragment_wrap(ui_plugin: UIPlugin):
+    """Another app's Fragment wrap at the placed region's priority leaves the region a toast asks for.
+
+    The region's wraps claim a key of their own, so nothing else stands in for them.
+    """
+    toast = rx.ui.button("Save", on_click=rx.ui.toast("Saved"))
+    other = Var("", _var_data=VarData(app_wraps=[(13, rx.Fragment.create())]))
+    assert _root_wraps(rx.el.div(toast, other)) == [rx.Fragment, DefaultToastRegion]
+
+
+def _compile_pages(plugin: UIPlugin, *pages: Component) -> None:
+    """Compile pages together, as an app's compile does, with the rx.ui plugin first.
+
+    Args:
+        plugin: The plugin of rx.ui.
+        *pages: The pages, at the routes ``/0``, ``/1`` and so on.
+    """
+    hooks = CompilerHooks(plugins=default_page_plugins(plugins=[plugin]))
+    compile_context = CompileContext(pages=[], hooks=hooks)
+    with compile_context:
+        for index, page in enumerate(pages):
+            page_context = PageContext(
+                name=str(index), route=f"/{index}", root_component=page
+            )
+            with page_context:
+                hooks.compile_component(
+                    page, page_context=page_context, compile_context=compile_context
+                )
+
+
+def test_toast_region_refuses_a_second_placement_on_a_page(ui_plugin: UIPlugin):
+    """Two different placements on one page, such as both branches of a cond, are refused."""
+    page = rx.el.div(
+        rx.cond(
+            ToastState.is_hydrated,
+            rx.ui.toast.region(side="bottom"),
+            rx.ui.toast.region(),
+        )
+    )
+    with pytest.raises(StyleError) as error:
+        _compile_pages(ui_plugin, page)
+    assert str(error.value) == (
+        "rx.ui.toast.region: the app has one region of toasts, and it is placed "
+        "with other props or children on /0 than on /0. Place it once, or the "
+        "same everywhere."
+    )
+
+
+def test_toast_region_refuses_another_placement_on_another_page(ui_plugin: UIPlugin):
+    """A page that places the region otherwise than another page is refused; the same placement is not."""
+    _compile_pages(
+        ui_plugin, rx.el.div(rx.ui.toast.region()), rx.el.div(rx.ui.toast.region())
+    )
+    with pytest.raises(StyleError) as error:
+        _compile_pages(
+            ui_plugin,
+            rx.el.div(rx.ui.toast.region()),
+            rx.el.div(rx.ui.toast.region(max_visible=1)),
+        )
+    assert str(error.value) == (
+        "rx.ui.toast.region: the app has one region of toasts, and it is placed "
+        "with other props or children on /1 than on /0. Place it once, or the "
+        "same everywhere."
+    )

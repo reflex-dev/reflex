@@ -72,6 +72,8 @@ _TOASTER = Var(
 # one a toast asks for: both inside the theme of rx.ui, which is at 15.
 PLACED_REGION_PRIORITY = 13
 DEFAULT_REGION_PRIORITY = 12
+# The tag of the region's app wraps: a key of their own, which no other wrap claims.
+REGION_WRAP_TAG = "UISDKToastRegionWrap"
 
 # The accent of the default toast of each type: the colors of a callout.
 _TYPE_COLORS: dict[str, str] = {
@@ -256,7 +258,21 @@ class AppToastRegion(Fragment):
     UI SDK keeps one queue of toasts, so an app has one region, mounted
     above its pages: a toast shown from any page, or from a backend handler,
     shows on the page the browser is at.
+
+    It is React's ``Fragment`` under a name of its own, which makes the key
+    of its app wrap one no other wrap claims.
     """
+
+    tag = REGION_WRAP_TAG
+
+    @property
+    def import_var(self) -> ImportVar:
+        """Import React's ``Fragment`` under the name of the wrap.
+
+        Returns:
+            The import var.
+        """
+        return ImportVar(tag="Fragment", alias=self.tag)
 
 
 class DefaultToastRegion(AppToastRegion):
@@ -264,7 +280,7 @@ class DefaultToastRegion(AppToastRegion):
 
     _app_wrap_yields_to: ClassVar[tuple[int, str] | None] = (
         PLACED_REGION_PRIORITY,
-        "Fragment",
+        REGION_WRAP_TAG,
     )
 
 

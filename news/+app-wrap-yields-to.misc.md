@@ -1,1 +1,1 @@
-The compiler leaves out an app wrap whose `_app_wrap_yields_to` names a wrap the app already has, so `rx.ui` mounts one toast region for the whole app.
+An app that shows `rx.ui` toasts gets one toast region, whether a page places it with `rx.ui.toast.region(...)` or not.

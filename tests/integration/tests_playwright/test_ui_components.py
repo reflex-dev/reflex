@@ -1849,8 +1849,9 @@ def UIComponentsApp(radix: bool = False):
                     on_dismiss=FeedbackState.dismissed,
                 ),
             ),
+            # No page places a region: the toasts these pages show give the app
+            # its default one, which a toast from the backend reaches too.
             rx.el.button("Notify", id="notify", on_click=FeedbackState.notify),
-            rx.ui.toast.region(),
             # Shortcuts bound to handlers, and the keys of one for this platform.
             rx.ui.shortcuts({"mod+s": FeedbackState.note("saved")}),
             rx.ui.shortcuts.shortcut(
@@ -4242,7 +4243,11 @@ def test_dates_and_times_follow_the_theme(ui_app: AppHarness, page: Page):
 
 
 def test_toast_shows_without_a_region_on_its_page(ui_app: AppHarness, page: Page):
-    """A toast shows in the app's region, on a page that places none, after navigating."""
+    """A toast shows in the region the app is given, though no page places one.
+
+    The pages that show a toast give the app its default region, which wraps
+    every page: it is still there after navigating.
+    """
     _goto_feedback(ui_app, page)
     _goto_navigation(ui_app, page)
     page.locator("#nav-notify").click()
