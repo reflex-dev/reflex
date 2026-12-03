@@ -98,6 +98,11 @@ class BaseList(UIComponent, BaseHTML, MarkdownComponentMap):
         return super().create(*children, **props)
 
     def _exclude_props(self) -> MutableSequence[str]:
+        """Leave out the props the list consumes itself.
+
+        Returns:
+            The props not to render.
+        """
         return [*super()._exclude_props(), "items", "list_style_type"]
 
 

@@ -661,6 +661,11 @@ class HighLevelCombobox(ComboboxRoot):
         }
 
         def field() -> tuple[Component, list[Component]]:
+            """Make the input and the buttons of the field.
+
+            Returns:
+                The input, and the clear and trigger buttons.
+            """
             input_props: dict[str, Any] = {}
             if placeholder is not None:
                 input_props["placeholder"] = placeholder
@@ -671,12 +676,22 @@ class HighLevelCombobox(ComboboxRoot):
             return ComboboxInput.create(**input_props), buttons
 
         def chips() -> Component:
+            """Make the field of several values, with a chip each.
+
+            Returns:
+                The field.
+            """
             input, buttons = field()
             return ComboboxChips.create(
                 ComboboxValue.create(_chips), input, *buttons, **field_props
             )
 
         def control() -> Component:
+            """Make the field of one value.
+
+            Returns:
+                The field.
+            """
             input, buttons = field()
             return ComboboxControl.create(input, *buttons, **field_props)
 

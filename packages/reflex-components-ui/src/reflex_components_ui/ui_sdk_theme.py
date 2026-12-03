@@ -221,6 +221,15 @@ def _custom(
     light, dark = palettes(color, gray, backgrounds)
 
     def step(palette: Any, name: str) -> str:
+        """Pick a step of a palette, or its contrast color.
+
+        Args:
+            palette: The palette of one appearance.
+            name: The step, ``"1"`` to ``"12"``, or ``"contrast"``.
+
+        Returns:
+            The color.
+        """
         return palette.contrast if name == "contrast" else palette.steps[int(name) - 1]
 
     return {
