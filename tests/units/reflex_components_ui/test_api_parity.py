@@ -98,10 +98,15 @@ def component_names() -> list[str]:
 # The namespaces of rx.ui that rx has no counterpart of: components UI SDK
 # gives behaviour to that Radix Themes does not have.
 UI_ONLY = frozenset((
+    "autocomplete",
     "calendar",
+    "combobox",
+    "command",
     "date_input",
     "date_picker",
+    "listbox",
     "time_input",
+    "tree",
 ))
 
 # The components compared with their rx counterpart.
@@ -337,6 +342,59 @@ def test_every_wave_is_in_the_namespace():
         "unordered_list",
         "vstack",
     ]
+
+
+def test_collections_are_in_the_namespace():
+    collections = {"autocomplete", "combobox", "command", "listbox", "tree"}
+    assert [
+        name for name in component_names() if name.split(".")[0] in collections
+    ] == [
+        "autocomplete",
+        *(
+            f"autocomplete.{part}"
+            for part in (
+                "arrow", "clear", "content", "control", "empty", "group",
+                "group_label", "input", "item", "item_icon", "item_text",
+                "label", "list", "root", "separator", "status", "trigger",
+            )
+        ),
+        "combobox",
+        *(
+            f"combobox.{part}"
+            for part in (
+                "arrow", "chip", "chip_remove", "chips", "chips_overflow", "clear",
+                "content", "control", "create_option", "empty", "group",
+                "group_label", "input", "item", "item_icon", "item_indicator",
+                "item_text", "label", "list", "root", "select_all", "separator",
+                "status", "trigger", "value", "value_icon",
+            )
+        ),
+        "command",
+        *(
+            f"command.{part}"
+            for part in (
+                "empty", "group", "group_label", "input", "item", "item_icon",
+                "item_text", "list", "page", "root", "separator", "shortcut",
+                "status",
+            )
+        ),
+        "listbox",
+        *(
+            f"listbox.{part}"
+            for part in (
+                "group", "group_label", "item", "item_icon", "item_indicator",
+                "root", "separator",
+            )
+        ),
+        "tree",
+        *(
+            f"tree.{part}"
+            for part in (
+                "group", "item", "item_checkbox", "item_indicator", "item_label",
+                "root",
+            )
+        ),
+    ]  # fmt: skip
 
 
 def test_components_without_a_radix_counterpart_are_not_in_rx():
