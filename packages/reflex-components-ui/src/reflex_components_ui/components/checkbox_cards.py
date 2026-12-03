@@ -14,6 +14,7 @@ from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_ui.components._cards import CardsItem, CardsRoot
 from reflex_components_ui.components._group import GroupInput, group_name, has_value
 from reflex_components_ui.components.checkbox_group import checked_values_event
+from reflex_components_ui.event import with_native_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.cards import CHECKBOX_CARDS, CHECKBOX_CARDS_ITEM
 from reflex_components_ui.styles.checkbox import (
@@ -24,6 +25,8 @@ from reflex_components_ui.themes import LiteralAccentColor
 
 class CheckboxCardsRoot(CardsRoot):
     """Root element for a CheckboxCards component."""
+
+    _agent_control: ClassVar[str | None] = "checkbox-group"
 
     styles: ClassVar[ComponentStyles] = CHECKBOX_CARDS
 
@@ -79,7 +82,7 @@ class CheckboxCardsRoot(CardsRoot):
         doc="When true, keyboard navigation will loop from last item to first, and vice versa."
     )
 
-    on_value_change: EventHandler[checked_values_event] = field(
+    on_value_change: EventHandler[with_native_details(checked_values_event)] = field(
         doc="Fired when the set of checked cards changes."
     )
 

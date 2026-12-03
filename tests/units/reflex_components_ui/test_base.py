@@ -9,6 +9,7 @@ from reflex_base.components.component import Component, field
 from reflex_base.components.dynamic import _RENDERING_DYNAMIC_COMPONENT
 from reflex_base.components.memo import MEMOS
 from reflex_base.config import get_config
+from reflex_base.event import EventHandler, passthrough_event_spec
 from reflex_base.plugins import CompileContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.exceptions import ConfigError
@@ -1390,3 +1391,90 @@ def test_under_ui_sdks_look_a_native_control_has_a_look_of_its_own(
     # The same object each time: the merge keeps tables by their identity.
     assert look_table(TabsTrigger, "none") is look_table(TabsTrigger, "none")
     assert Flex._look_free  # pyright: ignore[reportAttributeAccessIssue]
+
+
+class Paged(UIComponent):
+    """A component with two values a state controls: a value and a page."""
+
+    tag = "Paged"
+
+    library = "paged"
+
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        ("value", "value", "onChange", "on_change"),
+        ("month", "month", "onMonthChange", "on_month_change"),
+    )
+
+    value: Var[str] = field(doc="The value.")
+
+    month: Var[int] = field(doc="The page.")
+
+    on_change: EventHandler[passthrough_event_spec(str)] = field(doc="")
+
+    on_month_change: EventHandler[passthrough_event_spec(int)] = field(doc="")
+
+
+class PagedState(rx.State):
+    """What a component with two controlled values is bound to."""
+
+    value: str = ""
+    month: int = 1
+
+    @rx.event
+    def set_value(self, value: str):
+        """Take the value.
+
+        Args:
+            value: The value.
+        """
+        self.value = value
+
+    @rx.event
+    def set_month(self, month: int):
+        """Take the page.
+
+        Args:
+            month: The page.
+        """
+        self.month = month
+
+
+def test_each_value_bound_to_state_with_a_handler_is_kept_on_its_own(
+    ui_plugin: UIPlugin,
+):
+    """Two values bound to state, each given a handler, are listed as pairs; one alone keeps its two props; one without a handler is not kept."""
+    both = Paged.create(
+        value=PagedState.value,
+        month=PagedState.month,
+        on_change=PagedState.set_value,
+        on_month_change=PagedState.set_month,
+    )
+    name = PagedState.get_full_name()
+
+    def handler(event: str, arg: str) -> str:
+        return (
+            f'((_ev_0) => (addEvents([(ReflexEvent("{name}.{event}", '
+            f'({{ ["{arg}"] : _ev_0 }}), ({{  }})))], [_ev_0], ({{  }}))))'
+        )
+
+    assert both.render()["props"] == [
+        f"month:{PagedState.month!s}",
+        f"onChange:{handler('set_value', 'value')}",
+        f"onMonthChange:{handler('set_month', 'month')}",
+        "rxAs:Paged",
+        'rxBound:[["value", "onChange"], ["month", "onMonthChange"]]',
+        f"value:{PagedState.value!s}",
+    ]
+    one = Paged.create(
+        value=PagedState.value,
+        month=PagedState.month,
+        on_month_change=PagedState.set_month,
+    )
+    assert one.render()["props"] == [
+        f"month:{PagedState.month!s}",
+        f"onMonthChange:{handler('set_month', 'month')}",
+        "rxAs:Paged",
+        'rxChange:"onMonthChange"',
+        'rxValue:"month"',
+        f"value:{PagedState.value!s}",
+    ]

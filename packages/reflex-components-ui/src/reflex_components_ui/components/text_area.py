@@ -6,12 +6,14 @@ import functools
 from typing import ClassVar, Literal
 
 from reflex_base.components.component import Component, field
+from reflex_base.event import EventHandler, input_event
 from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.el import elements
 
 from reflex_components_ui.base import UIComponent
 from reflex_components_ui.components.text_field import DebouncedControl, control_props
+from reflex_components_ui.event import with_native_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.text_area import TEXT_AREA, TEXT_AREA_INPUT
 from reflex_components_ui.themes import LiteralAccentColor, LiteralRadius
@@ -22,6 +24,13 @@ LiteralTextAreaResize = Literal["none", "vertical", "horizontal", "both"]
 
 class TextAreaInput(UIComponent, elements.Textarea):
     """The textarea of a text area."""
+
+    # The value, then the details of the change, which a handler may take.
+    on_change: EventHandler[with_native_details(input_event)] = field(
+        doc="Fired when the value changes."
+    )
+
+    _agent_control: ClassVar[str | None] = "textarea"
 
     _ui_slot: ClassVar[str | None] = "textarea"
 
@@ -58,6 +67,10 @@ class TextAreaInput(UIComponent, elements.Textarea):
 
 class TextArea(UIComponent, elements.Textarea):
     """The input part of a TextArea, may be used by itself."""
+
+    on_change: EventHandler[with_native_details(input_event)] = field(
+        doc="Fired when the value of the textarea changes."
+    )
 
     tag = "div"
 

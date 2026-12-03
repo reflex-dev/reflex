@@ -274,11 +274,13 @@ class PopupRootPart(SDKPart):
     and calls them by the reason.
     """
 
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "open",
-        "open",
-        "onOpenChange",
-        "on_open_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "open",
+            "open",
+            "onOpenChange",
+            "on_open_change",
+        ),
     )
 
     # What UI SDK is given where neither the root nor its content says, by the

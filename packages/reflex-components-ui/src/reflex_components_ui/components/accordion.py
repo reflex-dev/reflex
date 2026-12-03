@@ -113,11 +113,13 @@ def on_value_change_handler(value: Var[str | list[str]]) -> tuple[Var[str | list
 class AccordionRoot(AccordionComponent):
     """An accordion component."""
 
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "value",
-        "value",
-        "onValueChange",
-        "on_value_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "value",
+            "value",
+            "onValueChange",
+            "on_value_change",
+        ),
     )
 
     tag = "Accordion"

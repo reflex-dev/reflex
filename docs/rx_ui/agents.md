@@ -132,18 +132,22 @@ reports a change. Until the state sends the value back, the component shows
 the one it reported, so that a second key pressed, or a second step of an
 agent, starts from the first. If the state sends nothing back, because the
 handler kept the value it had, the component shows the state's value again
-after a second.
+five seconds after the last report or the last value the state sent. A round
+trip slower than that shows the state's value until the answer arrives.
 
 ## What the Bridge Sees
 
 The bridge sees the components UI SDK gives their behaviour: select, slider,
 tabs, accordion, the menus, dialog, alert dialog, drawer, popover, hover card
 and tooltip. It also sees the native controls of `rx.ui`, which work before
-the page's javascript loads: a checkbox and a switch (`setChecked`), and a
-radio group, radio cards and a segmented control (`setValue`, with their
-choices as `items`). The bridge changes these as a person does, with a click,
-so their `on_change` (or `on_value_change`) handler runs as for any click and
-is told `"agent"` as the source.
+the page's javascript loads: a text field and a text area (`setValue`,
+`clear`), a checkbox and a switch (`setChecked`), a checkbox group and checkbox
+cards (`setValue` with a list), and a radio group, radio cards and a segmented
+control (`setValue`). The choices of a group are its `items`. The bridge
+changes these as a person does, clicking or typing, so their `on_change` (or
+`on_value_change`) handler runs as for a person's change and is told
+`"agent"` as the source. A step on a group of checkboxes changes them one at a
+time, and its handler is called once for each.
 
 ```python
 class State(rx.State):
@@ -161,5 +165,3 @@ click: `"mouse"`, `"touch"` or `"pen"`.
 What the bridge needs of these controls is loaded only with the bridge: an
 app without `agent` renders them as plain inputs, as before.
 
-A plain text input, a text area and a group of checkboxes are not in its
-snapshot yet.

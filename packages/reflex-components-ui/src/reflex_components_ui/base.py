@@ -329,13 +329,13 @@ class UIComponent(Component):
     # as a theme. A theme element has the option for what is inside it.
     _own_radius: ClassVar[bool] = True
 
-    # A value the element is controlled by, which a change it reports asks
-    # to change: the field, the props of the value and of the callback as
-    # rendered, and the event trigger of the change. Bound to state and given
-    # a handler of its change, the element is shown the value it last
-    # reported until the state sends one back: see `scoped-id.js`. Without a
-    # handler, it shows the state's value alone.
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = None
+    # The values the element is controlled by, which a change it reports asks
+    # to change. Each is the field, the props of the value and of the
+    # callback as rendered, and the event trigger of the change. Bound to
+    # state and given a handler of its change, the element is shown the value
+    # it last reported until the state sends one back, each value on its own:
+    # see `scoped-id.js`. Without a handler, it shows the state's value alone.
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = ()
 
     # The kind of native control the element is to UI SDK's agent bridge,
     # which sees only the components UI SDK gives a behaviour: with the
@@ -777,7 +777,7 @@ class UIComponent(Component):
         if (
             self._scoped_ids
             or self._owns_scope
-            or self._bound() is not None
+            or self._bound()
             or self._agent() is not None
         ):
             imports[SCOPED_ID] = ImportVar(tag=SCOPED)
@@ -860,7 +860,7 @@ class UIComponent(Component):
         if (
             not self._scoped_ids
             and not self._owns_scope
-            and bound is None
+            and not bound
             and control is None
         ) or is_rendering_dynamic_component():
             # Code evaluated in the browser imports no module: an element
@@ -871,8 +871,10 @@ class UIComponent(Component):
             scoped["rxIds"] = LiteralVar.create(self._scoped_ids)
         if self._owns_scope:
             scoped["rxScope"] = LiteralVar.create(True)
-        if bound is not None:
-            scoped["rxValue"], scoped["rxChange"] = map(LiteralVar.create, bound)
+        if len(bound) == 1:
+            scoped["rxValue"], scoped["rxChange"] = map(LiteralVar.create, bound[0])
+        elif bound:
+            scoped["rxBound"] = LiteralVar.create([list(pair) for pair in bound])
         if control is not None:
             scoped["rxAgent"] = LiteralVar.create(control)
         return tag.set(name=SCOPED).add_props(**scoped)
@@ -913,21 +915,22 @@ class UIComponent(Component):
                 attributes[attribute] = value
         return attributes
 
-    def _bound(self) -> tuple[str, str] | None:
-        """Get the props of a value the element is controlled by from state.
+    def _bound(self) -> list[tuple[str, str]]:
+        """Get the props of the values the element is controlled by from state.
 
         Returns:
-            The props of the value and of the callback that reports a change
-            of it, or None when the element is given no value of the state,
-            or no handler of its change.
+            The props of each value and of the callback that reports a change
+            of it, for each value the element is given from the state with a
+            handler of its change.
         """
-        controlled = self._controlled
-        if controlled is None or controlled[3] not in self._given_triggers:
-            return None
-        value = getattr(self, controlled[0], None)
-        if not isinstance(value, Var) or value._get_all_var_data() is None:
-            return None
-        return controlled[1], controlled[2]
+        bound = []
+        for field_name, value_prop, change_prop, trigger in self._controlled:
+            if trigger not in self._given_triggers:
+                continue
+            value = getattr(self, field_name, None)
+            if isinstance(value, Var) and value._get_all_var_data() is not None:
+                bound.append((value_prop, change_prop))
+        return bound
 
     def _render_styled(self, props: dict[str, Any] | None = None) -> CommonTag:
         """Render the element with its style.
