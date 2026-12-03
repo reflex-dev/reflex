@@ -13,6 +13,7 @@ from reflex_components_ui.styles.typography import (
     LINK_CODE_OUTLINE,
     LINK_CODE_SOFT,
     LINK_CODE_SOLID,
+    TEXT_FLOW,
     WEIGHT,
 )
 
@@ -82,6 +83,7 @@ CODE: ComponentStyles = {
     "variants": {
         "size": SIZE,
         "weight": WEIGHT,
+        **TEXT_FLOW,
         "variant": {
             "ghost": unchecked({
                 _ADJUST: tokens.code.font_size_adjust,

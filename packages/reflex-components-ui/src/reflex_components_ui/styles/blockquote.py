@@ -7,6 +7,7 @@ from reflex_components_ui.styles.typography import (
     COLOR,
     COLOR_HIGH_CONTRAST,
     SIZE,
+    TEXT_FLOW,
     WEIGHT,
 )
 
@@ -22,6 +23,7 @@ BLOCKQUOTE: ComponentStyles = {
     "variants": {
         "size": SIZE,
         "weight": WEIGHT,
+        **TEXT_FLOW,
         **COLOR,
     },
     "compound": [COLOR_HIGH_CONTRAST],

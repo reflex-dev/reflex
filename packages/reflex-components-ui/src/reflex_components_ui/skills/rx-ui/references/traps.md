@@ -30,7 +30,10 @@ no element.
 A keyword argument that isn't a prop or an event is read as a style, so a
 misspelled prop or an HTML attribute a component doesn't take fails as
 `StyleError: unknown CSS property "title"`. Pass an attribute through
-`custom_attrs={"title": "..."}`, or check the prop's name on the page.
+`custom_attrs={"title": "..."}`, or check the prop's name on the page. A
+prop of other components says so instead:
+`StyleError: rx.ui.text.kbd: no prop "truncate", and no CSS property of that
+name. rx.ui.blockquote, rx.ui.code, rx.ui.heading and 10 others take it.`
 
 ## Two breakpoint scales
 

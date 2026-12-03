@@ -46,7 +46,7 @@ from reflex_components_ui.style import (
     merge,
 )
 from reflex_components_ui.style.emit import Emitted, emit, inline
-from reflex_components_ui.style.lower import EMPTY, suggest
+from reflex_components_ui.style.lower import EMPTY, explains, suggest
 from reflex_components_ui.style.merge import over, spread
 from reflex_components_ui.themes import (
     Theme,
@@ -548,6 +548,9 @@ class UIComponent(Component):
             and not key.startswith(_NOT_A_STYLE)
         ]
         if css:
+            for key in css:
+                if not key.startswith("_") and not explains(key):
+                    _check_not_a_prop(self._display_name(), key)
             written.append({key: kwargs.pop(key) for key in css})
         self._styles: list[Any] = [_combine(written)] if written else []
         if inline is not None:
@@ -1250,6 +1253,36 @@ _NO_TABLE: ComponentStyles = {}
 _NO_SLOTS: Mapping[str, Mapping[str, Any]] = types.MappingProxyType({})
 
 
+def _check_not_a_prop(name: str, key: str) -> None:
+    """Fail on a keyword that is no CSS property but a prop of other components.
+
+    Without this, the error of the unknown CSS property would suggest the
+    closest property, which a prop has nothing to do with.
+
+    Args:
+        name: The display name of the component given the keyword.
+        key: The keyword.
+
+    Raises:
+        StyleError: If other components of rx.ui take a prop of that name.
+    """
+    # The components an app creates by a name of their own first.
+    owners = sorted(
+        {public for cls, public in _public_names().items() if key in cls.get_fields()},
+        key=lambda public: (public.count("."), public),
+    )
+    if not owners:
+        return
+    if len(owners) == 1:
+        taken = f"{owners[0]} takes it"
+    elif len(owners) <= 3:
+        taken = f"{', '.join(owners[:-1])} and {owners[-1]} take it"
+    else:
+        taken = f"{', '.join(owners[:3])} and {len(owners) - 3} others take it"
+    msg = f'{name}: no prop "{key}", and no CSS property of that name. {taken}.'
+    raise StyleError(msg)
+
+
 def app_slots(theme: Theme | None) -> Mapping[str, Mapping[str, Any]]:
     """Get the style the theme of the app gives each slot.
 
@@ -1428,7 +1461,8 @@ def _join(under: ComponentStyles, over: ComponentStyles) -> ComponentStyles:
         over: The table that wins where both set a property.
 
     Returns:
-        The table of both, with the variants of ``over``.
+        The table of both: the variants of both, those of ``over`` where
+        both have a variant of the same prop.
     """
     parts = dict(under.get("parts", {}))
     for name, part in over.get("parts", {}).items():
@@ -1437,6 +1471,8 @@ def _join(under: ComponentStyles, over: ComponentStyles) -> ComponentStyles:
         **over,
         "base": {**under.get("base", {}), **over.get("base", {})},
     }
+    if "variants" in under:
+        joined["variants"] = {**under["variants"], **over.get("variants", {})}
     if parts:
         joined["parts"] = parts
     return joined

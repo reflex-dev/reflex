@@ -10,15 +10,18 @@ from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.markdown_component_map import MarkdownComponentMap
 from reflex_components_core.el import elements
 
-from reflex_components_ui.base import UIComponent
 from reflex_components_ui.props import LiteralVariant
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.code import CODE
 from reflex_components_ui.themes import LiteralAccentColor
-from reflex_components_ui.typography.base import LiteralTextSize, LiteralTextWeight
+from reflex_components_ui.typography.base import (
+    LiteralTextSize,
+    LiteralTextWeight,
+    TextFlow,
+)
 
 
-class Code(UIComponent, elements.Code, MarkdownComponentMap):
+class Code(TextFlow, elements.Code, MarkdownComponentMap):
     """Marks inline code, such as a name or a short command."""
 
     tag = "code"

@@ -9,14 +9,17 @@ from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.el import elements
 
-from reflex_components_ui.base import UIComponent
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.blockquote import BLOCKQUOTE
 from reflex_components_ui.themes import LiteralAccentColor
-from reflex_components_ui.typography.base import LiteralTextSize, LiteralTextWeight
+from reflex_components_ui.typography.base import (
+    LiteralTextSize,
+    LiteralTextWeight,
+    TextFlow,
+)
 
 
-class Blockquote(UIComponent, elements.Blockquote):
+class Blockquote(TextFlow, elements.Blockquote):
     """A block level extended quotation."""
 
     tag = "blockquote"

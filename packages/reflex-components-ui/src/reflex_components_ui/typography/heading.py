@@ -10,7 +10,6 @@ from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.markdown_component_map import MarkdownComponentMap
 from reflex_components_core.el import elements
 
-from reflex_components_ui.base import UIComponent
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.heading import HEADING
 from reflex_components_ui.themes import LiteralAccentColor
@@ -19,10 +18,11 @@ from reflex_components_ui.typography.base import (
     LiteralTextSize,
     LiteralTextTrim,
     LiteralTextWeight,
+    TextFlow,
 )
 
 
-class Heading(UIComponent, elements.H1, MarkdownComponentMap):
+class Heading(TextFlow, elements.H1, MarkdownComponentMap):
     """A heading: an ``h1``, or the level ``as_`` names."""
 
     # Layout and type, which every look has.

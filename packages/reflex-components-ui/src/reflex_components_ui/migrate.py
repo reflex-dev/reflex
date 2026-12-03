@@ -59,7 +59,16 @@ _VAR_CALLS = frozenset(("cond", "match"))
 # The props whose meaning changes, by component and prop: what to know.
 # The props of text that rx.ui's dialog titles and descriptions take and
 # rx's drop.
-_TYPOGRAPHY_PROPS = ("size", "weight", "align", "trim", "color_scheme", "high_contrast")
+_TYPOGRAPHY_PROPS = (
+    "size",
+    "weight",
+    "align",
+    "trim",
+    "truncate",
+    "wrap",
+    "color_scheme",
+    "high_contrast",
+)
 
 _PROP_NOTES: dict[tuple[str, str], str] = {
     **{
@@ -99,6 +108,25 @@ _PROP_NOTES: dict[tuple[str, str], str] = {
             ("alert_dialog.description", "text"),
         )
         for prop in _TYPOGRAPHY_PROPS
+    },
+    **{
+        (component, prop): (
+            f"rx.{component} passes {prop} on as a CSS key, which the browser "
+            f"ignores; rx.ui.{component} takes it as Radix Themes does, so it now "
+            "takes effect."
+        )
+        for component in (
+            "blockquote",
+            "code",
+            "heading",
+            "link",
+            "text",
+            "text.em",
+            "text.quote",
+            "text.span",
+            "text.strong",
+        )
+        for prop in ("truncate", "wrap")
     },
     ("segmented_control", "name"): (
         "rx.segmented_control passes name on as a CSS key, which the browser "

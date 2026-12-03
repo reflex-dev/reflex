@@ -397,6 +397,25 @@ def suggest(key: str, candidates: Any) -> str:
     return f' Did you mean "{close[0]}"?' if close else ""
 
 
+def explains(key: str) -> bool:
+    """Tell whether lowering takes a style key, or explains why it does not.
+
+    Args:
+        key: The style key.
+
+    Returns:
+        Whether it is a CSS property in any of its spellings, a custom
+        property, or a margin or padding prop of Radix, whose error names the
+        style to use.
+    """
+    return (
+        key in _ENTRIES
+        or key in _SPACING_SHORTHANDS
+        or key.startswith("--")
+        or format.to_camel_case(key) in _BY_CAMEL
+    )
+
+
 def _condition(name: str, key: str) -> str | None:
     """Read a style key as the condition a block of styles applies under.
 

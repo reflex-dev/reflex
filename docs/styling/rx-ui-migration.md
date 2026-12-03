@@ -163,11 +163,11 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 
 ### alert_dialog.description
 
-- prop `size`, `weight`, `align`, `trim`, `color_scheme`, `high_contrast`: rx.alert_dialog.description declares none of the props of text, so it passes them on as CSS keys, which the browser ignores. rx.ui.alert_dialog.description is text as in Radix Themes and takes them.
+- prop `size`, `weight`, `align`, `trim`, `truncate`, `wrap`, `color_scheme`, `high_contrast`: rx.alert_dialog.description declares none of the props of text, so it passes them on as CSS keys, which the browser ignores. rx.ui.alert_dialog.description is text as in Radix Themes and takes them.
 
 ### alert_dialog.title
 
-- prop `size`, `weight`, `align`, `trim`, `color_scheme`, `high_contrast`: rx.alert_dialog.title declares none of the props of a heading, so it passes them on as CSS keys, which the browser ignores. rx.ui.alert_dialog.title is a heading as in Radix Themes and takes them.
+- prop `size`, `weight`, `align`, `trim`, `truncate`, `wrap`, `color_scheme`, `high_contrast`: rx.alert_dialog.title declares none of the props of a heading, so it passes them on as CSS keys, which the browser ignores. rx.ui.alert_dialog.title is a heading as in Radix Themes and takes them.
 
 ### avatar
 
@@ -176,6 +176,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - behaviour, `rx.ui`, "shows a loaded image and the fallback without JavaScript": UI SDK keeps the image of rx.ui.avatar hidden until it has loaded, which it learns once the page has hydrated: with JavaScript disabled the avatar shows its fallback. rx.avatar shows neither.
 - pixels, size-responsive-large@800: When the size of rx.avatar grows at a breakpoint from one of the four small sizes to a larger one, Radix Themes keeps the smaller letters the small size has for a fallback of two letters. rx.ui.avatar gives the two letters the size they have in an avatar of the larger size alone.
 - style, `font-size`, `line-height`: When the size of rx.avatar grows at a breakpoint from one of the four small sizes to a larger one, Radix Themes keeps the smaller letters the small size has for a fallback of two letters. rx.ui.avatar gives the two letters the size they have in an avatar of the larger size alone.
+
+### blockquote
+
+- prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.blockquote passes them on as CSS keys, which the browser ignores; rx.ui.blockquote takes them as Radix does.
 
 ### button
 
@@ -209,6 +213,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - behaviour, `rx.ui`, "hands over the checked values in the order they were checked in": `on_value_change` of rx.ui.checkbox_group hands over the values of the checked items in the order of the items, whatever the order they were checked in: the group keeps no state of its own and reads its checkboxes. rx.checkbox_group appends each value as it is checked.
 - a11y, *: A checked item of rx.checkbox_group holds its check as an image without a name. An item of rx.ui.checkbox_group is one native input: its check is drawn by its styles and is nothing to the accessibility tree.
 - style, `background-color`, `vertical-align`, `overflow-x`, `overflow-y`: The check of rx.checkbox_group is an icon, an svg element drawn in its color. The check of rx.ui.checkbox_group is drawn by the checkbox itself: a box of the size and the color of the icon, cut to its shape by a mask. It paints the same.
+
+### code
+
+- prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.code passes them on as CSS keys, which the browser ignores; rx.ui.code takes them as Radix does.
 
 ### color_mode
 
@@ -248,11 +256,11 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 
 ### dialog.description
 
-- prop `size`, `weight`, `align`, `trim`, `color_scheme`, `high_contrast`: rx.dialog.description declares none of the props of text, so it passes them on as CSS keys, which the browser ignores. rx.ui.dialog.description is text as in Radix Themes and takes them.
+- prop `size`, `weight`, `align`, `trim`, `truncate`, `wrap`, `color_scheme`, `high_contrast`: rx.dialog.description declares none of the props of text, so it passes them on as CSS keys, which the browser ignores. rx.ui.dialog.description is text as in Radix Themes and takes them.
 
 ### dialog.title
 
-- prop `size`, `weight`, `align`, `trim`, `color_scheme`, `high_contrast`: rx.dialog.title declares none of the props of a heading, so it passes them on as CSS keys, which the browser ignores. rx.ui.dialog.title is a heading as in Radix Themes and takes them.
+- prop `size`, `weight`, `align`, `trim`, `truncate`, `wrap`, `color_scheme`, `high_contrast`: rx.dialog.title declares none of the props of a heading, so it passes them on as CSS keys, which the browser ignores. rx.ui.dialog.title is a heading as in Radix Themes and takes them.
 
 ### drawer
 
@@ -290,6 +298,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - behaviour, `rx.ui`, "a message outside its field shows for the field it names": A message of rx.ui.form is an error of the field it is in, as UI SDK has it: one given a `name` outside the fields shows only when it is forced, with `force_match`. rx.form shows it with the reasons of the field it names.
 - behaviour, `rx.ui`, "a change forgets the reason, and leaving the control reads it again": Once a submit finds a control of rx.ui.form invalid, UI SDK reads its validity again as its value changes, so its messages follow what is typed: typing into an empty email field says at once that it is not an email. rx.form hides the messages while the value changes, and reads the reason again when the control is left.
 
+### heading
+
+- prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.heading passes them on as CSS keys, which the browser ignores; rx.ui.heading takes them as Radix does.
+
 ### hover_card
 
 - behaviour, `rx.ui`, "Tab does not reach the links inside it": rx.hover_card takes what is inside the card out of the order of Tab: a keyboard user sees the card and cannot reach its links. The card of rx.ui.hover_card comes right after its trigger, so Tab moves into it and through its links, and the card stays open while the focus is inside it.
@@ -301,6 +313,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 
 - prop `focusable_when_disabled`, `pending_announcement`: UI SDK's button adds them: focusable_when_disabled keeps a disabled button in the order of Tab with aria-disabled, so it can hold the focus and host a tooltip that says why, and pending_announcement is what a screen reader hears while a handler that returns a Promise runs. rx.button has neither.
 - behaviour, `rx.ui`, "is a button around an icon in the server render": UI SDK's button says it is disabled with the presence attribute data-disabled="", where rx.icon_button writes data-disabled="true". The styles of rx.ui.icon_button select the attribute, whatever its value.
+
+### link
+
+- prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.link passes them on as CSS keys, which the browser ignores; rx.ui.link takes them as Radix does.
 
 ### popover
 
@@ -396,12 +412,26 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 
 ### text
 
+- prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.text passes them on as CSS keys, which the browser ignores; rx.ui.text takes them as Radix does.
 - prop `form`, `html_for`: rx.text passes html_for and form on as CSS keys, which the browser ignores, so rx.text(as_="label", html_for=...) names no control. rx.ui.text renders them as the attributes of the label, which names its control: clicking it focuses the control.
 - behaviour, `rx`, "as a label, html_for names its field": rx.text passes html_for on as a CSS key, which the browser ignores, so the label names no field: a click on it moves the focus nowhere. rx.ui.text renders it as the htmlFor attribute of the label.
 
+### text.em
+
+- prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.text.em passes them on as CSS keys, which the browser ignores; rx.ui.text.em takes them as Radix does.
+
+### text.quote
+
+- prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.text.quote passes them on as CSS keys, which the browser ignores; rx.ui.text.quote takes them as Radix does.
+
 ### text.span
 
+- prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.text.span passes them on as CSS keys, which the browser ignores; rx.ui.text.span takes them as Radix does.
 - prop `form`, `html_for`: As for rx.ui.text: rx.text.span passes html_for and form on as CSS keys, which the browser ignores; rx.ui.text.span renders them as attributes when it is a label.
+
+### text.strong
+
+- prop `truncate`, `wrap`: Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.text.strong passes them on as CSS keys, which the browser ignores; rx.ui.text.strong takes them as Radix does.
 
 ### text_area
 

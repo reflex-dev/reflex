@@ -370,7 +370,10 @@ def test_keyword_arguments_are_props_events_attributes_or_styles(ui_plugin: UIPl
         (
             # A layout prop of another component is not one of this one.
             lambda: Card.create(spacing="3"),
-            'rx.ui.card: unknown CSS property "spacing". Did you mean "padding"?',
+            (
+                'rx.ui.card: no prop "spacing", and no CSS property of that name. '
+                "rx.ui.center, rx.ui.checkbox, rx.ui.flex and 7 others take it."
+            ),
         ),
         (
             lambda: Card.create(style=NOT_A_STYLE),
@@ -1714,3 +1717,42 @@ def test_under_another_look_a_component_keeps_its_structure_under_the_looks_tabl
             }
         },
     }
+
+
+def test_a_prop_of_other_components_is_no_css_property(ui_plugin: UIPlugin):
+    """A prop another component takes is named as one, with no CSS suggested."""
+    with pytest.raises(StyleError) as error:
+        rx.ui.text.kbd("K", truncate=True)
+    assert str(error.value) == (
+        'rx.ui.text.kbd: no prop "truncate", and no CSS property of that name. '
+        "rx.ui.blockquote, rx.ui.code, rx.ui.heading and 10 others take it."
+    )
+    # A misspelt property is still suggested the closest one.
+    with pytest.raises(StyleError) as error:
+        rx.ui.text.kbd("K", paddng="2px")
+    assert str(error.value) == (
+        'rx.ui.text.kbd: unknown CSS property "paddng". Did you mean "padding"?'
+    )
+
+
+@pytest.mark.parametrize("look", ["ui-sdk", "none"])
+def test_text_flow_applies_under_every_look(
+    monkeypatch: pytest.MonkeyPatch,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+    look: Literal["ui-sdk", "none"],
+):
+    """Truncating and wrapping are what the text does, not a look: every look keeps them."""
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(look=look))]
+    )
+    truncated = {
+        "overflowX": "hidden",
+        "overflowY": "hidden",
+        "textOverflow": "ellipsis",
+        "whiteSpace": "nowrap",
+    }
+    for create in (rx.ui.code, rx.ui.link, rx.ui.blockquote):
+        [plain] = declared_styles(create("a"))
+        assert declared_styles(create("a", truncate=True, wrap="pretty")) == [
+            {**plain, **truncated, "textWrap": "pretty"}
+        ]

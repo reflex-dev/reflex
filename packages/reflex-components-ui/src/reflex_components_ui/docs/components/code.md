@@ -28,6 +28,8 @@ Marks inline code, such as a name or a short command.
 
 | Prop | Type | Description |
 | --- | --- | --- |
+| `truncate` | `bool` | Whether to cut the text off at the end of one line, with an ellipsis |
+| `wrap` | `Responsive["balance" \| "nowrap" \| "pretty" \| "wrap"]` | How the text wraps: "wrap" \| "nowrap" \| "pretty" \| "balance" |
 | `variant` | `"classic" \| "ghost" \| "outline" \| "soft" \| "solid" \| "surface"` | The visual variant to apply: "solid" \| "soft" \| "outline" \| "ghost" |
 | `size` | `Responsive["1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Text size: "1" - "9" |
 | `weight` | `Responsive["bold" \| "light" \| "medium" \| "regular"]` | Thickness of text: "light" \| "regular" \| "medium" \| "bold" |
