@@ -162,7 +162,7 @@ The `UploadPlugin` serves the upload endpoint, `/_upload`. The endpoint receives
 
 By default, the app uses uploads if it creates an `rx.upload` or calls `rx.get_upload_dir` or `rx.get_upload_url` when it is built. A call from an event handler does not count.
 
-Add the plugin to `plugins` when the app sends `rx.upload_files` from a component of its own and does none of these. Otherwise each upload fails with the message `The server rejected the upload (404): Not Found`:
+Add the plugin to `plugins` when the app sends `rx.upload_files` from a component of its own and does none of these. Otherwise each upload fails: in development with the message `The server rejected the upload (404): Not Found`, and in production with `The server rejected the upload.`:
 
 ```python
 import reflex as rx
