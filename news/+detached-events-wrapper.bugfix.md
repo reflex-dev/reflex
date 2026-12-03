@@ -1,1 +1,1 @@
-Preserve `detached=True` on stacked `@rx.event` handlers in `reflex/state.py` (`_STACKED_HANDLER_ATTRIBUTES`) so wrapped detached event handlers keep their detached behavior across decorator stacking.
+Fix wrapped `@rx.event(detached=True)` handlers so their work survives cancellation of the parent event chain.
