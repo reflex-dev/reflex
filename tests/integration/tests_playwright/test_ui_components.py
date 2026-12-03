@@ -3226,6 +3226,8 @@ def UIComponentsApp(radix: bool = False):
             """
             self.formats = formats
 
+    LOCKED = rx.client_state(False, name="locked")
+
     def toggle_section():
         """Show the toggles and toggle groups the tests of the inputs page look at.
 
@@ -3250,6 +3252,13 @@ def UIComponentsApp(radix: bool = False):
                 id="toggle-group",
             ),
             rx.el.span(ToggleState.formats.to_string(), id="toggle-formats"),
+            # Client state whose handler keeps it off: it refuses every press.
+            rx.ui.toggle(
+                "Locked",
+                pressed=LOCKED.value,
+                on_pressed_change=LOCKED.set(False),
+                id="toggle-locked",
+            ),
             id="toggle",
         )
 
@@ -6586,6 +6595,19 @@ def test_toggle_presses_with_the_pointer_and_the_keys(ui_app: AppHarness, page: 
     expect(group.get_by_role("button", name="bold")).to_be_focused()
     page.keyboard.press("Enter")
     expect(page.locator("#toggle-formats")).to_have_text('["italic","underline"]')
+
+
+def test_a_refused_press_of_a_client_state_toggle_shows_the_real_value_at_once(
+    ui_app: AppHarness, page: Page
+):
+    """Client state is back by the next render, so nothing holds the press its handler refused."""
+    _goto_inputs(ui_app, page)
+    locked = page.locator("#toggle-locked")
+    expect(locked).to_have_attribute("aria-pressed", "false")
+    locked.click()
+    # Well inside the 5 seconds a value of the backend state is held for.
+    page.wait_for_timeout(300)
+    expect(locked).to_have_attribute("aria-pressed", "false", timeout=200)
 
 
 def test_toggle_is_gray_at_rest_and_accent_when_pressed(ui_app: AppHarness, page: Page):

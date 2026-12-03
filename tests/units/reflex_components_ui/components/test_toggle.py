@@ -286,3 +286,29 @@ def test_toggle_refuses_a_variant_it_does_not_have(ui_plugin: UIPlugin):
         'rx.ui.toggle.root: unknown variant "solid". The values are "soft", "surface", '
         '"outline", "ghost".'
     )
+
+
+def test_a_toggle_of_client_state_is_plainly_controlled(ui_plugin: UIPlugin):
+    """Client state is back by the next render: no value is held while it catches up.
+
+    A change the handler refuses shows the real value at once. A value that
+    reads the backend state too is still held for it.
+    """
+    grid = rx.client_state(False, name="grid")
+    client = rx.ui.toggle("Grid", pressed=grid.value, on_pressed_change=grid.set)
+    mixed = rx.ui.toggle(
+        "Grid",
+        pressed=rx.cond(ToggleState.pinned, grid.value, False),
+        on_pressed_change=grid.set,
+    )
+    rendered_client, rendered_mixed = client.render(), mixed.render()
+    assert (rendered_client["name"], rendered_mixed["name"]) == (
+        "UISDKToggle",
+        "ReflexUIScoped",
+    )
+    assert [prop for prop in rendered_client["props"] if prop.startswith("rx")] == []
+    assert [prop for prop in rendered_mixed["props"] if prop.startswith("rx")] == [
+        "rxAs:UISDKToggle",
+        'rxChange:"onPressedChange"',
+        'rxValue:"pressed"',
+    ]
