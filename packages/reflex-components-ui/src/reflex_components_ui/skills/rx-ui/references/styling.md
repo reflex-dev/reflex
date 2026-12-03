@@ -142,6 +142,53 @@ property the element sets. A prop bound to state, `variant=State.kind`,
 compiles every value it can take. A whole `style=State.style_dict` becomes an
 inline style without conditions or breakpoints: avoid it.
 
+## 7. A custom brand
+
+When the design has a brand color, fonts and a look of its own, set them once
+on the theme of the app in `rxconfig.py`, not on each component. A brand
+blue, IBM Plex, square corners and flat surfaces:
+
+```python
+config = rx.Config(
+    app_name="brand",
+    plugins=[
+        rx.plugins.UIPlugin(
+            theme=rx.ui.Theme(
+                accent_color="#0f62fe",
+                gray_color="auto",
+                background=("#ffffff", "#161616"),
+                fonts={
+                    "heading": "IBM Plex Sans",
+                    "body": "IBM Plex Sans",
+                    "code": "IBM Plex Mono",
+                },
+                radius="none",
+                shadows="none",
+                panel_background="solid",
+            ),
+        ),
+    ],
+)
+```
+
+- `accent_color` and `gray_color` take any opaque CSS color: hex, a named
+  color, `rgb()`, `hsl()`, `oklch()`. rx.ui makes the twelve steps from it
+  while the app compiles, for light and dark: the color is step 9,
+  `tokens.accent[9]`, and `tokens.accent.contrast` is the text that reads on
+  it. `gray_color="auto"` picks the gray closest to the accent.
+- `background` is the page: one color, or `(light, dark)`.
+- `fonts` names the families of `"body"`, `"heading"` and `"code"`. It only
+  names them: load the fonts too, with
+  `rx.App(stylesheets=["https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap"])`.
+- `radius="none"` squares every corner, `shadows="none"` flattens every
+  surface, and `panel_background="solid"` makes cards and popups opaque.
+- `tokens={"--space-4": "20px"}` sets any custom property, after the rest.
+  Reach for it last.
+
+Then build with props and tokens as usual. Don't set colors, fonts, corners or
+shadows on components to get the brand: the theme already gives every
+component, and every `tokens.*` value, the brand.
+
 ## What raises an error
 
 - Lengths without a unit: `gap="3"`, `width="100"`. Use `spacing="3"`, a token
