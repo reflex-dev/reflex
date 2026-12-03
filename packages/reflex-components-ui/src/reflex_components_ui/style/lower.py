@@ -42,7 +42,7 @@ from reflex_base.utils import format
 from reflex_base.utils.exceptions import ReflexError
 from reflex_base.vars.base import LiteralVar, Var
 
-from reflex_components_ui._radix_tokens import VAR_GROUPS
+from reflex_components_ui._radix_tokens import STEP_MODULES, VAR_GROUPS
 from reflex_components_ui.constants import WEB_DIR
 from reflex_components_ui.style._css_props import (
     CSS_PROPS,
@@ -151,8 +151,10 @@ class StyleError(ReflexError, ValueError):
 # ``--radius-factor`` are different groups and a dozen first words are
 # typography. A custom property that is not in the generated list, such as one
 # an app defines, imports nothing.
+# A step of a color scale is read from a module of its own, so that a page
+# declares the steps it reads, not the whole scale a theme maps.
 VAR_MODULES: dict[str, str] = {
-    name: f"$/{WEB_DIR}/{module}"
+    name: f"$/{WEB_DIR}/{STEP_MODULES.get(name, module)}"
     for module, names in VAR_GROUPS.values()
     for name in names
 }

@@ -954,7 +954,7 @@ def UIComponentsApp(radix: bool = False):
     from reflex_components_ui import _radix_tokens
     from reflex_components_ui.base import UIComponent
     from reflex_components_ui.event import ChangeDetails
-    from reflex_components_ui.style import ComponentStyles
+    from reflex_components_ui.style import ComponentStyles, unchecked
 
     import reflex as rx
 
@@ -1109,8 +1109,17 @@ def UIComponentsApp(radix: bool = False):
                 themes.append(
                     rx.theme(id=f"radix-{index}", custom_attrs=label, **options)
                 )
-        # The tokens no theme defines are on a page through what uses them.
-        uses = rx.ui.box(cursor=tokens.cursor.button, color=tokens.white.a[1])
+        # The tokens no theme defines are on a page through what uses them: a
+        # step of a color scale is declared by a style that reads it.
+        uses = rx.ui.box(
+            style=unchecked({
+                "cursor": tokens.cursor.button,
+                **{
+                    f"--white-probe-{step}": tokens.white.a[step]  # pyright: ignore[reportArgumentType]
+                    for step in range(1, 13)
+                },
+            })
+        )
         return rx.el.main(*themes, uses)
 
     def buttons():

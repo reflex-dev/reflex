@@ -6,7 +6,7 @@ from typing import Any, get_args
 
 import pytest
 from reflex_components_ui import tokens
-from reflex_components_ui._radix_tokens import VAR_GROUPS
+from reflex_components_ui._radix_tokens import STEP_MODULES, VAR_GROUPS
 from reflex_components_ui.style.lower import Lowered, lower
 from reflex_components_ui.tokens import TokenError
 
@@ -108,8 +108,10 @@ def test_every_token_lowers_to_itself_and_imports_its_module():
     for module, names in VAR_GROUPS.values():
         for name in names:
             token = f"var({name})"
+            # A step of a color scale is a module of its own.
             assert lower("rx.ui.box", {"--probe": token}) == Lowered(
-                {"--probe": token}, (f"$/reflex-ui/{module}",)
+                {"--probe": token},
+                (f"$/reflex-ui/{STEP_MODULES.get(name, module)}",),
             ), name
             count += 1
     assert count == len(_every_token())

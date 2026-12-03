@@ -702,3 +702,14 @@ def test_debounced_control_keeps_the_inline_style_of_its_control(
 def test_text_field_not_bound_drops_the_props_of_a_wrapper(ui_plugin: UIPlugin):
     """Without a wrapper, the debounce props go nowhere, as in rx."""
     assert rx.ui.input(debounce_timeout=1000).render() == rx.ui.input().render()
+
+
+def test_the_invalid_state_declares_the_two_steps_of_red_it_reads(
+    ui_plugin: UIPlugin,
+):
+    """An input reads the border and the ring of an error from red: a page with one declares those two steps, not the scale."""
+    root: Any = rx.ui.input()
+    assert [module for module in root._emit().imports if "/colors/" in module] == [
+        "$/reflex-ui/colors/red/8.stylex.js",
+        "$/reflex-ui/colors/red/a8.stylex.js",
+    ]

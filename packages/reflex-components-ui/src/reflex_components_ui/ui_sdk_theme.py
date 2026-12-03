@@ -71,12 +71,12 @@ def scale(name: str) -> dict[str, str]:
     """
     # The pure gray is defined as the theme of the gray tokens, with no
     # scale of its own, and its contrast is white, as Radix Themes has it.
-    path = (
-        JS_SRC / "themes" / "gray" / "gray.js"
+    paths = (
+        [JS_SRC / "themes" / "gray" / "gray.js"]
         if name == "gray"
-        else JS_SRC / "colors" / f"{name}.stylex.js"
+        else sorted((JS_SRC / "colors" / name).glob("*.stylex.js"))
     )
-    source = path.read_text(encoding="utf-8")
+    source = "".join(path.read_text(encoding="utf-8") for path in paths)
     steps = {"contrast": "white"} if name == "gray" else {}
     return steps | {
         match["step"]: match["value"]
