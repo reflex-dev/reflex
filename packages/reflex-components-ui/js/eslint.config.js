@@ -117,8 +117,8 @@ export default [
     languageOptions: { globals: globals.node },
   },
   {
-    // A test that mounts components in jsdom.
-    files: ["tests/scoped-id-bound.test.js"],
+    // The tests that mount components in jsdom.
+    files: ["tests/scoped-id-bound.test.js", "tests/color-scheme.test.js"],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   {

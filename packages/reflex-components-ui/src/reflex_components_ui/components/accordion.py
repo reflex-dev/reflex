@@ -16,6 +16,7 @@ from reflex_base.event import EventHandler
 from reflex_base.vars.base import LiteralVar, Var, VarData
 from reflex_components_lucide.icon import Icon
 
+from reflex_components_ui._ui_sdk_parts import AccordionVars
 from reflex_components_ui.base import own_scope, scope_ids
 from reflex_components_ui.components._group import choose, descendants, literal
 from reflex_components_ui.components._sdk import SDKPart, entry
@@ -620,6 +621,9 @@ class AccordionContent(AccordionPart):
 
 class Accordion(ComponentNamespace):
     """Accordion component."""
+
+    # The CSS variables UI SDK sets on the parts, as values of a style.
+    vars = AccordionVars
 
     content = staticmethod(AccordionContent.create)
     header = staticmethod(AccordionHeader.create)

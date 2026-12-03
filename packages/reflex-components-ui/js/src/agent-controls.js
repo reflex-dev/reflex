@@ -18,6 +18,8 @@ import { definePrimitive, labelOf } from "@ui-sdk/core";
 import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import { useEffect } from "react";
 
+import { KEPT_FOR } from "./scoped-id.js";
+
 // What an event an agent's step dispatches carries, for the handler.
 export const SOURCE = "reflexUISource";
 
@@ -250,21 +252,24 @@ const text = (name) =>
     }),
   });
 
-// How long a step waits for the page to show a change it made.
-const SHOWN_WITHIN = 2000;
+// How often a step looks whether the page shows a change it made: a timer,
+// which runs in a tab that is hidden, where animation frames do not.
+const LOOK_EVERY = 25;
 
 /**
- * Wait until the page shows something, or for a while.
+ * Wait until the page shows something, for as long as a bound control shows
+ * a value it reported without the state answering.
  *
  * @param {() => boolean} done Whether it does.
- * @returns {Promise<void>} When it does, or the time is up.
+ * @returns {Promise<boolean>} Whether it did in time.
  */
 function shown(done) {
-  const until = Date.now() + SHOWN_WITHIN;
+  const until = Date.now() + KEPT_FOR;
   return new Promise((resolve) => {
     const check = () => {
-      if (done() || Date.now() > until) resolve();
-      else requestAnimationFrame(check);
+      if (done()) resolve(true);
+      else if (Date.now() > until) resolve(false);
+      else setTimeout(check, LOOK_EVERY);
     };
     check();
   });
@@ -326,6 +331,7 @@ const several = (name) =>
        *
        * @param {string[] | string} values The values to check.
        * @returns {Promise<void>} When the page shows every one.
+       * @throws {Error} If the page does not show one in time.
        */
       async setValue(values) {
         const wanted = (Array.isArray(values) ? values : [values]).map(String);
@@ -333,7 +339,12 @@ const several = (name) =>
           const on = wanted.includes(box.value) || wanted.includes(box.label);
           if (box.el.disabled || box.el.checked === on) continue;
           press(box.el);
-          await shown(() => box.el.checked === on);
+          // The next press reads the page, which would lose this one.
+          if (!(await shown(() => box.el.checked === on))) {
+            throw new Error(
+              `The page did not show "${box.label}" ${on ? "checked" : "unchecked"}.`,
+            );
+          }
         }
       },
     }),

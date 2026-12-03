@@ -17,7 +17,26 @@ def LooksApp(look: str):
     Args:
         look: The look of the app.
     """
+    from reflex_base.vars.base import Var
+    from reflex_base.vars.function import FunctionStringVar
+    from reflex_components_ui.color_scheme import COLOR_SCHEME
+
     import reflex as rx
+
+    class Preferences(rx.ui.SDKComponent):
+        """UI SDK's preferences, which put the color scheme on the page."""
+
+        library = rx.ui.SDKComponent.entry("preferences")
+        tag = "Preferences"
+
+        preferences: rx.Var[list]
+
+    class LooksState(rx.State):
+        name: rx.Field[str] = rx.field("")
+
+        @rx.event
+        def set_name(self, value: str):
+            self.name = value
 
     def index():
         return rx.el.main(
@@ -31,6 +50,43 @@ def LooksApp(look: str):
                 id="view",
             ),
             rx.ui.badge("New", id="new"),
+            # Bound to state, a text control is rendered by the wrapper that
+            # keeps what is typed.
+            rx.ui.input(
+                value=LooksState.name, on_change=LooksState.set_name, id="bound"
+            ),
+            rx.ui.text_area(
+                value=LooksState.name, on_change=LooksState.set_name, id="notes"
+            ),
+            rx.ui.progress(value=40, id="progress"),
+            rx.ui.card("Plan", id="plan"),
+            rx.ui.box(
+                rx.ui.button("Saved", id="saved", disabled=True),
+                slots={
+                    "button": {
+                        "background_color": {
+                            "default": "rgb(1, 2, 3)",
+                            "[data-disabled]": "rgb(4, 5, 6)",
+                        }
+                    }
+                },
+            ),
+            Preferences.create(
+                rx.el.button("Toggle", on_click=rx.toggle_color_mode, id="toggle-mode"),
+                rx.el.button(
+                    "Dark scheme",
+                    # The scheme's own `set`, as UI SDK's code calls it.
+                    on_click=FunctionStringVar.create(
+                        f"() => {COLOR_SCHEME!s}.set('dark')",
+                        _var_data=COLOR_SCHEME._get_all_var_data(),
+                    ),
+                    id="dark-scheme",
+                ),
+                preferences=Var(
+                    f"[{COLOR_SCHEME!s}]", _var_data=COLOR_SCHEME._get_all_var_data()
+                ),
+            ),
+            rx.el.span(rx.color_mode, id="color-mode"),
             rx.el.span("ready", id="ready"),
         )
 
@@ -39,7 +95,13 @@ def LooksApp(look: str):
 
     config = rx.config.get_config()
     config.plugins = [
-        rx.plugins.UIPlugin(theme=rx.ui.Theme(look=look, accent_color="indigo"))  # pyright: ignore[reportArgumentType]
+        rx.plugins.UIPlugin(  # pyright: ignore[reportPrivateImportUsage]
+            theme=rx.ui.Theme(
+                look=look,  # pyright: ignore[reportArgumentType]
+                accent_color="indigo",
+                slots={"card": {"padding_left": "21px"}},
+            )
+        )
     ]
 
 
@@ -151,3 +213,98 @@ def test_no_look_leaves_the_components_to_the_app(no_look_app: AppHarness, page:
         page.locator(f"#{id_}").get_attribute("data-slot") for id_ in ("save", "new")
     ] == ["button", "badge"]
     assert page.evaluate(NAMES_A_SCALE) is False
+
+
+def _assert_slots_styled(harness: AppHarness, page: Page):
+    """Check that the slots of the app's theme and of a box style the elements of the page.
+
+    Args:
+        harness: The running app.
+        page: The browser page.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url)
+    expect(page.locator("#ready")).to_have_text("ready")
+    styles = page.evaluate(LOOK, ["#plan", "#saved"])
+    assert (styles["#plan"][3], styles["#saved"][0]) == ("21px", "rgb(4, 5, 6)")
+
+
+def test_slots_style_the_elements_of_a_page_under_ui_sdks_look(
+    ui_sdk_app: AppHarness, page: Page
+):
+    """The theme of the app styles every card over UI SDK's look, and a box the buttons inside it, in the state each is in."""
+    _assert_slots_styled(ui_sdk_app, page)
+
+
+def test_slots_style_the_elements_of_a_page_under_no_look(
+    no_look_app: AppHarness, page: Page
+):
+    """The same styles, with no look under them."""
+    _assert_slots_styled(no_look_app, page)
+
+
+def test_ui_sdks_color_scheme_is_reflexs_color_mode(ui_sdk_app: AppHarness, page: Page):
+    """The scheme on `data-color-scheme` follows the color mode, and setting the scheme sets the color mode, which Reflex saves."""
+    assert ui_sdk_app.frontend_url is not None
+    page.goto(ui_sdk_app.frontend_url)
+    expect(page.locator("#ready")).to_have_text("ready")
+    html = page.locator("html")
+    expect(page.locator("#color-mode")).to_have_text("system")
+    expect(html).to_have_attribute("data-color-scheme", "system")
+    page.locator("#toggle-mode").click()
+    expect(page.locator("#color-mode")).to_have_text("dark")
+    expect(html).to_have_attribute("data-color-scheme", "dark")
+    page.locator("#toggle-mode").click()
+    expect(html).to_have_attribute("data-color-scheme", "light")
+    page.locator("#dark-scheme").click()
+    expect(page.locator("#color-mode")).to_have_text("dark")
+    expect(html).to_have_attribute("data-color-scheme", "dark")
+    expect(html).to_have_class("dark")
+    assert page.evaluate("localStorage.getItem('theme')") == "dark"
+    page.reload()
+    expect(page.locator("#ready")).to_have_text("ready")
+    expect(html).to_have_attribute("data-color-scheme", "dark")
+    expect(page.locator("#color-mode")).to_have_text("dark")
+
+
+# What a bound text control and a progress bar compute to: the border of
+# the input and of the text area, and how far the indicator is scaled.
+CONTROLS = """() => {
+  const style = (selector) => getComputedStyle(document.querySelector(selector));
+  return {
+    input: [document.querySelector("#bound").dataset.slot, style("#bound").borderTopWidth],
+    notes: [document.querySelector("#notes").dataset.slot, style("#notes").borderTopWidth],
+    indicator: style("#progress > *").transform,
+  };
+}"""
+
+
+def test_ui_sdks_look_draws_bound_text_controls_and_progress(
+    ui_sdk_app: AppHarness, page: Page
+):
+    """A text control bound to state says its slot, so the group draws the border, not the input; the indicator of a progress bar is as wide as its value."""
+    assert ui_sdk_app.frontend_url is not None
+    page.goto(ui_sdk_app.frontend_url)
+    expect(page.locator("#ready")).to_have_text("ready")
+    assert page.evaluate(CONTROLS) == {
+        "input": ["input", "0px"],
+        "notes": ["textarea", "1px"],
+        "indicator": "matrix(0.4, 0, 0, 1, 0, 0)",
+    }
+    # The track is the muted gray, the indicator the primary.
+    assert page.evaluate(LOOK, ["#progress", "#progress > *"]) == {
+        "#progress": ["rgb(240, 240, 243)", "0px", "solid", "0px"],
+        "#progress > *": ["rgb(62, 99, 221)", "0px", "solid", "0px"],
+    }
+
+
+def test_no_look_keeps_what_progress_does(no_look_app: AppHarness, page: Page):
+    """With no look at all, the indicator still shows the value."""
+    assert no_look_app.frontend_url is not None
+    page.goto(no_look_app.frontend_url)
+    expect(page.locator("#ready")).to_have_text("ready")
+    assert page.evaluate(CONTROLS) == {
+        "input": ["input", "0px"],
+        "notes": ["textarea", "0px"],
+        "indicator": "matrix(0.4, 0, 0, 1, 0, 0)",
+    }

@@ -15,6 +15,7 @@ from reflex_base.components.component import (
     BaseComponent,
     Component,
     ComponentNamespace,
+    field,
 )
 from reflex_base.components.dynamic import is_rendering_dynamic_component
 from reflex_base.components.tags import CommonTag
@@ -25,12 +26,16 @@ from reflex_base.utils import format
 from reflex_base.utils.exceptions import ConfigError
 from reflex_base.utils.imports import ImportDict, ImportVar, ParsedImportDict
 from reflex_base.vars.base import LiteralVar, Var, VarData
-from reflex_base.vars.sequence import LiteralStringVar
+from reflex_base.vars.object import ObjectVar
+from reflex_base.vars.sequence import ArrayVar, LiteralStringVar
+from reflex_components_core.base.bare import Bare
 from reflex_components_core.base.fragment import Fragment
 from reflex_components_core.core.cond import Cond
 from reflex_components_core.core.foreach import Foreach
 
-from reflex_components_ui.constants import WEB_DIR
+from reflex_components_ui._ui_sdk_parts import SDK_PARTS
+from reflex_components_ui.constants import UI_SDK_REACT, WEB_DIR
+from reflex_components_ui.event import value_only
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.props import literal_value
 from reflex_components_ui.style import (
@@ -43,7 +48,13 @@ from reflex_components_ui.style import (
 from reflex_components_ui.style.emit import Emitted, emit, inline
 from reflex_components_ui.style.lower import EMPTY, suggest
 from reflex_components_ui.style.merge import over, spread
-from reflex_components_ui.themes import ThemeStyles, color_scheme_styles, radius_styles
+from reflex_components_ui.themes import (
+    Theme,
+    ThemeStyles,
+    check_option,
+    color_scheme_styles,
+    radius_styles,
+)
 from reflex_components_ui.ui_sdk_theme import theme_tokens
 
 MISSING_PLUGIN_ERROR = (
@@ -307,6 +318,11 @@ class UIComponent(Component):
     # layout of a flex: it applies under every look.
     _look_free: ClassVar[bool] = False
 
+    # What the element does whatever its look, under another look than
+    # Radix's, whose table has it already: such as an indicator as wide as
+    # the value of a progress bar. The table of the look goes over it.
+    _structure: ClassVar[ComponentStyles | None] = None
+
     # The `data-slot` UI SDK's stylesheet and an app's own styles select the
     # element by, under a look other than Radix's. A part of UI SDK says its
     # own.
@@ -343,12 +359,22 @@ class UIComponent(Component):
     # kind, which an agent reads and changes. See `agent-controls.js`.
     _agent_control: ClassVar[str | None] = None
 
+    slots: Var[Mapping[str, Any]] = field(
+        is_javascript_property=False,
+        doc=(
+            "The style of the elements inside this one, by their slot, such as "
+            '{"select-item": {"background_color": {"[data-highlighted]": "teal"}}}: '
+            "over the style the app gives a slot, under an element's own."
+        ),
+    )
+
     # How the stubs type the style: the properties and keywords of CSS.
     _pyi_overwrite_types: ClassVar[dict[str, str]] = {
         "style": (
             "Sequence[StyleProps] | StyleProps | Var[Mapping[str, Any]] "
             "| Breakpoints | None"
         ),
+        "slots": "Mapping[str, StyleProps] | None",
     }
     _pyi_imports: ClassVar[dict[str, list[str]]] = {
         "reflex_components_ui.event": ["ChangeDetails"],
@@ -482,10 +508,20 @@ class UIComponent(Component):
         # owns a scope: see `scope_ids`.
         self._scoped_ids: dict[str, str] = {}
         self._owns_scope = False
+        # The styles the slot of the element takes from `slots` of elements
+        # around it, the outermost first: see `_style_slots`.
+        self._from_slots: list[Mapping[str, Any]] = []
+        self._slot_key = type(self)._slot_name()
+        slots = kwargs.pop("slots", None)
         fields = self.get_fields()
         triggers = self.get_event_triggers()
         layout_props, _ = self._style_props()
         self._check_literals(kwargs)
+        # A handler whose parameter after the value is its own, with a
+        # default, is given the value of a change without its details.
+        for key, given in kwargs.items():
+            if hasattr(triggers.get(key), "sends_details"):
+                kwargs[key] = value_only(given)
         written: list[Mapping[str, Any]] = []
         inline = None
         style = kwargs.pop("style", None)
@@ -524,33 +560,37 @@ class UIComponent(Component):
             if layout_props
             else None
         )
+        # The theme of the app, read once: its look, and the styles it gives
+        # the element's slot.
+        self._theme = _app_theme()
+        look = self._app_look = "radix" if self._theme is None else self._theme.look
+        name = self._display_name()
         # Before the props are checked against their types: the error of an
-        # unknown color lists the accent colors and suggests the closest.
+        # unknown color lists the accent colors and suggests the closest. The
+        # same for a radius of its own.
         color_scheme = self._given_or_default("color_scheme", kwargs)
-        self._accent = (
-            None
-            if color_scheme is None
-            else color_scheme_styles(self._display_name(), color_scheme)
-        )
-        # The same for a radius of its own.
         radius = self._given_or_default("radius", kwargs) if self._own_radius else None
-        self._radius = (
-            None if radius is None else radius_styles(self._display_name(), radius)
-        )
-        look = current_look()
-        if look != "radix":
+        self._accent = self._radius = None
+        if look == "radix":
+            if color_scheme is not None:
+                self._accent = color_scheme_styles(name, color_scheme)
+            if radius is not None:
+                self._radius = radius_styles(name, radius)
+        else:
             # No theme of Radix Themes, whose scales another look does not
             # load: under UI SDK's look the element sets UI SDK's tokens of
             # its accent and its radius, under its own styles.
-            if look == "ui-sdk" and (self._accent or self._radius) is not None:
-                self._styles.insert(
-                    0,
-                    theme_tokens(
-                        accent_color=color_scheme if self._accent else None,
-                        radius=radius if self._radius else None,
-                    ),
-                )
-            self._accent = self._radius = None
+            if color_scheme is not None:
+                check_option(name, "color_scheme", color_scheme, "accent_color")
+            if radius is not None:
+                check_option(name, "radius", radius)
+            if look == "ui-sdk":
+                if color_scheme is not None or radius is not None:
+                    self._styles.insert(
+                        0, theme_tokens(accent_color=color_scheme, radius=radius)
+                    )
+                if (tokens := self._ui_sdk_tokens(kwargs)) is not None:
+                    self._styles.insert(0, tokens)
         # Whether a parent with `as_child` renders as this element, and
         # whether this element renders as its only child.
         self._slotted = False
@@ -567,6 +607,8 @@ class UIComponent(Component):
         if "as_child" in fields:
             self._set_slot()
         self._merge_styles()
+        if slots is not None:
+            self._style_slots(check_slots(self._display_name(), slots))
 
     def _set_tag(self) -> None:
         """Render the element the ``as_`` prop names."""
@@ -643,12 +685,17 @@ class UIComponent(Component):
         """Merge the style table with the styles of this element.
 
         The styles apply in this order: the table, the layout props, the
-        styles of the app for the component, then the element's own.
+        styles of the app for the component, the styles of the element's
+        slot, the app theme's then those of the elements around it, and the
+        element's own.
         """
         cls = type(self)
         name = cls._display_name()
         _, variants = cls._style_props()
         styles = self._styles
+        slotted = self._slot_styles_given()
+        if slotted:
+            styles = [*slotted, *styles]
         if self.style:
             styles = [self.style, *styles]
         props = None
@@ -658,13 +705,80 @@ class UIComponent(Component):
                 # A style table reads whether the element has an accent of
                 # its own, not which one: the tokens resolve against it.
                 props["color_scheme"] = "true"
-        table = cls.styles if cls._look_free else look_table(cls, current_look())
+        table = cls.styles if cls._look_free else look_table(cls, self._app_look)
         merged = self._merged = merge(name, table, props, styles or None, self._layout)
         # A compile gives a copy of the component its styles of the app and
         # of `add_style` by assigning `style`: the merge follows it.
         self._merged_for = self.style
         if merged.parts:
-            _bind_parts(self.children, merged.parts, name)
+            _bind_parts(self.children, merged.parts, name, self._slot_key)
+
+    def _ui_sdk_tokens(self, props: Mapping[str, Any]) -> Mapping[str, Any] | None:
+        """Get the tokens of UI SDK an element sets of its options, under UI SDK's look.
+
+        Args:
+            props: The props the element is created with.
+
+        Returns:
+            None: an element sets the tokens of its color and radius alone. A
+            theme sets those of each option it is given.
+        """
+        return None
+
+    @classmethod
+    @functools.cache
+    def _slot_name(cls) -> str | None:
+        """Get the slot the element is styled by from ``slots``.
+
+        Returns:
+            The `data-slot` UI SDK or its look gives the element, else the
+            name an app creates it by, in kebab case, as ``data-list-item``
+            for ``rx.ui.data_list.item``; None for an element an app does
+            not create by name, such as a part, which its component names.
+        """
+        if cls._ui_slot is not None:
+            return cls._ui_slot
+        fields = cls.get_fields()
+        library = fields["library"].default_value()
+        if library is not None and library.startswith(UI_SDK_REACT):
+            part = SDK_PARTS.get(fields["tag"].default_value())
+            if part is not None and part[0] is not None:
+                return part[0]
+        name = _public_names().get(cls)
+        if name is None:
+            return None
+        return name.removeprefix("rx.ui.").replace(".", "-").replace("_", "-")
+
+    def _slot_styles_given(self) -> list[Mapping[str, Any]]:
+        """Get the styles the slot of the element is given.
+
+        Returns:
+            The style the app's theme gives it, then those of the elements
+            around it, the nearest last.
+        """
+        name = self._slot_key
+        if name is None:
+            return self._from_slots
+        app = app_slots(self._theme).get(name)
+        return self._from_slots if app is None else [app, *self._from_slots]
+
+    def _style_slots(self, slots: Mapping[str, Mapping[str, Any]]) -> None:
+        """Give the elements inside this one the styles of their slots.
+
+        The elements are created before the one around them, so the styles
+        of an element further out go under the ones already given.
+
+        Args:
+            slots: The style of each slot, checked.
+        """
+        for component in _inside(self):
+            if (
+                isinstance(component, UIComponent)
+                and component._slot_key is not None
+                and (style := slots.get(component._slot_key)) is not None
+            ):
+                component._from_slots.insert(0, style)
+                component._merge_styles()
 
     def _add_style_recursive(self, style: Any, theme: Component | None = None):
         """Add the styles of the app to the component and its children.
@@ -853,7 +967,7 @@ class UIComponent(Component):
             style in code that never reaches the build.
         """
         tag = self._render_styled(props)
-        if current_look() != "radix":
+        if self._app_look != "radix":
             tag = tag.add_props(**self._look_attributes())
         bound = self._bound()
         control = self._agent()
@@ -908,10 +1022,14 @@ class UIComponent(Component):
         for prop, attribute in _LOOK_ATTRIBUTES.items():
             if prop not in variants:
                 continue
-            value = getattr(self, prop, None)
+            value = literal_value(getattr(self, prop, None))
             if value is None:
                 value = defaults.get(prop)
-            if value is not None:
+            # One value, known or bound to state: a value for each breakpoint
+            # is no attribute a stylesheet could select.
+            if isinstance(value, str) or (
+                isinstance(value, Var) and not isinstance(value, (ObjectVar, ArrayVar))
+            ):
                 attributes[attribute] = value
         return attributes
 
@@ -1053,6 +1171,8 @@ class Part(UIComponent):
         """Wait for the component the part belongs to, which has its styles."""
         self._merged = getattr(self, "_merged", None)
         self._merged_for = self.style
+        # The styles of the part with those of its slot, made when asked.
+        self._with_slots_for: tuple[Merged, int] | None = None
 
     def _element_styles(self) -> Merged:
         """Get the styles the component of the part has for it.
@@ -1070,7 +1190,15 @@ class Part(UIComponent):
                 "its component, or of another part of it."
             )
             raise StyleError(msg)
-        return self._merged
+        given = self._slot_styles_given()
+        if not given:
+            return self._merged
+        if self._with_slots_for != (self._merged, len(given)):
+            self._with_slots_for = (self._merged, len(given))
+            self._with_slots = over(
+                self._merged, merge(self._display_name(), _NO_TABLE, None, given)
+            )
+        return self._with_slots
 
 
 # The props a stylesheet of another look than Radix's selects an element by.
@@ -1080,6 +1208,19 @@ _LOOK_ATTRIBUTES = {
     "color_scheme": "data-accent-color",
 }
 
+# The attributes an element says them in, with its slot.
+LOOK_ATTRIBUTES = frozenset(("data-slot", *_LOOK_ATTRIBUTES.values()))
+
+
+def _app_theme() -> Theme | None:
+    """Get the theme of the app.
+
+    Returns:
+        The theme of the plugin, or None before an app is configured.
+    """
+    plugin = get_plugin(UIPlugin)
+    return None if plugin is None else plugin.theme
+
 
 def current_look() -> str:
     """Get the look of the app's components.
@@ -1087,8 +1228,164 @@ def current_look() -> str:
     Returns:
         The look of the app's theme, or Radix's before an app is configured.
     """
-    plugin = get_plugin(UIPlugin)
-    return "radix" if plugin is None else plugin.theme.look
+    theme = _app_theme()
+    return "radix" if theme is None else theme.look
+
+
+# A style table with nothing in it, for the style a part's slot is given.
+_NO_TABLE: ComponentStyles = {}
+
+# No style for any slot.
+_NO_SLOTS: Mapping[str, Mapping[str, Any]] = types.MappingProxyType({})
+
+# The slots of the theme of the app, once checked, and the theme.
+_app_slots: tuple[Theme | None, Mapping[str, Mapping[str, Any]]] = (None, _NO_SLOTS)
+
+
+def app_slots(theme: Theme | None) -> Mapping[str, Mapping[str, Any]]:
+    """Get the style the theme of the app gives each slot.
+
+    The slots are checked the first time a component asks, rather than
+    where the theme is created: that is the configuration of the app, which
+    is read before its components are imported.
+
+    Args:
+        theme: The theme of the app.
+
+    Returns:
+        The style of each slot, checked.
+    """
+    global _app_slots
+    if theme is None or not theme.slots:
+        return _NO_SLOTS
+    if _app_slots[0] is not theme:
+        _app_slots = (theme, check_slots("rx.ui.Theme", theme.slots))
+    return _app_slots[1]
+
+
+def part_slot(slot: str, part: str) -> str:
+    """Name the slot of a part of a component.
+
+    Args:
+        slot: The slot of the component.
+        part: The name of the part in its style table.
+
+    Returns:
+        The slot of the part, such as ``slider-thumb``.
+    """
+    return f"{slot}-{part.replace('_', '-')}"
+
+
+@functools.cache
+def known_slots() -> frozenset[str]:
+    """Get the slot of every element of rx.ui, its parts included.
+
+    Returns:
+        The slots, of the components defined so far.
+    """
+    # Every component of rx.ui, which an app may not have imported.
+    _public_names()
+    slots = set()
+    classes: list[type[UIComponent]] = [UIComponent]
+    while classes:
+        cls = classes.pop()
+        classes.extend(cls.__subclasses__())
+        slot = cls._slot_name()
+        if slot is None:
+            continue
+        slots.add(slot)
+        for table in (cls.styles, cls.ui_sdk_styles or _NO_TABLE):
+            slots.update(part_slot(slot, part) for part in table.get("parts", ()))
+    return frozenset(slots)
+
+
+@functools.cache
+def _slots_by_name() -> dict[str, tuple[str, str]]:
+    """Find the components whose slot is not the name an app creates them by.
+
+    Returns:
+        The component and its slot, by its name in kebab case, such as
+        ``rx.ui.tabs.trigger`` and ``tabs-tab`` for ``tabs-trigger``.
+    """
+    found = {}
+    for cls, public in _public_names().items():
+        if not issubclass(cls, UIComponent):
+            continue
+        slot = cls._slot_name()
+        named = public.removeprefix("rx.ui.").replace(".", "-").replace("_", "-")
+        if slot is not None and slot != named:
+            found[named] = (public, slot)
+    return found
+
+
+def check_slots(name: str, slots: Any) -> Mapping[str, Mapping[str, Any]]:
+    """Check the style an element or a theme gives each slot.
+
+    Args:
+        name: What the slots were given to, which starts an error message.
+        slots: The slots, as given.
+
+    Returns:
+        The slots.
+
+    Raises:
+        StyleError: If they are not a dict from a slot of rx.ui to a dict of
+            styles that compiles.
+    """
+    if not isinstance(slots, Mapping):
+        msg = (
+            f"{name}: slots must be a dict from the slot of an element to its "
+            f"style, not {type(slots).__name__}."
+        )
+        raise StyleError(msg)
+    for slot, style in slots.items():
+        if slot not in known_slots():
+            # A component defined since the slots were last listed.
+            known_slots.cache_clear()
+            if slot not in known_slots():
+                named = _slots_by_name().get(slot)
+                hint = (
+                    f' {named[0]} has the slot "{named[1]}".'
+                    if named is not None
+                    else suggest(slot, known_slots())
+                )
+                msg = f'{name}: no element has the slot "{slot}".{hint}'
+                raise StyleError(msg)
+        if not isinstance(style, Mapping):
+            msg = (
+                f'{name}: the style of the slot "{slot}" must be a dict of '
+                f"styles, not {type(style).__name__}."
+            )
+            raise StyleError(msg)
+        merge(f'{name}: the slot "{slot}"', _NO_TABLE, None, style)
+    return slots
+
+
+def _inside(component: Component) -> Iterator[Component]:
+    """Find the components rendered inside one, at any depth.
+
+    Args:
+        component: The component.
+
+    Yields:
+        Each component once: the children, those in props and those a Var
+        of the contents carries.
+    """
+    seen = {id(component)}
+    stack = [component]
+    while stack:
+        current = stack.pop()
+        nested: list[BaseComponent] = [
+            *current.children,
+            *current._get_components_in_props(),
+        ]
+        if isinstance(current, Bare):
+            nested.extend(current._contents_components())
+        for child in nested:
+            if isinstance(child, Component) and id(child) not in seen:
+                seen.add(id(child))
+                stack.append(child)
+                yield child
 
 
 @functools.cache
@@ -1112,6 +1409,8 @@ def look_table(cls: type[UIComponent], look: str) -> ComponentStyles:
     own: ComponentStyles = (
         cls.ui_sdk_styles if look == "ui-sdk" and cls.ui_sdk_styles else {}
     )
+    if cls._structure is not None:
+        own = _join(cls._structure, own)
     parts = cls.styles.get("parts", {})
     if not parts:
         return own
@@ -1122,12 +1421,37 @@ def look_table(cls: type[UIComponent], look: str) -> ComponentStyles:
     }
 
 
+def _join(under: ComponentStyles, over: ComponentStyles) -> ComponentStyles:
+    """Lay the base and the parts of one table over those of another.
+
+    Args:
+        under: The table whose properties the other overrides.
+        over: The table that wins where both set a property.
+
+    Returns:
+        The table of both, with the variants of ``over``.
+    """
+    parts = dict(under.get("parts", {}))
+    for name, part in over.get("parts", {}).items():
+        parts[name] = _join(parts[name], part) if name in parts else part
+    joined: ComponentStyles = {
+        **over,
+        "base": {**under.get("base", {}), **over.get("base", {})},
+    }
+    if parts:
+        joined["parts"] = parts
+    return joined
+
+
 # What renders no element of its own, between a component and its parts.
 _NO_ELEMENT = (Fragment, Cond, Foreach)
 
 
 def _bind_parts(
-    children: Sequence[BaseComponent], parts: Mapping[str, Merged], name: str
+    children: Sequence[BaseComponent],
+    parts: Mapping[str, Merged],
+    name: str,
+    slot: str | None,
 ) -> None:
     """Give the parts among the children of a component their styles.
 
@@ -1135,6 +1459,7 @@ def _bind_parts(
         children: The children of the component, or of one of its parts.
         parts: The merged styles of each part of the component.
         name: The display name of the component, for error messages.
+        slot: The slot of the component, which a part's slot starts with.
 
     Raises:
         StyleError: If the style table has no such part.
@@ -1149,11 +1474,13 @@ def _bind_parts(
                 )
                 raise StyleError(msg)
             child._merged = merged
-            _bind_parts(child.children, parts, name)
+            if slot is not None:
+                child._slot_key = part_slot(slot, child._part)
+            _bind_parts(child.children, parts, name, slot)
         elif type(child) in _NO_ELEMENT:
             # A part that is only rendered under a condition, or once for
             # each item of a list.
-            _bind_parts(child.children, parts, name)
+            _bind_parts(child.children, parts, name, slot)
 
 
 def add_styles(tag: CommonTag, emitted: Emitted) -> CommonTag:

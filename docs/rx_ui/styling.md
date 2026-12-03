@@ -26,7 +26,9 @@ order, the last one winning a property:
 1. the component's base styles,
 2. the styles of its props (`variant`, `size`, `color_scheme`, ...),
 3. layout props such as `spacing`, `columns` and `direction`, where the component takes them,
-4. the keyword styles and `style` you pass.
+4. the style the app's theme gives the element's [slot](#slots),
+5. the styles of its slot given by the elements around it, the nearest last,
+6. the keyword styles and `style` you pass.
 
 Your style is always last, so it wins over the component's own. The merged
 style is emitted as a StyleX declaration in the module that renders the
@@ -99,6 +101,65 @@ rx.ui.box(
 
 A style that sets a property only under a condition keeps the earlier value
 everywhere else. One that sets it outright replaces the earlier conditions too.
+
+## Slots
+
+Every element of `rx.ui` has a slot: the `data-slot` UI SDK renders on it,
+such as `select-item` or `tabs-tab`, or else the name you create it by, in
+kebab case, such as `button` or `data-list-item`. An inner part is named after
+its component, such as `slider-thumb`. `slots` styles the elements inside a
+component by their slot, so a parent styles the parts it renders without a
+nested selector, each in the states it has:
+
+```python demo
+rx.ui.flex(
+    rx.ui.select(["Apple", "Grape", "Pear"], default_value="Apple"),
+    rx.ui.button("Order"),
+    gap="12px",
+    slots={
+        "select-content": {"min_width": rx.ui.select.vars.anchor_width},
+        "select-item": {
+            "background_color": {
+                "[data-highlighted]": rx.ui.tokens.accent[4],
+            },
+            "color": {"[data-highlighted]": rx.ui.tokens.accent[12]},
+        },
+        "button": {"border_radius": "999px"},
+    },
+)
+```
+
+Every `rx.ui` component takes `slots`: `rx.ui.theme`, to style part of a
+page, and the theme of the app, to style every page:
+
+```python
+# rxconfig.py
+rx.plugins.UIPlugin(
+    theme=rx.ui.Theme(slots={"card": {"box_shadow": "none"}}),
+)
+```
+
+A slot's style goes over the component's look and under the element's own
+style. The slots of an element nearer to it win over those further out, which
+win over the app's. A slot that no element has raises a `StyleError`, which
+names the slot of an element you named as you create it:
+
+```text
+StyleError: rx.ui.box: no element has the slot "tabs-trigger". rx.ui.tabs.trigger has the slot "tabs-tab".
+```
+
+The slots are applied while the page compiles, to the elements inside the
+component as you created them: an element passed to two components with
+`slots` takes the styles of both.
+
+### CSS Variables of UI SDK
+
+UI SDK sets CSS variables on the parts it places and measures, such as the
+width of the trigger a popup opens from. A component built on UI SDK names
+them under `vars`, as values of a style: `rx.ui.popover.vars.anchor_width` is
+`"var(--anchor-width)"`. They are the variables UI SDK documents for the
+component, such as `rx.ui.tabs.vars.active_tab_left` and
+`rx.ui.select.vars.available_height`.
 
 ## Responsive Values
 

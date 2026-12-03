@@ -18,7 +18,7 @@ from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.debounce import DebounceInput
 from reflex_components_core.el import elements
 
-from reflex_components_ui.base import SCOPED, UIComponent
+from reflex_components_ui.base import LOOK_ATTRIBUTES, SCOPED, UIComponent
 from reflex_components_ui.components._group import literal
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.event import with_native_details
@@ -125,7 +125,16 @@ class DebouncedControl(DebounceInput):
         control: UIComponent = self._control  # pyright: ignore[reportAttributeAccessIssue]
         rendered = control._render()
         props = rendered.props
-        tag = super()._render().add_props(class_name=props["className"])
+        tag = super()._render()
+        # Under another look than Radix's, a control may have no style at all,
+        # and says what a stylesheet selects it by.
+        if (class_name := props.get("className")) is not None:
+            tag = tag.add_props(class_name=class_name)
+        tag = tag.add_props(**{
+            name: value
+            for name, value in props.items()
+            if name in LOOK_ATTRIBUTES and name not in tag.props
+        })
         if (style := props.get("style")) is not None:
             tag = tag.add_props(style=style)
         if rendered.name == SCOPED:
@@ -232,16 +241,12 @@ class TextFieldRoot(UIComponent, elements.Input):
     list: Var[str] = field(doc="References a datalist for suggested options")
 
     on_change: EventHandler[with_native_details(input_event)] = field(
-        doc="Fired when the value of the textarea changes."
+        doc="Fired when the value of the input changes."
     )
 
-    on_focus: EventHandler[input_event] = field(
-        doc="Fired when the textarea is focused."
-    )
+    on_focus: EventHandler[input_event] = field(doc="Fired when the input is focused.")
 
-    on_blur: EventHandler[input_event] = field(
-        doc="Fired when the textarea is blurred."
-    )
+    on_blur: EventHandler[input_event] = field(doc="Fired when the input is blurred.")
 
     on_key_down: EventHandler[key_event] = field(
         doc="Fired when a key is pressed down."

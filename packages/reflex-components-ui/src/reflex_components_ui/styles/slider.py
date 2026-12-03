@@ -286,3 +286,17 @@ SLIDER: ComponentStyles = {
         },
     },
 }
+
+
+# What a slider does under every look, which a look's table draws: UI SDK
+# places a thumb in the box around the track, so the box of the control,
+# with the thumbs over it.
+STRUCTURE: ComponentStyles = {
+    "parts": {
+        "control": {"base": {"position": "relative"}},
+        "thumbs": {
+            "base": {"position": "absolute", "inset": "0", "pointer_events": "none"}
+        },
+        "thumb": {"base": {"pointer_events": "auto"}},
+    },
+}

@@ -104,6 +104,7 @@ def test_theme_defaults_are_the_ones_of_radix_but_for_the_accent():
         "appearance": "inherit",
         "has_background": True,
         "look": "radix",
+        "slots": {},
     }
     assert _radix_tokens.DEFAULTS["accent_color"] == "indigo"
 
@@ -112,6 +113,10 @@ def test_theme_is_a_frozen_value():
     theme = Theme(accent_color="indigo", radius="large")
     assert theme == Theme(radius="large", accent_color="indigo")
     assert hash(theme) == hash(Theme(radius="large", accent_color="indigo"))
+    # The style of the slots is a dict, which has no hash.
+    styled = Theme(radius="large", slots={"button": {"color": "red"}})
+    assert hash(styled) == hash(Theme(radius="large"))
+    assert styled != Theme(radius="large")
     with pytest.raises(dataclasses.FrozenInstanceError):
         theme.radius = "small"  # pyright: ignore [reportAttributeAccessIssue]
 

@@ -9,6 +9,12 @@ from reflex_components_ui.style import ComponentStyles, CompoundStyle, unchecked
 from reflex_components_ui.styles.popup import POPUP, placed
 from reflex_components_ui.tokens import Step9
 
+# The highlighted item of a menu, by its look: its background and its text.
+# A soft menu keeps the text's own color.
+HIGHLIGHT_SOLID = (tokens.accent[9], tokens.accent.contrast)
+HIGHLIGHT_SOFT = (tokens.accent.a[4], "currentColor")
+HIGHLIGHT_HIGH_CONTRAST = (tokens.accent[12], tokens.accent[1])
+
 # What the content of a menu hands its items, as Radix Themes names them.
 _PADDING = "--base-menu-content-padding"
 _INDENT = "--base-menu-item-padding-left"
@@ -248,18 +254,18 @@ def _item(highlighted: str, open_: str) -> ComponentStyles:
             "_variant": {
                 "solid": unchecked({
                     "background_color": {
-                        highlighted: tokens.accent[9],
+                        highlighted: HIGHLIGHT_SOLID[0],
                         open_beside: tokens.gray.a[3],
                     },
-                    "color": {highlighted: tokens.accent.contrast},
+                    "color": {highlighted: HIGHLIGHT_SOLID[1]},
                     _CHEVRON: {
                         "default": tokens.gray[12],
-                        highlighted: tokens.accent.contrast,
+                        highlighted: HIGHLIGHT_SOLID[1],
                     },
                 }),
                 "soft": unchecked({
                     "background_color": {
-                        highlighted: tokens.accent.a[4],
+                        highlighted: HIGHLIGHT_SOFT[0],
                         open_beside: tokens.accent.a[3],
                     },
                 }),
@@ -272,13 +278,13 @@ def _item(highlighted: str, open_: str) -> ComponentStyles:
                 "props": {"_variant": "solid", "_contrast": "true"},
                 "style": unchecked({
                     "background_color": {
-                        highlighted: tokens.accent[12],
+                        highlighted: HIGHLIGHT_HIGH_CONTRAST[0],
                         open_beside: tokens.gray.a[3],
                     },
-                    "color": {highlighted: tokens.accent[1]},
+                    "color": {highlighted: HIGHLIGHT_HIGH_CONTRAST[1]},
                     _CHEVRON: {
                         "default": tokens.gray[12],
-                        highlighted: tokens.accent[1],
+                        highlighted: HIGHLIGHT_HIGH_CONTRAST[1],
                     },
                 }),
             },

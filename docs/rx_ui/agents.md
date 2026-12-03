@@ -120,7 +120,11 @@ class State(rx.State):
             ...
 ```
 
-A handler that takes the value alone works as before. This applies to
+A handler that takes the value alone works as before, and so does one
+whose parameter after the value is its own, with a default, such as
+`def set_name(self, value: str, strip: bool = True)`: it keeps its default.
+The details go to a parameter after the value that has no default, or that
+is annotated `rx.ui.ChangeDetails`. This applies to
 `on_change` of a select, a slider and tabs, `on_value_change` of an accordion,
 `on_change` of a menu's checkbox item, `on_open_change` of the popups, and the
 handlers of the native controls below.

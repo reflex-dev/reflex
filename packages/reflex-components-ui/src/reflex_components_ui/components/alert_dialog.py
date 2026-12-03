@@ -14,6 +14,7 @@ from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.el import elements
 
+from reflex_components_ui._ui_sdk_parts import AlertDialogVars
 from reflex_components_ui.components._dialog import (
     DialogBackdropBase,
     DialogCloseBase,
@@ -188,6 +189,9 @@ class AlertDialogCancel(DialogCloseBase):
 
 class AlertDialog(ComponentNamespace):
     """AlertDialog components namespace."""
+
+    # The CSS variables UI SDK sets on the parts, as values of a style.
+    vars = AlertDialogVars
 
     root = staticmethod(AlertDialogRoot.create)
     trigger = staticmethod(AlertDialogTrigger.create)

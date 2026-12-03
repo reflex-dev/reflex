@@ -15,6 +15,7 @@ from reflex_base.event import EventHandler, passthrough_event_spec
 from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 
+from reflex_components_ui._ui_sdk_parts import TabsVars
 from reflex_components_ui.base import Part
 from reflex_components_ui.components._group import descendants
 from reflex_components_ui.components._sdk import SDKPart, entry
@@ -253,6 +254,9 @@ class TabsContent(TabsPart):
 
 class Tabs(ComponentNamespace):
     """Set of content sections to be displayed one at a time."""
+
+    # The CSS variables UI SDK sets on the parts, as values of a style.
+    vars = TabsVars
 
     root = __call__ = staticmethod(TabsRoot.create)
     list = staticmethod(TabsList.create)

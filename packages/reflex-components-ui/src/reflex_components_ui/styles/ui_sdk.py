@@ -239,16 +239,18 @@ SKELETON: ComponentStyles = {
     },
 }
 
-# UI SDK places a thumb in the box around the track: the box of the control,
-# with the thumbs over it.
-SLIDER: ComponentStyles = {
-    "parts": {
-        "control": {"base": {"position": "relative"}},
-        "thumbs": {
-            "base": {"position": "absolute", "inset": "0", "pointer_events": "none"}
-        },
-        "thumb": {"base": {"pointer_events": "auto"}},
+# A progress bar as UI SDK's track and indicator, which its stylesheet draws
+# for its own: rx.ui's bar is its track, not the grid of UI SDK's, around a
+# label and a value.
+PROGRESS: ComponentStyles = {
+    "base": {
+        "display": "block",
+        "min_width": "0",
+        "height": "0.5rem",
+        "border_radius": f"calc({_RADIUS} / 2)",
+        "background_color": _MUTED,
     },
+    "parts": {"indicator": {"base": {"background_color": _PRIMARY}}},
 }
 
 # The bold copy of a tab's text, which keeps its width under Radix's look.

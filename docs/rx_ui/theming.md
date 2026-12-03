@@ -40,6 +40,8 @@ config = rx.Config(
 | `appearance` | `"inherit"`, `"light"`, `"dark"` | `"inherit"`: the color mode of the app |
 | `panel_background` | `"solid"`, `"translucent"` | `"translucent"` |
 | `has_background` | `True`, `False` | `True` |
+| `look` | `"radix"`, `"ui-sdk"`, `"none"`: see [Looks](#looks) | `"radix"` |
+| `slots` | the style of each [slot](/docs/rx-ui/styling/#slots) on every page | `{}` |
 
 The options are typed as `Literal`s, so a type checker catches a value an
 option does not take. At runtime the app stops where `rxconfig.py` is loaded:
@@ -183,6 +185,12 @@ has the controls of `rx.color_mode`: `rx.ui.color_mode.icon`,
 `rx.ui.color_mode.button` and `rx.ui.color_mode.switch`. They are documented on
 the [Theme](/library/other/theme/ui/) page with `rx.ui.theme_panel`, a panel
 that edits the theme of the page while you design it.
+
+Under UI SDK's look, the components follow the color mode too: UI SDK's
+stylesheet and the tokens of the theme are written with `light-dark()`,
+which the color mode of the page chooses between. UI SDK's own color scheme,
+the `data-color-scheme` its preferences put on the page, is kept by the color
+mode: there is one choice of light or dark in the app, Reflex's.
 
 ## Tokens
 

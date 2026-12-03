@@ -178,6 +178,23 @@ def _option(value: Any, each: Mapping[str, Mapping[str, str]]) -> dict[str, Any]
     return dict(each[value])
 
 
+@functools.cache
+def _tables() -> dict[str, dict[str, dict[str, str]]]:
+    """Get the tokens of each value of each option, made once.
+
+    Returns:
+        The tokens of each value, by the option.
+    """
+    return {
+        "accent_color": {
+            accent: accent_tokens(accent) for accent in OPTIONS["accent_color"]
+        },
+        "gray_color": {gray: gray_tokens(gray) for gray in OPTIONS["gray_color"][1:]},
+        "radius": {key: {"--ui-radius": value} for key, value in RADII.items()},
+        "scaling": {key: scaling_tokens(key) for key in OPTIONS["scaling"]},
+    }
+
+
 def theme_tokens(
     accent_color: Any = None,
     gray_color: Any = None,
@@ -203,14 +220,11 @@ def theme_tokens(
     accent_color, gray_color, radius, scaling, has_background = map(
         _known, (accent_color, gray_color, radius, scaling, has_background)
     )
+    tables = _tables()
     style: dict[str, Any] = {}
     if accent_color is not None:
-        style |= _option(
-            accent_color,
-            {accent: accent_tokens(accent) for accent in OPTIONS["accent_color"]},
-        )
+        style |= _option(accent_color, tables["accent_color"])
     if gray_color is not None:
-        grays = {gray: gray_tokens(gray) for gray in OPTIONS["gray_color"][1:]}
         if isinstance(gray_color, str) and gray_color == "auto":
             if isinstance(accent_color, str):
                 gray_color = MATCHING_GRAY[accent_color]
@@ -221,15 +235,11 @@ def theme_tokens(
                     _var_data=Var.create(accent_color)._get_all_var_data(),
                 )
         if not (isinstance(gray_color, str) and gray_color == "auto"):
-            style |= _option(gray_color, grays)
+            style |= _option(gray_color, tables["gray_color"])
     if radius is not None:
-        style |= _option(
-            radius, {key: {"--ui-radius": value} for key, value in RADII.items()}
-        )
+        style |= _option(radius, tables["radius"])
     if scaling is not None:
-        style |= _option(
-            scaling, {key: scaling_tokens(key) for key in OPTIONS["scaling"]}
-        )
+        style |= _option(scaling, tables["scaling"])
     if has_background is True:
         style |= {
             "background_color": "var(--ui-background)",
