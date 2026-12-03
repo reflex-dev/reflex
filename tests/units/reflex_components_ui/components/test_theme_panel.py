@@ -278,3 +278,27 @@ def test_a_color_of_the_apps_own_checks_no_accent(monkeypatch: pytest.MonkeyPatc
         ("panelBackground", "translucent"),
     ]
     assert _tooltips(panel)[-7] == "Auto (Mauve)"
+
+
+def test_the_keys_of_the_panel_are_ui_sdks_shortcuts(ui_plugin: UIPlugin):
+    """T and D are registered with UI SDK's shortcuts, described for a help screen.
+
+    UI SDK matches them, leaves them to a text field and pauses them under a
+    modal; the panel's script only says when a list that picks an item by its
+    first letter has the focus.
+    """
+    event = (
+        '(_e?.["key"], ({ ["alt_key"] : _e?.["altKey"], ["ctrl_key"] : _e?.["ctrlKey"], '
+        '["meta_key"] : _e?.["metaKey"], ["shift_key"] : _e?.["shiftKey"] }), ...args)'
+    )
+    assert [
+        hook for hook in rx.ui.theme_panel()._get_all_hooks() if "useShortcut" in hook
+    ] == [
+        f'useShortcut("{key}", ((_e) => (((...args) => ((() => themePanelKey("{key}"))'
+        f"{event}))(_e))), {{description: {json.dumps(description)}, "
+        "when: () => !themePanelKeysWait()});"
+        for key, description in (
+            ("t", "Show or hide the theme panel"),
+            ("d", "Turn the theme panel's appearance over"),
+        )
+    ]

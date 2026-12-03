@@ -3608,6 +3608,14 @@ def UIComponentsApp(radix: bool = False):
             ),
             rx.ui.color_mode.button(id="mode-button", position="bottom-left"),
             rx.ui.color_mode.switch(id="mode-switch"),
+            # A modal over the page pauses its shortcuts, the panel's among them.
+            rx.ui.dialog.root(
+                rx.ui.dialog.trigger(rx.ui.button("Open settings")),
+                rx.ui.dialog.content(
+                    rx.ui.dialog.title("Settings"),
+                    rx.ui.dialog.close(rx.ui.button("Done")),
+                ),
+            ),
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
@@ -5804,6 +5812,18 @@ def test_theme_panel_and_color_mode_controls_work_in_an_app(
     expect(panel).to_have_attribute("inert", "")
     page.keyboard.press("t")
     expect(panel).not_to_have_attribute("inert", "")
+
+    # They are UI SDK's shortcuts: a modal pauses them. While it is open the
+    # page around it is inert, the panel too, so the panel is looked at once
+    # it closes.
+    page.get_by_role("button", name="Open settings").click()
+    expect(page.get_by_role("dialog", name="Settings")).to_be_visible()
+    page.keyboard.press("t")
+    page.get_by_role("button", name="Done").click()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(panel).not_to_have_attribute("inert", "")
+    page.keyboard.press("t")
+    expect(panel).to_have_attribute("inert", "")
 
 
 # Resolves once React has attached its props to the elements of the page, and

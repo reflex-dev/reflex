@@ -7,6 +7,8 @@ import {
   themeCode,
   themePanel,
   themePanelEvent,
+  themePanelKey,
+  themePanelKeysWait,
 } from "$/reflex-ui/behaviors/theme-panel.js";
 
 // Class names as a page joins them: an accent shares the token of its group.
@@ -361,32 +363,41 @@ function readState(panel) {
 }
 
 test("T shows and hides the panel, and D turns its appearance over", () => {
+  // UI SDK's shortcuts match the keys and call this; a key does nothing else.
   const panel = render([APP]);
   stop = themePanel(panel, TABLES, "auto");
-  key("t");
+  themePanelKey("t");
   expect(panel.hasAttribute("inert")).toBe(true);
-  key("T");
+  themePanelKey("t");
   expect(panel.hasAttribute("inert")).toBe(false);
-  key("d");
+  themePanelKey("d");
   expect([
     checked(panel).appearance,
     document.documentElement.className,
   ]).toEqual(["dark", "dark"]);
-  key("D");
+  themePanelKey("d");
   expect(document.documentElement.className).toBe("light");
-  // Not with a modifier, nor while something takes text.
-  for (const modifier of ["altKey", "ctrlKey", "shiftKey", "metaKey"]) {
-    key("t", { [modifier]: true });
-  }
-  document.getElementById("field")?.focus();
   key("t");
   expect(panel.hasAttribute("inert")).toBe(false);
   // Nor once the panel is gone.
-  /** @type {HTMLElement} */ (document.activeElement).blur();
   stop?.();
   stop = undefined;
-  key("t");
+  themePanelKey("t");
   expect(panel.hasAttribute("inert")).toBe(false);
+});
+
+test("the keys wait while a list that picks an item by its first letter has the focus", () => {
+  const panel = render([APP]);
+  stop = themePanel(panel, TABLES, "auto");
+  expect(themePanelKeysWait()).toBe(false);
+  const list = document.createElement("div");
+  list.setAttribute("role", "listbox");
+  list.tabIndex = 0;
+  document.body.append(list);
+  list.focus();
+  expect(themePanelKeysWait()).toBe(true);
+  list.remove();
+  expect(themePanelKeysWait()).toBe(false);
 });
 
 test("the key on the panel shows and hides it", () => {

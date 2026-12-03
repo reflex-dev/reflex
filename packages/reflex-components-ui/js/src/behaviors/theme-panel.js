@@ -58,9 +58,14 @@ const NAMES = /** @type {Record<string, string>} */ ({
   scaling: "scaling",
 });
 
-// What has the focus when a key is typing rather than a command of the panel.
-const TYPING = `[contenteditable], [role="combobox"], [role="listbox"],
-  [role="menu"], input:not([type="radio"], [type="checkbox"]), select, textarea`;
+// What has the focus when a key picks an item by its first letter rather than
+// being a command of the panel. UI SDK's shortcuts already leave the keys of a
+// text field alone.
+const TYPEAHEAD = `[role="combobox"], [role="listbox"], [role="menu"]`;
+
+// The panels followed, whose keys UI SDK's shortcuts press.
+/** @type {Set<HTMLElement>} */
+const followed = new Set();
 
 // How long the copy button says the theme was copied, in milliseconds.
 const COPIED_FOR = 2000;
@@ -399,23 +404,7 @@ export function themePanel(panel, tables, appGray) {
   const state = read(theme, tables, appGray);
   states.set(panel, state);
   show(panel, state);
-  /** @param {KeyboardEvent} event */
-  const onKey = (event) => {
-    if (event.altKey || event.ctrlKey || event.shiftKey || event.metaKey)
-      return;
-    if (document.activeElement?.closest(TYPING)) return;
-    const key = event.key?.toUpperCase();
-    if (key === "T") toggle(panel);
-    if (key === "D") {
-      apply(
-        state,
-        "appearance",
-        state.values.appearance === "light" ? "dark" : "light",
-      );
-      show(panel, state);
-    }
-  };
-  document.addEventListener("keydown", onKey);
+  followed.add(panel);
   // The appearance of the page changes under a panel that follows it.
   const observer = new MutationObserver(() => {
     if (state.ownAppearance) return;
@@ -426,7 +415,7 @@ export function themePanel(panel, tables, appGray) {
     observer.observe(element, { attributes: true, attributeFilter: ["class"] });
   }
   return () => {
-    document.removeEventListener("keydown", onKey);
+    followed.delete(panel);
     observer.disconnect();
     states.delete(panel);
   };
@@ -457,4 +446,38 @@ export function themePanelEvent(event) {
   if (action === "toggle") toggle(panel);
   if (action === "copy" && state)
     copy(state, /** @type {HTMLElement} */ (command));
+}
+
+/**
+ * Press a key of the panels: T shows and hides them, D turns their
+ * appearance over.
+ *
+ * UI SDK's shortcuts call this: they match the key without modifiers, in
+ * either case, leave it to a text field and pause it under a modal.
+ *
+ * @param {string} key The key, `t` or `d`.
+ */
+export function themePanelKey(key) {
+  for (const panel of followed) {
+    const state = states.get(panel);
+    if (key === "t") toggle(panel);
+    if (key === "d" && state) {
+      apply(
+        state,
+        "appearance",
+        state.values.appearance === "light" ? "dark" : "light",
+      );
+      show(panel, state);
+    }
+  }
+}
+
+/**
+ * Whether the keys of the panels wait, while the focus is in a list that
+ * picks an item by its first letter.
+ *
+ * @returns {boolean} Whether they wait.
+ */
+export function themePanelKeysWait() {
+  return document.activeElement?.closest(TYPEAHEAD) != null;
 }
