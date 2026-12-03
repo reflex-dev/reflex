@@ -81,15 +81,15 @@ def test_hover_card_bound_to_state(ui_plugin: UIPlugin):
         "closeDelay:150",
         f"delay:{HoverCardState.wait!s}",
         (
-            "onOpenChange:((value, details) => { const change = ((_ev_0) => "
+            "onOpenChange:((value, details) => { const change = ((_ev_0, _ev_1) => "
             f'(addEvents([(ReflexEvent("{name}.set_shown", ({{ ["shown"] : _ev_0 }}), '
-            "({  })))], [_ev_0], ({  })))), openAutoFocus = undefined, "
+            "({  })))], [_ev_0, _ev_1], ({  })))), openAutoFocus = undefined, "
             "closeAutoFocus = undefined, escape = undefined, outside = undefined, "
             "focusOutside = undefined, interact = undefined; "
             'if (details?.reason === "escape-key") escape?.(); '
             'if (details?.reason === "outside-press") { outside?.(); interact?.(); } '
             'if (details?.reason === "focus-out") { focusOutside?.(); interact?.(); } '
-            "change?.(value); if (value) openAutoFocus?.(); else "
+            "change?.(value, details); if (value) openAutoFocus?.(); else "
             "closeAutoFocus?.(); })"
         ),
         f"open:{HoverCardState.shown!s}",

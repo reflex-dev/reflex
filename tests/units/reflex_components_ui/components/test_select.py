@@ -85,9 +85,9 @@ def test_select(ui_plugin: UIPlugin):
             "loop:false",
             'name:"fruit"',
             (
-                "onValueChange:((_ev_0) => (addEvents([(ReflexEvent("
+                "onValueChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
                 f'"reflex___state____state.{STATE}.set_fruit", '
-                '({ ["fruit"] : _ev_0 }), ({  })))], [_ev_0], ({  }))))'
+                '({ ["fruit"] : _ev_0 }), ({  })))], [_ev_0, _ev_1], ({  }))))'
             ),
             "required:true",
             f"value:reflex___state____state__{STATE}.fruit_rx_state_",

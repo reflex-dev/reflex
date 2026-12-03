@@ -21,6 +21,7 @@ from reflex_components_ui.components._sdk import (
     SDKPart,
     entry,
 )
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.popover import POPOVER_CONTENT
 
@@ -40,7 +41,7 @@ class PopoverRoot(PopupRootPart):
         doc="The modality of the popover. When set to true, interaction with outside elements will be disabled and only popover content will be visible to screen readers."
     )
 
-    on_open_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_open_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc="Fired when the open state changes."
     )
 

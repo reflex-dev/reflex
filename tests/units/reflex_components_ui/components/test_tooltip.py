@@ -106,9 +106,9 @@ def test_tooltip_bound_to_state(ui_plugin: UIPlugin):
         f"closeDelay:({TooltipState.still!s} ? 0 : 100)",
         "delay:200",
         (
-            "onOpenChange:((value, details) => { const change = ((_ev_0) => "
+            "onOpenChange:((value, details) => { const change = ((_ev_0, _ev_1) => "
             f'(addEvents([(ReflexEvent("{name}.set_shown", ({{ ["shown"] : _ev_0 }}), '
-            "({  })))], [_ev_0], ({  })))), openAutoFocus = undefined, "
+            "({  })))], [_ev_0, _ev_1], ({  })))), openAutoFocus = undefined, "
             "closeAutoFocus = undefined, "
             'escape = ((...args) => (addEvents([(ReflexEvent("_call_function", '
             '({ ["function"] : (() => (console?.["log"]("esc"))), '
@@ -117,7 +117,7 @@ def test_tooltip_bound_to_state(ui_plugin: UIPlugin):
             'if (details?.reason === "escape-key") escape?.(); '
             'if (details?.reason === "outside-press") { outside?.(); interact?.(); } '
             'if (details?.reason === "focus-out") { focusOutside?.(); interact?.(); } '
-            "change?.(value); if (value) openAutoFocus?.(); else "
+            "change?.(value, details); if (value) openAutoFocus?.(); else "
             "closeAutoFocus?.(); })"
         ),
         f"open:{TooltipState.shown!s}",

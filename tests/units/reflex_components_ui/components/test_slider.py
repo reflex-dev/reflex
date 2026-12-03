@@ -188,8 +188,8 @@ def test_slider_bound_to_state(ui_plugin: UIPlugin):
         on_value_commit=SliderState.set_span,
     )
     handler = (
-        f'((_value) => (addEvents([(ReflexEvent("{name}.set_span", '
-        '({ ["span"] : _value }), ({  })))], [_value], ({  }))))'
+        f'((_ev_0, _ev_1) => (addEvents([(ReflexEvent("{name}.set_span", '
+        '({ ["span"] : _ev_0 }), ({  })))], [_ev_0, _ev_1], ({  }))))'
     )
     assert slider.render()["props"] == [
         "className:sx_9d165cc942_c",

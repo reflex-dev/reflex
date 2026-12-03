@@ -10,6 +10,8 @@ from typing import Any
 from reflex_base.constants import Dirs, Ext, PageNames
 from reflex_base.plugins import PageContext, Plugin, VitePluginEntry
 
+from reflex_components_ui.agent import AGENT_MODULE, Agent, AgentBridge, options
+from reflex_components_ui.agent import module as agent_module
 from reflex_components_ui.constants import (
     JS_SRC,
     LIGHTNINGCSS_VERSION,
@@ -29,6 +31,10 @@ APP_THEME_WRAP = (15, "ReflexUITheme")
 # The element around it that carries the class of the appearance of the theme,
 # when it has one of its own.
 APP_APPEARANCE_WRAP = (16, "ReflexUIAppearance")
+
+# Where the element that makes the root import the agent bridge goes. The
+# root evaluates its imports before it renders anything, wherever it is.
+AGENT_WRAP = (10, "ReflexUIAgent")
 
 # The cascade layer the styles of the components are compiled into.
 CSS_LAYER = "reflex-ui"
@@ -74,9 +80,13 @@ class UIPlugin(Plugin):
 
     Attributes:
         theme: The look of the components across the app.
+        agent: Whether the page creates UI SDK's agent bridge, which lets an
+            agent in the browser read the components and act on them: True,
+            or an ``rx.ui.Agent(...)`` with its options.
     """
 
     theme: Theme = dataclasses.field(default_factory=Theme)
+    agent: bool | Agent = False
 
     def __post_init__(self):
         """Check that the theme is one of rx.ui.
@@ -92,6 +102,7 @@ class UIPlugin(Plugin):
                 "rx.theme(...), goes to rx.plugins.RadixThemesPlugin."
             )
             raise ThemeError(msg)
+        self._agent = options(self.agent)
 
     def get_frontend_development_dependencies(self, **context) -> list[str]:
         """Get the packages that compile the styles.
@@ -117,14 +128,18 @@ class UIPlugin(Plugin):
             **context: The context for the plugin.
 
         Returns:
-            Every file of the javascript package and where it is written.
+            Every file of the javascript package and where it is written,
+            and the module that creates the agent bridge when it is on.
         """
-        return [
+        assets: list[tuple[Path, str | bytes]] = [
             (WEB_DIR / path.relative_to(JS_SRC), path.read_text(encoding="utf-8"))
             # By name as on any system: Windows orders paths without case.
             for path in sorted(JS_SRC.rglob("*"), key=Path.as_posix)
             if path.is_file()
         ]
+        if self._agent is not None:
+            assets.append((Path(WEB_DIR, AGENT_MODULE), agent_module(self._agent)))
+        return assets
 
     def get_vite_plugins(self, **context) -> Sequence[VitePluginEntry]:
         """Get the Vite plugin that compiles the styles.
@@ -159,6 +174,8 @@ class UIPlugin(Plugin):
         from reflex_components_ui.layout.theme import Appearance, AppTheme
 
         wraps = page_ctx.app_wrap_components
+        if self._agent is not None:
+            wraps[AGENT_WRAP] = AgentBridge.create()
         wraps[APP_THEME_WRAP] = AppTheme.create()
         if self.theme.appearance != "inherit":
             wraps[APP_APPEARANCE_WRAP] = Appearance.create(

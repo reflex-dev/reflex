@@ -62,9 +62,9 @@ def test_popover(ui_plugin: UIPlugin):
         [
             "modal:true",
             (
-                "onOpenChange:((value, details) => { const change = ((_ev_0) => "
+                "onOpenChange:((value, details) => { const change = ((_ev_0, _ev_1) => "
                 f'(addEvents([(ReflexEvent({handler}, ({{ ["shown"] : _ev_0 }}), '
-                "({  })))], [_ev_0], ({  })))), openAutoFocus = undefined, "
+                "({  })))], [_ev_0, _ev_1], ({  })))), openAutoFocus = undefined, "
                 "closeAutoFocus = undefined, escape = ((...args) => "
                 f'(addEvents([(ReflexEvent({handler}, ({{ ["shown"] : false }}), '
                 "({  })))], args, ({  })))), outside = undefined, "
@@ -72,7 +72,7 @@ def test_popover(ui_plugin: UIPlugin):
                 'if (details?.reason === "escape-key") escape?.(); '
                 'if (details?.reason === "outside-press") { outside?.(); interact?.(); } '
                 'if (details?.reason === "focus-out") { focusOutside?.(); interact?.(); } '
-                "change?.(value); if (value) openAutoFocus?.(); else closeAutoFocus?.(); })"
+                "change?.(value, details); if (value) openAutoFocus?.(); else closeAutoFocus?.(); })"
             ),
             f"open:reflex___state____state__{STATE}.shown_rx_state_",
         ],

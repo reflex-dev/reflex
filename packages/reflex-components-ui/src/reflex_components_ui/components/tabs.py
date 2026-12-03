@@ -18,6 +18,7 @@ from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_ui.base import Part
 from reflex_components_ui.components._group import descendants
 from reflex_components_ui.components._sdk import SDKPart, entry
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.tabs import TABS, TABS_CONTENT, TABS_LIST, TABS_TRIGGER
 from reflex_components_ui.themes import LiteralAccentColor
@@ -57,7 +58,7 @@ class TabsRoot(SDKPart):
         doc='The mode of activation for the tabs. "automatic" will activate the tab when focused. "manual" will activate the tab when clicked.'
     )
 
-    on_change: EventHandler[passthrough_event_spec(str)] = field(
+    on_change: EventHandler[with_details(passthrough_event_spec(str))] = field(
         doc="Fired when the value of the tabs changes."
     )
 
@@ -210,7 +211,14 @@ class TabsTrigger(TabsPart):
         """
         return super().create(
             Part.create(*children, part="inner", tag="span"),
-            Part.create(*children, part="hidden", tag="span"),
+            # Out of the text of the tab, which an agent reads as its label,
+            # as it is out of the accessibility tree by its visibility.
+            Part.create(
+                *children,
+                part="hidden",
+                tag="span",
+                custom_attrs={"aria-hidden": True},
+            ),
             **props,
         )
 

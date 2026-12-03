@@ -26,6 +26,7 @@ from reflex_components_ui.components._dialog import (
 )
 from reflex_components_ui.components._group import choose, descendants, literal
 from reflex_components_ui.components._sdk import SDKPart, entry
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.drawer import (
     DRAWER_CONTENT,
@@ -86,7 +87,7 @@ class DrawerRoot(DialogRootBase):
 
     open: Var[bool] = field(doc="Whether the drawer is open or not.")
 
-    on_open_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_open_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc="Fires when the drawer is opened or closed."
     )
 

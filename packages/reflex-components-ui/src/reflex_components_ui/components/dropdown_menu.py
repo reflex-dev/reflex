@@ -24,6 +24,7 @@ from reflex_components_ui.components._menu import (
     MenuSubTrigger,
 )
 from reflex_components_ui.components._sdk import COLLISION_PADDING, SDKPart
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.menu import MENU_CONTENT
 from reflex_components_ui.themes import LiteralAccentColor
@@ -65,7 +66,7 @@ class DropdownMenuRoot(MenuRoot):
         doc="The reading direction of submenus when applicable. If omitted, inherits globally from DirectionProvider or assumes LTR (left-to-right) reading mode."
     )
 
-    on_open_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_open_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc="Fired when the open state changes."
     )
 
@@ -209,7 +210,7 @@ class DropdownMenuSub(MenuRoot):
         doc="The open state of the submenu when it is initially rendered. Use when you do not need to control its open state."
     )
 
-    on_open_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_open_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc="Fired when the open state changes."
     )
 

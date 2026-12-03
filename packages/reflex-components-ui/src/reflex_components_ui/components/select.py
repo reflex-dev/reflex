@@ -27,6 +27,7 @@ from reflex_components_ui.components._sdk import (
     SDKPart,
     entry,
 )
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.select import (
     SELECT_CONTENT,
@@ -181,7 +182,7 @@ class SelectRoot(PopupRootPart):
         )
     )
 
-    on_change: EventHandler[passthrough_event_spec(str)] = field(
+    on_change: EventHandler[with_details(passthrough_event_spec(str))] = field(
         doc=(
             "Fires when the user selects a different option from the dropdown. "
             "The handler receives the new value as a string. Use this with "
@@ -191,7 +192,7 @@ class SelectRoot(PopupRootPart):
         )
     )
 
-    on_open_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_open_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc=(
             "Fires when the dropdown menu opens or closes. The handler receives "
             "a boolean, `True` when opening, `False` when closing. Useful for "
