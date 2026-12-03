@@ -1,0 +1,170 @@
+/* Ledger tokens for Radix Themes. Only CSS variables: the components keep
+   their own styles and pick the identity up from these. */
+
+/* Signal orange replaces Radix's orange scale (the theme's accent), and the
+   sand scale (the theme's gray) becomes warm paper and ink. */
+:root:root,
+.radix-themes.radix-themes {
+  --orange-1: color-mix(in srgb, #d9480f 3%, #f5f1e8);
+  --orange-2: color-mix(in srgb, #d9480f 6%, #f5f1e8);
+  --orange-3: color-mix(in srgb, #d9480f 11%, #f5f1e8);
+  --orange-4: color-mix(in srgb, #d9480f 17%, #f5f1e8);
+  --orange-5: color-mix(in srgb, #d9480f 24%, #f5f1e8);
+  --orange-6: color-mix(in srgb, #d9480f 33%, #f5f1e8);
+  --orange-7: color-mix(in srgb, #d9480f 46%, #f5f1e8);
+  --orange-8: color-mix(in srgb, #d9480f 64%, #f5f1e8);
+  --orange-9: #d9480f;
+  --orange-10: #c63f0b;
+  --orange-11: #b2380a;
+  --orange-12: #4f1a05;
+  --orange-a1: rgb(217 72 15 / 0.03);
+  --orange-a2: rgb(217 72 15 / 0.06);
+  --orange-a3: rgb(217 72 15 / 0.1);
+  --orange-a4: rgb(217 72 15 / 0.16);
+  --orange-a5: rgb(217 72 15 / 0.23);
+  --orange-a6: rgb(217 72 15 / 0.32);
+  --orange-a7: rgb(217 72 15 / 0.45);
+  --orange-a8: rgb(217 72 15 / 0.62);
+  --orange-a9: #d9480f;
+  --orange-a10: #c63f0b;
+  --orange-a11: #b2380a;
+  --orange-a12: #4f1a05;
+  --orange-contrast: #fff;
+  --orange-surface: rgb(217 72 15 / 0.05);
+  --orange-indicator: #d9480f;
+  --orange-track: #d9480f;
+
+  --sand-1: #f5f1e8;
+  --sand-2: #faf7f0;
+  --sand-3: #ece6da;
+  --sand-4: #e5dece;
+  --sand-5: #ddd5c5;
+  --sand-6: #d9d2c3;
+  --sand-7: #c9c0ad;
+  --sand-8: #b3a992;
+  --sand-9: #8c8472;
+  --sand-10: #7d7666;
+  --sand-11: #625c50;
+  --sand-12: #1b1b1b;
+  --sand-a1: rgb(27 27 27 / 0.015);
+  --sand-a2: rgb(27 27 27 / 0.03);
+  --sand-a3: rgb(27 27 27 / 0.05);
+  --sand-a4: rgb(27 27 27 / 0.08);
+  --sand-a5: #d9d2c3;
+  --sand-a6: #d9d2c3;
+  --sand-a7: #c9c0ad;
+  --sand-a8: #b3a992;
+  --sand-a9: #8c8472;
+  --sand-a10: #7d7666;
+  --sand-a11: #625c50;
+  --sand-a12: #1b1b1b;
+  --sand-contrast: #fff;
+  --sand-surface: #faf7f0;
+  --sand-indicator: #1b1b1b;
+  --sand-track: #1b1b1b;
+}
+
+:root.dark:root,
+.dark .radix-themes.radix-themes,
+.radix-themes.radix-themes.dark {
+  --orange-1: color-mix(in srgb, #d9480f 5%, #14161a);
+  --orange-2: color-mix(in srgb, #d9480f 9%, #14161a);
+  --orange-3: color-mix(in srgb, #d9480f 15%, #14161a);
+  --orange-4: color-mix(in srgb, #d9480f 21%, #14161a);
+  --orange-5: color-mix(in srgb, #d9480f 28%, #14161a);
+  --orange-6: color-mix(in srgb, #d9480f 37%, #14161a);
+  --orange-7: color-mix(in srgb, #d9480f 50%, #14161a);
+  --orange-8: color-mix(in srgb, #d9480f 68%, #14161a);
+  --orange-9: #d9480f;
+  --orange-10: #e85a1e;
+  --orange-11: #ff8f5e;
+  --orange-12: #ffdccb;
+  --orange-a1: rgb(217 72 15 / 0.04);
+  --orange-a2: rgb(217 72 15 / 0.08);
+  --orange-a3: rgb(217 72 15 / 0.14);
+  --orange-a4: rgb(217 72 15 / 0.2);
+  --orange-a5: rgb(217 72 15 / 0.27);
+  --orange-a6: rgb(217 72 15 / 0.36);
+  --orange-a7: rgb(217 72 15 / 0.5);
+  --orange-a8: rgb(217 72 15 / 0.68);
+  --orange-a9: #d9480f;
+  --orange-a10: #e85a1e;
+  --orange-a11: #ff8f5e;
+  --orange-a12: #ffdccb;
+  --orange-surface: rgb(217 72 15 / 0.08);
+
+  --sand-1: #14161a;
+  --sand-2: #191b20;
+  --sand-3: #1f2227;
+  --sand-4: #24272d;
+  --sand-5: #2a2d33;
+  --sand-6: #2a2d33;
+  --sand-7: #3a3e46;
+  --sand-8: #4b5059;
+  --sand-9: #6f6c66;
+  --sand-10: #7d7a73;
+  --sand-11: #a09c92;
+  --sand-12: #ece8df;
+  --sand-a1: rgb(236 232 223 / 0.015);
+  --sand-a2: rgb(236 232 223 / 0.035);
+  --sand-a3: rgb(236 232 223 / 0.06);
+  --sand-a4: rgb(236 232 223 / 0.09);
+  --sand-a5: #2a2d33;
+  --sand-a6: #2a2d33;
+  --sand-a7: #3a3e46;
+  --sand-a8: #4b5059;
+  --sand-a9: #6f6c66;
+  --sand-a10: #7d7a73;
+  --sand-a11: #a09c92;
+  --sand-a12: #ece8df;
+  --sand-contrast: #14161a;
+  --sand-surface: #191b20;
+  --sand-indicator: #ece8df;
+  --sand-track: #ece8df;
+}
+
+/* Surfaces, type, 2px corners and no shadows: a hairline ring stands in for
+   the elevation Radix draws around menus, dialogs and popovers. */
+.radix-themes.radix-themes,
+.radix-themes [data-radius] {
+  --radius-1: 2px;
+  --radius-2: 2px;
+  --radius-3: 2px;
+  --radius-4: 2px;
+  --radius-5: 2px;
+  --radius-6: 2px;
+  --radius-full: 2px;
+  --radius-thumb: 2px;
+}
+
+.radix-themes.radix-themes {
+  --default-font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --heading-font-family: "Fraunces", ui-serif, Georgia, serif;
+  --strong-font-family: var(--default-font-family);
+  --color-background: #f5f1e8;
+  --color-panel-solid: #faf7f0;
+  --color-panel-translucent: #faf7f0;
+  --color-surface: #fbf9f4;
+  --color-overlay: rgb(27 27 27 / 0.32);
+  --shadow-1: inset 0 0 0 1px var(--gray-a7);
+  --shadow-2: 0 0 0 1px var(--gray-a6);
+  --shadow-3: 0 0 0 1px var(--gray-a6);
+  --shadow-4: 0 0 0 1px var(--gray-a6);
+  --shadow-5: 0 0 0 1px var(--gray-a6);
+  --shadow-6: 0 0 0 1px var(--gray-a6);
+  --base-card-surface-box-shadow: 0 0 0 1px var(--gray-a6);
+  --base-card-surface-hover-box-shadow: 0 0 0 1px var(--gray-a7);
+  --segmented-control-indicator-background-color: var(--accent-9);
+  --focus-8: #d9480f;
+  --focus-a8: #d9480f;
+}
+
+.dark .radix-themes.radix-themes,
+.radix-themes.radix-themes.dark {
+  --color-background: #14161a;
+  --color-panel-solid: #191b20;
+  --color-panel-translucent: #191b20;
+  --color-surface: #17191d;
+  --color-overlay: rgb(0 0 0 / 0.55);
+  --segmented-control-indicator-background-color: var(--accent-9);
+}
