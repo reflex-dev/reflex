@@ -6,15 +6,15 @@ from typing import Any
 
 import pytest
 from reflex_base.constants.state import FIELD_MARKER
-
-import reflex as rx
-from reflex.istate.delta import (
+from reflex_base.state.delta import (
     _DROP_FROM_DELTA,
     _resolve_delta,
     _snapshot_errors,
     _snapshot_value,
 )
-from reflex.istate.proxy import MutableProxy
+from reflex_base.state.proxy import MutableProxy
+
+import reflex as rx
 from reflex.state import BaseState
 
 

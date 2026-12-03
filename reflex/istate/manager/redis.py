@@ -15,6 +15,7 @@ from redis import ResponseError
 from redis.asyncio import Redis
 from reflex_base.config import get_config
 from reflex_base.environment import environment, oplock_hold_time
+from reflex_base.state.token import TOKEN_TYPE, BaseStateToken, StateToken
 from reflex_base.utils.exceptions import (
     EnvironmentVarValueError,
     InvalidLockWarningThresholdError,
@@ -31,7 +32,6 @@ from reflex.istate.manager import (
     _drop_cached_var_values,
     _save_after_failure,
 )
-from reflex.istate.manager.token import TOKEN_TYPE, BaseStateToken, StateToken
 from reflex.state import BaseState
 from reflex.utils.tasks import ensure_task
 
@@ -515,6 +515,16 @@ class StateManagerRedis(StateManager):
             redis_states,
             strict=True,
         ):
+            parent_name, _dot, name = state_cls.get_full_name().rpartition(".")
+            if (parent := flat_state_tree.get(parent_name)) is not None and (
+                attached := parent.substates.get(name)
+            ) is not None:
+                # Another task attached the state while this one was reading:
+                # a background task may fetch a state of a tree it shares
+                # without the lock. The attached one may hold writes that are
+                # not saved yet, so it stays.
+                flat_state_tree[state_cls.get_full_name()] = attached
+                continue
             state = None
 
             if redis_state is not None:
