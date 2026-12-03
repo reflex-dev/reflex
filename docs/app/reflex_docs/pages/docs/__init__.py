@@ -31,6 +31,7 @@ from reflex_docs.pages.docs.component import (
     LIBRARY_VARIANTS,
     library_variant_path,
     multi_docs,
+    ui_only_docs,
 )
 from reflex_docs.pages.docs.metadata import truncate_meta_description
 from reflex_docs.pages.library_previews import components_previews_pages
@@ -528,8 +529,58 @@ def handle_library_doc(
     )
 
 
+def ui_only_base(doc: str, actual_path: str) -> str | None:
+    """Tell whether a doc is the rx.ui page of a component rx does not have.
+
+    Args:
+        doc: The doc's virtual path, such as ``docs/library/forms/rating-ui.md``.
+        actual_path: The doc's markdown file on disk.
+
+    Returns:
+        The virtual path of the main page the doc stands in for, when there is
+        no such page, else None.
+    """
+    if library_variant_suffix(doc) != UI_VARIANT:
+        return None
+    suffix = f"{UI_VARIANT}.md"
+    if os.path.exists(actual_path.removesuffix(suffix) + ".md"):
+        return None
+    return doc.removesuffix(suffix) + ".md"
+
+
+def handle_ui_only_doc(doc: str, actual_path: str, base: str):
+    """Handle the rx.ui page of a component rx does not have: the library page of its own.
+
+    It is served at the route its main page would have, documents its rx.ui
+    components, and has no switch to an rx page.
+    """
+    title = doc_title_from_path(base)
+    resolved = resolve_doc_route(base, title)
+    if resolved is None:
+        return None
+    components = get_components_from_frontmatter(actual_path)
+    clist = [title, *components]
+    component_list[resolved.category].append(clist)
+    source = Path(actual_path).read_text(encoding="utf-8")
+    document = parse_document(source)
+    display_title = document.frontmatter.title if document.frontmatter else None
+    display_title = display_title or resolved.display_title
+    library_display_titles[title] = display_title
+    ui_library_pages[title] = (resolved.route, display_title, components)
+    return ui_only_docs(
+        path=resolved.route,
+        virtual_path=doc,
+        actual_path=actual_path,
+        component_list=clist,
+        title=display_title,
+        description=extract_doc_description(source),
+    )
+
+
 def get_component_docgen(virtual_doc: str, actual_path: str, title: str):
     """Build a page component for a doc via reflex_docgen."""
+    if (base := ui_only_base(virtual_doc, actual_path)) is not None:
+        return handle_ui_only_doc(virtual_doc, actual_path, base)
     resolved = resolve_doc_route(virtual_doc, title)
     if resolved is None:
         return None
@@ -599,6 +650,11 @@ for _package, _changelog_path in discover_changelogs(_docs_dir.parent).items():
 # Build doc_markdown_sources mapping
 for _virtual, _actual in all_docs.items():
     if _virtual.endswith("-style.md"):
+        continue
+    if (_base := ui_only_base(_virtual, _actual)) is not None:
+        _route = doc_route_from_path(_base)
+        if _check_whitelisted_path(_route):
+            doc_markdown_sources[_route] = _actual
         continue
     if (_variant := library_variant_suffix(_virtual)) is not None:
         # Register variant docs at /<path>-ll.md and /<path>-ui.md so the copy

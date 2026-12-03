@@ -1605,3 +1605,33 @@ def multi_docs(
             )
         )
     return tuple(pages) if len(pages) > 1 else out
+
+
+def ui_only_docs(
+    path: str,
+    virtual_path: str,
+    actual_path: str,
+    component_list: list,
+    title: str,
+    description: str | None = None,
+):
+    """Build the page of an rx.ui component that has no rx counterpart.
+
+    Args:
+        path: The page's route.
+        virtual_path: The page's markdown file, as the docs pipeline names it.
+        actual_path: The page's markdown file on disk.
+        component_list: The doc's key, then the documented components.
+        title: The page's title.
+        description: The page's meta description.
+
+    Returns:
+        The page, which documents the rx.ui API and has no switch to an rx page.
+    """
+    return docpage(
+        set_path=path,
+        t=title,
+        description=description,
+        source_path=actual_path,
+        component_name=component_title_name([c[1] for c in component_list[1:]]),
+    )(library_page(path, virtual_path, actual_path, {}, component_list, "ui", []))

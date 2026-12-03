@@ -1043,6 +1043,12 @@ def UIComponentsApp(radix: bool = False):
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
+    def inputs():
+        return rx.el.main(
+            rx.el.button("dark", id="inputs-dark", on_click=rx.toggle_color_mode),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
     def panel():
         return rx.el.main(
             rx.ui.theme_panel(),
@@ -1070,6 +1076,7 @@ def UIComponentsApp(radix: bool = False):
     app.add_page(controls, route="/controls")
     app.add_page(overlays, route="/overlays")
     app.add_page(panel, route="/panel")
+    app.add_page(inputs, route="/inputs")
     app.add_page(literal, route="/literal")
     app.add_page(styled, route="/styled")
     app.add_page(theme, route="/theme")
@@ -2412,6 +2419,7 @@ def _console_problems(harness: AppHarness, page: Page, route: str) -> list[str]:
         "/controls",
         "/overlays",
         "/panel",
+        "/inputs",
         "/literal",
         "/styled",
         "/theme",
@@ -2456,3 +2464,15 @@ def test_pages_beside_radix_themes_report_no_problem(
         route: The route of the page.
     """
     assert _console_problems(mixed_app, page, route) == []
+
+
+def _goto_inputs(harness: AppHarness, page: Page) -> None:
+    """Open the page of the form inputs.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/inputs")
+    expect(page.locator("#ready")).to_have_text("ready")

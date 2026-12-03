@@ -95,7 +95,24 @@ def component_names() -> list[str]:
     return sorted(names)
 
 
-COMPONENTS = component_names()
+# The namespaces of rx.ui that rx has no counterpart of: components UI SDK
+# gives behaviour to that Radix Themes does not have.
+UI_ONLY = frozenset((
+    "color_picker",
+    "file_input",
+    "label",
+    "meter",
+    "number_input",
+    "otp_input",
+    "password_input",
+    "rating",
+    "toggle",
+    "toggle_group",
+    "token_input",
+))
+
+# The components compared with their rx counterpart.
+COMPONENTS = [name for name in component_names() if name.split(".")[0] not in UI_ONLY]
 
 
 def resolve(namespace: Any, component: str) -> Any:
@@ -301,6 +318,11 @@ def test_every_wave_is_in_the_namespace():
         "unordered_list",
         "vstack",
     ]
+
+
+def test_components_without_a_radix_counterpart_are_not_in_rx():
+    """A namespace listed as rx.ui's own has no counterpart in rx, so nothing to compare."""
+    assert sorted(name for name in UI_ONLY if hasattr(rx, name)) == []
 
 
 @pytest.mark.parametrize(

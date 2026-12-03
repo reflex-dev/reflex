@@ -313,3 +313,17 @@ def test_ui_api_reference_lists_each_component_in_the_toc():
     ]
     assert len(section) == 2
     assert ui_api_reference([]) == ([], [])
+
+
+def test_ui_only_base_names_the_page_an_rx_ui_page_stands_in_for(tmp_path):
+    """An rx.ui page without an rx page beside it is the library page of its own."""
+    from reflex_docs.pages.docs import ui_only_base
+
+    forms = tmp_path / "forms"
+    forms.mkdir()
+    for name in ("button.md", "button-ui.md", "rating-ui.md"):
+        (forms / name).write_text("# Page\n", encoding="utf-8")
+    assert [
+        ui_only_base(f"docs/library/forms/{name}", str(forms / name))
+        for name in ("button.md", "button-ui.md", "rating-ui.md")
+    ] == [None, None, "docs/library/forms/rating.md"]
