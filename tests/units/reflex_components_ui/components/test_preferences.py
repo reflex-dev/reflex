@@ -17,6 +17,9 @@ class PreferenceState(rx.State):
     """What a preference is bound to."""
 
     kind: str = "local"
+    views: list[str] = ["list", "grid"]
+    fallback: str = "list"
+    attribute: str = "data-view"
 
     @rx.event
     def set_view(self, view: str):
@@ -28,7 +31,7 @@ class PreferenceState(rx.State):
 
 
 def test_preferences(ui_plugin: UIPlugin):
-    """The root creates UI SDK's preference once, registers it, and hands its changes to state.
+    """The root creates UI SDK's preference, registers it, and hands its changes to state.
 
     Its options reach ``createPreference``, not the element, which renders
     ``Preferences`` with it, its nonce and its other attributes.
@@ -64,9 +67,10 @@ def test_preferences(ui_plugin: UIPlugin):
     assert [str(hook) for hook in component._get_all_hooks()] == [
         'const ref_view = useRegisteredRef("ref_view");',
         (
-            f"const [{name}] = useState(() => createPreference({{values: "
+            # Every option is known while compiling: it is created once.
+            f"const {name} = useMemo(() => createPreference({{values: "
             '["list", "grid"], defaultValue: "list", attribute: "data-view", '
-            'global: true, storage: createCookieStorage("view")}));'
+            'global: true, storage: createCookieStorage("view")}), []);'
         ),
         f'refs["__ui_sdk_preference:" + "data-view"] = {name};',
         f"const {callback} = useCallback({handler}, [])",
@@ -78,7 +82,10 @@ def test_preferences(ui_plugin: UIPlugin):
 
 
 def test_preferences_storage_bound_to_state(ui_plugin: UIPlugin):
-    """A kind of storage bound to state chooses among UI SDK's, each imported."""
+    """A kind of storage bound to state chooses among UI SDK's, each imported.
+
+    The preference is created again when the kind changes.
+    """
     component = rx.ui.preferences.root(
         attribute="data-view",
         values=["list", "grid"],
@@ -88,12 +95,14 @@ def test_preferences_storage_bound_to_state(ui_plugin: UIPlugin):
     name = component._preference  # pyright: ignore[reportAttributeAccessIssue]
     assert [str(hook) for hook in component._get_all_hooks()][1:] == [
         (
-            f"const [{name}] = useState(() => createPreference({{values: "
+            f"const {name} = useMemo(() => createPreference({{values: "
             '["list", "grid"], defaultValue: "list", attribute: "data-view", storage: '
             "({local: createLocalStorage, session: createSessionStorage, cookie: "
             "createCookieStorage})[reflex___state____state__tests___units___"
             "reflex_components_ui___components___test_preferences____preference_state"
-            '.kind_rx_state_]("data-view")}));'
+            '.kind_rx_state_]("data-view")}), [reflex___state____state__tests___units___'
+            "reflex_components_ui___components___test_preferences____preference_state"
+            ".kind_rx_state_]);"
         ),
         f'refs["__ui_sdk_preference:" + "data-view"] = {name};',
     ]
@@ -131,4 +140,42 @@ def test_preferences_refuse_the_color_scheme(ui_plugin: UIPlugin, attribute: str
     assert str(error.value) == (
         f'rx.ui.preferences.root: attribute "{attribute}" is the color scheme, '
         "which Reflex's color mode keeps. Use rx.color_mode or rx.toggle_color_mode."
+    )
+
+
+def test_preferences_options_bound_to_state_create_it_again(ui_plugin: UIPlugin):
+    """The values and the default bound to state create the preference again when they change."""
+    component = rx.ui.preferences.root(
+        attribute="data-view",
+        values=PreferenceState.views,
+        default_value=PreferenceState.fallback,
+    )
+    name = component._preference  # pyright: ignore[reportAttributeAccessIssue]
+    state = (
+        "reflex___state____state__tests___units___reflex_components_ui___"
+        "components___test_preferences____preference_state"
+    )
+    # Each bound field reads the state, in lines the compiler merges.
+    assert [str(hook) for hook in component._get_all_hooks()][2:] == [
+        (
+            f"const {name} = useMemo(() => createPreference({{values: "
+            f"{state}.views_rx_state_, defaultValue: {state}.fallback_rx_state_, "
+            f'attribute: "data-view"}}), [{state}.views_rx_state_, '
+            f"{state}.fallback_rx_state_]);"
+        ),
+        f'refs["__ui_sdk_preference:" + "data-view"] = {name};',
+    ]
+
+
+def test_preferences_refuse_an_attribute_bound_to_state(ui_plugin: UIPlugin):
+    """The attribute names the preference, so it is known while compiling."""
+    with pytest.raises(StyleError) as error:
+        rx.ui.preferences.root(
+            attribute=PreferenceState.attribute,
+            values=["list", "grid"],
+            default_value="list",
+        )
+    assert str(error.value) == (
+        "rx.ui.preferences.root: attribute cannot be bound to state: it names "
+        'the preference, and events find it by it. Give a string, like "data-view".'
     )

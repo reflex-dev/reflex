@@ -9,6 +9,7 @@ hydration. CSS styles the page by the attribute.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from typing import Any, ClassVar, Literal
 
 from reflex_base.components.component import ComponentNamespace, field
@@ -62,7 +63,7 @@ class PreferencesRoot(SDKPart):
         doc='The attribute that shows the value, which has to start with "data-", like "data-view".'
     )
 
-    values: Var[list[str]] = field(
+    values: Var[Sequence[str]] = field(
         doc="Every value people can choose. A saved value that is not one of them is ignored."
     )
 
@@ -109,10 +110,18 @@ class PreferencesRoot(SDKPart):
             **kwargs: Kwargs to initialize the component.
 
         Raises:
-            StyleError: If the preference is the color scheme, which Reflex's
-                color mode keeps: a second one would drift from it.
+            StyleError: If the attribute is bound to state, or is the color
+                scheme, which Reflex's color mode keeps: a second one would
+                drift from it.
         """
         attribute = literal(kwargs.get("attribute"))
+        if isinstance(attribute, Var):
+            msg = (
+                f"{self._display_name()}: attribute cannot be bound to state: "  # pyright: ignore[reportAttributeAccessIssue]
+                "it names the preference, and events find it by it. Give a "
+                'string, like "data-view".'
+            )
+            raise StyleError(msg)
         if attribute in _COLOR_SCHEME_ATTRIBUTES:
             msg = (
                 f'{self._display_name()}: attribute "{attribute}" is the color '  # pyright: ignore[reportAttributeAccessIssue]
@@ -132,7 +141,7 @@ class PreferencesRoot(SDKPart):
         return [*super()._exclude_props(), *self._options]
 
     def add_hooks(self) -> list[str | Var]:
-        """Create the preference once, set it from state, and hand its changes to state.
+        """Create the preference, again when an option bound to state changes, and hand its changes to state.
 
         Returns:
             The hooks, which call only UI SDK's preference.
@@ -146,7 +155,7 @@ class PreferencesRoot(SDKPart):
         )
         imports: dict[str, list[ImportVar]] = {
             UI_SDK_CORE: [ImportVar(tag="createPreference")],
-            "react": [ImportVar(tag="useState"), ImportVar(tag="useEffect")],
+            "react": [ImportVar(tag="useMemo"), ImportVar(tag="useEffect")],
         }
         options = [
             f"values: {LiteralVar.create(self.values)!s}",
@@ -174,16 +183,21 @@ class PreferencesRoot(SDKPart):
             storage,
             key,
         ]
+        bound = [
+            Var.create(value)
+            for value in values
+            if value is not None and Var.create(value)._get_all_var_data() is not None
+        ]
+        # A new preference for new options: the effects that subscribe to the
+        # old one stop hearing it, and the element shows the new one.
+        dependencies = ", ".join(str(value) for value in bound)
         hooks: list[str | Var] = [
             Var(
-                f"const [{name}] = useState(() => createPreference({{{', '.join(options)}}}));",
+                f"const {name} = useMemo(() => createPreference("
+                f"{{{', '.join(options)}}}), [{dependencies}]);",
                 _var_data=VarData.merge(
                     VarData(imports=imports),
-                    *(
-                        Var.create(v)._get_all_var_data()
-                        for v in values
-                        if v is not None
-                    ),
+                    *(value._get_all_var_data() for value in bound),
                 ),
             )
         ]

@@ -60,13 +60,15 @@ The attribute is on the root, or on `<html>` for a preference with `global_=True
 
 | Prop | Type | Does |
 | --- | --- | --- |
-| `attribute` | `str` | The attribute that shows the value, starting with `data-`. |
+| `attribute` | `str` | The attribute that shows the value, starting with `data-`. It names the preference, so it is a string, never bound to state. |
 | `values` | `list[str]` | Every value people can choose. A saved value that is not one of them is ignored. |
 | `default_value` | `str` | The value before anything is saved. |
 | `global_` | `bool` | Put the attribute on `<html>`, for the whole page. |
 | `storage` | `"local"`, `"session"`, `"cookie"` | Where the value is kept between visits. Left out, it is not kept. |
 | `storage_key` | `str` | The key it is kept under, the attribute by default. |
 | `nonce` | `str` | The nonce your Content Security Policy gives inline scripts. |
+
+The other options may be bound to state: when one changes, the root creates the preference again with it.
 
 | Event | Receives |
 | --- | --- |
