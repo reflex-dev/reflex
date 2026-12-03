@@ -45,7 +45,7 @@ def test_time_input_renders_a_segment_for_each_part(ui_plugin: UIPlugin):
     assert component.render() == {
         "name": "ReflexUIScoped",
         "props": [
-            "className:sx_d45221f3cc_c",
+            "className:sx_4a563124a4_c",
             'defaultValue:"09:30"',
             "hourCycle:12",
             (

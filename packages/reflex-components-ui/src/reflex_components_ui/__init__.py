@@ -70,6 +70,7 @@ _SUBMOD_ATTRS: lazy_loader.SubmodAttrsType = {
     "components.toast": ["toast"],
     "components.toolbar": ["toolbar"],
     "components.tooltip": ["tooltip"],
+    "components.visually_hidden": ["visually_hidden"],
     "components.tree": ["tree"],
     "components.trigger_menu": ["trigger_menu"],
     "components.waterfall": ["waterfall"],

@@ -127,6 +127,7 @@ into `.claude/skills/rx-ui`.
 - [rx.ui.toast](./components/toast.md): Places and configures the region of the app's toasts. `rx.ui.toast.root` and 6 parts.
 - [rx.ui.toolbar](./components/toolbar.md): A row of controls with one tab stop and arrow keys between them. `rx.ui.toolbar` and 6 parts.
 - [rx.ui.tooltip](./components/tooltip.md): Floating element that provides a control with contextual information via pointer or focus. `rx.ui.tooltip`.
+- [rx.ui.visually_hidden](./components/visually_hidden.md): Content a screen reader reads that the page does not show. `rx.ui.visually_hidden`.
 - [rx.ui.tree](./components/tree.md): A hierarchy of items whose branches expand and collapse. Name it with ``aria_label``. `rx.ui.tree` and 6 parts.
 - [rx.ui.trigger_menu](./components/trigger_menu.md): Opens suggestions at the caret when a trigger such as @, / or # is typed. `rx.ui.trigger_menu.root` and 11 parts.
 - [rx.ui.waterfall](./components/waterfall.md): The spans of a trace as a treegrid of rows, with one tab stop. `rx.ui.waterfall.root` and 10 parts.

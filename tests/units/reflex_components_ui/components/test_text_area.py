@@ -42,7 +42,7 @@ def test_text_area(
     )
     assert component.render() == {
         "name": '"div"',
-        "props": ['className:"mine " + sx_a60f107124_c'],
+        "props": ['className:"mine " + sx_20fb8c0cec_c'],
         "children": [
             {
                 "name": '"textarea"',
@@ -91,12 +91,14 @@ def test_text_area(
             "boxShadow": {
                 "default": "inset 0 0 0 var(--text-area-border-width) var(--gray-a7)",
                 ":has(> :is(input, textarea):autofill:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--focus-a5), inset 0 0 0 1px var(--gray-a5)",
+                ":has(> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--red-a8)",
                 ":has(> :is(input, textarea):is(:disabled, :read-only))": "inset 0 0 0 var(--text-area-border-width) var(--gray-a6)",
             },
             "color": "var(--gray-12)",
             "outlineColor": {
                 ":focus-within:not(:has(> :is(input, textarea):is(:disabled, :read-only)))": "var(--focus-8)",
                 ":focus-within:has(> :is(input, textarea):is(:disabled, :read-only))": "var(--gray-8)",
+                ":focus-within:has(> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)))": "var(--red-8)",
             },
             "marginTop": "1px",
             "marginRight": "1px",
@@ -261,7 +263,7 @@ def test_text_area_soft(
     assert component.render() == {
         "name": '"div"',
         "props": [
-            'className:sx_7ad8a315b7_c + " " + reflexUIClasses_e201574881 + " " + reflexUIClasses_1df0c09a3a'
+            'className:sx_25be28d85b_c + " " + reflexUIClasses_e201574881 + " " + reflexUIClasses_1df0c09a3a'
         ],
         "children": [
             {
@@ -301,12 +303,14 @@ def test_text_area_soft(
                 ":has(> :is(input, textarea):is(:disabled, :read-only))": "var(--gray-a3)",
             },
             "boxShadow": {
-                ":has(> :is(input, textarea):autofill:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--accent-a5), inset 0 0 0 1px var(--gray-a4)"
+                ":has(> :is(input, textarea):autofill:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--accent-a5), inset 0 0 0 1px var(--gray-a4)",
+                ":has(> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--red-a8)",
             },
             "color": "var(--accent-12)",
             "outlineColor": {
                 ":focus-within:not(:has(> :is(input, textarea):is(:disabled, :read-only)))": "var(--accent-8)",
                 ":focus-within:has(> :is(input, textarea):is(:disabled, :read-only))": "var(--gray-8)",
+                ":focus-within:has(> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)))": "var(--red-8)",
             },
             "resize": {"default": "none", "@media (min-width: 1024px)": "both"},
         },
@@ -467,7 +471,7 @@ def test_text_area_bound_to_state(
     )
     assert component.render() == {
         "name": '"div"',
-        "props": ["className:sx_246a7bce17_c"],
+        "props": ["className:sx_e203309830_c"],
         "children": [
             {
                 "name": "DebounceInput",

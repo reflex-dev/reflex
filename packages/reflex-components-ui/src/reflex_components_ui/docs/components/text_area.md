@@ -87,4 +87,4 @@ The input part of a TextArea, may be used by itself.
 
 Styling hooks:
 
-- rx.ui's own styles select it by `:focus-within`, `:autofill`, `:disabled`, `:read-only`.
+- rx.ui's own styles select it by `:focus-within`, `:autofill`, `:disabled`, `:read-only`, `[aria-invalid='true']`.

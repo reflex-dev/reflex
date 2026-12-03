@@ -304,7 +304,13 @@ function checkboxes(root) {
 const several = (name) =>
   definePrimitive({
     name,
-    state: () => ({ value: /** @type {string[]} */ ([]) }),
+    state: () => ({
+      value: /** @type {string[]} */ ([]),
+      // While a step presses the boxes one at a time, which the bridge
+      // waits for: an action's promise it does not.
+      pending: false,
+      error: /** @type {string | undefined} */ (undefined),
+    }),
     controlled: ["value"],
     api: (context) => ({
       /** Read the values of the checked checkboxes, as the page shows them. */
@@ -335,16 +341,21 @@ const several = (name) =>
        */
       async setValue(values) {
         const wanted = (Array.isArray(values) ? values : [values]).map(String);
-        for (const box of checkboxes(context.element("root"))) {
-          const on = wanted.includes(box.value) || wanted.includes(box.label);
-          if (box.el.disabled || box.el.checked === on) continue;
-          press(box.el);
-          // The next press reads the page, which would lose this one.
-          if (!(await shown(() => box.el.checked === on))) {
-            throw new Error(
-              `The page did not show "${box.label}" ${on ? "checked" : "unchecked"}.`,
-            );
+        context.store.set({ pending: true, error: undefined });
+        try {
+          for (const box of checkboxes(context.element("root"))) {
+            const on = wanted.includes(box.value) || wanted.includes(box.label);
+            if (box.el.disabled || box.el.checked === on) continue;
+            press(box.el);
+            // The next press reads the page, which would lose this one.
+            if (!(await shown(() => box.el.checked === on))) {
+              const error = `The page did not show "${box.label}" ${on ? "checked" : "unchecked"}.`;
+              context.store.set({ error });
+              throw new Error(error);
+            }
           }
+        } finally {
+          context.store.set({ pending: false });
         }
       },
     }),

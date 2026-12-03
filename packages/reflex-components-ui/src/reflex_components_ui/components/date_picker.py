@@ -115,8 +115,9 @@ class DatePickerRoot(CalendarOptions):
 
     tag = "DatePicker"
 
-    # Bound to state, it shows the value it last reported until state sends
-    # one back, so presses and keys in quick succession are not lost.
+    # Bound to state with a handler, its value and open state each show what it last
+    # reported until state sends it back, so presses and keys in quick
+    # succession are not lost.
     _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
         (
             "value",
@@ -124,6 +125,7 @@ class DatePickerRoot(CalendarOptions):
             "onValueChange",
             "on_value_change",
         ),
+        ("open", "open", "onOpenChange", "on_open_change"),
     )
 
     styles: ClassVar[ComponentStyles] = DATE_PICKER

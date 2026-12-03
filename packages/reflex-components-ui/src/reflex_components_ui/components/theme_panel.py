@@ -28,6 +28,7 @@ from reflex_components_ui.components.icon_button import IconButton
 from reflex_components_ui.components.popover import popover
 from reflex_components_ui.components.scroll_area import scroll_area
 from reflex_components_ui.components.tooltip import tooltip
+from reflex_components_ui.components.visually_hidden import VisuallyHidden
 from reflex_components_ui.layout.box import box
 from reflex_components_ui.layout.flex import flex
 from reflex_components_ui.layout.grid import grid
@@ -43,7 +44,6 @@ from reflex_components_ui.styles.theme_panel import (
     SWATCH,
     SWATCH_INPUT,
     THEME_PANEL,
-    VISUALLY_HIDDEN,
 )
 from reflex_components_ui.themes import (
     OPTIONS,
@@ -369,14 +369,6 @@ class _InfoButton(IconButton):
             The padding, over the one the icon button of Reflex adds.
         """
         return Style({"padding": tokens.space[1]})
-
-
-class _VisuallyHidden(UIComponent, elements.Span):
-    """What only assistive technology reads."""
-
-    tag = "span"
-
-    styles: ClassVar[ComponentStyles] = VISUALLY_HIDDEN
 
 
 def _glyph(
@@ -730,7 +722,7 @@ def _panel_backgrounds(theme: Theme) -> list[Component]:
                     fill="currentColor",
                     custom_attrs={"aria-hidden": "true", "focusable": "false"},
                 ),
-                _VisuallyHidden.create("Learn more about panel background options"),
+                VisuallyHidden.create("Learn more about panel background options"),
                 size="1",
                 variant="ghost",
                 color_scheme="gray",

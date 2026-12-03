@@ -94,7 +94,7 @@ def test_autocomplete_parts(ui_plugin: UIPlugin):
             ("UISDKAutocompleteLabel", ["className:sx_b3e4b4ff1d_c"], ['"Fruit"']),
             (
                 '"div"',
-                ["className:sx_a9f83515ed_c", '"data-slot":"autocomplete-control"'],
+                ["className:sx_c6a475c137_c", '"data-slot":"autocomplete-control"'],
                 [
                     (
                         "UISDKAutocompleteInput",
@@ -214,7 +214,7 @@ def test_autocomplete_of_a_list(ui_plugin: UIPlugin):
             ("UISDKAutocompleteLabel", ["className:sx_b3e4b4ff1d_c"], ['"Fruit"']),
             (
                 '"div"',
-                ["className:sx_a9f83515ed_c", '"data-slot":"autocomplete-control"'],
+                ["className:sx_c6a475c137_c", '"data-slot":"autocomplete-control"'],
                 [
                     (
                         "UISDKAutocompleteInput",

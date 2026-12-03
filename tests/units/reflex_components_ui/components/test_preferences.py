@@ -131,16 +131,80 @@ def test_preferences_set(ui_plugin: UIPlugin):
     )
 
 
-@pytest.mark.parametrize("attribute", ["data-color-scheme", "class"])
-def test_preferences_refuse_the_color_scheme(ui_plugin: UIPlugin, attribute: str):
-    """The color scheme is Reflex's color mode: a preference cannot keep a second one."""
+def test_preferences_refuse_the_class_of_the_color_mode(ui_plugin: UIPlugin):
+    """``class`` is where Reflex's color mode puts its own class: no preference keeps it."""
     with pytest.raises(StyleError) as error:
         rx.ui.preferences.root(
-            attribute=attribute, values=["light", "dark"], default_value="light"
+            attribute="class", values=["light", "dark"], default_value="light"
         )
     assert str(error.value) == (
-        f'rx.ui.preferences.root: attribute "{attribute}" is the color scheme, '
-        "which Reflex's color mode keeps. Use rx.color_mode or rx.toggle_color_mode."
+        'rx.ui.preferences.root: attribute "class" holds the class of Reflex\'s '
+        'color mode. For the color scheme, use attribute="data-color-scheme".'
+    )
+
+
+def test_preferences_show_the_color_scheme_of_the_color_mode(ui_plugin: UIPlugin):
+    """``data-color-scheme`` is the scheme Reflex's color mode keeps, not a preference of its own.
+
+    The root shows rx.ui's color scheme, registers it for ``set``, and hands
+    its changes to state: setting it sets the color mode, and a change of the
+    color mode reaches the handler.
+    """
+    component = rx.ui.preferences.root(
+        attribute="data-color-scheme",
+        on_value_change=PreferenceState.set_view,
+        id="scheme",
+    )
+    assert component.render() == {
+        "name": "UISDKPreferences",
+        "props": ['id:"scheme"', "preferences:[reflexUIColorScheme]", "ref:ref_scheme"],
+        "children": [],
+    }
+    handler = (
+        '((_ev_0) => (addEvents([(ReflexEvent("reflex___state____state.tests___'
+        "units___reflex_components_ui___components___test_preferences____"
+        'preference_state.set_view", ({ ["view"] : _ev_0 }), ({  })))], [_ev_0], '
+        "({  }))))"
+    )
+    callback = f"on_value_change_{hashlib.md5(handler.encode()).hexdigest()}"
+    assert [str(hook) for hook in component._get_all_hooks()] == [
+        'const ref_scheme = useRegisteredRef("ref_scheme");',
+        "useReflexColorMode(useContext(ColorModeContext));",
+        'refs["__ui_sdk_preference:" + "data-color-scheme"] = reflexUIColorScheme;',
+        f"const {callback} = useCallback({handler}, [])",
+        (
+            f"useEffect(() => {{ const changed = {callback}; return "
+            "reflexUIColorScheme.subscribe(() => changed(reflexUIColorScheme.get()"
+            f".value)); }}, [reflexUIColorScheme, {callback}]);"
+        ),
+    ]
+    imports = component._get_all_imports()
+    assert imports["$/reflex-ui/color-scheme.js"] == [
+        ImportVar(tag="colorScheme", alias="reflexUIColorScheme"),
+        ImportVar(tag="useReflexColorMode"),
+    ]
+    assert CORE not in [
+        module
+        for module, names in imports.items()
+        if ImportVar(tag="createPreference") in names
+    ]
+    assert str(rx.ui.preferences.set("data-color-scheme", "dark").args[0][1]) == (
+        '(() => refs["__ui_sdk_preference:" + "data-color-scheme"]?.set("dark"))'
+    )
+
+
+def test_preferences_color_scheme_takes_no_options(ui_plugin: UIPlugin):
+    """The scheme's values, place and storage are the color mode's: none is given."""
+    with pytest.raises(StyleError) as error:
+        rx.ui.preferences.root(
+            attribute="data-color-scheme",
+            values=["light", "dark"],
+            storage="local",
+        )
+    assert str(error.value) == (
+        "rx.ui.preferences.root: the color scheme takes no values or storage: its "
+        'values are "system", "light" and "dark", on <html>, and Reflex\'s color '
+        "mode keeps it."
     )
 
 

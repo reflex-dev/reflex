@@ -35,6 +35,7 @@ class PickerState(rx.State):
     mode: Literal["single", "range"] = "range"
     due: datetime.date | None = None
     when: datetime.datetime | None = None
+    open: bool = False
 
     @rx.event
     def set_due(self, due: datetime.date | None):
@@ -87,7 +88,7 @@ def test_date_picker_given_no_parts_renders_a_field_and_a_calendar(ui_plugin: UI
             'mode:"range"',
             'name:"stay"',
         ],
-        ["className:sx_ef2a84dd30_c"],
+        ["className:sx_99c612c617_c"],
         [INPUT, DASH, END],
         "UISDKDatePickerTrigger",
         ["className:sx_59ddd5cf55_c"],
@@ -259,4 +260,20 @@ def test_date_picker_writes_dates_of_python_and_state_as_dates(ui_plugin: UIPlug
             "___components___test_date_picker____picker_state.when_rx_state_)?."
             "slice(0, 10)"
         ),
+    ]
+
+
+def test_date_picker_keeps_its_value_and_open_state_each_on_its_own(
+    ui_plugin: UIPlugin,
+):
+    """A value and an open state bound to state with handlers are each kept until state answers."""
+    component = rx.ui.date_picker.root(
+        value=PickerState.due,
+        on_value_change=PickerState.set_due,
+        open=PickerState.open,
+        on_open_change=PickerState.opened,
+    )
+    assert [prop for prop in component.render()["props"] if prop.startswith("rx")] == [
+        "rxAs:UISDKDatePicker",
+        'rxBound:[["value", "onValueChange"], ["open", "onOpenChange"]]',
     ]

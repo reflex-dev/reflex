@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from reflex_components_ui import tokens
 from reflex_components_ui.style import ComponentStyles, unchecked
 
 # What continues a panel past the edge it comes from, on each side: when it
@@ -15,12 +16,52 @@ _BEYOND: dict[str, dict[str, Any]] = {
     "right": {"left": "100%", "top": "0", "bottom": "0", "width": "200%"},
 }
 
-# The panel, which UI SDK places at its edge and slides with `translate`:
-# what an app styles is its size, its surface and its corners.
+# The corner a panel rounds where it meets the page, on the side away from
+# its edge.
+_RADIUS = tokens.radius[5]
+
+# The size of a panel and its rounded corners, by the edge it comes from: one
+# from the top or the bottom is as wide as the page and as tall as what it
+# holds; one from a side is as tall as the page.
+_PANEL: dict[str, dict[str, Any]] = {
+    "bottom": {
+        "width": "100%",
+        "max_height": "96vh",
+        "border_top_left_radius": _RADIUS,
+        "border_top_right_radius": _RADIUS,
+    },
+    "top": {
+        "width": "100%",
+        "max_height": "96vh",
+        "border_bottom_left_radius": _RADIUS,
+        "border_bottom_right_radius": _RADIUS,
+    },
+    "left": {
+        "height": "100%",
+        "width": "min(400px, 90vw)",
+        "border_top_right_radius": _RADIUS,
+        "border_bottom_right_radius": _RADIUS,
+    },
+    "right": {
+        "height": "100%",
+        "width": "min(400px, 90vw)",
+        "border_top_left_radius": _RADIUS,
+        "border_bottom_left_radius": _RADIUS,
+    },
+}
+
+# The panel, which UI SDK places at its edge and slides with `translate`: a
+# panel of Radix Themes, as a dialog's is, sized and rounded by its edge. An
+# app's own style goes over it.
 DRAWER_CONTENT: ComponentStyles = {
     "base": unchecked({
         "position": "relative",
         "display": "flex",
+        "flex_direction": "column",
+        "box_sizing": "border-box",
+        "padding": tokens.space[4],
+        "background_color": tokens.color.panel_solid,
+        "box_shadow": tokens.shadow[5],
         "touch_action": "none",
         "outline_style": "none",
         "@media (hover: hover) and (pointer: fine)": {"user_select": "none"},
@@ -34,7 +75,8 @@ DRAWER_CONTENT: ComponentStyles = {
     }),
     "variants": {
         "_direction": {
-            side: unchecked({"_after": beyond}) for side, beyond in _BEYOND.items()
+            side: unchecked({**_PANEL[side], "_after": beyond})
+            for side, beyond in _BEYOND.items()
         },
     },
     "defaults": {"_direction": "bottom"},

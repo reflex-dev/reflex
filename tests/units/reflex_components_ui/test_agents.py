@@ -36,11 +36,13 @@ def _tree(root: Path) -> dict[str, str]:
     Returns:
         The text of each file, by its path under the directory.
     """
-    return {
-        path.relative_to(root).as_posix(): path.read_text(encoding="utf-8")
-        for path in sorted(root.rglob("*"))
+    # Sorted by the posix path, which Windows does not compare case-sensitively.
+    files = {
+        path.relative_to(root).as_posix(): path
+        for path in root.rglob("*")
         if path.is_file()
     }
+    return {name: files[name].read_text(encoding="utf-8") for name in sorted(files)}
 
 
 @pytest.fixture
