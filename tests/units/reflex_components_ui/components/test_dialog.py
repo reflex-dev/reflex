@@ -114,9 +114,9 @@ def test_dialog_bound_to_state(ui_plugin: UIPlugin):
     )
     assert component.render()["props"] == [
         (
-            "onOpenChange:((value, details) => { const change = ((_ev_0) => "
+            "onOpenChange:((value, details) => { const change = ((_ev_0, _ev_1) => "
             f'(addEvents([(ReflexEvent({handler}, ({{ ["open"] : _ev_0 }}), '
-            "({  })))], [_ev_0], ({  })))), openAutoFocus = ((...args) => "
+            "({  })))], [_ev_0, _ev_1], ({  })))), openAutoFocus = ((...args) => "
             '(addEvents([(ReflexEvent("_call_function", ({ ["function"] : '
             '(() => (console?.["log"]("in"))), ["callback"] : null }), ({  })))], '
             "args, ({  })))), closeAutoFocus = undefined, escape = ((...args) => "
@@ -126,12 +126,15 @@ def test_dialog_bound_to_state(ui_plugin: UIPlugin):
             'if (details?.reason === "escape-key") escape?.(); '
             'if (details?.reason === "outside-press") { outside?.(); interact?.(); } '
             'if (details?.reason === "focus-out") { focusOutside?.(); interact?.(); } '
-            "change?.(value); if (value) openAutoFocus?.(); else closeAutoFocus?.(); })"
+            "change?.(value, details); if (value) openAutoFocus?.(); else closeAutoFocus?.(); })"
         ),
         (
             "open:reflex___state____state__tests___units___reflex_components_ui___"
             "components___test_dialog____dialog_state.open_rx_state_"
         ),
+        "rxAs:UISDKDialog",
+        'rxChange:"onOpenChange"',
+        'rxValue:"open"',
     ]
 
 

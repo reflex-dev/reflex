@@ -157,10 +157,13 @@ def test_accordion_bound_to_state(ui_plugin: UIPlugin):
         f"disabled:{AccordionState.off!s}",
         "multiple:true",
         (
-            "onValueChange:((_value) => (addEvents([(ReflexEvent("
-            f'"{name}.set_open", ({{ ["value"] : _value }}), ({{  }})))], [_value], '
+            "onValueChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
+            f'"{name}.set_open", ({{ ["value"] : _ev_0 }}), ({{  }})))], [_ev_0, _ev_1], '
             "({  }))))"
         ),
+        "rxAs:UISDKAccordion",
+        'rxChange:"onValueChange"',
+        'rxValue:"value"',
         f"value:(Array.isArray({open_}) ? {open_} : ({open_} ? [{open_}] : []))",
     ]
 
@@ -176,9 +179,9 @@ def test_accordion_single_hands_over_the_value_of_its_open_item(ui_plugin: UIPlu
         "className:sx_5d094c6338_c",
         "collapsible:false",
         (
-            'onValueChange:((value) => (((_value) => (addEvents([(ReflexEvent("_call_function", '
+            'onValueChange:((value, details) => (((_ev_0, _ev_1) => (addEvents([(ReflexEvent("_call_function", '
             '({ ["function"] : (() => (console?.["log"]("x"))), ["callback"] : null }), '
-            '({  })))], [_value], ({  })))))(value[0] ?? ""))'
+            '({  })))], [_ev_0, _ev_1], ({  })))))(value[0] ?? "", details))'
         ),
     ]
 

@@ -238,12 +238,16 @@ def test_context_menu_checkbox_bound_to_state(ui_plugin: UIPlugin):
         "className:sx_b9894c01e4_c",
         "closeOnSelect:true",
         (
-            "onCheckedChange:((_ev_0) => (addEvents("
+            "onCheckedChange:((_ev_0, _ev_1) => (addEvents("
             f'[(ReflexEvent("{name}.set_grid", ({{ ["grid"] : _ev_0 }}), ({{  }})))], '
-            "[_ev_0], ({  }))))"
+            "[_ev_0, _ev_1], ({  }))))"
         ),
+        "rxAs:UISDKMenuCheckboxItem",
+        'rxChange:"onCheckedChange"',
+        'rxValue:"checked"',
         'value:"grid"',
     ]
+    assert item.render()["name"] == "ReflexUIScoped"
 
 
 def test_context_menu_checkbox_items_keep_their_own_state(ui_plugin: UIPlugin):

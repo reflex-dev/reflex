@@ -43,6 +43,12 @@ class SDKPart(UIComponent):
     # The props of rx.ui named otherwise by UI SDK, as they are rendered.
     _sdk_names: ClassVar[dict[str, str]] = {}
 
+    # The details of a change, which the stubs name in its handlers.
+    _pyi_imports: ClassVar[dict[str, list[str]]] = {
+        "reflex_components_ui.event": ["ChangeDetails"],
+        "reflex_components_ui.style": ["StyleProps"],
+    }
+
     # Whether the part renders as its only child, as a trigger does.
     _renders_child: ClassVar[bool] = False
 
@@ -242,7 +248,7 @@ _ON_OPEN_CHANGE = (
     'if (details?.reason === "escape-key") escape?.();'
     ' if (details?.reason === "outside-press") { outside?.(); interact?.(); }'
     ' if (details?.reason === "focus-out") { focusOutside?.(); interact?.(); }'
-    " change?.(value);"
+    " change?.(value, details);"
     " if (value) openAutoFocus?.(); else closeAutoFocus?.();"
 )
 
@@ -273,6 +279,12 @@ class PopupRootPart(SDKPart):
     root why the popup opens or closes: the root takes them from its content
     and calls them by the reason.
     """
+
+    _controlled: ClassVar[tuple[str, str, str] | None] = (
+        "open",
+        "open",
+        "onOpenChange",
+    )
 
     # What UI SDK is given where neither the root nor its content says, by the
     # name of the prop of UI SDK: the defaults of Radix where UI SDK's differ.
