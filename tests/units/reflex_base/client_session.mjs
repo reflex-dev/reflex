@@ -100,7 +100,9 @@ async function browserSession({
     initialState: warm
       ? { test_state: {}, test_exception_state: {} }
       : undefined,
-    io: (_url, options) => {
+    io: (url, options) => {
+      // The token rides in the CONNECT auth payload, never in the socket URL.
+      assert.equal(options.query, undefined);
       const current = {
         connected: false,
         io: {
@@ -108,18 +110,18 @@ async function browserSession({
           encoder: { encode: (packet) => [JSON.stringify(packet)] },
           decoder: {},
           open(callback) {
-            warmups.push(options.query.token);
+            warmups.push(url);
             callback();
           },
         },
         on: (event, callback) => callbacks.set(event, callback),
         emit: (event, payload) => emitted.push([event, payload]),
         connect() {
-          connections.push(this.io.opts.query.token);
           // Socket.IO builds the auth payload when it sends the connection.
           this.auth((payload) => {
             this.sentAuth = payload;
           });
+          connections.push(this.sentAuth.token);
           return this;
         },
         disconnect() {
@@ -282,7 +284,7 @@ test("fresh hint reconnects directly without HTTP or a lock", async () => {
     },
   });
   await tick();
-  assert.deepEqual(tab.warmups, ["existing-tab"]);
+  assert.deepEqual(tab.warmups, ["ws://localhost:8000/prefix/_event"]);
   assert.deepEqual(tab.connections, []);
   await tab.connect();
   assert.deepEqual(tab.connections, ["existing-tab"]);

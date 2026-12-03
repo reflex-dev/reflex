@@ -1237,7 +1237,7 @@ def string_title_operation(string: StringVar[Any]):
 
 @var_operation
 def string_capitalize_operation(string: StringVar[Any]):
-    """Capitalize a string.
+    """Capitalize a string, as Python's str.capitalize does.
 
     Args:
         string: The string to capitalize.
@@ -1246,8 +1246,9 @@ def string_capitalize_operation(string: StringVar[Any]):
         The capitalized string.
     """
     return var_operation_return(
-        js_expression=f"(((s) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase())({string!s}))",
+        js_expression=f"pyCapitalize({string!s})",
         var_type=str,
+        var_data=VarData(imports=_PY_CAPITALIZE_IMPORT),
     )
 
 
@@ -1265,6 +1266,9 @@ _PY_RSTRIP_IMPORT: ImportDict = {
 
 _PY_TITLE_IMPORT: ImportDict = {
     f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyTitle")],
+}
+_PY_CAPITALIZE_IMPORT: ImportDict = {
+    f"$/{Dirs.STATE_PATH}": [ImportVar(tag="pyCapitalize")],
 }
 
 _PY_STR_CHARS_IMPORT: ImportDict = {
