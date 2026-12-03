@@ -39,7 +39,7 @@ from reflex_base.event import Event, EventHandler, EventSpec
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor
 from reflex_base.registry import RegistrationContext
-from reflex_base.state.delta import Delta, _suppress_delta_recording
+from reflex_base.state.delta import Delta, _resolve_delta, _suppress_delta_recording
 from reflex_base.state.proxy import MutableProxy
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils import format, types
@@ -1487,6 +1487,89 @@ def test_initial_dict_uses_initial_value_of_computed_var_dependencies() -> None:
             "child_total" + FIELD_MARKER: 1106,
         },
     }
+
+
+class AsyncInitialValueDependencyState(BaseState):
+    """A state whose async computed vars read computed vars that have an initial value."""
+
+    getter_calls: ClassVar[list[str]] = []
+
+    @rx.var(initial_value=10)
+    async def async_source(self) -> int:
+        """An async computed var with an initial value.
+
+        Returns:
+            The runtime value.
+        """
+        self.getter_calls.append("async_source")
+        return 1
+
+    @rx.var(initial_value=20)
+    def sync_source(self) -> int:
+        """A computed var with an initial value.
+
+        Returns:
+            The runtime value.
+        """
+        self.getter_calls.append("sync_source")
+        return 2
+
+    @rx.var
+    async def async_no_initial(self) -> int:
+        """An async computed var without an initial value, reading both sources.
+
+        Returns:
+            The sum of the sources plus 100.
+        """
+        self.getter_calls.append("async_no_initial")
+        return await self.async_source + self.sync_source + 100
+
+    @rx.var
+    async def async_total(self) -> int:
+        """Reads the async computed vars.
+
+        Returns:
+            The sum of the async computed vars.
+        """
+        self.getter_calls.append("async_total")
+        return await self.async_no_initial + await self.async_source
+
+
+async def test_initial_dict_async_computed_vars_use_initial_value_of_dependencies() -> (
+    None
+):
+    """Async computed vars read initial values in the initial dict as sync ones do.
+
+    Each getter without an initial value runs once per build, even though the
+    dict and another getter both await it, and nothing it computes is cached.
+    """
+    AsyncInitialValueDependencyState.getter_calls.clear()
+    s = AsyncInitialValueDependencyState()
+    d = await _resolve_delta(s.dict(initial=True))
+    state_vars = d[AsyncInitialValueDependencyState.get_full_name()]
+    for router_var in constants.ROUTER_VARS:
+        state_vars.pop(router_var + FIELD_MARKER)
+    assert d == {
+        AsyncInitialValueDependencyState.get_full_name(): {
+            "async_source" + FIELD_MARKER: 10,
+            "sync_source" + FIELD_MARKER: 20,
+            "async_no_initial" + FIELD_MARKER: 130,
+            "async_total" + FIELD_MARKER: 140,
+        },
+    }
+    assert sorted(AsyncInitialValueDependencyState.getter_calls) == [
+        "async_no_initial",
+        "async_total",
+    ]
+    AsyncInitialValueDependencyState.getter_calls.clear()
+
+    assert await s.async_total == 104
+    assert AsyncInitialValueDependencyState.getter_calls == [
+        "async_total",
+        "async_no_initial",
+        "async_source",
+        "sync_source",
+    ]
 
 
 class MutableInitialValueState(BaseState):

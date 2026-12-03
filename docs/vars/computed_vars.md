@@ -118,12 +118,12 @@ class ProfileState(rx.State):
         return f"Hello, {self.display_name}"
 ```
 
-A synchronous computed var that reads one with an initial value, like `greeting`,
-is compiled from that initial value: its compiled value is `"Hello, Loading..."`.
+A computed var that reads one with an initial value, like `greeting`, is compiled
+from that initial value: its compiled value is `"Hello, Loading..."`. This holds
+for async computed vars too, whether they read sync or async computed vars.
 Its getter must accept the initial value, so give the initial value the getter's
 type. With `initial_value=None`, a getter that calls `self.display_name.upper()`
 fails to compile. Once the page connects, every getter runs on the real values.
-An async computed var still runs the getters of the computed vars it reads.
 
 ## Async Computed Vars
 

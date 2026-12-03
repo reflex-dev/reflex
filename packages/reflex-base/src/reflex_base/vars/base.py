@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import builtins
 import contextlib
 import contextvars
@@ -2690,8 +2691,8 @@ def is_computed_var(obj: Any) -> TypeGuard[ComputedVar]:
 
 # Set while the initial state dict is built, where a computed var read by another
 # one yields its initial value instead of running its getter. Holds the values
-# computed from initial values, keyed by state instance id and cache attribute,
-# which are kept out of the instance caches.
+# computed from initial values (tasks for async computed vars), keyed by state
+# instance id and cache attribute, which are kept out of the instance caches.
 _initial_dict_cache: contextvars.ContextVar[dict[tuple[int, str], Any] | None] = (
     contextvars.ContextVar("_initial_dict_cache", default=None)
 )
@@ -3467,6 +3468,8 @@ class AsyncComputedVar(ComputedVar[RETURN_TYPE]):
             return super(AsyncComputedVar, self).__get__(instance, owner)
 
         instance = self._owner_instance(instance)
+        if (initial_cache := _initial_dict_cache.get()) is not None:
+            return self._initial_dict_result(instance, initial_cache)
         if not self._cache:
 
             async def _awaitable_result(instance: Any = instance) -> RETURN_TYPE:
@@ -3495,6 +3498,54 @@ class AsyncComputedVar(ComputedVar[RETURN_TYPE]):
             return value
 
         return _awaitable_result()
+
+    async def _initial_dict_result(
+        self, instance: BaseState, initial_cache: dict[tuple[int, str], Any]
+    ) -> RETURN_TYPE:
+        """Get the value of an async computed var while the initial state dict is built.
+
+        Args:
+            instance: The instance of the owning state.
+            initial_cache: The values already computed for the initial dict.
+
+        Returns:
+            A copy of the initial value if one was given, otherwise the value
+            computed from initial values; either is made once per build.
+        """
+        key = (id(instance), self._cache_attr)
+        # A task, so concurrent readers of the same var share one computation.
+        task = initial_cache.get(key)
+        if task is None:
+            task = initial_cache[key] = asyncio.ensure_future(
+                self._initial_dict_compute(instance, initial_cache)
+            )
+        return await task
+
+    async def _initial_dict_compute(
+        self, instance: BaseState, initial_cache: dict[tuple[int, str], Any]
+    ) -> RETURN_TYPE:
+        """Compute the value of an async computed var for the initial state dict.
+
+        Args:
+            instance: The instance of the owning state.
+            initial_cache: The values already computed for the initial dict.
+
+        Returns:
+            A copy of the initial value if one was given, otherwise the getter's
+            value, computed with the computed vars it reads yielding theirs.
+        """
+        if not isinstance(initial_value := self._initial_value, types.Unset):
+            # A copy, so a getter that mutates it leaves the default intact.
+            return copy.deepcopy(cast("RETURN_TYPE", initial_value))
+        # The getter is awaited after the initial dict is built, so restore the
+        # build's cache for the computed vars it reads.
+        token = _initial_dict_cache.set(initial_cache)
+        try:
+            value = await self.fget(instance)
+        finally:
+            _initial_dict_cache.reset(token)
+        self._check_deprecated_return_type(instance, value)
+        return value
 
     @property
     def fget(self) -> Callable[[BaseState], Coroutine[None, None, RETURN_TYPE]]:
