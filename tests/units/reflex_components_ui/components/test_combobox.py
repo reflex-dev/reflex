@@ -397,8 +397,10 @@ def test_combobox_events(ui_plugin: UIPlugin):
                 '{ ["value"] : _value, ["index"] : _details?.["index"] }',
                 "_value, _details",
             ),
-            'onLoadMore:((...args) => (addEvents([(ReflexEvent("reflex___state____state.'
-            f'{STATE}.more", ({{  }}), ({{  }})))], args, ({{  }}))))',
+            (
+                'onLoadMore:((...args) => (addEvents([(ReflexEvent("reflex___state____state.'
+                f'{STATE}.more", ({{  }}), ({{  }})))], args, ({{  }}))))'
+            ),
             "onOpenChange:"
             + _handler("toggle", '{ ["open"] : _value }', "_value, _details"),
             "onOpenChangeComplete:"
@@ -446,10 +448,11 @@ def test_combobox_hands_its_look_to_its_parts(ui_plugin: UIPlugin):
         radius="full",
         high_contrast=True,
     )
-    look = {"size": "1", "variant": "soft", "color_scheme": "red", "radius": "full"}
     alone = [
-        c.control(c.input(), **look),
-        c.chips(c.input(), **look),
+        c.control(
+            c.input(), size="1", variant="soft", color_scheme="red", radius="full"
+        ),
+        c.chips(c.input(), size="1", variant="soft", color_scheme="red", radius="full"),
         c.label("L", size="1"),
         c.content(c.list(), size="1", color_scheme="red", high_contrast=True),
     ]
@@ -457,8 +460,10 @@ def test_combobox_hands_its_look_to_its_parts(ui_plugin: UIPlugin):
     assert rendered[1] == []
     assert rendered[2] == [tree(part.render()) for part in alone]
     assert rendered[2][0][1] == [
-        'className:sx_7b3777157d_c + " " + reflexUIClasses_01ac7ed29f + " " + '
-        "reflexUIClasses_4c7cd6a7ce",
+        (
+            'className:sx_7b3777157d_c + " " + reflexUIClasses_01ac7ed29f + " " + '
+            "reflexUIClasses_4c7cd6a7ce"
+        ),
         '"data-slot":"combobox-control"',
     ]
 
@@ -483,8 +488,10 @@ def test_combobox_parts_render_from_their_state(ui_plugin: UIPlugin):
     assert tree(rx.ui.combobox.chip(value="a").render()) == (
         "UISDKComboboxChip",
         [
-            'children:((combobox_chip_state) => (jsx(Fragment, ({}), combobox_chip_state?.["label"], '
-            f"{element(remove)!s})))",
+            (
+                'children:((combobox_chip_state) => (jsx(Fragment, ({}), combobox_chip_state?.["label"], '
+                f"{element(remove)!s})))"
+            ),
             "className:sx_9a760d2ab3_c",
             'value:"a"',
         ],
@@ -608,8 +615,10 @@ def test_combobox_of_several_values(ui_plugin: UIPlugin):
             (
                 "UISDKComboboxValue",
                 [
-                    'children:((combobox_value_state) => (jsx(Fragment, ({}), combobox_value_state?.["value"]'
-                    f".map(((chip_value) => {element(chip)!s})))))"
+                    (
+                        'children:((combobox_value_state) => (jsx(Fragment, ({}), combobox_value_state?.["value"]'
+                        f".map(((chip_value) => {element(chip)!s})))))"
+                    )
                 ],
                 [],
             ),

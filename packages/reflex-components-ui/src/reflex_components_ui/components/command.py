@@ -17,6 +17,8 @@ from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 
 from reflex_components_ui.components._collection import (
+    HIGHLIGHT_CHANGE,
+    STUB_IMPORTS,
     TEXT_CHANGE,
     CollectionPart,
     ListGroup,
@@ -53,6 +55,8 @@ PAGES_CHANGE = change_events(list[str])
 
 class CommandRoot(SearchRoot):
     """A search field over an always-open list of commands, in a panel."""
+
+    _pyi_imports: ClassVar[dict[str, list[str]]] = STUB_IMPORTS
 
     library = _LIBRARY
 
@@ -134,7 +138,7 @@ class CommandRoot(SearchRoot):
         doc="Fired with the value of the command that runs: on Enter, a press or its shortcut. Perform the action here, and close the dialog of a palette."
     )
 
-    on_value_change: EventHandler[TEXT_CHANGE] = field(
+    on_value_change: EventHandler[HIGHLIGHT_CHANGE] = field(
         doc='Fired when the highlight moves: the value of the highlighted command, or `None`, then why, such as `"list-navigation"` or `"item-hover"`.'
     )
 

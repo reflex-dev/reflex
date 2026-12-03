@@ -19,6 +19,7 @@ from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_ui.components._collection import (
     HIGHLIGHT,
     OPEN_CHANGE,
+    STUB_IMPORTS,
     TEXT_CHANGE,
     ElementlessRoot,
     FieldClear,
@@ -64,6 +65,8 @@ class AutocompleteRoot(ElementlessRoot):
     tag = "Autocomplete"
 
     _query_trigger: ClassVar[str] = "on_value_change"
+
+    _pyi_imports: ClassVar[dict[str, list[str]]] = STUB_IMPORTS
 
     _look: ClassVar[tuple[str, ...]] = (
         "size",

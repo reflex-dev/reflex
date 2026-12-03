@@ -131,7 +131,10 @@ def icon(part: str, path: str, grid: int = 15) -> Component:
 
 
 # The value of a collection: one, a list of several, or None.
-Selection = TypeVar("Selection", bound=str | Sequence[str])
+Selection = TypeVar("Selection", bound=str | Sequence[str] | None)
+
+# The value of the highlighted item: one, or None while none is.
+Highlighted = TypeVar("Highlighted", bound=str | None)
 
 
 def change_events(value_type: Any) -> tuple[Callable[..., Any], Callable[..., Any]]:
@@ -163,11 +166,8 @@ def change_events(value_type: Any) -> tuple[Callable[..., Any], Callable[..., An
     return with_reason, value_only
 
 
-def highlight_events(value_type: Any) -> tuple[Callable[..., Any], Callable[..., Any]]:
+def highlight_events() -> tuple[Callable[..., Any], Callable[..., Any]]:
     """Make the events of a moved highlight: the value, then the row.
-
-    Args:
-        value_type: The type of the value of an item.
 
     Returns:
         The spec that passes the value of the highlighted item, or None, and
@@ -175,21 +175,14 @@ def highlight_events(value_type: Any) -> tuple[Callable[..., Any], Callable[...,
         alone.
     """
 
-    def value_only(value: Var) -> tuple[Var]:
+    def value_only(value: Var[Highlighted]) -> tuple[Var[Highlighted]]:
         return (value,)
 
-    def with_index(value: Var, details: ObjectVar) -> tuple[Var, Var[int]]:
+    def with_index(
+        value: Var[Highlighted], details: ObjectVar
+    ) -> tuple[Var[Highlighted], Var[int]]:
         return (value, details.index.to(int))
 
-    value_only.__annotations__ = {
-        "value": Var[value_type | None],
-        "return": tuple[Var[value_type | None]],
-    }
-    with_index.__annotations__ = {
-        "value": Var[value_type | None],
-        "details": ObjectVar,
-        "return": tuple[Var[value_type | None], Var[int]],
-    }
     return with_index, value_only
 
 
@@ -208,15 +201,16 @@ def dismiss_event(details: ObjectVar) -> tuple[Var[str]]:
 
 SELECTION_CHANGE = change_events(Selection)
 
-# What the stubs of a root with a selection import: the type its value is
-# generic in, beside what every rx.ui component's stub imports.
-SELECTION_STUB_IMPORTS: dict[str, list[str]] = {
-    **UIComponent._pyi_imports,
-    "reflex_components_ui.components._collection": ["Selection"],
-}
 TEXT_CHANGE = change_events(str)
+HIGHLIGHT_CHANGE = change_events(Highlighted)
 OPEN_CHANGE = change_events(bool)
-HIGHLIGHT = highlight_events(str)
+HIGHLIGHT = highlight_events()
+
+# What the stub of a module with a root imports: the types its events are
+# generic in. The other classes of the module add what every stub imports.
+STUB_IMPORTS: dict[str, list[str]] = {
+    "reflex_components_ui.components._collection": ["Highlighted", "Selection"],
+}
 
 
 def _own_parts(component: BaseComponent) -> Iterator[Part]:
@@ -497,6 +491,15 @@ class StatePart(CollectionPart):
         )
 
 
+# What a field takes of its root: its whole look.
+FIELD_LOOK: dict[str, str] = {
+    "size": "size",
+    "variant": "variant",
+    "color_scheme": "color_scheme",
+    "radius": "radius",
+}
+
+
 class FieldControl(Joins):
     """The box of a field, around its input and its buttons.
 
@@ -508,12 +511,7 @@ class FieldControl(Joins):
 
     styles: ClassVar[ComponentStyles] = FIELD
 
-    _inherits: ClassVar[dict[str, str]] = {
-        "size": "size",
-        "variant": "variant",
-        "color_scheme": "color_scheme",
-        "radius": "radius",
-    }
+    _inherits: ClassVar[dict[str, str]] = FIELD_LOOK
 
     # What the box says it is, as UI SDK says of its parts.
     _data_slot: ClassVar[str] = ""

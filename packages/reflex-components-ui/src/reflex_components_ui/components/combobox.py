@@ -23,10 +23,11 @@ from reflex_components_ui.components._collection import (
     CHECK,
     CROSS,
     DASH,
+    FIELD_LOOK,
     HIGHLIGHT,
     OPEN_CHANGE,
     SELECTION_CHANGE,
-    SELECTION_STUB_IMPORTS,
+    STUB_IMPORTS,
     TEXT_CHANGE,
     CollectionPart,
     ElementlessRoot,
@@ -81,7 +82,7 @@ class ComboboxRoot(ElementlessRoot):
 
     _is_form_control: ClassVar[bool] = True
 
-    _pyi_imports: ClassVar[dict[str, list[str]]] = SELECTION_STUB_IMPORTS
+    _pyi_imports: ClassVar[dict[str, list[str]]] = STUB_IMPORTS
 
     library = _LIBRARY
 
@@ -291,7 +292,7 @@ class ComboboxChips(CollectionPart):
 
     styles: ClassVar[ComponentStyles] = CHIPS
 
-    _inherits: ClassVar[dict[str, str]] = FieldControl._inherits
+    _inherits: ClassVar[dict[str, str]] = FIELD_LOOK
 
     size: Var[Responsive[LiteralSize]] = field(
         doc="The size of the field. The root gives it its own."

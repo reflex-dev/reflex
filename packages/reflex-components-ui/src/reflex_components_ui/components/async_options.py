@@ -17,10 +17,11 @@ of the items of its one-call form, which sets the list's ``items``,
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Sequence
 from typing import Any
 
 from reflex_base.constants import Dirs
-from reflex_base.event import EventHandler, EventSpec
+from reflex_base.event import EventType
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import LiteralVar, Var, VarData, get_unique_variable_name
 from reflex_base.vars.function import FunctionStringVar, FunctionVar
@@ -103,10 +104,10 @@ def async_options(
     url: str | Var[str] | None = None,
     *,
     load: Var | None = None,
-    items: Var | None = None,
-    status: Var | None = None,
-    on_query: EventHandler | EventSpec | None = None,
-    on_load_more: EventHandler | EventSpec | None = None,
+    items: Var[Sequence[Any]] | Sequence[Any] | None = None,
+    status: Var[str] | str | None = None,
+    on_query: EventType[str] | None = None,
+    on_load_more: EventType[()] | None = None,
     debounce: int | None = None,
     query: str | None = None,
     immediate: bool | None = None,
@@ -165,7 +166,10 @@ def async_options(
         if debounce is not None:
             on_query = on_query.debounce(debounce)  # pyright: ignore[reportAttributeAccessIssue]
         return AsyncOptions(
-            items=items, status=status, set_query=on_query, load_more=on_load_more
+            items=Var.create(items),
+            status=None if status is None else Var.create(status),
+            set_query=on_query,
+            load_more=on_load_more,
         )
     loader = (
         load

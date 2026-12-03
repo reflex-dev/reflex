@@ -195,11 +195,15 @@ def test_autocomplete_of_a_list(ui_plugin: UIPlugin):
     assert tree(component.render()) == (
         "UISDKAutocomplete",
         [
-            'onSubmit:((_ev_0) => (addEvents([(ReflexEvent("reflex___state____state.'
-            f'{STATE}.submit", ({{ ["value"] : _ev_0 }}), ({{  }})))], [_ev_0], ({{  }}))))',
-            "onValueChange:((_value, _details) => (addEvents([(ReflexEvent("
-            f'"reflex___state____state.{STATE}.type", ({{ ["value"] : _value, '
-            '["reason"] : _details?.["reason"] }), ({  })))], [_value, _details], ({  }))))',
+            (
+                'onSubmit:((_ev_0) => (addEvents([(ReflexEvent("reflex___state____state.'
+                f'{STATE}.submit", ({{ ["value"] : _ev_0 }}), ({{  }})))], [_ev_0], ({{  }}))))'
+            ),
+            (
+                "onValueChange:((_value, _details) => (addEvents([(ReflexEvent("
+                f'"reflex___state____state.{STATE}.type", ({{ ["value"] : _value, '
+                '["reason"] : _details?.["reason"] }), ({  })))], [_value, _details], ({  }))))'
+            ),
             f"value:reflex___state____state__{STATE}.text_rx_state_",
         ],
         [

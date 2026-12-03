@@ -25,7 +25,7 @@ from reflex_components_ui.components._collection import (
     DASH,
     HIGHLIGHT,
     SELECTION_CHANGE,
-    SELECTION_STUB_IMPORTS,
+    STUB_IMPORTS,
     CollectionPart,
     CollectionRoot,
     LiteralSize,
@@ -57,7 +57,7 @@ DEFAULT_DEPTH = 6
 class TreeRoot(CollectionRoot):
     """A hierarchy of items whose branches expand and collapse. Name it with ``aria_label``."""
 
-    _pyi_imports: ClassVar[dict[str, list[str]]] = SELECTION_STUB_IMPORTS
+    _pyi_imports: ClassVar[dict[str, list[str]]] = STUB_IMPORTS
 
     library = _LIBRARY
 

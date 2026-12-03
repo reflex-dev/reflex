@@ -18,10 +18,12 @@ def test_a_function_inside_another_reads_the_state_of_either(ui_plugin: UIPlugin
     assert tree(value.render()) == (
         "UISDKComboboxValue",
         [
-            "children:((combobox_value_state) => (jsx(UISDKComboboxChip, "
-            "({children:((combobox_chip_state) => (jsx(Fragment, ({}), "
-            'combobox_chip_state?.["label"], " of ", combobox_value_state?.["label"]))),'
-            'className:sx_9a760d2ab3_c,value:"a"}))))'
+            (
+                "children:((combobox_value_state) => (jsx(UISDKComboboxChip, "
+                "({children:((combobox_chip_state) => (jsx(Fragment, ({}), "
+                'combobox_chip_state?.["label"], " of ", combobox_value_state?.["label"]))),'
+                'className:sx_9a760d2ab3_c,value:"a"}))))'
+            )
         ],
         [],
     )

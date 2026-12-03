@@ -19,7 +19,7 @@ from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_ui.components._collection import (
     HIGHLIGHT,
     SELECTION_CHANGE,
-    SELECTION_STUB_IMPORTS,
+    STUB_IMPORTS,
     CollectionRoot,
     ListGroup,
     ListGroupLabel,
@@ -43,7 +43,7 @@ class ListboxRoot(CollectionRoot):
 
     _is_form_control: ClassVar[bool] = True
 
-    _pyi_imports: ClassVar[dict[str, list[str]]] = SELECTION_STUB_IMPORTS
+    _pyi_imports: ClassVar[dict[str, list[str]]] = STUB_IMPORTS
 
     library = _LIBRARY
 

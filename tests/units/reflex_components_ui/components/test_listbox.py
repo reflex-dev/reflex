@@ -74,12 +74,16 @@ def test_listbox_parts(ui_plugin: UIPlugin):
             "loop:true",
             "multiple:true",
             'name:"fruit"',
-            "onHighlight:((_value, _details) => (addEvents([(ReflexEvent("
-            f'"reflex___state____state.{STATE}.focus", ({{ ["value"] : _value, '
-            '["index"] : _details?.["index"] }), ({  })))], [_value, _details], ({  }))))',
-            "onValueChange:((_value, _details) => (addEvents([(ReflexEvent("
-            f'"reflex___state____state.{STATE}.pick", ({{ ["value"] : _value }}), '
-            "({  })))], [_value, _details], ({  }))))",
+            (
+                "onHighlight:((_value, _details) => (addEvents([(ReflexEvent("
+                f'"reflex___state____state.{STATE}.focus", ({{ ["value"] : _value, '
+                '["index"] : _details?.["index"] }), ({  })))], [_value, _details], ({  }))))'
+            ),
+            (
+                "onValueChange:((_value, _details) => (addEvents([(ReflexEvent("
+                f'"reflex___state____state.{STATE}.pick", ({{ ["value"] : _value }}), '
+                "({  })))], [_value, _details], ({  }))))"
+            ),
             'orientation:"horizontal"',
             f"value:reflex___state____state__{STATE}.topics_rx_state_",
             "virtualFocus:true",

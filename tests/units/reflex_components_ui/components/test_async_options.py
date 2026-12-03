@@ -2,6 +2,7 @@
 
 import pytest
 from reflex_base.utils.imports import ImportVar
+from reflex_base.vars.base import Var
 from reflex_components_ui.plugin import UIPlugin
 
 import reflex as rx
@@ -56,13 +57,15 @@ def test_options_from_a_url_load_through_ui_sdk(ui_plugin: UIPlugin):
     var_data = options.items._get_all_var_data()
     assert var_data is not None
     assert list(var_data.hooks) == [
-        f"const {name} = useAsyncOptions(((query, {{ signal, page }}) => {{ "
-        'const url = new URL("/api/movies", getBackendURL()); '
-        'url.searchParams.set("query", query); url.searchParams.set("page", String(page)); '
-        "return fetch(url, { signal }).then((response) => { "
-        "if (!response.ok) throw new Error(response.statusText); "
-        "return response.json(); }); }), "
-        '({ ["debounce"] : 300, ["query"] : "a", ["immediate"] : true, ["minLength"] : 1 }));'
+        (
+            f"const {name} = useAsyncOptions(((query, {{ signal, page }}) => {{ "
+            'const url = new URL("/api/movies", getBackendURL()); '
+            'url.searchParams.set("query", query); url.searchParams.set("page", String(page)); '
+            "return fetch(url, { signal }).then((response) => { "
+            "if (!response.ok) throw new Error(response.statusText); "
+            "return response.json(); }); }), "
+            '({ ["debounce"] : 300, ["query"] : "a", ["immediate"] : true, ["minLength"] : 1 }));'
+        )
     ]
     assert dict(var_data.imports) == {
         "@ui-sdk/react@0.1.0-beta.17/async-options": (
@@ -75,18 +78,20 @@ def test_options_from_a_url_load_through_ui_sdk(ui_plugin: UIPlugin):
 def test_options_from_a_url_in_state(ui_plugin: UIPlugin):
     """The URL of the options can be bound to state, which the hook reads."""
     options = rx.ui.async_options(OptionsState.source)
-    source_data = OptionsState.source._get_all_var_data()
+    source_data = Var.create(OptionsState.source)._get_all_var_data()
     assert source_data is not None
     name = str(options.items).removesuffix(".items")
     var_data = options.items._get_all_var_data()
     assert var_data is not None
     assert list(var_data.hooks) == [
-        f"const {name} = useAsyncOptions(((query, {{ signal, page }}) => {{ "
-        f"const url = new URL(reflex___state____state__{STATE}.source_rx_state_, getBackendURL()); "
-        'url.searchParams.set("query", query); url.searchParams.set("page", String(page)); '
-        "return fetch(url, { signal }).then((response) => { "
-        "if (!response.ok) throw new Error(response.statusText); "
-        "return response.json(); }); }), ({  }));",
+        (
+            f"const {name} = useAsyncOptions(((query, {{ signal, page }}) => {{ "
+            f"const url = new URL(reflex___state____state__{STATE}.source_rx_state_, getBackendURL()); "
+            'url.searchParams.set("query", query); url.searchParams.set("page", String(page)); '
+            "return fetch(url, { signal }).then((response) => { "
+            "if (!response.ok) throw new Error(response.statusText); "
+            "return response.json(); }); }), ({  }));"
+        ),
         *source_data.hooks,
     ]
 
@@ -102,8 +107,10 @@ def test_a_root_takes_options_from_a_url(ui_plugin: UIPlugin):
             "filter:false",
             f"items:{name}.items",
             f"onLoadMore:((...args) => ({name}.loadMore(...args)))",
-            f"onQueryChange:((_value, _details) => (((...args) => ({name}.setQuery(_value, "
-            '_details?.["reason"], ...args)))(_value, _details)))',
+            (
+                f"onQueryChange:((_value, _details) => (((...args) => ({name}.setQuery(_value, "
+                '_details?.["reason"], ...args)))(_value, _details)))'
+            ),
             f"status:{name}.status",
         ],
         [],
@@ -127,11 +134,15 @@ def test_a_root_takes_options_from_state(ui_plugin: UIPlugin):
         [
             "filter:false",
             f"items:reflex___state____state__{STATE}.results_rx_state_",
-            'onLoadMore:((...args) => (addEvents([(ReflexEvent("reflex___state____state.'
-            f'{STATE}.more", ({{  }}), ({{  }})))], args, ({{  }}))))',
-            'onValueChange:((_value, _details) => (addEvents([(ReflexEvent("reflex___state____state.'
-            f'{STATE}.search", ({{ ["query"] : _value }}), ({{ ["debounce"] : 300 }})))], '
-            "[_value, _details], ({  }))))",
+            (
+                'onLoadMore:((...args) => (addEvents([(ReflexEvent("reflex___state____state.'
+                f'{STATE}.more", ({{  }}), ({{  }})))], args, ({{  }}))))'
+            ),
+            (
+                'onValueChange:((_value, _details) => (addEvents([(ReflexEvent("reflex___state____state.'
+                f'{STATE}.search", ({{ ["query"] : _value }}), ({{ ["debounce"] : 300 }})))], '
+                "[_value, _details], ({  }))))"
+            ),
             f"status:reflex___state____state__{STATE}.status_rx_state_",
         ],
         [],

@@ -160,8 +160,10 @@ def test_tree_label_as_a_link(ui_plugin: UIPlugin):
         "UISDKTreeItemLabel",
         [
             LABEL,
-            'render:(jsx(ReactRouterLink, ({to:"https://reflex.dev"}), '
-            f'{_element(indicator)}, "Docs"))',
+            (
+                'render:(jsx(ReactRouterLink, ({to:"https://reflex.dev"}), '
+                f'{_element(indicator)}, "Docs"))'
+            ),
         ],
         [],
     )
@@ -210,9 +212,11 @@ def test_tree_of_data(ui_plugin: UIPlugin):
         [
             '"aria-label":"Files"',
             "className:sx_836cb5ca1d_c",
-            'items:[({ ["value"] : "app", ["label"] : "app", ["children"] : [({ ["value"] : '
-            '"a/p", ["label"] : "p" })] }), ({ ["value"] : "lazy", ["label"] : "lazy", '
-            '["children"] : [] })]',
+            (
+                'items:[({ ["value"] : "app", ["label"] : "app", ["children"] : [({ ["value"] : '
+                '"a/p", ["label"] : "p" })] }), ({ ["value"] : "lazy", ["label"] : "lazy", '
+                '["children"] : [] })]'
+            ),
         ],
         [
             (
