@@ -1,0 +1,1 @@
+`StringVar.replace` now inserts the new value literally, like Python's `str.replace`. Before, the browser expanded `$$`, `$&`, `` $` `` and `$'` in it, so `State.template.replace("{price}", "$$5")` rendered `$5`.
