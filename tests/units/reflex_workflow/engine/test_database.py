@@ -1,0 +1,332 @@
+"""Tests for reflex_workflow.engine.database: what a ``Database`` is handed and given back."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import datetime
+import decimal
+import enum
+import uuid
+from collections.abc import AsyncIterator, Mapping, Sequence
+from typing import Any
+
+import pytest
+from reflex_workflow import Workflow, step
+from reflex_workflow.engine import database, notify, runtime
+from reflex_workflow.engine.handles import insertion
+from reflex_workflow.model import REGISTRY, as_call
+from sqlalchemy import Enum, Numeric, String, select, update
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    """Declarative base for the tables here, which are never created."""
+
+
+class Color(enum.Enum):
+    """A column stored as a Postgres enum."""
+
+    RED = "r"
+    BLUE = "b"
+
+
+class Paint(Base, Workflow):
+    """A run with columns whose types process what they send and read."""
+
+    __tablename__ = "database_paint"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    color: Mapped[Color] = mapped_column(Enum(Color))
+    price: Mapped[float] = mapped_column(Numeric(asdecimal=False))
+    label: Mapped[str] = mapped_column(String, default="fresh")
+    extra: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+
+    @step
+    async def mix(self):
+        """Do nothing."""
+
+
+class Recorded:
+    """A ``Connection`` that answers with canned rows and keeps what it was sent."""
+
+    def __init__(self, rows: Sequence[Sequence[Any]] = ()) -> None:
+        """Keep the rows to answer with.
+
+        Args:
+            rows: What every statement returns.
+        """
+        self.rows = rows
+        self.sent: list[tuple[str, dict[str, Any]]] = []
+
+    async def execute(
+        self, sql: str, params: Mapping[str, Any]
+    ) -> Sequence[Sequence[Any]]:
+        """Keep the statement and answer with the canned rows.
+
+        Args:
+            sql: The statement.
+            params: Its parameters.
+
+        Returns:
+            The canned rows.
+        """
+        self.sent.append((sql, dict(params)))
+        return self.rows
+
+
+class Recording:
+    """A ``Database`` whose every transaction is the same ``Recorded``."""
+
+    def __init__(self, connection: Recorded) -> None:
+        """Keep the connection.
+
+        Args:
+            connection: The connection every transaction yields.
+        """
+        self.connection = connection
+
+    @contextlib.asynccontextmanager
+    async def transaction(self) -> AsyncIterator[Recorded]:
+        """Yield the connection.
+
+        Yields:
+            The connection.
+        """
+        yield self.connection
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _forget_paint():
+    """Leave the registry without this module's table.
+
+    Yields:
+        Nothing.
+    """
+    yield
+    REGISTRY.pop(Paint.__tablename__, None)
+
+
+def test_a_statement_is_sent_as_psycopg_text_with_its_values_processed():
+    paint_id = uuid.UUID("12345678-1234-5678-1234-567812345678")
+    statement = (
+        update(Paint)
+        .where(Paint.id.in_([paint_id]), Paint.extra["tone"].astext == "warm")
+        .values(color=Color.BLUE, extra={"tone": "cool"}, label="100%")
+        .returning(Paint.id)
+    )
+
+    assert database.compile_statement(statement) == (
+        (
+            "UPDATE database_paint SET color=%(color)s, label=%(label)s::VARCHAR, "
+            "extra=%(extra)s::JSONB WHERE database_paint.id IN (%(id_1_1)s::UUID) "
+            "AND (database_paint.extra ->> %(extra_1)s::TEXT) = "
+            "%(param_1)s::VARCHAR RETURNING database_paint.id"
+        ),
+        {
+            "color": "BLUE",
+            "label": "100%",
+            "extra": '{"tone": "cool"}',
+            "id_1_1": paint_id,
+            "extra_1": "tone",
+            "param_1": "warm",
+        },
+    )
+
+
+def test_an_insert_fills_in_the_defaults_sqlalchemy_would():
+    paint = Paint(color=Color.RED, price=2.5)
+    sql, params = database.compile_statement(insertion(paint, as_call(Paint.mix)))
+
+    assert sql == (
+        "INSERT INTO database_paint (id, color, price, label, next_step, "
+        "next_args, wake_at, attempts, last_error, claimed_until, parent, "
+        "wf_version) VALUES (%(id)s::UUID, %(color)s, %(price)s, "
+        "%(label)s::VARCHAR, %(next_step)s::VARCHAR, "
+        "%(next_args)s::JSONB, now(), %(attempts)s::INTEGER, "
+        "%(last_error)s::VARCHAR, %(claimed_until)s::TIMESTAMP WITH TIME ZONE, "
+        "%(parent)s::JSONB, %(wf_version)s::INTEGER) ON CONFLICT DO NOTHING "
+        "RETURNING database_paint.id"
+    )
+    assert isinstance(params["id"], uuid.UUID)
+    assert params == {
+        "id": params["id"],
+        "color": "RED",
+        "price": 2.5,
+        "label": "fresh",
+        "next_step": "mix",
+        "next_args": '{"args": [], "kwargs": {}}',
+        "attempts": 0,
+        "last_error": None,
+        "claimed_until": None,
+        "parent": None,
+        "wf_version": 0,
+    }
+
+
+async def test_rows_come_back_processed_by_their_column_types():
+    connection = Recorded([("BLUE", decimal.Decimal("1.50"), {"tone": "cool"})])
+
+    rows = await database.execute(
+        connection, select(Paint.color, Paint.price, Paint.extra)
+    )
+
+    assert rows.all() == [(Color.BLUE, 1.5, {"tone": "cool"})]
+    assert connection.sent == [
+        (
+            (
+                "SELECT database_paint.color, database_paint.price, "
+                "database_paint.extra \nFROM database_paint"
+            ),
+            {},
+        )
+    ]
+
+
+async def test_a_statement_with_no_rows_reads_as_none():
+    rows = await database.execute(Recorded(), update(Paint).values(label="x"))
+
+    assert rows.all() == ()
+    assert rows.first() is None
+    assert rows.scalar_one_or_none() is None
+    assert rows.scalars() == []
+
+
+def test_rows_read_the_ways_the_engine_reads_them():
+    rows = database.Rows([(1, "a"), (2, "b")])
+
+    assert rows.first() == (1, "a")
+    assert rows.scalars() == [1, 2]
+    with pytest.raises(LookupError) as raised:
+        rows.one_or_none()
+    assert str(raised.value) == "expected at most one row, got 2"
+    with pytest.raises(LookupError) as empty:
+        database.Rows(()).scalar_one()
+    assert str(empty.value) == "expected one row, got none"
+    assert database.Rows([(7,)]).scalar_one() == 7
+
+
+async def test_a_load_builds_detached_rows_from_what_the_driver_returns():
+    paint_id = uuid.uuid4()
+    later = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
+    connection = Recorded([
+        (
+            paint_id,
+            "RED",
+            decimal.Decimal(3),
+            "fresh",
+            None,
+            "mix",
+            {"args": [], "kwargs": {}},
+            later,
+            0,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            4,
+        )
+    ])
+    store = database.DriverStore(Recording(connection))
+
+    async with store.reading() as tx:
+        [paint] = await tx.load(Paint, (Paint.id == paint_id,))
+
+    assert (paint.id, paint.color, paint.price, paint.label, paint.next_step) == (
+        paint_id,
+        Color.RED,
+        3.0,
+        "fresh",
+        "mix",
+    )
+    assert (paint.wake_at, paint.wf_version) == (later, 4)
+
+
+async def test_announce_runs_on_a_drivers_connection():
+    connection = Recorded([("",)])
+
+    await notify.announce(connection, "database_paint")
+
+    assert connection.sent == [
+        (
+            (
+                "SELECT pg_notify(%(pg_notify_2)s::VARCHAR, "
+                "%(pg_notify_3)s::VARCHAR) AS pg_notify_1"
+            ),
+            {"pg_notify_2": "reflex_workflow", "pg_notify_3": "database_paint"},
+        )
+    ]
+
+
+async def test_a_runtime_says_which_database_it_runs_on():
+    on_driver = runtime.Runtime(Recording(Recorded()), asyncio.Event(), MINUTE)
+    with pytest.raises(TypeError) as raised:
+        _ = on_driver.session_factory
+    assert str(raised.value) == (
+        "reflex_workflow runs on a Database here, not a SQLAlchemy session "
+        "factory; use the application's own connections."
+    )
+    assert isinstance(on_driver.store, database.DriverStore)
+
+    engine = create_async_engine("postgresql+psycopg://nobody@127.0.0.1:1/none")
+    sessions = async_sessionmaker(engine)
+    on_sessions = runtime.Runtime(sessions, asyncio.Event(), MINUTE)
+    assert on_sessions.session_factory is sessions
+    assert isinstance(on_sessions.store, database.SessionStore)
+    await engine.dispose()
+
+
+async def test_a_driver_that_cannot_listen_leaves_the_worker_polling(caplog):
+    rt = runtime.Runtime(Recording(Recorded()), asyncio.Event(), MINUTE)
+
+    with caplog.at_level("INFO", logger=notify.__name__):
+        await notify.wake_on_notify(rt, ["database_paint"])
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "reflex_workflow's database has no listen(); workers will poll"
+    ]
+
+
+async def test_a_listening_database_wakes_the_worker_for_its_tables():
+    heard: list[str] = []
+
+    class Ears(Recording):
+        """A database whose listener hears two notifications, then breaks."""
+
+        @contextlib.asynccontextmanager
+        async def listen(self, channel: str) -> AsyncIterator[AsyncIterator[str]]:
+            """Hear an unrelated table, then this worker's.
+
+            Args:
+                channel: The channel.
+
+            Yields:
+                The payloads.
+            """
+            heard.append(channel)
+
+            async def payloads() -> AsyncIterator[str]:
+                await asyncio.sleep(0)
+                yield "someone_elses"
+                assert not rt.wake.is_set()
+                yield "database_paint"
+
+            yield payloads()
+
+    ears = Ears(Recorded())
+    rt = runtime.Runtime(ears, asyncio.Event(), MINUTE)
+    attempt = await notify.listen_once(
+        rt, frozenset({"database_paint"}), notify.database_ear(ears)
+    )
+
+    assert heard == ["reflex_workflow"]
+    assert attempt == notify.Attempt(True, True)
+    assert rt.wake.is_set()
+
+
+MINUTE = datetime.timedelta(minutes=1)

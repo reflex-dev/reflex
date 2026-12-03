@@ -2,6 +2,9 @@
 
 from reflex_workflow.cron import Cron
 from reflex_workflow.engine import (
+    Connection,
+    Database,
+    Listening,
     OnIdle,
     RunHandle,
     connect_workflows,
@@ -36,10 +39,13 @@ __all__ = [
     "AttemptLog",
     "Call",
     "Child",
+    "Connection",
     "Cron",
+    "Database",
     "Every",
     "FanOut",
     "Limit",
+    "Listening",
     "OnIdle",
     "RateBucket",
     "RunConflict",

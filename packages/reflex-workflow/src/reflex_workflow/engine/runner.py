@@ -20,6 +20,7 @@ from typing import Any, TypeAlias
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from reflex_workflow.engine.claim import claim, next_due
+from reflex_workflow.engine.database import Database
 from reflex_workflow.engine.execute import Lease, execute, release
 from reflex_workflow.engine.notify import wake_on_notify
 from reflex_workflow.engine.runtime import Runtime, current, replace_current
@@ -370,7 +371,7 @@ class Runner:
 
 @contextlib.asynccontextmanager
 async def run_workflows(
-    session_factory: async_sessionmaker[AsyncSession],
+    database: Database | async_sessionmaker[AsyncSession],
     *,
     workflows: Iterable[type[Workflow]] | None = None,
     max_concurrency: int = 8,
@@ -389,7 +390,9 @@ async def run_workflows(
     database; each claims different rows.
 
     Args:
-        session_factory: Session factory for the database holding the workflow tables.
+        database: The database holding the workflow tables: a SQLAlchemy
+            session factory, or a ``Database`` that runs the engine's
+            statements on a driver of the application's own.
         workflows: Workflow classes this process runs; defaults to every defined one.
         max_concurrency: Steps this process runs at once.
         poll_interval: How soon it looks again when something is due but could
@@ -462,7 +465,7 @@ async def run_workflows(
         raise ValueError(msg)
     if suspends_when_idle and max_idle_interval is None:
         max_idle_interval = max(SUSPENDING_MAX_IDLE, poll_interval)
-    runtime = Runtime(session_factory, asyncio.Event(), lease)
+    runtime = Runtime(database, asyncio.Event(), lease)
     previous = replace_current(runtime)
     runner = Runner(
         runtime,
@@ -569,7 +572,7 @@ async def wake(timeout: datetime.timedelta) -> bool:
 
 @contextlib.asynccontextmanager
 async def connect_workflows(
-    session_factory: async_sessionmaker[AsyncSession],
+    database: Database | async_sessionmaker[AsyncSession],
     *,
     lease: datetime.timedelta = datetime.timedelta(minutes=5),
 ) -> AsyncIterator[None]:
@@ -584,15 +587,15 @@ async def connect_workflows(
     poll.
 
     Args:
-        session_factory: Session factory for the database holding the workflow
-            tables.
+        database: The database holding the workflow tables: a SQLAlchemy
+            session factory, or a ``Database``.
         lease: How long a claim lasts, for the workers that do run steps; it only
             matters here if this process later runs one itself.
 
     Yields:
         Nothing; runs can be addressed while the block is active.
     """
-    previous = replace_current(Runtime(session_factory, asyncio.Event(), lease))
+    previous = replace_current(Runtime(database, asyncio.Event(), lease))
     try:
         yield
     finally:

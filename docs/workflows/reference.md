@@ -142,7 +142,7 @@ See [Starting and controlling runs](/docs/workflows/runs/) and [Waiting for even
 ```python
 @asynccontextmanager
 async def run_workflows(
-    session_factory: async_sessionmaker[AsyncSession],
+    database: Database | async_sessionmaker[AsyncSession],
     *,
     workflows: Iterable[type[Workflow]] | None = None,
     max_concurrency: int = 8,
@@ -166,13 +166,34 @@ Raises `ValueError` if `max_concurrency` is below 1, `lease` or `poll_interval` 
 ```python
 @asynccontextmanager
 async def connect_workflows(
-    session_factory: async_sessionmaker[AsyncSession],
+    database: Database | async_sessionmaker[AsyncSession],
     *,
     lease: timedelta = timedelta(minutes=5),
 ) -> AsyncIterator[None]
 ```
 
 Lets this process start, find, and steer runs without running any steps. See [Processes that only start runs](/docs/workflows/workers/#processes-that-only-start-runs).
+
+## Database
+
+```python
+class Database(Protocol):
+    def transaction(self) -> AbstractAsyncContextManager[Connection]: ...
+
+
+class Connection(Protocol):
+    async def execute(
+        self, sql: str, params: Mapping[str, Any]
+    ) -> Sequence[Sequence[Any]]: ...
+
+
+class Listening(Protocol):
+    def listen(
+        self, channel: str
+    ) -> AbstractAsyncContextManager[AsyncIterator[str]]: ...
+```
+
+What `run_workflows` and `connect_workflows` take in place of a session factory, to run the engine on a database driver of your choosing. A `Database` that is also `Listening` lets workers hear new work at once. See [Run on your own database driver](/docs/workflows/workers/#run-on-your-own-database-driver).
 
 ## wake
 

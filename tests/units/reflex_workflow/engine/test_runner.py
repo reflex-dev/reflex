@@ -58,6 +58,8 @@ from reflex_workflow.engine import (  # noqa: E402
 )
 from reflex_workflow.model import REGISTRY  # noqa: E402
 
+from .psycopg_database import PsycopgDatabase  # noqa: E402
+
 LEASE = datetime.timedelta(seconds=2)
 MINUTE = datetime.timedelta(minutes=1)
 
@@ -991,9 +993,37 @@ WORKFLOWS = [
 ]
 
 
-@pytest_asyncio.fixture(scope="module", loop_scope="module")
-async def session_factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+# The session factory the tests read and write the tables through, whichever
+# way the engine itself runs.
+SESSIONS: list[async_sessionmaker[AsyncSession]] = []
+
+
+def sessions() -> async_sessionmaker[AsyncSession]:
+    """Return the session factory the tests reach the tables through.
+
+    Returns:
+        The factory.
+    """
+    return SESSIONS[-1]
+
+
+def on_sessions_only() -> None:
+    """Skip a test that watches what the engine sends through SQLAlchemy."""
+    if not isinstance(runtime.current().database, async_sessionmaker):
+        pytest.skip("watches SQLAlchemy's cursor events, which a Database skips")
+
+
+@pytest_asyncio.fixture(
+    scope="module", loop_scope="module", params=["on_sessions", "on_database"]
+)
+async def session_factory(request) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     """Fresh tables and a running worker.
+
+    Every test runs twice: once with the engine on a SQLAlchemy session factory,
+    and once on a ``Database`` running its statements through psycopg itself.
+
+    Args:
+        request: Which of the two this run is.
 
     Yields:
         A session factory for the test database.
@@ -1003,8 +1033,10 @@ async def session_factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)
+    database = PsycopgDatabase(URL) if request.param == "on_database" else None
+    SESSIONS.append(factory)
     async with run_workflows(
-        factory,
+        database or factory,
         workflows=WORKFLOWS,
         poll_interval=datetime.timedelta(milliseconds=100),
         # A row written straight into the table announces nothing, so this is
@@ -1013,6 +1045,9 @@ async def session_factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
         lease=LEASE,
     ):
         yield factory
+    SESSIONS.remove(factory)
+    if database is not None:
+        await database.close()
     await engine.dispose()
 
 
@@ -1295,6 +1330,8 @@ async def test_competing_workers_run_each_step_once(session_factory):
 
 
 async def test_a_worker_whose_lease_was_taken_over_cannot_commit(session_factory):
+    for gate in GATES.values():
+        gate.clear()
     key = uuid.uuid4().hex
     rt = runtime.current()
     async with session_factory() as session, session.begin():
@@ -1501,7 +1538,7 @@ async def claim_row(
         .returning(cls.wf_version, cls.claimed_until)
         .execution_options(synchronize_session=False)
     )
-    async with runtime.current().session_factory() as session, session.begin():
+    async with sessions()() as session, session.begin():
         version, until = (await session.execute(stmt)).one()
     assert until is not None
     return claim.Claimed(pk, version, until)
@@ -1650,7 +1687,7 @@ async def insert_repeating(key: str, mode: str, due: datetime.timedelta) -> list
     Returns:
         The row's primary key.
     """
-    async with runtime.current().session_factory() as session, session.begin():
+    async with sessions()() as session, session.begin():
         await session.execute(
             insert(Repeating).values(
                 key=key,
@@ -1717,7 +1754,7 @@ async def test_a_schedule_that_cannot_say_when_stops_the_run(session_factory):
     assert span.attributes["error.type"] == "RuntimeError"
     assert [event.name for event in span.events] == ["exception"]
     # The attempt's history says why, as the row does.
-    async with runtime.current().session_factory() as session:
+    async with sessions()() as session:
         latest = (
             await session.execute(
                 select(WorkflowAttempt)
@@ -3035,7 +3072,13 @@ async def test_a_commit_that_cannot_land_counts_as_the_attempt_failing(
     # keeps its schedule and runs the body again after every lease, for good.
     assert EVENTS.count(f"cramped:{key}") == 2
     assert row.attempts == 2
-    assert "DataError" in (row.last_error or "")
+    # What the driver raised, which SQLAlchemy wraps and a Database passes on.
+    refused = (
+        "DataError"
+        if isinstance(runtime.current().database, async_sessionmaker)
+        else "StringDataRightTruncation"
+    )
+    assert (row.last_error or "").startswith(f"{refused}: ")
     # The commit was rolled back, so none of the step's own work was kept.
     assert row.label == ""
     assert [(a.attempt, a.outcome) for a in await row.history()] == [
@@ -3308,7 +3351,7 @@ async def stopped_mid_step(*keys: str) -> runner.Runner:
     LINGERING.clear()
     # The rows an earlier test left behind are claimable again, and would take
     # the slots this one is watching; park them so the worker sees only these.
-    async with runtime.current().session_factory() as session, session.begin():
+    async with sessions()() as session, session.begin():
         await session.execute(
             update(Lingering)
             .values(next_step=None, wake_at=None)
@@ -4048,6 +4091,8 @@ async def test_a_table_that_cannot_be_asked_does_not_decide_the_wait(session_fac
     finally:
         await Resting.by(Resting.key == key).cancel()
         REGISTRY.pop(Absent.__tablename__, None)
+        # Or the next run of this module would create the table it lacks.
+        Base.metadata.remove(Base.metadata.tables[Absent.__tablename__])
 
 
 async def test_a_database_that_answers_nothing_is_not_nothing_being_due(
@@ -4097,6 +4142,8 @@ async def test_a_database_that_answers_nothing_is_not_nothing_being_due(
         assert await worker.until_something_is_due() == pytest.approx(0.02)
     finally:
         REGISTRY.pop(Missing.__tablename__, None)
+        # Or the next run of this module would create the table it lacks.
+        Base.metadata.remove(Base.metadata.tables[Missing.__tablename__])
 
 
 async def test_cancel_leaves_a_step_already_running_its_lease(session_factory):
@@ -4148,7 +4195,8 @@ async def test_no_run_is_cancelled_without_its_parent_being_told(session_factory
 
     arriving = f"{watched}-late"
     sent = []
-    bind = runtime.current().session_factory.kw["bind"]
+    on_sessions_only()
+    bind = sessions().kw["bind"]
 
     def arrive(conn, cursor, statement, *args):
         """Commit a matching run on another connection as the cancel runs.
@@ -4371,7 +4419,8 @@ async def test_cancel_reads_its_rows_under_a_lock(session_factory):
     assert await step_row(Joined, await pk_of(Joined, key)) == "ok"
 
     statements: list[str] = []
-    bind = runtime.current().session_factory.kw["bind"]
+    on_sessions_only()
+    bind = sessions().kw["bind"]
 
     def record(conn, cursor, statement, *args):
         """Keep every statement the cancel sends.
@@ -4581,7 +4630,9 @@ async def test_a_listener_that_drops_wakes_the_worker_it_was_listening_for():
     rt.listening.set()
     try:
         # It cannot connect, so it is deaf from the start.
-        assert (await notify.listen_once(rt, frozenset(), sessions)).again
+        assert (
+            await notify.listen_once(rt, frozenset(), notify.session_ear(sessions))
+        ).again
     finally:
         await nowhere.dispose()
 
@@ -4641,13 +4692,13 @@ async def test_a_listener_that_was_up_starts_from_the_short_wait_again(
     # Up, up, then never again: the first two broke a connection that worked.
     heard = iter([True, True, False, False, False])
 
-    async def attempt(_runtime, _tables, _sessions):
+    async def attempt(_runtime, _tables, _ear):
         """Stand in for an attempt that ended a particular way.
 
         Args:
             _runtime: The running engine.
             _tables: The tables to wake for.
-            _sessions: Where the connection comes from.
+            _ear: Opens the listening connection.
 
         Returns:
             How the attempt ended.
@@ -4735,17 +4786,23 @@ async def test_a_listener_that_keeps_failing_wakes_the_worker_once():
     rt = runtime.Runtime(sessions, asyncio.Event(), LEASE)
     try:
         # It was never listening, so nothing was decided on the strength of it.
-        assert (await notify.listen_once(rt, frozenset(), sessions)).again
+        assert (
+            await notify.listen_once(rt, frozenset(), notify.session_ear(sessions))
+        ).again
         assert not rt.wake.is_set()
 
         rt.listening.set()
-        assert (await notify.listen_once(rt, frozenset(), sessions)).again
+        assert (
+            await notify.listen_once(rt, frozenset(), notify.session_ear(sessions))
+        ).again
         assert rt.wake.is_set()
 
         # Retrying while still deaf: the worker is already polling, and waking
         # it every second is the traffic a long poll interval exists to avoid.
         rt.wake.clear()
-        assert (await notify.listen_once(rt, frozenset(), sessions)).again
+        assert (
+            await notify.listen_once(rt, frozenset(), notify.session_ear(sessions))
+        ).again
         assert not rt.wake.is_set()
     finally:
         await nowhere.dispose()

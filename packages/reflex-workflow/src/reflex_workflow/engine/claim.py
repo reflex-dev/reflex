@@ -10,11 +10,11 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from sqlalchemy import Update, and_, case, func, null, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from reflex_workflow import model
 from reflex_workflow.engine import rows
+from reflex_workflow.engine.database import Transaction
 from reflex_workflow.engine.runtime import Runtime
 from reflex_workflow.model import BUCKET_KEY_LENGTH, Limit, Workflow
 
@@ -276,8 +276,8 @@ async def waiting_groups(
             # rather than reading the table, so it costs nothing.
             waiting.outerjoin(leased, waiting.c.grp.is_not_distinct_from(leased.c.grp))
         ).where(func.coalesce(leased.c.held, 0) < spec.at_most)
-    async with runtime.session_factory() as session:
-        return list((await session.execute(stmt)).scalars().all())
+    async with runtime.store.reading() as tx:
+        return (await tx.execute(stmt)).scalars()
 
 
 def bucket_key(cls: type[Workflow], value: Any) -> str:
@@ -315,7 +315,7 @@ def looks_hashed(named: str) -> bool:
 
 
 async def take_tokens(
-    session: AsyncSession, cls: type[Workflow], spec: Limit, value: Any, want: int
+    tx: Transaction, cls: type[Workflow], spec: Limit, value: Any, want: int
 ) -> int:
     """Refill a group's bucket and take up to ``want`` tokens from it.
 
@@ -325,7 +325,7 @@ async def take_tokens(
     transaction, which the caller has already locked this group against.
 
     Args:
-        session: The transaction the claim is happening in.
+        tx: The transaction the claim is happening in.
         cls: The workflow class.
         spec: The workflow's limit, whose rate and period size the bucket.
         value: Which group to spend for.
@@ -363,10 +363,10 @@ async def take_tokens(
         )
         .returning(bucket.tokens)
     )
-    available = int((await session.execute(stmt)).scalar_one())
+    available = int((await tx.execute(stmt)).scalar_one())
     spend = max(0, min(want, available))
     if spend:
-        await session.execute(
+        await tx.execute(
             update(bucket)
             .where(bucket.key == key)
             .values(tokens=bucket.tokens - spend)
@@ -376,12 +376,12 @@ async def take_tokens(
 
 
 async def refund_tokens(
-    session: AsyncSession, cls: type[Workflow], value: Any, unused: int
+    tx: Transaction, cls: type[Workflow], value: Any, unused: int
 ) -> None:
     """Give back tokens a claim took but found no rows to spend on.
 
     Args:
-        session: The transaction the claim is happening in, which already holds
+        tx: The transaction the claim is happening in, which already holds
             the group's lock.
         cls: The workflow class.
         value: Which group the tokens were taken for.
@@ -390,7 +390,7 @@ async def refund_tokens(
     bucket = model.BUCKET
     if bucket is None:
         return
-    await session.execute(
+    await tx.execute(
         update(bucket)
         .where(bucket.key == bucket_key(cls, value))
         .values(tokens=bucket.tokens + unused)
@@ -433,14 +433,14 @@ async def claim_group(
         .select_from(cls)
         .where(group == value, cls.claimed_until > func.now())
     )
-    async with runtime.session_factory() as session, session.begin():
-        await session.execute(select(func.pg_advisory_xact_lock(gate)))
+    async with runtime.store.writing() as tx:
+        await tx.execute(select(func.pg_advisory_xact_lock(gate)))
         free = limit
         if spec.at_most is not None:
-            busy = (await session.execute(running)).scalar_one()
+            busy = (await tx.execute(running)).scalar_one()
             free = min(free, spec.at_most - busy)
         if free > 0:
-            free = await take_tokens(session, cls, spec, value, free)
+            free = await take_tokens(tx, cls, spec, value, free)
         if free <= 0:
             return []
         picked = (
@@ -450,11 +450,11 @@ async def claim_group(
             .limit(free)
             .with_for_update(skip_locked=True)
         )
-        claimed = (await session.execute(lease(runtime, cls, picked, steps))).all()
+        claimed = (await tx.execute(lease(runtime, cls, picked, steps))).all()
         # Tokens were taken before the claim knew how many rows it would find;
         # the ones it could not use go back rather than throttling later work.
         if spec.rate is not None and len(claimed) < free:
-            await refund_tokens(session, cls, value, free - len(claimed))
+            await refund_tokens(tx, cls, value, free - len(claimed))
     return [Claimed(list(pk), version, until) for *pk, version, until in claimed]
 
 
@@ -489,11 +489,9 @@ async def claim(
     """
     spec = cls.__workflow_limit__
     if spec is None:
-        async with runtime.session_factory() as session, session.begin():
+        async with runtime.store.writing() as tx:
             claimed = (
-                await session.execute(
-                    lease(runtime, cls, due(cls, limit, steps), steps)
-                )
+                await tx.execute(lease(runtime, cls, due(cls, limit, steps), steps))
             ).all()
         return [Claimed(list(pk), version, until) for *pk, version, until in claimed]
 
@@ -525,6 +523,10 @@ async def claim(
 
 class UnansweredError(Exception):
     """Raised when no workflow table could say when its next run comes due."""
+
+
+class _Refused(Exception):  # noqa: N818
+    """Raised to end a transaction that a table's question aborted."""
 
 
 class Due(NamedTuple):
@@ -613,27 +615,35 @@ async def next_due(
     """
     known: list[Due] = []
     asked = refused = 0
-    async with runtime.session_factory() as session:
-        for cls in workflows:
-            asked += 1
-            try:
-                found = (
-                    await session.execute(soonest(cls, runnable[cls]))
-                ).one_or_none()
-            except Exception:
-                # One table that cannot be asked -- not migrated yet, say --
-                # must not decide the wait for all the others, which is what
-                # taking none of their answers would do. Its own rows wait for
-                # the next pass, as they do when the claim cannot read it either.
-                await session.rollback()
-                refused += 1
-                logger.exception(
-                    "reflex_workflow could not ask when %s is next due",
-                    cls.__qualname__,
-                )
-                continue
-            if found is not None and found[0] is not None:
-                known.append(Due(*found))
+    tables = iter(workflows)
+    # One transaction for every table, and a fresh one after a table refuses,
+    # since the statement that failed has aborted the one it ran in.
+    while True:
+        try:
+            async with runtime.store.reading() as tx:
+                for cls in tables:
+                    asked += 1
+                    try:
+                        found = (
+                            await tx.execute(soonest(cls, runnable[cls]))
+                        ).one_or_none()
+                    except Exception as err:
+                        # One table that cannot be asked -- not migrated yet,
+                        # say -- must not decide the wait for all the others,
+                        # which is what taking none of their answers would do.
+                        # Its own rows wait for the next pass, as they do when
+                        # the claim cannot read it either.
+                        refused += 1
+                        logger.exception(
+                            "reflex_workflow could not ask when %s is next due",
+                            cls.__qualname__,
+                        )
+                        raise _Refused from err
+                    if found is not None and found[0] is not None:
+                        known.append(Due(*found))
+        except _Refused:
+            continue
+        break
     if refused and refused == asked:
         # Every table refused, which is a database that is not answering rather
         # than a table that is not there. Told apart because the caller waits
