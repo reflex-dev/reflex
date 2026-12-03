@@ -1,0 +1,246 @@
+"""A preference shown on a ``data-*`` attribute, through ``@ui-sdk/react/preferences``.
+
+UI SDK keeps a value people choose from a list, saves it in local storage,
+session storage or a cookie, and puts it on an attribute from the first paint:
+on the server it renders a script that applies the saved value before
+hydration. CSS styles the page by the attribute.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any, ClassVar, Literal
+
+from reflex_base.components.component import ComponentNamespace, field
+from reflex_base.components.memoize_helpers import get_memoized_event_triggers
+from reflex_base.components.tags import CommonTag
+from reflex_base.constants.base import Dirs
+from reflex_base.event import (
+    EventHandler,
+    EventSpec,
+    passthrough_event_spec,
+    run_script,
+)
+from reflex_base.utils.imports import ImportVar
+from reflex_base.vars.base import LiteralVar, Var, VarData, get_unique_variable_name
+
+from reflex_components_ui.components._sdk import SDKPart, entry
+from reflex_components_ui.constants import UI_SDK_CORE
+
+LiteralPreferenceStorage = Literal["local", "session", "cookie"]
+
+# What a root registers its preference under in `refs`, before its attribute.
+_REGISTRY = "__ui_sdk_preference:"
+
+# The function of `@ui-sdk/core` that makes each kind of storage.
+_STORAGE = {
+    "local": "createLocalStorage",
+    "session": "createSessionStorage",
+    "cookie": "createCookieStorage",
+}
+
+
+class PreferencesRoot(SDKPart):
+    """Shows one preference on a ``data-*`` attribute, for the page inside it or the whole page.
+
+    It renders an element with ``display: contents``, so it adds no box of
+    its own. Nest roots for several preferences.
+    """
+
+    library = entry("preferences")
+
+    tag = "Preferences"
+
+    attribute: Var[str] = field(
+        doc='The attribute that shows the value, which has to start with "data-", like "data-view".'
+    )
+
+    values: Var[list[str]] = field(
+        doc="Every value people can choose. A saved value that is not one of them is ignored."
+    )
+
+    default_value: Var[str] = field(
+        doc="The value before anything is saved, and after a saved value is removed."
+    )
+
+    global_: Var[bool] = field(
+        doc="Whether the attribute goes on <html>, for a preference the whole page styles by. Otherwise it goes on this element."
+    )
+
+    storage: Var[LiteralPreferenceStorage] = field(
+        doc='Where the value is kept between visits: "local", "session" or "cookie". Left out, it is not kept.'
+    )
+
+    storage_key: Var[str] = field(
+        doc="The key the value is kept under: the storage key, or the name of the cookie. The attribute by default."
+    )
+
+    nonce: Var[str] = field(
+        doc="The nonce your Content Security Policy gives inline scripts, for the script that applies the saved value."
+    )
+
+    on_value_change: EventHandler[passthrough_event_spec(str)] = field(
+        doc="Fired with the value whenever it changes: restored from storage after hydration, set, or changed in another tab."
+    )
+
+    # The props of the preference, which UI SDK takes when it is created.
+    _options: ClassVar[tuple[str, ...]] = (
+        "attribute",
+        "values",
+        "default_value",
+        "global_",
+        "storage",
+        "storage_key",
+        "on_value_change",
+    )
+
+    def _post_init(self, *args, **kwargs):
+        """Initialize the root, with the name of the preference it creates.
+
+        Args:
+            *args: Args to initialize the component.
+            **kwargs: Kwargs to initialize the component.
+        """
+        super()._post_init(*args, **kwargs)
+        self._preference = get_unique_variable_name()
+
+    def _exclude_props(self) -> list[str]:
+        """Keep the options of the preference off the element.
+
+        Returns:
+            The props read as styles, and those the preference is created with.
+        """
+        return [*super()._exclude_props(), *self._options]
+
+    def add_hooks(self) -> list[str | Var]:
+        """Create the preference once, set it from state, and hand its changes to state.
+
+        Returns:
+            The hooks, which call only UI SDK's preference.
+        """
+        name = self._preference
+        attribute = LiteralVar.create(self.attribute)
+        key = (
+            LiteralVar.create(self.storage_key)
+            if self.storage_key is not None
+            else attribute
+        )
+        imports: dict[str, list[ImportVar]] = {
+            UI_SDK_CORE: [ImportVar(tag="createPreference")],
+            "react": [ImportVar(tag="useState"), ImportVar(tag="useEffect")],
+        }
+        options = [
+            f"values: {LiteralVar.create(self.values)!s}",
+            f"defaultValue: {LiteralVar.create(self.default_value)!s}",
+            f"attribute: {attribute!s}",
+        ]
+        if self.global_ is not None:
+            options.append(f"global: {LiteralVar.create(self.global_)!s}")
+        storage = self.storage
+        if storage is not None:
+            kind = storage._var_value if isinstance(storage, LiteralVar) else None
+            if kind is None:
+                # A kind bound to state: each function is there to choose from.
+                functions = ", ".join(f"{k}: {f}" for k, f in _STORAGE.items())
+                imports[UI_SDK_CORE].extend(ImportVar(tag=f) for f in _STORAGE.values())
+                options.append(f"storage: ({{{functions}}})[{storage!s}]({key!s})")
+            else:
+                imports[UI_SDK_CORE].append(ImportVar(tag=_STORAGE[kind]))
+                options.append(f"storage: {_STORAGE[kind]}({key!s})")
+        values = [
+            self.attribute,
+            self.values,
+            self.default_value,
+            self.global_,
+            storage,
+            key,
+        ]
+        hooks: list[str | Var] = [
+            Var(
+                f"const [{name}] = useState(() => createPreference({{{', '.join(options)}}}));",
+                _var_data=VarData.merge(
+                    VarData(imports=imports),
+                    *(
+                        Var.create(v)._get_all_var_data()
+                        for v in values
+                        if v is not None
+                    ),
+                ),
+            )
+        ]
+        # Where an event finds the preference to set it, by its attribute.
+        hooks.append(
+            Var(
+                f"refs[{json.dumps(_REGISTRY)} + {attribute!s}] = {name};",
+                _var_data=VarData(
+                    imports={f"$/{Dirs.REFS_PATH}": [ImportVar(tag="refs")]}
+                ),
+            )
+        )
+        handler = self.event_triggers.get("on_value_change")
+        if handler is not None:
+            callback = get_memoized_event_triggers(self)["on_value_change"]
+            hooks.append(
+                Var(
+                    f"useEffect(() => {{ const changed = {callback!s}; "
+                    f"return {name}.subscribe(() => changed({name}.get().value)); }}, "
+                    f"[{name}, {callback!s}]);",
+                    _var_data=callback._get_all_var_data(),
+                )
+            )
+        return hooks
+
+    def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
+        """Render the root, given the preference it shows.
+
+        Args:
+            props: The props to render (if None, then use get_props).
+
+        Returns:
+            The tag, without what the hooks create the preference with: the
+            change event, and whether it is global.
+        """
+        tag = super()._render(props)
+        tag = tag.set(
+            props={
+                k: v
+                for k, v in tag.props.items()
+                if k not in ("onValueChange", "global")
+            }
+        )
+        return tag.add_props(preferences=Var(f"[{self._preference}]"))
+
+
+def set_preference(attribute: str | Var[str], value: str | Var[str]) -> EventSpec:
+    """Set the value of a preference a root on the page shows, and save it.
+
+    Args:
+        attribute: The attribute of the preference, like ``"data-view"``.
+        value: One of its values.
+
+    Returns:
+        The event, which calls UI SDK's ``set`` of the preference.
+    """
+    preference = Var(
+        f"refs[{json.dumps(_REGISTRY)} + {LiteralVar.create(attribute)!s}]",
+        _var_data=VarData(imports={f"$/{Dirs.REFS_PATH}": [ImportVar(tag="refs")]}),
+    )
+    return run_script(
+        Var(
+            f"{preference!s}?.set({LiteralVar.create(value)!s})",
+            _var_data=VarData.merge(
+                preference._get_all_var_data(),
+                LiteralVar.create(value)._get_all_var_data(),
+            ),
+        )
+    )
+
+
+class Preferences(ComponentNamespace):
+    """A preference shown on a data attribute."""
+
+    root = __call__ = staticmethod(PreferencesRoot.create)
+    set = staticmethod(set_preference)
+
+
+preferences = Preferences()

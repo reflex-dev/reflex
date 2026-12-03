@@ -1,0 +1,119 @@
+"""Tests for reflex_components_ui.components.preferences."""
+
+import hashlib
+
+from reflex_base.utils.imports import ImportVar
+from reflex_components_ui.plugin import UIPlugin
+
+import reflex as rx
+
+PREFERENCES = "@ui-sdk/react@0.1.0-beta.17/preferences"
+CORE = "@ui-sdk/core@0.1.0-beta.17"
+
+
+class PreferenceState(rx.State):
+    """What a preference is bound to."""
+
+    kind: str = "local"
+
+    @rx.event
+    def set_view(self, view: str):
+        """Follow the preference.
+
+        Args:
+            view: Its value.
+        """
+
+
+def test_preferences(ui_plugin: UIPlugin):
+    """The root creates UI SDK's preference once, registers it, and hands its changes to state.
+
+    Its options reach ``createPreference``, not the element, which renders
+    ``Preferences`` with it, its nonce and its other attributes.
+    """
+    component = rx.ui.preferences.root(
+        rx.el.ul("files"),
+        attribute="data-view",
+        values=["list", "grid"],
+        default_value="list",
+        global_=True,
+        storage="cookie",
+        storage_key="view",
+        nonce="abc",
+        on_value_change=PreferenceState.set_view,
+        id="view",
+    )
+    name = component._preference  # pyright: ignore[reportAttributeAccessIssue]
+    assert component.render() == {
+        "name": "UISDKPreferences",
+        "props": ['id:"view"', 'nonce:"abc"', f"preferences:[{name}]", "ref:ref_view"],
+        "children": [
+            {"name": '"ul"', "props": [], "children": [{"contents": '"files"'}]}
+        ],
+    }
+    handler = (
+        '((_ev_0) => (addEvents([(ReflexEvent("reflex___state____state.tests___'
+        "units___reflex_components_ui___components___test_preferences____"
+        'preference_state.set_view", ({ ["view"] : _ev_0 }), ({  })))], [_ev_0], '
+        "({  }))))"
+    )
+    # Reflex names the memoized callback after the hash of its code.
+    callback = f"on_value_change_{hashlib.md5(handler.encode()).hexdigest()}"
+    assert [str(hook) for hook in component._get_all_hooks()] == [
+        'const ref_view = useRegisteredRef("ref_view");',
+        (
+            f"const [{name}] = useState(() => createPreference({{values: "
+            '["list", "grid"], defaultValue: "list", attribute: "data-view", '
+            'global: true, storage: createCookieStorage("view")}));'
+        ),
+        f'refs["__ui_sdk_preference:" + "data-view"] = {name};',
+        f"const {callback} = useCallback({handler}, [])",
+        (
+            f"useEffect(() => {{ const changed = {callback}; return {name}.subscribe("
+            f"() => changed({name}.get().value)); }}, [{name}, {callback}]);"
+        ),
+    ]
+
+
+def test_preferences_storage_bound_to_state(ui_plugin: UIPlugin):
+    """A kind of storage bound to state chooses among UI SDK's, each imported."""
+    component = rx.ui.preferences.root(
+        attribute="data-view",
+        values=["list", "grid"],
+        default_value="list",
+        storage=PreferenceState.kind,  # pyright: ignore[reportArgumentType]
+    )
+    name = component._preference  # pyright: ignore[reportAttributeAccessIssue]
+    assert [str(hook) for hook in component._get_all_hooks()][1:] == [
+        (
+            f"const [{name}] = useState(() => createPreference({{values: "
+            '["list", "grid"], defaultValue: "list", attribute: "data-view", storage: '
+            "({local: createLocalStorage, session: createSessionStorage, cookie: "
+            "createCookieStorage})[reflex___state____state__tests___units___"
+            "reflex_components_ui___components___test_preferences____preference_state"
+            '.kind_rx_state_]("data-view")}));'
+        ),
+        f'refs["__ui_sdk_preference:" + "data-view"] = {name};',
+    ]
+    assert {
+        module: names
+        for module, names in component._get_all_imports().items()
+        if "ui-sdk" in module
+    } == {
+        CORE: [
+            ImportVar(tag=None, render=False),
+            ImportVar(tag="createPreference"),
+            ImportVar(tag="createLocalStorage"),
+            ImportVar(tag="createSessionStorage"),
+            ImportVar(tag="createCookieStorage"),
+        ],
+        PREFERENCES: [ImportVar(tag="Preferences", alias="UISDKPreferences")],
+    }
+
+
+def test_preferences_set(ui_plugin: UIPlugin):
+    """Setting a preference calls UI SDK's ``set`` of the one a root registered."""
+    event = rx.ui.preferences.set("data-view", "grid")
+    assert str(event.args[0][1]) == (
+        '(() => refs["__ui_sdk_preference:" + "data-view"]?.set("grid"))'
+    )
