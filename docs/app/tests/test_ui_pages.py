@@ -172,6 +172,83 @@ def test_every_rx_ui_component_has_a_page():
     }
 
 
+def test_date_and_time_components_are_their_own_library_pages():
+    """The date and time components of rx.ui alone each have the library page of their name."""
+    from reflex_components_ui.components.date_input import (
+        DateInputRoot,
+        DateInputSegment,
+    )
+    from reflex_components_ui.components.time_input import (
+        TimeInputRoot,
+        TimeInputSegment,
+    )
+
+    from reflex_docs.pages.docs import ui_library_pages
+
+    assert (
+        ui_library_pages["date_input"],
+        ui_library_pages["time_input"],
+        [
+            (route, title, [name for _, name in components])
+            for route, title, components in (
+                ui_library_pages["calendar"],
+                ui_library_pages["date_picker"],
+            )
+        ],
+    ) == (
+        (
+            "/library/forms/date-input/",
+            "Date Input",
+            [
+                (DateInputRoot, "rx.ui.date_input.root"),
+                (DateInputSegment, "rx.ui.date_input.segment"),
+            ],
+        ),
+        (
+            "/library/forms/time-input/",
+            "Time Input",
+            [
+                (TimeInputRoot, "rx.ui.time_input.root"),
+                (TimeInputSegment, "rx.ui.time_input.segment"),
+            ],
+        ),
+        [
+            (
+                "/library/forms/calendar/",
+                "Calendar",
+                [
+                    "rx.ui.calendar.root",
+                    "rx.ui.calendar.previous",
+                    "rx.ui.calendar.heading",
+                    "rx.ui.calendar.next",
+                    "rx.ui.calendar.month_select",
+                    "rx.ui.calendar.year_select",
+                    "rx.ui.calendar.grid",
+                    "rx.ui.calendar.weekdays",
+                    "rx.ui.calendar.weekday",
+                    "rx.ui.calendar.weeks",
+                    "rx.ui.calendar.day",
+                ],
+            ),
+            (
+                "/library/forms/date-picker/",
+                "Date Picker",
+                [
+                    "rx.ui.date_picker.root",
+                    "rx.ui.date_picker.field",
+                    "rx.ui.date_picker.input",
+                    "rx.ui.date_picker.trigger",
+                    "rx.ui.date_picker.clear",
+                    "rx.ui.date_picker.hint",
+                    "rx.ui.date_picker.content",
+                    "rx.ui.date_picker.presets",
+                    "rx.ui.date_picker.preset",
+                ],
+            ),
+        ],
+    )
+
+
 def test_rx_ui_pages_resolve_their_components():
     """Every component an rx.ui page lists is an rx.ui component."""
     from reflex_components_ui.base import UIComponent

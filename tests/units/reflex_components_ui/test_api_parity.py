@@ -69,17 +69,8 @@ def var_members(namespace: Var) -> list[str]:
     )
 
 
-# The namespaces of components of UI SDK that Radix Themes has none of: rx
-# has no counterpart for them to be compared with.
-UI_SDK_ONLY = frozenset(("autocomplete", "combobox", "command", "listbox", "tree"))
-
-
-def component_names(namespaces: frozenset[str] | None = None) -> list[str]:
+def component_names() -> list[str]:
     """List the names of rx.ui that create a component.
-
-    Args:
-        namespaces: The names of rx.ui to list the components of, or None
-            for every one that has a counterpart in rx.
 
     A theme of the plugin and the design tokens are no components. A
     namespace is its own name when it is called, then each of its members:
@@ -91,9 +82,6 @@ def component_names(namespaces: frozenset[str] | None = None) -> list[str]:
     """
     names = []
     for name in reflex_components_ui.__all__:
-        listed = name not in UI_SDK_ONLY if namespaces is None else name in namespaces
-        if not listed:
-            continue
         value = getattr(reflex_components_ui, name)
         if isinstance(value, types.MethodType):
             names.append(name)
@@ -107,7 +95,44 @@ def component_names(namespaces: frozenset[str] | None = None) -> list[str]:
     return sorted(names)
 
 
-COMPONENTS = component_names()
+# The namespaces of rx.ui that rx has no counterpart of: components UI SDK
+# gives behaviour to that Radix Themes does not have.
+UI_ONLY = frozenset((
+    "autocomplete",
+    "calendar",
+    "combobox",
+    "command",
+    "date_input",
+    "date_picker",
+    "listbox",
+    "time_input",
+    "tree",
+))
+
+# The components compared with their rx counterpart.
+COMPONENTS = [name for name in component_names() if name.split(".")[0] not in UI_ONLY]
+
+
+# The parts rx.ui adds to a namespace of rx, and the component of rx with
+# their API: a dropdown menu takes a label and a group, as a context menu does.
+COUNTERPARTS = {
+    "dropdown_menu.group": "context_menu.group",
+    "dropdown_menu.label": "context_menu.label",
+    "menu.group": "context_menu.group",
+    "menu.label": "context_menu.label",
+}
+
+
+def counterpart(component: str) -> str:
+    """Name the component of rx that a component of rx.ui has the API of.
+
+    Args:
+        component: The name of the component of rx.ui.
+
+    Returns:
+        The name in rx, the same unless rx.ui adds the component.
+    """
+    return COUNTERPARTS.get(component, component)
 
 
 def resolve(namespace: Any, component: str) -> Any:
@@ -134,7 +159,7 @@ def differences(component: str) -> list[ApiDifference]:
     """
     return diff_api(
         component,
-        component_class(resolve(rx, component)),
+        component_class(resolve(rx, counterpart(component))),
         component_class(resolve(reflex_components_ui, component)),
     )
 
@@ -212,7 +237,9 @@ def test_every_wave_is_in_the_namespace():
         "drawer.title",
         "drawer.trigger",
         "dropdown_menu.content",
+        "dropdown_menu.group",
         "dropdown_menu.item",
+        "dropdown_menu.label",
         "dropdown_menu.root",
         "dropdown_menu.separator",
         "dropdown_menu.sub",
@@ -246,7 +273,9 @@ def test_every_wave_is_in_the_namespace():
         "list.unordered",
         "list_item",
         "menu.content",
+        "menu.group",
         "menu.item",
+        "menu.label",
         "menu.root",
         "menu.separator",
         "menu.sub",
@@ -315,8 +344,11 @@ def test_every_wave_is_in_the_namespace():
     ]
 
 
-def test_ui_sdk_components_are_in_the_namespace():
-    assert component_names(UI_SDK_ONLY) == [
+def test_collections_are_in_the_namespace():
+    collections = {"autocomplete", "combobox", "command", "listbox", "tree"}
+    assert [
+        name for name in component_names() if name.split(".")[0] in collections
+    ] == [
         "autocomplete",
         *(
             f"autocomplete.{part}"
@@ -365,6 +397,11 @@ def test_ui_sdk_components_are_in_the_namespace():
     ]  # fmt: skip
 
 
+def test_components_without_a_radix_counterpart_are_not_in_rx():
+    """A namespace listed as rx.ui's own has no counterpart in rx, so nothing to compare."""
+    assert sorted(name for name in UI_ONLY if hasattr(rx, name)) == []
+
+
 @pytest.mark.parametrize(
     "namespace",
     [
@@ -393,9 +430,15 @@ def test_ui_sdk_components_are_in_the_namespace():
     ],
 )
 def test_namespace_has_the_members_of_its_radix_counterpart(namespace: str):
-    assert members(getattr(reflex_components_ui, namespace)) == members(
-        getattr(rx, namespace)
-    )
+    added = [
+        name.removeprefix(f"{namespace}.")
+        for name in COUNTERPARTS
+        if name.startswith(f"{namespace}.")
+    ]
+    assert members(getattr(reflex_components_ui, namespace)) == sorted([
+        *members(getattr(rx, namespace)),
+        *added,
+    ])
 
 
 def test_color_mode_has_the_members_of_its_radix_counterpart():
@@ -499,7 +542,7 @@ def _check_css_keywords(
         message: The error of a keyword, from the name of the element that
             takes it and the keyword.
     """
-    reference = component_class(resolve(rx, component)).get_fields()
+    reference = component_class(resolve(rx, counterpart(component))).get_fields()
     candidate = component_class(resolve(reflex_components_ui, component))
     create = resolve(reflex_components_ui, component)
     arguments = ARGUMENTS.get(component, ())
@@ -655,7 +698,7 @@ def test_controls_take_the_props_of_the_wrapper_rx_puts_them_in(ui_plugin):
     wrapped = []
     for component in COMPONENTS:
         try:
-            reference = resolve(rx, component)(**bound)
+            reference = resolve(rx, counterpart(component))(**bound)
         except Exception:  # A component that needs other arguments.
             continue
         if not isinstance(reference, DebounceInput):
@@ -805,7 +848,7 @@ def test_errors_name_the_component_and_its_rx_counterpart_as_an_app_writes_them(
     assert shown.startswith("rx.ui.")
     public = shown.removeprefix("rx.ui.")
     assert component_class(resolve(reflex_components_ui, public)) is cls
-    resolve(rx, public)
+    resolve(rx, counterpart(public))
 
 
 # The elements that take no children: React refuses a child of one with an
