@@ -490,7 +490,11 @@ def function(fn: Callable[..., Any]) -> FunctionVar:
 
     Returns:
         The arrow function, which an event trigger also takes as a handler:
-        ``on_double_click=js.function(lambda event: js.do(...))``.
+        ``on_double_click=js.function(lambda event: js.do(...))``. A trigger
+        calls it with Reflex's event data, not the DOM event: an object whose
+        keys are in snake case. Read them as written, ``event["shift_key"]``:
+        an attribute is read in camel case, ``event.shift_key`` as
+        ``event.shiftKey``, which that object does not have.
 
     Raises:
         JSError: If a parameter is variadic or keyword-only.

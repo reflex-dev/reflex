@@ -3608,6 +3608,14 @@ def UIComponentsApp(radix: bool = False):
             ),
             rx.ui.color_mode.button(id="mode-button", position="bottom-left"),
             rx.ui.color_mode.switch(id="mode-switch"),
+            # A modal over the page pauses its shortcuts, the panel's among them.
+            rx.ui.dialog.root(
+                rx.ui.dialog.trigger(rx.ui.button("Open settings")),
+                rx.ui.dialog.content(
+                    rx.ui.dialog.title("Settings"),
+                    rx.ui.dialog.close(rx.ui.button("Done")),
+                ),
+            ),
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
@@ -3924,9 +3932,9 @@ def UIComponentsApp(radix: bool = False):
             """
             self.gain = value
             self.gain_reason = f"{details['reason']} {details['source']}"
-            # A wheel step changes the value through the api, which commits
-            # nothing: each step is final.
-            if details["reason"] == "wheel":
+            # A wheel step or a reset changes the value through the api,
+            # which commits nothing: each is final.
+            if details["reason"] in ("wheel", "reset"):
                 self.committed = value
 
         @rx.event
@@ -4022,8 +4030,13 @@ def UIComponentsApp(radix: bool = False):
                 # the root reads both, so the wheel steps its own controller.
                 custom_attrs={"ref": knob_wheel_ref},
                 # A Reflex trigger reaches the controller too.
+                # Its argument is Reflex's event data: read its keys as written.
                 on_double_click=js.function(
-                    lambda event: js.do(knob_controller.set_value(50, reason="reset"))
+                    lambda event: js.do(
+                        knob_controller.set_value(
+                            js.cond(event["shift_key"], 0, 50), reason="reset"
+                        )
+                    )
                 ),
                 disabled=PrimitiveState.knob_locked,
                 width="64px",
@@ -5284,6 +5297,15 @@ def test_knob_is_ui_sdks_slider(ui_app: AppHarness, page: Page):
     page.locator("#knob-control").dblclick()
     expect(page.locator("#gain")).to_have_text("50")
     expect(page.locator("#gain-reason")).to_have_text("reset programmatic")
+    # The controller commits nothing: the reset is saved on its change.
+    expect(page.locator("#committed")).to_have_text("50")
+    # A trigger's argument is Reflex's event data, read by its own keys: a
+    # double click with Shift held resets it to the minimum.
+    page.locator("#knob-control").dblclick(modifiers=["Shift"])
+    expect(page.locator("#gain")).to_have_text("0")
+    expect(page.locator("#committed")).to_have_text("0")
+    page.locator("#knob-control").dblclick()
+    expect(page.locator("#gain")).to_have_text("50")
     page.keyboard.press("ArrowUp")
     expect(page.locator("#gain")).to_have_text("51")
     page.get_by_role("button", name="Lock the knob").click()
@@ -5804,6 +5826,18 @@ def test_theme_panel_and_color_mode_controls_work_in_an_app(
     expect(panel).to_have_attribute("inert", "")
     page.keyboard.press("t")
     expect(panel).not_to_have_attribute("inert", "")
+
+    # They are UI SDK's shortcuts: a modal pauses them. While it is open the
+    # page around it is inert, the panel too, so the panel is looked at once
+    # it closes.
+    page.get_by_role("button", name="Open settings").click()
+    expect(page.get_by_role("dialog", name="Settings")).to_be_visible()
+    page.keyboard.press("t")
+    page.get_by_role("button", name="Done").click()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(panel).not_to_have_attribute("inert", "")
+    page.keyboard.press("t")
+    expect(panel).to_have_attribute("inert", "")
 
 
 # Resolves once React has attached its props to the elements of the page, and

@@ -185,8 +185,10 @@ Why each piece is there:
   is 0: a wheel turned with Shift is a horizontal one.
 - **A trigger reaches the controller too**: `on_double_click=js.function(...)`
   on the root calls `knob_controller.set_value(...)`, so a reset is the
-  slider's change, refused while the knob is disabled. Don't pass `event` to
-  `set_value` from a trigger: Reflex passes its handler a copy of the event.
+  slider's change, refused while the knob is disabled. A trigger's argument is
+  Reflex's event data, with snake-case keys: read it as `event["shift_key"]`,
+  never `event.shift_key`, which reads `shiftKey`. Don't pass it to
+  `set_value`, which takes a DOM event.
 - **The controller commits nothing**: UI SDK's slider has no public commit,
   so a wheel step or a reset calls `on_value_change` and not
   `on_value_commit`. Save those on their change, by their reason.

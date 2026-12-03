@@ -18,6 +18,7 @@ from reflex_base.plugins import get_plugin
 from reflex_base.style import Style
 from reflex_base.utils.imports import ImportDict
 from reflex_base.vars.base import Var
+from reflex_base.vars.function import FunctionStringVar
 from reflex_components_core.el import elements
 
 from reflex_components_ui import tokens
@@ -27,6 +28,7 @@ from reflex_components_ui.components.button import button
 from reflex_components_ui.components.icon_button import IconButton
 from reflex_components_ui.components.popover import popover
 from reflex_components_ui.components.scroll_area import scroll_area
+from reflex_components_ui.components.shortcuts import Shortcut
 from reflex_components_ui.components.tooltip import tooltip
 from reflex_components_ui.components.visually_hidden import VisuallyHidden
 from reflex_components_ui.layout.box import box
@@ -836,6 +838,38 @@ class _PanelRoot(ThemeElement):
         )
 
 
+# The keys of the panel, and what the help screen of the shortcuts says of each.
+_KEYS = (
+    ("t", "Show or hide the theme panel"),
+    ("d", "Turn the theme panel's appearance over"),
+)
+
+
+def _keys() -> list[Component]:
+    """Make the keys of the panel UI SDK's shortcuts.
+
+    UI SDK matches each key without modifiers, in either case, leaves it to a
+    text field and pauses it under a modal; the panel's script waits while a
+    list that picks an item by its first letter has the focus.
+
+    Returns:
+        A shortcut for each key, which renders no element.
+    """
+    wait = script("theme-panel", "themePanelKeysWait")
+    return [
+        Shortcut.create(
+            keys=key,
+            description=description,
+            disabled=Var(f"{wait!s}()", _var_data=wait._get_all_var_data()),
+            on_press=FunctionStringVar.create(
+                f'(() => themePanelKey("{key}"))',
+                _var_data=script("theme-panel", "themePanelKey")._get_all_var_data(),
+            ),
+        )
+        for key, description in _KEYS
+    ]
+
+
 class ThemePanel(UIComponent):
     """Visual editor for creating and editing themes.
 
@@ -896,6 +930,7 @@ class ThemePanel(UIComponent):
         )
         content = box(
             shortcut,
+            *_keys(),
             heading(
                 "Theme", size="5", trim="both", as_="h3", margin_bottom=tokens.space[5]
             ),

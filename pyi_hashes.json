@@ -192,7 +192,7 @@
   "packages/reflex-components-ui/src/reflex_components_ui/components/tabs.pyi": "4cfa94e84669258cf2b0472841fd4afc",
   "packages/reflex-components-ui/src/reflex_components_ui/components/text_area.pyi": "287f6b399c28bdb3898e25148c41ef8d",
   "packages/reflex-components-ui/src/reflex_components_ui/components/text_field.pyi": "2ab1a44e5db10c960ae1fe61f92496f8",
-  "packages/reflex-components-ui/src/reflex_components_ui/components/theme_panel.pyi": "8965bfa659552c20283b31bcf5cd4378",
+  "packages/reflex-components-ui/src/reflex_components_ui/components/theme_panel.pyi": "96eeae953e3ae8d1990004ea6a8219e5",
   "packages/reflex-components-ui/src/reflex_components_ui/components/time_input.pyi": "3a4c45bbc16e44737caeb9e7ad77bc2d",
   "packages/reflex-components-ui/src/reflex_components_ui/components/timeline.pyi": "f27de16c719b1e02df7dd97cd6999411",
   "packages/reflex-components-ui/src/reflex_components_ui/components/toast.pyi": "f420dab2b7d6942ef8844afbed54fd26",
