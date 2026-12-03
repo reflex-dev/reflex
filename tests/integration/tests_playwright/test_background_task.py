@@ -88,6 +88,55 @@ def BackgroundTask():
             yield type(self).record_chain_step(",second")
 
         @rx.event(background=True)
+        async def record_chain_step_background(self, step: str):
+            """Record a step in the event chain from a background task.
+
+            Args:
+                step: The step to record.
+            """
+            async with self:
+                self.event_order += step
+
+        @rx.event(background=True)
+        async def chain_background_using_type(self):
+            """Chain another background task using type(self).
+
+            Yields:
+                A background event that records the next step.
+            """
+            async with self:
+                self.event_order = "start"
+
+            yield type(self).record_chain_step_background(",background")
+
+        @rx.event(background=True)
+        async def chain_list_using_type(self):
+            """Chain several events at once using type(self).
+
+            Yields:
+                A list of events that record each step of the chain.
+            """
+            async with self:
+                self.event_order = "start"
+
+            yield [
+                type(self).record_chain_step(",a"),
+                type(self).record_chain_step(",b"),
+            ]
+
+        @rx.event(background=True)
+        async def return_chain_using_type(self):
+            """Chain an event by returning it, looked up on type(self).
+
+            Returns:
+                An event that records the next step.
+            """
+            async with self:
+                self.event_order = "start"
+
+            return type(self).record_chain_step(",returned")
+
+        @rx.event(background=True)
         async def increment_arbitrary(self, amount: int):
             async with self:
                 self.counter += int(amount)
@@ -194,6 +243,42 @@ def BackgroundTask():
                 state.counter += 1
                 await state.triple_count()
 
+        @rx.event(background=True)
+        async def chain_other_state_using_type(self):
+            """Chain a handler of a state fetched with get_state, via type(state).
+
+            Yields:
+                An event on State that records the next step.
+            """
+            async with self:
+                state = await self.get_state(State)
+                state.event_order = "other"
+
+            yield type(state).record_chain_step(",chained")
+
+    class ChainChildState(State):
+        @rx.event
+        def record_child_step(self, step: str):
+            """Record a step from a handler only the substate declares.
+
+            Args:
+                step: The step to record.
+            """
+            self.event_order += step
+
+        @rx.event(background=True)
+        async def chain_from_substate_using_type(self):
+            """Chain an inherited and an own handler from a substate via type(self).
+
+            Yields:
+                Events that record each step of the chain.
+            """
+            async with self:
+                self.event_order = "child"
+
+            yield type(self).record_chain_step(",inherited")
+            yield type(self).record_child_step(",own")
+
     class ThirdState(rx.State):
         async def _triple_count(self):
             state = await self.get_state(State)
@@ -283,6 +368,31 @@ def BackgroundTask():
                 "Chain Using Type",
                 on_click=State.chain_using_type,
                 id="chain-using-type",
+            ),
+            rx.button(
+                "Chain Background Using Type",
+                on_click=State.chain_background_using_type,
+                id="chain-background-using-type",
+            ),
+            rx.button(
+                "Chain List Using Type",
+                on_click=State.chain_list_using_type,
+                id="chain-list-using-type",
+            ),
+            rx.button(
+                "Return Chain Using Type",
+                on_click=State.return_chain_using_type,
+                id="return-chain-using-type",
+            ),
+            rx.button(
+                "Chain Other State Using Type",
+                on_click=OtherState.chain_other_state_using_type,
+                id="chain-other-state-using-type",
+            ),
+            rx.button(
+                "Chain From Substate Using Type",
+                on_click=ChainChildState.chain_from_substate_using_type,
+                id="chain-from-substate-using-type",
             ),
             rx.button("Reset", on_click=State.reset_counter, id="reset"),
         )
@@ -607,3 +717,36 @@ def test_background_event_chain_using_type(
     background_page.locator("#chain-using-type").click()
 
     expect(event_order).to_have_text("start,first,second", timeout=5_000)
+
+
+@pytest.mark.parametrize(
+    ("button_id", "expected"),
+    [
+        ("chain-background-using-type", "start,background"),
+        ("chain-list-using-type", "start,a,b"),
+        ("return-chain-using-type", "start,returned"),
+        ("chain-other-state-using-type", "other,chained"),
+        ("chain-from-substate-using-type", "child,inherited,own"),
+    ],
+)
+def test_background_event_chain_using_type_variants(
+    background_page: Page,
+    button_id: str,
+    expected: str,
+) -> None:
+    """Test the other ways a background task can chain events through type(),
+    including chaining into another background task, yielding a list, returning
+    the event, chaining through a state fetched with get_state, and chaining
+    inherited and own handlers from a substate.
+
+    Args:
+        background_page: The connected Playwright page.
+        button_id: The ID of the button that starts the chain.
+        expected: The event order the chain should produce.
+    """
+    event_order = background_page.locator("#event-order")
+    expect(event_order).to_have_text("")
+
+    background_page.locator(f"#{button_id}").click()
+
+    expect(event_order).to_have_text(expected, timeout=5_000)
