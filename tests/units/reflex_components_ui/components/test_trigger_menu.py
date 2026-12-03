@@ -159,7 +159,8 @@ def test_trigger_menu(ui_plugin: UIPlugin):
                 },
                 {
                     "name": "UISDKTriggerMenuList",
-                    "props": ["className:sx_2b0794cf73_c"],
+                    # Its items have the look of the menu: it takes none.
+                    "props": ["className:sx_44e48ef205_c"],
                     "children": [
                         {
                             "name": "UISDKTriggerMenuGroup",

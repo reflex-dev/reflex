@@ -100,9 +100,10 @@ def test_preferences_storage_bound_to_state(ui_plugin: UIPlugin):
             "({local: createLocalStorage, session: createSessionStorage, cookie: "
             "createCookieStorage})[reflex___state____state__tests___units___"
             "reflex_components_ui___components___test_preferences____preference_state"
-            '.kind_rx_state_]("data-view")}), [reflex___state____state__tests___units___'
+            '.kind_rx_state_]("data-view")}), [JSON.stringify('
+            "reflex___state____state__tests___units___"
             "reflex_components_ui___components___test_preferences____preference_state"
-            ".kind_rx_state_]);"
+            ".kind_rx_state_)]);"
         ),
         f'refs["__ui_sdk_preference:" + "data-view"] = {name};',
     ]
@@ -160,8 +161,34 @@ def test_preferences_options_bound_to_state_create_it_again(ui_plugin: UIPlugin)
         (
             f"const {name} = useMemo(() => createPreference({{values: "
             f"{state}.views_rx_state_, defaultValue: {state}.fallback_rx_state_, "
-            f'attribute: "data-view"}}), [{state}.views_rx_state_, '
-            f"{state}.fallback_rx_state_]);"
+            f'attribute: "data-view"}}), [JSON.stringify({state}.views_rx_state_), '
+            f"JSON.stringify({state}.fallback_rx_state_)]);"
+        ),
+        f'refs["__ui_sdk_preference:" + "data-view"] = {name};',
+    ]
+
+
+def test_preferences_depend_on_what_their_options_hold(ui_plugin: UIPlugin):
+    """A list built around a state field is a new array each render: the preference depends on its contents.
+
+    Otherwise it would be created again on every render.
+    """
+    component = rx.ui.preferences.root(
+        attribute="data-view",
+        values=["list", PreferenceState.fallback],
+        default_value="list",
+    )
+    name = component._preference  # pyright: ignore[reportAttributeAccessIssue]
+    state = (
+        "reflex___state____state__tests___units___reflex_components_ui___"
+        "components___test_preferences____preference_state"
+    )
+    assert [str(hook) for hook in component._get_all_hooks()][1:] == [
+        (
+            f"const {name} = useMemo(() => createPreference({{values: "
+            f'["list", {state}.fallback_rx_state_], defaultValue: "list", '
+            f'attribute: "data-view"}}), [JSON.stringify(["list", '
+            f"{state}.fallback_rx_state_])]);"
         ),
         f'refs["__ui_sdk_preference:" + "data-view"] = {name};',
     ]

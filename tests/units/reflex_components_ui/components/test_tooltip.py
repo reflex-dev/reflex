@@ -161,5 +161,5 @@ def test_tooltip_needs_an_element_to_describe(ui_plugin: UIPlugin):
         rx.ui.tooltip("Save", content="Saves the file")
     assert str(error.value) == (
         "rx.ui.tooltip: it is rendered as its child, so it needs exactly one "
-        "child that is an element, such as a button."
+        "child that is an element."
     )

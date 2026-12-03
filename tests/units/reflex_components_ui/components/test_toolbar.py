@@ -179,7 +179,7 @@ def test_toolbar_link_renders_as_its_child(ui_plugin: UIPlugin):
         rx.ui.toolbar.link("Docs", "Help", as_child=True)
     assert str(error.value) == (
         "rx.ui.toolbar.link: it is rendered as its child, so it needs exactly "
-        "one child that is an element, such as a button."
+        "one child that is an element."
     )
 
 

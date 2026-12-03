@@ -125,5 +125,5 @@ def test_hover_card_trigger_needs_an_element(ui_plugin: UIPlugin):
         rx.ui.hover_card.trigger("Radix")
     assert str(error.value) == (
         "rx.ui.hover_card.trigger: it is rendered as its child, so it needs exactly "
-        "one child that is an element, such as a button."
+        "one child that is an element."
     )

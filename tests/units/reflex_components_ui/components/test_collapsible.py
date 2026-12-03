@@ -231,7 +231,8 @@ def test_collapsible_hands_its_parts_only_what_they_read(ui_plugin: UIPlugin):
         variant="surface",
     )
     assert [part._handed for part in sized.children] == [{}, {}]  # pyright: ignore[reportAttributeAccessIssue]
-    assert [str(part._handed["variant"]) for part in styled.children] == [  # pyright: ignore[reportAttributeAccessIssue]
-        '"surface"',
-        '"surface"',
-    ]
+    # The whole of what each part is handed, as the Vars render.
+    assert [
+        {name: str(value) for name, value in part._handed.items()}  # pyright: ignore[reportAttributeAccessIssue]
+        for part in styled.children
+    ] == [{"variant": '"surface"'}, {"variant": '"surface"'}]
