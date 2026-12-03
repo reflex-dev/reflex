@@ -176,8 +176,8 @@ class ToastRegion(ToastPart):
                 f"{cls._display_name()}: the element it renders for each toast "  # pyright: ignore[reportAttributeAccessIssue]
                 "runs a hook that reads the toast, such as an on_mount handler "
                 "given it. UI SDK renders the element inside a function, where "
-                "a hook cannot run: handle an event of the toast instead, such "
-                "as on_dismiss."
+                "a hook cannot run: handle an event of an element of the toast "
+                "instead, such as on_click."
             )
             raise StyleError(msg)
         region._template = template  # pyright: ignore[reportAttributeAccessIssue]

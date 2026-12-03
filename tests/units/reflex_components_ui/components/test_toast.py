@@ -591,7 +591,7 @@ def test_toast_region_refuses_a_hook_that_reads_the_toast(ui_plugin: UIPlugin):
         "rx.ui.toast.region: the element it renders for each toast runs a hook "
         "that reads the toast, such as an on_mount handler given it. UI SDK "
         "renders the element inside a function, where a hook cannot run: handle "
-        "an event of the toast instead, such as on_dismiss."
+        "an event of an element of the toast instead, such as on_click."
     )
     # A handler of an event the toast fires reads it where it runs.
     rx.ui.toast.region(
