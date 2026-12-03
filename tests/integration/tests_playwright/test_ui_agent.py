@@ -12,29 +12,27 @@ from reflex.testing import AppHarness
 
 def AgentApp():
     """An app whose page an agent fills in: its components are bound to state."""
-    from typing import Any
-
     import reflex as rx
 
     class AgentState(rx.State):
-        plan: str = "free"
-        volume: list[float] = [30]
-        section: str = "account"
-        region: str = "eu"
-        sources: list[str] = []
+        plan: rx.Field[str] = rx.field("free")
+        volume: rx.Field[list[float]] = rx.field(default_factory=lambda: [30.0])
+        section: rx.Field[str] = rx.field("account")
+        region: rx.Field[str] = rx.field("eu")
+        sources: rx.Field[list[str]] = rx.field(default_factory=list)
 
         @rx.event
-        def set_plan(self, value: str, details: dict[str, Any]):
+        def set_plan(self, value: str, details: rx.ui.ChangeDetails):
             self.plan = value
             self.sources.append(f"plan:{details['source']}")
 
         @rx.event
-        def set_volume(self, value: list[float], details: dict[str, Any]):
+        def set_volume(self, value: list[float], details: rx.ui.ChangeDetails):
             self.volume = value
             self.sources.append(f"volume:{details['source']}")
 
         @rx.event
-        def set_section(self, value: str, details: dict[str, Any]):
+        def set_section(self, value: str, details: rx.ui.ChangeDetails):
             self.section = value
             self.sources.append(f"section:{details['source']}")
 

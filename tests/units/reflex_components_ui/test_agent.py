@@ -5,7 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 from reflex_base.utils.imports import ImportVar
-from reflex_components_ui.agent import Agent, AgentBridge, AgentError, module, options
+from reflex_components_ui.agent import Agent, AgentError, module, options
+from reflex_components_ui.components._agent import AgentBridge
 from reflex_components_ui.layout.theme import AppTheme
 from reflex_components_ui.plugin import UIPlugin
 
@@ -67,7 +68,7 @@ def test_allow_that_needs_the_page_is_refused():
         allowed: bool = True
 
     with pytest.raises(AgentError) as error:
-        Agent(allow=AllowState.allowed)
+        Agent(allow=AllowState.allowed)  # pyright: ignore[reportArgumentType]
     assert str(error.value) == (
         "rx.ui.Agent: allow runs before the page renders, so it can use no "
         "state, hook or import. Give it a javascript function that stands alone."

@@ -121,6 +121,7 @@
   "packages/reflex-components-ui/src/reflex_components_ui/__init__.pyi": "0e63b9be2d9481c861eda48f02654f82",
   "packages/reflex-components-ui/src/reflex_components_ui/agent.pyi": "7044d135ecb55e13947cb6baae7adfcc",
   "packages/reflex-components-ui/src/reflex_components_ui/base.pyi": "1090bf95a0850231b06546ac0e38c823",
+  "packages/reflex-components-ui/src/reflex_components_ui/components/_agent.pyi": "2ced025b3f2fd65861810147531aff83",
   "packages/reflex-components-ui/src/reflex_components_ui/components/_cards.pyi": "2e639571eea0f8788a8186355444332a",
   "packages/reflex-components-ui/src/reflex_components_ui/components/_dialog.pyi": "76c629ef7d74543dc400b89aae7fac4c",
   "packages/reflex-components-ui/src/reflex_components_ui/components/_group.pyi": "756aa4a34ffc43ebbf69296db3459d2b",

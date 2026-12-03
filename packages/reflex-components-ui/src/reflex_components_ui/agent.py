@@ -13,11 +13,7 @@ from __future__ import annotations
 import dataclasses
 import json
 
-from reflex_base.utils.imports import ImportDict, ImportVar
 from reflex_base.vars.base import Var
-from reflex_components_core.base.fragment import Fragment
-
-from reflex_components_ui.constants import UI_SDK_CORE, UI_SDK_REACT, WEB_DIR
 
 # The module that creates the bridge, written into the web directory.
 AGENT_MODULE = "agent.js"
@@ -108,24 +104,6 @@ def module(agent: Agent) -> str:
         lines.append("  registerTools(agent, { allow: allow ?? (() => false) });")
     lines.append("}")
     return "\n".join(lines) + "\n"
-
-
-class AgentBridge(Fragment):
-    """What makes the root of the app import the module that creates the bridge.
-
-    It renders its children alone: the import is all it adds.
-    """
-
-    lib_dependencies: list[str] = [UI_SDK_REACT, UI_SDK_CORE]
-
-    def add_imports(self) -> ImportDict:
-        """Import the module that creates the bridge, for what it does.
-
-        Returns:
-            The import of the module.
-        """
-        # A library of no name imports its modules for what they do.
-        return {"": ImportVar(tag=f"$/{WEB_DIR}/{AGENT_MODULE}")}
 
 
 def options(agent: bool | Agent) -> Agent | None:

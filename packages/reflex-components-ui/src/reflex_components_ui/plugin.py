@@ -12,7 +12,7 @@ from reflex_base.constants import Dirs, Ext, PageNames
 from reflex_base.plugins import PageContext, Plugin, VitePluginEntry
 from reflex_base.utils.imports import ImportVar
 
-from reflex_components_ui.agent import AGENT_MODULE, Agent, AgentBridge, options
+from reflex_components_ui.agent import AGENT_MODULE, Agent, options
 from reflex_components_ui.agent import module as agent_module
 from reflex_components_ui.constants import (
     JS_SRC,
@@ -174,6 +174,7 @@ class UIPlugin(Plugin):
             **kwargs: The context for the plugin.
         """
         # The component imports this module for the plugin it needs.
+        from reflex_components_ui.components._agent import AgentBridge
         from reflex_components_ui.layout.theme import Appearance, AppTheme
 
         wraps = page_ctx.app_wrap_components

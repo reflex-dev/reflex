@@ -1,5 +1,7 @@
 """Tests for reflex_components_ui.event."""
 
+from typing import Any
+
 import pytest
 from reflex_base.utils.exceptions import EventHandlerArgTypeMismatchError
 from reflex_components_ui.event import ChangeDetails
@@ -44,7 +46,7 @@ class DetailsState(rx.State):
         """
 
 
-def _on_change(handler: rx.EventHandler) -> str:
+def _on_change(handler: Any) -> str:
     """Render the handler of a change of a select.
 
     Args:
