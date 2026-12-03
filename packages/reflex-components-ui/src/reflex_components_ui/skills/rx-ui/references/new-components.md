@@ -86,8 +86,9 @@ class Mixer(rx.State):
     @rx.event
     def set_gain(self, value: float, details: rx.ui.ChangeDetails):
         self.gain = value
-        # A wheel step goes through the controller, which commits nothing.
-        if details["reason"] == "wheel":
+        # A wheel step or a reset goes through the controller, which commits
+        # nothing: save it on its change.
+        if details["reason"] in ("wheel", "reset"):
             self.committed = value
 
     @rx.event
