@@ -7,6 +7,7 @@ import pytest
 from reflex_base.utils.imports import ImportVar
 from reflex_components_core.core.upload import Upload
 from reflex_components_ui.components._icons import PATHS
+from reflex_components_ui.components.file_input import FileInputTrigger
 from reflex_components_ui.plugin import UIPlugin
 
 import reflex as rx
@@ -321,11 +322,16 @@ def test_file_input_trigger_takes_the_size_of_its_input(ui_plugin: UIPlugin):
         size="3",
     )
     first, second = component.children[0], component.children[1].children[0]
-    assert (str(first.size), str(second.size)) == ('"3"', '"1"')
-    assert (
-        first._element_styles().style.style["--base-button-height"],
-        second._element_styles().style.style["--base-button-height"],
-    ) == ("var(--space-7)", "var(--space-5)")
+    assert isinstance(first, FileInputTrigger)
+    assert isinstance(second, FileInputTrigger)
+    # The stub of a part leaves out what its base classes declare.
+    sizes = (str(first.size), str(second.size))  # pyright: ignore[reportAttributeAccessIssue]
+    assert sizes == ('"3"', '"1"')
+    heights = [
+        part._element_styles().style.style["--base-button-height"]  # pyright: ignore[reportAttributeAccessIssue]
+        for part in (first, second)
+    ]
+    assert heights == ["var(--space-7)", "var(--space-5)"]
 
 
 def test_file_input_dropzone_shows_what_a_drop_would_do(
