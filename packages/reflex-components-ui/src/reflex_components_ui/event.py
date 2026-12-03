@@ -65,6 +65,15 @@ def with_details(
     returns = (*get_args(hints["return"]), Var[ChangeDetails])
 
     def inner(ev_0: Var, ev_1: Var) -> tuple[Var, ...]:
+        """Pass on the value, then the details of the change.
+
+        Args:
+            ev_0: The value UI SDK calls back with.
+            ev_1: The details of the change.
+
+        Returns:
+            What the spec passes of the value, then the details.
+        """
         return (*spec(ev_0), _details(ev_1))
 
     inner.sends_details = True  # pyright: ignore[reportFunctionMemberAccess]
@@ -131,6 +140,14 @@ def with_native_details(
     returns = (*get_args(hints["return"]), Var[ChangeDetails])
 
     def inner(e: Var) -> tuple[Var, ...]:
+        """Pass on the value of a native event, then the details of the change.
+
+        Args:
+            e: The native event.
+
+        Returns:
+            What the spec passes of the event, then the details.
+        """
         return (*spec(e), _native_details(e))
 
     inner.sends_details = True  # pyright: ignore[reportFunctionMemberAccess]

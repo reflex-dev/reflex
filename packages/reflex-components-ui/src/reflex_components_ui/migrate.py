@@ -827,6 +827,12 @@ def _scope_names(node: _Scope) -> tuple[dict[str, set[Any]], set[str]]:
     bindings: dict[str, set[Any]] = {}
 
     def bind(name: str, target: Any = None) -> None:
+        """Record what a name of the scope may be bound to.
+
+        Args:
+            name: The name.
+            target: What it is bound to: ``_MODULE``, ``("from", name)``, or None.
+        """
         bindings.setdefault(name, set()).add(target)
 
     if not isinstance(node, _COMPREHENSIONS):

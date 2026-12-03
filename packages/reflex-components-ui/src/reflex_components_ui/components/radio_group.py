@@ -245,6 +245,14 @@ class HighLevelRadioGroup(UIComponent):
             default_value = LiteralVar.create(default_value).to_string()
 
         def radio_group_item(value: Var) -> Component:
+            """Render one item of the group.
+
+            Args:
+                value: The item, as given.
+
+            Returns:
+                The radio of the item and its label.
+            """
             item_value = cond(
                 value.js_type() == "string",
                 value,

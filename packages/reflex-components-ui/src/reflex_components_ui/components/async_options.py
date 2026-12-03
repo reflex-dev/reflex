@@ -200,9 +200,25 @@ def async_options(
     hook = VarData.merge(hook, loader._get_all_var_data()) or hook
 
     def member(attribute: str) -> Var:
+        """Read a value the hook returns.
+
+        Args:
+            attribute: The key of the value, such as ``"items"``.
+
+        Returns:
+            The value, which brings the hook with it.
+        """
         return Var(f"{name}.{attribute}", _var_data=hook)
 
     def function(attribute: str) -> FunctionVar:
+        """Read a function the hook returns.
+
+        Args:
+            attribute: The key of the function, such as ``"setQuery"``.
+
+        Returns:
+            The function, which brings the hook with it.
+        """
         return FunctionStringVar(f"{name}.{attribute}", _var_data=hook)
 
     return AsyncOptions(

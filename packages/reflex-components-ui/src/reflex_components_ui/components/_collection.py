@@ -152,6 +152,14 @@ def change_events(value_type: Any) -> Callable[..., Any]:
     """
 
     def value_only(value: Var) -> tuple[Var]:
+        """Pass on the value alone.
+
+        Args:
+            value: The value.
+
+        Returns:
+            The value.
+        """
         return (value,)
 
     value_only.__annotations__ = {
@@ -171,11 +179,28 @@ def highlight_events() -> tuple[Callable[..., Any], Callable[..., Any]]:
     """
 
     def value_only(value: Var[Highlighted]) -> tuple[Var[Highlighted]]:
+        """Pass on the highlighted value alone.
+
+        Args:
+            value: The value of the highlighted item, or None.
+
+        Returns:
+            The value.
+        """
         return (value,)
 
     def with_index(
         value: Var[Highlighted], details: ObjectVar
     ) -> tuple[Var[Highlighted], Var[int]]:
+        """Pass on the highlighted value, then its row.
+
+        Args:
+            value: The value of the highlighted item, or None.
+            details: The details UI SDK calls back with.
+
+        Returns:
+            The value and its row among the items that show.
+        """
         return (value, details.index.to(int))
 
     return with_index, value_only
@@ -1036,6 +1061,14 @@ def render_loaded(
     """
 
     def render(state: ObjectVar) -> Var:
+        """Render the items of the list's state.
+
+        Args:
+            state: The state of the list.
+
+        Returns:
+            The rendered items, each keyed by its value.
+        """
         item = Var("item").to(ObjectVar)
         value = _item_value(item)
         return map_array_operation(

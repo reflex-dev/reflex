@@ -157,6 +157,14 @@ class ColorModeIconButton(IconButton):
         if allow_system:
 
             def color_mode_item(_color_mode: Literal["light", "dark", "system"]):
+                """Make the menu item that picks a color mode.
+
+                Args:
+                    _color_mode: The color mode.
+
+                Returns:
+                    The menu item.
+                """
                 return dropdown_menu.item(
                     _color_mode.title(), on_click=set_color_mode(_color_mode)
                 )

@@ -126,6 +126,9 @@ def _icon(name: str) -> Component:
 class FileInputRoot(SDKPart):
     """Holds the files someone chooses, drops or pastes, and the rules they are checked by."""
 
+    # A form finds the name this submits under, for a handler that types it.
+    _is_form_control: ClassVar[bool] = True
+
     library = _LIBRARY
 
     tag = "FileInput"

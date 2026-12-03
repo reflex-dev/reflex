@@ -492,6 +492,14 @@ def _hsl(hue: float, saturation: float, lightness: float) -> tuple[float, ...]:
     """
 
     def channel(n: int) -> float:
+        """Compute one channel of the color.
+
+        Args:
+            n: 0 for red, 8 for green, 4 for blue.
+
+        Returns:
+            The channel, from 0 to 1.
+        """
         k = (n + hue / 30) % 12
         amount = saturation * min(lightness, 1 - lightness)
         return lightness - amount * max(-1, min(k - 3, 9 - k, 1))
@@ -679,11 +687,29 @@ def _bezier(x1: float, y1: float, x2: float, y2: float) -> Callable[[float], flo
     """
 
     def at(t: float, first: float, second: float) -> float:
+        """Evaluate one coordinate of the curve.
+
+        Args:
+            t: The parameter of the curve, from 0 to 1.
+            first: The coordinate of the first control point.
+            second: The coordinate of the second control point.
+
+        Returns:
+            The coordinate at ``t``.
+        """
         return ((1 - 3 * second + 3 * first) * t + (3 * second - 6 * first)) * t * t + (
             3 * first * t
         )
 
     def ease(x: float) -> float:
+        """Find the progress of the curve at a time, by bisection.
+
+        Args:
+            x: The time, from 0 to 1.
+
+        Returns:
+            The progress.
+        """
         if x1 == y1 and x2 == y2:
             return x
         low, high = 0.0, 1.0
@@ -830,6 +856,14 @@ def _apca(text: Oklch, background: Oklch) -> float:
     """
 
     def luminance(color: Oklch) -> float:
+        """Compute the screen luminance APCA uses.
+
+        Args:
+            color: The color.
+
+        Returns:
+            Its luminance, from 0 to 1.
+        """
         r, g, b = _srgb_from_oklab(_to_oklab(color))
         y = sum(
             weight * math.copysign(abs(channel) ** 2.4, channel)
@@ -917,6 +951,15 @@ def _alpha_color(
     desired = 255 if tr > br or tg > bg or tb > bb else 0
 
     def ratio(t: int, b: int) -> float:
+        """Compute the alpha one channel needs over the background.
+
+        Args:
+            t: The channel of the target color, from 0 to 255.
+            b: The channel of the background.
+
+        Returns:
+            The alpha, or 0 where the background already is the extreme.
+        """
         return 0.0 if desired == b else (t - b) / (desired - b)
 
     alphas = (ratio(tr, br), ratio(tg, bg), ratio(tb, bb))
