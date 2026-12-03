@@ -47,14 +47,14 @@ Root element for RadioCards component.
 | `variant` | `"classic" \| "surface"` | Variant of button: "classic" \| "surface" \| "soft" |
 | `color_scheme` | `AccentColor` | Override theme color for button |
 | `high_contrast` | `bool` | Uses a higher contrast color for the component. |
-| `columns` | `Responsive[str \| "1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | The number of columns: |
-| `gap` | `Responsive[str \| "1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | The gap between the checkbox cards: |
+| `columns` | `Responsive["1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9" \| str]` | The number of columns: |
+| `gap` | `Responsive["1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9" \| str]` | The gap between the checkbox cards: |
 | `default_value` | `str` |   |
 | `value` | `str` | The controlled value of the radio item to check. Should be used in conjunction with onValueChange. |
 | `name` | `str` | The name of the group. Submitted with its owning form as part of a name/value pair. |
 | `disabled` | `bool` | When true, prevents the user from interacting with radio items. |
 | `required` | `bool` | When true, indicates that the user must check a radio item before the owning form can be submitted. |
-| `orientation` | `"horizontal" \| "vertical" \| "undefined"` | The orientation of the component. |
+| `orientation` | `"horizontal" \| "undefined" \| "vertical"` | The orientation of the component. |
 | `loop` | `bool` | When true, keyboard navigation will loop from last item to first, and vice versa. |
 
 | Event | Handler receives | Fires |

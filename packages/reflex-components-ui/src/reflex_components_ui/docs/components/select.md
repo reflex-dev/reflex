@@ -78,8 +78,8 @@ High level wrapper for the Select component.
 | `label` | `str` | The label of the select. |
 | `color_scheme` | `AccentColor` | Overrides the theme's accent color for this specific select. Accepts any Reflex color token (`"blue"`, `"green"`, `"red"`, `"purple"`, `"crimson"`, `"orange"`, etc.). Useful for status-specific dropdowns. For example, a destructive action select in `"red"`, or a success-state filter in `"green"`. Affects the focus ring, active item highlight, and the dropdown arrow icon. |
 | `high_contrast` | `bool` | When `True`, increases the contrast between the select's text and background for better readability. Defaults to `False`. Useful for accessibility compliance (WCAG AA/AAA) or for selects placed on busy or colored backgrounds where the default contrast may be insufficient. |
-| `variant` | `"classic" \| "surface" \| "soft" \| "ghost"` | The visual style of the trigger button. Defaults to `"surface"`. Options: `"classic"` for a bordered button with a subtle background, `"surface"` for a filled background with a thin border, `"soft"` for a tinted background with no border, `"ghost"` for minimal chrome that only appears on hover. Match the variant to the visual weight you want the select to have in the surrounding UI. |
-| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | The border radius of the trigger button. Inherits from the theme by default. Use `"none"` for sharp corners, `"full"` for a pill-shaped trigger, or pick a specific value to match your app's design system. Doesn't affect the dropdown menu radius, only the trigger button. |
+| `variant` | `"classic" \| "ghost" \| "soft" \| "surface"` | The visual style of the trigger button. Defaults to `"surface"`. Options: `"classic"` for a bordered button with a subtle background, `"surface"` for a filled background with a thin border, `"soft"` for a tinted background with no border, `"ghost"` for minimal chrome that only appears on hover. Match the variant to the visual weight you want the select to have in the surrounding UI. |
+| `radius` | `"full" \| "large" \| "medium" \| "none" \| "small"` | The border radius of the trigger button. Inherits from the theme by default. Use `"none"` for sharp corners, `"full"` for a pill-shaped trigger, or pick a specific value to match your app's design system. Doesn't affect the dropdown menu radius, only the trigger button. |
 | `width` | `str` | The width of the select. |
 | `position` | `"item-aligned" \| "popper"` | Controls how the dropdown menu positions itself relative to the trigger. Defaults to `"item-aligned"`, which aligns the currently selected option with the trigger button. Use `"popper"` when placing the select inside a [Drawer](https://reflex.dev/docs/library/overlay/drawer), [Dialog](https://reflex.dev/docs/library/overlay/dialog), [Popover](https://reflex.dev/docs/library/overlay/popover), or any portal-based container. This prevents the menu from being clipped or misaligned by the overlay. |
 
@@ -122,9 +122,9 @@ The button that toggles the select.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `variant` | `"classic" \| "surface" \| "soft" \| "ghost"` | The visual style of the trigger. Same options and behavior as the `variant` prop on `rx.ui.select.root`. Setting it here allows different visual styles between the trigger and content when composing custom selects. |
+| `variant` | `"classic" \| "ghost" \| "soft" \| "surface"` | The visual style of the trigger. Same options and behavior as the `variant` prop on `rx.ui.select.root`. Setting it here allows different visual styles between the trigger and content when composing custom selects. |
 | `color_scheme` | `AccentColor` | The text color of the trigger label. Accepts any Reflex color token. Use to make the trigger text stand out. For example, a red trigger color for an error state, or muted gray for a placeholder-like appearance. |
-| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | The border radius of the trigger. Same behavior as the `radius` prop on `rx.ui.select.root`, but scoped to just the trigger button when composing the parts. |
+| `radius` | `"full" \| "large" \| "medium" \| "none" \| "small"` | The border radius of the trigger. Same behavior as the `radius` prop on `rx.ui.select.root`, but scoped to just the trigger button when composing the parts. |
 | `placeholder` | `str` | The text displayed in the trigger button when no option is selected. Same behavior as the `placeholder` prop on `rx.ui.select.root`, but set on the trigger directly when composing the parts. Hidden automatically once a value is selected. |
 
 Styling hooks:
@@ -148,13 +148,13 @@ The component that pops out when the select is open.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `variant` | `"solid" \| "soft"` | The visual style of the dropdown menu surface. Defaults to `"solid"`. Use `"soft"` for a more subtle, translucent menu background. Particularly effective on colored or image backgrounds. |
+| `variant` | `"soft" \| "solid"` | The visual style of the dropdown menu surface. Defaults to `"solid"`. Use `"soft"` for a more subtle, translucent menu background. Particularly effective on colored or image backgrounds. |
 | `color_scheme` | `AccentColor` | Overrides the theme's accent color for the dropdown menu specifically. Affects the highlight color when hovering or arrow-key-navigating through items. Can differ from the trigger's `color_scheme` for stylistic effect. |
 | `high_contrast` | `bool` | When `True`, increases the contrast inside the dropdown menu. Particularly useful when the menu opens over a busy background. Defaults to `False`. |
 | `position` | `"item-aligned" \| "popper"` | Controls how the dropdown menu positions itself relative to the trigger. Same behavior as `position` on `rx.ui.select.root`. Defaults to `"item-aligned"`. Set to `"popper"` when placing the select inside a Drawer, Dialog, or Popover. |
-| `side` | `"top" \| "right" \| "bottom" \| "left"` | Which side of the trigger the dropdown should appear on when using `position="popper"`. Defaults to `"bottom"`. Useful when the trigger is near the bottom of the viewport and the default placement would cause the menu to be clipped. |
+| `side` | `"bottom" \| "left" \| "right" \| "top"` | Which side of the trigger the dropdown should appear on when using `position="popper"`. Defaults to `"bottom"`. Useful when the trigger is near the bottom of the viewport and the default placement would cause the menu to be clipped. |
 | `side_offset` | `int` | The distance in pixels between the trigger and the dropdown menu when `position="popper"`. Defaults to `0`. Increase for visual separation between the trigger and menu. |
-| `align` | `"start" \| "center" \| "end"` | Horizontal alignment of the dropdown menu relative to the trigger when `position="popper"`. Defaults to `"start"`. Use `"end"` for right-aligned dropdowns in RTL layouts or when the trigger is on the right side of a container. |
+| `align` | `"center" \| "end" \| "start"` | Horizontal alignment of the dropdown menu relative to the trigger when `position="popper"`. Defaults to `"start"`. Use `"end"` for right-aligned dropdowns in RTL layouts or when the trigger is on the right side of a container. |
 | `align_offset` | `int` | Pixel offset for the alignment when `position="popper"`. Defaults to `0`. Use to fine-tune the dropdown's horizontal position. |
 
 | Event | Handler receives | Fires |

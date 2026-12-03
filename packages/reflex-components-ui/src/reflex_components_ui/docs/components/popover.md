@@ -92,13 +92,13 @@ Contains content to be rendered in the open popover.
 | Prop | Type | Description |
 | --- | --- | --- |
 | `size` | `Responsive["1" \| "2" \| "3" \| "4"]` | Size of the button: "1" \| "2" \| "3" \| "4" |
-| `side` | `"top" \| "right" \| "bottom" \| "left"` | The preferred side of the anchor to render against when open. Will be reversed when collisions occur and avoidCollisions is enabled. |
+| `side` | `"bottom" \| "left" \| "right" \| "top"` | The preferred side of the anchor to render against when open. Will be reversed when collisions occur and avoidCollisions is enabled. |
 | `side_offset` | `int` | The distance in pixels from the anchor. |
-| `align` | `"start" \| "center" \| "end"` | The preferred alignment against the anchor. May change when collisions occur. |
+| `align` | `"center" \| "end" \| "start"` | The preferred alignment against the anchor. May change when collisions occur. |
 | `align_offset` | `int` | The vertical distance in pixels from the anchor. |
 | `avoid_collisions` | `bool` | When true, overrides the side andalign preferences to prevent collisions with boundary edges. |
-| `collision_padding` | `float \| int \| dict[str, float \| int]` | The distance in pixels from the boundary edges where collision detection should occur. Accepts a number (same for all sides), or a partial padding object, for example: { "top": 20, "left": 20 }. Defaults to 0. |
-| `sticky` | `"partial" \| "always"` | The sticky behavior on the align axis. "partial" will keep the content in the boundary as long as the trigger is at least partially in the boundary whilst "always" will keep the content in the boundary regardless. Defaults to "partial". |
+| `collision_padding` | `dict[str, float \| int] \| float \| int` | The distance in pixels from the boundary edges where collision detection should occur. Accepts a number (same for all sides), or a partial padding object, for example: { "top": 20, "left": 20 }. Defaults to 0. |
+| `sticky` | `"always" \| "partial"` | The sticky behavior on the align axis. "partial" will keep the content in the boundary as long as the trigger is at least partially in the boundary whilst "always" will keep the content in the boundary regardless. Defaults to "partial". |
 | `hide_when_detached` | `bool` | Whether to hide the content when the trigger becomes fully occluded. Defaults to False. |
 
 | Event | Handler receives | Fires |

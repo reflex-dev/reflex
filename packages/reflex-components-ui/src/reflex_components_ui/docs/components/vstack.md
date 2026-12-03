@@ -34,8 +34,8 @@ A vertical stack component.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `direction` | `Responsive["row" \| "column" \| "row-reverse" \| "column-reverse"]` | The direction of the stack. |
-| `align` | `Responsive["start" \| "center" \| "end" \| "baseline" \| "stretch"]` | The alignment of the stack items. |
-| `justify` | `Responsive["start" \| "center" \| "end" \| "between"]` | Alignment of children along the cross axis: "start" \| "center" \| "end" \| "between" |
+| `direction` | `Responsive["column" \| "column-reverse" \| "row" \| "row-reverse"]` | The direction of the stack. |
+| `align` | `Responsive["baseline" \| "center" \| "end" \| "start" \| "stretch"]` | The alignment of the stack items. |
+| `justify` | `Responsive["between" \| "center" \| "end" \| "start"]` | Alignment of children along the cross axis: "start" \| "center" \| "end" \| "between" |
 | `wrap` | `Responsive["nowrap" \| "wrap" \| "wrap-reverse"]` | Whether children should wrap when they reach the end of their container: "nowrap" \| "wrap" \| "wrap-reverse" |
 | `spacing` | `Responsive["0" \| "1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | The spacing between each stack item. |

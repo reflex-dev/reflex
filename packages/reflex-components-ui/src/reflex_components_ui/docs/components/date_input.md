@@ -24,7 +24,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_value_change` | `rx.ui.date_input`, `rx.ui.date_input.root` | `str \| date \| time`, `ChangeDetails` | Fires once every segment holds something, with the ISO value, and again with None when one is emptied; and the reason (`"input-change"`, `"step-key"`, `"paste"`, `"reset"`, `"restore"`). |
+| `on_value_change` | `rx.ui.date_input`, `rx.ui.date_input.root` | `date \| str \| time`, `ChangeDetails` | Fires once every segment holds something, with the ISO value, and again with None when one is emptied; and the reason (`"input-change"`, `"step-key"`, `"paste"`, `"reset"`, `"restore"`). |
 
 ## API Reference
 
@@ -47,19 +47,19 @@ A date typed one part at a time, in the order the locale writes it.
 | `form` | `str` | The id of the form it belongs to, when it isn't inside it. |
 | `debug` | `bool` | Logs every state change with its reason to the console, in development builds. |
 | `size` | `Responsive["1" \| "2" \| "3"]` | The size of the box, as a text field's: `"1"`, `"2"` (the default) or `"3"`. |
-| `variant` | `"classic" \| "surface" \| "soft"` | The look of the box, as a text field's: `"classic"`, `"surface"` (the default) or `"soft"`. |
+| `variant` | `"classic" \| "soft" \| "surface"` | The look of the box, as a text field's: `"classic"`, `"surface"` (the default) or `"soft"`. |
 | `color_scheme` | `AccentColor` | The accent color of the box, its focus ring and the focused segment. |
-| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | The radius of the box. |
-| `value` | `str \| date` | The value: an ISO date like `"2026-11-02"`, with a time granularity a date and time like `"2026-11-02T14:30"`, or None. Pass it to control the input, with `on_value_change`. |
-| `default_value` | `str \| date` | The value it starts with, when uncontrolled, and goes back to when its form resets. |
+| `radius` | `"full" \| "large" \| "medium" \| "none" \| "small"` | The radius of the box. |
+| `value` | `date \| str` | The value: an ISO date like `"2026-11-02"`, with a time granularity a date and time like `"2026-11-02T14:30"`, or None. Pass it to control the input, with `on_value_change`. |
+| `default_value` | `date \| str` | The value it starts with, when uncontrolled, and goes back to when its form resets. |
 | `granularity` | `"day" \| "hour" \| "minute" \| "second"` | The smallest unit it shows: `"day"` (the default) a date, and `"hour"`, `"minute"` or `"second"` add the time. |
-| `min` | `str \| date` | The earliest value, as an ISO date or date and time. A value before it is invalid. |
-| `max` | `str \| date` | The latest value. A date alone takes any time that day. A value after it is invalid. |
-| `unavailable` | `str \| Sequence[Any] \| Mapping[str, Any]` | Dates that can't be chosen, as in the calendar: an ISO date, `{"from": ..., "to": ...}`, `{"weekday": [0, 6]}`, `{"before": ...}`, `{"after": ...}`, or a list of these. A value on one is invalid. |
+| `min` | `date \| str` | The earliest value, as an ISO date or date and time. A value before it is invalid. |
+| `max` | `date \| str` | The latest value. A date alone takes any time that day. A value after it is invalid. |
+| `unavailable` | `Mapping[str, Any] \| Sequence[Any] \| str` | Dates that can't be chosen, as in the calendar: an ISO date, `{"from": ..., "to": ...}`, `{"weekday": [0, 6]}`, `{"before": ...}`, `{"after": ...}`, or a list of these. A value on one is invalid. |
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_value_change` | `str \| date \| time`, `ChangeDetails` | Fires once every segment holds something, with the ISO value, and again with None when one is emptied; and the reason (`"input-change"`, `"step-key"`, `"paste"`, `"reset"`, `"restore"`). |
+| `on_value_change` | `date \| str \| time`, `ChangeDetails` | Fires once every segment holds something, with the ISO value, and again with None when one is emptied; and the reason (`"input-change"`, `"step-key"`, `"paste"`, `"reset"`, `"restore"`). |
 
 Styling hooks:
 
@@ -90,19 +90,19 @@ A date typed one part at a time, in the order the locale writes it.
 | `form` | `str` | The id of the form it belongs to, when it isn't inside it. |
 | `debug` | `bool` | Logs every state change with its reason to the console, in development builds. |
 | `size` | `Responsive["1" \| "2" \| "3"]` | The size of the box, as a text field's: `"1"`, `"2"` (the default) or `"3"`. |
-| `variant` | `"classic" \| "surface" \| "soft"` | The look of the box, as a text field's: `"classic"`, `"surface"` (the default) or `"soft"`. |
+| `variant` | `"classic" \| "soft" \| "surface"` | The look of the box, as a text field's: `"classic"`, `"surface"` (the default) or `"soft"`. |
 | `color_scheme` | `AccentColor` | The accent color of the box, its focus ring and the focused segment. |
-| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | The radius of the box. |
-| `value` | `str \| date` | The value: an ISO date like `"2026-11-02"`, with a time granularity a date and time like `"2026-11-02T14:30"`, or None. Pass it to control the input, with `on_value_change`. |
-| `default_value` | `str \| date` | The value it starts with, when uncontrolled, and goes back to when its form resets. |
+| `radius` | `"full" \| "large" \| "medium" \| "none" \| "small"` | The radius of the box. |
+| `value` | `date \| str` | The value: an ISO date like `"2026-11-02"`, with a time granularity a date and time like `"2026-11-02T14:30"`, or None. Pass it to control the input, with `on_value_change`. |
+| `default_value` | `date \| str` | The value it starts with, when uncontrolled, and goes back to when its form resets. |
 | `granularity` | `"day" \| "hour" \| "minute" \| "second"` | The smallest unit it shows: `"day"` (the default) a date, and `"hour"`, `"minute"` or `"second"` add the time. |
-| `min` | `str \| date` | The earliest value, as an ISO date or date and time. A value before it is invalid. |
-| `max` | `str \| date` | The latest value. A date alone takes any time that day. A value after it is invalid. |
-| `unavailable` | `str \| Sequence[Any] \| Mapping[str, Any]` | Dates that can't be chosen, as in the calendar: an ISO date, `{"from": ..., "to": ...}`, `{"weekday": [0, 6]}`, `{"before": ...}`, `{"after": ...}`, or a list of these. A value on one is invalid. |
+| `min` | `date \| str` | The earliest value, as an ISO date or date and time. A value before it is invalid. |
+| `max` | `date \| str` | The latest value. A date alone takes any time that day. A value after it is invalid. |
+| `unavailable` | `Mapping[str, Any] \| Sequence[Any] \| str` | Dates that can't be chosen, as in the calendar: an ISO date, `{"from": ..., "to": ...}`, `{"weekday": [0, 6]}`, `{"before": ...}`, `{"after": ...}`, or a list of these. A value on one is invalid. |
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_value_change` | `str \| date \| time`, `ChangeDetails` | Fires once every segment holds something, with the ISO value, and again with None when one is emptied; and the reason (`"input-change"`, `"step-key"`, `"paste"`, `"reset"`, `"restore"`). |
+| `on_value_change` | `date \| str \| time`, `ChangeDetails` | Fires once every segment holds something, with the ISO value, and again with None when one is emptied; and the reason (`"input-change"`, `"step-key"`, `"paste"`, `"reset"`, `"restore"`). |
 
 Styling hooks:
 

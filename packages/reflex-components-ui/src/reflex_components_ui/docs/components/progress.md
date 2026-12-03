@@ -31,10 +31,10 @@ A progress bar component.
 | `value` | `int` | The value of the progress bar: 0 to max (default 100) |
 | `max` | `int` | The maximum progress value. |
 | `size` | `Responsive["1" \| "2" \| "3"]` | The size of the progress bar: "1" \| "2" \| "3" |
-| `variant` | `"classic" \| "surface" \| "soft"` | The variant of the progress bar: "classic" \| "surface" \| "soft" |
+| `variant` | `"classic" \| "soft" \| "surface"` | The variant of the progress bar: "classic" \| "surface" \| "soft" |
 | `color_scheme` | `AccentColor` | The color theme of the progress bar |
 | `high_contrast` | `bool` | Whether to render the progress bar with higher contrast color against background |
-| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | Override theme radius for progress bar: "none" \| "small" \| "medium" \| "large" \| "full" |
+| `radius` | `"full" \| "large" \| "medium" \| "none" \| "small"` | Override theme radius for progress bar: "none" \| "small" \| "medium" \| "large" \| "full" |
 | `duration` | `str` | The duration of the progress bar animation. Once the duration times out, the progress bar will start an indeterminate animation. |
 | `fill_color` | `str` | The color of the progress bar fill animation. |
 

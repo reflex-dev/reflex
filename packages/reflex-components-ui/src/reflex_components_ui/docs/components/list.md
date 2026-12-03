@@ -43,7 +43,7 @@ Base class for ordered and unordered lists.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `list_style_type` | `"none" \| "disc" \| "circle" \| "square" \| "none" \| "decimal" \| "decimal-leading-zero" \| "lower-roman" \| "upper-roman" \| "lower-greek" \| "lower-latin" \| "upper-latin" \| "armenian" \| "georgian" \| "lower-alpha" \| "upper-alpha" \| "hiragana" \| "katakana"` | The style of the list. Default to "none". |
+| `list_style_type` | `"armenian" \| "decimal" \| "decimal-leading-zero" \| "georgian" \| "hiragana" \| "katakana" \| "lower-alpha" \| "lower-greek" \| "lower-latin" \| "lower-roman" \| "none" \| "upper-alpha" \| "upper-latin" \| "upper-roman" \| "circle" \| "disc" \| "none" \| "square"` | The style of the list. Default to "none". |
 | `items` | `Iterable` | A list of items to add to the list. |
 
 ### rx.ui.list.item
@@ -69,7 +69,7 @@ Display an ordered list.
 | `reversed` | `bool` | Reverses the order of the list. |
 | `start` | `int` | Specifies the start value of the first list item in an ordered list. |
 | `type` | `"1" \| "a" \| "A" \| "i" \| "I"` | Specifies the kind of marker to use in the list (letters or numbers). |
-| `list_style_type` | `"none" \| "disc" \| "circle" \| "square" \| "none" \| "decimal" \| "decimal-leading-zero" \| "lower-roman" \| "upper-roman" \| "lower-greek" \| "lower-latin" \| "upper-latin" \| "armenian" \| "georgian" \| "lower-alpha" \| "upper-alpha" \| "hiragana" \| "katakana"` | The style of the list. Default to "none". |
+| `list_style_type` | `"armenian" \| "decimal" \| "decimal-leading-zero" \| "georgian" \| "hiragana" \| "katakana" \| "lower-alpha" \| "lower-greek" \| "lower-latin" \| "lower-roman" \| "none" \| "upper-alpha" \| "upper-latin" \| "upper-roman" \| "circle" \| "disc" \| "none" \| "square"` | The style of the list. Default to "none". |
 | `items` | `Iterable` | A list of items to add to the list. |
 
 ### rx.ui.list.unordered
@@ -83,5 +83,5 @@ Display an unordered list.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `list_style_type` | `"none" \| "disc" \| "circle" \| "square" \| "none" \| "decimal" \| "decimal-leading-zero" \| "lower-roman" \| "upper-roman" \| "lower-greek" \| "lower-latin" \| "upper-latin" \| "armenian" \| "georgian" \| "lower-alpha" \| "upper-alpha" \| "hiragana" \| "katakana"` | The style of the list. Default to "none". |
+| `list_style_type` | `"armenian" \| "decimal" \| "decimal-leading-zero" \| "georgian" \| "hiragana" \| "katakana" \| "lower-alpha" \| "lower-greek" \| "lower-latin" \| "lower-roman" \| "none" \| "upper-alpha" \| "upper-latin" \| "upper-roman" \| "circle" \| "disc" \| "none" \| "square"` | The style of the list. Default to "none". |
 | `items` | `Iterable` | A list of items to add to the list. |

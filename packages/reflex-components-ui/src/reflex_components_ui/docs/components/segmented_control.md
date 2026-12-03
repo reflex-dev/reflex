@@ -60,11 +60,11 @@ Root element for a SegmentedControl component.
 | --- | --- | --- |
 | `size` | `Responsive["1" \| "2" \| "3"]` | The size of the segmented control: "1" \| "2" \| "3" |
 | `variant` | `"classic" \| "surface"` | Variant of button: "classic" \| "surface" |
-| `type` | `"single" \| "multiple"` | The type of the segmented control, either "single" for selecting one option or "multiple" for selecting multiple options. |
+| `type` | `"multiple" \| "single"` | The type of the segmented control, either "single" for selecting one option or "multiple" for selecting multiple options. |
 | `color_scheme` | `AccentColor` | Override theme color for button |
-| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | The radius of the segmented control: "none" \| "small" \| "medium" \| "large" \| "full" |
-| `default_value` | `str \| Sequence[str]` | The default value of the segmented control. |
-| `value` | `str \| Sequence[str]` | The current value of the segmented control. |
+| `radius` | `"full" \| "large" \| "medium" \| "none" \| "small"` | The radius of the segmented control: "none" \| "small" \| "medium" \| "large" \| "full" |
+| `default_value` | `Sequence[str] \| str` | The default value of the segmented control. |
+| `value` | `Sequence[str] \| str` | The current value of the segmented control. |
 | `name` | `str` | The name of the control, under which its form submits the value of the chosen item. A control without one is no value of its form. |
 
 | Event | Handler receives | Fires |

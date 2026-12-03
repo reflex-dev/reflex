@@ -47,14 +47,14 @@ Root element for a CheckboxCards component.
 | `variant` | `"classic" \| "surface"` | Variant of button: "classic" \| "surface" \| "soft" |
 | `color_scheme` | `AccentColor` | Override theme color for button |
 | `high_contrast` | `bool` | Uses a higher contrast color for the component. |
-| `columns` | `Responsive[str \| "1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | The number of columns: |
-| `gap` | `Responsive[str \| "1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | The gap between the checkbox cards: |
+| `columns` | `Responsive["1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9" \| str]` | The number of columns: |
+| `gap` | `Responsive["1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9" \| str]` | The gap between the checkbox cards: |
 | `default_value` | `Sequence[str]` | determines which cards, if any, are checked by default. |
 | `value` | `Sequence[str]` | The controlled value of the checked cards. Should be used in conjunction with on_value_change. |
 | `name` | `str` | The name of the group. Submitted with its owning form as part of a name/value pair. |
 | `disabled` | `bool` | Whether the checkbox cards group is disabled |
 | `required` | `bool` | When true, every card in the group must be checked before the owning form can be submitted. |
-| `orientation` | `"vertical" \| "horizontal"` | The orientation of the component. |
+| `orientation` | `"horizontal" \| "vertical"` | The orientation of the component. |
 | `loop` | `bool` | When true, keyboard navigation will loop from last item to first, and vice versa. |
 
 | Event | Handler receives | Fires |

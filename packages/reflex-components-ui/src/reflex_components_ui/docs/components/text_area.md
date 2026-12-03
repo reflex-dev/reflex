@@ -56,7 +56,7 @@ The input part of a TextArea, may be used by itself.
 | --- | --- | --- |
 | `auto_focus` | `bool` | Automatically focuses the textarea when the page loads |
 | `auto_height` | `bool` | Automatically fit the content height to the text (use min-height with this prop) |
-| `cols` | `str \| int` | Visible width of the text control, in average character widths |
+| `cols` | `int \| str` | Visible width of the text control, in average character widths |
 | `default_value` | `str` | The default value of the textarea when initially rendered |
 | `dirname` | `str` | Name part of the textarea to submit in 'dir' and 'name' pair when form is submitted |
 | `disabled` | `bool` | Disables the textarea |
@@ -72,10 +72,10 @@ The input part of a TextArea, may be used by itself.
 | `value` | `str` | The controlled value of the textarea, read only unless used with on_change |
 | `wrap` | `str` | How the text in the textarea is to be wrapped when submitting the form |
 | `size` | `Responsive["1" \| "2" \| "3"]` | The size of the text area: "1" \| "2" \| "3" |
-| `variant` | `"classic" \| "surface" \| "soft"` | The variant of the text area |
-| `resize` | `Responsive["none" \| "vertical" \| "horizontal" \| "both"]` | The resize behavior of the text area: "none" \| "vertical" \| "horizontal" \| "both" |
+| `variant` | `"classic" \| "soft" \| "surface"` | The variant of the text area |
+| `resize` | `Responsive["both" \| "horizontal" \| "none" \| "vertical"]` | The resize behavior of the text area: "none" \| "vertical" \| "horizontal" \| "both" |
 | `color_scheme` | `AccentColor` | The color of the text area |
-| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | The radius of the text area: "none" \| "small" \| "medium" \| "large" \| "full" |
+| `radius` | `"full" \| "large" \| "medium" \| "none" \| "small"` | The radius of the text area: "none" \| "small" \| "medium" \| "large" \| "full" |
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |

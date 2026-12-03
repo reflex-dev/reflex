@@ -64,7 +64,7 @@ Set of content sections to be displayed one at a time.
 | --- | --- | --- |
 | `default_value` | `str` | The value of the tab that should be active when initially rendered. Use when you do not need to control the state of the tabs. |
 | `value` | `str` | The controlled value of the tab that should be active. Use when you need to control the state of the tabs. |
-| `orientation` | `"vertical" \| "horizontal"` | The orientation of the tabs. |
+| `orientation` | `"horizontal" \| "vertical"` | The orientation of the tabs. |
 | `activation_mode` | `"automatic" \| "manual"` | The mode of activation for the tabs. "automatic" will activate the tab when focused. "manual" will activate the tab when clicked. |
 
 | Event | Handler receives | Fires |
@@ -89,7 +89,7 @@ Set of content sections to be displayed one at a time.
 | --- | --- | --- |
 | `default_value` | `str` | The value of the tab that should be active when initially rendered. Use when you do not need to control the state of the tabs. |
 | `value` | `str` | The controlled value of the tab that should be active. Use when you need to control the state of the tabs. |
-| `orientation` | `"vertical" \| "horizontal"` | The orientation of the tabs. |
+| `orientation` | `"horizontal" \| "vertical"` | The orientation of the tabs. |
 | `activation_mode` | `"automatic" \| "manual"` | The mode of activation for the tabs. "automatic" will activate the tab when focused. "manual" will activate the tab when clicked. |
 
 | Event | Handler receives | Fires |

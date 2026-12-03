@@ -55,7 +55,7 @@ A checkbox component with a label.
 | Prop | Type | Description |
 | --- | --- | --- |
 | `size` | `"1" \| "2" \| "3"` | The size of the checkbox "1" - "3". |
-| `variant` | `"classic" \| "surface" \| "soft"` | Variant of checkbox: "classic" \| "surface" \| "soft" |
+| `variant` | `"classic" \| "soft" \| "surface"` | Variant of checkbox: "classic" \| "surface" \| "soft" |
 | `color_scheme` | `AccentColor` | Override theme color for checkbox |
 | `high_contrast` | `bool` | Whether to render the checkbox with higher contrast color against background |
 | `default_checked` | `bool` | Whether the checkbox is checked by default |

@@ -23,6 +23,26 @@ from reflex_components_ui._reference import (
 from reflex_components_ui.themes import LiteralAccentColor
 
 
+def test_type_label_is_the_same_in_either_order():
+    """A union or a literal is labelled the same whichever order Python cached first.
+
+    The values of a literal are in their natural order: ``"2"`` before ``"10"``.
+    """
+    assert [
+        type_label(float | int),
+        type_label(int | float),
+        type_label(Literal["vertical", "horizontal"]),
+        type_label(Literal["horizontal", "vertical"]),
+        type_label(Literal["10", "2", "Small"]),
+    ] == [
+        "float | int",
+        "float | int",
+        '"horizontal" | "vertical"',
+        '"horizontal" | "vertical"',
+        '"2" | "10" | "Small"',
+    ]
+
+
 @pytest.mark.parametrize(
     ("annotation", "expected"),
     [
@@ -35,14 +55,14 @@ from reflex_components_ui.themes import LiteralAccentColor
         (Var[LiteralAccentColor], "AccentColor"),
         (Var[list[float]], "list[float]"),
         (Var[dict[str, Any]], "dict[str, Any]"),
-        (Var[int | float | None], "int | float"),
+        (Var[int | float | None], "float | int"),
         (Var[Literal[1, 2]], "1 | 2"),
         (type(None), "None"),
         (
             TypeVar("Bound", bound=str | datetime.date | Sequence | None),
-            "str | date | Sequence",
+            "date | Sequence | str",
         ),
-        (TypeVar("Constrained", str, int), "str | int"),
+        (TypeVar("Constrained", str, int), "int | str"),
         (TypeVar("Free"), "Any"),
     ],
 )
@@ -107,7 +127,7 @@ def test_a_component_that_renders_an_element():
             ),
             PropReference(
                 name="variant",
-                type='"classic" | "surface" | "soft"',
+                type='"classic" | "soft" | "surface"',
                 description='Variant of switch: "classic" | "surface" | "soft"',
             ),
             PropReference(
@@ -125,7 +145,7 @@ def test_a_component_that_renders_an_element():
             ),
             PropReference(
                 name="radius",
-                type='"none" | "small" | "full"',
+                type='"full" | "none" | "small"',
                 description='Override theme radius for switch: "none" | "small" | "full"',
             ),
         ),

@@ -60,10 +60,10 @@ High level wrapper for the RadioGroup component.
 | Prop | Type | Description |
 | --- | --- | --- |
 | `items` | `Sequence[str]` | The items of the radio group. |
-| `direction` | `"row" \| "column" \| "row-reverse" \| "column-reverse"` | The direction of the radio group. |
+| `direction` | `"column" \| "column-reverse" \| "row" \| "row-reverse"` | The direction of the radio group. |
 | `spacing` | `"0" \| "1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"` | The gap between the items of the radio group. |
 | `size` | `"1" \| "2" \| "3"` | The size of the radio group. |
-| `variant` | `"classic" \| "surface" \| "soft"` | The variant of the radio group |
+| `variant` | `"classic" \| "soft" \| "surface"` | The variant of the radio group |
 | `color_scheme` | `AccentColor` | The color of the radio group |
 | `high_contrast` | `bool` | Whether to render the radio group with higher contrast color against background |
 | `value` | `str` | The controlled value of the radio item to check. Should be used in conjunction with on_change. |
@@ -87,7 +87,7 @@ A set of interactive radio buttons where only one can be selected at a time.
 | Prop | Type | Description |
 | --- | --- | --- |
 | `size` | `Responsive["1" \| "2" \| "3"]` | The size of the radio group: "1" \| "2" \| "3" |
-| `variant` | `"classic" \| "surface" \| "soft"` | The variant of the radio group |
+| `variant` | `"classic" \| "soft" \| "surface"` | The variant of the radio group |
 | `color_scheme` | `AccentColor` | The color of the radio group |
 | `high_contrast` | `bool` | Whether to render the radio group with higher contrast color against background |
 | `value` | `str` | The controlled value of the radio item to check. Should be used in conjunction with on_change. |

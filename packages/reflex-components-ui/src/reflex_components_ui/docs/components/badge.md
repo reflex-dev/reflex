@@ -28,8 +28,8 @@ A stylized badge element.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `variant` | `"solid" \| "soft" \| "surface" \| "outline"` | The variant of the badge |
+| `variant` | `"outline" \| "soft" \| "solid" \| "surface"` | The variant of the badge |
 | `size` | `Responsive["1" \| "2" \| "3"]` | The size of the badge |
 | `color_scheme` | `AccentColor` | Color theme of the badge |
 | `high_contrast` | `bool` | Whether to render the badge with higher contrast color against background |
-| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | Override theme radius for badge: "none" \| "small" \| "medium" \| "large" \| "full" |
+| `radius` | `"full" \| "large" \| "medium" \| "none" \| "small"` | Override theme radius for badge: "none" \| "small" \| "medium" \| "large" \| "full" |

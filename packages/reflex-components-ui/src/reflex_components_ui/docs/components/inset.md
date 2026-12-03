@@ -43,7 +43,7 @@ Applies a negative margin to allow content to bleed into the surrounding contain
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `side` | `Responsive["x" \| "y" \| "top" \| "bottom" \| "right" \| "left"]` | The side |
+| `side` | `Responsive["bottom" \| "left" \| "right" \| "top" \| "x" \| "y"]` | The side |
 | `clip` | `Responsive["border-box" \| "padding-box"]` | How to clip the element's content: "border-box" \| "padding-box" |
 | `p` | `Responsive[int \| str]` | Padding |
 | `px` | `Responsive[int \| str]` | Padding on the x axis |

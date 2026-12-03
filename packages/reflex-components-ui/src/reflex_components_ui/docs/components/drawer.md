@@ -78,10 +78,10 @@ The Root component of a Drawer, contains all parts of a drawer.
 | `default_open` | `bool` | The open state of the drawer when it is initially rendered. Use when you do not need to control its open state. |
 | `open` | `bool` | Whether the drawer is open or not. |
 | `modal` | `bool` | When `False`, it allows interaction with elements outside of the drawer without closing it. Defaults to `True`. |
-| `direction` | `"top" \| "right" \| "bottom" \| "left"` | Direction of the drawer. This adjusts the animations and the drag direction. Defaults to `"bottom"` |
+| `direction` | `"bottom" \| "left" \| "right" \| "top"` | Direction of the drawer. This adjusts the animations and the drag direction. Defaults to `"bottom"` |
 | `dismissible` | `bool` | When `False`, dragging, clicking outside, pressing esc, etc. will not close the drawer. Use this in combination with the open prop, otherwise you won't be able to open/close the drawer. |
 | `handle_only` | `bool` | When `True`, dragging will only be possible by the handle. |
-| `snap_points` | `Sequence[str \| float]` | Array of numbers from 0 to 100 that corresponds to % of the screen a given snap point should take up. Should go from least visible. Also Accept px values, which doesn't take screen height into account. |
+| `snap_points` | `Sequence[float \| str]` | Array of numbers from 0 to 100 that corresponds to % of the screen a given snap point should take up. Should go from least visible. Also Accept px values, which doesn't take screen height into account. |
 | `fade_from_index` | `int` | Index of a snapPoint from which the overlay fade should be applied. Defaults to the last snap point. |
 | `scroll_lock_timeout` | `int` | Duration for which the drawer is not draggable after scrolling content inside of the drawer. Defaults to 500ms |
 | `prevent_scroll_restoration` | `bool` | When `True`, it prevents scroll restoration. Defaults to `True`. |
@@ -106,10 +106,10 @@ The Root component of a Drawer, contains all parts of a drawer.
 | `default_open` | `bool` | The open state of the drawer when it is initially rendered. Use when you do not need to control its open state. |
 | `open` | `bool` | Whether the drawer is open or not. |
 | `modal` | `bool` | When `False`, it allows interaction with elements outside of the drawer without closing it. Defaults to `True`. |
-| `direction` | `"top" \| "right" \| "bottom" \| "left"` | Direction of the drawer. This adjusts the animations and the drag direction. Defaults to `"bottom"` |
+| `direction` | `"bottom" \| "left" \| "right" \| "top"` | Direction of the drawer. This adjusts the animations and the drag direction. Defaults to `"bottom"` |
 | `dismissible` | `bool` | When `False`, dragging, clicking outside, pressing esc, etc. will not close the drawer. Use this in combination with the open prop, otherwise you won't be able to open/close the drawer. |
 | `handle_only` | `bool` | When `True`, dragging will only be possible by the handle. |
-| `snap_points` | `Sequence[str \| float]` | Array of numbers from 0 to 100 that corresponds to % of the screen a given snap point should take up. Should go from least visible. Also Accept px values, which doesn't take screen height into account. |
+| `snap_points` | `Sequence[float \| str]` | Array of numbers from 0 to 100 that corresponds to % of the screen a given snap point should take up. Should go from least visible. Also Accept px values, which doesn't take screen height into account. |
 | `fade_from_index` | `int` | Index of a snapPoint from which the overlay fade should be applied. Defaults to the last snap point. |
 | `scroll_lock_timeout` | `int` | Duration for which the drawer is not draggable after scrolling content inside of the drawer. Defaults to 500ms |
 | `prevent_scroll_restoration` | `bool` | When `True`, it prevents scroll restoration. Defaults to `True`. |

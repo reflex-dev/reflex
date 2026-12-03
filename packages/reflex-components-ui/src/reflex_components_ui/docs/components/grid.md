@@ -34,9 +34,9 @@ Component for creating grid layouts.
 | --- | --- | --- |
 | `columns` | `Responsive[str]` | Number of columns |
 | `rows` | `Responsive[str]` | Number of rows |
-| `flow` | `Responsive["row" \| "column" \| "dense" \| "row-dense" \| "column-dense"]` | How the grid items are laid out: "row" \| "column" \| "dense" \| "row-dense" \| "column-dense" |
-| `align` | `Responsive["start" \| "center" \| "end" \| "baseline" \| "stretch"]` | Alignment of children along the main axis: "start" \| "center" \| "end" \| "baseline" \| "stretch" |
-| `justify` | `Responsive["start" \| "center" \| "end" \| "between"]` | Alignment of children along the cross axis: "start" \| "center" \| "end" \| "between" |
+| `flow` | `Responsive["column" \| "column-dense" \| "dense" \| "row" \| "row-dense"]` | How the grid items are laid out: "row" \| "column" \| "dense" \| "row-dense" \| "column-dense" |
+| `align` | `Responsive["baseline" \| "center" \| "end" \| "start" \| "stretch"]` | Alignment of children along the main axis: "start" \| "center" \| "end" \| "baseline" \| "stretch" |
+| `justify` | `Responsive["between" \| "center" \| "end" \| "start"]` | Alignment of children along the cross axis: "start" \| "center" \| "end" \| "between" |
 | `spacing` | `Responsive["0" \| "1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Gap between children: "0" - "9" |
 | `spacing_x` | `Responsive["0" \| "1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Gap between children horizontal: "0" - "9" |
 | `spacing_y` | `Responsive["0" \| "1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Gap between children vertical: "0" - "9" |

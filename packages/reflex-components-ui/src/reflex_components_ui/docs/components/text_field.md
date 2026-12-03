@@ -61,7 +61,7 @@ Captures user input with an optional slot for buttons and icons.
 | `alt` | `str` | Alternate text for input type="image" |
 | `auto_complete` | `str` | The autocomplete hint, e.g. "off", "on" or "email". True and False become "on" and "off". |
 | `auto_focus` | `bool` | Automatically focuses the input when the page loads |
-| `capture` | `"user" \| "environment" \| bool` | Captures media from the user (camera or microphone) |
+| `capture` | `"environment" \| "user" \| bool` | Captures media from the user (camera or microphone) |
 | `checked` | `bool` | Indicates whether the input is checked (for checkboxes and radio buttons) |
 | `default_checked` | `bool` | The initial value (for checkboxes and radio buttons) |
 | `default_value` | `str` | The value of the input when initially rendered. |
@@ -73,10 +73,10 @@ Captures user input with an optional slot for buttons and icons.
 | `form_no_validate` | `bool` | Bypasses form validation when submitting (for type="submit" buttons) |
 | `form_target` | `str` | Specifies where to display the response after submitting the form (for type="submit" buttons) |
 | `list` | `str` | References a datalist for suggested options |
-| `max` | `str \| int \| float` | Specifies the maximum value for the input |
+| `max` | `float \| int \| str` | Specifies the maximum value for the input |
 | `max_length` | `int` | Specifies the maximum number of characters allowed in the input |
 | `min_length` | `int` | Specifies the minimum number of characters required in the input |
-| `min` | `str \| int \| float` | Specifies the minimum value for the input |
+| `min` | `float \| int \| str` | Specifies the minimum value for the input |
 | `multiple` | `bool` | Indicates whether multiple values can be entered in an input of the type email or file |
 | `name` | `str` | Name of the input, used when sending form data |
 | `pattern` | `str` | Regex pattern the input's value must match to be valid |
@@ -85,12 +85,12 @@ Captures user input with an optional slot for buttons and icons.
 | `required` | `bool` | Indicates that the input is required |
 | `size` | `Responsive["1" \| "2" \| "3"]` | Text field size "1" - "3" |
 | `src` | `str` | URL for image inputs |
-| `step` | `str \| int \| float` | Specifies the legal number intervals for an input |
+| `step` | `float \| int \| str` | Specifies the legal number intervals for an input |
 | `type` | `str` | Specifies the type of input |
-| `value` | `str \| int \| float` | Value of the input |
-| `variant` | `"classic" \| "surface" \| "soft"` | Variant of text field: "classic" \| "surface" \| "soft" |
+| `value` | `float \| int \| str` | Value of the input |
+| `variant` | `"classic" \| "soft" \| "surface"` | Variant of text field: "classic" \| "surface" \| "soft" |
 | `color_scheme` | `AccentColor` | Override theme color for text field |
-| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | Override theme radius for text field: "none" \| "small" \| "medium" \| "large" \| "full" |
+| `radius` | `"full" \| "large" \| "medium" \| "none" \| "small"` | Override theme radius for text field: "none" \| "small" \| "medium" \| "large" \| "full" |
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |

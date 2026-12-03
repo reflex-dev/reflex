@@ -42,7 +42,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
 | `on_month_change` | `rx.ui.date_picker`, `rx.ui.date_picker.root` | `str`, `ChangeDetails` | Fires when the months shown change: with the first month, like `"2026-11"`, and the reason (`"previous-press"`, `"next-press"`, `"list-navigation"`, `"item-press"` or `"select-change"`). |
-| `on_value_change` | `rx.ui.date_picker`, `rx.ui.date_picker.root` | `str \| date \| Sequence`, `ChangeDetails` | Fires when a date is picked, a typed date is committed on Enter or blur, a preset or Clear is pressed, or the form resets: with the new value and the reason (`"item-press"`, `"input-commit"`, `"preset-press"`, `"clear-press"`, `"reset"`). A range changes once both ends are set. |
+| `on_value_change` | `rx.ui.date_picker`, `rx.ui.date_picker.root` | `date \| Sequence \| str`, `ChangeDetails` | Fires when a date is picked, a typed date is committed on Enter or blur, a preset or Clear is pressed, or the form resets: with the new value and the reason (`"item-press"`, `"input-commit"`, `"preset-press"`, `"clear-press"`, `"reset"`). A range changes once both ends are set. |
 | `on_open_change` | `rx.ui.date_picker`, `rx.ui.date_picker.root` | `bool`, `ChangeDetails` | Fires when the popup opens or closes: with whether it opens and the reason (`"trigger-press"`, `"item-press"`, `"outside-press"`, `"escape-key"`, `"focus-out"` and others). |
 | `on_open_change_complete` | `rx.ui.date_picker`, `rx.ui.date_picker.root` | `bool` | Fires once the popup has finished opening or closing, after any animation. |
 | `on_dismiss_attempt` | `rx.ui.date_picker`, `rx.ui.date_picker.root` | `str` | Fires when `dismissible=False` refused a dismissal made on purpose, with its reason. |
@@ -61,9 +61,9 @@ A text field to type a date in, and a calendar in a popup to choose one from.
 | --- | --- | --- |
 | `month` | `str` | The first month shown, like `"2026-10"`. Pass it to control the month shown, with `on_month_change`. |
 | `default_month` | `str` | The first month it shows, when uncontrolled. Defaults to the selected date's month, else today's. |
-| `min` | `str \| date` | The earliest date that can be picked. Keys stop there, and Previous stops at its month. |
-| `max` | `str \| date` | The latest date that can be picked. |
-| `unavailable` | `str \| Sequence[Any] \| Mapping[str, Any]` | Dates that can't be picked, like booked days: an ISO date, `{"from": ..., "to": ...}`, `{"weekday": [0, 6]}` for weekends, `{"before": ...}`, `{"after": ...}`, or a list of these. Weekday 0 is Sunday. They stay focusable, so keyboard users hear them. |
+| `min` | `date \| str` | The earliest date that can be picked. Keys stop there, and Previous stops at its month. |
+| `max` | `date \| str` | The latest date that can be picked. |
+| `unavailable` | `Mapping[str, Any] \| Sequence[Any] \| str` | Dates that can't be picked, like booked days: an ISO date, `{"from": ..., "to": ...}`, `{"weekday": [0, 6]}` for weekends, `{"before": ...}`, `{"after": ...}`, or a list of these. Weekday 0 is Sunday. They stay focusable, so keyboard users hear them. |
 | `disabled` | `bool` | Whether nothing can be picked, focused or turned. |
 | `read_only` | `bool` | Whether dates can be focused but not picked. |
 | `months` | `int` | How many months show side by side, each in its own grid. A calendar given no children renders a grid for each. |
@@ -74,7 +74,7 @@ A text field to type a date in, and a calendar in a popup to choose one from.
 | `month_format` | `"long" \| "narrow" \| "short"` | How month names are written in the heading and the month select: `"narrow"`, `"short"` or `"long"`. |
 | `fixed_weeks` | `bool` | Whether every month shows six weeks, so the calendar doesn't change height. |
 | `show_outside_days` | `bool` | Whether the days of the months before and after show at the edges. |
-| `today` | `str \| date` | Today's date, for `aria-current` and the starting month. Defaults to today in `time_zone`, read in the browser. |
+| `today` | `date \| str` | Today's date, for `aria-current` and the starting month. Defaults to today in `time_zone`, read in the browser. |
 | `time_zone` | `str` | The time zone that says what day today is, like `"America/New_York"`. Defaults to the browser's. |
 | `min_days` | `int` | The fewest days a range can span, counting both ends. |
 | `max_days` | `int` | The most days a range can span, counting both ends. |
@@ -82,27 +82,27 @@ A text field to type a date in, and a calendar in a popup to choose one from.
 | `debug` | `bool` | Logs every state change with its reason to the console, in development builds. |
 | `size` | `Responsive["1" \| "2" \| "3"]` | The size of the days, the buttons and the text: `"1"`, `"2"` (the default) or `"3"`. |
 | `color_scheme` | `AccentColor` | The accent color of the selection, today and the buttons. |
-| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | The radius of the days and the buttons. `"full"` makes them round. |
+| `radius` | `"full" \| "large" \| "medium" \| "none" \| "small"` | The radius of the days and the buttons. `"full"` makes them round. |
 | `high_contrast` | `bool` | Whether the selection has the most contrast the accent gives. |
-| `mode` | `"single" \| "range"` | How many dates it selects: `"single"` (the default) one, or `"range"` a start and an end, with an input for each. |
-| `value` | `str \| date \| Sequence[str \| date]` | The selected value: an ISO date such as `"2026-10-16"`, `[start, end]` in range mode, or None. Pass it to control the date picker, with `on_value_change`. |
-| `default_value` | `str \| date \| Sequence[str \| date]` | The value it starts with, when uncontrolled, and goes back to when its form resets. |
+| `mode` | `"range" \| "single"` | How many dates it selects: `"single"` (the default) one, or `"range"` a start and an end, with an input for each. |
+| `value` | `date \| Sequence[date \| str] \| str` | The selected value: an ISO date such as `"2026-10-16"`, `[start, end]` in range mode, or None. Pass it to control the date picker, with `on_value_change`. |
+| `default_value` | `date \| Sequence[date \| str] \| str` | The value it starts with, when uncontrolled, and goes back to when its form resets. |
 | `open` | `bool` | Whether the popup is open. Pass it to control the popup, with `on_open_change`. |
 | `default_open` | `bool` | Whether the popup starts open, when uncontrolled. |
 | `close_on_select` | `bool` | Whether picking a date, a range's end, or a preset closes the popup. Defaults to True. |
-| `presentation` | `"popover" \| "sheet" \| "auto"` | How the popup presents: `"popover"` (the default), `"sheet"` up from the bottom of the screen, or `"auto"` a sheet on small touch screens. |
+| `presentation` | `"auto" \| "popover" \| "sheet"` | How the popup presents: `"popover"` (the default), `"sheet"` up from the bottom of the screen, or `"auto"` a sheet on small touch screens. |
 | `dismissible` | `bool` | Whether Escape, an outside press or focus leaving can close the popup. Pass False while a choice is unfinished, and explain in `on_dismiss_attempt`. |
 | `name` | `str` | The name the date submits under, as an ISO date. In range mode both ends submit under it unless `start_name` and `end_name` are set. |
 | `start_name` | `str` | The name a range's start submits under. |
 | `end_name` | `str` | The name a range's end submits under. |
 | `form` | `str` | The id of the form it belongs to, when it isn't inside it. |
 | `required` | `bool` | Whether a date must be entered before its form submits. |
-| `variant` | `"classic" \| "surface" \| "soft"` | The look of the field, as a text field's: `"classic"`, `"surface"` (the default) or `"soft"`. |
+| `variant` | `"classic" \| "soft" \| "surface"` | The look of the field, as a text field's: `"classic"`, `"surface"` (the default) or `"soft"`. |
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
 | `on_month_change` | `str`, `ChangeDetails` | Fires when the months shown change: with the first month, like `"2026-11"`, and the reason (`"previous-press"`, `"next-press"`, `"list-navigation"`, `"item-press"` or `"select-change"`). |
-| `on_value_change` | `str \| date \| Sequence`, `ChangeDetails` | Fires when a date is picked, a typed date is committed on Enter or blur, a preset or Clear is pressed, or the form resets: with the new value and the reason (`"item-press"`, `"input-commit"`, `"preset-press"`, `"clear-press"`, `"reset"`). A range changes once both ends are set. |
+| `on_value_change` | `date \| Sequence \| str`, `ChangeDetails` | Fires when a date is picked, a typed date is committed on Enter or blur, a preset or Clear is pressed, or the form resets: with the new value and the reason (`"item-press"`, `"input-commit"`, `"preset-press"`, `"clear-press"`, `"reset"`). A range changes once both ends are set. |
 | `on_open_change` | `bool`, `ChangeDetails` | Fires when the popup opens or closes: with whether it opens and the reason (`"trigger-press"`, `"item-press"`, `"outside-press"`, `"escape-key"`, `"focus-out"` and others). |
 | `on_open_change_complete` | `bool` | Fires once the popup has finished opening or closing, after any animation. |
 | `on_dismiss_attempt` | `str` | Fires when `dismissible=False` refused a dismissal made on purpose, with its reason. |
@@ -130,9 +130,9 @@ A text field to type a date in, and a calendar in a popup to choose one from.
 | --- | --- | --- |
 | `month` | `str` | The first month shown, like `"2026-10"`. Pass it to control the month shown, with `on_month_change`. |
 | `default_month` | `str` | The first month it shows, when uncontrolled. Defaults to the selected date's month, else today's. |
-| `min` | `str \| date` | The earliest date that can be picked. Keys stop there, and Previous stops at its month. |
-| `max` | `str \| date` | The latest date that can be picked. |
-| `unavailable` | `str \| Sequence[Any] \| Mapping[str, Any]` | Dates that can't be picked, like booked days: an ISO date, `{"from": ..., "to": ...}`, `{"weekday": [0, 6]}` for weekends, `{"before": ...}`, `{"after": ...}`, or a list of these. Weekday 0 is Sunday. They stay focusable, so keyboard users hear them. |
+| `min` | `date \| str` | The earliest date that can be picked. Keys stop there, and Previous stops at its month. |
+| `max` | `date \| str` | The latest date that can be picked. |
+| `unavailable` | `Mapping[str, Any] \| Sequence[Any] \| str` | Dates that can't be picked, like booked days: an ISO date, `{"from": ..., "to": ...}`, `{"weekday": [0, 6]}` for weekends, `{"before": ...}`, `{"after": ...}`, or a list of these. Weekday 0 is Sunday. They stay focusable, so keyboard users hear them. |
 | `disabled` | `bool` | Whether nothing can be picked, focused or turned. |
 | `read_only` | `bool` | Whether dates can be focused but not picked. |
 | `months` | `int` | How many months show side by side, each in its own grid. A calendar given no children renders a grid for each. |
@@ -143,7 +143,7 @@ A text field to type a date in, and a calendar in a popup to choose one from.
 | `month_format` | `"long" \| "narrow" \| "short"` | How month names are written in the heading and the month select: `"narrow"`, `"short"` or `"long"`. |
 | `fixed_weeks` | `bool` | Whether every month shows six weeks, so the calendar doesn't change height. |
 | `show_outside_days` | `bool` | Whether the days of the months before and after show at the edges. |
-| `today` | `str \| date` | Today's date, for `aria-current` and the starting month. Defaults to today in `time_zone`, read in the browser. |
+| `today` | `date \| str` | Today's date, for `aria-current` and the starting month. Defaults to today in `time_zone`, read in the browser. |
 | `time_zone` | `str` | The time zone that says what day today is, like `"America/New_York"`. Defaults to the browser's. |
 | `min_days` | `int` | The fewest days a range can span, counting both ends. |
 | `max_days` | `int` | The most days a range can span, counting both ends. |
@@ -151,27 +151,27 @@ A text field to type a date in, and a calendar in a popup to choose one from.
 | `debug` | `bool` | Logs every state change with its reason to the console, in development builds. |
 | `size` | `Responsive["1" \| "2" \| "3"]` | The size of the days, the buttons and the text: `"1"`, `"2"` (the default) or `"3"`. |
 | `color_scheme` | `AccentColor` | The accent color of the selection, today and the buttons. |
-| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | The radius of the days and the buttons. `"full"` makes them round. |
+| `radius` | `"full" \| "large" \| "medium" \| "none" \| "small"` | The radius of the days and the buttons. `"full"` makes them round. |
 | `high_contrast` | `bool` | Whether the selection has the most contrast the accent gives. |
-| `mode` | `"single" \| "range"` | How many dates it selects: `"single"` (the default) one, or `"range"` a start and an end, with an input for each. |
-| `value` | `str \| date \| Sequence[str \| date]` | The selected value: an ISO date such as `"2026-10-16"`, `[start, end]` in range mode, or None. Pass it to control the date picker, with `on_value_change`. |
-| `default_value` | `str \| date \| Sequence[str \| date]` | The value it starts with, when uncontrolled, and goes back to when its form resets. |
+| `mode` | `"range" \| "single"` | How many dates it selects: `"single"` (the default) one, or `"range"` a start and an end, with an input for each. |
+| `value` | `date \| Sequence[date \| str] \| str` | The selected value: an ISO date such as `"2026-10-16"`, `[start, end]` in range mode, or None. Pass it to control the date picker, with `on_value_change`. |
+| `default_value` | `date \| Sequence[date \| str] \| str` | The value it starts with, when uncontrolled, and goes back to when its form resets. |
 | `open` | `bool` | Whether the popup is open. Pass it to control the popup, with `on_open_change`. |
 | `default_open` | `bool` | Whether the popup starts open, when uncontrolled. |
 | `close_on_select` | `bool` | Whether picking a date, a range's end, or a preset closes the popup. Defaults to True. |
-| `presentation` | `"popover" \| "sheet" \| "auto"` | How the popup presents: `"popover"` (the default), `"sheet"` up from the bottom of the screen, or `"auto"` a sheet on small touch screens. |
+| `presentation` | `"auto" \| "popover" \| "sheet"` | How the popup presents: `"popover"` (the default), `"sheet"` up from the bottom of the screen, or `"auto"` a sheet on small touch screens. |
 | `dismissible` | `bool` | Whether Escape, an outside press or focus leaving can close the popup. Pass False while a choice is unfinished, and explain in `on_dismiss_attempt`. |
 | `name` | `str` | The name the date submits under, as an ISO date. In range mode both ends submit under it unless `start_name` and `end_name` are set. |
 | `start_name` | `str` | The name a range's start submits under. |
 | `end_name` | `str` | The name a range's end submits under. |
 | `form` | `str` | The id of the form it belongs to, when it isn't inside it. |
 | `required` | `bool` | Whether a date must be entered before its form submits. |
-| `variant` | `"classic" \| "surface" \| "soft"` | The look of the field, as a text field's: `"classic"`, `"surface"` (the default) or `"soft"`. |
+| `variant` | `"classic" \| "soft" \| "surface"` | The look of the field, as a text field's: `"classic"`, `"surface"` (the default) or `"soft"`. |
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
 | `on_month_change` | `str`, `ChangeDetails` | Fires when the months shown change: with the first month, like `"2026-11"`, and the reason (`"previous-press"`, `"next-press"`, `"list-navigation"`, `"item-press"` or `"select-change"`). |
-| `on_value_change` | `str \| date \| Sequence`, `ChangeDetails` | Fires when a date is picked, a typed date is committed on Enter or blur, a preset or Clear is pressed, or the form resets: with the new value and the reason (`"item-press"`, `"input-commit"`, `"preset-press"`, `"clear-press"`, `"reset"`). A range changes once both ends are set. |
+| `on_value_change` | `date \| Sequence \| str`, `ChangeDetails` | Fires when a date is picked, a typed date is committed on Enter or blur, a preset or Clear is pressed, or the form resets: with the new value and the reason (`"item-press"`, `"input-commit"`, `"preset-press"`, `"clear-press"`, `"reset"`). A range changes once both ends are set. |
 | `on_open_change` | `bool`, `ChangeDetails` | Fires when the popup opens or closes: with whether it opens and the reason (`"trigger-press"`, `"item-press"`, `"outside-press"`, `"escape-key"`, `"focus-out"` and others). |
 | `on_open_change_complete` | `bool` | Fires once the popup has finished opening or closing, after any animation. |
 | `on_dismiss_attempt` | `str` | Fires when `dismissible=False` refused a dismissal made on purpose, with its reason. |
@@ -262,8 +262,8 @@ The popup that holds the calendar.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `side` | `"top" \| "right" \| "bottom" \| "left"` | Which side of the input the popup opens on. Flips when there isn't room. |
-| `align` | `"start" \| "center" \| "end"` | How the popup lines up with the input along that side. |
+| `side` | `"bottom" \| "left" \| "right" \| "top"` | Which side of the input the popup opens on. Flips when there isn't room. |
+| `align` | `"center" \| "end" \| "start"` | How the popup lines up with the input along that side. |
 | `side_offset` | `int` | Gap between the input and the popup, in pixels. |
 | `align_offset` | `int` | Shift along the input, in pixels. |
 | `collision_padding` | `int` | Space to keep from the viewport edges, in pixels. |
@@ -293,7 +293,7 @@ Chooses its value and closes the popup. Selected while its value is the one chos
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `value` | `str \| date \| Sequence[str \| date]` | The value it selects: an ISO date, or `[start, end]` in range mode. |
+| `value` | `date \| Sequence[date \| str] \| str` | The value it selects: an ISO date, or `[start, end]` in range mode. |
 
 Styling hooks:
 
@@ -428,7 +428,7 @@ A day, which shows the day of the month unless it has children.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `value` | `str \| date` | Its ISO date. Inside `rx.ui.calendar.weeks` it is the date of the cell it is rendered for. |
+| `value` | `date \| str` | Its ISO date. Inside `rx.ui.calendar.weeks` it is the date of the cell it is rendered for. |
 | `offset` | `int` | The offset of the grid it's in, read from that grid, so you don't pass it. |
 
 Styling hooks:

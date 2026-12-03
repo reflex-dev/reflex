@@ -55,10 +55,10 @@ A semantic table for presenting tabular data.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `align` | `"left" \| "center" \| "right"` | Alignment of the table |
+| `align` | `"center" \| "left" \| "right"` | Alignment of the table |
 | `summary` | `str` | Provides a summary of the table's purpose and structure |
 | `size` | `Responsive["1" \| "2" \| "3"]` | The size of the table: "1" \| "2" \| "3" |
-| `variant` | `"surface" \| "ghost"` | The variant of the table |
+| `variant` | `"ghost" \| "surface"` | The variant of the table |
 
 Styling hooks:
 
@@ -92,7 +92,7 @@ A row containing table cells.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `align` | `"start" \| "center" \| "end" \| "baseline"` | The alignment of the row |
+| `align` | `"baseline" \| "center" \| "end" \| "start"` | The alignment of the row |
 
 ### rx.ui.table.cell
 
@@ -104,7 +104,7 @@ A cell containing data.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `align` | `"left" \| "center" \| "right" \| "justify" \| "char"` | Alignment of the content within the table cell |
+| `align` | `"center" \| "char" \| "justify" \| "left" \| "right"` | Alignment of the content within the table cell |
 | `col_span` | `int` | Number of columns a cell should span |
 | `headers` | `str` | IDs of the headers associated with this cell |
 | `row_span` | `int` | Number of rows a cell should span |
@@ -115,7 +115,7 @@ A cell containing data.
 | `pr` | `Responsive["0" \| "1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Padding right: "0" - "9" |
 | `pb` | `Responsive["0" \| "1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Padding bottom: "0" - "9" |
 | `pl` | `Responsive["0" \| "1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Padding left: "0" - "9" |
-| `justify` | `"start" \| "center" \| "end"` | The justification of the column |
+| `justify` | `"center" \| "end" \| "start"` | The justification of the column |
 | `min_width` | `Responsive[str]` | The minimum width of the cell |
 | `max_width` | `Responsive[str]` | The maximum width of the cell |
 
@@ -129,12 +129,12 @@ A table cell that is semantically treated as a column header.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `align` | `"left" \| "center" \| "right" \| "justify" \| "char"` | Alignment of the content within the table header cell |
+| `align` | `"center" \| "char" \| "justify" \| "left" \| "right"` | Alignment of the content within the table header cell |
 | `col_span` | `int` | Number of columns a header cell should span |
 | `headers` | `str` | IDs of the headers associated with this header cell |
 | `row_span` | `int` | Number of rows a header cell should span |
 | `scope` | `str` | Scope of the header cell (row, col, rowgroup, colgroup) |
-| `justify` | `"start" \| "center" \| "end"` | The justification of the column |
+| `justify` | `"center" \| "end" \| "start"` | The justification of the column |
 | `min_width` | `Responsive[str]` | The minimum width of the cell |
 | `max_width` | `Responsive[str]` | The maximum width of the cell |
 
@@ -148,7 +148,7 @@ A table cell that is semantically treated as a row header.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `align` | `"left" \| "center" \| "right" \| "justify" \| "char"` | Alignment of the content within the table header cell |
+| `align` | `"center" \| "char" \| "justify" \| "left" \| "right"` | Alignment of the content within the table header cell |
 | `col_span` | `int` | Number of columns a header cell should span |
 | `headers` | `str` | IDs of the headers associated with this header cell |
 | `row_span` | `int` | Number of rows a header cell should span |
@@ -160,6 +160,6 @@ A table cell that is semantically treated as a row header.
 | `pr` | `Responsive["0" \| "1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Padding right: "0" - "9" |
 | `pb` | `Responsive["0" \| "1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Padding bottom: "0" - "9" |
 | `pl` | `Responsive["0" \| "1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Padding left: "0" - "9" |
-| `justify` | `"start" \| "center" \| "end"` | The justification of the column |
+| `justify` | `"center" \| "end" \| "start"` | The justification of the column |
 | `min_width` | `Responsive[str]` | The minimum width of the cell |
 | `max_width` | `Responsive[str]` | The maximum width of the cell |

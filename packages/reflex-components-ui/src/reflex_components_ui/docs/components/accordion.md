@@ -45,7 +45,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_value_change` | `rx.ui.accordion.root` | `str \| list[str]`, `ChangeDetails` | Fired when the opened the accordions changes. |
+| `on_value_change` | `rx.ui.accordion.root` | `list[str] \| str`, `ChangeDetails` | Fired when the opened the accordions changes. |
 
 ## API Reference
 
@@ -60,21 +60,21 @@ An accordion component.
 | Prop | Type | Description |
 | --- | --- | --- |
 | `color_scheme` | `AccentColor` | The color scheme of the component. |
-| `variant` | `"classic" \| "soft" \| "surface" \| "outline" \| "ghost"` | The variant of the component. |
-| `type` | `"single" \| "multiple"` | The type of accordion (single or multiple). |
-| `value` | `str \| Sequence[str]` | The value of the item to expand. |
-| `default_value` | `str \| Sequence[str]` | The default value of the item to expand. |
+| `variant` | `"classic" \| "ghost" \| "outline" \| "soft" \| "surface"` | The variant of the component. |
+| `type` | `"multiple" \| "single"` | The type of accordion (single or multiple). |
+| `value` | `Sequence[str] \| str` | The value of the item to expand. |
+| `default_value` | `Sequence[str] \| str` | The default value of the item to expand. |
 | `collapsible` | `bool` | Whether or not the accordion is collapsible. |
 | `disabled` | `bool` | Whether or not the accordion is disabled. |
-| `orientation` | `"vertical" \| "horizontal"` | The orientation of the accordion. |
-| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | The radius of the accordion corners. |
+| `orientation` | `"horizontal" \| "vertical"` | The orientation of the accordion. |
+| `radius` | `"full" \| "large" \| "medium" \| "none" \| "small"` | The radius of the accordion corners. |
 | `duration` | `int` | The time in milliseconds to animate open and close |
 | `easing` | `str` | The easing function to use for the animation. |
 | `show_dividers` | `bool` | Whether to show divider lines between items. |
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_value_change` | `str \| list[str]`, `ChangeDetails` | Fired when the opened the accordions changes. |
+| `on_value_change` | `list[str] \| str`, `ChangeDetails` | Fired when the opened the accordions changes. |
 
 Styling hooks:
 
@@ -92,7 +92,7 @@ An accordion component.
 | Prop | Type | Description |
 | --- | --- | --- |
 | `color_scheme` | `AccentColor` | The color scheme of the component. |
-| `variant` | `"classic" \| "soft" \| "surface" \| "outline" \| "ghost"` | The variant of the component. |
+| `variant` | `"classic" \| "ghost" \| "outline" \| "soft" \| "surface"` | The variant of the component. |
 
 Styling hooks:
 
@@ -115,7 +115,7 @@ An accordion component.
 | Prop | Type | Description |
 | --- | --- | --- |
 | `color_scheme` | `AccentColor` | The color scheme of the component. |
-| `variant` | `"classic" \| "soft" \| "surface" \| "outline" \| "ghost"` | The variant of the component. |
+| `variant` | `"classic" \| "ghost" \| "outline" \| "soft" \| "surface"` | The variant of the component. |
 
 Styling hooks:
 
@@ -136,7 +136,7 @@ An accordion component.
 | Prop | Type | Description |
 | --- | --- | --- |
 | `color_scheme` | `AccentColor` | The color scheme of the component. |
-| `variant` | `"classic" \| "soft" \| "surface" \| "outline" \| "ghost"` | The variant of the component. |
+| `variant` | `"classic" \| "ghost" \| "outline" \| "soft" \| "surface"` | The variant of the component. |
 | `value` | `str` | A unique identifier for the item. |
 | `disabled` | `bool` | When true, prevents the user from interacting with the item. |
 | `header` | `Component \| str` | The header of the accordion item. |
@@ -173,7 +173,7 @@ An accordion component.
 | Prop | Type | Description |
 | --- | --- | --- |
 | `color_scheme` | `AccentColor` | The color scheme of the component. |
-| `variant` | `"classic" \| "soft" \| "surface" \| "outline" \| "ghost"` | The variant of the component. |
+| `variant` | `"classic" \| "ghost" \| "outline" \| "soft" \| "surface"` | The variant of the component. |
 
 Styling hooks:
 

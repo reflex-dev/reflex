@@ -1475,6 +1475,7 @@ def UIComponentsApp(radix: bool = False):
             })
 
         return Starlette(routes=[Route("/api/movies", movies)])
+
     class NavigationState(rx.State):
         """What the navigation, layout and feedback components are bound to."""
 

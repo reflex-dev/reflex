@@ -44,14 +44,14 @@ Floating element that provides a control with contextual information via pointer
 | `content` | `str` | The content of the tooltip. |
 | `default_open` | `bool` | The open state of the tooltip when it is initially rendered. Use when you do not need to control its open state. |
 | `open` | `bool` | The controlled open state of the tooltip. Must be used in conjunction with `on_open_change`. |
-| `side` | `"top" \| "right" \| "bottom" \| "left"` | The preferred side of the trigger to render against when open. Will be reversed when collisions occur and `avoid_collisions` is enabled. Defaults to "top". |
+| `side` | `"bottom" \| "left" \| "right" \| "top"` | The preferred side of the trigger to render against when open. Will be reversed when collisions occur and `avoid_collisions` is enabled. Defaults to "top". |
 | `side_offset` | `float \| int` | The distance in pixels from the trigger. Defaults to 0. |
-| `align` | `"start" \| "center" \| "end"` | The preferred alignment against the trigger. May change when collisions occur. Defaults to "center". |
+| `align` | `"center" \| "end" \| "start"` | The preferred alignment against the trigger. May change when collisions occur. Defaults to "center". |
 | `align_offset` | `float \| int` | An offset in pixels from the "start" or "end" alignment options. |
 | `avoid_collisions` | `bool` | When true, overrides the side and align preferences to prevent collisions with boundary edges. Defaults to True. |
-| `collision_padding` | `float \| int \| dict[str, float \| int]` | The distance in pixels from the boundary edges where collision detection should occur. Accepts a number (same for all sides), or a partial padding object, for example: { "top": 20, "left": 20 }. Defaults to 0. |
+| `collision_padding` | `dict[str, float \| int] \| float \| int` | The distance in pixels from the boundary edges where collision detection should occur. Accepts a number (same for all sides), or a partial padding object, for example: { "top": 20, "left": 20 }. Defaults to 0. |
 | `arrow_padding` | `float \| int` | The padding between the arrow and the edges of the content. If your content has border-radius, this will prevent it from overflowing the corners. Defaults to 0. |
-| `sticky` | `"partial" \| "always"` | The sticky behavior on the align axis. "partial" will keep the content in the boundary as long as the trigger is at least partially in the boundary whilst "always" will keep the content in the boundary regardless. Defaults to "partial". |
+| `sticky` | `"always" \| "partial"` | The sticky behavior on the align axis. "partial" will keep the content in the boundary as long as the trigger is at least partially in the boundary whilst "always" will keep the content in the boundary regardless. Defaults to "partial". |
 | `hide_when_detached` | `bool` | Whether to hide the content when the trigger becomes fully occluded. Defaults to False. |
 | `delay_duration` | `float \| int` | Override the duration in milliseconds to customize the open delay for a specific tooltip. Default is 700. |
 | `disable_hoverable_content` | `bool` | Prevents Tooltip content from remaining open when hovering. |

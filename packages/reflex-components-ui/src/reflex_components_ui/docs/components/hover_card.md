@@ -110,13 +110,13 @@ Contains the content of the open hover card.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `side` | `Responsive["top" \| "right" \| "bottom" \| "left"]` | The preferred side of the trigger to render against when open. Will be reversed when collisions occur and avoidCollisions is enabled. |
+| `side` | `Responsive["bottom" \| "left" \| "right" \| "top"]` | The preferred side of the trigger to render against when open. Will be reversed when collisions occur and avoidCollisions is enabled. |
 | `side_offset` | `int` | The distance in pixels from the trigger. |
-| `align` | `"start" \| "center" \| "end"` | The preferred alignment against the trigger. May change when collisions occur. |
+| `align` | `"center" \| "end" \| "start"` | The preferred alignment against the trigger. May change when collisions occur. |
 | `align_offset` | `int` | An offset in pixels from the "start" or "end" alignment options. |
 | `avoid_collisions` | `bool` | Whether or not the hover card should avoid collisions with its trigger. |
-| `collision_padding` | `float \| int \| dict[str, float \| int]` | The distance in pixels from the boundary edges where collision detection should occur. Accepts a number (same for all sides), or a partial padding object, for example: { top: 20, left: 20 }. |
-| `sticky` | `"partial" \| "always"` | The sticky behavior on the align axis. "partial" will keep the content in the boundary as long as the trigger is at least partially in the boundary whilst "always" will keep the content in the boundary regardless |
+| `collision_padding` | `dict[str, float \| int] \| float \| int` | The distance in pixels from the boundary edges where collision detection should occur. Accepts a number (same for all sides), or a partial padding object, for example: { top: 20, left: 20 }. |
+| `sticky` | `"always" \| "partial"` | The sticky behavior on the align axis. "partial" will keep the content in the boundary as long as the trigger is at least partially in the boundary whilst "always" will keep the content in the boundary regardless |
 | `hide_when_detached` | `bool` | Whether to hide the content when the trigger becomes fully occluded. |
 | `size` | `Responsive["1" \| "2" \| "3"]` | Hovercard size "1" - "3" |
 

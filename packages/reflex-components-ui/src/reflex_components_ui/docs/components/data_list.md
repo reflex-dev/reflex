@@ -50,7 +50,7 @@ Root element for a DataList component.
 | --- | --- | --- |
 | `orientation` | `Responsive["horizontal" \| "vertical"]` | The orientation of the data list item: "horizontal" \| "vertical" |
 | `size` | `Responsive["1" \| "2" \| "3"]` | The size of the data list item: "1" \| "2" \| "3" |
-| `trim` | `Responsive["normal" \| "start" \| "end" \| "both"]` | Trims the leading whitespace from the start or end of the text. |
+| `trim` | `Responsive["both" \| "end" \| "normal" \| "start"]` | Trims the leading whitespace from the start or end of the text. |
 
 ### rx.ui.data_list.item
 
@@ -62,7 +62,7 @@ An item in the DataList component.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `align` | `Responsive["start" \| "center" \| "end" \| "baseline" \| "stretch"]` | The alignment of the data list item within its container. |
+| `align` | `Responsive["baseline" \| "center" \| "end" \| "start" \| "stretch"]` | The alignment of the data list item within its container. |
 
 ### rx.ui.data_list.label
 

@@ -33,11 +33,11 @@ A foundational text primitive: a ``p``, or the element ``as_`` names.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `as_` | `"p" \| "label" \| "div" \| "span" \| "b" \| "i" \| "u" \| "abbr" \| "cite" \| "del" \| "em" \| "ins" \| "kbd" \| "mark" \| "s" \| "samp" \| "sub" \| "sup"` | Change the default rendered element into a semantically appropriate alternative (cannot be used with asChild) |
+| `as_` | `"abbr" \| "b" \| "cite" \| "del" \| "div" \| "em" \| "i" \| "ins" \| "kbd" \| "label" \| "mark" \| "p" \| "s" \| "samp" \| "span" \| "sub" \| "sup" \| "u"` | Change the default rendered element into a semantically appropriate alternative (cannot be used with asChild) |
 | `size` | `Responsive["1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Text size: "1" - "9" |
-| `weight` | `Responsive["light" \| "regular" \| "medium" \| "bold"]` | Thickness of text: "light" \| "regular" \| "medium" \| "bold" |
-| `align` | `Responsive["left" \| "center" \| "right"]` | Alignment of text in element: "left" \| "center" \| "right" |
-| `trim` | `Responsive["normal" \| "start" \| "end" \| "both"]` | Removes the leading trim space: "normal" \| "start" \| "end" \| "both" |
+| `weight` | `Responsive["bold" \| "light" \| "medium" \| "regular"]` | Thickness of text: "light" \| "regular" \| "medium" \| "bold" |
+| `align` | `Responsive["center" \| "left" \| "right"]` | Alignment of text in element: "left" \| "center" \| "right" |
+| `trim` | `Responsive["both" \| "end" \| "normal" \| "start"]` | Removes the leading trim space: "normal" \| "start" \| "end" \| "both" |
 | `color_scheme` | `AccentColor` | Overrides the accent color inherited from the Theme. |
 | `high_contrast` | `bool` | Whether to render the text with higher contrast color |
 | `html_for` | `str` | The id of the control a label names, when as_ is "label". |
@@ -97,11 +97,11 @@ A variant of text rendering as a ``span`` element.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `as_` | `"p" \| "label" \| "div" \| "span" \| "b" \| "i" \| "u" \| "abbr" \| "cite" \| "del" \| "em" \| "ins" \| "kbd" \| "mark" \| "s" \| "samp" \| "sub" \| "sup"` |   |
+| `as_` | `"abbr" \| "b" \| "cite" \| "del" \| "div" \| "em" \| "i" \| "ins" \| "kbd" \| "label" \| "mark" \| "p" \| "s" \| "samp" \| "span" \| "sub" \| "sup" \| "u"` |   |
 | `size` | `Responsive["1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Text size: "1" - "9" |
-| `weight` | `Responsive["light" \| "regular" \| "medium" \| "bold"]` | Thickness of text: "light" \| "regular" \| "medium" \| "bold" |
-| `align` | `Responsive["left" \| "center" \| "right"]` | Alignment of text in element: "left" \| "center" \| "right" |
-| `trim` | `Responsive["normal" \| "start" \| "end" \| "both"]` | Removes the leading trim space: "normal" \| "start" \| "end" \| "both" |
+| `weight` | `Responsive["bold" \| "light" \| "medium" \| "regular"]` | Thickness of text: "light" \| "regular" \| "medium" \| "bold" |
+| `align` | `Responsive["center" \| "left" \| "right"]` | Alignment of text in element: "left" \| "center" \| "right" |
+| `trim` | `Responsive["both" \| "end" \| "normal" \| "start"]` | Removes the leading trim space: "normal" \| "start" \| "end" \| "both" |
 | `color_scheme` | `AccentColor` | Overrides the accent color inherited from the Theme. |
 | `high_contrast` | `bool` | Whether to render the text with higher contrast color |
 | `html_for` | `str` | The id of the control a label names, when as_ is "label". |

@@ -16,7 +16,7 @@ import inspect
 import re
 import types
 import typing
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from typing import Any, Literal
 
 from reflex_base import breakpoints
@@ -229,6 +229,39 @@ def _summary(doc: str | None) -> str:
     return " ".join(inspect.cleandoc(doc).split("\n\n")[0].split())
 
 
+def _natural(value: Any) -> tuple[Any, ...]:
+    """Order the values of a literal: numbers, and digits in text, by their size.
+
+    Args:
+        value: A value of a literal, such as ``"10"`` or ``"small"``.
+
+    Returns:
+        The key that sorts ``"2"`` before ``"10"``, and text without case.
+    """
+    text = str(value)
+    return tuple(
+        (0, int(part), "") if part.isdigit() else (1, 0, part.casefold())
+        for part in re.split(r"(\d+)", text)
+        if part
+    )
+
+
+def _either(labels: Iterable[str]) -> str:
+    """Join the labels of the members of a union, in an order of their own.
+
+    Python caches a union by its members, so ``int | float`` is
+    ``float | int`` wherever the other was made first: the order is sorted,
+    not the order of the source.
+
+    Args:
+        labels: The label of each member.
+
+    Returns:
+        The labels, each once, sorted without case and joined by ``|``.
+    """
+    return " | ".join(sorted(set(labels), key=str.casefold))
+
+
 def type_label(annotation: Any) -> str:
     """Write a type the way an app writes the values it takes.
 
@@ -243,7 +276,7 @@ def type_label(annotation: Any) -> str:
         # A payload whose type follows the value given, labelled by its bound.
         if annotation.__bound__ is not None:
             return type_label(annotation.__bound__)
-        return " | ".join(map(type_label, annotation.__constraints__)) or "Any"
+        return _either(map(type_label, annotation.__constraints__)) or "Any"
     origin = typing.get_origin(annotation)
     args = typing.get_args(annotation)
     if origin is typing.Annotated or origin is Var:
@@ -251,18 +284,18 @@ def type_label(annotation: Any) -> str:
     if origin is Literal:
         if args == ACCENT_COLORS:
             return "AccentColor"
+        # Sorted for the reason a union is: Python caches a literal by its
+        # values, whatever their order.
         return " | ".join(
-            f'"{arg}"' if isinstance(arg, str) else repr(arg) for arg in args
+            f'"{arg}"' if isinstance(arg, str) else repr(arg)
+            for arg in sorted(args, key=_natural)
         )
     if origin in (typing.Union, types.UnionType):
         options = [arg for arg in args if arg is not type(None)]
         per_breakpoint = [
             arg for arg in options if typing.get_origin(arg) is breakpoints.Breakpoints
         ]
-        labels = dict.fromkeys(
-            type_label(arg) for arg in options if arg not in per_breakpoint
-        )
-        label = " | ".join(labels)
+        label = _either(type_label(arg) for arg in options if arg not in per_breakpoint)
         return f"Responsive[{label}]" if per_breakpoint else label
     if origin is not None:
         name = getattr(origin, "__name__", str(origin))

@@ -44,14 +44,14 @@ A button designed specifically for usage with a single icon.
 | `form_no_validate` | `bool` | Bypasses form validation when submitting (for type="submit" buttons) |
 | `form_target` | `str` | Specifies where to display the response after submitting the form (for type="submit" buttons) |
 | `name` | `str` | Name of the button, used when sending form data |
-| `type` | `"submit" \| "reset" \| "button"` | Type of the button (submit, reset, or button) |
-| `value` | `str \| int \| float` | Value of the button, used when sending form data |
+| `type` | `"button" \| "reset" \| "submit"` | Type of the button (submit, reset, or button) |
+| `value` | `float \| int \| str` | Value of the button, used when sending form data |
 | `size` | `Responsive["1" \| "2" \| "3" \| "4"]` | Button size "1" - "4" |
 | `color_scheme` | `AccentColor` | Override theme color for button |
 | `high_contrast` | `bool` | Whether to render the button with higher contrast color against background |
-| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | Override theme radius for button: "none" \| "small" \| "medium" \| "large" \| "full" |
+| `radius` | `"full" \| "large" \| "medium" \| "none" \| "small"` | Override theme radius for button: "none" \| "small" \| "medium" \| "large" \| "full" |
 | `loading` | `bool` | If set, show an rx.spinner instead of the component children. |
-| `variant` | `"classic" \| "solid" \| "soft" \| "surface" \| "outline" \| "ghost"` | Variant of button: "classic" \| "solid" \| "soft" \| "surface" \| "outline" \| "ghost" |
+| `variant` | `"classic" \| "ghost" \| "outline" \| "soft" \| "solid" \| "surface"` | Variant of button: "classic" \| "solid" \| "soft" \| "surface" \| "outline" \| "ghost" |
 
 Styling hooks:
 

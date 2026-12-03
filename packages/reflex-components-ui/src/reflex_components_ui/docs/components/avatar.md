@@ -37,11 +37,11 @@ An image element with a fallback for representing the user.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `variant` | `"solid" \| "soft"` | The variant of the avatar |
+| `variant` | `"soft" \| "solid"` | The variant of the avatar |
 | `size` | `Responsive["1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | The size of the avatar: "1" - "9" |
 | `color_scheme` | `AccentColor` | Color theme of the avatar |
 | `high_contrast` | `bool` | Whether to render the avatar with higher contrast color against background |
-| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | Override theme radius for avatar: "none" \| "small" \| "medium" \| "large" \| "full" |
+| `radius` | `"full" \| "large" \| "medium" \| "none" \| "small"` | Override theme radius for avatar: "none" \| "small" \| "medium" \| "large" \| "full" |
 | `src` | `str` | The src of the avatar image |
 | `alt` | `str` | Alternative text for the avatar image. Use "" for a decorative image whose name is already shown next to it. |
 | `fallback` | `str` | The rendered fallback text |

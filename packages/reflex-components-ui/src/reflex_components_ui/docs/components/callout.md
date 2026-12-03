@@ -35,7 +35,7 @@ A short message to attract user's attention.
 | Prop | Type | Description |
 | --- | --- | --- |
 | `size` | `Responsive["1" \| "2" \| "3"]` | Size "1" - "3" |
-| `variant` | `"soft" \| "surface" \| "outline"` | Variant of button: "soft" \| "surface" \| "outline" |
+| `variant` | `"outline" \| "soft" \| "surface"` | Variant of button: "soft" \| "surface" \| "outline" |
 | `color_scheme` | `AccentColor` | Override theme color for button |
 | `high_contrast` | `bool` | Whether to render the button with higher contrast color against background |
 | `text` | `str` | The text of the callout. |
@@ -51,7 +51,7 @@ Groups Icon and Text parts of a Callout.
 | Prop | Type | Description |
 | --- | --- | --- |
 | `size` | `Responsive["1" \| "2" \| "3"]` | Size "1" - "3" |
-| `variant` | `"soft" \| "surface" \| "outline"` | Variant of button: "soft" \| "surface" \| "outline" |
+| `variant` | `"outline" \| "soft" \| "surface"` | Variant of button: "soft" \| "surface" \| "outline" |
 | `color_scheme` | `AccentColor` | Override theme color for button |
 | `high_contrast` | `bool` | Whether to render the button with higher contrast color against background |
 

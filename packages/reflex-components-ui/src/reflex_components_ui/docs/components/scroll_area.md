@@ -42,8 +42,8 @@ Custom styled, cross-browser scrollable area using native functionality.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `scrollbars` | `"vertical" \| "horizontal" \| "both"` | The alignment of the scroll area |
-| `type` | `"auto" \| "always" \| "scroll" \| "hover"` | Describes the nature of scrollbar visibility, similar to how the scrollbar preferences in MacOS control visibility of native scrollbars. "auto" \| "always" \| "scroll" \| "hover" |
+| `scrollbars` | `"both" \| "horizontal" \| "vertical"` | The alignment of the scroll area |
+| `type` | `"always" \| "auto" \| "hover" \| "scroll"` | Describes the nature of scrollbar visibility, similar to how the scrollbar preferences in MacOS control visibility of native scrollbars. "auto" \| "always" \| "scroll" \| "hover" |
 | `scroll_hide_delay` | `int` | If type is set to either "scroll" or "hover", this prop determines the length of time, in milliseconds, before the scrollbars are hidden after the user stops interacting with scrollbars. |
 
 Styling hooks:

@@ -42,7 +42,7 @@ Container that groups related content and actions.
 | Prop | Type | Description |
 | --- | --- | --- |
 | `size` | `Responsive["1" \| "2" \| "3" \| "4" \| "5"]` | Card size: "1" - "5" |
-| `variant` | `"surface" \| "classic" \| "ghost"` | Variant of Card: "surface" \| "classic" \| "ghost" |
+| `variant` | `"classic" \| "ghost" \| "surface"` | Variant of Card: "surface" \| "classic" \| "ghost" |
 
 Styling hooks:
 

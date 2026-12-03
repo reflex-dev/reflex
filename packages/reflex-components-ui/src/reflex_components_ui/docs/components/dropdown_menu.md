@@ -103,18 +103,18 @@ The menu that pops out when the dropdown menu is open.
 | Prop | Type | Description |
 | --- | --- | --- |
 | `size` | `Responsive["1" \| "2"]` | The size of the menu: "1" - "2" |
-| `variant` | `"solid" \| "soft"` | The variant of the menu: "solid" \| "soft" |
+| `variant` | `"soft" \| "solid"` | The variant of the menu: "solid" \| "soft" |
 | `color_scheme` | `AccentColor` | Override theme color for the menu |
 | `high_contrast` | `bool` | Renders the menu in higher contrast |
 | `loop` | `bool` | When True, keyboard navigation will loop from last item to first, and vice versa. Defaults to False. |
 | `force_mount` | `bool` | Used to force mounting when more control is needed. Useful when controlling animation with React animation libraries. |
-| `side` | `"top" \| "right" \| "bottom" \| "left"` | The preferred side of the trigger to render against when open. Will be reversed when collisions occur and `avoid_collisions` is enabled. Defaults to "bottom". |
+| `side` | `"bottom" \| "left" \| "right" \| "top"` | The preferred side of the trigger to render against when open. Will be reversed when collisions occur and `avoid_collisions` is enabled. Defaults to "bottom". |
 | `side_offset` | `float \| int` | The distance in pixels from the trigger. Defaults to 0. |
-| `align` | `"start" \| "center" \| "end"` | The preferred alignment against the trigger. May change when collisions occur. Defaults to "center". |
+| `align` | `"center" \| "end" \| "start"` | The preferred alignment against the trigger. May change when collisions occur. Defaults to "center". |
 | `align_offset` | `float \| int` | An offset in pixels from the "start" or "end" alignment options. |
 | `avoid_collisions` | `bool` | When true, overrides the side and align preferences to prevent collisions with boundary edges. Defaults to True. |
-| `collision_padding` | `float \| int \| dict[str, float \| int]` | The distance in pixels from the boundary edges where collision detection should occur. Accepts a number (same for all sides), or a partial padding object, for example: { "top": 20, "left": 20 }. Defaults to 0. |
-| `sticky` | `"partial" \| "always"` | The sticky behavior on the align axis. "partial" will keep the content in the boundary as long as the trigger is at least partially in the boundary whilst "always" will keep the content in the boundary regardless. Defaults to "partial". |
+| `collision_padding` | `dict[str, float \| int] \| float \| int` | The distance in pixels from the boundary edges where collision detection should occur. Accepts a number (same for all sides), or a partial padding object, for example: { "top": 20, "left": 20 }. Defaults to 0. |
+| `sticky` | `"always" \| "partial"` | The sticky behavior on the align axis. "partial" will keep the content in the boundary as long as the trigger is at least partially in the boundary whilst "always" will keep the content in the boundary regardless. Defaults to "partial". |
 | `hide_when_detached` | `bool` | Whether to hide the content when the trigger becomes fully occluded. Defaults to False. |
 
 | Event | Handler receives | Fires |
@@ -187,8 +187,8 @@ The component that pops out when a submenu is open. Must be rendered inside Drop
 | `side_offset` | `float \| int` | The distance in pixels from the trigger. Defaults to 0. |
 | `align_offset` | `float \| int` | An offset in pixels from the "start" or "end" alignment options. |
 | `avoid_collisions` | `bool` | When true, overrides the side and align preferences to prevent collisions with boundary edges. Defaults to True. |
-| `collision_padding` | `float \| int \| dict[str, float \| int]` | The distance in pixels from the boundary edges where collision detection should occur. Accepts a number (same for all sides), or a partial padding object, for example: { "top": 20, "left": 20 }. Defaults to 0. |
-| `sticky` | `"partial" \| "always"` | The sticky behavior on the align axis. "partial" will keep the content in the boundary as long as the trigger is at least partially in the boundary whilst "always" will keep the content in the boundary regardless. Defaults to "partial". |
+| `collision_padding` | `dict[str, float \| int] \| float \| int` | The distance in pixels from the boundary edges where collision detection should occur. Accepts a number (same for all sides), or a partial padding object, for example: { "top": 20, "left": 20 }. Defaults to 0. |
+| `sticky` | `"always" \| "partial"` | The sticky behavior on the align axis. "partial" will keep the content in the boundary as long as the trigger is at least partially in the boundary whilst "always" will keep the content in the boundary regardless. Defaults to "partial". |
 | `hide_when_detached` | `bool` | Whether to hide the content when the trigger becomes fully occluded. Defaults to False. |
 
 | Event | Handler receives | Fires |

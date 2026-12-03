@@ -34,7 +34,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
 | `on_month_change` | `rx.ui.calendar`, `rx.ui.calendar.root` | `str`, `ChangeDetails` | Fires when the months shown change: with the first month, like `"2026-11"`, and the reason (`"previous-press"`, `"next-press"`, `"list-navigation"`, `"item-press"` or `"select-change"`). |
-| `on_value_change` | `rx.ui.calendar`, `rx.ui.calendar.root` | `str \| date \| Sequence`, `ChangeDetails` | Fires when a date is pressed, or chosen with Enter or Space: with the new value, in the shape of the mode, and the reason (`"item-press"`). A range changes once both ends are picked. |
+| `on_value_change` | `rx.ui.calendar`, `rx.ui.calendar.root` | `date \| Sequence \| str`, `ChangeDetails` | Fires when a date is pressed, or chosen with Enter or Space: with the new value, in the shape of the mode, and the reason (`"item-press"`). A range changes once both ends are picked. |
 | `on_focused_change` | `rx.ui.calendar`, `rx.ui.calendar.root` | `str`, `ChangeDetails` | Fires when keys, a press or a screen reader move the focus to another day: with its ISO date and the reason (`"list-navigation"`, `"item-press"` or `"focus-in"`). |
 | `on_anchor_change` | `rx.ui.calendar`, `rx.ui.calendar.root` | `str`, `ChangeDetails` | Fires when a range's start is picked, with its ISO date, and when the range ends or Escape drops it, with None; and the reason (`"item-press"` or `"escape-key"`). |
 
@@ -52,9 +52,9 @@ A month grid to choose one date, several dates, or a range.
 | --- | --- | --- |
 | `month` | `str` | The first month shown, like `"2026-10"`. Pass it to control the month shown, with `on_month_change`. |
 | `default_month` | `str` | The first month it shows, when uncontrolled. Defaults to the selected date's month, else today's. |
-| `min` | `str \| date` | The earliest date that can be picked. Keys stop there, and Previous stops at its month. |
-| `max` | `str \| date` | The latest date that can be picked. |
-| `unavailable` | `str \| Sequence[Any] \| Mapping[str, Any]` | Dates that can't be picked, like booked days: an ISO date, `{"from": ..., "to": ...}`, `{"weekday": [0, 6]}` for weekends, `{"before": ...}`, `{"after": ...}`, or a list of these. Weekday 0 is Sunday. They stay focusable, so keyboard users hear them. |
+| `min` | `date \| str` | The earliest date that can be picked. Keys stop there, and Previous stops at its month. |
+| `max` | `date \| str` | The latest date that can be picked. |
+| `unavailable` | `Mapping[str, Any] \| Sequence[Any] \| str` | Dates that can't be picked, like booked days: an ISO date, `{"from": ..., "to": ...}`, `{"weekday": [0, 6]}` for weekends, `{"before": ...}`, `{"after": ...}`, or a list of these. Weekday 0 is Sunday. They stay focusable, so keyboard users hear them. |
 | `disabled` | `bool` | Whether nothing can be picked, focused or turned. |
 | `read_only` | `bool` | Whether dates can be focused but not picked. |
 | `months` | `int` | How many months show side by side, each in its own grid. A calendar given no children renders a grid for each. |
@@ -65,7 +65,7 @@ A month grid to choose one date, several dates, or a range.
 | `month_format` | `"long" \| "narrow" \| "short"` | How month names are written in the heading and the month select: `"narrow"`, `"short"` or `"long"`. |
 | `fixed_weeks` | `bool` | Whether every month shows six weeks, so the calendar doesn't change height. |
 | `show_outside_days` | `bool` | Whether the days of the months before and after show at the edges. |
-| `today` | `str \| date` | Today's date, for `aria-current` and the starting month. Defaults to today in `time_zone`, read in the browser. |
+| `today` | `date \| str` | Today's date, for `aria-current` and the starting month. Defaults to today in `time_zone`, read in the browser. |
 | `time_zone` | `str` | The time zone that says what day today is, like `"America/New_York"`. Defaults to the browser's. |
 | `min_days` | `int` | The fewest days a range can span, counting both ends. |
 | `max_days` | `int` | The most days a range can span, counting both ends. |
@@ -73,18 +73,18 @@ A month grid to choose one date, several dates, or a range.
 | `debug` | `bool` | Logs every state change with its reason to the console, in development builds. |
 | `size` | `Responsive["1" \| "2" \| "3"]` | The size of the days, the buttons and the text: `"1"`, `"2"` (the default) or `"3"`. |
 | `color_scheme` | `AccentColor` | The accent color of the selection, today and the buttons. |
-| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | The radius of the days and the buttons. `"full"` makes them round. |
+| `radius` | `"full" \| "large" \| "medium" \| "none" \| "small"` | The radius of the days and the buttons. `"full"` makes them round. |
 | `high_contrast` | `bool` | Whether the selection has the most contrast the accent gives. |
-| `mode` | `"single" \| "multiple" \| "range"` | How many dates it selects: `"single"` (the default) one, `"multiple"` any number, `"range"` a start and an end. |
-| `value` | `str \| date \| Sequence[str \| date]` | The selected value: an ISO date such as `"2026-10-16"` in single mode, a sorted list of them in `"multiple"`, `[start, end]` in `"range"`, or None. Pass it to control the calendar, with `on_value_change`. |
-| `default_value` | `str \| date \| Sequence[str \| date]` | The value it starts with, when uncontrolled. |
+| `mode` | `"multiple" \| "range" \| "single"` | How many dates it selects: `"single"` (the default) one, `"multiple"` any number, `"range"` a start and an end. |
+| `value` | `date \| Sequence[date \| str] \| str` | The selected value: an ISO date such as `"2026-10-16"` in single mode, a sorted list of them in `"multiple"`, `[start, end]` in `"range"`, or None. Pass it to control the calendar, with `on_value_change`. |
+| `default_value` | `date \| Sequence[date \| str] \| str` | The value it starts with, when uncontrolled. |
 | `deselectable` | `bool` | Whether pressing the selected date again clears it, in `"single"` mode. |
-| `variant` | `"solid" \| "soft"` | How a selected day is filled: `"solid"` (the default) in the accent, or `"soft"` with a tint of it. |
+| `variant` | `"soft" \| "solid"` | How a selected day is filled: `"solid"` (the default) in the accent, or `"soft"` with a tint of it. |
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
 | `on_month_change` | `str`, `ChangeDetails` | Fires when the months shown change: with the first month, like `"2026-11"`, and the reason (`"previous-press"`, `"next-press"`, `"list-navigation"`, `"item-press"` or `"select-change"`). |
-| `on_value_change` | `str \| date \| Sequence`, `ChangeDetails` | Fires when a date is pressed, or chosen with Enter or Space: with the new value, in the shape of the mode, and the reason (`"item-press"`). A range changes once both ends are picked. |
+| `on_value_change` | `date \| Sequence \| str`, `ChangeDetails` | Fires when a date is pressed, or chosen with Enter or Space: with the new value, in the shape of the mode, and the reason (`"item-press"`). A range changes once both ends are picked. |
 | `on_focused_change` | `str`, `ChangeDetails` | Fires when keys, a press or a screen reader move the focus to another day: with its ISO date and the reason (`"list-navigation"`, `"item-press"` or `"focus-in"`). |
 | `on_anchor_change` | `str`, `ChangeDetails` | Fires when a range's start is picked, with its ISO date, and when the range ends or Escape drops it, with None; and the reason (`"item-press"` or `"escape-key"`). |
 
@@ -107,9 +107,9 @@ A month grid to choose one date, several dates, or a range.
 | --- | --- | --- |
 | `month` | `str` | The first month shown, like `"2026-10"`. Pass it to control the month shown, with `on_month_change`. |
 | `default_month` | `str` | The first month it shows, when uncontrolled. Defaults to the selected date's month, else today's. |
-| `min` | `str \| date` | The earliest date that can be picked. Keys stop there, and Previous stops at its month. |
-| `max` | `str \| date` | The latest date that can be picked. |
-| `unavailable` | `str \| Sequence[Any] \| Mapping[str, Any]` | Dates that can't be picked, like booked days: an ISO date, `{"from": ..., "to": ...}`, `{"weekday": [0, 6]}` for weekends, `{"before": ...}`, `{"after": ...}`, or a list of these. Weekday 0 is Sunday. They stay focusable, so keyboard users hear them. |
+| `min` | `date \| str` | The earliest date that can be picked. Keys stop there, and Previous stops at its month. |
+| `max` | `date \| str` | The latest date that can be picked. |
+| `unavailable` | `Mapping[str, Any] \| Sequence[Any] \| str` | Dates that can't be picked, like booked days: an ISO date, `{"from": ..., "to": ...}`, `{"weekday": [0, 6]}` for weekends, `{"before": ...}`, `{"after": ...}`, or a list of these. Weekday 0 is Sunday. They stay focusable, so keyboard users hear them. |
 | `disabled` | `bool` | Whether nothing can be picked, focused or turned. |
 | `read_only` | `bool` | Whether dates can be focused but not picked. |
 | `months` | `int` | How many months show side by side, each in its own grid. A calendar given no children renders a grid for each. |
@@ -120,7 +120,7 @@ A month grid to choose one date, several dates, or a range.
 | `month_format` | `"long" \| "narrow" \| "short"` | How month names are written in the heading and the month select: `"narrow"`, `"short"` or `"long"`. |
 | `fixed_weeks` | `bool` | Whether every month shows six weeks, so the calendar doesn't change height. |
 | `show_outside_days` | `bool` | Whether the days of the months before and after show at the edges. |
-| `today` | `str \| date` | Today's date, for `aria-current` and the starting month. Defaults to today in `time_zone`, read in the browser. |
+| `today` | `date \| str` | Today's date, for `aria-current` and the starting month. Defaults to today in `time_zone`, read in the browser. |
 | `time_zone` | `str` | The time zone that says what day today is, like `"America/New_York"`. Defaults to the browser's. |
 | `min_days` | `int` | The fewest days a range can span, counting both ends. |
 | `max_days` | `int` | The most days a range can span, counting both ends. |
@@ -128,18 +128,18 @@ A month grid to choose one date, several dates, or a range.
 | `debug` | `bool` | Logs every state change with its reason to the console, in development builds. |
 | `size` | `Responsive["1" \| "2" \| "3"]` | The size of the days, the buttons and the text: `"1"`, `"2"` (the default) or `"3"`. |
 | `color_scheme` | `AccentColor` | The accent color of the selection, today and the buttons. |
-| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | The radius of the days and the buttons. `"full"` makes them round. |
+| `radius` | `"full" \| "large" \| "medium" \| "none" \| "small"` | The radius of the days and the buttons. `"full"` makes them round. |
 | `high_contrast` | `bool` | Whether the selection has the most contrast the accent gives. |
-| `mode` | `"single" \| "multiple" \| "range"` | How many dates it selects: `"single"` (the default) one, `"multiple"` any number, `"range"` a start and an end. |
-| `value` | `str \| date \| Sequence[str \| date]` | The selected value: an ISO date such as `"2026-10-16"` in single mode, a sorted list of them in `"multiple"`, `[start, end]` in `"range"`, or None. Pass it to control the calendar, with `on_value_change`. |
-| `default_value` | `str \| date \| Sequence[str \| date]` | The value it starts with, when uncontrolled. |
+| `mode` | `"multiple" \| "range" \| "single"` | How many dates it selects: `"single"` (the default) one, `"multiple"` any number, `"range"` a start and an end. |
+| `value` | `date \| Sequence[date \| str] \| str` | The selected value: an ISO date such as `"2026-10-16"` in single mode, a sorted list of them in `"multiple"`, `[start, end]` in `"range"`, or None. Pass it to control the calendar, with `on_value_change`. |
+| `default_value` | `date \| Sequence[date \| str] \| str` | The value it starts with, when uncontrolled. |
 | `deselectable` | `bool` | Whether pressing the selected date again clears it, in `"single"` mode. |
-| `variant` | `"solid" \| "soft"` | How a selected day is filled: `"solid"` (the default) in the accent, or `"soft"` with a tint of it. |
+| `variant` | `"soft" \| "solid"` | How a selected day is filled: `"solid"` (the default) in the accent, or `"soft"` with a tint of it. |
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
 | `on_month_change` | `str`, `ChangeDetails` | Fires when the months shown change: with the first month, like `"2026-11"`, and the reason (`"previous-press"`, `"next-press"`, `"list-navigation"`, `"item-press"` or `"select-change"`). |
-| `on_value_change` | `str \| date \| Sequence`, `ChangeDetails` | Fires when a date is pressed, or chosen with Enter or Space: with the new value, in the shape of the mode, and the reason (`"item-press"`). A range changes once both ends are picked. |
+| `on_value_change` | `date \| Sequence \| str`, `ChangeDetails` | Fires when a date is pressed, or chosen with Enter or Space: with the new value, in the shape of the mode, and the reason (`"item-press"`). A range changes once both ends are picked. |
 | `on_focused_change` | `str`, `ChangeDetails` | Fires when keys, a press or a screen reader move the focus to another day: with its ISO date and the reason (`"list-navigation"`, `"item-press"` or `"focus-in"`). |
 | `on_anchor_change` | `str`, `ChangeDetails` | Fires when a range's start is picked, with its ISO date, and when the range ends or Escape drops it, with None; and the reason (`"item-press"` or `"escape-key"`). |
 
@@ -270,7 +270,7 @@ A day, which shows the day of the month unless it has children.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `value` | `str \| date` | Its ISO date. Inside `rx.ui.calendar.weeks` it is the date of the cell it is rendered for. |
+| `value` | `date \| str` | Its ISO date. Inside `rx.ui.calendar.weeks` it is the date of the cell it is rendered for. |
 | `offset` | `int` | The offset of the grid it's in, read from that grid, so you don't pass it. |
 
 Styling hooks:

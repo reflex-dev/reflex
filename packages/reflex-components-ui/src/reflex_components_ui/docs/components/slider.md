@@ -53,11 +53,11 @@ Provides user selection from a range of values.
 | Prop | Type | Description |
 | --- | --- | --- |
 | `size` | `Responsive["1" \| "2" \| "3"]` | Button size "1" - "3" |
-| `variant` | `"classic" \| "surface" \| "soft"` | Variant of button |
+| `variant` | `"classic" \| "soft" \| "surface"` | Variant of button |
 | `color_scheme` | `AccentColor` | Override theme color for button |
 | `high_contrast` | `bool` | Whether to render the button with higher contrast color against background |
-| `radius` | `"none" \| "small" \| "full"` | Override theme radius for button: "none" \| "small" \| "full" |
-| `default_value` | `Sequence[float \| int] \| float \| int` | The value of the slider when initially rendered. Use when you do not need to control the state of the slider. |
+| `radius` | `"full" \| "none" \| "small"` | Override theme radius for button: "none" \| "small" \| "full" |
+| `default_value` | `float \| int \| Sequence[float \| int]` | The value of the slider when initially rendered. Use when you do not need to control the state of the slider. |
 | `value` | `Sequence[float \| int]` | The controlled value of the slider. Must be used in conjunction with onValueChange. |
 | `name` | `str` | The name of the slider. Submitted with its owning form as part of a name/value pair. |
 | `width` | `str` | The width of the slider. |
@@ -65,7 +65,7 @@ Provides user selection from a range of values.
 | `max` | `float \| int` | The maximum value of the slider. |
 | `step` | `float \| int` | The step value of the slider. |
 | `disabled` | `bool` | Whether the slider is disabled |
-| `orientation` | `"vertical" \| "horizontal"` | The orientation of the slider. |
+| `orientation` | `"horizontal" \| "vertical"` | The orientation of the slider. |
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |

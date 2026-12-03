@@ -57,10 +57,10 @@ A toggle switch alternative to the checkbox.
 | `name` | `str` | The name of the switch (when submitting a form) |
 | `value` | `str` | The value associated with the "on" position |
 | `size` | `Responsive["1" \| "2" \| "3"]` | Switch size "1" - "4" |
-| `variant` | `"classic" \| "surface" \| "soft"` | Variant of switch: "classic" \| "surface" \| "soft" |
+| `variant` | `"classic" \| "soft" \| "surface"` | Variant of switch: "classic" \| "surface" \| "soft" |
 | `color_scheme` | `AccentColor` | Override theme color for switch |
 | `high_contrast` | `bool` | Whether to render the switch with higher contrast color against background |
-| `radius` | `"none" \| "small" \| "full"` | Override theme radius for switch: "none" \| "small" \| "full" |
+| `radius` | `"full" \| "none" \| "small"` | Override theme radius for switch: "none" \| "small" \| "full" |
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |

@@ -58,7 +58,7 @@ Root element for a CheckboxGroup component.
 | Prop | Type | Description |
 | --- | --- | --- |
 | `size` | `Responsive["1" \| "2" \| "3"]` | Use the size prop to control the checkbox size. |
-| `variant` | `"classic" \| "surface" \| "soft"` | Variant of button: "classic" \| "surface" \| "soft" |
+| `variant` | `"classic" \| "soft" \| "surface"` | Variant of button: "classic" \| "surface" \| "soft" |
 | `color_scheme` | `AccentColor` | Override theme color for button |
 | `high_contrast` | `bool` | Uses a higher contrast color for the component. |
 | `default_value` | `Sequence[str]` | determines which checkboxes, if any, are checked by default. |
@@ -66,7 +66,7 @@ Root element for a CheckboxGroup component.
 | `name` | `str` | used to assign a name to the entire group of checkboxes |
 | `disabled` | `bool` | Whether the checkbox group is disabled |
 | `required` | `bool` | When true, every checkbox in the group must be checked before the owning form can be submitted. |
-| `orientation` | `"vertical" \| "horizontal"` | The orientation of the component. |
+| `orientation` | `"horizontal" \| "vertical"` | The orientation of the component. |
 | `loop` | `bool` | When true, keyboard navigation will loop from last item to first, and vice versa. |
 
 | Event | Handler receives | Fires |
