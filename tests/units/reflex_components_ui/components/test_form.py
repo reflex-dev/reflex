@@ -672,6 +672,9 @@ def test_form_imports_ui_sdk(ui_plugin: UIPlugin):
             ),
             id="segmented_control",
         ),
+        pytest.param(lambda: rx.ui.date_picker(name="choice"), id="date_picker"),
+        pytest.param(lambda: rx.ui.date_input(name="choice"), id="date_input"),
+        pytest.param(lambda: rx.ui.time_input(name="choice"), id="time_input"),
         pytest.param(
             lambda: rx.ui.form.field(rx.ui.form.control(), name="choice"),
             id="field with a control of its own",
@@ -693,3 +696,36 @@ def test_form_with_a_typed_submit_sees_the_name_of_each_control(
     """
     form = rx.ui.form(control(), on_submit=TypedFormState.submit)
     assert form._get_static_form_field_names() == ({"choice"}, False)  # pyright: ignore[reportAttributeAccessIssue]
+
+
+class Stay(TypedDict):
+    """What a form with a range picker submits."""
+
+    check_in: str
+    check_out: str
+
+
+class StayState(rx.State):
+    """A state whose submit handler names both ends of a range."""
+
+    @rx.event
+    def submit(self, data: Stay):
+        """Take both ends of the range.
+
+        Args:
+            data: The values of the form.
+        """
+
+
+def test_form_with_a_typed_submit_sees_both_names_of_a_range_picker(
+    ui_plugin: UIPlugin,
+):
+    """A range picker submits each end under its own name, which a typed handler may need."""
+    form = rx.ui.form(
+        rx.ui.date_picker(mode="range", start_name="check_in", end_name="check_out"),
+        on_submit=StayState.submit,
+    )
+    assert form._get_static_form_field_names() == (  # pyright: ignore[reportAttributeAccessIssue]
+        {"check_in", "check_out"},
+        False,
+    )

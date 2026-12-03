@@ -16,12 +16,12 @@ from __future__ import annotations
 
 import datetime
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar, Literal, TypedDict, TypeVar, get_args
+from typing import Any, ClassVar, Literal, TypedDict, TypeVar, get_args, get_origin
 
 from reflex_base.components.component import Component, ComponentNamespace, field
 from reflex_base.components.tags import CommonTag
 from reflex_base.event import EventHandler
-from reflex_base.utils.types import safe_issubclass, value_inside_optional
+from reflex_base.utils.types import is_union, safe_issubclass, value_inside_optional
 from reflex_base.vars.base import Var
 from reflex_base.vars.sequence import ArrayVar
 from reflex_components_core.core.breakpoints import Responsive
@@ -57,16 +57,32 @@ ISODate = str | datetime.date
 DateValue = ISODate | Sequence[ISODate] | None
 
 
-def _is_datetime(var_type: Any) -> bool:
-    """Tell whether a type is a date and time, or an optional one.
+def holds_datetime(var_type: Any) -> bool:
+    """Tell whether a value of a type may be a date and time.
 
     Args:
-        var_type: The type of a Var.
+        var_type: The type of a Var, such as ``datetime.date | datetime.datetime``.
+
+    Returns:
+        Whether it is a date and time, or a union or optional that admits one.
+    """
+    var_type = value_inside_optional(var_type)
+    if is_union(var_type):
+        return any(holds_datetime(member) for member in get_args(var_type))
+    return safe_issubclass(var_type, datetime.datetime)
+
+
+def _is_sequence(var_type: Any) -> bool:
+    """Tell whether a type is a list or a tuple of items, rather than one value.
+
+    Args:
+        var_type: The type of a Var, without its None.
 
     Returns:
         Whether it is.
     """
-    return safe_issubclass(value_inside_optional(var_type), datetime.datetime)
+    origin = get_origin(var_type) or var_type
+    return safe_issubclass(origin, Sequence) and not safe_issubclass(origin, str)
 
 
 def as_date(value: Any) -> Any:
@@ -89,21 +105,16 @@ def as_date(value: Any) -> Any:
         return [as_date(item) for item in value]
     if not isinstance(value, Var):
         return value
-    if _is_datetime(value._var_type):
-        return Var(
-            f"({value!s})?.slice(0, 10)",
-            _var_type=str,
-            _var_data=value._get_all_var_data(),
-        )
-    if any(
-        _is_datetime(arg) for arg in get_args(value_inside_optional(value._var_type))
-    ):
-        return Var(
-            f"{value!s}?.map((date) => date?.slice(0, 10))",
-            _var_type=list[str],
-            _var_data=value._get_all_var_data(),
-        )
-    return value
+    var_type = value_inside_optional(value._var_type)
+    if _is_sequence(var_type):
+        if not any(holds_datetime(item) for item in get_args(var_type)):
+            return value
+        expression, written = f"{value!s}?.map((date) => date?.slice(0, 10))", list[str]
+    elif holds_datetime(var_type):
+        expression, written = f"({value!s})?.slice(0, 10)", str
+    else:
+        return value
+    return Var(expression, _var_type=written, _var_data=value._get_all_var_data())
 
 
 # The props of a calendar or a date picker that hold dates.
