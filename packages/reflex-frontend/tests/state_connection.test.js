@@ -334,9 +334,16 @@ test("every connect of a page load sends its page id, and a reload sends a new o
   expect(typeof first.page).toBe("string");
   expect(again.page).toBe(first.page);
   expect(reloaded.page).not.toBe(first.page);
-  // The page id is random; the rest of the packet is not.
+  // The tab keeps its client token across the reload.
+  expect(typeof first.token).toBe("string");
+  expect([again.token, reloaded.token]).toEqual([first.token, first.token]);
+  // The page id and token are random; the rest of the packet is not.
   expect(
-    [first, again, reloaded].map((auth) => ({ ...auth, page: "<page>" })),
+    [first, again, reloaded].map((auth) => ({
+      ...auth,
+      page: "<page>",
+      token: "<token>",
+    })),
   ).toEqual(
     Array(3).fill({
       event: {
@@ -344,6 +351,7 @@ test("every connect of a page load sends its page id, and a reload sends a new o
         router_data: { pathname: "/", asPath: "/" },
       },
       state_schema: "schema",
+      token: "<token>",
       page: "<page>",
     }),
   );

@@ -64,6 +64,9 @@ class CompileVars(SimpleNamespace):
     # The key of the CONNECT auth packet that carries the hash of the state
     # tree the frontend was compiled for; an old frontend sends none.
     CONNECT_AUTH_STATE_SCHEMA = "state_schema"
+    # The key of the CONNECT auth packet that carries the tab's client token,
+    # kept out of the socket URL so request logs never record it.
+    CONNECT_AUTH_TOKEN = "token"
     # The key of the CONNECT auth packet that carries the id of the page load,
     # which tells a reconnect of the page from a reload.
     CONNECT_AUTH_PAGE = "page"
