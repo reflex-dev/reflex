@@ -125,6 +125,7 @@
   "packages/reflex-components-ui/src/reflex_components_ui/components/_group.pyi": "756aa4a34ffc43ebbf69296db3459d2b",
   "packages/reflex-components-ui/src/reflex_components_ui/components/_menu.pyi": "07aa9d141c1c4a57fa4e2926a10ef838",
   "packages/reflex-components-ui/src/reflex_components_ui/components/_sdk.pyi": "555998b790703a343fa967893b0f775f",
+  "packages/reflex-components-ui/src/reflex_components_ui/components/_template.pyi": "cf16a2dd9a3cdc375be080d49de48347",
   "packages/reflex-components-ui/src/reflex_components_ui/components/accordion.pyi": "3cb9f805489a0d9fdad61ade8ba0f478",
   "packages/reflex-components-ui/src/reflex_components_ui/components/alert_dialog.pyi": "8116a4bc68a3d9607dfc44aa5f15dc22",
   "packages/reflex-components-ui/src/reflex_components_ui/components/aspect_ratio.pyi": "19678f0d00dd9133d7fabeb086d9cd72",

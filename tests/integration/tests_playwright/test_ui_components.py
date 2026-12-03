@@ -1058,22 +1058,38 @@ def UIComponentsApp(radix: bool = False):
 
         @rx.var
         def day_text(self) -> str:
-            """The day the calendar chose, as Python holds it."""
+            """The day the calendar chose, as Python holds it.
+
+            Returns:
+                Its type and its value.
+            """
             return f"{type(self.day).__name__} {self.day}"
 
         @rx.var
         def due_text(self) -> str:
-            """The date the date picker chose, as Python holds it."""
+            """The date the date picker chose, as Python holds it.
+
+            Returns:
+                Its type and its value.
+            """
             return f"{type(self.due).__name__} {self.due}"
 
         @rx.var
         def born_text(self) -> str:
-            """The date the date input holds, as Python holds it."""
+            """The date the date input holds, as Python holds it.
+
+            Returns:
+                Its type and its value.
+            """
             return f"{type(self.born).__name__} {self.born}"
 
         @rx.var
         def alarm_text(self) -> str:
-            """The time the time input holds, as Python holds it."""
+            """The time the time input holds, as Python holds it.
+
+            Returns:
+                Its type and its value.
+            """
             return f"{type(self.alarm).__name__} {self.alarm}"
 
         @rx.event
@@ -2666,7 +2682,7 @@ def test_dates_and_times_work_in_an_app(ui_app: AppHarness, page: Page):
 
     # Two months side by side, named in German.
     expect(page.locator("#german").get_by_role("heading")).to_have_text(
-        "Oktober\u2013November 2026"
+        "Oktober\u2013November 2026"  # codespell:ignore
     )
     expect(page.locator("#german").get_by_role("grid")).to_have_count(2)
 
@@ -2774,6 +2790,16 @@ def test_dates_and_times_follow_the_theme(ui_app: AppHarness, page: Page):
             "height": "32px",
         },
     ]
+    # Today, once selected, is the selected day's colors.
+    page.locator("#calendar [data-value='2026-10-20']").click()
+    expect(page.locator("#day")).to_have_text("date 2026-10-20")
+    page.mouse.move(0, 0)
+    assert day("calendar", "2026-10-20") == {
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(62, 99, 221)",
+        "width": "32px",
+        "height": "32px",
+    }
     # The date input is the box of a text field, in light and in dark.
     assert [
         box("#born"),

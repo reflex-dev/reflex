@@ -40,7 +40,7 @@ WEEKDAYS = (
     "((index) => ((jsx(UISDKCalendarWeekday, "
     "({className:sx_93799c6de3_c,index:index})))))"
 )
-WEEKS = "((cell) => ((jsx(UISDKCalendarDay, ({className:sx_b027405d4a_c,value:cell.date})))))"
+WEEKS = "((cell) => ((jsx(UISDKCalendarDay, ({className:sx_73550efafc_c,value:cell.date})))))"
 
 
 def step(name: str, path: str) -> dict[str, Any]:
@@ -217,7 +217,7 @@ def test_weeks_render_a_template_or_a_function(ui_plugin: UIPlugin):
         [
             {
                 "contents": (
-                    "((cell) => ((jsx(UISDKCalendarDay, ({className:sx_b027405d4a_c,"
+                    "((cell) => ((jsx(UISDKCalendarDay, ({className:sx_73550efafc_c,"
                     'id:"d",ref:ref_d,value:cell.date})))))'
                 )
             }
@@ -225,7 +225,7 @@ def test_weeks_render_a_template_or_a_function(ui_plugin: UIPlugin):
         [
             {
                 "contents": (
-                    "((cell) => ((jsx(UISDKCalendarDay, ({className:sx_b027405d4a_c,"
+                    "((cell) => ((jsx(UISDKCalendarDay, ({className:sx_73550efafc_c,"
                     '"data-testid":"day",value:cell?.["date"]}), (jsx("p", '
                     '({className:sx_af8fa2456e_c}), cell?.["date"]))))))'
                 )
@@ -233,7 +233,7 @@ def test_weeks_render_a_template_or_a_function(ui_plugin: UIPlugin):
         ],
         {
             "name": "UISDKCalendarDay",
-            "props": ["className:sx_b027405d4a_c", "value:cell.date"],
+            "props": ["className:sx_73550efafc_c", "value:cell.date"],
             "children": [
                 {"contents": ('((state) => ((jsx("span", ({}), state?.["label"]))))')}
             ],
@@ -326,8 +326,8 @@ def test_day_draws_its_states(
         "height": "var(--rx-calendar-cell-size)",
         "color": {
             "default": "var(--gray-12)",
-            "[data-outside]": "var(--gray-a10)",
-            "[data-today]": "var(--accent-a11)",
+            ":is([data-outside]:not([data-selected]))": "var(--gray-a10)",
+            ":is([data-today]:not([data-selected]))": "var(--accent-a11)",
             "[data-disabled]": "var(--gray-a8)",
             ":is([data-range-middle], :is([data-preview]:not([data-selected])))": (
                 "var(--rx-calendar-range-color)"

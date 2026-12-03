@@ -31,9 +31,7 @@ from reflex_components_ui.themes import LiteralAccentColor, LiteralRadius
 
 # What a handler of a date input or a time input may take its value as: an
 # ISO string, a date or a date and time, or a time.
-SegmentedArg = TypeVar(
-    "SegmentedArg", bound=str | datetime.date | datetime.time | None
-)
+SegmentedArg = TypeVar("SegmentedArg", bound=str | datetime.date | datetime.time | None)
 
 
 def value_event(

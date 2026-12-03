@@ -299,8 +299,9 @@ CALENDAR_DAY: ComponentStyles = {
         },
         "color": {
             "default": gray[12],
-            "[data-outside]": gray.a[10],
-            "[data-today]": accent.a[11],
+            # A selected day is the selection's colors, today or not.
+            f":is([data-outside]:not({_SELECTED_DAY}))": gray.a[10],
+            f":is([data-today]:not({_SELECTED_DAY}))": accent.a[11],
             _OFF: gray.a[8],
             f":is({_MIDDLE}, {_PREVIEW})": f"var({_BAND_COLOR})",
             _FILLED: f"var({_SELECTED_COLOR})",
