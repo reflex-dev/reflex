@@ -1186,6 +1186,142 @@ def UIComponentsApp(radix: bool = False):
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
+    # A landscape, drawn rather than fetched, as the image cropper's photo.
+    photo = (
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' "
+        "width='640' height='420'%3E%3Crect width='640' height='420' "
+        "fill='%23e5e5e5'/%3E%3Ccircle cx='460' cy='150' r='56' fill='%23fafafa'/%3E"
+        "%3Cpath d='M0 330l160-80 120 70 150-80 210 85v95H0z' fill='%23525252'/%3E"
+        "%3C/svg%3E"
+    )
+
+    class LayoutState(rx.State):
+        """What the resizable group, the carousel and the image cropper are bound to."""
+
+        layout: list[float] = [40, 60]
+        committed: str = ""
+        page: int = 1
+        crop: str = ""
+        avatar: str = ""
+
+        @rx.event
+        def set_layout(self, layout: list[float]):
+            """Follow the layout of the group.
+
+            Args:
+                layout: Each panel's size in percent.
+            """
+            self.layout = layout
+
+        @rx.event
+        def commit_layout(self, layout: list[float]):
+            """Note the layout once a move ends.
+
+            Args:
+                layout: Each panel's size in percent.
+            """
+            self.committed = ", ".join(str(round(size)) for size in layout)
+
+        @rx.event
+        def set_page(self, page: int):
+            """Follow the page of the carousel.
+
+            Args:
+                page: The page, from 1.
+            """
+            self.page = page
+
+        @rx.event
+        def set_crop(self, crop: dict[str, Any]):
+            """Note the crop once a move of the selection ends.
+
+            Args:
+                crop: The crop, in the image's own pixels.
+            """
+            self.crop = f"{crop['x']} {crop['y']} {crop['width']} {crop['height']}"
+
+        @rx.event
+        def set_avatar(self, avatar: str):
+            """Show the image cut out of the photo.
+
+            Args:
+                avatar: The image, as a data URL.
+            """
+            self.avatar = avatar
+
+    def navigation_layout():
+        cropper = rx.ui.image_cropper
+        return rx.el.main(
+            rx.el.button("toggle", id="layout-toggle", on_click=rx.toggle_color_mode),
+            rx.ui.resizable.root(
+                rx.ui.resizable.panel("Files", min_size=20, id="files"),
+                rx.ui.resizable.handle(aria_label="Resize files", id="files-handle"),
+                rx.ui.resizable.panel("Editor", min_size=20, id="editor"),
+                layout=LayoutState.layout,
+                on_layout_change=LayoutState.set_layout,
+                on_layout_commit=LayoutState.commit_layout,
+                step=10,
+                variant="surface",
+                id="ide",
+                height="120px",
+            ),
+            rx.el.span(LayoutState.committed, id="layout-committed"),
+            rx.ui.carousel.root(
+                rx.ui.carousel.viewport(
+                    rx.ui.carousel.content(*[
+                        rx.ui.carousel.item(name, height="60px")
+                        for name in ("Dunes", "Forest", "Glacier")
+                    ]),
+                    id="slides",
+                ),
+                rx.ui.carousel.previous(id="previous-slide"),
+                rx.ui.carousel.next(id="next-slide"),
+                rx.ui.carousel.indicator_group(
+                    *[
+                        rx.ui.carousel.indicator(aria_label=name)
+                        for name in ("Dunes", "Forest", "Glacier")
+                    ],
+                    aria_label="Choose a photo",
+                ),
+                page=LayoutState.page,
+                on_page_change=LayoutState.set_page,
+                aria_label="Photos",
+                id="photos",
+                width="300px",
+            ),
+            rx.el.span(LayoutState.page, id="carousel-page"),
+            cropper.root(
+                cropper.viewport(
+                    cropper.image(alt="Hills"),
+                    cropper.selection(cropper.grid(), id="selection"),
+                    cropper.handle(position="se"),
+                ),
+                cropper.rotate(),
+                src=photo,
+                aspect_ratio=1,
+                default_crop={"x": 100, "y": 100, "width": 200, "height": 200},
+                on_crop_commit=LayoutState.set_crop,
+                id="cropper",
+                width="320px",
+            ),
+            rx.el.span(LayoutState.crop, id="crop"),
+            rx.el.button(
+                "crop",
+                id="crop-button",
+                on_click=cropper.crop_image(
+                    photo,
+                    {"x": 0, "y": 0, "width": 210, "height": 210},
+                    LayoutState.set_avatar,
+                    width=64,
+                ),
+            ),
+            rx.cond(
+                LayoutState.avatar,
+                rx.el.img(src=LayoutState.avatar, id="avatar", alt="Avatar"),
+            ),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
     def panel():
         return rx.el.main(
             rx.ui.theme_panel(),
@@ -1214,6 +1350,7 @@ def UIComponentsApp(radix: bool = False):
     app.add_page(overlays, route="/overlays")
     app.add_page(panel, route="/panel")
     app.add_page(navigation, route="/navigation")
+    app.add_page(navigation_layout, route="/navigation-layout")
     app.add_page(navigation_timelines, route="/navigation-timelines")
     app.add_page(literal, route="/literal")
     app.add_page(styled, route="/styled")
@@ -2558,6 +2695,7 @@ def _console_problems(harness: AppHarness, page: Page, route: str) -> list[str]:
         "/overlays",
         "/panel",
         "/navigation",
+        "/navigation-layout",
         "/navigation-timelines",
         "/literal",
         "/styled",
@@ -2731,3 +2869,78 @@ def test_waterfall_works_in_an_app(ui_app: AppHarness, page: Page):
     page.locator("#timelines-toggle").click()
     expect(page.locator("html")).to_have_class("dark")
     expect(auth).to_have_css("background-color", "rgba(47, 98, 255, 0.235)")
+
+
+def _goto_navigation_layout(harness: AppHarness, page: Page) -> None:
+    """Open the page of the resizable group, the carousel and the image cropper.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/navigation-layout")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_resizable_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK moves a handle with the arrow keys, and the layout reaches the state."""
+    _goto_navigation_layout(ui_app, page)
+    handle = page.get_by_role("separator", name="Resize files")
+    expect(handle).to_have_attribute("aria-valuenow", "40")
+    handle.focus()
+    page.keyboard.press("ArrowRight")
+    expect(handle).to_have_attribute("aria-valuenow", "50")
+    expect(handle).to_be_focused()
+    expect(page.locator("#layout-committed")).to_have_text("50, 50")
+    page.keyboard.press("Home")
+    expect(handle).to_have_attribute("aria-valuenow", "20")
+    expect(page.locator("#layout-committed")).to_have_text("20, 80")
+    # The focused handle is drawn in the accent color, and the card follows
+    # the color mode.
+    expect(handle).to_have_css("background-color", "rgb(62, 99, 221)")
+    group = page.locator("#ide")
+    expect(group).to_have_css("border-top-color", "rgba(0, 0, 47, 0.15)")
+    page.locator("#layout-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(group).to_have_css("border-top-color", "rgba(214, 235, 253, 0.19)")
+
+
+def test_carousel_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK pages the slides with its buttons, its dots and the arrow keys, and the page reaches the state."""
+    _goto_navigation_layout(ui_app, page)
+    previous, following = page.locator("#previous-slide"), page.locator("#next-slide")
+    expect(previous).to_have_attribute("aria-label", "Previous slide")
+    expect(previous).to_have_attribute("aria-disabled", "true")
+    following.click()
+    expect(page.locator("#carousel-page")).to_have_text("2")
+    expect(page.get_by_role("tab", name="Forest")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    page.locator("#slides").focus()
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#carousel-page")).to_have_text("3")
+    expect(following).to_have_attribute("aria-disabled", "true")
+    page.get_by_role("tab", name="Dunes").click()
+    expect(page.locator("#carousel-page")).to_have_text("1")
+    # The dot of the page shown is the accent color, the others gray.
+    expect(page.get_by_role("tab", name="Dunes")).to_have_css(
+        "background-color", "rgb(62, 99, 221)"
+    )
+
+
+def test_image_cropper_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK moves the selection with the arrow keys, and crops an image for a handler."""
+    _goto_navigation_layout(ui_app, page)
+    selection = page.locator("#selection")
+    expect(page.locator("#cropper")).not_to_have_attribute("data-loading", "")
+    selection.focus()
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#crop")).to_have_text("102 100 200 200")
+    page.keyboard.press("Shift+ArrowDown")
+    expect(page.locator("#crop")).to_have_text("102 120 200 200")
+    expect(selection).to_be_focused()
+    page.locator("#crop-button").click()
+    avatar = page.locator("#avatar")
+    expect(avatar).to_have_js_property("naturalWidth", 64)
+    expect(avatar).to_have_js_property("naturalHeight", 64)

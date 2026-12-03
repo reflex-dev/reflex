@@ -72,7 +72,12 @@ def var_members(namespace: Var) -> list[str]:
 # The components of UI SDK that have no Radix counterpart in rx: their API is
 # UI SDK's, so nothing here compares them.
 UI_SDK_ONLY = frozenset({
+    "carousel",
     "collapsible",
+    "image_cropper",
+    "resizable",
+    "timeline",
+    "waterfall",
 })
 
 
