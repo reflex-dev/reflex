@@ -220,7 +220,8 @@ def test_crop_image_hands_the_image_to_a_handler(ui_plugin: UIPlugin):
     )
     assert button.render()["props"][1] == (
         'onClick:((_e) => (addEvents([(ReflexEvent("_call_function", '
-        '({ ["function"] : (async () => { const file = await UISDKcropImage('
+        '({ ["function"] : (async () => { const file = await '
+        '(refs["__ui_sdk_crop_image"] ?? UISDKcropImage)('
         '"/photo.png", ({ ["x"] : 0, ["y"] : 0, ["width"] : 8, ["height"] : 8 }), '
         '({ ["type"] : "image/webp", ["quality"] : 0.8, ["width"] : 128, '
         '["height"] : 128, ["shape"] : "circle" })); return await new Promise('
@@ -240,6 +241,20 @@ def test_crop_image_hands_the_image_to_a_handler(ui_plugin: UIPlugin):
         "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
         IMAGE: [ImportVar(tag="cropImage", alias="UISDKcropImage")],
     }
+    assert button._get_all_imports()["$/utils/refs"] == [ImportVar(tag="refs")]
+
+
+def test_image_cropper_leaves_crop_image_for_the_backend(ui_plugin: UIPlugin):
+    """A cropper leaves ``cropImage`` in ``refs``, where an event a backend handler returns finds it."""
+    component = rx.ui.image_cropper.root(src="/photo.png")
+    assert [str(hook) for hook in component._get_all_hooks()] == [
+        'refs["__ui_sdk_crop_image"] = UISDKcropImage;'
+    ]
+    imports = component._get_all_imports()
+    assert (imports["$/utils/refs"], imports[IMAGE]) == (
+        [ImportVar(tag="refs")],
+        [ImportVar(tag="cropImage", alias="UISDKcropImage")],
+    )
 
 
 def test_image_cropper_imports_ui_sdk(ui_plugin: UIPlugin):
@@ -260,6 +275,8 @@ def test_image_cropper_imports_ui_sdk(ui_plugin: UIPlugin):
             ImportVar(tag="ImageCropperImage", alias="UISDKImageCropperImage"),
             ImportVar(tag="ImageCropperSelection", alias="UISDKImageCropperSelection"),
         ],
+        # What it leaves for an event of the backend that crops the image.
+        IMAGE: [ImportVar(tag="cropImage", alias="UISDKcropImage")],
     }
 
 

@@ -165,7 +165,7 @@ rx.ui.image_cropper.root(
 | `on_crop_change` | root | the crop, on every step of a drag, a key or the wheel, and once the image loads |
 | `on_crop_commit` | root | the crop, once the interaction ends: for saving |
 
-`rx.ui.image_cropper.crop_image(src, crop, callback, type=None, quality=None, width=None, height=None, shape=None)` is an event that cuts `crop` out of `src` with UI SDK's `cropImage` and calls `callback` with the image as a data URL. `type` is the image's type, PNG by default; `quality` goes from 0 to 1 for JPEG and WebP; `width` and `height` size the output.
+`rx.ui.image_cropper.crop_image(src, crop, callback, type=None, quality=None, width=None, height=None, shape=None)` is an event that cuts `crop` out of `src` with UI SDK's `cropImage` and calls `callback` with the image as a data URL. `type` is the image's type, PNG by default; `quality` goes from 0 to 1 for JPEG and WebP; `width` and `height` size the output. A page sends it from an event trigger, and a handler of the backend can return it too, on a page that has a cropper: the cropper is where the backend's event finds `cropImage`.
 
 ## Styling
 

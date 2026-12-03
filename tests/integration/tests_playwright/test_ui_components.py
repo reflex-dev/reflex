@@ -1252,6 +1252,20 @@ def UIComponentsApp(radix: bool = False):
             """
             self.avatar = avatar
 
+        @rx.event
+        def crop_on_the_server(self):
+            """Crop the photo from a handler of the backend.
+
+            Returns:
+                The event that crops it in the browser.
+            """
+            return rx.ui.image_cropper.crop_image(
+                photo,
+                {"x": 0, "y": 0, "width": 210, "height": 210},
+                LayoutState.set_avatar,
+                width=32,
+            )
+
     def navigation_layout():
         cropper = rx.ui.image_cropper
         return rx.el.main(
@@ -1317,6 +1331,11 @@ def UIComponentsApp(radix: bool = False):
                     LayoutState.set_avatar,
                     width=64,
                 ),
+            ),
+            rx.el.button(
+                "crop on the server",
+                id="backend-crop-button",
+                on_click=LayoutState.crop_on_the_server,
             ),
             rx.cond(
                 LayoutState.avatar,
@@ -3458,6 +3477,10 @@ def test_image_cropper_works_in_an_app(ui_app: AppHarness, page: Page):
     avatar = page.locator("#avatar")
     expect(avatar).to_have_js_property("naturalWidth", 64)
     expect(avatar).to_have_js_property("naturalHeight", 64)
+    # A handler of the backend crops the image as the page does.
+    page.locator("#backend-crop-button").click()
+    expect(avatar).to_have_js_property("naturalWidth", 32)
+    expect(avatar).to_have_js_property("naturalHeight", 32)
 
 
 def _goto_menus(harness: AppHarness, page: Page) -> None:

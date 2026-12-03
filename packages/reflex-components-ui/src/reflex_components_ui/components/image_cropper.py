@@ -9,10 +9,12 @@ in words as a slider does. The crop is a box in the image's own pixels, as
 
 from __future__ import annotations
 
+import json
 from typing import Any, ClassVar, Literal
 
 from reflex_base.components.component import Component, ComponentNamespace, field
 from reflex_base.components.tags import CommonTag
+from reflex_base.constants.base import Dirs
 from reflex_base.event import EventHandler, EventSpec, EventType, call_function
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import LiteralVar, Var, VarData
@@ -57,6 +59,23 @@ def crop_event(crop: Var[dict[str, Any]]) -> tuple[Var[dict[str, Any]]]:
         The crop.
     """
     return (crop,)
+
+
+# UI SDK's `cropImage`, imported, and where a cropper leaves it for an event a
+# handler of the backend returns, which runs where no module can import it.
+_CROP_IMAGE_IMPORT = Var(
+    "UISDKcropImage",
+    _var_data=VarData(
+        imports={
+            UI_SDK_CORE: [ImportVar(tag=None, render=False)],
+            _IMAGE: [ImportVar(tag="cropImage", alias="UISDKcropImage")],
+        }
+    ),
+)
+_CROP_IMAGE = Var(
+    _js_expr=f"refs[{json.dumps('__ui_sdk_crop_image')}]",
+    _var_data=VarData(imports={f"$/{Dirs.REFS_PATH}": [ImportVar(tag="refs")]}),
+)
 
 
 class ImageCropperRoot(SDKPart):
@@ -122,6 +141,22 @@ class ImageCropperRoot(SDKPart):
     on_crop_commit: EventHandler[with_details(crop_event)] = field(
         doc="Fired once an interaction that changed the crop ends, with the crop. For saving."
     )
+
+    def add_hooks(self) -> list[str | Var]:
+        """Leave UI SDK's ``cropImage`` where an event of the backend finds it.
+
+        Returns:
+            The hook.
+        """
+        return [
+            Var(
+                f"{_CROP_IMAGE!s} = {_CROP_IMAGE_IMPORT!s};",
+                _var_data=VarData.merge(
+                    _CROP_IMAGE._get_all_var_data(),
+                    _CROP_IMAGE_IMPORT._get_all_var_data(),
+                ),
+            )
+        ]
 
 
 class ImageCropperViewport(SDKPart):
@@ -334,13 +369,12 @@ def crop_image(
     }
     values = [LiteralVar.create(value) for value in (src, crop, options)]
     source, area, given = values
+    # The import on a page that sends the event itself; from a handler of the
+    # backend, the one the cropper on the page left in `refs`.
     cropped = Var(
-        "UISDKcropImage",
-        _var_data=VarData(
-            imports={
-                UI_SDK_CORE: [ImportVar(tag=None, render=False)],
-                _IMAGE: [ImportVar(tag="cropImage", alias="UISDKcropImage")],
-            }
+        f"({_CROP_IMAGE!s} ?? {_CROP_IMAGE_IMPORT!s})",
+        _var_data=VarData.merge(
+            _CROP_IMAGE._get_all_var_data(), _CROP_IMAGE_IMPORT._get_all_var_data()
         ),
     )
     function = Var(
