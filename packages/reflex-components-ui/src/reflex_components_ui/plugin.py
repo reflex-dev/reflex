@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from reflex_base.components.component import BaseComponent, Component
 from reflex_base.constants import Dirs, Ext, PageNames
 from reflex_base.plugins import PageContext, Plugin, VitePluginEntry
+from reflex_base.utils.imports import ImportVar
 
 from reflex_components_ui.constants import (
     JS_SRC,
@@ -16,6 +18,7 @@ from reflex_components_ui.constants import (
     STYLEX_VERSION,
     WEB_DIR,
 )
+from reflex_components_ui.style.lower import var_modules
 from reflex_components_ui.themes import Theme, ThemeError
 
 # Declares the cascade layers, so it comes before any stylesheet that names one.
@@ -164,3 +167,74 @@ class UIPlugin(Plugin):
             wraps[APP_APPEARANCE_WRAP] = Appearance.create(
                 class_name=self.theme.appearance
             )
+
+    def leave_component(
+        self,
+        comp: BaseComponent,
+        children: tuple[BaseComponent, ...],
+        /,
+        *,
+        page_context: PageContext,
+        compile_context: Any,
+        in_prop_tree: bool = False,
+    ) -> None:
+        """Import the color scales a component outside rx.ui names.
+
+        Args:
+            comp: The component being compiled.
+            children: Its compiled children.
+            page_context: The page being compiled.
+            compile_context: The compile the page is part of.
+            in_prop_tree: Whether the component is held in a prop.
+        """
+        self._compiler_bind_leave_component(page_context, compile_context)(
+            comp, children, in_prop_tree
+        )
+
+    def _compiler_bind_leave_component(
+        self, page_context: PageContext, compile_context: Any
+    ) -> Callable[[BaseComponent, tuple[BaseComponent, ...], bool], None]:
+        """Bind the hook that imports the scales of colors outside rx.ui styles.
+
+        An rx.ui element imports the scales its styles use. Another component
+        given ``rx.color(...)``, such as a line of a chart, names a scale the
+        page would otherwise not define, unlike with Radix Themes, whose
+        stylesheet has them all.
+
+        Args:
+            page_context: The page being compiled.
+            compile_context: The compile the page is part of.
+
+        Returns:
+            The hook, for one page.
+        """
+        # The base module imports this one.
+        from reflex_components_ui.base import UIComponent
+
+        imports = page_context.imports
+
+        def leave_component(
+            comp: BaseComponent,
+            children: tuple[BaseComponent, ...],
+            in_prop_tree: bool,
+        ) -> None:
+            """Import the color scales the vars of a component outside rx.ui name.
+
+            Args:
+                comp: The component the compiler leaves.
+                children: Its compiled children.
+                in_prop_tree: Whether it is rendered inside a prop.
+            """
+            if not isinstance(comp, Component) or isinstance(comp, UIComponent):
+                return
+            found: set[str] = set()
+            for var in comp._get_vars(include_children=False):
+                var_modules(str(var), found)
+            if found:
+                imports.append({
+                    "": [
+                        ImportVar(tag=module, install=False) for module in sorted(found)
+                    ]
+                })
+
+        return leave_component

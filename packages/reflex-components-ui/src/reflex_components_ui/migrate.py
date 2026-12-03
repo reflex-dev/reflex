@@ -57,6 +57,10 @@ _RADIX_CLASS = re.compile(r"(?<![\w-])\.?(rt-[A-Za-z][\w-]*)")
 _VAR_CALLS = frozenset(("cond", "match"))
 
 # The props whose meaning changes, by component and prop: what to know.
+# The props of text that rx.ui's dialog titles and descriptions take and
+# rx's drop.
+_TYPOGRAPHY_PROPS = ("size", "weight", "align", "trim", "color_scheme", "high_contrast")
+
 _PROP_NOTES: dict[tuple[str, str], str] = {
     **{
         (component, prop): (
@@ -66,6 +70,20 @@ _PROP_NOTES: dict[tuple[str, str], str] = {
         )
         for component in ("text", "text.span")
         for prop in ("html_for", "form")
+    },
+    **{
+        (component, prop): (
+            f"rx.{component} passes {prop} on as a CSS key, which the browser "
+            f"ignores; rx.ui.{component} is {kind} as in Radix Themes, so {prop} "
+            "now takes effect."
+        )
+        for component, kind in (
+            ("dialog.title", "a heading"),
+            ("alert_dialog.title", "a heading"),
+            ("dialog.description", "text"),
+            ("alert_dialog.description", "text"),
+        )
+        for prop in _TYPOGRAPHY_PROPS
     },
     ("segmented_control", "name"): (
         "rx.segmented_control passes name on as a CSS key, which the browser "

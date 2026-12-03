@@ -145,6 +145,10 @@ class ColorModeIconButton(IconButton):
         _place(props, props.pop("position", None))
         allow_system = props.pop("allow_system", False)
 
+        # An icon has no text to name the button by.
+        props.setdefault(
+            "aria_label", "Choose color mode" if allow_system else "Toggle color mode"
+        )
         props.setdefault("background", "transparent")
         props.setdefault("color", "inherit")
         props.setdefault("z_index", "20")
