@@ -1,0 +1,1 @@
+"""The DJ showcase app."""

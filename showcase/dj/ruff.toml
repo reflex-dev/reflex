@@ -1,0 +1,8 @@
+extend = "../../pyproject.toml"
+
+[lint.per-file-ignores]
+# The controller prints its labels as hardware does: −, ×, – are intended.
+"dj/*.py" = ["RUF001"]
+# A standalone app, not a package of the workspace.
+"rxconfig.py" = ["INP001"]
+"tests/*.py" = ["INP001"]
