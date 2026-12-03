@@ -1,6 +1,6 @@
 # rx.ui.heading
 
-A foundational text primitive based on the <span> element.
+A heading: an ``h1``, or the level ``as_`` names.
 
 Human docs, with live demos: https://reflex.dev/docs/library/typography/heading/ui/
 
@@ -20,7 +20,7 @@ rx.ui.heading("The quick brown fox jumps over the lazy dog.", as_="h2")
 
 ### rx.ui.heading
 
-A foundational text primitive based on the <span> element.
+A heading: an ``h1``, or the level ``as_`` names.
 
 - Renders: `<h1>`.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → `<h1>`.

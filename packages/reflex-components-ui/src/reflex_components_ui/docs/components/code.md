@@ -1,6 +1,6 @@
 # rx.ui.code
 
-A block level extended quotation.
+Marks inline code, such as a name or a short command.
 
 Human docs, with live demos: https://reflex.dev/docs/library/typography/code/ui/
 
@@ -20,7 +20,7 @@ rx.ui.text("Install it with ", rx.ui.code("pip install 'reflex[ui]'"), ".")
 
 ### rx.ui.code
 
-A block level extended quotation.
+Marks inline code, such as a name or a short command.
 
 - Renders: `<code>`.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → `<code>`.

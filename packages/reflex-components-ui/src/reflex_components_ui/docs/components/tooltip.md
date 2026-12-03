@@ -17,7 +17,7 @@ rx.ui.tooltip(
 
 | Call | Renders | Goes inside |
 | --- | --- | --- |
-| `rx.ui.tooltip` | no element: UI SDK's `Tooltip` holds the state of its parts |   |
+| `rx.ui.tooltip` | UI SDK's `TooltipContent` `[data-slot="tooltip-content"]` |   |
 
 ## Events
 
@@ -25,7 +25,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_open_change` | `rx.ui.tooltip` | `bool` | Fired when the open state changes. |
+| `on_open_change` | `rx.ui.tooltip` | `bool`, `ChangeDetails` | Fired when the open state changes. |
 | `on_escape_key_down` | `rx.ui.tooltip` | nothing | Fired when the escape key is pressed. |
 | `on_pointer_down_outside` | `rx.ui.tooltip` | nothing | Fired when the pointer is down outside the tooltip. |
 
@@ -35,8 +35,9 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 Floating element that provides a control with contextual information via pointer or focus.
 
-- Renders: no element: UI SDK's `Tooltip` holds the state of its parts.
+- Renders: UI SDK's `TooltipContent` `[data-slot="tooltip-content"]`.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → UI SDK's `TooltipContent` `[data-slot="tooltip-content"]`.
+- Also takes the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
 
 | Prop | Type | Description |
 | --- | --- | --- |
@@ -59,7 +60,7 @@ Floating element that provides a control with contextual information via pointer
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_open_change` | `bool` | Fired when the open state changes. |
+| `on_open_change` | `bool`, `ChangeDetails` | Fired when the open state changes. |
 | `on_escape_key_down` | nothing | Fired when the escape key is pressed. |
 | `on_pointer_down_outside` | nothing | Fired when the pointer is down outside the tooltip. |
 

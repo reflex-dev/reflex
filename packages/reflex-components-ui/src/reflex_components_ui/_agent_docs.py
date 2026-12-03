@@ -1,6 +1,6 @@
 """The docs of rx.ui written for coding agents: an index and a page per component.
 
-They are rendered from :mod:`reflex_components_ui.reference`, so they cover
+They are rendered from :mod:`reflex_components_ui._reference`, so they cover
 every component of the registry, and ship in the package under ``docs/``:
 ``docs/llms.txt`` is the index, ``docs/components/<name>.md`` a component.
 The examples come from the rx.ui pages of the component library, the
@@ -14,17 +14,18 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
-from reflex_components_ui.constants import UI_SDK_VERSION
-from reflex_components_ui.reference import (
+from reflex_base import breakpoints
+
+from reflex_components_ui._reference import (
     ACCENT_COLORS,
     ComponentReference,
     EventReference,
     PartReference,
     references,
 )
-
-# Where the docs are, in the package.
-DOCS_DIR = Path(__file__).parent / "docs"
+from reflex_components_ui.agents import DOCS_DIR
+from reflex_components_ui.constants import UI_SDK_VERSION
+from reflex_components_ui.style.lower import PROP_BREAKPOINTS
 
 # The site the human docs are published on.
 SITE = "https://reflex.dev"
@@ -459,6 +460,13 @@ into `.claude/skills/rx-ui`.
   event that reports a new value is named after the `rx` component each one
   mirrors, so the name differs between components:
 {value_events}
+- **Details of a change.** Where "Handler receives" ends in `ChangeDetails`,
+  the handler may take it as a second argument,
+  `def set_plan(self, value: str, details: rx.ui.ChangeDetails)`, or leave it
+  out. It is a dict: `reason` says what asked for the change, such as
+  `"item-press"`; `source` what it came from, `"agent"` for a step of the agent
+  bridge that `rx.plugins.UIPlugin(agent=True)` turns on
+  (https://reflex.dev/docs/rx-ui/agents/).
 - **Controlled or not.** `default_value`/`default_checked`/`default_open` set
   the starting state; `value`/`checked`/`open` bound to a state var, with the
   matching event to update it, control it.
@@ -471,10 +479,10 @@ into `.claude/skills/rx-ui`.
   `high_contrast` first. Then keyword styles or `style={{...}}` with the tokens
   of `rx.ui.tokens`. Select a state with a condition key, such as
   `"[data-open]"` or `":hover"`, on the part that has it.
-- **Breakpoints.** A prop given per breakpoint (`size=rx.breakpoints(...)`)
-  uses Radix's widths: 520, 768, 1024, 1280 and 1640px. A style value given
-  per breakpoint (`style={{"padding": rx.breakpoints(...)}}`) uses the app's:
-  30em, 48em, 62em, 80em and 96em.
+- **Breakpoints.** A prop given per breakpoint, such as
+  `size=rx.breakpoints(...)`, uses the widths of Radix Themes:
+  {prop_widths}. A style value given per breakpoint, such as
+  `style={{"padding": rx.breakpoints(...)}}`, uses the app's: {style_widths}.
 - **Colors.** `AccentColor` in a type is one of {accents}.
   `rx.ui.tokens.accent` and `rx.ui.tokens.gray` are defined everywhere. A
   scale by name, `rx.ui.tokens.scale("ruby")` or `rx.color("ruby", 9)`, is
@@ -486,6 +494,19 @@ into `.claude/skills/rx-ui`.
 ## Components
 
 """
+
+
+def _widths(widths: Iterable[str]) -> str:
+    """List the widths of breakpoints in a sentence.
+
+    Args:
+        widths: The widths, smallest first, such as ``"520px"``.
+
+    Returns:
+        The widths, such as ``520px, 768px and 1024px``.
+    """
+    *first, last = widths
+    return f"{', '.join(first)} and {last}"
 
 
 def index(components: Sequence[ComponentReference]) -> str:
@@ -522,6 +543,11 @@ def index(components: Sequence[ComponentReference]) -> str:
         ),
         no_element=", ".join(no_element),
         ui_sdk_version=UI_SDK_VERSION,
+        prop_widths=_widths(
+            value.removeprefix("@media (min-width: ").removesuffix(")")
+            for value in PROP_BREAKPOINTS.values()
+        ),
+        style_widths=_widths(breakpoints.breakpoints_values),
     )
     lines = []
     for component in components:
@@ -544,8 +570,14 @@ def render(library: Path) -> dict[str, str]:
 
     Returns:
         The text of each file, by its path under the docs directory.
+
+    Raises:
+        FileNotFoundError: If the directory holds no rx.ui page.
     """
     pages = library_pages(library)
+    if not pages:
+        msg = f"No rx.ui page (*-ui.md) under {library}: is it docs/library?"
+        raise FileNotFoundError(msg)
     components = references()
     files = {"llms.txt": index(components)}
     for component in components:

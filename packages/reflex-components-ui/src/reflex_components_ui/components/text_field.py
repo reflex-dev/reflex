@@ -205,16 +205,12 @@ class TextFieldRoot(UIComponent, elements.Input):
     list: Var[str] = field(doc="References a datalist for suggested options")
 
     on_change: EventHandler[input_event] = field(
-        doc="Fired when the value of the textarea changes."
+        doc="Fired when the value of the input changes."
     )
 
-    on_focus: EventHandler[input_event] = field(
-        doc="Fired when the textarea is focused."
-    )
+    on_focus: EventHandler[input_event] = field(doc="Fired when the input is focused.")
 
-    on_blur: EventHandler[input_event] = field(
-        doc="Fired when the textarea is blurred."
-    )
+    on_blur: EventHandler[input_event] = field(doc="Fired when the input is blurred.")
 
     on_key_down: EventHandler[key_event] = field(
         doc="Fired when a key is pressed down."

@@ -30,7 +30,7 @@ A short message to attract user's attention.
 
 - Renders: `<div>`.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → `<div>`.
-- Also takes `as_child`, the global HTML attributes (`title`, `tab_index`, `role`, ...), the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
+- Also takes the global HTML attributes (`title`, `tab_index`, `role`, ...), the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
 
 | Prop | Type | Description |
 | --- | --- | --- |
@@ -39,7 +39,6 @@ A short message to attract user's attention.
 | `color_scheme` | `AccentColor` | Override theme color for button |
 | `high_contrast` | `bool` | Whether to render the button with higher contrast color against background |
 | `text` | `str` | The text of the callout. |
-| `icon` | `Component \| str` | The icon of the callout: a Lucide icon name or a component. |
 
 ### rx.ui.callout.root
 

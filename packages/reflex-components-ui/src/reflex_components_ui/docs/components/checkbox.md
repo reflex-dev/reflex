@@ -32,7 +32,7 @@ def ui_checkbox_example():
 
 | Call | Renders | Goes inside |
 | --- | --- | --- |
-| `rx.ui.checkbox` | `<label>` |   |
+| `rx.ui.checkbox` | `<input>` |   |
 
 ## Events
 
@@ -48,9 +48,9 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 A checkbox component with a label.
 
-- Renders: `<label>`.
+- Renders: `<input>`.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → `<input>`.
-- Also takes `as_child`, the global HTML attributes (`title`, `tab_index`, `role`, ...), the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
+- Also takes `as_child`, the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
 
 | Prop | Type | Description |
 | --- | --- | --- |
@@ -66,12 +66,6 @@ A checkbox component with a label.
 | `value` | `str` | The value of the checkbox control when submitting the form. |
 | `text` | `str` | The text label for the checkbox. |
 | `spacing` | `"0" \| "1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"` | The gap between the checkbox and the label. |
-| `as_` | `"p" \| "label" \| "div" \| "span" \| "b" \| "i" \| "u" \| "abbr" \| "cite" \| "del" \| "em" \| "ins" \| "kbd" \| "mark" \| "s" \| "samp" \| "sub" \| "sup"` | Change the default rendered element into a semantically appropriate alternative (cannot be used with asChild) |
-| `weight` | `Responsive["light" \| "regular" \| "medium" \| "bold"]` | Thickness of text: "light" \| "regular" \| "medium" \| "bold" |
-| `align` | `Responsive["left" \| "center" \| "right"]` | Alignment of text in element: "left" \| "center" \| "right" |
-| `trim` | `Responsive["normal" \| "start" \| "end" \| "both"]` | Removes the leading trim space: "normal" \| "start" \| "end" \| "both" |
-| `html_for` | `str` | The id of the control a label names, when as_ is "label". |
-| `form` | `str` | Associates a label with a form (by id), when as_ is "label". |
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |

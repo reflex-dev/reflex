@@ -2,10 +2,10 @@
 
 from pathlib import Path
 
-from reflex_components_ui import agent_docs
-from reflex_components_ui.agent_docs import LibraryPage
-from reflex_components_ui.constants import UI_SDK_VERSION
-from reflex_components_ui.reference import (
+import pytest
+from reflex_components_ui import _agent_docs as agent_docs
+from reflex_components_ui._agent_docs import LibraryPage
+from reflex_components_ui._reference import (
     ComponentReference,
     EventReference,
     Landing,
@@ -13,6 +13,7 @@ from reflex_components_ui.reference import (
     PropReference,
     StateAttribute,
 )
+from reflex_components_ui.constants import UI_SDK_VERSION
 
 LIBRARY = Path(__file__).parents[3] / "docs" / "library"
 
@@ -20,7 +21,7 @@ LIBRARY = Path(__file__).parents[3] / "docs" / "library"
 def test_agent_docs_are_up_to_date():
     """The docs in the package are what the components render now.
 
-    Run ``uv run python -m reflex_components_ui.agents generate`` after
+    Run ``uv run python scripts/ui_agent_docs.py`` after
     changing a component, its docs, or an rx.ui page of the library.
     """
     rendered = agent_docs.render(LIBRARY)
@@ -193,6 +194,7 @@ Styling hooks:
 
 
 def test_component_page():
+    """A component page lists the parts, the events and the reference of each part."""
     page = LibraryPage(
         url="https://reflex.dev/docs/library/other/widget/ui/",
         components=("rx.ui.gadget.root",),
@@ -202,6 +204,7 @@ def test_component_page():
 
 
 def test_component_page_without_a_library_page():
+    """A component no library page documents gets a page without an example."""
     component = ComponentReference(
         name="gizmo",
         aliases=(),
@@ -244,6 +247,7 @@ def test_component_page_without_a_library_page():
 
 
 def test_index():
+    """The index lists the conventions, read from the components, then each component."""
     assert (
         agent_docs.index([WIDGET])
         == f"""\
@@ -282,6 +286,13 @@ into `.claude/skills/rx-ui`.
   event that reports a new value is named after the `rx` component each one
   mirrors, so the name differs between components:
   - `on_value_change`: `rx.ui.widget`.
+- **Details of a change.** Where "Handler receives" ends in `ChangeDetails`,
+  the handler may take it as a second argument,
+  `def set_plan(self, value: str, details: rx.ui.ChangeDetails)`, or leave it
+  out. It is a dict: `reason` says what asked for the change, such as
+  `"item-press"`; `source` what it came from, `"agent"` for a step of the agent
+  bridge that `rx.plugins.UIPlugin(agent=True)` turns on
+  (https://reflex.dev/docs/rx-ui/agents/).
 - **Controlled or not.** `default_value`/`default_checked`/`default_open` set
   the starting state; `value`/`checked`/`open` bound to a state var, with the
   matching event to update it, control it.
@@ -294,10 +305,10 @@ into `.claude/skills/rx-ui`.
   `high_contrast` first. Then keyword styles or `style={{...}}` with the tokens
   of `rx.ui.tokens`. Select a state with a condition key, such as
   `"[data-open]"` or `":hover"`, on the part that has it.
-- **Breakpoints.** A prop given per breakpoint (`size=rx.breakpoints(...)`)
-  uses Radix's widths: 520, 768, 1024, 1280 and 1640px. A style value given
-  per breakpoint (`style={{"padding": rx.breakpoints(...)}}`) uses the app's:
-  30em, 48em, 62em, 80em and 96em.
+- **Breakpoints.** A prop given per breakpoint, such as
+  `size=rx.breakpoints(...)`, uses the widths of Radix Themes:
+  520px, 768px, 1024px, 1280px and 1640px. A style value given per breakpoint, such as
+  `style={{"padding": rx.breakpoints(...)}}`, uses the app's: 30em, 48em, 62em, 80em and 96em.
 - **Colors.** `AccentColor` in a type is one of "tomato", "red", "ruby", "crimson", "pink", "plum", "purple", "violet", "iris", "indigo", "blue", "cyan", "teal", "jade", "green", "grass", "brown", "orange", "sky", "mint", "lime", "yellow", "amber", "gold", "bronze", "gray".
   `rx.ui.tokens.accent` and `rx.ui.tokens.gray` are defined everywhere. A
   scale by name, `rx.ui.tokens.scale("ruby")` or `rx.color("ruby", 9)`, is
@@ -314,6 +325,11 @@ into `.claude/skills/rx-ui`.
 
 
 def test_library_pages(tmp_path: Path):
+    """Each rx.ui page is read with its URL, its components and its demos.
+
+    Args:
+        tmp_path: The library the page is written to.
+    """
     (tmp_path / "forms").mkdir()
     (tmp_path / "forms" / "switch-ui.md").write_text(
         "---\n"
@@ -345,6 +361,11 @@ def test_library_pages(tmp_path: Path):
 
 
 def test_write_replaces_the_docs_and_stale_finds_drift(tmp_path: Path):
+    """Writing removes the files no longer rendered, and stale finds every drift.
+
+    Args:
+        tmp_path: Where the docs are written.
+    """
     (tmp_path / "components").mkdir()
     (tmp_path / "components" / "gone.md").write_text("old\n", encoding="utf-8")
     files = {"llms.txt": "index\n", "components/one.md": "one\n"}
@@ -362,3 +383,12 @@ def test_write_replaces_the_docs_and_stale_finds_drift(tmp_path: Path):
         "components/one.md",
         "components/two.md",
     ]
+
+
+def test_render_needs_the_library(tmp_path: Path):
+    """A directory with no rx.ui page is refused rather than rendered as empty."""
+    with pytest.raises(FileNotFoundError) as error:
+        agent_docs.render(tmp_path)
+    assert str(error.value) == (
+        f"No rx.ui page (*-ui.md) under {tmp_path}: is it docs/library?"
+    )

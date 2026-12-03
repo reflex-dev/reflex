@@ -48,7 +48,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_open_change` | `rx.ui.dropdown_menu.root`, `rx.ui.dropdown_menu.sub` | `bool` | Fired when the open state changes. |
+| `on_open_change` | `rx.ui.dropdown_menu.root`, `rx.ui.dropdown_menu.sub` | `bool`, `ChangeDetails` | Fired when the open state changes. |
 | `on_close_auto_focus` | `rx.ui.dropdown_menu.content` | nothing | Fired when the dialog is closed. |
 | `on_escape_key_down` | `rx.ui.dropdown_menu.content`, `rx.ui.dropdown_menu.sub_content` | nothing | Fired when the escape key is pressed. |
 | `on_pointer_down_outside` | `rx.ui.dropdown_menu.content`, `rx.ui.dropdown_menu.sub_content` | nothing | Fired when the pointer is down outside the dialog. |
@@ -74,7 +74,7 @@ The Dropdown Menu Root Component.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_open_change` | `bool` | Fired when the open state changes. |
+| `on_open_change` | `bool`, `ChangeDetails` | Fired when the open state changes. |
 
 ### rx.ui.dropdown_menu.trigger
 
@@ -92,7 +92,7 @@ Styling hooks:
 
 ### rx.ui.dropdown_menu.content
 
-The Dropdown Menu Content component that pops out when the dropdown menu is open.
+The menu that pops out when the dropdown menu is open.
 
 - Renders: UI SDK's `MenuContent` `[data-slot="menu-content"]`.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → UI SDK's `MenuContent` `[data-slot="menu-content"]`.
@@ -100,10 +100,10 @@ The Dropdown Menu Content component that pops out when the dropdown menu is open
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `size` | `Responsive["1" \| "2"]` | Dropdown Menu Content size "1" - "2" |
-| `variant` | `"solid" \| "soft"` | Variant of Dropdown Menu Content: "solid" \| "soft" |
-| `color_scheme` | `AccentColor` | Override theme color for Dropdown Menu Content |
-| `high_contrast` | `bool` | Renders the Dropdown Menu Content in higher contrast |
+| `size` | `Responsive["1" \| "2"]` | The size of the menu: "1" - "2" |
+| `variant` | `"solid" \| "soft"` | The variant of the menu: "solid" \| "soft" |
+| `color_scheme` | `AccentColor` | Override theme color for the menu |
+| `high_contrast` | `bool` | Renders the menu in higher contrast |
 | `loop` | `bool` | When True, keyboard navigation will loop from last item to first, and vice versa. Defaults to False. |
 | `force_mount` | `bool` | Used to force mounting when more control is needed. Useful when controlling animation with React animation libraries. |
 | `side` | `"top" \| "right" \| "bottom" \| "left"` | The preferred side of the trigger to render against when open. Will be reversed when collisions occur and `avoid_collisions` is enabled. Defaults to "bottom". |
@@ -168,7 +168,7 @@ Contains all the parts of a submenu.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_open_change` | `bool` | Fired when the open state changes. |
+| `on_open_change` | `bool`, `ChangeDetails` | Fired when the open state changes. |
 
 ### rx.ui.dropdown_menu.sub_content
 

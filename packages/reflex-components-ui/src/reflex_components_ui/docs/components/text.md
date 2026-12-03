@@ -1,6 +1,6 @@
 # rx.ui.text
 
-A foundational text primitive based on the <span> element.
+A foundational text primitive: a ``p``, or the element ``as_`` names.
 
 Human docs, with live demos: https://reflex.dev/docs/library/typography/text/ui/
 
@@ -25,7 +25,7 @@ rx.ui.text("The quick brown fox jumps over the lazy dog.")
 
 ### rx.ui.text
 
-A foundational text primitive based on the <span> element.
+A foundational text primitive: a ``p``, or the element ``as_`` names.
 
 - Renders: `<p>`.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → `<p>`.
@@ -89,7 +89,7 @@ Marks text to signify strong importance.
 
 ### rx.ui.text.span
 
-A variant of text rendering as <span> element.
+A variant of text rendering as a ``span`` element.
 
 - Renders: `<span>`.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → `<span>`.

@@ -506,49 +506,154 @@ def _probe(factory: Callable[..., Component]) -> _Probed | None:
                 )
             else:
                 by_elements.setdefault(((), "dropped"), []).append(attribute)
-    root = baseline[0] if baseline else {"name": "", "props": ()}
-    element, renders = _describe_node(root["name"], root.get("props", ()))
-    if isinstance(base, PopupRootPart):
+    landings = tuple(
+        Landing(attributes=tuple(attributes), elements=elements, outcome=outcome)
+        for (elements, outcome), attributes in by_elements.items()
+    )
+    # The part's element is the one its attributes land on, which need not be
+    # the first node it renders: a dialog's content renders a fragment first.
+    reached = [landing for landing in landings if landing.outcome == "reaches"]
+    if reached:
+        styled = next(
+            (landing for landing in reached if "class_name" in landing.attributes),
+            reached[0],
+        )
+        element, renders = ", ".join(styled.elements), True
+    elif isinstance(base, PopupRootPart):
         element, renders, _ = _describe_sdk(type(base))
+    else:
+        element, renders = "no element: what it is given reaches none", False
     return _Probed(
         created=type(base),
         element=element,
         renders_element=renders,
-        landings=tuple(
-            Landing(
-                attributes=tuple(attributes),
-                elements=elements,
-                outcome=outcome,
-            )
-            for (elements, outcome), attributes in by_elements.items()
-        ),
+        landings=landings,
     )
+
+
+def _samples(annotation: Any) -> Iterator[Any]:
+    """Make values of a type, to pass a prop of it to a factory.
+
+    Args:
+        annotation: The type of the prop.
+
+    Yields:
+        A literal value of the type when one can be made, then a var of it.
+    """
+    inner = annotation
+    while typing.get_origin(inner) in (typing.Annotated, Var):
+        inner = typing.get_args(inner)[0]
+    origin = typing.get_origin(inner)
+    args = typing.get_args(inner)
+    if origin in (typing.Union, types.UnionType):
+        options = [
+            arg
+            for arg in args
+            if arg is not type(None)
+            and typing.get_origin(arg) is not breakpoints.Breakpoints
+        ]
+        if options:
+            yield from _samples(options[0])
+        return
+    if origin is Literal:
+        yield args[0]
+    elif inner is bool:
+        yield True
+    elif inner in (int, float):
+        yield inner(1)
+    elif inner is str:
+        yield "rx-probe"
+    elif origin in (list, Sequence, tuple) and args:
+        yield [next(_samples(args[0]), "rx-probe")]
+    elif origin is dict or inner is dict:
+        yield {}
+    yield Var(_js_expr="rxProbe", _var_type=inner)
+
+
+def _accepts(
+    factory: Callable[..., Component], name: str, samples: Iterator[Any]
+) -> bool:
+    """Find whether a factory takes a prop or an event.
+
+    Args:
+        factory: The factory.
+        name: The prop or the event.
+        samples: The values to try it with, in order.
+
+    Returns:
+        Whether creating the component with one of them succeeds.
+    """
+    return any(_create(factory, **{name: value}) is not None for value in samples)
 
 
 def _props_and_events(
     classes: Sequence[type[Component]],
+    factory: Callable[..., Component],
+    probe: bool,
 ) -> tuple[tuple[PropReference, ...], tuple[EventReference, ...], bool, bool]:
-    """Read the props and events of the classes a factory takes them for.
+    """Read the props and events a factory takes.
+
+    A shortcut may declare a field it never hands on, and hand on the props
+    of what it creates: each one is passed to the factory, and only those it
+    takes are listed.
 
     Args:
         classes: The class the factory belongs to, then the class of what it
             returns, which takes the props the factory hands on.
+        factory: The factory.
+        probe: Whether the factory can be called to check each one; when it
+            cannot, every field is listed.
 
     Returns:
         The props, the events, whether the global HTML attributes are among
         the props, and whether ``as_child`` is.
     """
+    with _configured():
+        return _read_props_and_events(classes, factory, probe)
+
+
+def _read_props_and_events(
+    classes: Sequence[type[Component]],
+    factory: Callable[..., Component],
+    probe: bool,
+) -> tuple[tuple[PropReference, ...], tuple[EventReference, ...], bool, bool]:
+    """Read the props and events a factory takes, with the plugin configured.
+
+    Args:
+        classes: The classes whose fields are candidates.
+        factory: The factory.
+        probe: Whether to check that the factory takes each one.
+
+    Returns:
+        The props, the events, whether the global HTML attributes are among
+        the props, and whether ``as_child`` is.
+    """
+
+    def accepts(name: str, annotation: Any) -> bool:
+        """Find whether the factory takes a prop, when it can be checked.
+
+        Args:
+            name: The prop.
+            annotation: Its type.
+
+        Returns:
+            Whether the factory takes it, or True when it cannot be called.
+        """
+        return not probe or _accepts(factory, name, _samples(annotation))
+
     props: dict[str, PropReference] = {}
     events: dict[str, EventReference] = {}
     html_attributes = as_child = False
     for cls in classes:
         fields = cls.get_fields()
         for prop, field in cls.get_js_fields().items():
+            if prop in props or field.type_origin is EventHandler:
+                continue
             if prop in HTML_ATTRIBUTES:
-                html_attributes = True
+                html_attributes = html_attributes or accepts(prop, field.type_)
             elif prop in _PLUMBING:
-                as_child = True
-            elif field.type_origin is not EventHandler and prop not in props:
+                as_child = as_child or accepts(prop, field.type_)
+            elif accepts(prop, field.type_):
                 props[prop] = PropReference(
                     name=prop,
                     type=type_label(field.type_),
@@ -558,6 +663,8 @@ def _props_and_events(
             default = DEFAULT_TRIGGERS_AND_DESC.get(event)
             # A DOM event is listed only where the part passes a value of its own.
             if event in events or (default is not None and spec is default.spec):
+                continue
+            if probe and not _accepts(factory, event, iter((noop(),))):
                 continue
             field = fields.get(event)
             doc = field.doc if field is not None else None
@@ -596,7 +703,7 @@ def _part(
     if probed is not None:
         element, renders = probed.element, probed.renders_element
     props, events, html_attributes, as_child = _props_and_events(
-        list(dict.fromkeys((cls, created)))
+        list(dict.fromkeys((cls, created))), factory, probed is not None
     )
     found: dict[str, None] = {}
     for styled in dict.fromkeys((cls, created)):

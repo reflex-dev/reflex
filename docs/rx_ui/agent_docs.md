@@ -71,10 +71,16 @@ Install it into a project with:
 python -m reflex_components_ui.agents install-skill
 ```
 
-It writes `SKILL.md` and its `references/` to `.claude/skills/rx-ui/`, where
-Claude Code finds project skills. Give `--dest` to write it elsewhere, such as
-the skills directory another agent reads, and `--force` to replace a copy
-installed earlier, for example after upgrading `reflex-components-ui`:
+It finds the project, the nearest directory with `rxconfig.py`, from wherever
+you run it, and writes `SKILL.md` and its `references/` to
+`.claude/skills/rx-ui/` there, where Claude Code finds project skills. Run it
+again and it says the skill is up to date and changes nothing.
+
+`--dest` writes the skill elsewhere, such as the skills directory another
+agent reads: a relative directory is under the project. After upgrading
+`reflex-components-ui`, a skill that differs from the new one is left alone
+unless you pass `--force`, which overwrites the files that changed, removes
+the ones the skill no longer ships, and lists each:
 
 ```bash
 python -m reflex_components_ui.agents install-skill --dest .agents/skills/rx-ui --force

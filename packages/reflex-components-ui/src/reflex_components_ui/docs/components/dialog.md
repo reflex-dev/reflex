@@ -33,7 +33,7 @@ rx.ui.dialog.root(
 | `rx.ui.dialog.root` | no element: UI SDK's `Dialog` holds the state of its parts |   |
 | `rx.ui.dialog.trigger` | UI SDK's `DialogTrigger` `[data-slot="dialog-trigger"]` |   |
 | `rx.ui.dialog.title` | UI SDK's `DialogTitle` |   |
-| `rx.ui.dialog.content` | no element of its own: what it holds renders |   |
+| `rx.ui.dialog.content` | UI SDK's `DialogContent` `[data-slot="dialog-content"]` |   |
 | `rx.ui.dialog.description` | UI SDK's `DialogDescription` |   |
 | `rx.ui.dialog.close` | UI SDK's `DialogClose` `[data-slot="dialog-close"]` |   |
 
@@ -43,7 +43,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_open_change` | `rx.ui.dialog`, `rx.ui.dialog.root` | `bool` | Fired when the open state changes. |
+| `on_open_change` | `rx.ui.dialog`, `rx.ui.dialog.root` | `bool`, `ChangeDetails` | Fired when the open state changes. |
 | `on_open_auto_focus` | `rx.ui.dialog.content` | nothing | Fired when the dialog is opened. |
 | `on_close_auto_focus` | `rx.ui.dialog.content` | nothing | Fired when the dialog is closed. |
 | `on_escape_key_down` | `rx.ui.dialog.content` | nothing | Fired when the escape key is pressed. |
@@ -66,7 +66,7 @@ Root component for Dialog.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_open_change` | `bool` | Fired when the open state changes. |
+| `on_open_change` | `bool`, `ChangeDetails` | Fired when the open state changes. |
 
 ### rx.ui.dialog.root
 
@@ -82,7 +82,7 @@ Root component for Dialog.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_open_change` | `bool` | Fired when the open state changes. |
+| `on_open_change` | `bool`, `ChangeDetails` | Fired when the open state changes. |
 
 ### rx.ui.dialog.trigger
 
@@ -120,9 +120,9 @@ Title component to display inside a Dialog modal.
 
 Content component to display inside a Dialog modal.
 
-- Renders: no element of its own: what it holds renders.
+- Renders: UI SDK's `DialogContent` `[data-slot="dialog-content"]`.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → UI SDK's `DialogContent` `[data-slot="dialog-content"]`.
-- Also takes the global HTML attributes (`title`, `tab_index`, `role`, ...).
+- Also takes the global HTML attributes (`title`, `tab_index`, `role`, ...), the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
 
 | Prop | Type | Description |
 | --- | --- | --- |

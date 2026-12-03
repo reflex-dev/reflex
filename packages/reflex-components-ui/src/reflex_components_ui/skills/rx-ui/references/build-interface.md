@@ -87,12 +87,17 @@ Start with `rx.ui.container` for a page width, `rx.ui.vstack` or
 `rx.ui.grid` inside it, and `rx.ui.card` for groups. Use the layout props:
 
 ```python
+class Dashboard(rx.State):
+    today: str = "$1,204"
+    week: str = "$8,930"
+
+
 rx.ui.container(
     rx.ui.vstack(
         rx.ui.heading("Revenue", size="6"),
         rx.ui.grid(
-            rx.ui.card(rx.ui.text("Today"), rx.ui.heading(State.today, size="7")),
-            rx.ui.card(rx.ui.text("This week"), rx.ui.heading(State.week, size="7")),
+            rx.ui.card(rx.ui.text("Today"), rx.ui.heading(Dashboard.today, size="7")),
+            rx.ui.card(rx.ui.text("This week"), rx.ui.heading(Dashboard.week, size="7")),
             columns=rx.breakpoints(initial="1", sm="2"),
             spacing="4",
         ),

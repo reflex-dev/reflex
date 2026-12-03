@@ -270,7 +270,8 @@ def _cell_texts(component) -> list[list[str]]:
 
 
 def test_ui_props_and_events_tables():
-    from reflex_components_ui.reference import EventReference, PropReference
+    """The props and events tables list each one in a row of plain text cells."""
+    from reflex_components_ui._reference import EventReference, PropReference
 
     from reflex_docs.pages.docs.component import ui_events_table, ui_props_table
 
@@ -302,7 +303,8 @@ def test_ui_props_and_events_tables():
 
 
 def test_ui_part_facts_say_where_attributes_land():
-    from reflex_components_ui.reference import part_references
+    """A part says what it renders, what it goes in, and where attributes land."""
+    from reflex_components_ui._reference import part_references
 
     from reflex_docs.pages.docs.component import ui_part_facts
 
@@ -320,6 +322,7 @@ def test_ui_part_facts_say_where_attributes_land():
 
 
 def test_ui_events_section_lists_the_events_of_the_page():
+    """The events section is in the contents, and left out without events."""
     from reflex_docs.pages.docs.component import ui_events_section
 
     section, toc = ui_events_section(["rx.ui.switch", "rx.ui.checkbox_group.root"])
@@ -329,8 +332,9 @@ def test_ui_events_section_lists_the_events_of_the_page():
 
 
 def test_ui_events_section_renders_the_table_of_the_agent_docs():
-    from reflex_components_ui.agent_docs import events_markdown
-    from reflex_components_ui.reference import part_references
+    """The events of a page are the table the agent docs list them in."""
+    from reflex_components_ui._agent_docs import events_markdown
+    from reflex_components_ui._reference import part_references
 
     parts = part_references()
     assert events_markdown([
@@ -351,7 +355,7 @@ def test_ui_events_section_renders_the_table_of_the_agent_docs():
 
 def test_every_name_an_rx_ui_page_lists_has_a_reference():
     """The API reference of each rx.ui page is rendered from the reference."""
-    from reflex_components_ui.reference import part_references
+    from reflex_components_ui._reference import part_references
 
     from reflex_docs.pages.docs import ui_library_pages
 

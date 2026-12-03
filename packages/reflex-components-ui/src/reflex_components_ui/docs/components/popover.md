@@ -39,7 +39,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_open_change` | `rx.ui.popover.root` | `bool` | Fired when the open state changes. |
+| `on_open_change` | `rx.ui.popover.root` | `bool`, `ChangeDetails` | Fired when the open state changes. |
 | `on_open_auto_focus` | `rx.ui.popover.content` | nothing | Fired when the dialog is opened. |
 | `on_close_auto_focus` | `rx.ui.popover.content` | nothing | Fired when the dialog is closed. |
 | `on_escape_key_down` | `rx.ui.popover.content` | nothing | Fired when the escape key is pressed. |
@@ -64,7 +64,7 @@ Floating element for displaying rich content, triggered by a button.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_open_change` | `bool` | Fired when the open state changes. |
+| `on_open_change` | `bool`, `ChangeDetails` | Fired when the open state changes. |
 
 ### rx.ui.popover.trigger
 

@@ -35,7 +35,7 @@ rx.ui.alert_dialog.root(
 | --- | --- | --- |
 | `rx.ui.alert_dialog.root` | no element: UI SDK's `AlertDialog` holds the state of its parts |   |
 | `rx.ui.alert_dialog.trigger` | UI SDK's `AlertDialogTrigger` `[data-slot="alert-dialog-trigger"]` |   |
-| `rx.ui.alert_dialog.content` | no element of its own: what it holds renders |   |
+| `rx.ui.alert_dialog.content` | UI SDK's `AlertDialogContent` `[data-slot="alert-dialog-content"]` |   |
 | `rx.ui.alert_dialog.title` | UI SDK's `AlertDialogTitle` |   |
 | `rx.ui.alert_dialog.description` | UI SDK's `AlertDialogDescription` |   |
 | `rx.ui.alert_dialog.action` | UI SDK's `AlertDialogClose` `[data-slot="alert-dialog-close"]` |   |
@@ -47,7 +47,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_open_change` | `rx.ui.alert_dialog.root` | `bool` | Fired when the open state changes. |
+| `on_open_change` | `rx.ui.alert_dialog.root` | `bool`, `ChangeDetails` | Fired when the open state changes. |
 | `on_open_auto_focus` | `rx.ui.alert_dialog.content` | nothing | Fired when the dialog is opened. |
 | `on_close_auto_focus` | `rx.ui.alert_dialog.content` | nothing | Fired when the dialog is closed. |
 | `on_escape_key_down` | `rx.ui.alert_dialog.content` | nothing | Fired when the escape key is pressed. |
@@ -68,7 +68,7 @@ Contains all the parts of the dialog.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_open_change` | `bool` | Fired when the open state changes. |
+| `on_open_change` | `bool`, `ChangeDetails` | Fired when the open state changes. |
 
 ### rx.ui.alert_dialog.trigger
 
@@ -89,9 +89,9 @@ Styling hooks:
 
 Contains the content of the dialog. This component is based on the div element.
 
-- Renders: no element of its own: what it holds renders.
+- Renders: UI SDK's `AlertDialogContent` `[data-slot="alert-dialog-content"]`.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → UI SDK's `AlertDialogContent` `[data-slot="alert-dialog-content"]`.
-- Also takes the global HTML attributes (`title`, `tab_index`, `role`, ...).
+- Also takes the global HTML attributes (`title`, `tab_index`, `role`, ...), the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
 
 | Prop | Type | Description |
 | --- | --- | --- |

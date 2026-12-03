@@ -59,7 +59,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_open_change` | `rx.ui.context_menu.root`, `rx.ui.context_menu.sub` | `bool` | Fired when the open state changes. |
+| `on_open_change` | `rx.ui.context_menu.root`, `rx.ui.context_menu.sub` | `bool`, `ChangeDetails` | Fired when the open state changes. |
 | `on_close_auto_focus` | `rx.ui.context_menu.content` | nothing | Fired when focus moves back after closing. |
 | `on_escape_key_down` | `rx.ui.context_menu.content`, `rx.ui.context_menu.sub_content` | nothing | Fired when the escape key is pressed. |
 | `on_pointer_down_outside` | `rx.ui.context_menu.content`, `rx.ui.context_menu.sub_content` | nothing | Fired when a pointer down event happens outside the context menu. |
@@ -67,9 +67,9 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 | `on_interact_outside` | `rx.ui.context_menu.content` | nothing | Fired when the pointer interacts outside the context menu. |
 | `on_interact_outside` | `rx.ui.context_menu.sub_content` | nothing | Fired when interacting outside the context menu. |
 | `on_select` | `rx.ui.context_menu.item` | nothing | Fired when the item is selected. |
-| `on_change` | `rx.ui.context_menu.checkbox` | `bool` | Fired when the checkbox is checked or unchecked. |
-| `on_change` | `rx.ui.context_menu.radio_group`, `rx.ui.context_menu.radio` | `str` | Fired when the value of the radio group changes. |
-| `on_select` | `rx.ui.context_menu.radio` | nothing | Event handler called when the user selects an item (via mouse or keyboard). Calling event.preventDefault in this handler will prevent the context menu from closing when selecting that item. |
+| `on_change` | `rx.ui.context_menu.checkbox` | `bool`, `ChangeDetails` | Fired when the checkbox is checked or unchecked. |
+| `on_change` | `rx.ui.context_menu.radio_group` | `str`, `ChangeDetails` | Fired when the value of the radio group changes. |
+| `on_change` | `rx.ui.context_menu.radio` | `str` | Fired when the value of the radio group changes. |
 
 ## API Reference
 
@@ -87,7 +87,7 @@ Menu representing a set of actions, displayed at the origin of a pointer right-c
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_open_change` | `bool` | Fired when the open state changes. |
+| `on_open_change` | `bool`, `ChangeDetails` | Fired when the open state changes. |
 
 ### rx.ui.context_menu.trigger
 
@@ -118,10 +118,10 @@ The component that pops out when the context menu is open.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `size` | `Responsive["1" \| "2"]` | Dropdown Menu Content size "1" - "2" |
-| `variant` | `"solid" \| "soft"` | Variant of Dropdown Menu Content: "solid" \| "soft" |
-| `color_scheme` | `AccentColor` | Override theme color for Dropdown Menu Content |
-| `high_contrast` | `bool` | Renders the Dropdown Menu Content in higher contrast |
+| `size` | `Responsive["1" \| "2"]` | The size of the menu: "1" - "2" |
+| `variant` | `"solid" \| "soft"` | The variant of the menu: "solid" \| "soft" |
+| `color_scheme` | `AccentColor` | Override theme color for the menu |
+| `high_contrast` | `bool` | Renders the menu in higher contrast |
 | `loop` | `bool` | When True, keyboard navigation will loop from last item to first, and vice versa. Defaults to False. |
 | `force_mount` | `bool` | Used to force mounting when more control is needed. Useful when controlling animation with React animation libraries. |
 | `side` | `"top" \| "right" \| "bottom" \| "left"` | The preferred side of the trigger to render against when open. Will be reversed when collisions occur and `avoid_collisions` is enabled. |
@@ -169,7 +169,7 @@ Contains all the parts of a submenu.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_open_change` | `bool` | Fired when the open state changes. |
+| `on_open_change` | `bool`, `ChangeDetails` | Fired when the open state changes. |
 
 ### rx.ui.context_menu.sub_trigger
 
@@ -277,7 +277,7 @@ The component that contains the checkbox.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_change` | `bool` | Fired when the checkbox is checked or unchecked. |
+| `on_change` | `bool`, `ChangeDetails` | Fired when the checkbox is checked or unchecked. |
 
 Styling hooks:
 
@@ -317,7 +317,7 @@ The component that contains context menu radio items.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_change` | `str` | Fired when the value of the radio group changes. |
+| `on_change` | `str`, `ChangeDetails` | Fired when the value of the radio group changes. |
 
 ### rx.ui.context_menu.radio
 
@@ -325,7 +325,7 @@ The component that contains context menu radio items.
 
 - Renders: `<div>`.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → `<div>`.
-- Also takes `as_child`, the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
+- Also takes the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
 
 | Prop | Type | Description |
 | --- | --- | --- |
@@ -334,16 +334,14 @@ The component that contains context menu radio items.
 | `spacing` | `"0" \| "1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"` | The gap between the items of the radio group. |
 | `size` | `"1" \| "2" \| "3"` | The size of the radio group. |
 | `variant` | `"classic" \| "surface" \| "soft"` | The variant of the radio group |
-| `color_scheme` | `AccentColor` | Override theme color for Dropdown Menu Content |
+| `color_scheme` | `AccentColor` | Override theme color for the menu |
 | `high_contrast` | `bool` | Whether to render the radio group with higher contrast color against background |
 | `value` | `str` | The unique value of the item. |
 | `default_value` | `str` | The initial value of checked radio item. Should be used in conjunction with on_change. |
 | `disabled` | `bool` | When true, prevents the user from interacting with the item. |
 | `name` | `str` | The name of the group. Submitted with its owning form as part of a name/value pair. |
 | `required` | `bool` | Whether the radio group is required |
-| `text_value` | `str` | Optional text used for typeahead purposes. By default the typeahead behavior will use the .textContent of the item. Use this when the content is complex, or you have non-textual content inside. |
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_select` | nothing | Event handler called when the user selects an item (via mouse or keyboard). Calling event.preventDefault in this handler will prevent the context menu from closing when selecting that item. |
 | `on_change` | `str` | Fired when the value of the radio group changes. |

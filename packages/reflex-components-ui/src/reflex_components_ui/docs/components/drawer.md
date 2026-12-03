@@ -41,7 +41,7 @@ rx.ui.drawer.root(
 | `rx.ui.drawer` | no element: UI SDK's `Drawer` holds the state of its parts |   |
 | `rx.ui.drawer.root` | no element: UI SDK's `Drawer` holds the state of its parts |   |
 | `rx.ui.drawer.trigger` | UI SDK's `DrawerTrigger` `[data-slot="drawer-trigger"]` |   |
-| `rx.ui.drawer.portal` | no element of its own: what it holds renders |   |
+| `rx.ui.drawer.portal` | no element: what it is given reaches none |   |
 | `rx.ui.drawer.content` | UI SDK's `DrawerContent` `[data-slot="drawer-content"]` |   |
 | `rx.ui.drawer.overlay` | UI SDK's `DrawerBackdrop` `[data-slot="drawer-backdrop"]` |   |
 | `rx.ui.drawer.close` | UI SDK's `DrawerClose` `[data-slot="drawer-close"]` |   |
@@ -55,7 +55,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_open_change` | `rx.ui.drawer`, `rx.ui.drawer.root` | `bool` | Fires when the drawer is opened or closed. |
+| `on_open_change` | `rx.ui.drawer`, `rx.ui.drawer.root` | `bool`, `ChangeDetails` | Fires when the drawer is opened or closed. |
 | `on_animation_end` | `rx.ui.drawer`, `rx.ui.drawer.root` | `bool` | Gets triggered after the open or close animation ends, it receives an open argument with the open state of the drawer by the time the function was triggered. |
 | `on_open_auto_focus` | `rx.ui.drawer.content` | nothing | Fired when the drawer content is opened. |
 | `on_close_auto_focus` | `rx.ui.drawer.content` | nothing | Fired when the drawer content is closed. |
@@ -90,7 +90,7 @@ The Root component of a Drawer, contains all parts of a drawer.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_open_change` | `bool` | Fires when the drawer is opened or closed. |
+| `on_open_change` | `bool`, `ChangeDetails` | Fires when the drawer is opened or closed. |
 | `on_animation_end` | `bool` | Gets triggered after the open or close animation ends, it receives an open argument with the open state of the drawer by the time the function was triggered. |
 
 ### rx.ui.drawer.root
@@ -118,7 +118,7 @@ The Root component of a Drawer, contains all parts of a drawer.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_open_change` | `bool` | Fires when the drawer is opened or closed. |
+| `on_open_change` | `bool`, `ChangeDetails` | Fires when the drawer is opened or closed. |
 | `on_animation_end` | `bool` | Gets triggered after the open or close animation ends, it receives an open argument with the open state of the drawer by the time the function was triggered. |
 
 ### rx.ui.drawer.trigger
@@ -140,7 +140,7 @@ Styling hooks:
 
 Portals your drawer into the body.
 
-- Renders: no element of its own: what it holds renders.
+- Renders: no element: what it is given reaches none.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → dropped: no element of the page gets them.
 - Also takes `as_child`.
 

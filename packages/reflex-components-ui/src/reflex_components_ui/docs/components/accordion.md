@@ -45,7 +45,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_value_change` | `rx.ui.accordion.root` | `str \| list[str]` | Fired when the opened the accordions changes. |
+| `on_value_change` | `rx.ui.accordion.root` | `str \| list[str]`, `ChangeDetails` | Fired when the opened the accordions changes. |
 
 ## API Reference
 
@@ -74,7 +74,7 @@ An accordion component.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_value_change` | `str \| list[str]` | Fired when the opened the accordions changes. |
+| `on_value_change` | `str \| list[str]`, `ChangeDetails` | Fired when the opened the accordions changes. |
 
 Styling hooks:
 

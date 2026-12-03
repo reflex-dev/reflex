@@ -61,22 +61,64 @@ between components. The common ones:
 | `rx.ui.input`, `rx.ui.text_area`            | `on_change`       | `str`, on every keystroke          |
 | `rx.ui.input`, `rx.ui.text_area`            | `on_blur`         | `str`, when focus leaves          |
 | `rx.ui.input`, `rx.ui.text_area`            | `on_key_down`     | `str` (the key), `KeyInputInfo`   |
-| `rx.ui.select`, `rx.ui.select.root`         | `on_change`       | `str`                             |
+| `rx.ui.select`, `rx.ui.select.root`         | `on_change`       | `str`, `ChangeDetails`            |
 | `rx.ui.radio_group`, `.root`                | `on_change`       | `str`                             |
 | `rx.ui.segmented_control.root`              | `on_change`       | `str`                             |
-| `rx.ui.tabs`, `rx.ui.tabs.root`             | `on_change`       | `str`                             |
-| `rx.ui.slider`                              | `on_change`, `on_value_commit` | `list[float]`        |
+| `rx.ui.tabs`, `rx.ui.tabs.root`             | `on_change`       | `str`, `ChangeDetails`            |
+| `rx.ui.slider`                              | `on_change`, `on_value_commit` | `list[float]`, `ChangeDetails` |
 | `rx.ui.checkbox_group.root`                 | `on_value_change` | `list[str]`                       |
 | `rx.ui.checkbox_cards.root`                 | `on_value_change` | `list[str]`                       |
 | `rx.ui.radio_cards.root`                    | `on_value_change` | `str`                             |
-| `rx.ui.accordion.root`                      | `on_value_change` | `str \| list[str]`               |
-| `rx.ui.dialog`, `.popover`, `.dropdown_menu`, `.select`, `.tooltip`, `.hover_card` roots | `on_open_change` | `bool` |
+| `rx.ui.accordion.root`                      | `on_value_change` | `str \| list[str]`, `ChangeDetails` |
+| `rx.ui.dialog`, `.popover`, `.dropdown_menu`, `.select`, `.tooltip`, `.hover_card` roots | `on_open_change` | `bool`, `ChangeDetails` |
 | `rx.ui.dropdown_menu.item`, `rx.ui.context_menu.item` | `on_select` | nothing                       |
 | `rx.ui.form`                                | `on_submit`       | `dict[str, Any]`: each named control's value |
 | `rx.ui.button` and every element            | `on_click`        | nothing                           |
 
 The page is the source of truth for the installed version: read it when the
 component isn't here.
+
+## The details of a change
+
+Where a page's "Handler receives" ends in `ChangeDetails` (the select, slider,
+tabs and accordion, a menu's checkbox item, and the popups' `on_open_change`),
+the handler may take the details of the change as a second argument, or leave
+them out:
+
+```python
+class Billing(rx.State):
+    plan: str = "free"
+    changed_by_agent: bool = False
+
+    @rx.event
+    def set_plan(self, value: str, details: rx.ui.ChangeDetails):
+        self.plan = value
+        self.changed_by_agent = details["source"] == "agent"
+
+
+rx.ui.select(
+    ["free", "pro", "team"],
+    value=Billing.plan,
+    on_change=Billing.set_plan,
+    aria_label="Plan",
+)
+```
+
+`details["reason"]` says what asked for the change, such as `"item-press"` or
+`"escape-key"`. `details["source"]` says what it came from: `"keyboard"`,
+`"mouse"`, `"touch"`, `"pen"`, `"virtual"`, `"programmatic"`, or `"agent"`.
+
+## Agents in the page
+
+`rx.plugins.UIPlugin(agent=True)` in `rxconfig.py` turns on UI SDK's agent
+bridge: an agent running in the browser can then read the UI SDK components
+of the page and act on them through `window.reflexUIAgent`, or over WebMCP
+with `rx.ui.Agent(webmcp=True)`. Its steps go through the same handlers as a
+person's, with `details["source"] == "agent"`. Mark a part that needs a person
+with `data_agent_confirm="..."`, hide one with `data_agent_hidden=True`, and
+redact a value with `data_agent_secret=True`, on a part that renders an
+element. The Agents page of the rx.ui docs (`/docs/rx-ui/agents/`) has the
+rest. Only build it in when the person asks for it.
 
 ## Handlers
 

@@ -37,8 +37,8 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_change` | `rx.ui.slider` | `list[float]` | Fired when the value of the slider changes. |
-| `on_value_commit` | `rx.ui.slider` | `list[float]` | Fired when a thumb is released after being dragged. |
+| `on_change` | `rx.ui.slider` | `list[float]`, `ChangeDetails` | Fired when the value of the slider changes. |
+| `on_value_commit` | `rx.ui.slider` | `list[float]`, `ChangeDetails` | Fired when a thumb is released after being dragged. |
 
 ## API Reference
 
@@ -69,8 +69,8 @@ Provides user selection from a range of values.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_change` | `list[float]` | Fired when the value of the slider changes. |
-| `on_value_commit` | `list[float]` | Fired when a thumb is released after being dragged. |
+| `on_change` | `list[float]`, `ChangeDetails` | Fired when the value of the slider changes. |
+| `on_value_commit` | `list[float]`, `ChangeDetails` | Fired when a thumb is released after being dragged. |
 
 Styling hooks:
 

@@ -17,8 +17,8 @@ from reflex.components.component import Component
 from reflex.components.radix.primitives.base import RadixPrimitiveComponent
 from reflex.components.radix.themes.base import RadixThemesComponent
 from reflex_components_core.el.elements.base import BaseHTML
-from reflex_components_ui.agent_docs import events_markdown
-from reflex_components_ui.reference import (
+from reflex_components_ui._agent_docs import events_markdown
+from reflex_components_ui._reference import (
     EventReference,
     PartReference,
     PropReference,

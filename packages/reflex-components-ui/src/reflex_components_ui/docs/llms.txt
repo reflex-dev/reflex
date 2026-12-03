@@ -32,8 +32,15 @@ into `.claude/skills/rx-ui`.
   gets the arguments the page lists under "Handler receives", or fewer. The
   event that reports a new value is named after the `rx` component each one
   mirrors, so the name differs between components:
-  - `on_change`: `rx.ui.checkbox`, `rx.ui.color_mode`, `rx.ui.context_menu`, `rx.ui.radio_group`, `rx.ui.segmented_control`, `rx.ui.select`, `rx.ui.slider`, `rx.ui.switch`, `rx.ui.tabs`, `rx.ui.text_area`, `rx.ui.text_field`.
+  - `on_change`: `rx.ui.checkbox`, `rx.ui.context_menu`, `rx.ui.radio_group`, `rx.ui.segmented_control`, `rx.ui.select`, `rx.ui.slider`, `rx.ui.switch`, `rx.ui.tabs`, `rx.ui.text_area`, `rx.ui.text_field`.
   - `on_value_change`: `rx.ui.accordion`, `rx.ui.checkbox_cards`, `rx.ui.checkbox_group`, `rx.ui.radio_cards`.
+- **Details of a change.** Where "Handler receives" ends in `ChangeDetails`,
+  the handler may take it as a second argument,
+  `def set_plan(self, value: str, details: rx.ui.ChangeDetails)`, or leave it
+  out. It is a dict: `reason` says what asked for the change, such as
+  `"item-press"`; `source` what it came from, `"agent"` for a step of the agent
+  bridge that `rx.plugins.UIPlugin(agent=True)` turns on
+  (https://reflex.dev/docs/rx-ui/agents/).
 - **Controlled or not.** `default_value`/`default_checked`/`default_open` set
   the starting state; `value`/`checked`/`open` bound to a state var, with the
   matching event to update it, control it.
@@ -41,15 +48,15 @@ into `.claude/skills/rx-ui`.
   DOM events it is given, such as `aria_label`, `style` and `on_click`: pass
   them to the part that renders the control, such as the trigger. Each page
   says where each one lands. These render no element:
-  `rx.ui.alert_dialog.root`, `rx.ui.alert_dialog.content`, `rx.ui.color_mode.icon`, `rx.ui.context_menu.root`, `rx.ui.context_menu.sub`, `rx.ui.dialog`, `rx.ui.dialog.root`, `rx.ui.dialog.content`, `rx.ui.dropdown_menu.root`, `rx.ui.dropdown_menu.sub`, `rx.ui.drawer`, `rx.ui.drawer.root`, `rx.ui.drawer.portal`, `rx.ui.hover_card`, `rx.ui.hover_card.root`, `rx.ui.popover.root`, `rx.ui.select`, `rx.ui.select.root`, `rx.ui.tooltip`.
+  `rx.ui.alert_dialog.root`, `rx.ui.color_mode.icon`, `rx.ui.context_menu.root`, `rx.ui.context_menu.sub`, `rx.ui.dialog`, `rx.ui.dialog.root`, `rx.ui.dropdown_menu.root`, `rx.ui.dropdown_menu.sub`, `rx.ui.drawer`, `rx.ui.drawer.root`, `rx.ui.drawer.portal`, `rx.ui.hover_card`, `rx.ui.hover_card.root`, `rx.ui.popover.root`, `rx.ui.select.root`.
 - **Styling.** Use `size`, `variant`, `color_scheme`, `radius` and
   `high_contrast` first. Then keyword styles or `style={...}` with the tokens
   of `rx.ui.tokens`. Select a state with a condition key, such as
   `"[data-open]"` or `":hover"`, on the part that has it.
-- **Breakpoints.** A prop given per breakpoint (`size=rx.breakpoints(...)`)
-  uses Radix's widths: 520, 768, 1024, 1280 and 1640px. A style value given
-  per breakpoint (`style={"padding": rx.breakpoints(...)}`) uses the app's:
-  30em, 48em, 62em, 80em and 96em.
+- **Breakpoints.** A prop given per breakpoint, such as
+  `size=rx.breakpoints(...)`, uses the widths of Radix Themes:
+  520px, 768px, 1024px, 1280px and 1640px. A style value given per breakpoint, such as
+  `style={"padding": rx.breakpoints(...)}`, uses the app's: 30em, 48em, 62em, 80em and 96em.
 - **Colors.** `AccentColor` in a type is one of "tomato", "red", "ruby", "crimson", "pink", "plum", "purple", "violet", "iris", "indigo", "blue", "cyan", "teal", "jade", "green", "grass", "brown", "orange", "sky", "mint", "lime", "yellow", "amber", "gold", "bronze", "gray".
   `rx.ui.tokens.accent` and `rx.ui.tokens.gray` are defined everywhere. A
   scale by name, `rx.ui.tokens.scale("ruby")` or `rx.color("ruby", 9)`, is
@@ -112,7 +119,7 @@ into `.claude/skills/rx-ui`.
 - [rx.ui.vstack](./components/vstack.md): A vertical stack component. `rx.ui.vstack`.
 - [rx.ui.theme](./components/theme.md): A block whose content follows a theme of its own. `rx.ui.theme`.
 - [rx.ui.blockquote](./components/blockquote.md): A block level extended quotation. `rx.ui.blockquote`.
-- [rx.ui.code](./components/code.md): A block level extended quotation. `rx.ui.code`.
-- [rx.ui.heading](./components/heading.md): A foundational text primitive based on the <span> element. `rx.ui.heading`.
+- [rx.ui.code](./components/code.md): Marks inline code, such as a name or a short command. `rx.ui.code`.
+- [rx.ui.heading](./components/heading.md): A heading: an ``h1``, or the level ``as_`` names. `rx.ui.heading`.
 - [rx.ui.link](./components/link.md): A semantic element for navigation between pages. `rx.ui.link`.
-- [rx.ui.text](./components/text.md): A foundational text primitive based on the <span> element. `rx.ui.text` and 5 parts.
+- [rx.ui.text](./components/text.md): A foundational text primitive: a ``p``, or the element ``as_`` names. `rx.ui.text` and 5 parts.

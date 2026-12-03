@@ -13,8 +13,8 @@ under Events: read it rather than guess.
 
 ## A part that renders no element drops what you give it
 
-The root of a select, dialog, alert dialog, drawer, popover, menu, hover card
-and tooltip holds state and renders no element. `aria_label`, `class_name`,
+The root of a select, dialog, alert dialog, drawer, popover, menu and hover
+card holds state and renders no element. `aria_label`, `class_name`,
 `style`, `custom_attrs` and DOM events such as `on_click` given to it reach
 no element.
 

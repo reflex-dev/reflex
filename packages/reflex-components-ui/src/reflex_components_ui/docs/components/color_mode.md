@@ -20,17 +20,9 @@ rx.ui.flex(
 
 | Call | Renders | Goes inside |
 | --- | --- | --- |
-| `rx.ui.color_mode.icon` | no element of its own: what it holds renders |   |
+| `rx.ui.color_mode.icon` | no element: what it is given reaches none |   |
 | `rx.ui.color_mode.button` | `<button>` |   |
 | `rx.ui.color_mode.switch` | `<input>` |   |
-
-## Events
-
-A handler takes the arguments listed, or fewer: `def set_value(self, value: str)`.
-
-| Event | On | Handler receives | Fires |
-| --- | --- | --- | --- |
-| `on_change` | `rx.ui.color_mode.switch` | `bool` | Fired when the value of the switch changes |
 
 ## API Reference
 
@@ -38,12 +30,8 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 Displays the current color mode as an icon.
 
-- Renders: no element of its own: what it holds renders.
+- Renders: no element: what it is given reaches none.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → refused: passing them is an error.
-
-| Prop | Type | Description |
-| --- | --- | --- |
-| `cond` | `Any` | The cond to determine which component to render. |
 
 ### rx.ui.color_mode.button
 
@@ -88,7 +76,6 @@ Switch for toggling light / dark mode via toggle_color_mode.
 | Prop | Type | Description |
 | --- | --- | --- |
 | `default_checked` | `bool` | Whether the switch is checked by default |
-| `checked` | `bool` | Whether the switch is checked |
 | `disabled` | `bool` | If true, prevent the user from interacting with the switch |
 | `required` | `bool` | If true, the user must interact with the switch to submit the form |
 | `name` | `str` | The name of the switch (when submitting a form) |
@@ -98,10 +85,6 @@ Switch for toggling light / dark mode via toggle_color_mode.
 | `color_scheme` | `AccentColor` | Override theme color for switch |
 | `high_contrast` | `bool` | Whether to render the switch with higher contrast color against background |
 | `radius` | `"none" \| "small" \| "full"` | Override theme radius for switch: "none" \| "small" \| "full" |
-
-| Event | Handler receives | Fires |
-| --- | --- | --- |
-| `on_change` | `bool` | Fired when the value of the switch changes |
 
 Styling hooks:
 

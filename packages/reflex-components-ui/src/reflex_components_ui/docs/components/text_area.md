@@ -54,7 +54,6 @@ The input part of a TextArea, may be used by itself.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `auto_complete` | `bool` | Whether the form control should have autocomplete enabled |
 | `auto_focus` | `bool` | Automatically focuses the textarea when the page loads |
 | `auto_height` | `bool` | Automatically fit the content height to the text (use min-height with this prop) |
 | `cols` | `str \| int` | Visible width of the text control, in average character widths |

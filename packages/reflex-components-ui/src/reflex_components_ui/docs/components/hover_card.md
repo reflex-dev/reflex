@@ -46,7 +46,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_open_change` | `rx.ui.hover_card`, `rx.ui.hover_card.root` | `bool` | Fired when the open state changes. |
+| `on_open_change` | `rx.ui.hover_card`, `rx.ui.hover_card.root` | `bool`, `ChangeDetails` | Fired when the open state changes. |
 
 ## API Reference
 
@@ -66,7 +66,7 @@ For sighted users to preview content available behind a link.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_open_change` | `bool` | Fired when the open state changes. |
+| `on_open_change` | `bool`, `ChangeDetails` | Fired when the open state changes. |
 
 ### rx.ui.hover_card.root
 
@@ -84,7 +84,7 @@ For sighted users to preview content available behind a link.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_open_change` | `bool` | Fired when the open state changes. |
+| `on_open_change` | `bool`, `ChangeDetails` | Fired when the open state changes. |
 
 ### rx.ui.hover_card.trigger
 

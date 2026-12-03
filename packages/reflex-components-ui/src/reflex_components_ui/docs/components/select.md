@@ -32,7 +32,7 @@ def ui_select_example():
 
 | Call | Renders | Goes inside |
 | --- | --- | --- |
-| `rx.ui.select` | no element: UI SDK's `Select` holds the state of its parts |   |
+| `rx.ui.select` | UI SDK's `SelectTrigger` `[data-slot="select-trigger"]` |   |
 | `rx.ui.select.root` | no element: UI SDK's `Select` holds the state of its parts |   |
 | `rx.ui.select.trigger` | UI SDK's `SelectTrigger` `[data-slot="select-trigger"]` | `rx.ui.select.root` |
 | `rx.ui.select.content` | UI SDK's `SelectContent` `[data-slot="select-content"]` |   |
@@ -47,8 +47,8 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_change` | `rx.ui.select`, `rx.ui.select.root` | `str` | Fires when the user selects a different option from the dropdown. The handler receives the new value as a string. Use this with `value` to create a fully reactive select bound to state. The event also fires when the value is updated programmatically via state, so it's a reliable signal for any value change, not just user clicks. |
-| `on_open_change` | `rx.ui.select`, `rx.ui.select.root` | `bool` | Fires when the dropdown menu opens or closes. The handler receives a boolean, `True` when opening, `False` when closing. Useful for triggering analytics events, prefetching data for the dropdown options when the menu opens, or animating related UI elements (like a sidebar or tooltip) when the menu appears. |
+| `on_change` | `rx.ui.select`, `rx.ui.select.root` | `str`, `ChangeDetails` | Fires when the user selects a different option from the dropdown. The handler receives the new value as a string. Use this with `value` to create a fully reactive select bound to state. The event also fires when the value is updated programmatically via state, so it's a reliable signal for any value change, not just user clicks. |
+| `on_open_change` | `rx.ui.select`, `rx.ui.select.root` | `bool`, `ChangeDetails` | Fires when the dropdown menu opens or closes. The handler receives a boolean, `True` when opening, `False` when closing. Useful for triggering analytics events, prefetching data for the dropdown options when the menu opens, or animating related UI elements (like a sidebar or tooltip) when the menu appears. |
 | `on_close_auto_focus` | `rx.ui.select.content` | nothing | Fired when the select content is closed. |
 | `on_escape_key_down` | `rx.ui.select.content` | nothing | Fired when the escape key is pressed. |
 | `on_pointer_down_outside` | `rx.ui.select.content` | nothing | Fired when a pointer down event happens outside the select content. |
@@ -59,8 +59,9 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 High level wrapper for the Select component.
 
-- Renders: no element: UI SDK's `Select` holds the state of its parts.
+- Renders: UI SDK's `SelectTrigger` `[data-slot="select-trigger"]`.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → UI SDK's `SelectTrigger` `[data-slot="select-trigger"]`.
+- Also takes the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
 
 | Prop | Type | Description |
 | --- | --- | --- |
@@ -69,9 +70,9 @@ High level wrapper for the Select component.
 | `value` | `str` | The currently selected value of the dropdown. When set, the component reflects this value and you must update it via an `on_change` event handler. Use this when you need the selected value to drive other parts of your app, like filtering a table, updating a chart, or saving to a database. For a simpler pattern where you only need to set the initial value, use `default_value` instead. |
 | `default_open` | `bool` | Whether the dropdown menu is open when the component first renders. Defaults to `False`. Useful for guided onboarding flows, tutorial overlays, or when you want the menu visible immediately on page load to draw user attention. |
 | `open` | `bool` | Controls whether the dropdown menu is currently open. When set, you must update this prop via an `on_open_change` event handler. Use this to programmatically open or close the dropdown. For example, opening it automatically when a user clicks a related button elsewhere on the page, or closing it after a successful selection in a multi-step form. |
-| `name` | `str` | The name attribute used when the select is submitted as part of an HTML form. This becomes the key in the submitted form data. If omitted, the select's value won't be included in form submissions. See [Forms](https://reflex.dev/docs/library/forms/form) for more on integrating selects with form validation and submission. |
-| `disabled` | `bool` | When `True`, the user cannot interact with the select. The trigger appears in a muted style and clicking has no effect. Defaults to `False`. Useful for forms where a field shouldn't be editable based on other state, like a confirmation step, a permission-restricted view, or a field that's locked while data is loading. To disable individual options instead of the entire select, use the [low-level Select API](https://reflex.dev/docs/library/forms/select/low) and set `disabled` on specific `rx.select.item` components. |
-| `required` | `bool` | When `True` and the select is inside an `rx.form.root`, the form cannot be submitted until the user selects a value. Defaults to `False`. Pairs with `name` to enforce required form fields. Note: this does not affect the select's visual appearance. For visual indication that a field is required, add a label with an asterisk yourself. |
+| `name` | `str` | The name attribute used when the select is submitted as part of an HTML form. This becomes the key in the submitted form data. If omitted, the select's value won't be included in form submissions. See [Forms](https://reflex.dev/docs/library/forms/form/ui/) for more on integrating selects with form validation and submission. |
+| `disabled` | `bool` | When `True`, the user cannot interact with the select. The trigger appears in a muted style and clicking has no effect. Defaults to `False`. Useful for forms where a field shouldn't be editable based on other state, like a confirmation step, a permission-restricted view, or a field that's locked while data is loading. To disable individual options instead of the entire select, use the parts of `rx.ui.select` and set `disabled` on specific `rx.ui.select.item` components. |
+| `required` | `bool` | When `True` and the select is inside an `rx.ui.form`, the form cannot be submitted until the user selects a value. Defaults to `False`. Pairs with `name` to enforce required form fields. Note: this does not affect the select's visual appearance. For visual indication that a field is required, add a label with an asterisk yourself. |
 | `items` | `Sequence[str]` | The items of the select. |
 | `placeholder` | `str` | The text shown in the trigger button when no option has been selected. Defaults to an empty string. The placeholder is automatically hidden once `value` or `default_value` is set, so it only appears in the initial empty state. Use placeholders to guide the user toward the right choice (e.g., "Choose a country…" or "Pick a category"). |
 | `label` | `str` | The label of the select. |
@@ -84,8 +85,8 @@ High level wrapper for the Select component.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_change` | `str` | Fires when the user selects a different option from the dropdown. The handler receives the new value as a string. Use this with `value` to create a fully reactive select bound to state. The event also fires when the value is updated programmatically via state, so it's a reliable signal for any value change, not just user clicks. |
-| `on_open_change` | `bool` | Fires when the dropdown menu opens or closes. The handler receives a boolean, `True` when opening, `False` when closing. Useful for triggering analytics events, prefetching data for the dropdown options when the menu opens, or animating related UI elements (like a sidebar or tooltip) when the menu appears. |
+| `on_change` | `str`, `ChangeDetails` | Fires when the user selects a different option from the dropdown. The handler receives the new value as a string. Use this with `value` to create a fully reactive select bound to state. The event also fires when the value is updated programmatically via state, so it's a reliable signal for any value change, not just user clicks. |
+| `on_open_change` | `bool`, `ChangeDetails` | Fires when the dropdown menu opens or closes. The handler receives a boolean, `True` when opening, `False` when closing. Useful for triggering analytics events, prefetching data for the dropdown options when the menu opens, or animating related UI elements (like a sidebar or tooltip) when the menu appears. |
 
 ### rx.ui.select.root
 
@@ -101,14 +102,14 @@ Displays a list of options for the user to pick from, triggered by a button.
 | `value` | `str` | The currently selected value of the dropdown. When set, the component reflects this value and you must update it via an `on_change` event handler. Use this when you need the selected value to drive other parts of your app, like filtering a table, updating a chart, or saving to a database. For a simpler pattern where you only need to set the initial value, use `default_value` instead. |
 | `default_open` | `bool` | Whether the dropdown menu is open when the component first renders. Defaults to `False`. Useful for guided onboarding flows, tutorial overlays, or when you want the menu visible immediately on page load to draw user attention. |
 | `open` | `bool` | Controls whether the dropdown menu is currently open. When set, you must update this prop via an `on_open_change` event handler. Use this to programmatically open or close the dropdown. For example, opening it automatically when a user clicks a related button elsewhere on the page, or closing it after a successful selection in a multi-step form. |
-| `name` | `str` | The name attribute used when the select is submitted as part of an HTML form. This becomes the key in the submitted form data. If omitted, the select's value won't be included in form submissions. See [Forms](https://reflex.dev/docs/library/forms/form) for more on integrating selects with form validation and submission. |
-| `disabled` | `bool` | When `True`, the user cannot interact with the select. The trigger appears in a muted style and clicking has no effect. Defaults to `False`. Useful for forms where a field shouldn't be editable based on other state, like a confirmation step, a permission-restricted view, or a field that's locked while data is loading. To disable individual options instead of the entire select, use the [low-level Select API](https://reflex.dev/docs/library/forms/select/low) and set `disabled` on specific `rx.select.item` components. |
-| `required` | `bool` | When `True` and the select is inside an `rx.form.root`, the form cannot be submitted until the user selects a value. Defaults to `False`. Pairs with `name` to enforce required form fields. Note: this does not affect the select's visual appearance. For visual indication that a field is required, add a label with an asterisk yourself. |
+| `name` | `str` | The name attribute used when the select is submitted as part of an HTML form. This becomes the key in the submitted form data. If omitted, the select's value won't be included in form submissions. See [Forms](https://reflex.dev/docs/library/forms/form/ui/) for more on integrating selects with form validation and submission. |
+| `disabled` | `bool` | When `True`, the user cannot interact with the select. The trigger appears in a muted style and clicking has no effect. Defaults to `False`. Useful for forms where a field shouldn't be editable based on other state, like a confirmation step, a permission-restricted view, or a field that's locked while data is loading. To disable individual options instead of the entire select, use the parts of `rx.ui.select` and set `disabled` on specific `rx.ui.select.item` components. |
+| `required` | `bool` | When `True` and the select is inside an `rx.ui.form`, the form cannot be submitted until the user selects a value. Defaults to `False`. Pairs with `name` to enforce required form fields. Note: this does not affect the select's visual appearance. For visual indication that a field is required, add a label with an asterisk yourself. |
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_change` | `str` | Fires when the user selects a different option from the dropdown. The handler receives the new value as a string. Use this with `value` to create a fully reactive select bound to state. The event also fires when the value is updated programmatically via state, so it's a reliable signal for any value change, not just user clicks. |
-| `on_open_change` | `bool` | Fires when the dropdown menu opens or closes. The handler receives a boolean, `True` when opening, `False` when closing. Useful for triggering analytics events, prefetching data for the dropdown options when the menu opens, or animating related UI elements (like a sidebar or tooltip) when the menu appears. |
+| `on_change` | `str`, `ChangeDetails` | Fires when the user selects a different option from the dropdown. The handler receives the new value as a string. Use this with `value` to create a fully reactive select bound to state. The event also fires when the value is updated programmatically via state, so it's a reliable signal for any value change, not just user clicks. |
+| `on_open_change` | `bool`, `ChangeDetails` | Fires when the dropdown menu opens or closes. The handler receives a boolean, `True` when opening, `False` when closing. Useful for triggering analytics events, prefetching data for the dropdown options when the menu opens, or animating related UI elements (like a sidebar or tooltip) when the menu appears. |
 
 ### rx.ui.select.trigger
 
@@ -121,10 +122,10 @@ The button that toggles the select.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `variant` | `"classic" \| "surface" \| "soft" \| "ghost"` | The visual style of the trigger. Same options and behavior as the `variant` prop on `rx.select.root`. Setting it here allows different visual styles between the trigger and content when composing custom selects. |
+| `variant` | `"classic" \| "surface" \| "soft" \| "ghost"` | The visual style of the trigger. Same options and behavior as the `variant` prop on `rx.ui.select.root`. Setting it here allows different visual styles between the trigger and content when composing custom selects. |
 | `color_scheme` | `AccentColor` | The text color of the trigger label. Accepts any Reflex color token. Use to make the trigger text stand out. For example, a red trigger color for an error state, or muted gray for a placeholder-like appearance. |
-| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | The border radius of the trigger. Same behavior as the `radius` prop on `rx.select.root`, but scoped to just the trigger button when using the low-level API. |
-| `placeholder` | `str` | The text displayed in the trigger button when no option is selected. Same behavior as the `placeholder` prop on `rx.select.root`, but set on the trigger directly in the low-level API. Hidden automatically once a value is selected. |
+| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | The border radius of the trigger. Same behavior as the `radius` prop on `rx.ui.select.root`, but scoped to just the trigger button when composing the parts. |
+| `placeholder` | `str` | The text displayed in the trigger button when no option is selected. Same behavior as the `placeholder` prop on `rx.ui.select.root`, but set on the trigger directly when composing the parts. Hidden automatically once a value is selected. |
 
 Styling hooks:
 
@@ -150,7 +151,7 @@ The component that pops out when the select is open.
 | `variant` | `"solid" \| "soft"` | The visual style of the dropdown menu surface. Defaults to `"solid"`. Use `"soft"` for a more subtle, translucent menu background. Particularly effective on colored or image backgrounds. |
 | `color_scheme` | `AccentColor` | Overrides the theme's accent color for the dropdown menu specifically. Affects the highlight color when hovering or arrow-key-navigating through items. Can differ from the trigger's `color_scheme` for stylistic effect. |
 | `high_contrast` | `bool` | When `True`, increases the contrast inside the dropdown menu. Particularly useful when the menu opens over a busy background. Defaults to `False`. |
-| `position` | `"item-aligned" \| "popper"` | Controls how the dropdown menu positions itself relative to the trigger. Same behavior as `position` on `rx.select.root`. Defaults to `"item-aligned"`. Set to `"popper"` when placing the select inside a Drawer, Dialog, or Popover. |
+| `position` | `"item-aligned" \| "popper"` | Controls how the dropdown menu positions itself relative to the trigger. Same behavior as `position` on `rx.ui.select.root`. Defaults to `"item-aligned"`. Set to `"popper"` when placing the select inside a Drawer, Dialog, or Popover. |
 | `side` | `"top" \| "right" \| "bottom" \| "left"` | Which side of the trigger the dropdown should appear on when using `position="popper"`. Defaults to `"bottom"`. Useful when the trigger is near the bottom of the viewport and the default placement would cause the menu to be clipped. |
 | `side_offset` | `int` | The distance in pixels between the trigger and the dropdown menu when `position="popper"`. Defaults to `0`. Increase for visual separation between the trigger and menu. |
 | `align` | `"start" \| "center" \| "end"` | Horizontal alignment of the dropdown menu relative to the trigger when `position="popper"`. Defaults to `"start"`. Use `"end"` for right-aligned dropdowns in RTL layouts or when the trigger is on the right side of a container. |
@@ -196,7 +197,7 @@ The component that contains the select items.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `value` | `str` | The value associated with this option. Required. When this item is selected, the select's `on_change` handler receives this value. The display label is set via the item's children. Separating value from label is the main reason to use the low-level Select API instead of the high-level `rx.select`. |
+| `value` | `str` | The value associated with this option. Required. When this item is selected, the select's `on_change` handler receives this value. The display label is set via the item's children. Separating value from label is the main reason to compose the parts of a select instead of calling `rx.ui.select`. |
 | `disabled` | `bool` | When `True`, this specific item cannot be selected. It appears muted and clicking does nothing. Defaults to `False`. Useful for showing options that exist conceptually but aren't currently available (e.g., out-of-stock products, locked features behind a paywall, or options requiring elevated permissions). |
 
 Styling hooks:

@@ -48,7 +48,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_change` | `rx.ui.tabs`, `rx.ui.tabs.root` | `str` | Fired when the value of the tabs changes. |
+| `on_change` | `rx.ui.tabs`, `rx.ui.tabs.root` | `str`, `ChangeDetails` | Fired when the value of the tabs changes. |
 
 ## API Reference
 
@@ -69,7 +69,7 @@ Set of content sections to be displayed one at a time.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_change` | `str` | Fired when the value of the tabs changes. |
+| `on_change` | `str`, `ChangeDetails` | Fired when the value of the tabs changes. |
 
 Styling hooks:
 
@@ -94,7 +94,7 @@ Set of content sections to be displayed one at a time.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_change` | `str` | Fired when the value of the tabs changes. |
+| `on_change` | `str`, `ChangeDetails` | Fired when the value of the tabs changes. |
 
 Styling hooks:
 

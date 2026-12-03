@@ -39,11 +39,11 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_focus` | `rx.ui.text_field` | `str` | Fired when the textarea is focused. |
-| `on_blur` | `rx.ui.text_field` | `str` | Fired when the textarea is blurred. |
+| `on_focus` | `rx.ui.text_field` | `str` | Fired when the input is focused. |
+| `on_blur` | `rx.ui.text_field` | `str` | Fired when the input is blurred. |
 | `on_key_down` | `rx.ui.text_field` | `str`, `KeyInputInfo` | Fired when a key is pressed down. |
 | `on_key_up` | `rx.ui.text_field` | `str`, `KeyInputInfo` | Fired when a key is released. |
-| `on_change` | `rx.ui.text_field` | `str` | Fired when the value of the textarea changes. |
+| `on_change` | `rx.ui.text_field` | `str` | Fired when the value of the input changes. |
 
 ## API Reference
 
@@ -94,11 +94,11 @@ Captures user input with an optional slot for buttons and icons.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_focus` | `str` | Fired when the textarea is focused. |
-| `on_blur` | `str` | Fired when the textarea is blurred. |
+| `on_focus` | `str` | Fired when the input is focused. |
+| `on_blur` | `str` | Fired when the input is blurred. |
 | `on_key_down` | `str`, `KeyInputInfo` | Fired when a key is pressed down. |
 | `on_key_up` | `str`, `KeyInputInfo` | Fired when a key is released. |
-| `on_change` | `str` | Fired when the value of the textarea changes. |
+| `on_change` | `str` | Fired when the value of the input changes. |
 
 Styling hooks:
 

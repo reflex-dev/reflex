@@ -12,7 +12,7 @@ components take `spacing`, `align`, `justify`, `direction`, `wrap` and
 
 ```python
 rx.ui.button("Delete", color_scheme="red", variant="soft", size="2")
-rx.ui.flex(..., spacing="3", align="center", justify="between")
+rx.ui.flex(rx.ui.text("Total"), rx.ui.badge("Paid"), spacing="3", align="center", justify="between")
 ```
 
 `color_scheme` takes an accent (`AccentColor` in the page's types: "tomato",
@@ -84,9 +84,12 @@ the conditions rx.ui's own styles use. A trigger has `data-open` while its
 popup is open; an item has `data-highlighted` under the pointer or keyboard:
 
 ```python
-rx.ui.select.trigger(
-    aria_label="Plan",
-    style={"[data-open]": {"border_color": rx.ui.tokens.accent[8]}},
+rx.ui.select.root(
+    rx.ui.select.trigger(
+        aria_label="Plan",
+        style={"[data-open]": {"border_color": rx.ui.tokens.accent[8]}},
+    ),
+    rx.ui.select.content(rx.ui.select.item("Pro", value="pro")),
 )
 ```
 
