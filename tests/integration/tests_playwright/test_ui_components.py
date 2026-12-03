@@ -3779,6 +3779,15 @@ def UIComponentsApp(radix: bool = False):
         trigger="button", content="div", item="div"
     )
 
+    sdk_listbox = rx.ui.primitives.listbox.create_parts(root="div", item="div")
+    sdk_accordion = rx.ui.primitives.accordion.create_parts(
+        root="div", item="div", header="h3", trigger="button", panel="div"
+    )
+    sdk_popover = rx.ui.primitives.popover.create_parts(
+        trigger="button", content="div", title="h2", close="button"
+    )
+    sdk_tooltip = rx.ui.primitives.tooltip.create_parts(trigger="button", content="div")
+
     def sdk_primitives():
         """Render a few of UI SDK's primitives with bare parts.
 
@@ -3831,6 +3840,35 @@ def UIComponentsApp(radix: bool = False):
                 on_action=PrimitiveState.run_action,
             ),
             rx.el.span(PrimitiveState.action, id="sdk-action"),
+            sdk_listbox.root(
+                sdk_listbox.item("Red", value="red"),
+                sdk_listbox.item("Green", value="green"),
+                sdk_listbox.item("Blue", value="blue"),
+                aria_label="Colors",
+                default_value="green",
+            ),
+            sdk_accordion.root(
+                *[
+                    sdk_accordion.item(
+                        sdk_accordion.header(sdk_accordion.trigger(title)),
+                        sdk_accordion.panel(f"About {title}"),
+                        value=title.lower(),
+                    )
+                    for title in ("Shipping", "Returns")
+                ],
+            ),
+            sdk_popover.root(
+                sdk_popover.trigger("Filters"),
+                sdk_popover.content(
+                    sdk_popover.title("Filter by"),
+                    sdk_popover.close("Apply"),
+                ),
+            ),
+            sdk_tooltip.root(
+                sdk_tooltip.trigger("Save"),
+                sdk_tooltip.content("Save the draft"),
+                delay=0,
+            ),
             id="sdk-primitives",
         )
 
@@ -5287,6 +5325,58 @@ def test_ui_sdks_primitives_render_with_parts_of_the_apps_own(
     page.get_by_role("menuitem", name="Paste").click()
     expect(page.locator("#sdk-action")).to_have_text("paste")
     expect(page.get_by_role("menu")).to_have_count(0)
+
+
+def test_more_of_ui_sdks_primitives_render_with_parts_of_the_apps_own(
+    ui_app: AppHarness, page: Page
+):
+    """UI SDK's listbox, accordion, popover and tooltip, given bare parts.
+
+    Their selection, disclosure and popups are the primitives' own.
+    """
+    _goto_primitives(ui_app, page)
+    colors = page.get_by_role("listbox", name="Colors")
+    expect(colors.get_by_role("option", name="Green")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    colors.get_by_role("option", name="Blue").click()
+    expect(colors.get_by_role("option", name="Blue")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(colors.get_by_role("option", name="Green")).to_have_attribute(
+        "aria-selected", "false"
+    )
+    page.keyboard.press("ArrowUp")
+    expect(colors.get_by_role("option", name="Green")).to_be_focused()
+
+    shipping = page.get_by_role("button", name="Shipping")
+    expect(shipping).to_have_attribute("aria-expanded", "false")
+    shipping.click()
+    expect(shipping).to_have_attribute("aria-expanded", "true")
+    expect(page.get_by_text("About Shipping")).to_be_visible()
+    # UI SDK's accordion leaves the arrow keys alone, as the APG now does:
+    # Tab reaches the next trigger, and Enter opens it.
+    page.keyboard.press("ArrowDown")
+    expect(shipping).to_be_focused()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("button", name="Returns")).to_have_attribute(
+        "aria-expanded", "true"
+    )
+
+    filters = page.get_by_role("button", name="Filters")
+    filters.click()
+    expect(page.get_by_role("dialog", name="Filter by")).to_be_visible()
+    expect(filters).to_have_attribute("aria-expanded", "true")
+    page.get_by_role("button", name="Apply").click()
+    expect(page.get_by_role("dialog", name="Filter by")).to_have_count(0)
+    expect(filters).to_have_attribute("aria-expanded", "false")
+
+    page.get_by_role("button", name="Save").hover()
+    expect(page.get_by_role("tooltip")).to_have_text("Save the draft")
+    expect(page.get_by_role("button", name="Save")).to_have_accessible_description(
+        "Save the draft"
+    )
 
 
 def _goto_controls(harness: AppHarness, page: Page) -> None:

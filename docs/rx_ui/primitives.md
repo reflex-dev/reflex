@@ -201,6 +201,25 @@ handler that saves on `on_value_commit` saves a wheel step on its change.
   the look of a slider's until you style their background, border and radius,
   and its root the slider's width. Your styles win; what you leave unset is
   UI SDK's.
+- **`createParts` renders what each slot is on its own.** Some of UI SDK's
+  own components write a part by hand, and those can't be made with
+  `create_parts`, in JavaScript or here:
+  - Parts that repeat are told apart by their `id` or `value`, which
+    `createParts` passes only where the slot takes one. A slider's thumbs
+    take an `index`, so a slider of parts has one thumb, as the knob does:
+    a range takes `rx.ui.slider`.
+  - `createParts` makes its root the instance. A radio group's radios are its
+    `root` slot, with the group a slot of its own, so it takes
+    `rx.ui.radio_group`.
+  - A popover's or a tooltip's content stays where it is in the page, not in
+    the portal UI SDK's components move it to: an element around it that
+    clips its overflow clips the content too.
+- **A primitive without a root slot**, such as a dialog, a menu or a popover,
+  has a root all the same: it renders no element, takes the options, and
+  shares the instance with the parts inside.
+- **An action runs, it doesn't report a change**: an option of that kind, such
+  as a menu's `on_action`, sends its handler the value alone, as the item's
+  value, without the details of a change.
 
 ## A Primitive of Your Own
 
