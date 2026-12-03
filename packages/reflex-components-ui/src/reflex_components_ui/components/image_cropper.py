@@ -20,7 +20,7 @@ from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import LiteralVar, Var, VarData
 from reflex_components_core.core.breakpoints import Responsive
 
-from reflex_components_ui.components._group import literal
+from reflex_components_ui.components._group import choose, literal
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.constants import UI_SDK_CORE
 from reflex_components_ui.event import with_details
@@ -307,8 +307,10 @@ class ImageCropperFlip(ImageCropperButton):
         Returns:
             The button.
         """
-        if not children and literal(props.get("direction")) == "vertical":
-            children = ("Flip vertically",)
+        if not children:
+            # Bound to state, the label follows the direction in the browser.
+            vertical = literal(props.get("direction")) == "vertical"
+            children = (choose(vertical, "Flip vertically", cls._text),)
         return super().create(*children, **props)
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:

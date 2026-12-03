@@ -207,7 +207,7 @@ def test_install_skill_refuses_a_relative_directory_outside_the_project(
     """A relative --dest is under the project: one that leaves it is refused."""
     assert agents.main(["install-skill", "--dest", "../skills"]) == 1
     assert capsys.readouterr().err == (
-        f"../skills is outside the project ({project.resolve()}). Give an "
+        f"{Path('../skills')} is outside the project ({project.resolve()}). Give an "
         "absolute --dest to install the skill there.\n"
     )
     assert not (project.parent / "skills").exists()

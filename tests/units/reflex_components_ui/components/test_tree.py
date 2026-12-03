@@ -45,8 +45,8 @@ ITEM = "className:sx_fe4b01f5a3_c"
 LABEL = "className:sx_11101172bb_c"
 
 # The keys of the items of a Var, from the bytecode of their render function.
-ITEM_KEY = "index_ab6f373d36fdb3acfeb1f105e97bc6ad"
-CHILD_KEY = "index_b80887881ce7481e03b06d777ba007a7"
+ITEM_KEY = "item_index_rx_state_"
+CHILD_KEY = "child_index_rx_state_"
 
 
 def _handler(name: str, payload: str, args: str) -> str:

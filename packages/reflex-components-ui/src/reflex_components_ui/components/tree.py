@@ -417,7 +417,7 @@ def _var_branch(item: ObjectVar, checkable: bool, depth: int) -> Component:
                     TreeGroup.create(
                         foreach(
                             children,
-                            lambda child: _var_branch(
+                            lambda child, child_index: _var_branch(
                                 child.to(ObjectVar), checkable, depth - 1
                             ),
                         )
@@ -463,7 +463,9 @@ class HighLevelTree(TreeRoot):
             rows = [
                 foreach(
                     items.to(list[dict[str, Any]]),
-                    lambda item: _var_branch(item.to(ObjectVar), checkable, depth),
+                    lambda item, item_index: _var_branch(
+                        item.to(ObjectVar), checkable, depth
+                    ),
                 )
             ]
         else:

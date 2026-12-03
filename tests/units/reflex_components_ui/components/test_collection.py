@@ -1,5 +1,6 @@
 """Tests for reflex_components_ui.components._collection."""
 
+from reflex_base.plugins import get_plugin
 from reflex_components_ui.components._collection import item_props
 from reflex_components_ui.plugin import UIPlugin
 
@@ -63,3 +64,12 @@ def test_what_a_part_renders_by_default_is_rendered_once(ui_plugin: UIPlugin):
     first, second = rx.ui.combobox.item_text(), rx.ui.combobox.item_text()
     assert first._rendered is second._rendered  # pyright: ignore[reportAttributeAccessIssue]
     assert tree(first.render()) == tree(second.render())
+
+
+def test_parts_render_their_state_only_when_they_render():
+    """A part renders what its state shows when the page renders, not when it is created, before any app is configured."""
+    assert get_plugin(UIPlugin) is None
+    rx.ui.combobox(["a"], multiple=True)
+    rx.ui.autocomplete(["a"])
+    rx.ui.command([{"value": "a", "shortcut": "mod+a"}])
+    rx.ui.combobox(rx.ui.async_options("/api/fruits"))

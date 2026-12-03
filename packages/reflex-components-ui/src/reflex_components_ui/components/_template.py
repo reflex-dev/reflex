@@ -23,8 +23,11 @@ from reflex_components_core.base.bare import Bare
 from reflex_components_ui.components._sdk import SDKPart
 from reflex_components_ui.style import StyleError
 
-# A string of JavaScript, in any of its quotes.
-_STRINGS = re.compile(r"""(["'`])(?:\\.|(?!\1).)*\1""", re.DOTALL)
+# A string of JavaScript, in any of its quotes. An escape and a character are
+# told apart by the backslash, so an unclosed quote is scanned once.
+_STRINGS = re.compile(
+    r""""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`""", re.DOTALL
+)
 
 
 def argument(name: str) -> str:
