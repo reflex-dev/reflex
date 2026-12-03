@@ -24,7 +24,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_value_change` | `rx.ui.time_input`, `rx.ui.time_input.root` | `~SegmentedArg`, `ChangeDetails` | Fires once every segment holds something, with the ISO value, and again with None when one is emptied; and the reason (`"input-change"`, `"step-key"`, `"paste"`, `"reset"`, `"restore"`). |
+| `on_value_change` | `rx.ui.time_input`, `rx.ui.time_input.root` | `str \| date \| time`, `ChangeDetails` | Fires once every segment holds something, with the ISO value, and again with None when one is emptied; and the reason (`"input-change"`, `"step-key"`, `"paste"`, `"reset"`, `"restore"`). |
 
 ## API Reference
 
@@ -58,7 +58,7 @@ A time of day typed one part at a time, on the clock of the locale.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_value_change` | `~SegmentedArg`, `ChangeDetails` | Fires once every segment holds something, with the ISO value, and again with None when one is emptied; and the reason (`"input-change"`, `"step-key"`, `"paste"`, `"reset"`, `"restore"`). |
+| `on_value_change` | `str \| date \| time`, `ChangeDetails` | Fires once every segment holds something, with the ISO value, and again with None when one is emptied; and the reason (`"input-change"`, `"step-key"`, `"paste"`, `"reset"`, `"restore"`). |
 
 Styling hooks:
 
@@ -100,7 +100,7 @@ A time of day typed one part at a time, on the clock of the locale.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_value_change` | `~SegmentedArg`, `ChangeDetails` | Fires once every segment holds something, with the ISO value, and again with None when one is emptied; and the reason (`"input-change"`, `"step-key"`, `"paste"`, `"reset"`, `"restore"`). |
+| `on_value_change` | `str \| date \| time`, `ChangeDetails` | Fires once every segment holds something, with the ISO value, and again with None when one is emptied; and the reason (`"input-change"`, `"step-key"`, `"paste"`, `"reset"`, `"restore"`). |
 
 Styling hooks:
 

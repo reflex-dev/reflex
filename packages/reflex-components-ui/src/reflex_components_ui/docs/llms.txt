@@ -48,7 +48,7 @@ into `.claude/skills/rx-ui`.
   DOM events it is given, such as `aria_label`, `style` and `on_click`: pass
   them to the part that renders the control, such as the trigger. Each page
   says where each one lands. These render no element:
-  `rx.ui.alert_dialog.root`, `rx.ui.color_mode.icon`, `rx.ui.context_menu.root`, `rx.ui.context_menu.sub`, `rx.ui.dialog`, `rx.ui.dialog.root`, `rx.ui.dropdown_menu.root`, `rx.ui.dropdown_menu.sub`, `rx.ui.drawer`, `rx.ui.drawer.root`, `rx.ui.drawer.portal`, `rx.ui.hover_card`, `rx.ui.hover_card.root`, `rx.ui.popover.root`, `rx.ui.select.root`.
+  `rx.ui.alert_dialog.root`, `rx.ui.context_menu.root`, `rx.ui.context_menu.sub`, `rx.ui.dialog`, `rx.ui.dialog.root`, `rx.ui.dropdown_menu.root`, `rx.ui.dropdown_menu.sub`, `rx.ui.drawer`, `rx.ui.drawer.root`, `rx.ui.drawer.portal`, `rx.ui.hover_card`, `rx.ui.hover_card.root`, `rx.ui.popover.root`, `rx.ui.select.root`.
 - **Styling.** Use `size`, `variant`, `color_scheme`, `radius` and
   `high_contrast` first. Then keyword styles or `style={...}` with the tokens
   of `rx.ui.tokens`. Select a state with a condition key, such as
@@ -87,7 +87,7 @@ into `.claude/skills/rx-ui`.
 - [rx.ui.dialog](./components/dialog.md): Root component for Dialog. `rx.ui.dialog` and 6 parts.
 - [rx.ui.dropdown_menu](./components/dropdown_menu.md): The Dropdown Menu Root Component. `rx.ui.dropdown_menu.root` and 9 parts.
 - [rx.ui.drawer](./components/drawer.md): The Root component of a Drawer, contains all parts of a drawer. `rx.ui.drawer` and 9 parts.
-- [rx.ui.form](./components/form.md): The root component of a radix form. `rx.ui.form` and 7 parts.
+- [rx.ui.form](./components/form.md): A form: a ``form`` element that hands the values of its controls to a handler. `rx.ui.form` and 7 parts.
 - [rx.ui.hover_card](./components/hover_card.md): For sighted users to preview content available behind a link. `rx.ui.hover_card` and 3 parts.
 - [rx.ui.icon_button](./components/icon_button.md): A button designed specifically for usage with a single icon. `rx.ui.icon_button`.
 - [rx.ui.inset](./components/inset.md): Applies a negative margin to allow content to bleed into the surrounding container. `rx.ui.inset`.

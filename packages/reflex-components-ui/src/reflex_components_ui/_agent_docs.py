@@ -122,9 +122,9 @@ def _example(component: ComponentReference, page: LibraryPage | None) -> str | N
         page: Its library page.
 
     Returns:
-        The code, or None when its page has no demo.
+        The code, or None when no demo of its page uses it.
     """
-    if page is None or not page.demos:
+    if page is None:
         return None
     uses = re.compile(
         "|".join(
@@ -135,7 +135,7 @@ def _example(component: ComponentReference, page: LibraryPage | None) -> str | N
             )
         )
     )
-    return next((demo for demo in page.demos if uses.search(demo)), page.demos[0])
+    return next((demo for demo in page.demos if uses.search(demo)), None)
 
 
 def _code(text: str) -> str:

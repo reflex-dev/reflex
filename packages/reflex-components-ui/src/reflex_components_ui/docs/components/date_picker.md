@@ -42,7 +42,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
 | `on_month_change` | `rx.ui.date_picker`, `rx.ui.date_picker.root` | `str`, `ChangeDetails` | Fires when the months shown change: with the first month, like `"2026-11"`, and the reason (`"previous-press"`, `"next-press"`, `"list-navigation"`, `"item-press"` or `"select-change"`). |
-| `on_value_change` | `rx.ui.date_picker`, `rx.ui.date_picker.root` | `~DateArg`, `ChangeDetails` | Fires when a date is picked, a typed date is committed on Enter or blur, a preset or Clear is pressed, or the form resets: with the new value and the reason (`"item-press"`, `"input-commit"`, `"preset-press"`, `"clear-press"`, `"reset"`). A range changes once both ends are set. |
+| `on_value_change` | `rx.ui.date_picker`, `rx.ui.date_picker.root` | `str \| date \| Sequence`, `ChangeDetails` | Fires when a date is picked, a typed date is committed on Enter or blur, a preset or Clear is pressed, or the form resets: with the new value and the reason (`"item-press"`, `"input-commit"`, `"preset-press"`, `"clear-press"`, `"reset"`). A range changes once both ends are set. |
 | `on_open_change` | `rx.ui.date_picker`, `rx.ui.date_picker.root` | `bool`, `ChangeDetails` | Fires when the popup opens or closes: with whether it opens and the reason (`"trigger-press"`, `"item-press"`, `"outside-press"`, `"escape-key"`, `"focus-out"` and others). |
 | `on_open_change_complete` | `rx.ui.date_picker`, `rx.ui.date_picker.root` | `bool` | Fires once the popup has finished opening or closing, after any animation. |
 | `on_dismiss_attempt` | `rx.ui.date_picker`, `rx.ui.date_picker.root` | `str` | Fires when `dismissible=False` refused a dismissal made on purpose, with its reason. |
@@ -102,7 +102,7 @@ A text field to type a date in, and a calendar in a popup to choose one from.
 | Event | Handler receives | Fires |
 | --- | --- | --- |
 | `on_month_change` | `str`, `ChangeDetails` | Fires when the months shown change: with the first month, like `"2026-11"`, and the reason (`"previous-press"`, `"next-press"`, `"list-navigation"`, `"item-press"` or `"select-change"`). |
-| `on_value_change` | `~DateArg`, `ChangeDetails` | Fires when a date is picked, a typed date is committed on Enter or blur, a preset or Clear is pressed, or the form resets: with the new value and the reason (`"item-press"`, `"input-commit"`, `"preset-press"`, `"clear-press"`, `"reset"`). A range changes once both ends are set. |
+| `on_value_change` | `str \| date \| Sequence`, `ChangeDetails` | Fires when a date is picked, a typed date is committed on Enter or blur, a preset or Clear is pressed, or the form resets: with the new value and the reason (`"item-press"`, `"input-commit"`, `"preset-press"`, `"clear-press"`, `"reset"`). A range changes once both ends are set. |
 | `on_open_change` | `bool`, `ChangeDetails` | Fires when the popup opens or closes: with whether it opens and the reason (`"trigger-press"`, `"item-press"`, `"outside-press"`, `"escape-key"`, `"focus-out"` and others). |
 | `on_open_change_complete` | `bool` | Fires once the popup has finished opening or closing, after any animation. |
 | `on_dismiss_attempt` | `str` | Fires when `dismissible=False` refused a dismissal made on purpose, with its reason. |
@@ -171,7 +171,7 @@ A text field to type a date in, and a calendar in a popup to choose one from.
 | Event | Handler receives | Fires |
 | --- | --- | --- |
 | `on_month_change` | `str`, `ChangeDetails` | Fires when the months shown change: with the first month, like `"2026-11"`, and the reason (`"previous-press"`, `"next-press"`, `"list-navigation"`, `"item-press"` or `"select-change"`). |
-| `on_value_change` | `~DateArg`, `ChangeDetails` | Fires when a date is picked, a typed date is committed on Enter or blur, a preset or Clear is pressed, or the form resets: with the new value and the reason (`"item-press"`, `"input-commit"`, `"preset-press"`, `"clear-press"`, `"reset"`). A range changes once both ends are set. |
+| `on_value_change` | `str \| date \| Sequence`, `ChangeDetails` | Fires when a date is picked, a typed date is committed on Enter or blur, a preset or Clear is pressed, or the form resets: with the new value and the reason (`"item-press"`, `"input-commit"`, `"preset-press"`, `"clear-press"`, `"reset"`). A range changes once both ends are set. |
 | `on_open_change` | `bool`, `ChangeDetails` | Fires when the popup opens or closes: with whether it opens and the reason (`"trigger-press"`, `"item-press"`, `"outside-press"`, `"escape-key"`, `"focus-out"` and others). |
 | `on_open_change_complete` | `bool` | Fires once the popup has finished opening or closing, after any animation. |
 | `on_dismiss_attempt` | `str` | Fires when `dismissible=False` refused a dismissal made on purpose, with its reason. |

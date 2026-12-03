@@ -403,11 +403,22 @@ def test_ui_part_facts_say_where_attributes_land():
 
 def test_ui_events_section_lists_the_events_of_the_page():
     """The events section is in the contents, and left out without events."""
+    from reflex_components_ui._agent_docs import events_markdown
+    from reflex_components_ui._reference import part_references
+
+    from reflex_docs.docgen_pipeline import render_markdown
     from reflex_docs.pages.docs.component import ui_events_section
+    from reflex_docs.templates.docpage import h2_comp
 
     section, toc = ui_events_section(["rx.ui.switch", "rx.ui.checkbox_group.root"])
+    parts = part_references()
     assert toc == [(2, "Events")]
-    assert len(section) == 2
+    assert [component.render() for component in section] == [
+        h2_comp(text="Events").render(),
+        render_markdown(
+            events_markdown([parts["rx.ui.switch"], parts["rx.ui.checkbox_group.root"]])
+        ).render(),
+    ]
     assert ui_events_section(["rx.ui.box"]) == ([], [])
 
 

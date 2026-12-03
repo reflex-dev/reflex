@@ -239,6 +239,11 @@ def type_label(annotation: Any) -> str:
         The label, such as ``Responsive["1" | "2"]``. The accent colors
         are ``AccentColor``.
     """
+    if isinstance(annotation, typing.TypeVar):
+        # A payload whose type follows the value given, labelled by its bound.
+        if annotation.__bound__ is not None:
+            return type_label(annotation.__bound__)
+        return " | ".join(map(type_label, annotation.__constraints__)) or "Any"
     origin = typing.get_origin(annotation)
     args = typing.get_args(annotation)
     if origin is typing.Annotated or origin is Var:
@@ -540,6 +545,16 @@ def _probe(factory: Callable[..., Component]) -> _Probed | None:
         element, renders = ", ".join(styled.elements), True
     elif isinstance(base, PopupRootPart):
         element, renders, _ = _describe_sdk(type(base))
+    elif all(landing.outcome == "refused" for landing in landings):
+        # Nothing could be passed to it, so its element is what it renders.
+        element, renders = next(
+            (
+                described
+                for node in baseline
+                if (described := _describe_node(node["name"], node.get("props", ())))[1]
+            ),
+            ("no element", False),
+        )
     else:
         element, renders = "no element: what it is given reaches none", False
     return _Probed(

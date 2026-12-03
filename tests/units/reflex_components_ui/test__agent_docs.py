@@ -15,25 +15,6 @@ from reflex_components_ui._reference import (
 )
 from reflex_components_ui.constants import UI_SDK_VERSION
 
-LIBRARY = Path(__file__).parents[3] / "docs" / "library"
-
-
-def test_agent_docs_are_up_to_date():
-    """The docs in the package are what the components render now.
-
-    Run ``uv run python scripts/ui_agent_docs.py`` after
-    changing a component, its docs, or an rx.ui page of the library.
-    """
-    rendered = agent_docs.render(LIBRARY)
-    on_disk = {
-        path.relative_to(agent_docs.DOCS_DIR).as_posix(): path.read_text(
-            encoding="utf-8"
-        )
-        for path in sorted(agent_docs.DOCS_DIR.rglob("*"))
-        if path.is_file()
-    }
-    assert on_disk == rendered
-
 
 def _part(**changes) -> PartReference:
     """Make a part of the made-up component the page tests render.
@@ -201,6 +182,19 @@ def test_component_page():
         demos=("rx.ui.box()", 'rx.ui.gadget.root(rx.ui.gadget.trigger("Open"))'),
     )
     assert agent_docs.component_page(WIDGET, page) == WIDGET_PAGE
+
+
+def test_component_page_without_a_demo_that_uses_it():
+    """A page of another component's demos gives no example rather than a wrong one."""
+    page = LibraryPage(
+        url="https://reflex.dev/docs/library/other/widget/ui/",
+        components=("rx.ui.widget.root",),
+        demos=("rx.ui.box()",),
+    )
+    assert agent_docs.component_page(WIDGET, page) == WIDGET_PAGE.replace(
+        '## Example\n\n```python\nrx.ui.gadget.root(rx.ui.gadget.trigger("Open"))\n```\n\n',
+        "",
+    )
 
 
 def test_component_page_without_a_library_page():

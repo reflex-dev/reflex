@@ -1,7 +1,8 @@
 """Tests for what the docs of rx.ui read from the components."""
 
-from collections.abc import Callable
-from typing import Any, Literal
+import datetime
+from collections.abc import Callable, Sequence
+from typing import Any, Literal, TypeVar
 
 import pytest
 from reflex_base.breakpoints import Breakpoints
@@ -37,6 +38,12 @@ from reflex_components_ui.themes import LiteralAccentColor
         (Var[int | float | None], "int | float"),
         (Var[Literal[1, 2]], "1 | 2"),
         (type(None), "None"),
+        (
+            TypeVar("Bound", bound=str | datetime.date | Sequence | None),
+            "str | date | Sequence",
+        ),
+        (TypeVar("Constrained", str, int), "str | int"),
+        (TypeVar("Free"), "Any"),
     ],
 )
 def test_type_label(annotation: Any, expected: str):
@@ -247,9 +254,17 @@ def test_every_listed_prop_and_event_is_taken_by_its_factory(ui_plugin):
     """
     factories = _factories()
     refused = []
+    permissive = {}
     for name, part in part_references().items():
         factory = factories.get(name)
         if factory is None or not part.landings:
+            continue
+        if reference._create(factory, rx_made_up_prop="x") is not None:
+            # It takes anything, so taking a listed prop proves nothing.
+            permissive[name] = (
+                [prop.name for prop in part.props],
+                [event.name for event in part.events],
+            )
             continue
         owner = factory.__self__  # pyright: ignore[reportFunctionMemberAccess]
         created = next(
@@ -267,6 +282,34 @@ def test_every_listed_prop_and_event_is_taken_by_its_factory(ui_plugin):
             if reference._create(factory, **{event.name: noop()}) is None
         )
     assert refused == []
+    # Those that take a made-up prop list only what their own fields declare.
+    assert permissive == {
+        "rx.ui.accordion.icon": (["size"], []),
+        "rx.ui.drawer.portal": ([], []),
+    }
+
+
+def test_a_part_whose_factory_refuses_every_probe_has_its_element():
+    """``rx.ui.color_mode.icon`` takes no attribute, but renders an icon."""
+    icon = part_references()["rx.ui.color_mode.icon"]
+    assert (icon.element, icon.renders_element, icon.landings) == (
+        "`LucideSun`",
+        True,
+        (
+            Landing(
+                attributes=(
+                    "aria_label",
+                    "id",
+                    "class_name",
+                    "style",
+                    "custom_attrs",
+                    "on_click",
+                ),
+                elements=(),
+                outcome="refused",
+            ),
+        ),
+    )
 
 
 def test_a_part_of_ui_sdk_has_its_slot_and_state_attributes():
@@ -324,26 +367,38 @@ def test_a_shortcut_takes_the_events_of_what_it_creates():
 
 def test_a_dom_event_is_listed_where_it_passes_a_value():
     """A DOM event is listed where the part hands its handler a value of its own."""
-    events = {event.name: event for event in part_references()["rx.ui.input"].events}
-    assert events["on_blur"] == EventReference(
+    events = part_references()["rx.ui.input"].events
+    # on_click passes nothing of its own, so it is one of the DOM events.
+    assert [event.name for event in events] == [
+        "on_focus",
+        "on_blur",
+        "on_key_down",
+        "on_key_up",
+        "on_change",
+    ]
+    assert events[1] == EventReference(
         name="on_blur",
         payload=("str",),
         description="Fired when the input is blurred.",
     )
-    assert "on_click" not in events
 
 
 def test_names_of_one_object_are_one_component():
     """Several names of one namespace are one component, named after its module."""
-    names = {component.name: component.aliases for component in references()}
-    assert (names["separator"], names["radio_group"], names["text_field"]) == (
-        ("divider",),
-        ("radio",),
-        ("input",),
-    )
-    assert names["dropdown_menu"] == ("menu",)
-    assert "divider" not in names
-    assert "list_item" not in names
+    components = references()
+    assert {
+        component.name: component.aliases
+        for component in components
+        if component.aliases
+    } == {
+        "dropdown_menu": ("menu",),
+        "radio_group": ("radio",),
+        "separator": ("divider",),
+        "text_field": ("input",),
+    }
+    # The other names are no components of their own.
+    other_names = {"divider", "input", "list_item", "menu", "radio"}
+    assert other_names & {component.name for component in components} == set()
 
 
 def test_a_name_that_creates_a_part_of_another_component_is_its_alias():

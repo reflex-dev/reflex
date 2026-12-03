@@ -21,6 +21,9 @@ SKILL_FILES = [
     "references/traps.md",
 ]
 
+# An rx-ui skill edited by hand.
+MINE = "---\nname: rx-ui\n---\nmine\n"
+
 _PYTHON = re.compile(r"^```python\n(.*?)^```", re.MULTILINE | re.DOTALL)
 
 
@@ -90,18 +93,18 @@ def test_install_skill_keeps_a_skill_that_differs(
     """Without --force a file that differs stops the install, and nothing is written."""
     dest = project / ".claude" / "skills" / "rx-ui"
     dest.mkdir(parents=True)
-    (dest / "SKILL.md").write_text("mine\n", encoding="utf-8")
+    (dest / "SKILL.md").write_text(MINE, encoding="utf-8")
     assert agents.main(["install-skill"]) == 1
     assert capsys.readouterr().err == (
         f"{dest} has a different rx-ui skill (SKILL.md). Pass --force to replace it.\n"
     )
-    assert _tree(dest) == {"SKILL.md": "mine\n"}
+    assert _tree(dest) == {"SKILL.md": MINE}
 
 
 def test_install_skill_force_overwrites_and_removes(
     project: Path, capsys: pytest.CaptureFixture
 ):
-    """--force overwrites what differs, removes what the skill no longer ships."""
+    """--force overwrites what differs and removes what references/ no longer has."""
     dest = project / ".claude" / "skills" / "rx-ui"
     agents.install_skill(dest)
     (dest / "references" / "traps.md").write_text("edited\n", encoding="utf-8")
@@ -137,6 +140,85 @@ def test_install_skill_to_an_absolute_directory_needs_no_project(
     assert capsys.readouterr().out == (
         "Installed the rx-ui skill in rx-ui:\n"
         + "".join(f"  added {path}\n" for path in SKILL_FILES)
+    )
+
+
+def test_install_skill_reports_stale_files_without_force(
+    project: Path, capsys: pytest.CaptureFixture
+):
+    """A reference the skill no longer ships is reported, and kept, without --force."""
+    dest = project / ".claude" / "skills" / "rx-ui"
+    agents.install_skill(dest)
+    (dest / "references" / "old.md").write_text("old\n", encoding="utf-8")
+    (dest / "notes.md").write_text("mine\n", encoding="utf-8")
+    assert agents.main(["install-skill"]) == 0
+    assert capsys.readouterr().out == (
+        f"The rx-ui skill in {dest} is up to date: nothing changed.\n"
+        "  stale references/old.md: the skill no longer ships it, --force "
+        "removes it\n"
+    )
+    assert agents.main(["install-skill", "--force"]) == 0
+    assert capsys.readouterr().out == (
+        f"Installed the rx-ui skill in {dest}:\n  removed references/old.md\n"
+    )
+    assert _tree(dest) == {**_tree(agents.SKILL_DIR), "notes.md": "mine\n"}
+
+
+@pytest.mark.parametrize("force", [[], ["--force"]])
+def test_install_skill_refuses_a_directory_that_is_not_the_skill_s(
+    project: Path, capsys: pytest.CaptureFixture, force: list[str]
+):
+    """``--dest .`` is the project root, which holds other files: nothing is touched.
+
+    Args:
+        project: The project.
+        capsys: The pytest fixture that captures the error.
+        force: The arguments, with or without --force.
+    """
+    before = _tree(project)
+    assert agents.main(["install-skill", "--dest", ".", *force]) == 1
+    assert capsys.readouterr().err == (
+        f"{project.resolve()} holds other files and no rx-ui skill. Give --dest a "
+        "directory of its own, such as .claude/skills/rx-ui.\n"
+    )
+    assert _tree(project) == before
+
+
+def test_install_skill_refuses_the_directory_of_other_skills(
+    project: Path, capsys: pytest.CaptureFixture
+):
+    """``--dest .claude/skills`` holds other skills, which --force must not remove."""
+    skills = project / ".claude" / "skills"
+    (skills / "mine").mkdir(parents=True)
+    (skills / "mine" / "SKILL.md").write_text(
+        "---\nname: mine\n---\n", encoding="utf-8"
+    )
+    assert agents.main(["install-skill", "--dest", ".claude/skills", "--force"]) == 1
+    assert capsys.readouterr().err == (
+        f"{skills.resolve()} holds other files and no rx-ui skill. Give --dest a "
+        "directory of its own, such as .claude/skills/rx-ui.\n"
+    )
+    assert _tree(skills) == {"mine/SKILL.md": "---\nname: mine\n---\n"}
+
+
+def test_install_skill_refuses_a_relative_directory_outside_the_project(
+    project: Path, capsys: pytest.CaptureFixture
+):
+    """A relative --dest is under the project: one that leaves it is refused."""
+    assert agents.main(["install-skill", "--dest", "../skills"]) == 1
+    assert capsys.readouterr().err == (
+        f"../skills is outside the project ({project.resolve()}). Give an "
+        "absolute --dest to install the skill there.\n"
+    )
+    assert not (project.parent / "skills").exists()
+
+
+def test_install_skill_refuses_a_file(project: Path, capsys: pytest.CaptureFixture):
+    """A --dest that is a file is an error, not a traceback."""
+    assert agents.main(["install-skill", "--dest", "rxconfig.py"]) == 1
+    assert capsys.readouterr().err == (
+        f"{(project / 'rxconfig.py').resolve()} is a file. Give --dest the "
+        "directory of the skill.\n"
     )
 
 

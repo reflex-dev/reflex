@@ -1,6 +1,6 @@
 # rx.ui.form
 
-The root component of a radix form.
+A form: a ``form`` element that hands the values of its controls to a handler.
 
 Human docs, with live demos: https://reflex.dev/docs/library/forms/form/ui/
 
@@ -89,7 +89,7 @@ The Form component.
 
 ### rx.ui.form.root
 
-The root component of a radix form.
+A form: a ``form`` element that hands the values of its controls to a handler.
 
 - Renders: `<form>`.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → `<form>`.

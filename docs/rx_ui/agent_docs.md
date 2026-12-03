@@ -39,8 +39,9 @@ Every event of every part, with the types of the arguments its handler gets:
 # Where attributes land
 What happens to `aria_label`, `id`, `class_name`, `style`, `custom_attrs` and
 `on_click` given to each part, found by rendering it. The root of a dialog or
-a select renders no element, so what it is given reaches no element; the page
-says so, and says which part renders the control instead.
+a select renders no element, so what it is given reaches no element. The page
+says so, and lists what each of its other parts renders, so you can pass them
+to the trigger or the content instead.
 
 # How to style each state
 The `data-slot` and the state attributes UI SDK sets on each part, such as
@@ -77,10 +78,16 @@ you run it, and writes `SKILL.md` and its `references/` to
 again and it says the skill is up to date and changes nothing.
 
 `--dest` writes the skill elsewhere, such as the skills directory another
-agent reads: a relative directory is under the project. After upgrading
-`reflex-components-ui`, a skill that differs from the new one is left alone
-unless you pass `--force`, which overwrites the files that changed, removes
-the ones the skill no longer ships, and lists each:
+agent reads. A relative directory is under the project, and must stay in it.
+The directory must be new, empty, or hold the rx-ui skill already: the
+command refuses one with other files in it, such as the project's root or a
+directory of other skills.
+
+After upgrading `reflex-components-ui`, a skill that differs from the new one
+is left alone unless you pass `--force`, which overwrites the files that
+changed and removes the references the skill no longer ships. Without it, the
+command lists those references as stale. Either way it lists each file it
+changes:
 
 ```bash
 python -m reflex_components_ui.agents install-skill --dest .agents/skills/rx-ui --force

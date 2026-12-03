@@ -34,7 +34,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
 | `on_month_change` | `rx.ui.calendar`, `rx.ui.calendar.root` | `str`, `ChangeDetails` | Fires when the months shown change: with the first month, like `"2026-11"`, and the reason (`"previous-press"`, `"next-press"`, `"list-navigation"`, `"item-press"` or `"select-change"`). |
-| `on_value_change` | `rx.ui.calendar`, `rx.ui.calendar.root` | `~DateArg`, `ChangeDetails` | Fires when a date is pressed, or chosen with Enter or Space: with the new value, in the shape of the mode, and the reason (`"item-press"`). A range changes once both ends are picked. |
+| `on_value_change` | `rx.ui.calendar`, `rx.ui.calendar.root` | `str \| date \| Sequence`, `ChangeDetails` | Fires when a date is pressed, or chosen with Enter or Space: with the new value, in the shape of the mode, and the reason (`"item-press"`). A range changes once both ends are picked. |
 | `on_focused_change` | `rx.ui.calendar`, `rx.ui.calendar.root` | `str`, `ChangeDetails` | Fires when keys, a press or a screen reader move the focus to another day: with its ISO date and the reason (`"list-navigation"`, `"item-press"` or `"focus-in"`). |
 | `on_anchor_change` | `rx.ui.calendar`, `rx.ui.calendar.root` | `str`, `ChangeDetails` | Fires when a range's start is picked, with its ISO date, and when the range ends or Escape drops it, with None; and the reason (`"item-press"` or `"escape-key"`). |
 
@@ -84,7 +84,7 @@ A month grid to choose one date, several dates, or a range.
 | Event | Handler receives | Fires |
 | --- | --- | --- |
 | `on_month_change` | `str`, `ChangeDetails` | Fires when the months shown change: with the first month, like `"2026-11"`, and the reason (`"previous-press"`, `"next-press"`, `"list-navigation"`, `"item-press"` or `"select-change"`). |
-| `on_value_change` | `~DateArg`, `ChangeDetails` | Fires when a date is pressed, or chosen with Enter or Space: with the new value, in the shape of the mode, and the reason (`"item-press"`). A range changes once both ends are picked. |
+| `on_value_change` | `str \| date \| Sequence`, `ChangeDetails` | Fires when a date is pressed, or chosen with Enter or Space: with the new value, in the shape of the mode, and the reason (`"item-press"`). A range changes once both ends are picked. |
 | `on_focused_change` | `str`, `ChangeDetails` | Fires when keys, a press or a screen reader move the focus to another day: with its ISO date and the reason (`"list-navigation"`, `"item-press"` or `"focus-in"`). |
 | `on_anchor_change` | `str`, `ChangeDetails` | Fires when a range's start is picked, with its ISO date, and when the range ends or Escape drops it, with None; and the reason (`"item-press"` or `"escape-key"`). |
 
@@ -139,7 +139,7 @@ A month grid to choose one date, several dates, or a range.
 | Event | Handler receives | Fires |
 | --- | --- | --- |
 | `on_month_change` | `str`, `ChangeDetails` | Fires when the months shown change: with the first month, like `"2026-11"`, and the reason (`"previous-press"`, `"next-press"`, `"list-navigation"`, `"item-press"` or `"select-change"`). |
-| `on_value_change` | `~DateArg`, `ChangeDetails` | Fires when a date is pressed, or chosen with Enter or Space: with the new value, in the shape of the mode, and the reason (`"item-press"`). A range changes once both ends are picked. |
+| `on_value_change` | `str \| date \| Sequence`, `ChangeDetails` | Fires when a date is pressed, or chosen with Enter or Space: with the new value, in the shape of the mode, and the reason (`"item-press"`). A range changes once both ends are picked. |
 | `on_focused_change` | `str`, `ChangeDetails` | Fires when keys, a press or a screen reader move the focus to another day: with its ISO date and the reason (`"list-navigation"`, `"item-press"` or `"focus-in"`). |
 | `on_anchor_change` | `str`, `ChangeDetails` | Fires when a range's start is picked, with its ISO date, and when the range ends or Escape drops it, with None; and the reason (`"item-press"` or `"escape-key"`). |
 

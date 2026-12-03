@@ -20,7 +20,7 @@ rx.ui.flex(
 
 | Call | Renders | Goes inside |
 | --- | --- | --- |
-| `rx.ui.color_mode.icon` | no element: what it is given reaches none |   |
+| `rx.ui.color_mode.icon` | `LucideSun` |   |
 | `rx.ui.color_mode.button` | `<button>` |   |
 | `rx.ui.color_mode.switch` | `<input>` |   |
 
@@ -30,8 +30,9 @@ rx.ui.flex(
 
 Displays the current color mode as an icon.
 
-- Renders: no element: what it is given reaches none.
+- Renders: `LucideSun`.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → refused: passing them is an error.
+- Also takes the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
 
 ### rx.ui.color_mode.button
 
