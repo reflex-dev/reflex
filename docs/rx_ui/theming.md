@@ -162,6 +162,17 @@ layer, so a rule of an unlayered stylesheet of the app wins over them
 whatever its specificity: see [Beyond a Style
 Dict](/rx-ui/styling/#beyond-a-style-dict).
 
+A slider takes CSS written from UI SDK's docs on its
+`[data-slot="slider-track"]`, `[data-slot="slider-indicator"]` and
+`[data-slot="slider-thumb"]` as written, with one difference: the box a thumb
+is placed in is not the track. It is a span inside
+`[data-slot="slider-control"]`, positioned absolutely, with
+`pointer-events: none`, so a thumb moves along that span and the track keeps
+its `overflow: hidden` without clipping it. Under `look="none"` and
+`"ui-sdk"` the span covers the control (`inset: 0`); under Radix's look it is
+inset by half a thumb at each end, `calc(var(--slider-thumb-size) / 2)`, which
+keeps each thumb on the track while the indicator fills it.
+
 A look costs nothing to an app that does not use it: under `"ui-sdk"` or
 `"none"` no scale of Radix Themes is loaded, and under `"radix"` or `"none"`
 no stylesheet of UI SDK. The look is the app's: a theme inside a page takes

@@ -231,6 +231,13 @@ each part from the stylesheet by its `data-slot`
 "Styling hooks". Choose it only when the design is the app's own from scratch:
 a brand on top of the default look is the recipe above.
 
+Every input keeps `data-size` and `data-variant` under `look="none"`, so a
+stylesheet can select `[data-slot="button"][data-variant="soft"]`. A slider
+takes CSS on `[data-slot="slider-track"]`, `[data-slot="slider-indicator"]` and
+`[data-slot="slider-thumb"]` as UI SDK's docs write it, but its thumbs are
+placed in a span inside `[data-slot="slider-control"]`, not in the track:
+don't move them into the track, whose `overflow: hidden` would clip them.
+
 ## What raises an error
 
 - Lengths without a unit: `gap="3"`, `width="100"`. Use `spacing="3"`, a token
