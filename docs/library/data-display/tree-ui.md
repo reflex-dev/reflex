@@ -155,9 +155,9 @@ A row holds the chevron of a branch first, unless you give it its own `item_indi
 
 | Event | Passes |
 | --- | --- |
-| `on_value_change` | the selected value (`str`, `list[str]` with `mode="multiple"`, or `None`), then the reason |
-| `on_expanded_change` | the expanded branches, then the reason |
-| `on_checked_change` | the checked items, then the reason |
+| `on_value_change` | the selected value (`str`, `list[str]` with `mode="multiple"`, or `None`), then the details |
+| `on_expanded_change` | the expanded branches, then the details |
+| `on_checked_change` | the checked items, then the details |
 | `on_action` | the item pressed or entered, apart from selecting it, such as to open a file |
 | `on_load_children` | the branch whose children to load |
 | `on_highlight` | the focused item, then its row |

@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 from reflex_base.utils.imports import ImportVar
+from reflex_components_ui.event import ChangeDetails
 from reflex_components_ui.plugin import UIPlugin
 
 import reflex as rx
@@ -34,12 +35,12 @@ class CommandState(rx.State):
         """
 
     @rx.event
-    def highlight(self, value: str | None, reason: str):
+    def highlight(self, value: str | None, details: ChangeDetails):
         """Follow the highlight.
 
         Args:
             value: The highlighted command.
-            reason: Why it moved.
+            details: Why it moved, and what from.
         """
 
 
@@ -116,13 +117,12 @@ def test_command_parts(ui_plugin: UIPlugin):
             'filter:"contains"',
             "loop:true",
             "onAction:" + _handler("run", '{ ["value"] : _ev_0 }', "_ev_0"),
-            "onPagesChange:"
-            + _handler("go", '{ ["pages"] : _value }', "_value, _details"),
+            "onPagesChange:" + _handler("go", '{ ["pages"] : _ev_0 }', "_ev_0, _ev_1"),
             "onValueChange:"
             + _handler(
                 "highlight",
-                '{ ["value"] : _value, ["reason"] : _details?.["reason"] }',
-                "_value, _details",
+                '{ ["value"] : _ev_0, ["details"] : ({ reason: _ev_1?.reason, source: _ev_1?.source }) }',
+                "_ev_0, _ev_1",
             ),
         ],
         [

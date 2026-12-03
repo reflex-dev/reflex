@@ -314,6 +314,12 @@ class UIComponent(Component):
     # as a theme. A theme element has the option for what is inside it.
     _own_radius: ClassVar[bool] = True
 
+    # A value the element is controlled by, which a change it reports asks
+    # to change: the field, and the props of the value and of the callback
+    # as rendered. Bound to state, the element is shown the value it last
+    # reported until the state sends one back: see `scoped-id.js`.
+    _controlled: ClassVar[tuple[str, str, str] | None] = None
+
     # How the stubs type the style: the properties and keywords of CSS.
     _pyi_overwrite_types: ClassVar[dict[str, str]] = {
         "style": (
@@ -728,7 +734,7 @@ class UIComponent(Component):
             return {}
         emitted = self._emit()
         imports: ImportDict = {}
-        if self._scoped_ids or self._owns_scope:
+        if self._scoped_ids or self._owns_scope or self._bound() is not None:
             imports[SCOPED_ID] = ImportVar(tag=SCOPED)
         if emitted.declaration is not None:
             # The plugin installs it as a development dependency.
@@ -802,8 +808,9 @@ class UIComponent(Component):
             style in code that never reaches the build.
         """
         tag = self._render_styled(props)
+        bound = self._bound()
         if (
-            not self._scoped_ids and not self._owns_scope
+            not self._scoped_ids and not self._owns_scope and bound is None
         ) or is_rendering_dynamic_component():
             # Code evaluated in the browser imports no module: an element
             # rendered from state is rendered as it is.
@@ -813,7 +820,24 @@ class UIComponent(Component):
             scoped["rxIds"] = LiteralVar.create(self._scoped_ids)
         if self._owns_scope:
             scoped["rxScope"] = LiteralVar.create(True)
+        if bound is not None:
+            scoped["rxValue"], scoped["rxChange"] = map(LiteralVar.create, bound)
         return tag.set(name=SCOPED).add_props(**scoped)
+
+    def _bound(self) -> tuple[str, str] | None:
+        """Get the props of a value the element is controlled by from state.
+
+        Returns:
+            The props of the value and of the callback that reports a change
+            of it, or None when the element is given no value of the state.
+        """
+        controlled = self._controlled
+        if controlled is None:
+            return None
+        value = getattr(self, controlled[0], None)
+        if not isinstance(value, Var) or value._get_all_var_data() is None:
+            return None
+        return controlled[1], controlled[2]
 
     def _render_styled(self, props: dict[str, Any] | None = None) -> CommonTag:
         """Render the element with its style.

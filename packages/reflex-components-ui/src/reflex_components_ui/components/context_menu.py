@@ -30,6 +30,7 @@ from reflex_components_ui.components._menu import (
 )
 from reflex_components_ui.components._sdk import COLLISION_PADDING, SDKPart
 from reflex_components_ui.components.radio_group import HighLevelRadioGroup
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.menu import MENU_CONTENT
 from reflex_components_ui.themes import LiteralAccentColor
@@ -63,7 +64,7 @@ class ContextMenuRoot(MenuRoot):
         doc="The modality of the context menu. When set to true, interaction with outside elements will be disabled and only menu content will be visible to screen readers."
     )
 
-    on_open_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_open_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc="Fired when the open state changes."
     )
 
@@ -209,7 +210,7 @@ class ContextMenuSub(MenuRoot):
         doc="The open state of the submenu when it is initially rendered. Use when you do not need to control its open state."
     )
 
-    on_open_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_open_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc="Fired when the open state changes."
     )
 
@@ -349,7 +350,7 @@ class ContextMenuCheckbox(MenuCheckboxItem):
         doc="The value of the checkbox control when submitting the form."
     )
 
-    on_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc="Fired when the checkbox is checked or unchecked."
     )
 
@@ -381,7 +382,7 @@ class ContextMenuRadioGroup(MenuGroup):
 
     value: Var[str] = field(doc="The value of the selected item in the group.")
 
-    on_change: EventHandler[passthrough_event_spec(str)] = field(
+    on_change: EventHandler[with_details(passthrough_event_spec(str))] = field(
         doc="Fired when the value of the radio group changes."
     )
 

@@ -25,6 +25,7 @@ from reflex_components_ui.components._dialog import (
 )
 from reflex_components_ui.components._group import descendants
 from reflex_components_ui.components._sdk import entry
+from reflex_components_ui.event import with_details
 
 LiteralContentSize = Literal["1", "2", "3", "4"]
 
@@ -43,7 +44,7 @@ class AlertDialogRoot(DialogRootBase):
 
     open: Var[bool] = field(doc="The controlled open state of the dialog.")
 
-    on_open_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_open_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc="Fired when the open state changes."
     )
 

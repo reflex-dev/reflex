@@ -84,7 +84,7 @@ An item holds the check of a selected option unless you give it its own `item_in
 
 | Event | Passes |
 | --- | --- |
-| `on_value_change` | the value (`str`, `list[str]` with `multiple`, or `None`), then the reason: `"item-press"`, `"list-navigation"`, `"reset"` |
+| `on_value_change` | the value (`str`, `list[str]` with `multiple`, or `None`), then the details, whose `reason` is one of `"item-press"`, `"list-navigation"`, `"reset"` |
 | `on_highlight` | the focused option, then its row |
 
 ## Styling

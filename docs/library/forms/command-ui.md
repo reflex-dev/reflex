@@ -177,9 +177,9 @@ rx.ui.command.root        the panel
 | Event | Passes |
 | --- | --- |
 | `on_action` | the value of the command that ran |
-| `on_value_change` | the highlighted command or `None`, then the reason: `"list-navigation"`, `"item-hover"`, `"input-change"` |
-| `on_query_change` | the search text, then the reason |
-| `on_pages_change` | the stack of open pages, then the reason: `"item-press"`, `"back"`, `"escape-key"` |
+| `on_value_change` | the highlighted command or `None`, then the details, whose `reason` is one of `"list-navigation"`, `"item-hover"`, `"input-change"` |
+| `on_query_change` | the search text, then the details |
+| `on_pages_change` | the stack of open pages, then the details, whose `reason` is one of `"item-press"`, `"back"`, `"escape-key"` |
 | `on_load_more` | nothing: the last command was reached |
 | `item`'s `on_select` | nothing, before `on_action` |
 

@@ -31,7 +31,7 @@ from reflex_components_ui.components._collection import (
     LiteralSize,
     LiteralStatus,
     SearchItem,
-    SearchRoot,
+    TypedRoot,
     change_events,
     item_props,
     list_contents,
@@ -53,7 +53,7 @@ _LIBRARY = entry("command")
 PAGES_CHANGE = change_events(list[str])
 
 
-class CommandRoot(SearchRoot):
+class CommandRoot(TypedRoot):
     """A search field over an always-open list of commands, in a panel."""
 
     _pyi_imports: ClassVar[dict[str, list[str]]] = STUB_IMPORTS

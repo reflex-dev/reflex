@@ -34,6 +34,7 @@ from reflex_components_ui.base import _NO_ELEMENT, Part, UIComponent
 from reflex_components_ui.components._group import descendants
 from reflex_components_ui.components._sdk import PlacedContent, SDKPart, element
 from reflex_components_ui.components.async_options import AsyncOptions
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.collection import (
     ARROW,
@@ -137,33 +138,29 @@ Selection = TypeVar("Selection", bound=str | Sequence[str] | None)
 Highlighted = TypeVar("Highlighted", bound=str | None)
 
 
-def change_events(value_type: Any) -> tuple[Callable[..., Any], Callable[..., Any]]:
-    """Make the events of a change, by what a handler takes: the value, then why.
+def change_events(value_type: Any) -> Callable[..., Any]:
+    """Make the event of a change: the value, then the details UI SDK gives.
+
+    A handler takes the value alone, or the details too, a
+    ``ChangeDetails`` of the ``reason`` (such as ``"item-press"``) and the
+    ``source`` (such as ``"keyboard"``, or ``"agent"`` for a step of the
+    agent bridge).
 
     Args:
         value_type: The type of the value UI SDK calls back with first.
 
     Returns:
-        The spec that passes the value and the reason UI SDK gives, such as
-        ``"item-press"``, and the one that passes the value alone.
+        The spec.
     """
 
     def value_only(value: Var) -> tuple[Var]:
         return (value,)
 
-    def with_reason(value: Var, details: ObjectVar) -> tuple[Var, Var[str]]:
-        return (value, details.reason.to(str))
-
     value_only.__annotations__ = {
         "value": Var[value_type],
         "return": tuple[Var[value_type]],
     }
-    with_reason.__annotations__ = {
-        "value": Var[value_type],
-        "details": ObjectVar,
-        "return": tuple[Var[value_type], Var[str]],
-    }
-    return with_reason, value_only
+    return with_details(value_only)
 
 
 def highlight_events() -> tuple[Callable[..., Any], Callable[..., Any]]:
@@ -323,7 +320,34 @@ class SearchRoot(CollectionRoot):
         return super().create(*children, **props)
 
 
-class ElementlessRoot(SearchRoot):
+class TypedRoot(SearchRoot):
+    """A root controlled by its text where state binds it, else by its value.
+
+    A value bound to state shows what the element last reported until state
+    sends it back, so a fast change is not lost: the text, which changes at
+    each key, takes precedence.
+    """
+
+    _controlled: ClassVar[tuple[str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+    )
+
+    def _bound(self) -> tuple[str, str] | None:
+        """Get the props of the value the root is controlled by from state.
+
+        Returns:
+            The props of the text and of its callback where state binds the
+            text, else those of the value, or None.
+        """
+        query = getattr(self, "query", None)
+        if isinstance(query, Var) and query._get_all_var_data() is not None:
+            return "query", "onQueryChange"
+        return super()._bound()  # pyright: ignore[reportAttributeAccessIssue]
+
+
+class ElementlessRoot(TypedRoot):
     """The root of a collection that renders no element of its own."""
 
     # Its parts render its radius and its accent.

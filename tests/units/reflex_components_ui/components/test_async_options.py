@@ -108,15 +108,16 @@ def test_a_root_takes_options_from_a_url(ui_plugin: UIPlugin):
             f"items:{name}.items",
             f"onLoadMore:((...args) => ({name}.loadMore(...args)))",
             (
-                f"onQueryChange:((_value, _details) => (((...args) => ({name}.setQuery(_value, "
-                '_details?.["reason"], ...args)))(_value, _details)))'
+                f"onQueryChange:((_ev_0, _ev_1) => (((...args) => ({name}.setQuery(_ev_0, "
+                "({ reason: _ev_1?.reason, source: _ev_1?.source }), ...args)))(_ev_0, _ev_1)))"
             ),
             f"status:{name}.status",
         ],
         [],
     )
-    hooks = component._get_all_hooks()
-    assert f"const {name} = useAsyncOptions(loadCities, ({{  }}));" in hooks
+    assert list(component._get_all_hooks()) == [
+        f"const {name} = useAsyncOptions(loadCities, ({{  }}));"
+    ]
 
 
 def test_a_root_takes_options_from_state(ui_plugin: UIPlugin):
@@ -139,9 +140,9 @@ def test_a_root_takes_options_from_state(ui_plugin: UIPlugin):
                 f'{STATE}.more", ({{  }}), ({{  }})))], args, ({{  }}))))'
             ),
             (
-                'onValueChange:((_value, _details) => (addEvents([(ReflexEvent("reflex___state____state.'
-                f'{STATE}.search", ({{ ["query"] : _value }}), ({{ ["debounce"] : 300 }})))], '
-                "[_value, _details], ({  }))))"
+                'onValueChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("reflex___state____state.'
+                f'{STATE}.search", ({{ ["query"] : _ev_0 }}), ({{ ["debounce"] : 300 }})))], '
+                "[_ev_0, _ev_1], ({  }))))"
             ),
             f"status:reflex___state____state__{STATE}.status_rx_state_",
         ],

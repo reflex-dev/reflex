@@ -193,13 +193,25 @@ rx.ui.combobox(rx.ui.async_options("/api/movies", debounce=300), label="Movie")
 
 ## Events
 
-Every change event passes the new value first. A handler that takes a second argument also gets the reason UI SDK gives:
+Every change event passes the new value first. A handler that takes a second argument also gets the details of the change, an `rx.ui.ChangeDetails` dict with its `reason` and its `source` (`"keyboard"`, `"mouse"`, `"touch"`, `"programmatic"`, or `"agent"` for a step of the agent bridge):
+
+```python
+class State(rx.State):
+    fruit: str = ""
+
+    @rx.event
+    def set_fruit(self, value: str | None, details: rx.ui.ChangeDetails):
+        if details["reason"] != "clear-press":
+            self.fruit = value or ""
+```
+
+A value bound to state shows what the combobox last reported until the state sends it back, so a fast change is not lost. When the text (`query`) is bound to state, the combobox is controlled by the text, which changes at each key.
 
 | Event | Passes |
 | --- | --- |
-| `on_value_change` | the value (`str`, `list[str]` with `multiple`, or `None`), then the reason: `"item-press"`, `"clear-press"`, `"remove-press"`, `"input-change"`, `"reset"` |
-| `on_query_change` | the text of the input, then the reason |
-| `on_open_change` | whether the list is open, then the reason: `"trigger-press"`, `"input-change"`, `"escape-key"`, `"outside-press"`, `"focus-out"` |
+| `on_value_change` | the value (`str`, `list[str]` with `multiple`, or `None`), then the details, whose `reason` is one of `"item-press"`, `"clear-press"`, `"remove-press"`, `"input-change"`, `"reset"` |
+| `on_query_change` | the text of the input, then the details |
+| `on_open_change` | whether the list is open, then the details, whose `reason` is one of `"trigger-press"`, `"input-change"`, `"escape-key"`, `"outside-press"`, `"focus-out"` |
 | `on_open_change_complete` | whether the list is open, once it has finished animating |
 | `on_highlight` | the highlighted value or `None`, then its row |
 | `on_load_more` | nothing: the last option was reached |

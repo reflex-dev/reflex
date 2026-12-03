@@ -7,6 +7,8 @@ from reflex_base.utils import lazy_loader
 _SUBMODULES: set[str] = {"tokens"}
 
 _SUBMOD_ATTRS: lazy_loader.SubmodAttrsType = {
+    "agent": ["Agent"],
+    "event": ["ChangeDetails"],
     "components.accordion": ["accordion"],
     "components.alert_dialog": ["alert_dialog"],
     "components.aspect_ratio": ["aspect_ratio"],

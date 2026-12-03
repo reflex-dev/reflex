@@ -7,6 +7,7 @@ import pytest
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import Var
 from reflex_components_ui.components._sdk import element
+from reflex_components_ui.event import ChangeDetails
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import StyleError
 
@@ -26,15 +27,15 @@ class ComboboxState(rx.State):
     reason: str = ""
 
     @rx.event
-    def pick(self, value: str | None, reason: str):
+    def pick(self, value: str | None, details: ChangeDetails):
         """Follow the combobox, and why it changed.
 
         Args:
             value: The chosen value.
-            reason: Why it changed.
+            details: Why it changed, and what from.
         """
         self.fruit = value
-        self.reason = reason
+        self.reason = details["reason"]
 
     @rx.event
     def pick_many(self, value: list[str]):
@@ -376,7 +377,7 @@ def test_combobox_events(ui_plugin: UIPlugin):
         debug=True,
     )
     assert tree(component.render()) == (
-        "UISDKCombobox",
+        "ReflexUIScoped",
         [
             "allowCustomValue:true",
             'autoHighlight:"always"',
@@ -402,22 +403,25 @@ def test_combobox_events(ui_plugin: UIPlugin):
                 f'{STATE}.more", ({{  }}), ({{  }})))], args, ({{  }}))))'
             ),
             "onOpenChange:"
-            + _handler("toggle", '{ ["open"] : _value }', "_value, _details"),
+            + _handler("toggle", '{ ["open"] : _ev_0 }', "_ev_0, _ev_1"),
             "onOpenChangeComplete:"
             + _handler("toggle", '{ ["open"] : _ev_0 }', "_ev_0"),
             "onQueryChange:"
-            + _handler("search", '{ ["query"] : _value }', "_value, _details"),
+            + _handler("search", '{ ["query"] : _ev_0 }', "_ev_0, _ev_1"),
             "onValueChange:"
             + _handler(
                 "pick",
-                '{ ["value"] : _value, ["reason"] : _details?.["reason"] }',
-                "_value, _details",
+                '{ ["value"] : _ev_0, ["details"] : ({ reason: _ev_1?.reason, source: _ev_1?.source }) }',
+                "_ev_0, _ev_1",
             ),
             "open:true",
             'pendingAnnouncement:"Working"',
             'presentation:"sheet"',
             'query:"x"',
             "readOnly:true",
+            "rxAs:UISDKCombobox",
+            'rxChange:"onValueChange"',
+            'rxValue:"value"',
             'status:"loading"',
             f"value:reflex___state____state__{STATE}.fruit_rx_state_",
         ],
@@ -529,14 +533,17 @@ def test_combobox_of_a_list(ui_plugin: UIPlugin):
         on_value_change=ComboboxState.pick,
     )
     assert tree(component.render()) == (
-        "UISDKCombobox",
+        "ReflexUIScoped",
         [
             "onValueChange:"
             + _handler(
                 "pick",
-                '{ ["value"] : _value, ["reason"] : _details?.["reason"] }',
-                "_value, _details",
+                '{ ["value"] : _ev_0, ["details"] : ({ reason: _ev_1?.reason, source: _ev_1?.source }) }',
+                "_ev_0, _ev_1",
             ),
+            "rxAs:UISDKCombobox",
+            'rxChange:"onValueChange"',
+            'rxValue:"value"',
             f"value:reflex___state____state__{STATE}.fruit_rx_state_",
         ],
         [
@@ -605,7 +612,10 @@ def test_combobox_of_several_values(ui_plugin: UIPlugin):
     assert rendered[1] == [
         "multiple:true",
         "onValueChange:"
-        + _handler("pick_many", '{ ["value"] : _value }', "_value, _details"),
+        + _handler("pick_many", '{ ["value"] : _ev_0 }', "_ev_0, _ev_1"),
+        "rxAs:UISDKCombobox",
+        'rxChange:"onValueChange"',
+        'rxValue:"value"',
         f"value:reflex___state____state__{STATE}.fruits_rx_state_",
     ]
     assert rendered[2][0] == (
@@ -721,4 +731,25 @@ def test_combobox_refuses_a_size_it_does_not_have(ui_plugin: UIPlugin):
     assert (
         str(error.value)
         == 'rx.ui.combobox.control: unknown size "4". The values are "1", "2", "3".'
+    )
+
+
+def test_combobox_bound_text_keeps_fast_keys(ui_plugin: UIPlugin):
+    """A combobox whose text is bound to state is controlled by its text, which changes at each key."""
+    component = rx.ui.combobox.root(
+        query=ComboboxState.reason,
+        value=ComboboxState.fruit,
+        on_query_change=ComboboxState.search,
+    )
+    assert tree(component.render())[:2] == (
+        "ReflexUIScoped",
+        [
+            "onQueryChange:"
+            + _handler("search", '{ ["query"] : _ev_0 }', "_ev_0, _ev_1"),
+            f"query:reflex___state____state__{STATE}.reason_rx_state_",
+            "rxAs:UISDKCombobox",
+            'rxChange:"onQueryChange"',
+            'rxValue:"query"',
+            f"value:reflex___state____state__{STATE}.fruit_rx_state_",
+        ],
     )

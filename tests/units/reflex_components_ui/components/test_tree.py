@@ -93,7 +93,7 @@ def test_tree_parts(ui_plugin: UIPlugin):
         on_action=TreeState.open,
         on_load_children=TreeState.open,
     )
-    picked = _handler("pick", '{ ["value"] : _value }', "_value, _details")
+    picked = _handler("pick", '{ ["value"] : _ev_0 }', "_ev_0, _ev_1")
     opened = _handler("open", '{ ["value"] : _ev_0 }', "_ev_0")
     assert tree(component.render()) == (
         "UISDKTree",

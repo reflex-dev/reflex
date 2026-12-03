@@ -64,7 +64,7 @@ def test_listbox_parts(ui_plugin: UIPlugin):
         on_highlight=ListboxState.focus,
     )
     assert tree(component.render()) == (
-        "UISDKListbox",
+        "ReflexUIScoped",
         [
             'activation:"automatic"',
             '"aria-label":"Fruit"',
@@ -80,11 +80,14 @@ def test_listbox_parts(ui_plugin: UIPlugin):
                 '["index"] : _details?.["index"] }), ({  })))], [_value, _details], ({  }))))'
             ),
             (
-                "onValueChange:((_value, _details) => (addEvents([(ReflexEvent("
-                f'"reflex___state____state.{STATE}.pick", ({{ ["value"] : _value }}), '
-                "({  })))], [_value, _details], ({  }))))"
+                "onValueChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
+                f'"reflex___state____state.{STATE}.pick", ({{ ["value"] : _ev_0 }}), '
+                "({  })))], [_ev_0, _ev_1], ({  }))))"
             ),
             'orientation:"horizontal"',
+            "rxAs:UISDKListbox",
+            'rxChange:"onValueChange"',
+            'rxValue:"value"',
             f"value:reflex___state____state__{STATE}.topics_rx_state_",
             "virtualFocus:true",
         ],

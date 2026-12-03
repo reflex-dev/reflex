@@ -57,6 +57,12 @@ DEFAULT_DEPTH = 6
 class TreeRoot(CollectionRoot):
     """A hierarchy of items whose branches expand and collapse. Name it with ``aria_label``."""
 
+    _controlled: ClassVar[tuple[str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+    )
+
     _pyi_imports: ClassVar[dict[str, list[str]]] = STUB_IMPORTS
 
     library = _LIBRARY

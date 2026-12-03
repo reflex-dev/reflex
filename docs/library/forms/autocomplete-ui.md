@@ -111,9 +111,9 @@ rx.ui.autocomplete.root   no element: its parts take its size, variant, color an
 
 | Event | Passes |
 | --- | --- |
-| `on_value_change` | the text, then the reason: `"input-change"`, `"item-press"`, `"clear-press"`, `"list-navigation"`, `"reset"` |
+| `on_value_change` | the text, then the details, whose `reason` is one of `"input-change"`, `"item-press"`, `"clear-press"`, `"list-navigation"`, `"reset"` |
 | `on_submit` | the text, when Enter is pressed with nothing highlighted, or a suggestion is chosen with `submit_on_select` |
-| `on_open_change` | whether the suggestions are open, then the reason |
+| `on_open_change` | whether the suggestions are open, then the details |
 | `on_open_change_complete` | whether they are open, after the animation |
 | `on_highlight` | the highlighted suggestion or `None`, then its row |
 | `on_load_more` | nothing: the last suggestion was reached |

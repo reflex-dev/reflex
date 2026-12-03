@@ -1106,10 +1106,10 @@ def UIComponentsApp(radix: bool = False):
         movie: rx.Field[str] = rx.field("")
 
         @rx.event
-        def pick_fruit(self, value: str | None, reason: str):
+        def pick_fruit(self, value: str | None, details: rx.ui.ChangeDetails):
             """Follow the fruit, and why it changed."""
             self.fruit = value or ""
-            self.reason = reason
+            self.reason = details["reason"]
 
         @rx.event
         def pick_colors(self, value: list[str]):

@@ -1,6 +1,7 @@
 """Tests for reflex_components_ui.components.autocomplete."""
 
 from reflex_base.utils.imports import ImportVar
+from reflex_components_ui.event import ChangeDetails
 from reflex_components_ui.plugin import UIPlugin
 
 import reflex as rx
@@ -15,12 +16,12 @@ class AutocompleteState(rx.State):
     text: str = ""
 
     @rx.event
-    def type(self, value: str, reason: str):
+    def type(self, value: str, details: ChangeDetails):
         """Follow the text, and why it changed.
 
         Args:
             value: The text.
-            reason: Why it changed.
+            details: Why it changed, and what from.
         """
         self.text = value
 
@@ -193,17 +194,20 @@ def test_autocomplete_of_a_list(ui_plugin: UIPlugin):
         on_submit=AutocompleteState.submit,
     )
     assert tree(component.render()) == (
-        "UISDKAutocomplete",
+        "ReflexUIScoped",
         [
             (
                 'onSubmit:((_ev_0) => (addEvents([(ReflexEvent("reflex___state____state.'
                 f'{STATE}.submit", ({{ ["value"] : _ev_0 }}), ({{  }})))], [_ev_0], ({{  }}))))'
             ),
             (
-                "onValueChange:((_value, _details) => (addEvents([(ReflexEvent("
-                f'"reflex___state____state.{STATE}.type", ({{ ["value"] : _value, '
-                '["reason"] : _details?.["reason"] }), ({  })))], [_value, _details], ({  }))))'
+                "onValueChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
+                f'"reflex___state____state.{STATE}.type", ({{ ["value"] : _ev_0, '
+                '["details"] : ({ reason: _ev_1?.reason, source: _ev_1?.source }) }), ({  })))], [_ev_0, _ev_1], ({  }))))'
             ),
+            "rxAs:UISDKAutocomplete",
+            'rxChange:"onValueChange"',
+            'rxValue:"value"',
             f"value:reflex___state____state__{STATE}.text_rx_state_",
         ],
         [
