@@ -18,6 +18,7 @@ from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_ui.components._icons import icon
 from reflex_components_ui.components._render import text_template
 from reflex_components_ui.components._sdk import SDKPart, entry
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.rating import RATING, RATING_ITEM
 from reflex_components_ui.themes import LiteralAccentColor
@@ -58,6 +59,13 @@ class RatingItem(SDKPart):
 
 class RatingRoot(SDKPart):
     """A score out of a number of stars, which a press or the arrow keys pick."""
+
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+        "on_value_change",
+    )
 
     # A form finds the name this submits under, for a handler that types it.
     _is_form_control: ClassVar[bool] = True
@@ -139,7 +147,9 @@ class RatingRoot(SDKPart):
         )
     )
 
-    on_value_change: EventHandler[passthrough_event_spec(float | None)] = field(
+    on_value_change: EventHandler[
+        with_details(passthrough_event_spec(float | None))
+    ] = field(
         doc="Fired when a press, a key or a form reset changes the score, with the score."
     )
 

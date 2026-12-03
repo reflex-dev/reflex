@@ -26,6 +26,7 @@ from reflex_components_ui.base import UIComponent
 from reflex_components_ui.components._icons import PATHS
 from reflex_components_ui.components._render import state_function, state_text
 from reflex_components_ui.components._sdk import SDKPart, entry
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles, StyleError
 from reflex_components_ui.styles.token_input import (
     TOKEN_INPUT_EDITOR,
@@ -70,6 +71,13 @@ def value_event(
 
 class TokenInputRoot(SDKPart):
     """Holds the text and the tokens. It renders no element: its editor is the box."""
+
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+        "on_value_change",
+    )
 
     # A form finds the name this submits under, for a handler that types it.
     _is_form_control: ClassVar[bool] = True
@@ -132,7 +140,7 @@ class TokenInputRoot(SDKPart):
         doc="The id of the form it belongs to, when it is not inside that form."
     )
 
-    on_value_change: EventHandler[value_event] = field(
+    on_value_change: EventHandler[with_details(value_event)] = field(
         doc="Fired when typing, pasting, a menu, undo or a removal changes the value, with the text and the tokens."
     )
 

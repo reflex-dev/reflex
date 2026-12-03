@@ -103,17 +103,17 @@ rx.ui.flex(
 
 ## Forms
 
-A button is a submit button unless it is given a `type`, as a native `button`
-is: in a form, pressing it submits the form. Give it `type="button"` for a
-button that only runs its `on_click`, or `type="reset"` to restore the form's
-default values. A button a trigger renders, such as the child of
-`rx.ui.dialog.trigger`, is a plain button and submits nothing.
+A button submits nothing unless it is given `type="submit"`: this is UI SDK's
+default, so a button that opens a dialog or a menu inside a form never submits
+it by accident. Unlike `rx.button`, which submits its form like a native
+`button` does, give the button that submits its form `type="submit"`, or use
+`rx.ui.form.submit`. `type="reset"` restores the form's default values.
 
 ```python demo
 rx.ui.form(
     rx.ui.flex(
         rx.ui.input(name="email", default_value="ada@example.com"),
-        rx.ui.button("Subscribe"),
+        rx.ui.button("Subscribe", type="submit"),
         rx.ui.button("Reset", type="reset", variant="soft"),
         spacing="2",
     ),

@@ -138,7 +138,7 @@ class BaseButton(SDKPart, elements.Button):
         return [*super()._exclude_props(), "loading"]
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
-        """Render the button, disabled while it loads, and a submit button by default.
+        """Render the button, disabled while it loads.
 
         Args:
             props: The props to render (if None, then use get_props).
@@ -146,17 +146,9 @@ class BaseButton(SDKPart, elements.Button):
         Returns:
             The tag. UI SDK says a disabled button in ``data-disabled``, which
             its styles select on, and makes a button ``type="button"`` unless
-            told otherwise: it stays the submit button a native one is,
-            unless a part of UI SDK, such as a trigger, renders it.
+            told otherwise: a button submits its form with ``type="submit"``.
         """
         tag = super()._render(props)
-        if (
-            getattr(self, "type", None) is None
-            and self._child is None  # pyright: ignore[reportAttributeAccessIssue]
-            and not getattr(self, "_part_child", False)
-        ):
-            # A trigger that renders the button makes it a plain button.
-            tag = tag.add_props(type="submit")
         disabled = _either(getattr(self, "disabled", None), self.loading)
         if disabled is None or (
             isinstance(disabled, LiteralVar) and not disabled._var_value

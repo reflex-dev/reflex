@@ -54,6 +54,40 @@ const Scope = createContext(/** @type {string | undefined} */ (undefined));
  */
 
 /**
+ * Say whether two items of a list of the state are the same item.
+ *
+ * An object the state sends back, such as a token of a token input, is a copy
+ * of the one reported, with the same fields.
+ *
+ * @param {unknown} one An item.
+ * @param {unknown} other Another item.
+ * @returns {boolean} Whether they are the same, or objects of the same fields.
+ */
+function sameItem(one, other) {
+  if (Object.is(one, other)) return true;
+  if (
+    typeof one !== "object" ||
+    typeof other !== "object" ||
+    one === null ||
+    other === null ||
+    Array.isArray(one) ||
+    Array.isArray(other)
+  ) {
+    return false;
+  }
+  const keys = Object.keys(one);
+  return (
+    keys.length === Object.keys(other).length &&
+    keys.every((key) =>
+      Object.is(
+        /** @type {Record<string, unknown>} */ (one)[key],
+        /** @type {Record<string, unknown>} */ (other)[key],
+      ),
+    )
+  );
+}
+
+/**
  * Say whether two values of the state are the same value.
  *
  * A list written around a value of the state, such as the value of a slider,
@@ -69,7 +103,7 @@ function same(one, other) {
     Array.isArray(one) &&
     Array.isArray(other) &&
     one.length === other.length &&
-    one.every((item, index) => Object.is(item, other[index]))
+    one.every((item, index) => sameItem(item, other[index]))
   );
 }
 

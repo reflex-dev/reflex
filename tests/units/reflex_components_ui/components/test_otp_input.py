@@ -183,7 +183,7 @@ def test_otp_input_slots_take_the_look_of_the_root(
 
 
 def test_otp_input_bound_to_state(ui_plugin: UIPlugin):
-    """An input bound to state renders through the wrapper that keeps what is typed."""
+    """An input bound to state shows what it last reported until the state sends it back."""
     component = rx.ui.otp_input(
         max_length=4,
         value=OTPState.code,
@@ -191,18 +191,20 @@ def test_otp_input_bound_to_state(ui_plugin: UIPlugin):
         on_value_commit=OTPState.set_code,
     )
     event = (
-        f'((_ev_0) => (addEvents([(ReflexEvent("{STATE}.set_code", '
-        '({ ["code"] : _ev_0 }), ({  })))], [_ev_0], ({  }))))'
+        f'((_ev_0, _ev_1) => (addEvents([(ReflexEvent("{STATE}.set_code", '
+        '({ ["code"] : _ev_0 }), ({  })))], [_ev_0, _ev_1], ({  }))))'
     )
     rendered = component.render()
     assert (rendered["name"], rendered["props"]) == (
-        "ReflexUIControlled",
+        "ReflexUIScoped",
         [
             "className:sx_065d273e24_c",
             "maxLength:4",
             f"onValueChange:{event}",
             f"onValueCommit:{event}",
             "rxAs:UISDKOTPInput",
+            'rxChange:"onValueChange"',
+            'rxValue:"value"',
             f"value:{STATE_VALUE}.code_rx_state_",
         ],
     )
@@ -212,7 +214,7 @@ def test_otp_input_bound_to_state(ui_plugin: UIPlugin):
         for module, names in imports.items()
         if "ui-sdk" in module or "reflex-ui" in module
     } == {
-        "$/reflex-ui/controlled-value.js": [ImportVar(tag="ReflexUIControlled")],
+        "$/reflex-ui/scoped-id.js": [ImportVar(tag="ReflexUIScoped")],
         "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
         OTP_INPUT: [
             ImportVar(tag="OTPInput", alias="UISDKOTPInput"),

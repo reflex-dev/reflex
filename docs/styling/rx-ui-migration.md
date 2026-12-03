@@ -181,6 +181,7 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 
 - prop `focusable_when_disabled`, `pending_announcement`: UI SDK's button adds them: focusable_when_disabled keeps a disabled button in the order of Tab with aria-disabled, so it can hold the focus and host a tooltip that says why, and pending_announcement is what a screen reader hears while a handler that returns a Promise runs. rx.button has neither.
 - behaviour, `rx.ui`, "is a button with its text in the server render": UI SDK's button says it is disabled with the presence attribute data-disabled="", where rx.button writes data-disabled="true". The styles of rx.ui.button select the attribute, whatever its value.
+- behaviour, `rx.ui`, "a button without a type in a form submits it": rx.button is a native button, which submits the form it is in unless told otherwise. rx.ui.button renders UI SDK's button, which is type="button" unless told otherwise, so a trigger or a toolbar button never submits a form by accident: give the button that submits type="submit", or use rx.ui.form.submit.
 - a11y, disabled-true_holds-link: A disabled rx.button rendered as a link stays an active link that navigates. rx.ui.button renders UI SDK's button, which marks a disabled link aria-disabled and keeps it from navigating.
 
 ### checkbox

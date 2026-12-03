@@ -216,13 +216,13 @@ def test_color_picker_parts(ui_plugin: UIPlugin):
         radius="full",
     )
     handler = (
-        "((_ev_0) => (addEvents([(ReflexEvent("
+        "((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
         '"reflex___state____state.tests___units___reflex_components_ui___'
         'components___test_color_picker____color_picker_state.set_color", '
-        '({ ["color"] : _ev_0 }), ({  })))], [_ev_0], ({  }))))'
+        '({ ["color"] : _ev_0 }), ({  })))], [_ev_0, _ev_1], ({  }))))'
     )
     assert component.render() == {
-        "name": "UISDKColorPicker",
+        "name": "ReflexUIScoped",
         "props": [
             (
                 'className:sx_7b7ebfaedf_c + " " + reflexUIClasses_e201574881'
@@ -236,6 +236,9 @@ def test_color_picker_parts(ui_plugin: UIPlugin):
             f"onValueCommit:{handler}",
             "readOnly:true",
             "required:true",
+            "rxAs:UISDKColorPicker",
+            'rxChange:"onValueChange"',
+            'rxValue:"value"',
             'space:"oklch"',
             (
                 "value:reflex___state____state__tests___units___reflex_components_ui"

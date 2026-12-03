@@ -19,7 +19,7 @@ def test_icon_button_from_a_name(
     component = compiled(rx.ui.icon_button("plus"))
     assert component.render() == {
         "name": "UISDKButton",
-        "props": ["className:sx_36db4f79fd_c", 'type:"submit"'],
+        "props": ["className:sx_36db4f79fd_c"],
         "children": [{"name": "LucidePlus", "props": [], "children": []}],
     }
     assert declared_styles(component) == [
@@ -128,7 +128,7 @@ def test_icon_button_size_sizes_the_icon(
     component = compiled(rx.ui.icon_button(rx.icon("trash"), size="3", variant="soft"))
     assert component.render() == {
         "name": "UISDKButton",
-        "props": ["className:sx_f252cc983a_c", 'type:"submit"'],
+        "props": ["className:sx_f252cc983a_c"],
         "children": [{"name": "LucideTrash", "props": ["size:36"], "children": []}],
     }
     assert declared_styles(component) == [

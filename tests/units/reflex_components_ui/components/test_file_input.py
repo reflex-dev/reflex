@@ -164,8 +164,8 @@ def test_file_input_parts(ui_plugin: UIPlugin):
                 "({  })))], [_rejected], ({  }))))"
             ),
             (
-                f'onValueChange:((_files) => (addEvents([(ReflexEvent("{STATE}.change", '
-                f'({{ ["files"] : (_files).map({FILE}) }}), ({{  }})))], [_files], '
+                f'onValueChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("{STATE}.change", '
+                f'({{ ["files"] : (_ev_0).map({FILE}) }}), ({{  }})))], [_ev_0, _ev_1], '
                 "({  }))))"
             ),
             "ref:ref_files",
@@ -284,8 +284,8 @@ def test_file_input_hands_its_files_to_an_upload(
             '    updatedFilesById["photos"] = e;\n'
             "    return updatedFilesById;\n"
             "  })\n"
-            f'    )(value); (((_files) => (addEvents([(ReflexEvent("{STATE}.change", '
-            f'({{ ["files"] : (_files).map({FILE}) }}), ({{  }})))], [_files], '
+            f'    )(value); (((_ev_0, _ev_1) => (addEvents([(ReflexEvent("{STATE}.change", '
+            f'({{ ["files"] : (_ev_0).map({FILE}) }}), ({{  }})))], [_ev_0, _ev_1], '
             "({  })))))(value, details); })"
         ),
     ]

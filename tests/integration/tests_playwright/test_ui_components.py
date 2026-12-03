@@ -1068,6 +1068,11 @@ def UIComponentsApp(radix: bool = False):
             self.committed = color
 
     def color_picker_section():
+        """Show the color pickers the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
         return rx.el.section(
             rx.ui.color_picker(
                 value=ColorPickerState.color,
@@ -1140,6 +1145,11 @@ def UIComponentsApp(radix: bool = False):
             self.uploaded = [f"{f.name}:{len(await f.read())}" for f in files]
 
     def file_input_section():
+        """Show the file inputs the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
         return rx.el.section(
             rx.ui.file_input(
                 multiple=True,
@@ -1200,6 +1210,11 @@ def UIComponentsApp(radix: bool = False):
             self.submitted = value
 
     def token_input_section():
+        """Show the token inputs the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
         return rx.el.section(
             rx.ui.token_input(
                 default_value=[
@@ -1235,6 +1250,11 @@ def UIComponentsApp(radix: bool = False):
             self.used = 90
 
     def meter_section():
+        """Show the meters the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
         return rx.el.section(
             rx.ui.meter(
                 value=MeterState.used,
@@ -1269,6 +1289,11 @@ def UIComponentsApp(radix: bool = False):
             self.score = score
 
     def rating_section():
+        """Show the ratings the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
         return rx.el.section(
             rx.ui.rating(
                 value=RatingState.score,  # pyright: ignore[reportArgumentType]
@@ -1312,6 +1337,11 @@ def UIComponentsApp(radix: bool = False):
             self.formats = formats
 
     def toggle_section():
+        """Show the toggles and toggle groups the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
         return rx.el.section(
             rx.ui.toggle(
                 "Pin",
@@ -1358,6 +1388,11 @@ def UIComponentsApp(radix: bool = False):
             self.committed = str(value)
 
     def number_input_section():
+        """Show the number inputs the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
         return rx.el.section(
             rx.ui.number_input(
                 value=NumberInputState.count,  # pyright: ignore[reportArgumentType]
@@ -1414,6 +1449,11 @@ def UIComponentsApp(radix: bool = False):
             self.complete = value
 
     def otp_input_section():
+        """Show the one-time code inputs the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
         return rx.el.section(
             rx.ui.otp_input(
                 groups=[3, 3],
@@ -1472,6 +1512,11 @@ def UIComponentsApp(radix: bool = False):
             self.submitted = json.dumps(data, sort_keys=True)
 
     def password_input_section():
+        """Show the password inputs the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
         return rx.el.section(
             rx.el.form(
                 rx.ui.password_input(
@@ -1513,6 +1558,11 @@ def UIComponentsApp(radix: bool = False):
             self.clicks += 1
 
     def button_section():
+        """Show the buttons, in a form and as a link the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
         return rx.el.section(
             rx.ui.form(
                 rx.el.input(name="who", default_value="ada"),
@@ -1524,7 +1574,7 @@ def UIComponentsApp(radix: bool = False):
                     ),
                 ),
                 rx.ui.button("Plain", type="button", id="button-plain"),
-                rx.ui.button("Send", id="button-send"),
+                rx.ui.button("Send", type="submit", id="button-send"),
                 on_submit=ButtonInputsState.submit,
                 reset_on_submit=False,
             ),
@@ -1547,6 +1597,11 @@ def UIComponentsApp(radix: bool = False):
         )
 
     def label_section():
+        """Show the labels the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
         return rx.el.section(
             rx.ui.label("Volume", html_for="label-volume", id="label-volume-label"),
             rx.ui.slider(id="label-volume", default_value=40),
@@ -1579,6 +1634,11 @@ def UIComponentsApp(radix: bool = False):
             self.sent = value
 
     def text_area_section():
+        """Show the text areas the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
         return rx.el.section(
             rx.ui.label("Notes", html_for="text_area-notes"),
             rx.ui.text_area(
@@ -1601,6 +1661,11 @@ def UIComponentsApp(radix: bool = False):
         )
 
     def inputs():
+        """Show a section for each form input, and a switch of the color mode.
+
+        Returns:
+            The page.
+        """
         return rx.el.main(
             rx.el.button("dark", id="inputs-dark", on_click=rx.toggle_color_mode),
             color_picker_section(),
@@ -3102,6 +3167,12 @@ def test_color_picker_looks_follow_the_color_mode(ui_app: AppHarness, page: Page
     soft = page.locator("#color_picker-form [data-slot='color-picker-input']")
 
     def looks() -> list[str]:
+        """Read how the thumb and the soft input are drawn.
+
+        Returns:
+            The border color and the width of the thumb, then the height and the
+            fill of the input.
+        """
         return [
             thumb.evaluate("e => getComputedStyle(e).borderTopColor"),
             thumb.evaluate("e => getComputedStyle(e).width"),
@@ -3463,10 +3534,10 @@ def test_password_input_keeps_every_key_and_shows_on_toggle(
     expect(page.locator("#password_input-shown")).to_have_text("false")
 
 
-def test_button_submits_its_form_unless_a_trigger_renders_it(
+def test_button_submits_its_form_only_as_a_submit_button(
     ui_app: AppHarness, page: Page
 ):
-    """A button submits its form as a native one does; a trigger's and a typed one do not."""
+    """A button of type submit submits its form; a trigger's and a plain one do not."""
     _goto_inputs(ui_app, page)
     submitted = page.locator("#button-submitted")
     page.locator("#button-open").click()
@@ -3496,8 +3567,9 @@ def test_button_disabled_but_focusable_and_a_disabled_link(
     link = page.locator("#button-link")
     expect(link).to_have_attribute("href", "/wave")
     expect(link).to_have_attribute("data-slot", "button")
+    here = page.url
     link.click(force=True)
-    expect(page).to_have_url(re.compile(r"/inputs/?$"))
+    expect(page).to_have_url(here)
 
 
 def test_label_names_and_reaches_its_control(ui_app: AppHarness, page: Page):

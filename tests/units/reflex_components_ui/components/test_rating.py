@@ -160,7 +160,8 @@ def test_rating_item_draws_its_children(ui_plugin: UIPlugin):
 def test_rating_bound_to_state(ui_plugin: UIPlugin):
     """A rating bound to state takes its score and hands a change to its handler.
 
-    A template in state is filled in the browser as it changes.
+    It shows the score it last reported until the state sends it back, and a
+    template in state is filled in the browser as it changes.
     """
     component = rx.ui.rating(
         value=RatingState.score,
@@ -171,18 +172,23 @@ def test_rating_bound_to_state(ui_plugin: UIPlugin):
         "reflex___state____state__tests___units___reflex_components_ui___"
         "components___test_rating____rating_state"
     )
-    assert component.render()["props"][1:] == [
+    rendered = component.render()
+    assert rendered["name"] == "ReflexUIScoped"
+    assert rendered["props"][1:] == [
         (
             f"getValueLabel:((value, max) => String({state}.label_rx_state_)"
             '.replaceAll("{value}", String(value))'
             '.replaceAll("{max}", String(max)))'
         ),
         (
-            'onValueChange:((_ev_0) => (addEvents([(ReflexEvent("reflex___state'
+            'onValueChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("reflex___state'
             "____state.tests___units___reflex_components_ui___components___"
             'test_rating____rating_state.set_score", ({ ["score"] : _ev_0 }), '
-            "({  })))], [_ev_0], ({  }))))"
+            "({  })))], [_ev_0, _ev_1], ({  }))))"
         ),
+        "rxAs:UISDKRating",
+        'rxChange:"onValueChange"',
+        'rxValue:"value"',
         f"value:{state}.score_rx_state_",
     ]
 

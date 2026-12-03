@@ -19,6 +19,7 @@ from reflex_components_core.core.foreach import foreach
 
 from reflex_components_ui.components._group import descendants
 from reflex_components_ui.components._sdk import SDKPart, entry
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.toggle import TOGGLE, TOGGLE_GROUP, TOGGLE_ICON
 from reflex_components_ui.themes import LiteralAccentColor, LiteralRadius
@@ -48,6 +49,13 @@ class ToggleIcon(SDKPart):
 
 class ToggleRoot(SDKPart):
     """A button that stays pressed until it is pressed again."""
+
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
+        "pressed",
+        "pressed",
+        "onPressedChange",
+        "on_pressed_change",
+    )
 
     library = _LIBRARY
 
@@ -108,7 +116,7 @@ class ToggleRoot(SDKPart):
         )
     )
 
-    on_pressed_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_pressed_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc=(
             "Fired when a press presses or unpresses the toggle, with whether it "
             "is now pressed. In a group, before the group's `on_value_change`."
@@ -157,6 +165,13 @@ class ToggleRoot(SDKPart):
 
 class ToggleGroupRoot(SDKPart):
     """Toggles that share a value, one tab stop and the arrow keys between them."""
+
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+        "on_value_change",
+    )
 
     library = _LIBRARY
 
@@ -224,8 +239,10 @@ class ToggleGroupRoot(SDKPart):
         doc="Whether the arrow keys go round from the last toggle to the first."
     )
 
-    on_value_change: EventHandler[passthrough_event_spec(list[str])] = field(
-        doc="Fired when a toggle is pressed or unpressed, with the pressed values."
+    on_value_change: EventHandler[with_details(passthrough_event_spec(list[str]))] = (
+        field(
+            doc="Fired when a toggle is pressed or unpressed, with the pressed values."
+        )
     )
 
     def _post_init(self, *args, **kwargs):

@@ -217,7 +217,10 @@ def test_toggle_group_of_items_in_state(ui_plugin: UIPlugin):
 
 
 def test_toggles_bound_to_state(ui_plugin: UIPlugin):
-    """A toggle and a group bound to state hand a change to their handlers."""
+    """A toggle and a group bound to state hand a change to their handlers.
+
+    Each shows what it last reported until the state sends it back.
+    """
     toggle = rx.ui.toggle(
         "Pin", pressed=ToggleState.pinned, on_pressed_change=ToggleState.set_pinned
     )
@@ -226,21 +229,32 @@ def test_toggles_bound_to_state(ui_plugin: UIPlugin):
         value=ToggleState.formats,
         on_value_change=ToggleState.set_formats,
     )
-    assert (toggle.render()["props"][1:], group.render()["props"][1:]) == (
+    rendered_toggle, rendered_group = toggle.render(), group.render()
+    assert (rendered_toggle["name"], rendered_group["name"]) == (
+        "ReflexUIScoped",
+        "ReflexUIScoped",
+    )
+    assert (rendered_toggle["props"][1:], rendered_group["props"][1:]) == (
         [
             (
-                f'onPressedChange:((_ev_0) => (addEvents([(ReflexEvent("{STATE}.'
-                'set_pinned", ({ ["pinned"] : _ev_0 }), ({  })))], [_ev_0], '
+                f'onPressedChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("{STATE}.'
+                'set_pinned", ({ ["pinned"] : _ev_0 }), ({  })))], [_ev_0, _ev_1], '
                 "({  }))))"
             ),
             f"pressed:{STATE_VAR}.pinned_rx_state_",
+            "rxAs:UISDKToggle",
+            'rxChange:"onPressedChange"',
+            'rxValue:"pressed"',
         ],
         [
             (
-                f'onValueChange:((_ev_0) => (addEvents([(ReflexEvent("{STATE}.'
-                'set_formats", ({ ["formats"] : _ev_0 }), ({  })))], [_ev_0], '
+                f'onValueChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("{STATE}.'
+                'set_formats", ({ ["formats"] : _ev_0 }), ({  })))], [_ev_0, _ev_1], '
                 "({  }))))"
             ),
+            "rxAs:UISDKToggleGroup",
+            'rxChange:"onValueChange"',
+            'rxValue:"value"',
             f"value:{STATE_VAR}.formats_rx_state_",
         ],
     )

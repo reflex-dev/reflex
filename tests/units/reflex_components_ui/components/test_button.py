@@ -70,7 +70,7 @@ def test_button_plain(
     component = rx.ui.button("Save")
     assert component.render() == {
         "name": "UISDKButton",
-        "props": ["className:sx_16addd9092_c", 'type:"submit"'],
+        "props": ["className:sx_16addd9092_c"],
         "children": [{"contents": '"Save"'}],
     }
     assert declared_styles(component) == [
@@ -192,7 +192,6 @@ def test_button_soft_with_a_color_and_a_radius(
                 'className:sx_eb445af6ab_c + " " + reflexUIClasses_e201574881 + " " + '
                 "reflexUIClasses_4c7cd6a7ce"
             ),
-            'type:"submit"',
         ],
         "children": [{"contents": '"Save"'}],
     }
@@ -281,7 +280,7 @@ def test_button_ghost(
     component = rx.ui.button("Save", variant="ghost", size="3")
     assert component.render() == {
         "name": "UISDKButton",
-        "props": ["className:sx_d9250aa972_c", 'type:"submit"'],
+        "props": ["className:sx_d9250aa972_c"],
         "children": [{"contents": '"Save"'}],
     }
     assert declared_styles(component) == [
@@ -700,7 +699,6 @@ def test_button_loading(
         "props": [
             "className:sx_b0c5b54627_c",
             "disabled:true",
-            'type:"submit"',
         ],
         "children": [
             {
@@ -942,7 +940,6 @@ def test_button_bound_to_state(
                 "|| "
                 "reflex___state____state__tests___units___reflex_components_ui___components___test_button____button_state.busy_rx_state_)"
             ),
-            'type:"submit"',
         ],
         "children": [
             {
@@ -1172,11 +1169,48 @@ def test_button_takes_the_options_of_ui_sdk(ui_plugin: UIPlugin):
 
 
 def test_button_rendered_by_a_trigger_takes_its_type(ui_plugin: UIPlugin):
-    """A trigger makes the button it renders a plain button: it is no submit button."""
+    """A trigger of rx.ui renders the button with UI SDK's type: it is no submit button."""
     trigger = rx.ui.dialog.trigger(rx.ui.button("Open"))
     assert trigger.render() == {
         "name": "UISDKDialogTrigger",
         "props": ['render:(jsx(UISDKButton, ({className:sx_16addd9092_c}), "Open"))'],
+        "children": [],
+    }
+
+
+def test_button_in_a_radix_trigger_has_no_type_of_its_own(ui_plugin: UIPlugin):
+    """The trigger of rx.popover gives its child its own type: the button has none to override it."""
+    trigger = rx.popover.trigger(rx.ui.button("Open"))
+    assert trigger.render() == {
+        "name": "RadixThemesPopover.Trigger",
+        "props": [],
+        "children": [
+            {
+                "name": "UISDKButton",
+                "props": ["className:sx_16addd9092_c"],
+                "children": [{"contents": '"Open"'}],
+            }
+        ],
+    }
+
+
+def test_button_chosen_in_a_trigger_by_a_condition_has_no_type(ui_plugin: UIPlugin):
+    """A button a trigger renders through rx.cond is no submit button either."""
+    trigger = rx.ui.dialog.trigger(
+        rx.cond(ButtonState.busy, rx.ui.button("Wait"), rx.ui.button("Open"))
+    )
+    assert trigger.render() == {
+        "name": "UISDKDialogTrigger",
+        "props": [
+            (
+                "render:(jsx(Fragment, ({}), (reflex___state____state__tests___"
+                "units___reflex_components_ui___components___test_button____"
+                "button_state.busy_rx_state_ ? (jsx(Fragment, ({}), "
+                '(jsx(UISDKButton, ({className:sx_16addd9092_c}), "Wait")))) : '
+                "(jsx(Fragment, ({}), (jsx(UISDKButton, "
+                '({className:sx_16addd9092_c}), "Open")))))))'
+            )
+        ],
         "children": [],
     }
 

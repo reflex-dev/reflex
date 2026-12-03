@@ -105,6 +105,9 @@ CONTRACT = Contract(
         namespace.button("Off", id="off", disabled=True),
         namespace.button("Busy", id="busy", loading=True),
         namespace.button("Last", id="last"),
+        # A button without a type, in a form: after the others in the order
+        # of Tab.
+        rx.el.form(namespace.button("Send", id="send"), id="form"),
     ),
 )
 
@@ -173,3 +176,8 @@ def _disabled(run: Run) -> None:
     run.page.locator("#busy").click(force=True)
     run.page.locator("#save").click()
     run.page.wait_for_function("window.saved === 1")
+
+
+@CONTRACT.step("a button without a type in a form submits it", on=HYDRATED)
+def _submits(run: Run) -> None:
+    assert run.page.locator("#send").evaluate("element => element.type") == "submit"

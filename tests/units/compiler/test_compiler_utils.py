@@ -885,10 +885,19 @@ def test_memo_root_declares_the_custom_code_of_components_in_its_props() -> None
     """A component a memo root renders from a prop is declared in the memo's module."""
 
     class Coded(Div):
+        """An element that declares code of its own."""
+
         def add_custom_code(self) -> list[str]:
+            """Declare a constant.
+
+            Returns:
+                The declaration.
+            """
             return ["const coded = 1;"]
 
     class Holder(Div):
+        """An element that renders a component from a prop."""
+
         inner: rx.Var[rx.Component]
 
     with RegistrationContext.ensure_context().fork():

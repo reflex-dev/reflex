@@ -15,15 +15,15 @@ from reflex_base.event import EventHandler, passthrough_event_spec
 from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 
-from reflex_components_ui.components._controlled import ControlledRoot
 from reflex_components_ui.components._icons import icon
-from reflex_components_ui.components._sdk import entry
+from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.components.number_input import (
     FieldPart,
     LiteralFieldSize,
     LiteralFieldVariant,
     join_parts,
 )
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.number_input import FIELD_INPUT
 from reflex_components_ui.styles.password_input import (
@@ -35,8 +35,15 @@ from reflex_components_ui.themes import LiteralAccentColor, LiteralRadius
 _LIBRARY = entry("password-input")
 
 
-class PasswordInputRoot(ControlledRoot):
+class PasswordInputRoot(SDKPart):
     """The box of a password field, which holds its value and whether it shows."""
+
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+        "on_value_change",
+    )
 
     # A form finds the name this submits under, for a handler that types it.
     _is_form_control: ClassVar[bool] = True
@@ -99,11 +106,11 @@ class PasswordInputRoot(ControlledRoot):
         doc="Makes the field read-only. The toggle still shows and hides it."
     )
 
-    on_value_change: EventHandler[passthrough_event_spec(str)] = field(
+    on_value_change: EventHandler[with_details(passthrough_event_spec(str))] = field(
         doc="Fired when the password changes: typing, a form reset. Receives the password."
     )
 
-    on_visible_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_visible_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc="Fired when the password is shown or hidden: by the toggle, or hidden when its form is submitted or reset, or the page is left. Receives whether it shows."
     )
 

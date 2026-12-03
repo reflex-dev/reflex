@@ -158,7 +158,6 @@ def test_skeleton_as_its_child(
             "inert:true",
             "ref:ref_save",
             "tabIndex:-1",
-            'type:"submit"',
         ],
         "children": [{"contents": '"Save"'}],
     }
@@ -309,7 +308,7 @@ def test_skeleton_not_loading(
         "children": [
             {
                 "name": "UISDKButton",
-                "props": ["className:sx_16addd9092_c", 'type:"submit"'],
+                "props": ["className:sx_16addd9092_c"],
                 "children": [{"contents": '"Save"'}],
             }
         ],

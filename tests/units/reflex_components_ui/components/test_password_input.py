@@ -172,8 +172,9 @@ def test_password_input_parts(ui_plugin: UIPlugin):
     assert rendered["props"] == [
         "className:sx_be711e373f_c",
         (
-            f'onVisibleChange:((_ev_0) => (addEvents([(ReflexEvent("{STATE}.set_shown", '
-            '({ ["shown"] : _ev_0 }), ({  })))], [_ev_0], ({  }))))'
+            "onVisibleChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
+            f'"{STATE}.set_shown", ({{ ["shown"] : _ev_0 }}), ({{  }})))], '
+            "[_ev_0, _ev_1], ({  }))))"
         ),
         "readOnly:true",
         f"visible:{STATE_VALUE}.shown_rx_state_",
@@ -190,20 +191,23 @@ def test_password_input_parts(ui_plugin: UIPlugin):
 
 
 def test_password_input_bound_to_state(ui_plugin: UIPlugin):
-    """An input bound to state renders through the wrapper that keeps what is typed."""
+    """An input bound to state shows what it last reported until the state sends it back."""
     component = rx.ui.password_input(
         value=PasswordState.password, on_value_change=PasswordState.set_password
     )
     rendered = component.render()
     assert (rendered["name"], rendered["props"]) == (
-        "ReflexUIControlled",
+        "ReflexUIScoped",
         [
             "className:sx_ff3fb9d45c_c",
             (
-                f'onValueChange:((_ev_0) => (addEvents([(ReflexEvent("{STATE}.set_password", '
-                '({ ["password"] : _ev_0 }), ({  })))], [_ev_0], ({  }))))'
+                "onValueChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
+                f'"{STATE}.set_password", ({{ ["password"] : _ev_0 }}), ({{  }})))], '
+                "[_ev_0, _ev_1], ({  }))))"
             ),
             "rxAs:UISDKPasswordInput",
+            'rxChange:"onValueChange"',
+            'rxValue:"value"',
             f"value:{STATE_VALUE}.password_rx_state_",
         ],
     )
@@ -213,7 +217,7 @@ def test_password_input_bound_to_state(ui_plugin: UIPlugin):
         for module, names in imports.items()
         if "ui-sdk" in module or "reflex-ui" in module
     } == {
-        "$/reflex-ui/controlled-value.js": [ImportVar(tag="ReflexUIControlled")],
+        "$/reflex-ui/scoped-id.js": [ImportVar(tag="ReflexUIScoped")],
         "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
         PASSWORD_INPUT: [
             ImportVar(tag="PasswordInput", alias="UISDKPasswordInput"),

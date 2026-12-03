@@ -22,6 +22,7 @@ from reflex_components_ui.base import Part
 from reflex_components_ui.components._group import descendants
 from reflex_components_ui.components._icons import icon
 from reflex_components_ui.components._sdk import SDKPart, entry
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.color_picker import (
     COLOR_PICKER,
@@ -104,6 +105,13 @@ class ColorPickerPart(SDKPart):
 class ColorPickerRoot(SDKPart):
     """Choose a color, by dragging across an area and along sliders, typing it or picking a preset."""
 
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+        "on_value_change",
+    )
+
     # A form finds the name this submits under, for a handler that types it.
     _is_form_control: ClassVar[bool] = True
 
@@ -178,11 +186,11 @@ class ColorPickerRoot(SDKPart):
         doc="The id of a form to belong to, when the picker isn't inside it."
     )
 
-    on_value_change: EventHandler[passthrough_event_spec(str)] = field(
+    on_value_change: EventHandler[with_details(passthrough_event_spec(str))] = field(
         doc="Fired while the value changes, on every step of a drag or a key, with the color as CSS."
     )
 
-    on_value_commit: EventHandler[passthrough_event_spec(str)] = field(
+    on_value_commit: EventHandler[with_details(passthrough_event_spec(str))] = field(
         doc="Fired once an interaction that changed the value ends: the pointer lifts, a key is pressed, a color is typed or a preset is picked. For saving."
     )
 

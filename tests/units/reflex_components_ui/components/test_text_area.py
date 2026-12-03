@@ -507,11 +507,12 @@ def test_text_area_takes_the_options_of_ui_sdk(ui_plugin: UIPlugin):
         on_value_change=AreaState.set_text,
         id="chat",
     )
-    handler = (
-        "((_ev_0) => (addEvents([(ReflexEvent("
+    submit, change = (
+        f"(({args}) => (addEvents([(ReflexEvent("
         '"reflex___state____state.tests___units___reflex_components_ui___components___'
         'test_text_area____area_state.set_text", ({ ["text"] : _ev_0 }), ({  })))], '
-        "[_ev_0], ({  }))))"
+        f"[{args}], ({{  }}))))"
+        for args in ("_ev_0", "_ev_0, _ev_1")
     )
     assert component.render() == {
         "name": '"div"',
@@ -524,8 +525,8 @@ def test_text_area_takes_the_options_of_ui_sdk(ui_plugin: UIPlugin):
                     "className:sx_8eecb42f44_c",
                     '"data-rx-text-area-input":""',
                     'id:"chat"',
-                    f"onSubmit:{handler}",
-                    f"onValueChange:{handler}",
+                    f"onSubmit:{submit}",
+                    f"onValueChange:{change}",
                     "ref:ref_chat",
                     'submitShortcut:"mod+enter"',
                 ],

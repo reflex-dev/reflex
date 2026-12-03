@@ -26,6 +26,7 @@ from reflex_components_ui.components._group import descendants
 from reflex_components_ui.components._icons import PATHS
 from reflex_components_ui.components._render import state_child, state_text
 from reflex_components_ui.components._sdk import SDKPart, entry
+from reflex_components_ui.event import with_details
 from reflex_components_ui.props import LiteralVariant
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.button import BUTTON, ICON_BUTTON
@@ -187,7 +188,7 @@ class FileInputRoot(SDKPart):
         doc="The id of a Reflex upload to hand the files to, as `rx.upload` does: `rx.upload_files(upload_id=...)` then uploads them, and `rx.selected_files(...)` lists their names."
     )
 
-    on_value_change: EventHandler[files_event] = field(
+    on_value_change: EventHandler[with_details(files_event)] = field(
         doc="Fired when files are added or removed, with the files it holds: each a dict of `name`, `size`, `type` and `last_modified`."
     )
 

@@ -17,7 +17,6 @@ from reflex_base.event import EventHandler, passthrough_event_spec
 from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 
-from reflex_components_ui.components._controlled import ControlledRoot
 from reflex_components_ui.components._group import descendants, literal
 from reflex_components_ui.components._icons import icon
 from reflex_components_ui.components._sdk import SDKPart, entry
@@ -25,6 +24,7 @@ from reflex_components_ui.components.number_input import (
     LiteralFieldSize,
     LiteralFieldVariant,
 )
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles, StyleError
 from reflex_components_ui.styles.otp_input import (
     OTP_INPUT,
@@ -65,8 +65,15 @@ def _pattern(pattern: Any) -> Var:
     return Var(f"new RegExp({json.dumps(value)})")
 
 
-class OTPInputRoot(ControlledRoot):
+class OTPInputRoot(SDKPart):
     """Holds a one-time code, which its slots show a character each of."""
+
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+        "on_value_change",
+    )
 
     # A form finds the name this submits under, for a handler that types it.
     _is_form_control: ClassVar[bool] = True
@@ -137,11 +144,11 @@ class OTPInputRoot(ControlledRoot):
         doc="The id of a form the input belongs to, when it isn't inside it."
     )
 
-    on_value_change: EventHandler[passthrough_event_spec(str)] = field(
+    on_value_change: EventHandler[with_details(passthrough_event_spec(str))] = field(
         doc="Fired when the code changes: typing, a paste, undo, autofill or a form reset. Receives the code."
     )
 
-    on_value_commit: EventHandler[passthrough_event_spec(str)] = field(
+    on_value_commit: EventHandler[with_details(passthrough_event_spec(str))] = field(
         doc="Fired when a change fills every slot, with the whole code, like to verify it."
     )
 

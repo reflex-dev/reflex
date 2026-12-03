@@ -18,6 +18,7 @@ from reflex_components_core.el import elements
 from reflex_components_ui.base import UIComponent
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.components.text_field import DebouncedControl, control_props
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.text_area import TEXT_AREA, TEXT_AREA_INPUT
 from reflex_components_ui.themes import LiteralAccentColor, LiteralRadius
@@ -41,13 +42,20 @@ class TextareaOptions(UIComponent):
         doc="Fired with the value on the submit shortcut, unless an input method is composing. Without it, the shortcut submits the form the text area is in."
     )
 
-    on_value_change: EventHandler[passthrough_event_spec(str)] = field(
+    on_value_change: EventHandler[with_details(passthrough_event_spec(str))] = field(
         doc="Fired with the new value when the user changes it: typing, a form reset."
     )
 
 
 class TextAreaInput(SDKPart, TextareaOptions, elements.Textarea):
     """The textarea of a text area: UI SDK's ``Textarea``."""
+
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+        "on_value_change",
+    )
 
     library = entry("textarea")
 

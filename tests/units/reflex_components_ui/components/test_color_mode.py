@@ -83,7 +83,6 @@ def test_button_toggles_the_color_mode(
             '"aria-label":"Toggle color mode"',
             "className:sx_7c9bd25a71_c",
             TOGGLE,
-            'type:"submit"',
         ],
         "children": [ICON],
     }

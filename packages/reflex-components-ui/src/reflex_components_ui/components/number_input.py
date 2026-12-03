@@ -15,10 +15,10 @@ from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 
 from reflex_components_ui.base import Part
-from reflex_components_ui.components._controlled import ControlledRoot
 from reflex_components_ui.components._group import descendants
 from reflex_components_ui.components._icons import icon
 from reflex_components_ui.components._sdk import SDKPart, entry
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.number_input import (
     FIELD_BOX,
@@ -60,7 +60,10 @@ def int_value_event(value: Var[int | None]) -> tuple[Var[int | None]]:
     return (value,)
 
 
-on_number_event_spec = (float_value_event, int_value_event)
+on_number_event_spec = (
+    with_details(float_value_event),
+    with_details(int_value_event),
+)
 
 
 class FieldPart(SDKPart):
@@ -103,8 +106,15 @@ def join_parts(root: Any, root_type: type) -> None:
         part._join(root)
 
 
-class NumberInputRoot(ControlledRoot):
+class NumberInputRoot(SDKPart):
     """Holds a number, which its parts show, type and step."""
+
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+        "on_value_change",
+    )
 
     # A form finds the name this submits under, for a handler that types it.
     _is_form_control: ClassVar[bool] = True

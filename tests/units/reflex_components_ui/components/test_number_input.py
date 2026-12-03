@@ -240,25 +240,29 @@ def test_number_input_parts_take_the_size_of_the_root(
 
 
 def test_number_input_bound_to_state(ui_plugin: UIPlugin):
-    """An input bound to state renders through the wrapper that keeps what is typed."""
+    """An input bound to state shows what it last reported until the state sends it back."""
     component = rx.ui.number_input.root(
         value=NumberInputState.count,
         on_value_change=NumberInputState.set_count,
         on_value_commit=NumberInputState.set_count,
     )
     assert component.render() == {
-        "name": "ReflexUIControlled",
+        "name": "ReflexUIScoped",
         "props": [
             "className:sx_a088d40a93_c",
             (
-                f'onValueChange:((_value) => (addEvents([(ReflexEvent("{STATE}.set_count", '
-                '({ ["count"] : _value }), ({  })))], [_value], ({  }))))'
+                "onValueChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
+                f'"{STATE}.set_count", ({{ ["count"] : _ev_0 }}), ({{  }})))], '
+                "[_ev_0, _ev_1], ({  }))))"
             ),
             (
-                f'onValueCommit:((_value) => (addEvents([(ReflexEvent("{STATE}.set_count", '
-                '({ ["count"] : _value }), ({  })))], [_value], ({  }))))'
+                "onValueCommit:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
+                f'"{STATE}.set_count", ({{ ["count"] : _ev_0 }}), ({{  }})))], '
+                "[_ev_0, _ev_1], ({  }))))"
             ),
             "rxAs:UISDKNumberInput",
+            'rxChange:"onValueChange"',
+            'rxValue:"value"',
             f"value:{STATE_VALUE}.count_rx_state_",
         ],
         "children": [],
