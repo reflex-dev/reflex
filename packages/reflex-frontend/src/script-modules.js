@@ -187,19 +187,23 @@ const packageEntries = (directory) => {
     const target = exportTarget(root);
     return target ? [target] : [];
   }
-  return ENTRY_FIELDS.map((field) => manifest[field]).filter(
-    (entry) => typeof entry === "string",
-  );
+  // An object browser field maps paths, and the package's root as ".".
+  return ENTRY_FIELDS.map((field) =>
+    field === "browser" && typeof manifest.browser === "object"
+      ? manifest.browser?.["."]
+      : manifest[field],
+  ).filter((entry) => typeof entry === "string");
 };
 
 /**
  * Find the file a path names, as the bundler would: the path, the path with an
  * extension, then, for a directory, its package.json's entry or its index.
  * @param {string} target The path.
- * @param {boolean} entries Whether to follow a package.json's entry.
+ * @param {Set<string>} followed The directories whose package.json entries
+ *   this resolution already follows, so an entry naming one stops at its index.
  * @returns {string | undefined} The file, if there is one.
  */
-const resolvePath = (target, entries = true) => {
+const resolvePath = (target, followed = new Set()) => {
   const extension = extname(target);
   const base = target.slice(0, target.length - extension.length);
   return (
@@ -208,11 +212,13 @@ const resolvePath = (target, entries = true) => {
       ...(TYPESCRIPT_SOURCES[extension] ?? []).map((ext) => base + ext),
       ...RESOLVE_EXTENSIONS.map((ext) => target + ext),
     ].find(isFile) ??
-    (entries
-      ? packageEntries(target)
-          .map((entry) => resolvePath(resolve(target, entry), false))
-          .find(Boolean)
-      : undefined) ??
+    (followed.has(target)
+      ? undefined
+      : packageEntries(target)
+          .map((entry) =>
+            resolvePath(resolve(target, entry), new Set(followed).add(target)),
+          )
+          .find(Boolean)) ??
     RESOLVE_EXTENSIONS.map((ext) => join(target, `index${ext}`)).find(isFile)
   );
 };
