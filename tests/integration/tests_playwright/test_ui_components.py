@@ -3754,6 +3754,61 @@ def UIComponentsApp(radix: bool = False):
 
     knob_wheel_ref = js.once(knob_wheel)
 
+    # UI SDK's own primitives, given parts of the page's own as createParts
+    # gives them: elements, and nothing of the components rx.ui wraps.
+    sdk_checkbox = rx.ui.primitives.checkbox.create_parts(
+        root="button", indicator="span"
+    )
+    sdk_toggle = rx.ui.primitives.toggle.create_parts(root="button")
+    sdk_number = rx.ui.primitives.number_input.create_parts(
+        root="div",
+        group="div",
+        control="input",
+        increment="button",
+        decrement="button",
+    )
+    sdk_tabs = rx.ui.primitives.tabs.create_parts(
+        root="div", list="div", tab="button", panel="div"
+    )
+
+    def sdk_primitives():
+        """Render a few of UI SDK's primitives with bare parts.
+
+        Returns:
+            The section.
+        """
+        return rx.el.section(
+            # Bare, the box is as big as what it holds: its indicator, while
+            # it is checked, and its label.
+            sdk_checkbox.root(
+                sdk_checkbox.indicator("✓", id="checkbox-mark"),
+                "Agree",
+                id="sdk-checkbox",
+            ),
+            sdk_toggle.root("Bold", id="sdk-toggle"),
+            sdk_number.root(
+                sdk_number.group(
+                    sdk_number.decrement("-", aria_label="Less", id="sdk-less"),
+                    sdk_number.control(aria_label="Count", id="sdk-count"),
+                    sdk_number.increment("+", aria_label="More", id="sdk-more"),
+                ),
+                default_value=5,
+                min=0,
+                max=10,
+            ),
+            sdk_tabs.root(
+                sdk_tabs.list(
+                    sdk_tabs.tab("One", value="one"),
+                    sdk_tabs.tab("Two", value="two"),
+                    aria_label="Pages",
+                ),
+                sdk_tabs.panel("First", value="one", id="sdk-panel-one"),
+                sdk_tabs.panel("Second", value="two", id="sdk-panel-two"),
+                default_value="one",
+            ),
+            id="sdk-primitives",
+        )
+
     class PrimitiveState(rx.State):
         """What the rating and the knob are bound to."""
 
@@ -3895,6 +3950,7 @@ def UIComponentsApp(radix: bool = False):
             rx.el.span(PrimitiveState.gain, id="gain"),
             rx.el.span(PrimitiveState.committed, id="committed"),
             rx.el.span(PrimitiveState.gain_reason, id="gain-reason"),
+            sdk_primitives(),
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
@@ -5129,6 +5185,54 @@ def test_knob_is_ui_sdks_slider(ui_app: AppHarness, page: Page):
     page.keyboard.press("Tab")
     expect(gain).to_be_focused()
     expect(page.locator("#knob-control")).to_have_css("outline-style", "solid")
+
+
+def test_ui_sdks_primitives_render_with_parts_of_the_apps_own(
+    ui_app: AppHarness, page: Page
+):
+    """UI SDK's checkbox, toggle, number input and tabs, given bare parts, behave as UI SDK's.
+
+    Each part is only an element; the role, the state, the keys and the
+    changes are the primitive's.
+    """
+    _goto_primitives(ui_app, page)
+    checkbox = page.get_by_role("checkbox", name="Agree")
+    expect(checkbox).to_have_attribute("aria-checked", "false")
+    expect(page.locator("#checkbox-mark")).to_have_count(0)
+    checkbox.click()
+    expect(checkbox).to_have_attribute("aria-checked", "true")
+    expect(page.locator("#checkbox-mark")).to_have_text("✓")
+
+    toggle = page.get_by_role("button", name="Bold")
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    toggle.press("Enter")
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+
+    # UI SDK's number input is a text field the keys step, not a spinbutton.
+    count = page.get_by_role("textbox", name="Count")
+    expect(count).to_have_value("5")
+    page.get_by_role("button", name="More").click()
+    expect(count).to_have_value("6")
+    count.focus()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    expect(count).to_have_value("4")
+    page.keyboard.press("End")
+    expect(count).to_have_value("10")
+    expect(page.get_by_role("button", name="More")).to_be_disabled()
+
+    tablist = page.get_by_role("tablist", name="Pages")
+    one, two = tablist.get_by_role("tab").all()
+    expect(one).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_role("tabpanel")).to_have_text("First")
+    two.click()
+    expect(two).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_role("tabpanel")).to_have_text("Second")
+    page.keyboard.press("ArrowLeft")
+    expect(one).to_be_focused()
+    expect(page.get_by_role("tabpanel")).to_have_text("First")
 
 
 def _goto_controls(harness: AppHarness, page: Page) -> None:
