@@ -128,23 +128,103 @@ const loadedAsIs = (specifier) => {
 const isFile = (path) =>
   Boolean(statSync(path, { throwIfNoEntry: false })?.isFile());
 
+// The `exports` conditions and the package.json fields Vite reads, in its order,
+// to find the entry of a package built for the browser.
+const ENTRY_CONDITIONS = new Set([
+  "browser",
+  "import",
+  "module",
+  "default",
+  "development",
+  "production",
+]);
+const ENTRY_FIELDS = ["browser", "module", "jsnext:main", "jsnext", "main"];
+
+/**
+ * Find the path an `exports` value maps the package's root to.
+ * @param {any} value The value, or the value of a condition.
+ * @returns {string | undefined} The path, if a condition Vite uses maps one.
+ */
+const exportTarget = (value) => {
+  if (typeof value === "string") {
+    return value;
+  }
+  const choices = Array.isArray(value)
+    ? value
+    : Object.entries(value ?? {})
+        .filter(([key]) => ENTRY_CONDITIONS.has(key))
+        .map(([, choice]) => choice);
+  for (const choice of choices) {
+    const target = exportTarget(choice);
+    if (target) {
+      return target;
+    }
+  }
+};
+
+/**
+ * Read the entries a directory's package.json names, in the order Vite tries
+ * them.
+ * @param {string} directory The directory.
+ * @returns {string[]} The entries, relative to it.
+ */
+const packageEntries = (directory) => {
+  let manifest;
+  try {
+    manifest = JSON.parse(
+      readFileSync(join(directory, "package.json"), "utf-8"),
+    );
+  } catch {
+    return [];
+  }
+  const { exports } = manifest;
+  if (exports !== undefined) {
+    const root =
+      typeof exports === "object" &&
+      Object.keys(exports ?? {}).some((key) => key.startsWith("."))
+        ? exports["."]
+        : exports;
+    const target = exportTarget(root);
+    return target ? [target] : [];
+  }
+  return ENTRY_FIELDS.map((field) => manifest[field]).filter(
+    (entry) => typeof entry === "string",
+  );
+};
+
+/**
+ * Find the file a path names, as the bundler would: the path, the path with an
+ * extension, then, for a directory, its package.json's entry or its index.
+ * @param {string} target The path.
+ * @param {boolean} entries Whether to follow a package.json's entry.
+ * @returns {string | undefined} The file, if there is one.
+ */
+const resolvePath = (target, entries = true) => {
+  const extension = extname(target);
+  const base = target.slice(0, target.length - extension.length);
+  return (
+    [
+      target,
+      ...(TYPESCRIPT_SOURCES[extension] ?? []).map((ext) => base + ext),
+      ...RESOLVE_EXTENSIONS.map((ext) => target + ext),
+    ].find(isFile) ??
+    (entries
+      ? packageEntries(target)
+          .map((entry) => resolvePath(resolve(target, entry), false))
+          .find(Boolean)
+      : undefined) ??
+    RESOLVE_EXTENSIONS.map((ext) => join(target, `index${ext}`)).find(isFile)
+  );
+};
+
 /**
  * Find the file a relative import names, as the bundler would.
  * @param {string} directory The importing file's directory.
  * @param {string} specifier The specifier, such as `./helpers` or `./x.js`.
  * @returns {string | undefined} The file, if there is one.
  */
-const resolveImport = (directory, specifier) => {
-  const target = resolve(directory, stripQuery(specifier));
-  const extension = extname(target);
-  const base = target.slice(0, target.length - extension.length);
-  return [
-    target,
-    ...(TYPESCRIPT_SOURCES[extension] ?? []).map((ext) => base + ext),
-    ...RESOLVE_EXTENSIONS.map((ext) => target + ext),
-    ...RESOLVE_EXTENSIONS.map((ext) => join(target, `index${ext}`)),
-  ].find(isFile);
-};
+const resolveImport = (directory, specifier) =>
+  resolvePath(resolve(directory, stripQuery(specifier)));
 
 /**
  * @param {any} node An expression.

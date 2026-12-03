@@ -406,6 +406,43 @@ test("reports each relative import of a file that does not exist", async () => {
   ]);
 });
 
+test("follows a directory import to the entry its package.json names", async () => {
+  // Vite reads exports, then browser, module, jsnext:main, jsnext and main,
+  // before falling back to index.
+  const directory = writeFiles({
+    "party.js": [
+      'import "./exported";',
+      'import "./module";',
+      'import "./main";',
+      'import "./unnamed";',
+      'import "./nowhere";',
+      "export function go() {}",
+    ].join("\n"),
+    "exported/package.json": JSON.stringify({
+      exports: { ".": { import: "./esm.js", require: "./cjs.js" } },
+      main: "cjs.js",
+    }),
+    "exported/esm.js": "",
+    "exported/cjs.js": "",
+    "module/package.json": JSON.stringify({ module: "entry.js", main: "x.js" }),
+    "module/entry.js": "",
+    "main/package.json": JSON.stringify({ main: "lib/start" }),
+    "main/lib/start.ts": "",
+    "unnamed/package.json": JSON.stringify({ name: "unnamed" }),
+    "unnamed/index.js": "",
+    "nowhere/package.json": JSON.stringify({ main: "gone.js" }),
+  });
+  const { modules, missing } = await readModules(directory, ["party.js"]);
+  expect(modules["party.js"].files).toEqual([
+    "party.js",
+    "exported/esm.js",
+    "module/entry.js",
+    "main/lib/start.ts",
+    "unnamed/index.js",
+  ]);
+  expect(missing).toEqual([{ importer: "party.js", specifier: "./nowhere" }]);
+});
+
 test("reports the position of a file's first syntax error", async () => {
   // Written here: the repository's formatter cannot read a fixture that does
   // not parse.
