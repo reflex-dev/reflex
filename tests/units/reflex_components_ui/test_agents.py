@@ -304,6 +304,7 @@ def test_skill_has_examples():
         ("references/build-interface.md", 0),
         ("references/new-components.md", 0),
         ("references/new-components.md", 1),
+        ("references/new-components.md", 2),
         ("references/state-and-events.md", 0),
         ("references/state-and-events.md", 1),
         ("references/state-and-events.md", 2),
