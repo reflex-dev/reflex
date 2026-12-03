@@ -486,3 +486,27 @@ def test_under_ui_sdks_look_the_app_theme_sets_ui_sdks_tokens(
     assert {module for module in app._get_all_imports() if module.startswith("$/")} == {
         "$/reflex-ui/class-name.js"
     }
+
+
+class BoundAppearanceState(rx.State):
+    """What the appearance of a theme inside a page binds to."""
+
+    mode: rx.Field[str] = rx.field("dark")
+
+
+def test_under_ui_sdks_look_a_bound_appearance_paints_while_it_is_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A theme whose appearance the state holds paints UI SDK's background and text unless it inherits the one around it."""
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(look="ui-sdk"))]
+    )
+    element: Any = rx.ui.theme(
+        appearance=BoundAppearanceState.mode  # pyright: ignore[reportArgumentType]
+    ).children[0]
+    own = str(BoundAppearanceState.mode.to(str) != "inherit")
+    (tokens,) = element._styles
+    assert {key: str(value) for key, value in tokens.items()} == {
+        "background_color": f'({own} ? "var(--ui-background)" : undefined)',
+        "color": f'({own} ? "var(--ui-foreground)" : undefined)',
+    }
