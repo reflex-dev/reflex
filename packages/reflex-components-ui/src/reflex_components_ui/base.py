@@ -44,6 +44,7 @@ from reflex_components_ui.style.emit import Emitted, emit, inline
 from reflex_components_ui.style.lower import EMPTY, suggest
 from reflex_components_ui.style.merge import over, spread
 from reflex_components_ui.themes import ThemeStyles, color_scheme_styles, radius_styles
+from reflex_components_ui.ui_sdk_theme import theme_tokens
 
 MISSING_PLUGIN_ERROR = (
     "rx.ui components need rx.plugins.UIPlugin() in rxconfig.py plugins."
@@ -294,8 +295,22 @@ class UIComponent(Component):
 
     _is_tag_in_global_scope: ClassVar[bool] = True
 
-    # The component's own look.
+    # The component's own look: the look of Radix Themes.
     styles: ClassVar[ComponentStyles] = {}
+
+    # The component's look under UI SDK's look, where UI SDK's stylesheet has
+    # none for its element: a native control, or a component UI SDK lacks.
+    # Without it, the element has the look of its `data-slot` there.
+    ui_sdk_styles: ClassVar[ComponentStyles | None] = None
+
+    # Whether the table is no look but what the element is, such as the
+    # layout of a flex: it applies under every look.
+    _look_free: ClassVar[bool] = False
+
+    # The `data-slot` UI SDK's stylesheet and an app's own styles select the
+    # element by, under a look other than Radix's. A part of UI SDK says its
+    # own.
+    _ui_slot: ClassVar[str | None] = None
 
     # The tags the `as_` prop renders. Any other value renders the tag of the
     # component, as Radix Themes falls back to its default.
@@ -314,13 +329,13 @@ class UIComponent(Component):
     # as a theme. A theme element has the option for what is inside it.
     _own_radius: ClassVar[bool] = True
 
-    # A value the element is controlled by, which a change it reports asks
-    # to change: the field, the props of the value and of the callback as
-    # rendered, and the event trigger of the change. Bound to state and given
-    # a handler of its change, the element is shown the value it last
-    # reported until the state sends one back: see `scoped-id.js`. Without a
-    # handler, it shows the state's value alone.
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = None
+    # The values the element is controlled by, which a change it reports asks
+    # to change. Each is the field, the props of the value and of the
+    # callback as rendered, and the event trigger of the change. Bound to
+    # state and given a handler of its change, the element is shown the value
+    # it last reported until the state sends one back, each value on its own:
+    # see `scoped-id.js`. Without a handler, it shows the state's value alone.
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = ()
 
     # The kind of native control the element is to UI SDK's agent bridge,
     # which sees only the components UI SDK gives a behaviour: with the
@@ -522,6 +537,20 @@ class UIComponent(Component):
         self._radius = (
             None if radius is None else radius_styles(self._display_name(), radius)
         )
+        look = current_look()
+        if look != "radix":
+            # No theme of Radix Themes, whose scales another look does not
+            # load: under UI SDK's look the element sets UI SDK's tokens of
+            # its accent and its radius, under its own styles.
+            if look == "ui-sdk" and (self._accent or self._radius) is not None:
+                self._styles.insert(
+                    0,
+                    theme_tokens(
+                        accent_color=color_scheme if self._accent else None,
+                        radius=radius if self._radius else None,
+                    ),
+                )
+            self._accent = self._radius = None
         # Whether a parent with `as_child` renders as this element, and
         # whether this element renders as its only child.
         self._slotted = False
@@ -629,9 +658,8 @@ class UIComponent(Component):
                 # A style table reads whether the element has an accent of
                 # its own, not which one: the tokens resolve against it.
                 props["color_scheme"] = "true"
-        merged = self._merged = merge(
-            name, cls.styles, props, styles or None, self._layout
-        )
+        table = cls.styles if cls._look_free else look_table(cls, current_look())
+        merged = self._merged = merge(name, table, props, styles or None, self._layout)
         # A compile gives a copy of the component its styles of the app and
         # of `add_style` by assigning `style`: the merge follows it.
         self._merged_for = self.style
@@ -749,7 +777,7 @@ class UIComponent(Component):
         if (
             self._scoped_ids
             or self._owns_scope
-            or self._bound() is not None
+            or self._bound()
             or self._agent() is not None
         ):
             imports[SCOPED_ID] = ImportVar(tag=SCOPED)
@@ -825,12 +853,14 @@ class UIComponent(Component):
             style in code that never reaches the build.
         """
         tag = self._render_styled(props)
+        if current_look() != "radix":
+            tag = tag.add_props(**self._look_attributes())
         bound = self._bound()
         control = self._agent()
         if (
             not self._scoped_ids
             and not self._owns_scope
-            and bound is None
+            and not bound
             and control is None
         ) or is_rendering_dynamic_component():
             # Code evaluated in the browser imports no module: an element
@@ -841,8 +871,10 @@ class UIComponent(Component):
             scoped["rxIds"] = LiteralVar.create(self._scoped_ids)
         if self._owns_scope:
             scoped["rxScope"] = LiteralVar.create(True)
-        if bound is not None:
-            scoped["rxValue"], scoped["rxChange"] = map(LiteralVar.create, bound)
+        if len(bound) == 1:
+            scoped["rxValue"], scoped["rxChange"] = map(LiteralVar.create, bound[0])
+        elif bound:
+            scoped["rxBound"] = LiteralVar.create([list(pair) for pair in bound])
         if control is not None:
             scoped["rxAgent"] = LiteralVar.create(control)
         return tag.set(name=SCOPED).add_props(**scoped)
@@ -859,21 +891,46 @@ class UIComponent(Component):
         plugin = get_plugin(UIPlugin)
         return None if plugin is None or plugin._agent is None else self._agent_control
 
-    def _bound(self) -> tuple[str, str] | None:
-        """Get the props of a value the element is controlled by from state.
+    def _look_attributes(self) -> dict[str, Any]:
+        """Get what a stylesheet selects the element by, under another look than Radix's.
 
         Returns:
-            The props of the value and of the callback that reports a change
-            of it, or None when the element is given no value of the state,
-            or no handler of its change.
+            Its ``data-slot``, and its variant, size and accent color as
+            ``data-variant``, ``data-size`` and ``data-accent-color``, which
+            UI SDK's stylesheet and an app's own read where they are given.
         """
-        controlled = self._controlled
-        if controlled is None or controlled[3] not in self._given_triggers:
-            return None
-        value = getattr(self, controlled[0], None)
-        if not isinstance(value, Var) or value._get_all_var_data() is None:
-            return None
-        return controlled[1], controlled[2]
+        attributes: dict[str, Any] = {}
+        if self._ui_slot is not None:
+            attributes["data-slot"] = self._ui_slot
+        _, variants = self._style_props()
+        # The defaults of Radix's table, such as the solid variant of a button.
+        defaults = self.styles.get("defaults", {})
+        for prop, attribute in _LOOK_ATTRIBUTES.items():
+            if prop not in variants:
+                continue
+            value = getattr(self, prop, None)
+            if value is None:
+                value = defaults.get(prop)
+            if value is not None:
+                attributes[attribute] = value
+        return attributes
+
+    def _bound(self) -> list[tuple[str, str]]:
+        """Get the props of the values the element is controlled by from state.
+
+        Returns:
+            The props of each value and of the callback that reports a change
+            of it, for each value the element is given from the state with a
+            handler of its change.
+        """
+        bound = []
+        for field_name, value_prop, change_prop, trigger in self._controlled:
+            if trigger not in self._given_triggers:
+                continue
+            value = getattr(self, field_name, None)
+            if isinstance(value, Var) and value._get_all_var_data() is not None:
+                bound.append((value_prop, change_prop))
+        return bound
 
     def _render_styled(self, props: dict[str, Any] | None = None) -> CommonTag:
         """Render the element with its style.
@@ -1014,6 +1071,55 @@ class Part(UIComponent):
             )
             raise StyleError(msg)
         return self._merged
+
+
+# The props a stylesheet of another look than Radix's selects an element by.
+_LOOK_ATTRIBUTES = {
+    "variant": "data-variant",
+    "size": "data-size",
+    "color_scheme": "data-accent-color",
+}
+
+
+def current_look() -> str:
+    """Get the look of the app's components.
+
+    Returns:
+        The look of the app's theme, or Radix's before an app is configured.
+    """
+    plugin = get_plugin(UIPlugin)
+    return "radix" if plugin is None else plugin.theme.look
+
+
+@functools.cache
+def look_table(cls: type[UIComponent], look: str) -> ComponentStyles:
+    """Get the style table a component has under a look.
+
+    Under Radix's look it is the component's own. Under another, it is the
+    component's table for UI SDK's look, if it has one there, or nothing:
+    with the parts of the component, which have no look either.
+
+    Args:
+        cls: The component.
+        look: The look of the app.
+
+    Returns:
+        The table, the same object each time, as the merge keeps tables by
+        their identity.
+    """
+    if look == "radix":
+        return cls.styles
+    own: ComponentStyles = (
+        cls.ui_sdk_styles if look == "ui-sdk" and cls.ui_sdk_styles else {}
+    )
+    parts = cls.styles.get("parts", {})
+    if not parts:
+        return own
+    empty: ComponentStyles = {}
+    return {
+        **own,
+        "parts": {**dict.fromkeys(parts, empty), **own.get("parts", {})},
+    }
 
 
 # What renders no element of its own, between a component and its parts.

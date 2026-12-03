@@ -130,6 +130,8 @@ def _css_number(value: Any) -> Any:
 class Progress(UIComponent):
     """A progress bar component."""
 
+    _ui_slot: ClassVar[str | None] = "progress"
+
     tag = "div"
 
     styles: ClassVar[ComponentStyles] = PROGRESS

@@ -11,12 +11,17 @@ from reflex_components_core.el import elements
 
 from reflex_components_ui.base import UIComponent
 from reflex_components_ui.style import ComponentStyles
+from reflex_components_ui.styles import ui_sdk
 from reflex_components_ui.styles.badge import BADGE
 from reflex_components_ui.themes import LiteralAccentColor, LiteralRadius
 
 
 class Badge(UIComponent, elements.Span):
     """A stylized badge element."""
+
+    ui_sdk_styles: ClassVar[ComponentStyles | None] = ui_sdk.BADGE
+
+    _ui_slot: ClassVar[str | None] = "badge"
 
     tag = "span"
 

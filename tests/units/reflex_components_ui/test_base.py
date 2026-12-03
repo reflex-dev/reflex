@@ -9,6 +9,7 @@ from reflex_base.components.component import Component, field
 from reflex_base.components.dynamic import _RENDERING_DYNAMIC_COMPONENT
 from reflex_base.components.memo import MEMOS
 from reflex_base.config import get_config
+from reflex_base.event import EventHandler, passthrough_event_spec
 from reflex_base.plugins import CompileContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils.exceptions import ConfigError
@@ -20,6 +21,7 @@ from reflex_components_ui.base import Part, UIComponent
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import ComponentStyles, StyleError
 from reflex_components_ui.themes import LiteralAccentColor, ThemeError
+from reflex_components_ui.ui_sdk_theme import theme_tokens
 
 import reflex as rx
 from reflex.compiler import compiler
@@ -1330,3 +1332,149 @@ def test_a_value_bound_to_state_without_a_handler_is_the_states_alone(
         "UISDKSlider",
         ["className:sx_9d165cc942_c", f"value:{ShownState.level!s}"],
     )
+
+
+@pytest.mark.parametrize("look", ["ui-sdk", "none"])
+def test_under_another_look_an_element_has_no_look_of_radix_and_says_its_slot(
+    monkeypatch: pytest.MonkeyPatch,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+    look: str,
+):
+    """Under UI SDK's look or none, a button has none of Radix's styles nor themes, and says its slot and its variants, with Radix's defaults, for a stylesheet to select it by.
+
+    Its accent color is UI SDK's tokens under UI SDK's look, and nothing under
+    none: no scale of Radix Themes is loaded.
+    """
+    monkeypatch.setattr(
+        get_config(),
+        "plugins",
+        [UIPlugin(theme=rx.ui.Theme(look=look))],  # pyright: ignore[reportArgumentType]
+    )
+    button = rx.ui.button("Save", color_scheme="ruby")
+    attributes = [
+        '"data-accent-color":"ruby"',
+        '"data-size":"2"',
+        '"data-slot":"button"',
+        '"data-variant":"solid"',
+    ]
+    if look == "none":
+        assert button.render()["props"] == attributes
+        assert declared_styles(button) == [{}]
+    else:
+        assert button.render()["props"] == ["className:sx_7f1d8b8dfa_c", *attributes]
+        assert declared_styles(button) == [theme_tokens(accent_color="ruby")]
+    # StyleX alone, for the tokens: no theme module of the javascript package.
+    assert set(button._get_all_imports()) == (
+        {"@stylexjs/stylex"} if look == "ui-sdk" else set()
+    )
+
+
+def test_under_ui_sdks_look_a_native_control_has_a_look_of_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A native control, which UI SDK's stylesheet does not draw, has its table for UI SDK's look; a component with parts keeps them, with no look; layout has its table under every look."""
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(look="ui-sdk"))]
+    )
+    from reflex_components_ui.base import look_table
+    from reflex_components_ui.components.checkbox import Checkbox
+    from reflex_components_ui.components.tabs import TabsTrigger
+    from reflex_components_ui.layout.flex import Flex
+    from reflex_components_ui.styles import ui_sdk
+
+    assert look_table(Checkbox, "ui-sdk") is ui_sdk.CHECKBOX
+    assert look_table(Checkbox, "none") == {}
+    assert look_table(Checkbox, "radix") is Checkbox.styles
+    assert look_table(TabsTrigger, "ui-sdk") == {
+        "parts": {"inner": {}, "hidden": {"base": {"display": "none"}}}
+    }
+    # The same object each time: the merge keeps tables by their identity.
+    assert look_table(TabsTrigger, "none") is look_table(TabsTrigger, "none")
+    assert Flex._look_free  # pyright: ignore[reportAttributeAccessIssue]
+
+
+class Paged(UIComponent):
+    """A component with two values a state controls: a value and a page."""
+
+    tag = "Paged"
+
+    library = "paged"
+
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        ("value", "value", "onChange", "on_change"),
+        ("month", "month", "onMonthChange", "on_month_change"),
+    )
+
+    value: Var[str] = field(doc="The value.")
+
+    month: Var[int] = field(doc="The page.")
+
+    on_change: EventHandler[passthrough_event_spec(str)] = field(doc="")
+
+    on_month_change: EventHandler[passthrough_event_spec(int)] = field(doc="")
+
+
+class PagedState(rx.State):
+    """What a component with two controlled values is bound to."""
+
+    value: str = ""
+    month: int = 1
+
+    @rx.event
+    def set_value(self, value: str):
+        """Take the value.
+
+        Args:
+            value: The value.
+        """
+        self.value = value
+
+    @rx.event
+    def set_month(self, month: int):
+        """Take the page.
+
+        Args:
+            month: The page.
+        """
+        self.month = month
+
+
+def test_each_value_bound_to_state_with_a_handler_is_kept_on_its_own(
+    ui_plugin: UIPlugin,
+):
+    """Two values bound to state, each given a handler, are listed as pairs; one alone keeps its two props; one without a handler is not kept."""
+    both = Paged.create(
+        value=PagedState.value,
+        month=PagedState.month,
+        on_change=PagedState.set_value,
+        on_month_change=PagedState.set_month,
+    )
+    name = PagedState.get_full_name()
+
+    def handler(event: str, arg: str) -> str:
+        return (
+            f'((_ev_0) => (addEvents([(ReflexEvent("{name}.{event}", '
+            f'({{ ["{arg}"] : _ev_0 }}), ({{  }})))], [_ev_0], ({{  }}))))'
+        )
+
+    assert both.render()["props"] == [
+        f"month:{PagedState.month!s}",
+        f"onChange:{handler('set_value', 'value')}",
+        f"onMonthChange:{handler('set_month', 'month')}",
+        "rxAs:Paged",
+        'rxBound:[["value", "onChange"], ["month", "onMonthChange"]]',
+        f"value:{PagedState.value!s}",
+    ]
+    one = Paged.create(
+        value=PagedState.value,
+        month=PagedState.month,
+        on_month_change=PagedState.set_month,
+    )
+    assert one.render()["props"] == [
+        f"month:{PagedState.month!s}",
+        f"onMonthChange:{handler('set_month', 'month')}",
+        "rxAs:Paged",
+        'rxChange:"onMonthChange"',
+        'rxValue:"month"',
+        f"value:{PagedState.value!s}",
+    ]

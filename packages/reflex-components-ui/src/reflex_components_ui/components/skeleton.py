@@ -15,6 +15,7 @@ from reflex_components_ui.base import UIComponent
 from reflex_components_ui.components.spinner import while_loading
 from reflex_components_ui.props import style_props
 from reflex_components_ui.style import ComponentStyles
+from reflex_components_ui.styles import ui_sdk
 from reflex_components_ui.styles.skeleton import SKELETON
 
 # The props that are the CSS property of the same name.
@@ -30,6 +31,10 @@ _SIZE_PROPS = (
 
 class Skeleton(UIComponent):
     """Skeleton component."""
+
+    ui_sdk_styles: ClassVar[ComponentStyles | None] = ui_sdk.SKELETON
+
+    _ui_slot: ClassVar[str | None] = "skeleton"
 
     tag = "span"
 

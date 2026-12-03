@@ -24,6 +24,7 @@ from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.event import with_details
 from reflex_components_ui.props import style_before
 from reflex_components_ui.style import ComponentStyles
+from reflex_components_ui.styles import ui_sdk
 from reflex_components_ui.styles.slider import SLIDER
 from reflex_components_ui.themes import LiteralAccentColor
 
@@ -120,11 +121,15 @@ class _SliderPart(SDKPart, Part):
 class Slider(SDKPart):
     """Provides user selection from a range of values."""
 
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "value",
-        "value",
-        "onValueChange",
-        "on_change",
+    ui_sdk_styles: ClassVar[ComponentStyles | None] = ui_sdk.SLIDER
+
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "value",
+            "value",
+            "onValueChange",
+            "on_change",
+        ),
     )
 
     # A form finds the name this submits under, for a handler that types it.

@@ -1,0 +1,153 @@
+"""The looks of rx.ui in a real app: UI SDK's own, and none."""
+
+from __future__ import annotations
+
+import functools
+from collections.abc import Generator
+
+import pytest
+from playwright.sync_api import Page, expect
+
+from reflex.testing import AppHarness
+
+
+def LooksApp(look: str):
+    """An app of a few components, under a look.
+
+    Args:
+        look: The look of the app.
+    """
+    import reflex as rx
+
+    def index():
+        return rx.el.main(
+            rx.ui.button("Save", id="save"),
+            rx.ui.input(placeholder="Name", id="name"),
+            rx.el.label(rx.ui.checkbox(default_checked=True, id="alerts"), "Alerts"),
+            rx.ui.segmented_control.root(
+                rx.ui.segmented_control.item("List", value="list"),
+                rx.ui.segmented_control.item("Grid", value="grid"),
+                default_value="grid",
+                id="view",
+            ),
+            rx.ui.badge("New", id="new"),
+            rx.el.span("ready", id="ready"),
+        )
+
+    app = rx.App()
+    app.add_page(index)
+
+    config = rx.config.get_config()
+    config.plugins = [
+        rx.plugins.UIPlugin(theme=rx.ui.Theme(look=look, accent_color="indigo"))  # pyright: ignore[reportArgumentType]
+    ]
+
+
+def _run(
+    app_harness_env: type[AppHarness],
+    tmp_path_factory: pytest.TempPathFactory,
+    look: str,
+) -> Generator[AppHarness, None, None]:
+    """Run the app under a look, in dev or prod.
+
+    Args:
+        app_harness_env: AppHarness (dev) or AppHarnessProd (prod).
+        tmp_path_factory: pytest fixture for creating temporary directories.
+        look: The look of the app.
+
+    Yields:
+        The running harness.
+    """
+    name = f"ui_look_{look.replace('-', '_')}_{app_harness_env.__name__.lower()}"
+    with app_harness_env.create(
+        root=tmp_path_factory.mktemp(name),
+        app_name=name,
+        app_source=functools.partial(LooksApp, look=look),
+    ) as harness:
+        assert harness.app_instance is not None, "app is not running"
+        yield harness
+
+
+@pytest.fixture(scope="module")
+def ui_sdk_app(
+    app_harness_env: type[AppHarness], tmp_path_factory: pytest.TempPathFactory
+) -> Generator[AppHarness, None, None]:
+    """Run the app under UI SDK's look.
+
+    Args:
+        app_harness_env: AppHarness (dev) or AppHarnessProd (prod).
+        tmp_path_factory: pytest fixture for creating temporary directories.
+
+    Yields:
+        The running harness.
+    """
+    yield from _run(app_harness_env, tmp_path_factory, "ui-sdk")
+
+
+@pytest.fixture(scope="module")
+def no_look_app(
+    app_harness_env: type[AppHarness], tmp_path_factory: pytest.TempPathFactory
+) -> Generator[AppHarness, None, None]:
+    """Run the app under no look.
+
+    Args:
+        app_harness_env: AppHarness (dev) or AppHarnessProd (prod).
+        tmp_path_factory: pytest fixture for creating temporary directories.
+
+    Yields:
+        The running harness.
+    """
+    yield from _run(app_harness_env, tmp_path_factory, "none")
+
+
+# What each element computes to, by selector: a few properties of its look.
+LOOK = """selectors => Object.fromEntries(selectors.map(selector => {
+  const style = getComputedStyle(document.querySelector(selector));
+  return [selector, [style.backgroundColor, style.borderTopWidth, style.borderTopStyle, style.paddingLeft]];
+}))"""
+
+# Whether a stylesheet of the page defines a step of the accent's scale, or
+# of the gray that matches it: the scales the theme imports under Radix's look.
+# A rule may use one, as Reflex's own badge of a production build does.
+NAMES_A_SCALE = """() => [...document.styleSheets].some(sheet => {
+  try { return [...sheet.cssRules].some(rule => /--(indigo|slate)-\\d+\\s*:/.test(rule.cssText)); }
+  catch { return false; }
+})"""
+
+
+def test_ui_sdks_look_draws_the_components_from_the_theme(
+    ui_sdk_app: AppHarness, page: Page
+):
+    """Under UI SDK's look, its stylesheet and rx.ui's tables draw the components from UI SDK's tokens, which the theme sets: indigo is the primary.
+
+    No scale of Radix Themes is in the page.
+    """
+    assert ui_sdk_app.frontend_url is not None
+    page.goto(ui_sdk_app.frontend_url)
+    expect(page.locator("#ready")).to_have_text("ready")
+    assert page.evaluate(
+        LOOK, ["#save", "[data-slot=input-group]", "#alerts", "#new"]
+    ) == {
+        # A solid button, the default variant, is the primary.
+        "#save": ["rgb(62, 99, 221)", "1px", "solid", "12px"],
+        "[data-slot=input-group]": ["rgb(252, 252, 253)", "1px", "solid", "10px"],
+        "#alerts": ["rgb(62, 99, 221)", "1px", "solid", "0px"],
+        "#new": ["rgb(240, 240, 243)", "1px", "solid", "8px"],
+    }
+    assert page.locator("#save").get_attribute("data-slot") == "button"
+    assert page.evaluate(NAMES_A_SCALE) is False
+
+
+def test_no_look_leaves_the_components_to_the_app(no_look_app: AppHarness, page: Page):
+    """Under no look, a component has no look of its own, and says its slot for the app's styles."""
+    assert no_look_app.frontend_url is not None
+    page.goto(no_look_app.frontend_url)
+    expect(page.locator("#ready")).to_have_text("ready")
+    assert page.evaluate(LOOK, ["#save", "#new"]) == {
+        "#save": ["rgba(0, 0, 0, 0)", "0px", "solid", "0px"],
+        "#new": ["rgba(0, 0, 0, 0)", "0px", "solid", "0px"],
+    }
+    assert [
+        page.locator(f"#{id_}").get_attribute("data-slot") for id_ in ("save", "new")
+    ] == ["button", "badge"]
+    assert page.evaluate(NAMES_A_SCALE) is False

@@ -20,6 +20,7 @@ from reflex_components_ui.components._group import descendants
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
+from reflex_components_ui.styles import ui_sdk
 from reflex_components_ui.styles.tabs import TABS, TABS_CONTENT, TABS_LIST, TABS_TRIGGER
 from reflex_components_ui.themes import LiteralAccentColor
 
@@ -29,11 +30,13 @@ _LIBRARY = entry("tabs")
 class TabsRoot(SDKPart):
     """Set of content sections to be displayed one at a time."""
 
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "value",
-        "value",
-        "onValueChange",
-        "on_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "value",
+            "value",
+            "onValueChange",
+            "on_change",
+        ),
     )
 
     library = _LIBRARY
@@ -190,6 +193,8 @@ class TabsList(TabsPart):
 
 class TabsTrigger(TabsPart):
     """The button that activates its associated content."""
+
+    ui_sdk_styles: ClassVar[ComponentStyles | None] = ui_sdk.TABS_TRIGGER
 
     tag = "TabsTab"
 

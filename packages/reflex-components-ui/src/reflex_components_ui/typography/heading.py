@@ -25,6 +25,9 @@ from reflex_components_ui.typography.base import (
 class Heading(UIComponent, elements.H1, MarkdownComponentMap):
     """A foundational text primitive based on the <span> element."""
 
+    # Layout and type, which every look has.
+    _look_free: ClassVar[bool] = True
+
     tag = "h1"
 
     styles: ClassVar[ComponentStyles] = HEADING
