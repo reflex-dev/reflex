@@ -9,7 +9,7 @@ import logging
 import pickle
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
+from collections.abc import AsyncIterator, Callable, Coroutine
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, cast
 
@@ -38,20 +38,20 @@ def _get_new_token() -> str:
 
 
 def _disconnect_event(
-    events: dict[str, asyncio.Event], key: str, connected: Mapping[str, object]
+    events: dict[str, asyncio.Event], key: str, connected: bool
 ) -> asyncio.Event:
     """Get the disconnect event of a token or sid, creating it on first use.
 
     Args:
-        events: The stored disconnect events, keyed like connected.
+        events: The stored disconnect events.
         key: The client token or sid to watch.
-        connected: The mapping that holds key while it is connected.
+        connected: Whether key is connected to this instance.
 
     Returns:
         The stored event, or a new event that is already set when key is not
         connected.
     """
-    if key not in connected:
+    if not connected:
         event = asyncio.Event()
         event.set()
         return event
@@ -188,6 +188,36 @@ class TokenManager(ABC):
         if (event := self._sid_disconnect_events.pop(sid, None)) is not None:
             event.set()
 
+    def _local_sid(self, token: str) -> str | None:
+        """Get the sid of a token's socket when it is connected to this instance.
+
+        Args:
+            token: The client token.
+
+        Returns:
+            The sid, or None if the token has no socket here. A record cached
+            from another instance counts as none: only this instance's own
+            disconnects remove its records and wake its watchers.
+        """
+        record = self.token_to_socket.get(token)
+        if record is not None and record.instance_id == self.instance_id:
+            return record.sid
+        return None
+
+    def _local_token(self, sid: str) -> str | None:
+        """Get the client token of a socket connected to this instance.
+
+        Args:
+            sid: The Socket.IO session ID.
+
+        Returns:
+            The client token, or None if the sid is not a socket here.
+        """
+        token = self.sid_to_token.get(sid)
+        if token is not None and self._local_sid(token) == sid:
+            return token
+        return None
+
     async def session_is_connected(self, sid: str) -> AsyncIterator[str]:
         """Yield the client token on every pass while the session is connected.
 
@@ -200,7 +230,7 @@ class TokenManager(ABC):
         Yields:
             The client token associated with the session.
         """
-        while (token := self.sid_to_token.get(sid)) is not None:
+        while (token := self._local_token(sid)) is not None:
             yield token
 
     async def token_is_connected(self, client_token: str) -> AsyncIterator[str]:
@@ -215,8 +245,8 @@ class TokenManager(ABC):
         Yields:
             The session ID currently associated with the token.
         """
-        while (socket_record := self.token_to_socket.get(client_token)) is not None:
-            yield socket_record.sid
+        while (sid := self._local_sid(client_token)) is not None:
+            yield sid
 
     def when_session_disconnects(self, sid: str) -> asyncio.Event:
         """Return an asyncio.Event that is set when the session disconnects.
@@ -228,7 +258,9 @@ class TokenManager(ABC):
             The event shared by every watcher of the session, already set if
             the session is not connected.
         """
-        return _disconnect_event(self._sid_disconnect_events, sid, self.sid_to_token)
+        return _disconnect_event(
+            self._sid_disconnect_events, sid, self._local_token(sid) is not None
+        )
 
     def when_token_disconnects(self, client_token: str) -> asyncio.Event:
         """Return an asyncio.Event that is set when the token disconnects.
@@ -241,7 +273,9 @@ class TokenManager(ABC):
             token is not connected.
         """
         return _disconnect_event(
-            self._token_disconnect_events, client_token, self.token_to_socket
+            self._token_disconnect_events,
+            client_token,
+            self._local_sid(client_token) is not None,
         )
 
     @abstractmethod

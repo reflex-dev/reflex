@@ -4,7 +4,7 @@ import asyncio
 import functools
 import pickle
 import time
-from collections.abc import Callable, Generator
+from collections.abc import AsyncIterator, Callable, Generator
 from contextlib import asynccontextmanager
 from functools import partial
 from typing import Any, cast
@@ -415,6 +415,50 @@ async def test_when_disconnects_after_removal_without_notify(
     local_manager.token_to_socket.pop("tok")
     local_manager.sid_to_token.pop("sid")
     assert getattr(local_manager, method)(key).is_set()
+
+
+async def _first_three(values: AsyncIterator[str]) -> list[str]:
+    """Collect at most three values, so an iterator that never ends still fails.
+
+    Args:
+        values: The iterator to read.
+
+    Returns:
+        The values read.
+    """
+    collected = []
+    async for value in values:
+        collected.append(value)
+        if len(collected) == 3:
+            break
+    return collected
+
+
+async def test_lifecycle_ignores_records_of_other_instances():
+    """A record cached from another instance reads as disconnected, before and after it goes.
+
+    RedisTokenManager caches the records of other instances (for example to
+    deliver shared state) and drops them without a disconnect notification.
+    """
+    redis = mock_redis()
+    manager = RedisTokenManager(redis)
+    key = manager._get_redis_key("tok")
+    await redis.set(key, pickle.dumps(SocketRecord(instance_id="other", sid="sid")))
+    try:
+        assert await manager.is_token_connected("tok")
+        assert manager.sid_to_token == {"sid": "tok"}
+        for _ in range(2):
+            assert await _first_three(manager.session_is_connected("sid")) == []
+            assert await _first_three(manager.token_is_connected("tok")) == []
+            assert manager.when_session_disconnects("sid").is_set()
+            assert manager.when_token_disconnects("tok").is_set()
+            assert manager._sid_disconnect_events == {}
+            assert manager._token_disconnect_events == {}
+            # The other instance's client goes away; its record is dropped silently.
+            await redis.delete(key)
+            await manager._handle_socket_record_del("tok")
+    finally:
+        await manager.close()
 
 
 async def test_notify_disconnect_only_matching(local_manager):
