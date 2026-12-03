@@ -1549,7 +1549,7 @@ def UIComponentsApp(radix: bool = False):
     class FeedbackState(rx.State):
         """What the toasts, the shortcuts and the preferences are bound to."""
 
-        log: list[str] = []
+        log: rx.Field[list[str]] = rx.field([])
         view: str = ""
 
         @rx.event

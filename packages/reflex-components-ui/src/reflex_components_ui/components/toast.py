@@ -13,7 +13,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import math
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from typing import Any, ClassVar, Literal
 
 from reflex_base.components.component import (
@@ -587,21 +587,8 @@ def show(title: Any = None, **options: Any) -> EventSpec:
     return _call(None, _options(title, **options))
 
 
-def _typed(kind: str) -> Callable[..., EventSpec]:
-    """Make the function that shows a toast of a type.
-
-    Args:
-        kind: The type.
-
-    Returns:
-        The function.
-    """
-
-    def typed(title: Any = None, **options: Any) -> EventSpec:
-        return _call(kind, _options(title, **options))
-
-    typed.__name__ = kind
-    typed.__doc__ = f"""Show a toast of the type {kind}.
+def success(title: Any = None, **options: Any) -> EventSpec:
+    """Show a toast of the type success.
 
     Args:
         title: The main message.
@@ -610,7 +597,59 @@ def _typed(kind: str) -> Callable[..., EventSpec]:
     Returns:
         The event.
     """
-    return typed
+    return _call("success", _options(title, **options))
+
+
+def info(title: Any = None, **options: Any) -> EventSpec:
+    """Show a toast of the type info.
+
+    Args:
+        title: The main message.
+        **options: What else the toast has, as ``rx.ui.toast`` takes it.
+
+    Returns:
+        The event.
+    """
+    return _call("info", _options(title, **options))
+
+
+def warning(title: Any = None, **options: Any) -> EventSpec:
+    """Show a toast of the type warning.
+
+    Args:
+        title: The main message.
+        **options: What else the toast has, as ``rx.ui.toast`` takes it.
+
+    Returns:
+        The event.
+    """
+    return _call("warning", _options(title, **options))
+
+
+def error(title: Any = None, **options: Any) -> EventSpec:
+    """Show a toast of the type error.
+
+    Args:
+        title: The main message.
+        **options: What else the toast has, as ``rx.ui.toast`` takes it.
+
+    Returns:
+        The event.
+    """
+    return _call("error", _options(title, **options))
+
+
+def loading(title: Any = None, **options: Any) -> EventSpec:
+    """Show a toast of the type loading.
+
+    Args:
+        title: The main message.
+        **options: What else the toast has, as ``rx.ui.toast`` takes it.
+
+    Returns:
+        The event.
+    """
+    return _call("loading", _options(title, **options))
 
 
 def update(id: str | Var[str], title: Any = None, **options: Any) -> EventSpec:
@@ -643,11 +682,11 @@ class Toast(ComponentNamespace):
     """Toasts: short messages shown from an event handler, in a region placed once."""
 
     __call__ = staticmethod(show)
-    success = staticmethod(_typed("success"))
-    info = staticmethod(_typed("info"))
-    warning = staticmethod(_typed("warning"))
-    error = staticmethod(_typed("error"))
-    loading = staticmethod(_typed("loading"))
+    success = staticmethod(success)
+    info = staticmethod(info)
+    warning = staticmethod(warning)
+    error = staticmethod(error)
+    loading = staticmethod(loading)
     update = staticmethod(update)
     dismiss = staticmethod(dismiss)
     root = region = staticmethod(ToastRegion.create)

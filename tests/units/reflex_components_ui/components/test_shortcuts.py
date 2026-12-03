@@ -17,6 +17,7 @@ class ShortcutState(rx.State):
     """What the shortcuts run."""
 
     editing: bool = True
+    locked: bool = False
 
     @rx.event
     def save(self):
@@ -61,7 +62,7 @@ def test_shortcut_registers_with_ui_sdk(ui_plugin: UIPlugin):
         scope="editor",
         allow_in_input=True,
         repeat=False,
-        disabled=~ShortcutState.editing,
+        disabled=ShortcutState.locked,
         layer_id="dialog",
     )
     assert component.render() == {"name": "Fragment", "props": [], "children": []}
@@ -69,12 +70,12 @@ def test_shortcut_registers_with_ui_sdk(ui_plugin: UIPlugin):
         (
             f"const {STATE} = useStateContext("
             '"reflex___state____state.tests___units___reflex_components_ui___'
-            'components___test_shortcuts____shortcut_state", ["editing_rx_state_"])'
+            'components___test_shortcuts____shortcut_state", ["locked_rx_state_"])'
         ),
         (
             f'useShortcut("mod+s", {_handler("save")}, {{description: "Save", '
             'scope: "editor", allowInInput: true, repeat: false, when: () => '
-            f'!!({STATE}.editing_rx_state_), layer: () => document.getElementById("dialog")}});'
+            f'!{STATE}.locked_rx_state_, layer: () => document.getElementById("dialog")}});'
         ),
     ]
 
