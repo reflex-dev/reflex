@@ -32,12 +32,13 @@ class _EchoNamespace(socketio.AsyncNamespace):
         super().__init__(namespace)
         self._response = response
 
-    async def on_connect(self, sid: str, environ: dict) -> None:
+    async def on_connect(self, sid: str, environ: dict, auth: Any = None) -> None:
         """Accept every connection.
 
         Args:
             sid: Socket.IO session id.
             environ: Connection request information.
+            auth: CONNECT auth payload, as Reflex's handler receives it.
         """
 
     async def on_event(self, sid: str, data: Any) -> None:

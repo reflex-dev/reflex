@@ -178,6 +178,20 @@ the session cookie and returns `client_token`, `expires_in`, and `refresh_in`.
 Send that cookie and client token on later requests. To keep an existing
 client token, send it in the `Reflex-Client-Token` header.
 
+A Socket.IO client sends the client token as `token` in the auth payload of
+its connection. The backend does not read a token from the URL, where request
+logs would record it:
+
+```python
+await sio.connect(
+    "https://api.example.com",
+    socketio_path="/_event",
+    namespaces=["/_event"],
+    headers={"Cookie": session_cookie},
+    auth={"token": client_token},
+)
+```
+
 ## Troubleshooting
 
 **Every reload starts with fresh state.** The browser has no session cookie.
