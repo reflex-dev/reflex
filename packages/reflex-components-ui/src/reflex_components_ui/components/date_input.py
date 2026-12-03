@@ -19,12 +19,12 @@ from reflex_base.components.tags import CommonTag
 from reflex_base.event import EventHandler
 from reflex_base.utils.types import safe_issubclass, value_inside_optional
 from reflex_base.vars.base import Var
-from reflex_base.vars.object import ObjectVar
 from reflex_components_core.core.breakpoints import Responsive
 
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.components._template import TemplatePart
-from reflex_components_ui.components.calendar import ChangeDetails, ISODate
+from reflex_components_ui.components.calendar import ISODate
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.date_input import DATE_INPUT, DATE_INPUT_SEGMENT
 from reflex_components_ui.themes import LiteralAccentColor, LiteralRadius
@@ -34,21 +34,21 @@ from reflex_components_ui.themes import LiteralAccentColor, LiteralRadius
 SegmentedArg = TypeVar("SegmentedArg", bound=str | datetime.date | datetime.time | None)
 
 
-def value_event(
-    value: Var[SegmentedArg], details: ObjectVar[ChangeDetails]
-) -> tuple[Var[SegmentedArg], Var[str]]:
-    """Hand a change of the value to a handler: the new value, and why it changed.
+def segmented_value(value: Var[SegmentedArg]) -> tuple[Var[SegmentedArg]]:
+    """Hand a new value of a date input or a time input to a handler.
 
     Args:
         value: The ISO value, or None once a segment is emptied.
-        details: What UI SDK says of the change.
 
     Returns:
-        The value, and the reason, such as ``"input-change"``. A handler may
-        take the value alone, typed as a string, a ``datetime.date``, a
-        ``datetime.datetime`` or a ``datetime.time``.
+        The value, which a handler may take as a string, a ``datetime.date``,
+        a ``datetime.datetime`` or a ``datetime.time``.
     """
-    return value, details.reason.to(str)
+    return (value,)
+
+
+# A change of the value, and the details UI SDK says of it.
+value_event = with_details(segmented_value)
 
 
 class SegmentState(TypedDict):
@@ -100,6 +100,14 @@ class SegmentedRoot(TemplatePart):
     _arguments: ClassVar[tuple[tuple[str, Any], ...]] = (("segment", SegmentState),)
 
     _repeats: ClassVar[bool] = True
+
+    # Bound to state, it shows the value it last reported until state sends
+    # one back, so keys pressed in quick succession are not lost.
+    _controlled: ClassVar[tuple[str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+    )
 
     # The class of a segment.
     _segment: ClassVar[type[Component]]

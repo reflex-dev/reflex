@@ -30,7 +30,7 @@ rx.ui.date_picker(default_value="2026-10-16")
 
 ## Dates in State
 
-A value is an ISO string such as `"2026-10-16"`. A state field typed `datetime.date` is sent as one, and a handler whose argument is typed `datetime.date` receives one. `on_value_change` passes the new value and the reason; a handler may take the value alone.
+A value is an ISO string such as `"2026-10-16"`. A state field typed `datetime.date` is sent as one, and a handler whose argument is typed `datetime.date` receives one. `on_value_change` passes the new value and the details of the change, a `ChangeDetails` with its `reason` and `source`; a handler may take the value alone.
 
 ```python demo exec
 class UIDatePickerState(rx.State):
@@ -77,7 +77,9 @@ rx.ui.date_picker.root(
     rx.ui.date_picker.field(
         rx.ui.date_picker.input(aria_label="Check in", placeholder="Check in"),
         rx.ui.text("–", color=rx.ui.tokens.gray.a[10]),
-        rx.ui.date_picker.input(end=True, aria_label="Check out", placeholder="Check out"),
+        rx.ui.date_picker.input(
+            end=True, aria_label="Check out", placeholder="Check out"
+        ),
         rx.ui.date_picker.clear(aria_label="Clear dates"),
         rx.ui.date_picker.trigger(),
     ),
@@ -138,9 +140,9 @@ The root takes the props of a [Calendar](/docs/library/forms/calendar)'s look fo
 
 | Event | Receives |
 | --- | --- |
-| `on_value_change` | The new value, and the reason: `"item-press"`, `"input-commit"`, `"preset-press"`, `"clear-press"`, `"reset"` or `"restore"`. |
-| `on_month_change` | The first month the calendar shows, and the reason. |
-| `on_open_change` | Whether the popup opens, and the reason, such as `"trigger-press"`, `"outside-press"` or `"escape-key"`. |
+| `on_value_change` | The new value, and the details, whose reason is: `"item-press"`, `"input-commit"`, `"preset-press"`, `"clear-press"`, `"reset"` or `"restore"`. |
+| `on_month_change` | The first month the calendar shows, and the details, whose reason is. |
+| `on_open_change` | Whether the popup opens, and the details, whose reason is, such as `"trigger-press"`, `"outside-press"` or `"escape-key"`. |
 | `on_open_change_complete` | Whether the popup is open, once it has finished opening or closing. |
 | `on_dismiss_attempt` | The reason of a dismissal `dismissible=False` refused. |
 

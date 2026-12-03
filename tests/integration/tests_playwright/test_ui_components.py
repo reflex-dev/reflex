@@ -472,6 +472,7 @@ def UIComponentsApp(radix: bool = False):
 
     from reflex_components_ui import _radix_tokens
     from reflex_components_ui.base import UIComponent
+    from reflex_components_ui.event import ChangeDetails
     from reflex_components_ui.style import ComponentStyles
 
     import reflex as rx
@@ -1093,10 +1094,10 @@ def UIComponentsApp(radix: bool = False):
             return f"{type(self.alarm).__name__} {self.alarm}"
 
         @rx.event
-        def set_day(self, day: datetime.date | None, reason: str):
+        def set_day(self, day: datetime.date | None, details: ChangeDetails):
             """Follow the calendar, and say why it changed."""
             self.day = day
-            self.reason = reason
+            self.reason = details["reason"]
 
         @rx.event
         def set_month(self, month: str):

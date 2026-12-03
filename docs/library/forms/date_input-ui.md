@@ -23,7 +23,7 @@ rx.ui.date_input(default_value="2026-11-02", aria_label="Start date")
 
 ## Dates in State
 
-The value is an ISO date such as `"2026-11-02"`, and None until every part holds something. A state field typed `datetime.date` is sent as one, and a handler whose argument is typed `datetime.date` receives one. `on_value_change` passes the value and the reason, such as `"input-change"` or `"step-key"`; a handler may take the value alone.
+The value is an ISO date such as `"2026-11-02"`, and None until every part holds something. A state field typed `datetime.date` is sent as one, and a handler whose argument is typed `datetime.date` receives one. `on_value_change` passes the value and the details of the change, whose `reason` is such as `"input-change"` or `"step-key"`; a handler may take the value alone.
 
 ```python demo exec
 class UIDateInputState(rx.State):
@@ -121,7 +121,7 @@ rx.ui.date_input(
 
 | Event | Receives |
 | --- | --- |
-| `on_value_change` | The ISO value once every part holds something, None once one is emptied, and the reason: `"input-change"`, `"step-key"`, `"paste"`, `"reset"` or `"restore"`. |
+| `on_value_change` | The ISO value once every part holds something, None once one is emptied, and the details, whose reason is: `"input-change"`, `"step-key"`, `"paste"`, `"reset"` or `"restore"`. |
 
 ## Keyboard
 

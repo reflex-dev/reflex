@@ -39,16 +39,19 @@ def test_time_input_renders_a_segment_for_each_part(ui_plugin: UIPlugin):
         "____alarm_state"
     )
     assert component.render() == {
-        "name": "UISDKTimeInput",
+        "name": "ReflexUIScoped",
         "props": [
             "className:sx_d45221f3cc_c",
             'defaultValue:"09:30:00"',
             "hourCycle:12",
             (
-                "onValueChange:((_value, _details) => (addEvents([(ReflexEvent("
+                "onValueChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
                 f'"reflex___state____state.{state}.set_alarm", ({{ ["alarm"] : '
-                "_value }), ({  })))], [_value, _details], ({  }))))"
+                "_ev_0 }), ({  })))], [_ev_0, _ev_1], ({  }))))"
             ),
+            "rxAs:UISDKTimeInput",
+            'rxChange:"onValueChange"',
+            'rxValue:"value"',
             f"value:reflex___state____state__{state}.alarm_rx_state_",
         ],
         "children": [

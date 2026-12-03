@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from reflex_base.utils.imports import ImportVar
 from reflex_components_ui.components.calendar import CalendarWeeks
+from reflex_components_ui.event import ChangeDetails
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import StyleError
 
@@ -125,12 +126,12 @@ class CalendarState(rx.State):
     months: int = 2
 
     @rx.event
-    def set_day(self, day: datetime.date | None, reason: str):
+    def set_day(self, day: datetime.date | None, details: ChangeDetails):
         """Follow the calendar.
 
         Args:
             day: The selected date.
-            reason: Why it changed.
+            details: Why it changed, and from what.
         """
         self.day = day
 
@@ -252,9 +253,11 @@ def test_weeks_refuse_more_than_one_template():
 
 
 def test_calendar_bound_to_state(ui_plugin: UIPlugin):
-    """A date of state is the value; a change hands the handler the value and its reason.
+    """A date of state is the value; a change hands the handler the value and its details.
 
-    A handler may take the month alone.
+    Bound to state, the calendar renders through its scope, which shows the
+    value it last reported until state sends one back. A handler may take
+    the month alone.
     """
     component = rx.ui.calendar.root(
         value=CalendarState.day,
@@ -265,23 +268,31 @@ def test_calendar_bound_to_state(ui_plugin: UIPlugin):
         "reflex___state____state.tests___units___reflex_components_ui___"
         "components___test_calendar____calendar_state"
     )
-    assert component.render()["props"] == [
-        "className:sx_acdfdbaa84_c",
-        (
-            "onMonthChange:((_value, _details) => (addEvents([(ReflexEvent("
-            f'"{state}.show", ({{ ["month"] : _value }}), ({{  }})))], '
-            "[_value, _details], ({  }))))"
-        ),
-        (
-            "onValueChange:((_value, _details) => (addEvents([(ReflexEvent("
-            f'"{state}.set_day", ({{ ["day"] : _value, ["reason"] : '
-            '_details?.["reason"] }), ({  })))], [_value, _details], ({  }))))'
-        ),
-        (
-            "value:reflex___state____state__tests___units___reflex_components_ui"
-            "___components___test_calendar____calendar_state.day_rx_state_"
-        ),
-    ]
+    rendered = component.render()
+    assert (rendered["name"], rendered["props"]) == (
+        "ReflexUIScoped",
+        [
+            "className:sx_acdfdbaa84_c",
+            (
+                "onMonthChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
+                f'"{state}.show", ({{ ["month"] : _ev_0 }}), ({{  }})))], '
+                "[_ev_0, _ev_1], ({  }))))"
+            ),
+            (
+                "onValueChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
+                f'"{state}.set_day", ({{ ["day"] : _ev_0, ["details"] : '
+                "({ reason: _ev_1?.reason, source: _ev_1?.source }) }), "
+                "({  })))], [_ev_0, _ev_1], ({  }))))"
+            ),
+            "rxAs:UISDKCalendar",
+            'rxChange:"onValueChange"',
+            'rxValue:"value"',
+            (
+                "value:reflex___state____state__tests___units___reflex_components_ui"
+                "___components___test_calendar____calendar_state.day_rx_state_"
+            ),
+        ],
+    )
 
 
 def test_calendar_imports_its_entry_alone(ui_plugin: UIPlugin):

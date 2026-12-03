@@ -22,7 +22,6 @@ from reflex_base.components.component import Component, ComponentNamespace, fiel
 from reflex_base.components.tags import CommonTag
 from reflex_base.event import EventHandler
 from reflex_base.vars.base import Var
-from reflex_base.vars.object import ObjectVar
 from reflex_base.vars.sequence import ArrayVar
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.foreach import foreach
@@ -32,6 +31,7 @@ from reflex_components_ui.base import Part
 from reflex_components_ui.components._group import literal
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.components._template import TemplatePart
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.calendar import (
     CALENDAR,
@@ -71,12 +71,6 @@ CHEVRON_RIGHT = (
 )
 
 
-class ChangeDetails(TypedDict):
-    """What UI SDK says of a change: why it is asked for."""
-
-    reason: str
-
-
 class CalendarCell(TypedDict):
     """A cell of a grid's weeks, which ``rx.ui.calendar.weeks`` calls its function with."""
 
@@ -89,36 +83,34 @@ class CalendarCell(TypedDict):
 DateArg = TypeVar("DateArg", bound=str | datetime.date | Sequence | None)
 
 
-def date_event(
-    value: Var[DateArg], details: ObjectVar[ChangeDetails]
-) -> tuple[Var[DateArg], Var[str]]:
-    """Hand a change of a date to a handler: the new value, and why it changed.
+def date_value(value: Var[DateArg]) -> tuple[Var[DateArg]]:
+    """Hand a new date to a handler.
 
     Args:
         value: The new value: an ISO date, a list of them, or None.
-        details: What UI SDK says of the change.
 
     Returns:
-        The value, and the reason, such as ``"item-press"``. A handler may
-        take the value alone, typed as a string, a ``datetime.date`` or a
-        list.
+        The value, which a handler may take as a string, a ``datetime.date``
+        or a list.
     """
-    return value, details.reason.to(str)
+    return (value,)
 
 
-def text_event(
-    value: Var[str], details: ObjectVar[ChangeDetails]
-) -> tuple[Var[str], Var[str]]:
-    """Hand a change of UI SDK to a handler: the new text, and why it changed.
+def text_value(value: Var[str]) -> tuple[Var[str]]:
+    """Hand a new text of UI SDK to a handler, such as a month like ``"2026-11"``.
 
     Args:
-        value: The new value, such as a month like ``"2026-11"``.
-        details: What UI SDK says of the change.
+        value: The new value.
 
     Returns:
-        The value, and the reason. A handler may take the value alone.
+        The value.
     """
-    return value, details.reason.to(str)
+    return (value,)
+
+
+# A change of a date, or of a text, and the details UI SDK says of it.
+date_event = with_details(date_value)
+text_event = with_details(text_value)
 
 
 def icon(part: str, path: str) -> Component:
@@ -150,13 +142,13 @@ class CalendarPart(SDKPart):
     """A part of a calendar, which names the props it is given where it is rendered.
 
     A day rendered for each cell of a grid takes its date from the cell
-    unless it is given one: ``_bound`` holds the JavaScript of each such prop.
+    unless it is given one: ``_from_call`` holds the JavaScript of each such prop.
     """
 
     library = _LIBRARY
 
     # The JavaScript a prop takes where the part is not given it.
-    _bound: ClassVar[dict[str, str]] = {}
+    _from_call: ClassVar[dict[str, str]] = {}
 
     def _render(self, props: dict[str, Any] | None = None) -> CommonTag:
         """Render the part, with what it takes from where it is rendered.
@@ -170,7 +162,7 @@ class CalendarPart(SDKPart):
         tag = super()._render(props)
         bound = {
             name: Var(expression)
-            for name, expression in self._bound.items()
+            for name, expression in self._from_call.items()
             if name not in tag.props
         }
         return tag.add_props(**bound) if bound else tag
@@ -309,6 +301,14 @@ class CalendarRoot(CalendarOptions):
     """A month grid to choose one date, several dates, or a range."""
 
     tag = "Calendar"
+
+    # Bound to state, it shows the value it last reported until state sends
+    # one back, so presses and keys in quick succession are not lost.
+    _controlled: ClassVar[tuple[str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+    )
 
     styles: ClassVar[ComponentStyles] = CALENDAR
 
@@ -544,7 +544,7 @@ class CalendarWeekday(CalendarStateful):
         ("state", CalendarWeekdayState),
     )
 
-    _bound: ClassVar[dict[str, str]] = {"index": "index"}
+    _from_call: ClassVar[dict[str, str]] = {"index": "index"}
 
     index: Var[int] = field(
         doc="The column, from 0. Inside `rx.ui.calendar.weekdays` it is the column the weekday is rendered for."
@@ -596,7 +596,7 @@ class CalendarDay(CalendarStateful):
 
     _arguments: ClassVar[tuple[tuple[str, Any], ...]] = (("state", CalendarDayState),)
 
-    _bound: ClassVar[dict[str, str]] = {"value": "cell.date"}
+    _from_call: ClassVar[dict[str, str]] = {"value": "cell.date"}
 
     value: Var[ISODate] = field(
         doc="Its ISO date. Inside `rx.ui.calendar.weeks` it is the date of the cell it is rendered for."

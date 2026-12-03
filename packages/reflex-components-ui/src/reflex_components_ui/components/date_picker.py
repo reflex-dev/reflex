@@ -44,12 +44,12 @@ from reflex_components_ui.components.calendar import (
     CalendarWeekdays,
     CalendarWeeks,
     CalendarYearSelect,
-    ChangeDetails,
     DateValue,
     date_event,
     default_parts,
     icon,
 )
+from reflex_components_ui.event import ChangeDetails, with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.date_picker import (
     DATE_PICKER,
@@ -86,21 +86,6 @@ _CROSS = (
 )
 
 
-def _open_event(
-    value: Var[bool], details: ObjectVar[ChangeDetails]
-) -> tuple[Var[bool], Var[str]]:
-    """Hand an opening or a closing of the popup to a handler.
-
-    Args:
-        value: Whether the popup opens.
-        details: What UI SDK says of the change.
-
-    Returns:
-        Whether it opens, and the reason, such as ``"trigger-press"``.
-    """
-    return value, details.reason.to(str)
-
-
 def _dismiss_event(details: ObjectVar[ChangeDetails]) -> tuple[Var[str]]:
     """Hand a refused dismissal to a handler.
 
@@ -126,6 +111,14 @@ class DatePickerRoot(CalendarOptions):
     library = _LIBRARY
 
     tag = "DatePicker"
+
+    # Bound to state, it shows the value it last reported until state sends
+    # one back, so presses and keys in quick succession are not lost.
+    _controlled: ClassVar[tuple[str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+    )
 
     styles: ClassVar[ComponentStyles] = DATE_PICKER
 
@@ -206,7 +199,7 @@ class DatePickerRoot(CalendarOptions):
         )
     )
 
-    on_open_change: EventHandler[_open_event] = field(
+    on_open_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc=(
             "Fires when the popup opens or closes: with whether it opens and "
             'the reason (`"trigger-press"`, `"item-press"`, `"outside-press"`, '

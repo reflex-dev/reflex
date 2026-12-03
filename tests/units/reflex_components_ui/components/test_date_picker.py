@@ -4,6 +4,7 @@ import datetime
 from typing import Literal
 
 from reflex_base.utils.imports import ImportVar
+from reflex_components_ui.event import ChangeDetails
 from reflex_components_ui.plugin import UIPlugin
 
 import reflex as rx
@@ -44,12 +45,12 @@ class PickerState(rx.State):
         self.due = due
 
     @rx.event
-    def opened(self, open: bool, reason: str):
+    def opened(self, open: bool, details: ChangeDetails):
         """Hear the popup open or close.
 
         Args:
             open: Whether it opens.
-            reason: Why.
+            details: Why, and from what.
         """
 
     @rx.event
@@ -156,7 +157,7 @@ def test_date_picker_parts(ui_plugin: UIPlugin):
 
 
 def test_date_picker_events(ui_plugin: UIPlugin):
-    """The handlers get the value, the opening, and a refused dismissal with their reasons."""
+    """The handlers get the value and the opening with their details, and a refused dismissal's reason."""
     component = rx.ui.date_picker.root(
         value=PickerState.due,
         on_value_change=PickerState.set_due,
@@ -167,28 +168,36 @@ def test_date_picker_events(ui_plugin: UIPlugin):
         "reflex___state____state.tests___units___reflex_components_ui___"
         "components___test_date_picker____picker_state"
     )
-    assert component.render()["props"] == [
-        "className:sx_4c3a00b2af_c",
-        (
-            "onDismissAttempt:((_details) => (addEvents([(ReflexEvent("
-            f'"{state}.refused", ({{ ["reason"] : _details?.["reason"] }}), '
-            "({  })))], [_details], ({  }))))"
-        ),
-        (
-            "onOpenChange:((_value, _details) => (addEvents([(ReflexEvent("
-            f'"{state}.opened", ({{ ["open"] : _value, ["reason"] : '
-            '_details?.["reason"] }), ({  })))], [_value, _details], ({  }))))'
-        ),
-        (
-            "onValueChange:((_value, _details) => (addEvents([(ReflexEvent("
-            f'"{state}.set_due", ({{ ["due"] : _value }}), ({{  }})))], '
-            "[_value, _details], ({  }))))"
-        ),
-        (
-            "value:reflex___state____state__tests___units___reflex_components_ui"
-            "___components___test_date_picker____picker_state.due_rx_state_"
-        ),
-    ]
+    rendered = component.render()
+    assert (rendered["name"], rendered["props"]) == (
+        "ReflexUIScoped",
+        [
+            "className:sx_4c3a00b2af_c",
+            (
+                "onDismissAttempt:((_details) => (addEvents([(ReflexEvent("
+                f'"{state}.refused", ({{ ["reason"] : _details?.["reason"] }}), '
+                "({  })))], [_details], ({  }))))"
+            ),
+            (
+                "onOpenChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
+                f'"{state}.opened", ({{ ["open"] : _ev_0, ["details"] : '
+                "({ reason: _ev_1?.reason, source: _ev_1?.source }) }), "
+                "({  })))], [_ev_0, _ev_1], ({  }))))"
+            ),
+            (
+                "onValueChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
+                f'"{state}.set_due", ({{ ["due"] : _ev_0 }}), ({{  }})))], '
+                "[_ev_0, _ev_1], ({  }))))"
+            ),
+            "rxAs:UISDKDatePicker",
+            'rxChange:"onValueChange"',
+            'rxValue:"value"',
+            (
+                "value:reflex___state____state__tests___units___reflex_components_ui"
+                "___components___test_date_picker____picker_state.due_rx_state_"
+            ),
+        ],
+    )
 
 
 def test_date_picker_imports_its_entry_and_the_calendars(ui_plugin: UIPlugin):

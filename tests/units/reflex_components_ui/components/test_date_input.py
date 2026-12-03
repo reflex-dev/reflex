@@ -59,17 +59,24 @@ def test_date_input_writes_dates_and_times_as_iso(ui_plugin: UIPlugin):
         min=datetime.datetime(2026, 1, 1, 9, 0),
         max=datetime.date(2026, 12, 31),
     )
-    assert component.render()["props"] == [
-        "className:sx_2e3c5156cc_c",
-        'granularity:"minute"',
-        'max:"2026-12-31"',
-        'min:"2026-01-01T09:00:00"',
-        (
-            "value:(reflex___state____state__tests___units___reflex_components_ui"
-            "___components___test_date_input____input_state.at_rx_state_)?."
-            'replace(" ", "T")'
-        ),
-    ]
+    rendered = component.render()
+    assert (rendered["name"], rendered["props"]) == (
+        "ReflexUIScoped",
+        [
+            "className:sx_2e3c5156cc_c",
+            'granularity:"minute"',
+            'max:"2026-12-31"',
+            'min:"2026-01-01T09:00:00"',
+            "rxAs:UISDKDateInput",
+            'rxChange:"onValueChange"',
+            'rxValue:"value"',
+            (
+                "value:(reflex___state____state__tests___units___reflex_components_ui"
+                "___components___test_date_input____input_state.at_rx_state_)?."
+                'replace(" ", "T")'
+            ),
+        ],
+    )
 
 
 def test_date_input_imports_its_entry_alone(ui_plugin: UIPlugin):

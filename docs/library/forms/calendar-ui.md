@@ -16,6 +16,7 @@ components:
 import datetime
 
 import reflex as rx
+from reflex_components_ui.event import ChangeDetails
 ```
 
 # Calendar
@@ -32,7 +33,7 @@ rx.ui.calendar(default_value="2026-10-16")
 
 ## Dates in State
 
-A value is an ISO string such as `"2026-10-16"`. A state field typed `datetime.date` is sent as one, and a handler whose argument is typed `datetime.date` receives one. `on_value_change` passes the new value and the reason it changed; a handler may take the value alone.
+A value is an ISO string such as `"2026-10-16"`. A state field typed `datetime.date` is sent as one, and a handler whose argument is typed `datetime.date` receives one. `on_value_change` passes the new value and the details of the change: its `reason`, such as `"item-press"`, and its `source`, such as `"keyboard"`, `"mouse"` or `"agent"`. A handler may take the value alone.
 
 ```python demo exec
 class UICalendarState(rx.State):
@@ -40,9 +41,9 @@ class UICalendarState(rx.State):
     reason: str = ""
 
     @rx.event
-    def set_day(self, day: datetime.date | None, reason: str):
+    def set_day(self, day: datetime.date | None, details: ChangeDetails):
         self.day = day
-        self.reason = reason
+        self.reason = details["reason"]
 
     @rx.var
     def label(self) -> str:
@@ -105,7 +106,11 @@ rx.ui.calendar(
     default_month="2026-10",
     min="2026-10-05",
     max="2026-11-20",
-    unavailable=["2026-10-08", {"from": "2026-10-20", "to": "2026-10-23"}, {"weekday": [0, 6]}],
+    unavailable=[
+        "2026-10-08",
+        {"from": "2026-10-20", "to": "2026-10-23"},
+        {"weekday": [0, 6]},
+    ],
 )
 ```
 
@@ -202,10 +207,10 @@ Every part keeps UI SDK's `data-slot`, such as `calendar-day`, and its state att
 
 | Event | Receives |
 | --- | --- |
-| `on_value_change` | The new value in the shape of the mode, and the reason: `"item-press"`. |
-| `on_month_change` | The first month shown, like `"2026-11"`, and the reason: `"previous-press"`, `"next-press"`, `"list-navigation"`, `"item-press"` or `"select-change"`. |
-| `on_focused_change` | The ISO date the focus moves to, and the reason: `"list-navigation"`, `"item-press"` or `"focus-in"`. |
-| `on_anchor_change` | A range's start once it is picked, None once the range ends or Escape drops it, and the reason: `"item-press"` or `"escape-key"`. |
+| `on_value_change` | The new value in the shape of the mode, and the details: reason `"item-press"`. |
+| `on_month_change` | The first month shown, like `"2026-11"`, and the details, whose reason is `"previous-press"`, `"next-press"`, `"list-navigation"`, `"item-press"` or `"select-change"`. |
+| `on_focused_change` | The ISO date the focus moves to, and the details, whose reason is `"list-navigation"`, `"item-press"` or `"focus-in"`. |
+| `on_anchor_change` | A range's start once it is picked, None once the range ends or Escape drops it, and the details, whose reason is `"item-press"` or `"escape-key"`. |
 
 UI SDK lets a callback cancel a change; a handler of Reflex runs on the server after the change, so it cannot.
 

@@ -63,7 +63,9 @@ rx.ui.flex(
         default_value="18:45:30",
         aria_label="With seconds",
     ),
-    rx.ui.time_input(min="09:00", max="17:30", default_value="18:00", aria_label="Office hours"),
+    rx.ui.time_input(
+        min="09:00", max="17:30", default_value="18:00", aria_label="Office hours"
+    ),
     spacing="3",
     wrap="wrap",
 )
@@ -81,4 +83,4 @@ Pass `rx.ui.time_input.segment`, or a Python function of the segment, to style e
 
 | Event | Receives |
 | --- | --- |
-| `on_value_change` | The time once every part holds something, None once one is emptied, and the reason: `"input-change"`, `"step-key"`, `"paste"`, `"reset"` or `"restore"`. |
+| `on_value_change` | The time once every part holds something, None once one is emptied, and the details, whose reason is: `"input-change"`, `"step-key"`, `"paste"`, `"reset"` or `"restore"`. |
