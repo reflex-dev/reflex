@@ -33,6 +33,7 @@ from reflex_base.components.memo import (
 )
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.registry import RegistrationContext
+from reflex_base.state.delta import _resolve_delta
 from reflex_base.style import Style
 from reflex_base.utils import format, imports, memo_paths, serializers, types
 from reflex_base.utils.exceptions import VarTypeError
@@ -47,7 +48,6 @@ from reflex_components_core.el.elements.other import Html
 from reflex_components_core.el.elements.sectioning import Body
 
 from reflex.assets import _unlinked_shared_assets
-from reflex.istate.delta import _resolve_delta
 from reflex.istate.storage import (
     ClientStorageBase,
     Cookie,
@@ -587,35 +587,32 @@ def compile_experimental_component_memo(
     Returns:
         A tuple of the compiled component definition and its imports.
     """
-    hole_child = definition.passthrough_hole_child
-    if hole_child is not None:
-        # Passthrough memo: descendants render (and are styled) in the page
-        # scope, so only the root needs app-level style merged.
-        styled_root = _apply_root_style(definition.component)
+    if definition.passthrough_hole_child is not None:
+        # Passthrough memo: the body's only child is the ``{children}`` hole,
+        # so skip the O(n) deepcopy + recursive style pass. Descendants are
+        # rendered AND styled in the page scope, not here, so only the root
+        # needs app-level style merged.
+        render = _apply_root_style(definition.component)
+        if render is definition.component:
+            # Keep the caches set below off the shared memo body.
+            render = copy.copy(render)
 
         analysis = None
         if (key := definition.component.__dict__.get("_memo_analysis_key")) is not None:
             analysis = RegistrationContext.ensure_context()._memo_body_analyses.get(key)
-            if analysis is not None and not analysis.can_reuse(styled_root):
+            if analysis is not None and not analysis.can_reuse(render):
                 analysis = None
-        hooks = _root_only_hooks(styled_root, analysis=analysis)
-        custom_code = _root_only_custom_code(styled_root, analysis=analysis)
+        hooks = _root_only_hooks(render, analysis=analysis)
+        custom_code = _root_only_custom_code(render, analysis=analysis)
         if analysis is None:
-            dynamic_imports = _root_only_dynamic_imports(styled_root)
+            dynamic_imports = _root_only_dynamic_imports(render)
         else:
             dynamic_imports = (
                 {analysis.dynamic_import} if analysis.dynamic_import else set()
             )
-            styled_root._imports_cache = analysis.imports
-        # Pull imports from the whole subtree: the root's ``add_hooks`` strings
-        # can reference symbols (``refs``, ``StateContexts``, …) that normally
-        # arrive via descendants' imports. JS imports dedup cleanly, so over-
-        # including is safe.
-        all_imports = styled_root._get_all_imports()
+            render._imports_cache = analysis.imports
+        all_imports = render._get_all_imports()
 
-        # The memo body template emits a ``{children}`` hole in place of the
-        # real descendants.
-        render = styled_root.copy_with(children=(hole_child,))
         if analysis is None:
             rendered = render.render()
         else:

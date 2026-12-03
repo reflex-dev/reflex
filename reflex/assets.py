@@ -1,8 +1,8 @@
 """Helper functions for adding assets to the app."""
 
 import hashlib
-import inspect
 import logging
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -366,11 +366,12 @@ def asset(
         return _versioned_asset_path(relative_path, src_file_local)
 
     # Shared asset handling
-    # Determine the file by which the asset is exposed.
-    frame = inspect.stack()[_stack_level]
-    calling_file = frame.filename
-    module = inspect.getmodule(frame[0])
-    assert module is not None
+    # Determine the file by which the asset is exposed. inspect.stack() would
+    # read the source context of every frame on the stack, on every call.
+    frame = sys._getframe(_stack_level)
+    calling_file = frame.f_code.co_filename
+    module_name: str | None = frame.f_globals.get("__name__")
+    assert module_name is not None
 
     external = constants.Dirs.EXTERNAL_APP_ASSETS
     src_file_shared = Path(calling_file).parent / path
@@ -378,16 +379,16 @@ def asset(
         msg = f"File not found: {src_file_shared}"
         raise FileNotFoundError(msg)
 
-    caller_module_path = module.__name__.replace(".", "/")
+    caller_module_path = module_name.replace(".", "/")
     subfolder = f"{caller_module_path}/{subfolder}" if subfolder else caller_module_path
 
     # Symlink the asset to the app's external assets directory if running frontend.
     if not backend_only:
         # Create the asset folder in the currently compiling app.
-        asset_folder = Path.cwd() / assets / external / subfolder
-        asset_folder.mkdir(parents=True, exist_ok=True)
+        dst_file = Path.cwd() / assets / external / subfolder / path
+        dst_file.parent.mkdir(parents=True, exist_ok=True)
 
-        if not _link_shared_asset(asset_folder / path, src_file_shared):
+        if not _link_shared_asset(dst_file, src_file_shared):
             _unlinked_shared_assets[f"{external}/{subfolder}/{path}"] = str(
                 src_file_shared
             )
