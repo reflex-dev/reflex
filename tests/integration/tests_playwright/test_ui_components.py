@@ -4802,7 +4802,13 @@ def test_layout_and_typography_components_are_styled_and_navigate(
     expect(page.locator("#heading")).to_have_css("font-size", "35px")
     assert _computed_styles(page, WAVE_WIDE) == WAVE_WIDE
 
-    # The link is the one of the router: the page is not loaded again.
+    # The link is the one of the router: the page is not loaded again. A
+    # prerendered page is styled before it hydrates, and a click on the link
+    # before React handles it is the browser's own: wait for React.
+    page.wait_for_function(
+        "Object.keys(document.querySelector('#link')).some("
+        "(key) => key.startsWith('__reactProps'))"
+    )
     page.evaluate("window.loadedOnce = true")
     page.locator("#link").click()
     styled = _styled_url(ui_app).rstrip("/")
