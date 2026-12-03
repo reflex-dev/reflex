@@ -1322,6 +1322,130 @@ def UIComponentsApp(radix: bool = False):
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
+    class MenusState(rx.State):
+        """What the menubar and the trigger menu are bound to."""
+
+        chosen: rx.Field[list[str]] = rx.field([])
+        ruler: rx.Field[bool] = rx.field(False)
+        appearance: rx.Field[str] = rx.field("system")
+        message: rx.Field[str] = rx.field("")
+
+        @rx.event
+        def choose(self, value: str):
+            """Follow an item of the menubar that runs.
+
+            Args:
+                value: The value of the item.
+            """
+            self.chosen.append(value)
+
+        @rx.event
+        def set_ruler(self, checked: bool):
+            """Follow the checkbox item of the menubar.
+
+            Args:
+                checked: Whether it is checked.
+            """
+            self.ruler = checked
+
+        @rx.event
+        def set_appearance(self, value: str):
+            """Follow the radio group of the menubar.
+
+            Args:
+                value: The selected value.
+            """
+            self.appearance = value
+
+        @rx.event
+        def mention(self, value: str):
+            """Follow a choice of the trigger menu.
+
+            Args:
+                value: The value of the chosen item.
+            """
+            self.chosen.append(f"@{value}")
+
+        @rx.event
+        def set_message(self, message: str):
+            """Follow the text of the trigger menu's field.
+
+            Args:
+                message: The text.
+            """
+            self.message = message
+
+    def navigation_menus():
+        mb = rx.ui.menubar
+        return rx.el.main(
+            rx.el.button("toggle", id="menus-toggle", on_click=rx.toggle_color_mode),
+            mb.root(
+                mb.menu(
+                    mb.trigger("File", id="file-trigger"),
+                    mb.content(
+                        mb.item("New", value="new", shortcut="mod+n"),
+                        mb.item("Open", value="open"),
+                        mb.separator(),
+                        mb.sub(
+                            mb.sub_trigger("Share"),
+                            mb.sub_content(mb.item("Mail", value="mail")),
+                        ),
+                    ),
+                    on_action=MenusState.choose,
+                ),
+                mb.menu(
+                    mb.trigger("View", id="view-trigger"),
+                    mb.content(
+                        mb.checkbox_item(
+                            "Ruler",
+                            value="ruler",
+                            checked=MenusState.ruler,
+                            on_checked_change=MenusState.set_ruler,
+                        ),
+                        mb.separator(),
+                        mb.radio_group(
+                            mb.group_label("Appearance"),
+                            mb.radio_item("Light", value="light"),
+                            mb.radio_item("Dark", value="dark"),
+                            mb.radio_item("System", value="system"),
+                            value=MenusState.appearance,
+                            on_value_change=MenusState.set_appearance,
+                        ),
+                        variant="soft",
+                    ),
+                ),
+                mb.menu(
+                    mb.trigger("Help", disabled=True, id="help-trigger"),
+                    mb.content(mb.item("About")),
+                ),
+                aria_label="Application",
+                id="menubar",
+            ),
+            rx.ui.trigger_menu(
+                triggers=[
+                    {
+                        "char": "@",
+                        "items": [
+                            {"value": "hollis", "label": "Hollis Grant"},
+                            {"value": "ines", "label": "Ines Moreau"},
+                            "kofi",
+                        ],
+                    }
+                ],
+                empty="No one found",
+                on_select=MenusState.mention,
+                on_change=MenusState.set_message,
+                placeholder="Type @ to mention someone",
+                aria_label="Message",
+                id="message",
+            ),
+            rx.el.span(MenusState.chosen.join(", "), id="menus-chosen"),
+            rx.el.span(MenusState.ruler.to_string(), id="menus-ruler"),
+            rx.el.span(MenusState.appearance, id="menus-appearance"),
+            rx.el.span(MenusState.message, id="menus-message"),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
     def panel():
         return rx.el.main(
             rx.ui.theme_panel(),
@@ -1350,6 +1474,7 @@ def UIComponentsApp(radix: bool = False):
     app.add_page(overlays, route="/overlays")
     app.add_page(panel, route="/panel")
     app.add_page(navigation, route="/navigation")
+    app.add_page(navigation_menus, route="/navigation-menus")
     app.add_page(navigation_layout, route="/navigation-layout")
     app.add_page(navigation_timelines, route="/navigation-timelines")
     app.add_page(literal, route="/literal")
@@ -2695,6 +2820,7 @@ def _console_problems(harness: AppHarness, page: Page, route: str) -> list[str]:
         "/overlays",
         "/panel",
         "/navigation",
+        "/navigation-menus",
         "/navigation-layout",
         "/navigation-timelines",
         "/literal",
@@ -2944,3 +3070,98 @@ def test_image_cropper_works_in_an_app(ui_app: AppHarness, page: Page):
     avatar = page.locator("#avatar")
     expect(avatar).to_have_js_property("naturalWidth", 64)
     expect(avatar).to_have_js_property("naturalHeight", 64)
+
+
+def _goto_menus(harness: AppHarness, page: Page) -> None:
+    """Open the page of the menubar and the trigger menu.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/navigation-menus")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_menubar_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK moves between the menus with the keys, and the state follows the items."""
+    _goto_menus(ui_app, page)
+    bar = page.get_by_role("menubar", name="Application")
+    file, view = page.locator("#file-trigger"), page.locator("#view-trigger")
+    expect(bar).to_have_attribute("data-orientation", "horizontal")
+    # One tab stop, on the first trigger; the arrow keys move between them.
+    page.locator("#menus-toggle").focus()
+    page.keyboard.press("Tab")
+    expect(file).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(view).to_be_focused()
+    page.keyboard.press("ArrowLeft")
+    expect(file).to_be_focused()
+    # ArrowDown opens the menu at its first item, which shows its shortcut.
+    page.keyboard.press("ArrowDown")
+    menu = page.get_by_role("menu")
+    expect(menu).to_have_count(1)
+    new = page.get_by_role("menuitem", name="New")
+    expect(new).to_be_focused()
+    expect(new).to_have_attribute("aria-keyshortcuts", "Control+N")
+    shortcut = new.locator("[data-slot=menu-shortcut]")
+    expect(shortcut).to_have_text("\u2066Ctrl+N\u2069")
+    expect(shortcut).to_have_css("padding-left", "16px")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    expect(file).to_be_focused()
+    expect(page.locator("#menus-chosen")).to_have_text("open")
+    # With a menu open, ArrowRight moves to the next menu; its items reach state.
+    page.keyboard.press("Enter")
+    page.keyboard.press("ArrowRight")
+    ruler = page.get_by_role("menuitemcheckbox", name="Ruler")
+    expect(ruler).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#menus-ruler")).to_have_text("true")
+    expect(ruler).to_have_attribute("aria-checked", "true")
+    page.get_by_role("menuitemradio", name="Dark").click()
+    expect(page.locator("#menus-appearance")).to_have_text("dark")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    expect(view).to_be_focused()
+    # A disabled trigger stays focusable and opens nothing.
+    help_ = page.locator("#help-trigger")
+    page.keyboard.press("End")
+    expect(help_).to_be_focused()
+    expect(help_).to_have_attribute("aria-disabled", "true")
+    page.keyboard.press("ArrowDown")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    # The bar follows the color mode: its edge is gray-a5 of each appearance.
+    expect(bar).to_have_css("box-shadow", "rgba(0, 9, 50, 0.12) 0px 0px 0px 1px inset")
+    page.locator("#menus-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(bar).to_have_css(
+        "box-shadow", "rgba(217, 237, 254, 0.145) 0px 0px 0px 1px inset"
+    )
+
+
+def test_trigger_menu_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK opens the suggestions at a typed trigger and inserts the choice."""
+    _goto_menus(ui_app, page)
+    field = page.get_by_role("textbox", name="Message")
+    field.click()
+    page.keyboard.type("Hi @in")
+    listbox = page.get_by_role("listbox")
+    option = listbox.get_by_role("option")
+    expect(option).to_have_text(["Ines Moreau"])
+    # The items UI SDK lists from the data have the look of a menu's: the
+    # first is highlighted, in the accent color.
+    expect(option).to_have_attribute("data-highlighted", "")
+    expect(option).to_have_css("background-color", "rgb(62, 99, 221)")
+    expect(field).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(field).to_have_value("Hi @Ines Moreau ")
+    expect(page.locator("#menus-chosen")).to_have_text("@ines")
+    expect(page.get_by_role("listbox")).to_have_count(0)
+    # A query that matches nothing keeps the list open on its empty part.
+    page.keyboard.type("@zz")
+    expect(page.locator("[data-slot=trigger-menu-empty]")).to_have_text("No one found")
+    page.keyboard.press("Escape")
+    expect(page.locator("#menus-message")).to_have_text("Hi @Ines Moreau @zz")
