@@ -1912,7 +1912,7 @@ def window_alert(message: str | Var[str]) -> EventSpec:
     return run_script(Var("window").to(dict).alert.to(FunctionVar).call(message))
 
 
-def _ref_args(ref: str | Var[str]) -> dict[str, Var]:
+def _element_lookup_arguments(ref: str | Var[str]) -> dict[str, Var]:
     """Get the event argument that names the component with an id.
 
     A component registers its ref under a name derived from a literal id,
@@ -1945,7 +1945,7 @@ def set_focus(ref: str | Var[str]) -> EventSpec:
     return server_side(
         "_set_focus",
         inspect.signature(set_focus),
-        **_ref_args(ref),
+        **_element_lookup_arguments(ref),
     )
 
 
@@ -1961,7 +1961,7 @@ def blur_focus(ref: str | Var[str]) -> EventSpec:
     return server_side(
         "_blur_focus",
         inspect.signature(blur_focus),
-        **_ref_args(ref),
+        **_element_lookup_arguments(ref),
     )
 
 
@@ -1999,7 +1999,7 @@ def set_value(ref: str | Var[str], value: Any) -> EventSpec:
     return server_side(
         "_set_value",
         inspect.signature(set_value),
-        **_ref_args(ref),
+        **_element_lookup_arguments(ref),
         value=value,
     )
 
