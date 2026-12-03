@@ -67,3 +67,7 @@ rx.ui.select.root(
 The page behind an open list stays interactive, a long list scrolls, and
 the trigger shows the chosen option's text. `position="item-aligned"` puts
 the chosen option over the trigger.
+
+A `value` of `""` chooses nothing, so the trigger shows its placeholder, as
+with `rx.select`. The trigger has the `combobox` role, not `button`, so a test
+that finds it by role looks for a combobox.
