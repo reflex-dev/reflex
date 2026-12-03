@@ -94,7 +94,10 @@ mix the two in one layout.
 For a component rx.ui doesn't ship, build it from UI SDK's primitives, in
 Python, under UI SDK's own names, so UI SDK's docs apply
 (https://reflex.dev/docs/rx-ui/primitives/). Never write keyboard, focus,
-drag or ARIA logic UI SDK already has.
+drag or ARIA logic UI SDK already has. Try these in order: reuse a primitive,
+else define one, and keep JavaScript of your own for logic that reads better
+there. A complete knob on UI SDK's slider, with its focus ring, drag and
+wheel, is in the rx-ui skill's `references/new-components.md`.
 
 - **Reuse a primitive** of UI SDK's own components with parts of your own:
   `knob = rx.ui.primitives.slider.create_parts(root="div", control="div",
