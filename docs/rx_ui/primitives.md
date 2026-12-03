@@ -166,7 +166,15 @@ def wheel(el):
             controller.set_value(
                 numbers.step_by(
                     controller.get_value(),
-                    {"direction": js.cond(event.delta_y < 0, 1, -1), "size": "step"},
+                    {
+                        # Shift turns a wheel sideways: deltaY is 0.
+                        "direction": js.cond(
+                            js.cond(event.delta_y, event.delta_y, event.delta_x) < 0,
+                            1,
+                            -1,
+                        ),
+                        "size": js.cond(event.shift_key, "large", "step"),
+                    },
                     {"min": 0, "max": 100, "step": 1},
                 ),
                 reason="wheel",
@@ -179,7 +187,15 @@ def wheel(el):
     return lambda: js.do(el.remove_event_listener("wheel", listener))
 
 
-knob.root(..., controller=controller, custom_attrs={"ref": js.once(wheel)})
+knob.root(
+    ...,
+    controller=controller,
+    custom_attrs={"ref": js.once(wheel)},
+    # A double click resets it, through the same controller.
+    on_double_click=js.function(
+        lambda event: js.do(controller.set_value(50, reason="reset"))
+    ),
+)
 ```
 
 `js.once(value)` makes a value once for each element that reads it, as
@@ -188,8 +204,18 @@ calls with the root's element, which listens to the wheel without letting the
 page scroll. Give both to the same element, the root: a value made once
 belongs to the element whose props read it. The change goes through the
 slider's `setValue`, so a disabled or read-only knob ignores the wheel, and
-`on_value_change` gets the reason `"wheel"`. `setValue` commits nothing: a
-handler that saves on `on_value_commit` saves a wheel step on its change.
+`on_value_change` gets the reason `"wheel"`. A wheel turned with Shift comes
+as a horizontal one, with `deltaY` 0 in Chromium: take the direction from
+`deltaX` then, and `"large"` steps.
+
+An event trigger of a part reaches the controller as well:
+`js.function(...)` is a handler a trigger takes, here a double click that
+resets the knob through `setValue`, which a disabled knob refuses. Reflex
+passes the handler a copy of the DOM event, so leave `event` out of the call.
+
+`setValue` commits nothing, and UI SDK's slider has no public commit: a
+wheel step or a reset calls `on_value_change` with its reason, and never
+`on_value_commit`. Save those on their change.
 
 ### What UI SDK Allows
 

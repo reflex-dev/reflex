@@ -29,6 +29,7 @@ from typing import Any
 from reflex_base.utils.format import format_library_name, to_camel_case
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import Var, VarData
+from reflex_base.vars.function import FunctionStringVar, FunctionVar
 
 
 class JSError(TypeError):
@@ -476,7 +477,7 @@ def _block(fn: Callable[[], Any]) -> tuple[str, list[Var]]:
     return " ".join(body.statements), body.values
 
 
-def function(fn: Callable[..., Any]) -> Expr:
+def function(fn: Callable[..., Any]) -> FunctionVar:
     """Write a Python function as a JavaScript arrow function.
 
     The function is called once, with an expression named after each of its
@@ -488,7 +489,8 @@ def function(fn: Callable[..., Any]) -> Expr:
         fn: The function. Its parameters are positional, without ``*``.
 
     Returns:
-        The arrow function.
+        The arrow function, which an event trigger also takes as a handler:
+        ``on_double_click=js.function(lambda event: js.do(...))``.
 
     Raises:
         JSError: If a parameter is variadic or keyword-only.
@@ -511,13 +513,33 @@ def function(fn: Callable[..., Any]) -> Expr:
         returned = fn(*(Expr(_js_expr=name) for name in names))
         if returned is not None and not body.statements:
             value = to_expr(returned)
-            return _expr(f"{head} ({value!s})", value)
+            return _function(f"{head} ({value!s})", value)
         if returned is not None:
             value = to_expr(returned)
             body.add(f"return {value!s};", value)
     statements = " ".join(body.statements)
-    return _expr(
+    return _function(
         f"{head} {{ {statements} }}" if statements else f"{head} {{}}", *body.values
+    )
+
+
+def _function(code: str, *sources: Var) -> FunctionVar:
+    """Make a function that carries the imports of what it is made of.
+
+    A function is a Var of a function, so an event trigger takes it as its
+    handler, as it does a function written in JavaScript: on a part, it
+    can call a value `once` made for the same element.
+
+    Args:
+        code: The JavaScript of the arrow function.
+        *sources: What it is made of.
+
+    Returns:
+        The function.
+    """
+    return FunctionStringVar.create(
+        code,
+        _var_data=VarData.merge(*(source._get_all_var_data() for source in sources)),
     )
 
 

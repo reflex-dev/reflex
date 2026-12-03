@@ -3738,7 +3738,13 @@ def UIComponentsApp(radix: bool = False):
                     numbers.step_by(
                         knob_controller.get_value(),
                         {
-                            "direction": js.cond(event.delta_y < 0, 1, -1),
+                            # Shift turns a wheel sideways: deltaY is 0.
+                            "direction": js.cond(
+                                js.cond(event.delta_y, event.delta_y, event.delta_x)
+                                < 0,
+                                1,
+                                -1,
+                            ),
                             "size": js.cond(event.shift_key, "large", "step"),
                         },
                         {"min": 0, "max": 100, "step": 1},
@@ -3881,6 +3887,12 @@ def UIComponentsApp(radix: bool = False):
         committed: rx.Field[float] = rx.field(40)
         gain_reason: rx.Field[str] = rx.field("")
         action: rx.Field[str] = rx.field("")
+        knob_locked: rx.Field[bool] = rx.field(False)
+
+        @rx.event
+        def lock_knob(self):
+            """Disable the knob."""
+            self.knob_locked = True
 
         @rx.event
         def run_action(self, value: str):
@@ -4009,6 +4021,11 @@ def UIComponentsApp(radix: bool = False):
                 # The values made once belong to the element that reads them:
                 # the root reads both, so the wheel steps its own controller.
                 custom_attrs={"ref": knob_wheel_ref},
+                # A Reflex trigger reaches the controller too.
+                on_double_click=js.function(
+                    lambda event: js.do(knob_controller.set_value(50, reason="reset"))
+                ),
+                disabled=PrimitiveState.knob_locked,
                 width="64px",
                 min_width="0",
                 orientation="vertical",
@@ -4023,6 +4040,7 @@ def UIComponentsApp(radix: bool = False):
             rx.el.span(PrimitiveState.gain, id="gain"),
             rx.el.span(PrimitiveState.committed, id="committed"),
             rx.el.span(PrimitiveState.gain_reason, id="gain-reason"),
+            rx.el.button("Lock the knob", on_click=PrimitiveState.lock_knob),
             sdk_primitives(),
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
@@ -5241,10 +5259,12 @@ def test_knob_is_ui_sdks_slider(ui_app: AppHarness, page: Page):
     expect(page.locator("#gain")).to_have_text("68")
     expect(page.locator("#gain-reason")).to_have_text("wheel mouse")
     expect(page.locator("#committed")).to_have_text("68")
-    page.keyboard.down("Shift")
-    page.mouse.wheel(0, 100)
-    page.keyboard.up("Shift")
-    expect(page.locator("#gain")).to_have_text("58")
+    # Chromium sends a wheel turned with Shift as a horizontal one: up is a
+    # negative deltaX, and deltaY is 0.
+    page.locator("#knob-control").dispatch_event(
+        "wheel", {"deltaX": -100, "deltaY": 0, "shiftKey": True, "cancelable": True}
+    )
+    expect(page.locator("#gain")).to_have_text("78")
     assert page.evaluate("window.scrollY") == scroll
     # The knob takes its own room, and shows where the focus is.
     assert page.locator('[data-slot="slider"]').bounding_box() == {
@@ -5258,6 +5278,21 @@ def test_knob_is_ui_sdks_slider(ui_app: AppHarness, page: Page):
     page.keyboard.press("Tab")
     expect(gain).to_be_focused()
     expect(page.locator("#knob-control")).to_have_css("outline-style", "solid")
+
+    # A double click resets it through the slider's api, so a disabled knob
+    # stays where it is.
+    page.locator("#knob-control").dblclick()
+    expect(page.locator("#gain")).to_have_text("50")
+    expect(page.locator("#gain-reason")).to_have_text("reset programmatic")
+    page.keyboard.press("ArrowUp")
+    expect(page.locator("#gain")).to_have_text("51")
+    page.get_by_role("button", name="Lock the knob").click()
+    expect(gain).to_be_disabled()
+    page.locator("#knob-control").dblclick()
+    page.locator("#knob-control").dispatch_event(
+        "wheel", {"deltaY": -100, "cancelable": True}
+    )
+    expect(page.locator("#gain")).to_have_text("51")
 
 
 def test_ui_sdks_primitives_render_with_parts_of_the_apps_own(

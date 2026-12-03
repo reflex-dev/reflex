@@ -56,7 +56,12 @@ def knob_wheel(el):
                 numbers.step_by(
                     knob_controller.get_value(),
                     {
-                        "direction": js.cond(event.delta_y < 0, 1, -1),
+                        # Shift turns a wheel sideways: deltaY is 0.
+                        "direction": js.cond(
+                            js.cond(event.delta_y, event.delta_y, event.delta_x) < 0,
+                            1,
+                            -1,
+                        ),
                         "size": js.cond(event.shift_key, "large", "step"),
                     },
                     {"min": 0, "max": 100, "step": 1},
@@ -141,6 +146,11 @@ def gain_knob():
         # controller the slider uses.
         custom_attrs={"ref": knob_wheel_ref},
         controller=knob_controller,
+        # A double click resets it through the same controller, so a
+        # disabled knob stays where it is.
+        on_double_click=js.function(
+            lambda event: js.do(knob_controller.set_value(50, reason="reset"))
+        ),
         width="64px",
         min_width="0",
         orientation="vertical",
@@ -170,7 +180,15 @@ Why each piece is there:
   slider's checks and calls `on_value_change` with the reason `"wheel"`.
   `js.once(value)` makes the value once per element, as
   `useState(() => value)`: give the controller and the `ref` to the same
-  element, the root.
+  element, the root. Take the direction from `delta_y`, or `delta_x` when it
+  is 0: a wheel turned with Shift is a horizontal one.
+- **A trigger reaches the controller too**: `on_double_click=js.function(...)`
+  on the root calls `knob_controller.set_value(...)`, so a reset is the
+  slider's change, refused while the knob is disabled. Don't pass `event` to
+  `set_value` from a trigger: Reflex passes its handler a copy of the event.
+- **The controller commits nothing**: UI SDK's slider has no public commit,
+  so a wheel step or a reset calls `on_value_change` and not
+  `on_value_commit`. Save those on their change, by their reason.
 - The root takes the primitive's options (`min`, `max`, `orientation`,
   `controller`...) as props and its callbacks as events; each other part
   takes the props of its slot, such as a thumb's `index`. A part's

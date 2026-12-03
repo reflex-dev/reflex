@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 from reflex_base.vars.base import Var
+from reflex_base.vars.function import FunctionVar
 from reflex_components_ui import js
+from reflex_components_ui.plugin import UIPlugin
 
 import reflex as rx
 
@@ -273,3 +275,31 @@ def test_once(monkeypatch: pytest.MonkeyPatch):
         "@ui-sdk/core/slider": ["createSliderController"],
         "react": ["useState"],
     }
+
+
+def test_a_function_is_an_event_handler(
+    ui_plugin: UIPlugin, monkeypatch: pytest.MonkeyPatch, primitive_files: dict
+):
+    """A function written in Python is a handler of a trigger, which calls a value made once.
+
+    The trigger calls it with what its event spec passes, so a knob's double
+    click resets it through the controller of the same element.
+    """
+    monkeypatch.setattr(js, "_ONCE", itertools.count(1))
+    knob = rx.ui.primitives.slider.create_parts(root="div", thumb="div")
+    controller = js.once(rx.ui.core.entry("slider").create_slider_controller())
+    reset = js.function(lambda event: js.do(controller.set_value(50, reason="reset")))
+    assert isinstance(reset, FunctionVar)
+    root = knob.root(knob.thumb(), controller=controller, on_double_click=reset)
+    assert root.render()["props"] == [
+        "controller:rx_once_1",
+        (
+            "onDoubleClick:((_e) => (((...args) => (((event) => { "
+            'rx_once_1.setValue(50, { reason: "reset" }); })'
+            '(({ ["button"] : _e?.["button"], ["buttons"] : _e?.["buttons"], '
+            '["client_x"] : _e?.["clientX"], ["client_y"] : _e?.["clientY"], '
+            '["alt_key"] : _e?.["altKey"], ["ctrl_key"] : _e?.["ctrlKey"], '
+            '["meta_key"] : _e?.["metaKey"], ["shift_key"] : _e?.["shiftKey"] }), '
+            "...args)))(_e)))"
+        ),
+    ]
