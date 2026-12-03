@@ -288,19 +288,7 @@ def test_a_button_of_a_form_submits_it_unless_a_trigger_renders_it(
     ]
 
 
-@rx.memo
-def _memo_save_button(label: rx.Var[str]) -> rx.Component:
-    """A button an app wraps in a memo of its own.
-
-    Args:
-        label: The text of the button.
-
-    Returns:
-        The button.
-    """
-    return rx.ui.button(label)
-
-
+@pytest.mark.usefixtures("preserve_memo_registries")
 def test_a_button_tied_to_a_form_submits_it_and_a_memo_compiles_alone(
     ui_plugin: UIPlugin,
 ):
@@ -312,6 +300,21 @@ def test_a_button_tied_to_a_form_submits_it_and_a_memo_compiles_alone(
     Args:
         ui_plugin: The plugin, as an app configures it.
     """
+
+    # Registered globally, so the fixture drops it: every later app compile
+    # would otherwise compile it, with no UIPlugin configured.
+    @rx.memo
+    def _memo_save_button(label: rx.Var[str]) -> rx.Component:
+        """A button an app wraps in a memo of its own.
+
+        Args:
+            label: The text of the button.
+
+        Returns:
+            The button.
+        """
+        return rx.ui.button(label)
+
     tied = rx.ui.button("Save", form="profile")
     page = rx.fragment(
         rx.ui.form(_memo_save_button(label="Send"), id="profile"),
