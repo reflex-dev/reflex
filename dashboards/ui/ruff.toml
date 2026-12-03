@@ -1,0 +1,5 @@
+extend = "../../pyproject.toml"
+
+[lint.per-file-ignores]
+"scripts/*" = ["T201", "INP001", "ANN001", "RUF001"]
+"rxconfig.py" = ["INP001"]
