@@ -301,3 +301,21 @@ def test_token_input_size_reaches_the_tokens_through_custom_properties(
         "--rx-token-input-token-font-size": "var(--font-size-1)",
         "--rx-token-input-border-width": "1px",
     }
+
+
+def test_token_input_refuses_a_hook_that_reads_the_token(ui_plugin: UIPlugin):
+    """What each token renders is inside a function: a hook of it that reads the token is refused."""
+    with pytest.raises(StyleError) as error:
+        rx.ui.token_input.root(
+            rx.ui.token_input.token(
+                rx.el.span(
+                    on_mount=rx.console_log(rx.ui.token_input.token_label().contents)  # pyright: ignore[reportAttributeAccessIssue]
+                )
+            )
+        )
+    assert str(error.value) == (
+        "rx.ui.token_input.root: what it renders for each token runs a hook "
+        "that reads the token, such as an on_mount handler given it. UI SDK "
+        "renders it inside a function, where a hook cannot run: handle an "
+        "event of the component instead."
+    )

@@ -19,34 +19,55 @@ from reflex_base.vars.function import ArgsFunctionOperation
 from reflex_components_core.base.bare import Bare
 from reflex_components_core.base.fragment import Fragment
 
+from reflex_components_ui.components._template import hook_reading
+from reflex_components_ui.style import StyleError
 
-def state_function(parameter: str, *children: Any) -> Var:
+
+def state_function(parameter: str, *children: Any, owner: str, reads: str) -> Var:
     """Write children as a function of the state a part renders them with.
 
     Args:
         parameter: The name of the function's parameter, which the Vars of
             the children read, such as ``fileInputItem``.
         *children: What the function renders.
+        owner: How the component is named in an error, such as
+            ``rx.ui.file_input.item``.
+        reads: What the parameter is, in an error, such as ``file``.
 
     Returns:
         The arrow function, as a Var.
+
+    Raises:
+        StyleError: If a hook of the children reads the parameter: the hook
+            runs in the component, outside the function, where it is not.
     """
+    rendered = Fragment.create(*children)
+    if hook_reading(rendered, (parameter,)) is not None:
+        msg = (
+            f"{owner}: what it renders for each {reads} runs a hook that reads "
+            f"the {reads}, such as an on_mount handler given it. UI SDK renders "
+            "it inside a function, where a hook cannot run: handle an event of "
+            "the component instead."
+        )
+        raise StyleError(msg)
     return ArgsFunctionOperation.create(
-        (parameter,), LiteralComponentVar.create(Fragment.create(*children))
+        (parameter,), LiteralComponentVar.create(rendered)
     )
 
 
-def state_child(parameter: str, *children: Any) -> Component:
+def state_child(parameter: str, *children: Any, owner: str, reads: str) -> Component:
     """Make the only child of a part a function of its state.
 
     Args:
         parameter: The name of the function's parameter.
         *children: What the function renders.
+        owner: How the component is named in an error.
+        reads: What the parameter is, in an error.
 
     Returns:
         The child, which renders the function as it is.
     """
-    return Bare.create(state_function(parameter, *children))
+    return Bare.create(state_function(parameter, *children, owner=owner, reads=reads))
 
 
 def state_text(expression: str, var_type: type = str) -> Component:

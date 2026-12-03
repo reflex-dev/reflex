@@ -9,6 +9,7 @@ from reflex_components_core.core.upload import Upload
 from reflex_components_ui.components._icons import PATHS
 from reflex_components_ui.components.file_input import FileInputTrigger
 from reflex_components_ui.plugin import UIPlugin
+from reflex_components_ui.style import StyleError
 
 import reflex as rx
 
@@ -379,3 +380,17 @@ def test_file_input_size_reaches_the_items_through_custom_properties(
         "--rx-file-input-radius": "max(var(--radius-3), var(--radius-full))",
         "--rx-file-input-item-height": "var(--space-6)",
     }
+
+
+def test_file_input_item_refuses_a_hook_that_reads_the_file(ui_plugin: UIPlugin):
+    """An item renders its children inside a function of its file: a hook of them that reads the file is refused."""
+    with pytest.raises(StyleError) as error:
+        rx.ui.file_input.item(
+            rx.el.span(on_mount=rx.console_log(rx.ui.file_input.file_name().contents))  # pyright: ignore[reportAttributeAccessIssue]
+        )
+    assert str(error.value) == (
+        "rx.ui.file_input.item: what it renders for each file runs a hook "
+        "that reads the file, such as an on_mount handler given it. UI SDK "
+        "renders it inside a function, where a hook cannot run: handle an "
+        "event of the component instead."
+    )
