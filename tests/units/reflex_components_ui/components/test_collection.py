@@ -56,3 +56,10 @@ def test_item_props():
         "keywords": ["x"],
         "disabled": True,
     }
+
+
+def test_what_a_part_renders_by_default_is_rendered_once(ui_plugin: UIPlugin):
+    """The marked text of every option is one rendering, built once for its kind of part."""
+    first, second = rx.ui.combobox.item_text(), rx.ui.combobox.item_text()
+    assert first._rendered is second._rendered  # pyright: ignore[reportAttributeAccessIssue]
+    assert tree(first.render()) == tree(second.render())

@@ -116,7 +116,7 @@ class AutocompleteRoot(ElementlessRoot):
         doc="Suggestions shown instead of `items` while the field is empty, such as recent searches, with `open_on_focus`."
     )
 
-    filter: Var[Literal["contains", "startsWith", "fuzzy"] | bool] = field(
+    filter: Var[Literal["contains", "startsWith", "fuzzy", False]] = field(
         doc='How typing narrows the suggestions: `"contains"` (the default), `"startsWith"` or `"fuzzy"`, or `False` to keep every one, for results the server filtered.'
     )
 

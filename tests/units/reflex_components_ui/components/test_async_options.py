@@ -45,22 +45,10 @@ def test_options_from_a_url_load_through_ui_sdk(ui_plugin: UIPlugin):
         "/api/movies", debounce=300, query="a", immediate=True, min_length=1
     )
     name = str(options.items).removesuffix(".items")
-    assert [
-        str(var)
-        for var in (options.status, options.query, options.error, options.has_more)
-    ] == [
-        f"{name}.status",
-        f"{name}.query",
-        f"{name}.error",
-        f"{name}.hasMore",
-    ]
-    assert [
-        str(function)
-        for function in (options.set_query, options.load_more, options.reload)
-    ] == [
+    assert str(options.status) == f"{name}.status"
+    assert [str(function) for function in (options.set_query, options.load_more)] == [
         f"{name}.setQuery",
         f"{name}.loadMore",
-        f"{name}.reload",
     ]
     var_data = options.items._get_all_var_data()
     assert var_data is not None
@@ -213,4 +201,19 @@ def test_a_handler_of_the_app_runs_beside_the_loader_of_state(ui_plugin: UIPlugi
         "[_ev_0, _ev_1], ({  })));(addEvents([(ReflexEvent("
         f'"reflex___state____state.{STATE}.track", ({{ ["text"] : _ev_0 }}), ({{  }})))], '
         "[_ev_0, _ev_1], ({  })));})"
+    )
+
+
+def test_options_from_state_debounce_only_an_event_handler():
+    """Options from state wait for typing to pause only with an event handler, which has a debounce."""
+    with pytest.raises(TypeError) as error:
+        rx.ui.async_options(
+            items=OptionsState.results,
+            on_query=lambda query: OptionsState.search(query),  # pyright: ignore[reportArgumentType]
+            debounce=300,
+        )
+    assert str(error.value) == (
+        "rx.ui.async_options: debounce needs on_query to be an event handler, "
+        "such as State.search, which it debounces; debounce a lambda or a list "
+        "of events yourself with rx.event(...).debounce()."
     )

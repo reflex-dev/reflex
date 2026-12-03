@@ -55,7 +55,7 @@ app.add_page(index)
 | `immediate` | Whether the options load as soon as the page does. | `False` |
 | `min_length` | How many characters the text needs before anything loads. | `0` |
 
-The options' `items`, `status`, `query`, `error` and `has_more` are Vars, and `set_query`, `load_more` and `reload` are functions an event trigger takes. Use them on the list they load, which is the only element that holds them.
+The options' `items` and `status` are Vars, and `set_query` and `load_more` are functions an event trigger takes. Use them on the list they load, which is the only element that holds them.
 
 ## From State
 
@@ -89,6 +89,6 @@ def ui_async_options_example():
 | --- | --- |
 | `items` | The Var of the options. |
 | `status` | The Var of the status: `"idle"`, `"loading"` or `"error"`, for the list's status and empty parts. |
-| `on_query` | The event handler that loads the options for the text. |
+| `on_query` | The event handler that loads the options for the text. With `debounce`, an event handler such as `State.search`. |
 | `on_load_more` | The event handler that loads the next page. |
 | `debounce` | How long typing must pause before `on_query` fires, in milliseconds. |

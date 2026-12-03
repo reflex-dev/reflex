@@ -383,3 +383,14 @@ def test_tree_imports_ui_sdk(ui_plugin: UIPlugin):
             ImportVar(tag="TreeItemIndicator", alias="UISDKTreeItemIndicator"),
         ],
     }
+
+
+def test_tree_label_as_a_link_leaves_the_app_s_element_as_it_is(ui_plugin: UIPlugin):
+    """A row rendered as a link holds its chevron in a copy of the link: the app's element keeps its children."""
+    link = rx.el.a("Docs", href="https://reflex.dev")
+    rx.ui.tree.item_label(link, as_child=True)
+    assert tree(link.render()) == (
+        "ReactRouterLink",
+        ['to:"https://reflex.dev"'],
+        ['"Docs"'],
+    )

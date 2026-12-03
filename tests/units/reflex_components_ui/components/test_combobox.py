@@ -5,7 +5,8 @@ from typing import Any, Literal
 
 import pytest
 from reflex_base.utils.imports import ImportVar
-from reflex_base.vars.base import Var
+from reflex_base.vars.base import LiteralVar, Var
+from reflex_base.vars.object import ObjectVar
 from reflex_components_ui.components._sdk import element
 from reflex_components_ui.event import ChangeDetails
 from reflex_components_ui.plugin import UIPlugin
@@ -28,6 +29,7 @@ class ComboboxState(rx.State):
         {"value": "b", "disabled": True, "keywords": ["x"]}
     ]
     reason: str = ""
+    several: bool = True
 
     @rx.event
     def pick(self, value: str | None, details: ChangeDetails):
@@ -491,7 +493,10 @@ def test_combobox_parts_render_from_their_state(ui_plugin: UIPlugin):
         ],
         [],
     )
-    remove = rx.ui.combobox.chip_remove()
+    remove = rx.ui.combobox.chip_remove(
+        aria_label=LiteralVar.create("Remove ")
+        + Var("combobox_chip_state").to(ObjectVar)["label"].to(str)
+    )
     assert tree(rx.ui.combobox.chip(value="a").render()) == (
         "UISDKComboboxChip",
         [
@@ -504,7 +509,9 @@ def test_combobox_parts_render_from_their_state(ui_plugin: UIPlugin):
         ],
         [],
     )
-    assert tree(rx.ui.combobox.chip("Apple", remove, value="a").render()) == (
+    assert tree(
+        rx.ui.combobox.chip("Apple", rx.ui.combobox.chip_remove(), value="a").render()
+    ) == (
         "UISDKComboboxChip",
         ["className:sx_9a760d2ab3_c", 'value:"a"'],
         [
@@ -600,6 +607,26 @@ def test_combobox_of_a_list(ui_plugin: UIPlugin):
     )
 
 
+def _chips() -> tuple[str, list[str], list[Any]]:
+    """The projection of the value of a combobox of several values: a chip for each.
+
+    Returns:
+        The projection.
+    """
+    chip = rx.ui.combobox.chip(value=Var("chip_value"), key=Var("chip_value"))
+    return (
+        "UISDKComboboxValue",
+        [
+            (
+                "children:((combobox_value_state) => (jsx(Fragment, ({}), "
+                'combobox_value_state?.["value"]'
+                f".map(((chip_value) => {element(chip)!s})))))"
+            )
+        ],
+        [],
+    )
+
+
 def test_combobox_of_several_values(ui_plugin: UIPlugin):
     """A combobox of several values shows a chip for each in its field, keyed by its value."""
     component = rx.ui.combobox(
@@ -610,7 +637,6 @@ def test_combobox_of_several_values(ui_plugin: UIPlugin):
         clearable=False,
         empty=None,
     )
-    chip = rx.ui.combobox.chip(value=Var("chip_value"), key=Var("chip_value"))
     rendered = tree(component.render())
     assert rendered[1] == [
         "multiple:true",
@@ -625,16 +651,7 @@ def test_combobox_of_several_values(ui_plugin: UIPlugin):
         "UISDKComboboxChips",
         ["className:sx_edcfddbb27_c"],
         [
-            (
-                "UISDKComboboxValue",
-                [
-                    (
-                        'children:((combobox_value_state) => (jsx(Fragment, ({}), combobox_value_state?.["value"]'
-                        f".map(((chip_value) => {element(chip)!s})))))"
-                    )
-                ],
-                [],
-            ),
+            _chips(),
             ("UISDKComboboxInput", ["className:sx_17ce9d495a_c"], []),
             CONTROL[2][2],
         ],
@@ -789,3 +806,46 @@ def test_combobox_field_draws_a_text_field(
     assert {key: field.get(key) for key in keys} == {
         key: text_field.get(key) for key in keys
     }
+
+
+def test_combobox_of_several_values_bound_to_state(ui_plugin: UIPlugin):
+    """A combobox told by state whether it takes several values shows chips while it does."""
+    component = rx.ui.combobox(["a"], multiple=ComboboxState.several)
+    rendered = tree(component.render())
+    assert rendered[1] == [
+        f"multiple:reflex___state____state__{STATE}.several_rx_state_"
+    ]
+    assert rendered[2][0] == (
+        "Fragment",
+        [],
+        [
+            (
+                "cond",
+                f"reflex___state____state__{STATE}.several_rx_state_",
+                (
+                    "Fragment",
+                    [],
+                    [
+                        (
+                            "UISDKComboboxChips",
+                            ["className:sx_edcfddbb27_c"],
+                            [_chips(), *CONTROL[2]],
+                        )
+                    ],
+                ),
+                ("Fragment", [], [CONTROL]),
+            )
+        ],
+    )
+
+
+def test_combobox_chip_names_the_value_it_removes(ui_plugin: UIPlugin):
+    """The button that removes a chip is named after the chip's value for screen readers."""
+    remove = rx.ui.combobox.chip_remove(
+        aria_label=LiteralVar.create("Remove ")
+        + Var("combobox_chip_state").to(ObjectVar)["label"].to(str)
+    )
+    assert tree(rx.ui.combobox.chip(value="a").render())[1][0] == (
+        "children:((combobox_chip_state) => (jsx(Fragment, ({}), "
+        f'combobox_chip_state?.["label"], {element(remove)!s})))'
+    )

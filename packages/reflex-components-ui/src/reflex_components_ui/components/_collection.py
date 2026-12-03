@@ -417,6 +417,10 @@ def render_state(function: Callable[..., Any], name: str) -> tuple[Component, st
     return rendered, name
 
 
+# What each kind of part renders from its state by default, rendered once.
+_DEFAULT_RENDERS: dict[type, tuple[Component, str]] = {}
+
+
 class StatePart(CollectionPart):
     """A part that UI SDK renders from its state when its child is a function.
 
@@ -446,16 +450,21 @@ class StatePart(CollectionPart):
         Returns:
             The part.
         """
-        function = (children[0] if is_render_function(children) else None) or (
-            None if children else cls._default_render()
-        )
-        if function is None:
+        name = f"{format.to_snake_case(cls.tag or 'part')}_state"
+        if is_render_function(children):
+            rendered = render_state(children[0], name)
+        elif children:
             return super().create(*children, **props)
-        rendered, name = render_state(
-            function, f"{format.to_snake_case(cls.tag or 'part')}_state"
-        )
+        else:
+            # What a part renders by default is the same for each of them.
+            rendered = _DEFAULT_RENDERS.get(cls)
+            if rendered is None:
+                function = cls._default_render()
+                if function is None:
+                    return super().create(**props)
+                rendered = _DEFAULT_RENDERS[cls] = render_state(function, name)
         part = super().create(**props)
-        part._rendered = (rendered, name)  # pyright: ignore[reportAttributeAccessIssue]
+        part._rendered = rendered  # pyright: ignore[reportAttributeAccessIssue]
         return part
 
     def _post_init(self, *args, **kwargs):
@@ -938,7 +947,7 @@ def _var_props(item: Var, fields: Mapping[str, Any]) -> dict[str, Any]:
     item = item.to(ObjectVar)
     value = item["value"].to(str)
     label = Var(
-        f'({item["label"]!s} ?? {value!s})',
+        f"({item['label']!s} ?? {value!s})",
         _var_type=str,
         _var_data=item._get_all_var_data(),
     )

@@ -21,7 +21,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from reflex_base.constants import Dirs
-from reflex_base.event import EventType
+from reflex_base.event import EventHandler, EventSpec, EventType
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import LiteralVar, Var, VarData, get_unique_variable_name
 from reflex_base.vars.function import FunctionStringVar, FunctionVar
@@ -50,27 +50,15 @@ class AsyncOptions:
             and a ``label``.
         status: ``"idle"``, ``"loading"`` while a request is pending, or
             ``"error"`` after one failed.
-        query: The text the options were loaded for. None when the options
-            come from state.
-        error: Why the last request failed. None when the options come from
-            state.
-        has_more: Whether another page can load. None when the options come
-            from state.
         set_query: Loads the options for a text: what the list calls as the
             text changes.
         load_more: Loads the next page: what the list calls at its end.
-        reload: Loads the options for the text again, from the first page.
-            None when the options come from state.
     """
 
     items: Var
     status: Var | None
     set_query: Any
     load_more: Any = None
-    query: Var | None = None
-    error: Var | None = None
-    has_more: Var | None = None
-    reload: Var | None = None
 
     # Whether the options live in a hook in the browser, whose Vars no
     # element but the root may read: the list then renders the options from
@@ -151,6 +139,8 @@ def async_options(
     Raises:
         ValueError: If neither a URL, a loader nor items are given, or
             several of them are.
+        TypeError: If options from state are debounced and their handler
+            is not an event handler.
     """
     sources = sum(source is not None for source in (url, load, items))
     if sources != 1:
@@ -164,7 +154,15 @@ def async_options(
             msg = "rx.ui.async_options: options from state need on_query, the event handler that loads them."
             raise ValueError(msg)
         if debounce is not None:
-            on_query = on_query.debounce(debounce)  # pyright: ignore[reportAttributeAccessIssue]
+            if not isinstance(on_query, (EventHandler, EventSpec)):
+                msg = (
+                    "rx.ui.async_options: debounce needs on_query to be an event "
+                    "handler, such as State.search, which it debounces; debounce a "
+                    "lambda or a list of events yourself with "
+                    "rx.event(...).debounce()."
+                )
+                raise TypeError(msg)
+            on_query = on_query.debounce(debounce)
         return AsyncOptions(
             items=Var.create(items),
             status=None if status is None else Var.create(status),
@@ -212,9 +210,5 @@ def async_options(
         status=member("status"),
         set_query=function("setQuery"),
         load_more=function("loadMore"),
-        query=member("query"),
-        error=member("error"),
-        has_more=member("hasMore"),
-        reload=function("reload"),
         in_browser=True,
     )

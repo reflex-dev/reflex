@@ -13,10 +13,11 @@ from typing import Any, ClassVar, Literal
 
 from reflex_base.components.component import Component, ComponentNamespace, field
 from reflex_base.event import EventHandler, no_args_event_spec, passthrough_event_spec
-from reflex_base.vars.base import Var
+from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.function import ArgsFunctionOperation
 from reflex_base.vars.sequence import map_array_operation
 from reflex_components_core.core.breakpoints import Responsive
+from reflex_components_core.core.cond import cond
 
 from reflex_components_ui.base import UIComponent
 from reflex_components_ui.components._collection import (
@@ -57,6 +58,7 @@ from reflex_components_ui.components._collection import (
     icon,
     list_contents,
 )
+from reflex_components_ui.components._group import literal
 from reflex_components_ui.components._sdk import element, entry
 from reflex_components_ui.components.async_options import AsyncOptions
 from reflex_components_ui.style import ComponentStyles
@@ -152,7 +154,7 @@ class ComboboxRoot(ElementlessRoot):
         doc='Options shown instead of `items` while the input is empty, such as recent choices. A group is a dict of a `type` of `"group"`, a `label` and its `items`.'
     )
 
-    filter: Var[Literal["contains", "startsWith"] | bool] = field(
+    filter: Var[Literal["contains", "startsWith", False]] = field(
         doc='How typing narrows the list: `"contains"` (the default) or `"startsWith"`, or `False` to keep every option, for results the server filtered.'
     )
 
@@ -323,7 +325,7 @@ class ComboboxChipRemove(FieldButton):
 
 
 def _chip(state: Any) -> list[Any]:
-    """Render a chip: its label, then the button that removes it.
+    """Render a chip: its label, then the button that removes it, named after it.
 
     Args:
         state: The state of the chip.
@@ -331,7 +333,11 @@ def _chip(state: Any) -> list[Any]:
     Returns:
         Its children.
     """
-    return [state["label"], ComboboxChipRemove.create()]
+    label = state["label"].to(str)
+    return [
+        label,
+        ComboboxChipRemove.create(aria_label=LiteralVar.create("Remove ") + label),
+    ]
 
 
 class ComboboxChip(StatePart):
@@ -653,20 +659,33 @@ class HighLevelCombobox(ComboboxRoot):
             for prop in ("id", "width", "min_width", "max_width", "flex_grow")
             if prop in props
         }
-        input_props: dict[str, Any] = {}
-        if placeholder is not None:
-            input_props["placeholder"] = placeholder
-        input = ComboboxInput.create(**input_props)
-        buttons = [
-            *([ComboboxClear.create()] if clearable else []),
-            ComboboxTrigger.create(),
-        ]
-        if props.get("multiple") is True:
-            box = ComboboxChips.create(
+
+        def field() -> tuple[Component, list[Component]]:
+            input_props: dict[str, Any] = {}
+            if placeholder is not None:
+                input_props["placeholder"] = placeholder
+            buttons = [
+                *([ComboboxClear.create()] if clearable else []),
+                ComboboxTrigger.create(),
+            ]
+            return ComboboxInput.create(**input_props), buttons
+
+        def chips() -> Component:
+            input, buttons = field()
+            return ComboboxChips.create(
                 ComboboxValue.create(_chips), input, *buttons, **field_props
             )
+
+        def control() -> Component:
+            input, buttons = field()
+            return ComboboxControl.create(input, *buttons, **field_props)
+
+        multiple = literal(props.get("multiple"))
+        if isinstance(multiple, Var):
+            # State says whether there are several values: the field follows it.
+            box = cond(multiple, chips(), control())
         else:
-            box = ComboboxControl.create(input, *buttons, **field_props)
+            box = chips() if multiple else control()
         return ComboboxRoot.create(
             *([] if label is None else [ComboboxLabel.create(label)]),
             box,

@@ -114,7 +114,7 @@ class CommandRoot(TypedRoot):
         doc="Commands shown instead of `items` on the first page while the search is empty, such as recent ones."
     )
 
-    filter: Var[Literal["fuzzy", "contains", "startsWith"] | bool] = field(
+    filter: Var[Literal["fuzzy", "contains", "startsWith", False]] = field(
         doc='How typing narrows the list: `"fuzzy"` (the default) keeps commands with the letters of the text in order, best first; `"contains"` and `"startsWith"` match the text itself; `False` keeps every command, for results the server filtered.'
     )
 

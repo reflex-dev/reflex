@@ -8,6 +8,7 @@ branches, and loads the children of a branch the first time it opens.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar, Literal
 
@@ -330,9 +331,10 @@ class TreeItemLabel(CollectionPart):
                 "so it needs exactly one child that is an element, such as a link."
             )
             raise StyleError(msg)
-        child = children[0]
+        # A copy holds the chevron: the app's element stays as it was.
+        child = copy.copy(children[0])
         if not any(isinstance(inner, TreeItemIndicator) for inner in child.children):
-            child.children.insert(0, TreeItemIndicator.create())
+            child.children = [TreeItemIndicator.create(), *child.children]
         part = super().create(**props)
         part._child = child  # pyright: ignore[reportAttributeAccessIssue]
         return part
@@ -402,7 +404,7 @@ def _var_branch(item: ObjectVar, checkable: bool, depth: int) -> Component:
         f"(({item!s}?.children?.length ?? 0) > 0)", _var_type=bool, _var_data=data
     )
     value = item["value"].to(str)
-    label = Var(f'({item["label"]!s} ?? {value!s})', _var_type=str, _var_data=data)
+    label = Var(f"({item['label']!s} ?? {value!s})", _var_type=str, _var_data=data)
     href = item["href"].to(str)
     return TreeItem.create(
         cond(href, _row(label, checkable, href), _row(label, checkable)),
