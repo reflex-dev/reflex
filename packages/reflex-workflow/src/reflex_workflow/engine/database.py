@@ -46,16 +46,16 @@ class Connection(Protocol):
     """
 
     async def execute(
-        self, sql: str, params: Mapping[str, Any]
+        self, sql: str, params: Mapping[str, Any], /
     ) -> Sequence[Sequence[Any]]:
         """Run one statement and return the rows it produced.
 
         Args:
             sql: PostgreSQL text with psycopg's ``%(name)s`` placeholders, and
-                ``%%`` for a literal percent sign. Every placeholder but a plain
-                string one carries a cast, as SQLAlchemy's psycopg dialect
-                writes them, so a driver that sends strings untyped lets the
-                server type them.
+                ``%%`` for a literal percent sign. A placeholder the server
+                cannot type from where it stands carries a cast, as
+                SQLAlchemy's psycopg dialect writes them, so a driver that
+                sends strings untyped still lets the server type them.
             params: The value for each placeholder: Python values as psycopg
                 adapts them, with json and jsonb values given as json text.
 
@@ -90,7 +90,7 @@ class Listening(Protocol):
     """A ``Database`` that can hold a ``LISTEN`` for the workers."""
 
     def listen(
-        self, channel: str
+        self, channel: str, /
     ) -> contextlib.AbstractAsyncContextManager[AsyncIterator[str]]:
         """Listen on one channel for as long as the block runs.
 
