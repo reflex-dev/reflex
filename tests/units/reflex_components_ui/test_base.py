@@ -372,7 +372,7 @@ def test_keyword_arguments_are_props_events_attributes_or_styles(ui_plugin: UIPl
             lambda: Card.create(spacing="3"),
             (
                 'rx.ui.card: no prop "spacing", and no CSS property of that name. '
-                "rx.ui.center, rx.ui.checkbox, rx.ui.flex and 7 others take it."
+                "rx.ui.center, rx.ui.checkbox, rx.ui.flex and 8 others take it."
             ),
         ),
         (
