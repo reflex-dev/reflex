@@ -367,11 +367,18 @@ test("addEvents flattens nested event lists before applying actions", async () =
 
 test("a speculative update applied at once completes its stream", async () => {
   const q = await createAddEvents();
-  const timeout = new Promise((resolve) => setTimeout(resolve, 1000, "open"));
-  const settled = await Promise.race([
-    Promise.resolve(q.addEvents([speculative("shown")])).then(() => "closed"),
-    timeout,
-  ]);
+  let timer;
+  let settled;
+  try {
+    settled = await Promise.race([
+      Promise.resolve(q.addEvents([speculative("shown")])).then(() => "closed"),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, 1000, "open");
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
   assert.deepEqual([settled, q.output], ["closed", ["shown"]]);
 });
 
