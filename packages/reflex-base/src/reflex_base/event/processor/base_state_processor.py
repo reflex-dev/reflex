@@ -911,6 +911,8 @@ async def process_event(
     ctx = EventContext.get()
     # The inline runs the handler started still change the locked tree: the
     # request completes once they are done, as the lock release would wait.
+    # Yield once first, so a run scheduled right before returning registers.
+    await asyncio.sleep(0)
     if ctx.inline_tasks:
         await ctx._finish_inline_tasks()
     await ctx.emit_result(

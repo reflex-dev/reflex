@@ -5940,6 +5940,60 @@ async def test_request_that_chains_completes_with_its_final_delta(
     assert sum(len(results) for _, results in messages) == 1
 
 
+async def test_request_completes_after_an_inline_run_it_scheduled_and_did_not_start(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    wire_log: list[tuple[str, Any]],
+    token: str,
+):
+    """A run the handler scheduled right before returning still lands before the completion.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        wire_log: The ordered log of what reaches the frontend.
+        token: The client token.
+    """
+
+    class ScheduledDoneState(State):
+        n: int = 0
+        m: int = 0
+
+        @event
+        def child(self):
+            self.m = 1
+
+        @event
+        def parent(self):
+            # Returns before the task gets to run.
+            asyncio.ensure_future(ScheduledDoneState.child())  # noqa: RUF006
+            self.n = 1
+            return "parent"
+
+    async with real_base_state_processor as processor:
+        future = await processor.enqueue(
+            token,
+            Event.from_event_type(ScheduledDoneState.parent())[0],
+            request_id="s",
+        )
+        assert await asyncio.wait_for(future, 5) == "parent"
+        await processor.join(5)
+
+    name = ScheduledDoneState.get_full_name()
+    trace = [
+        entry
+        if kind == "result"
+        else {key: entry[name][key] for key in sorted(entry[name])}
+        for kind, entry in wire_log
+        if kind == "result" or name in entry
+    ]
+    assert trace == [
+        {f"m{FIELD_MARKER}": 0, f"n{FIELD_MARKER}": 0},
+        {f"m{FIELD_MARKER}": 1, f"n{FIELD_MARKER}": 1},
+        {"id": "s", "value": "parent", "done": True},
+    ]
+
+
 async def test_request_completes_after_the_inline_runs_it_started(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
