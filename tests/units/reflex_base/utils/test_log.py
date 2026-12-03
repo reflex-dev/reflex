@@ -448,7 +448,7 @@ def test_deprecate_json_extras(monkeypatch, capsys):
 def test_deprecate_omits_empty_reason_and_version(
     monkeypatch, capsys, reason: str, deprecation_version: str, expected: str
 ):
-    """An empty reason or deprecation version is left out of the message.
+    """An empty reason or deprecation version is left out of the message and record.
 
     Args:
         monkeypatch: pytest monkeypatch fixture.
@@ -468,6 +468,7 @@ def test_deprecate_omits_empty_reason_and_version(
     out, _ = capsys.readouterr()
     record = json.loads(out)
     assert record["message"] == f"{expected} ({record['location']})"
+    assert record.get("deprecation_version") == (deprecation_version or None)
 
 
 def test_timing_logs_at_debug(capsys):

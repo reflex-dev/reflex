@@ -926,7 +926,7 @@ def deprecate(
         extra={
             "kind": "deprecation",
             "feature_name": feature_name,
-            "deprecation_version": deprecation_version,
+            "deprecation_version": deprecation_version or None,
             "removal_version": removal_version,
             # Machine consumers need the user call site, not this frame.
             "location": user_location,
