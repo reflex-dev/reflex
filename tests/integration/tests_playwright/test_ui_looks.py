@@ -125,7 +125,9 @@ def test_ui_sdks_look_draws_the_components_from_the_theme(
     assert ui_sdk_app.frontend_url is not None
     page.goto(ui_sdk_app.frontend_url)
     expect(page.locator("#ready")).to_have_text("ready")
-    assert page.evaluate(LOOK, ["#save", "[data-slot=input-group]", "#alerts", "#new"]) == {
+    assert page.evaluate(
+        LOOK, ["#save", "[data-slot=input-group]", "#alerts", "#new"]
+    ) == {
         # A solid button, the default variant, is the primary.
         "#save": ["rgb(62, 99, 221)", "1px", "solid", "12px"],
         "[data-slot=input-group]": ["rgb(252, 252, 253)", "1px", "solid", "10px"],

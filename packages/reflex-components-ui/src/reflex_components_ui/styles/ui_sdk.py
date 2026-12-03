@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from reflex_components_ui.style import ComponentStyles
+from reflex_components_ui.style import ComponentStyles, unchecked
 
 # The tokens of UI SDK's look.
 _BACKGROUND = "var(--ui-background)"
@@ -71,7 +71,7 @@ _BOX: dict[str, Any] = {
 }
 
 CHECKBOX: ComponentStyles = {
-    "base": {
+    "base": unchecked({
         **_BOX,
         "border_radius": f"calc({_RADIUS} / 2)",
         "background_color": {
@@ -95,11 +95,11 @@ CHECKBOX: ComponentStyles = {
             "mask_size": "100% 100%",
             "mask_repeat": "no-repeat",
         },
-    },
+    }),
 }
 
 RADIO: ComponentStyles = {
-    "base": {
+    "base": unchecked({
         **_BOX,
         "border_radius": "50%",
         "_after": {
@@ -109,7 +109,7 @@ RADIO: ComponentStyles = {
             "border_radius": "50%",
             "background_color": _PRIMARY,
         },
-    },
+    }),
 }
 
 RADIO_GROUP: ComponentStyles = {
@@ -121,7 +121,7 @@ RADIO_GROUP: ComponentStyles = {
 }
 
 SWITCH: ComponentStyles = {
-    "base": {
+    "base": unchecked({
         "appearance": "none",
         "display": "inline-flex",
         "flex_shrink": 0,
@@ -151,7 +151,7 @@ SWITCH: ComponentStyles = {
                 ":checked": _PRIMARY_FOREGROUND,
             },
         },
-    },
+    }),
 }
 
 # The chosen item is marked by its own background, where UI SDK slides an

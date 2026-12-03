@@ -2,6 +2,7 @@
 
 import json
 
+from reflex_base.vars.base import Var
 from reflex_components_ui.themes import OPTIONS
 from reflex_components_ui.ui_sdk_theme import scale, theme_tokens
 
@@ -11,7 +12,7 @@ import reflex as rx
 class LookState(rx.State):
     """What a theme inside a page binds its accent to."""
 
-    accent: str = "ruby"
+    accent: rx.Field[str] = rx.field("ruby")
 
 
 def test_a_scale_is_read_from_the_javascript_package():
@@ -59,7 +60,7 @@ def test_the_options_of_a_theme_are_ui_sdks_tokens():
 def test_an_option_bound_to_state_is_looked_up_in_the_browser():
     """The token of an option the state holds is chosen from the value of each, with the state's Var data."""
     tokens = theme_tokens(accent_color=LookState.accent)
-    primary = tokens["--ui-primary"]
+    primary: Var = tokens["--ui-primary"]
     each = {accent: scale(accent)["9"] for accent in OPTIONS["accent_color"]}
     assert str(primary) == f"({json.dumps(each)}[{LookState.accent!s}])"
     assert primary._get_all_var_data() == LookState.accent._get_all_var_data()
