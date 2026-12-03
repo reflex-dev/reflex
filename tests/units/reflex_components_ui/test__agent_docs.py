@@ -242,9 +242,7 @@ def test_component_page_without_a_library_page():
 
 def test_index():
     """The index lists the conventions, read from the components, then each component."""
-    assert (
-        agent_docs.index([WIDGET])
-        == f"""\
+    expected = f"""\
 # rx.ui
 
 > rx.ui is a set of Reflex components in Python. Each takes the props of the
@@ -272,6 +270,27 @@ into `.claude/skills/rx-ui`.
   namespace: `rx.ui.select.root(...)`, `rx.ui.select.item(...)`; calling the
   namespace, `rx.ui.select([...])`, builds the common composition.
 - Children are positional, props are keyword arguments in snake_case.
+- **Icons are `rx.icon`.** `rx.icon("plus")` (Lucide) is the icon set of
+  rx.ui: put it in any rx.ui component, as in
+  `rx.ui.button(rx.icon("plus"), "Add")` or
+  `rx.ui.icon_button(rx.icon("trash-2"), aria_label="Delete")`. Building with
+  rx.ui does not mean avoiding every `rx.*`: `rx.icon`, `rx.cond`,
+  `rx.foreach`, `rx.el` and `rx.State` are meant to be used with it. Never
+  draw icons as hand-written SVG.
+
+## Responsive values
+
+A value per breakpoint, `rx.breakpoints(initial=..., sm=..., md=...)`,
+switches at different widths depending on where it goes:
+
+| Given to | `xs` | `sm` | `md` | `lg` | `xl` |
+| --- | --- | --- | --- | --- | --- |
+| A prop: `size`, `spacing`, `columns`, `direction`... | 520px | 768px | 1024px | 1280px | 1640px |
+| A style: a keyword style or a key of `style` | 30em (480px) | 48em (768px) | 62em (992px) | 80em (1280px) | 96em (1536px) |
+
+So `md` is 1024px in a prop and 62em (992px) in a style. Use the prop
+where the component has one, such as `columns` on `rx.ui.grid`, and don't
+mix the two in one layout.
 
 ## Conventions
 
@@ -299,10 +318,6 @@ into `.claude/skills/rx-ui`.
   `high_contrast` first. Then keyword styles or `style={{...}}` with the tokens
   of `rx.ui.tokens`. Select a state with a condition key, such as
   `"[data-open]"` or `":hover"`, on the part that has it.
-- **Breakpoints.** A prop given per breakpoint, such as
-  `size=rx.breakpoints(...)`, uses the widths of Radix Themes:
-  520px, 768px, 1024px, 1280px and 1640px. A style value given per breakpoint, such as
-  `style={{"padding": rx.breakpoints(...)}}`, uses the app's: 30em, 48em, 62em, 80em and 96em.
 - **Colors.** `AccentColor` in a type is one of "tomato", "red", "ruby", "crimson", "pink", "plum", "purple", "violet", "iris", "indigo", "blue", "cyan", "teal", "jade", "green", "grass", "brown", "orange", "sky", "mint", "lime", "yellow", "amber", "gold", "bronze", "gray".
   `rx.ui.tokens.accent` and `rx.ui.tokens.gray` are defined everywhere. A
   scale by name, `rx.ui.tokens.scale("ruby")` or `rx.color("ruby", 9)`, is
@@ -315,7 +330,7 @@ into `.claude/skills/rx-ui`.
 
 - [rx.ui.widget](./components/widget.md): Holds the widget's state. `rx.ui.widget.root` and 1 part.
 """
-    )
+    assert agent_docs.index([WIDGET]) == expected
 
 
 def test_library_pages(tmp_path: Path):
