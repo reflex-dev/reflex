@@ -340,6 +340,158 @@ SWEEP_HARNESS = JS_SRC.parent / "tests" / "harness"
 SWEEP_SCRIPTS = "/__reflex_ui_sweep__/"
 
 
+# What the page of the dates and times declares for its components bound to
+# state.
+DATES_MEMO_DECLARATIONS = [
+    (
+        'const sx_acdfdbaa84 = stylex.create({ s: {"display": "inline-flex", "fle'
+        'xDirection": "column", "gap": "var(--rx-calendar-gap)", "boxSizing": "bo'
+        'rder-box", "fontFamily": "var(--default-font-family)", "fontWeight": "va'
+        'r(--font-weight-regular)", "fontStyle": "normal", "color": "var(--gray-1'
+        '2)", "userSelect": "none", "WebkitTapHighlightColor": "transparent", "--'
+        'rx-calendar-cell-size": "var(--space-6)", "--rx-calendar-day-radius": "m'
+        'ax(var(--radius-2), var(--radius-full))", "--rx-calendar-gap": "var(--sp'
+        'ace-3)", "--rx-calendar-weekday-font-size": "var(--font-size-1)", "fontS'
+        'ize": "var(--font-size-2)", "lineHeight": "var(--line-height-2)", "lette'
+        'rSpacing": "var(--letter-spacing-2)", "--rx-calendar-selected-background'
+        '": "var(--accent-9)", "--rx-calendar-selected-hover-background": "var(--'
+        'accent-10)", "--rx-calendar-selected-color": "var(--accent-contrast)", "'
+        '--rx-calendar-range-background": "var(--accent-a3)", "--rx-calendar-rang'
+        'e-color": "var(--accent-a11)"} });'
+    ),
+    "const sx_acdfdbaa84_c = stylex.props(sx_acdfdbaa84.s).className;",
+    (
+        'const sx_4b4ba4aacb = stylex.create({ s: {"display": "inline-flex", "fle'
+        'xDirection": "column", "gap": "var(--rx-calendar-gap)", "boxSizing": "bo'
+        'rder-box", "fontFamily": "var(--default-font-family)", "fontWeight": "va'
+        'r(--font-weight-regular)", "fontStyle": "normal", "color": "var(--gray-1'
+        '2)", "userSelect": "none", "WebkitTapHighlightColor": "transparent", "--'
+        'rx-calendar-cell-size": "var(--space-5)", "--rx-calendar-day-radius": "m'
+        'ax(var(--radius-1), var(--radius-full))", "--rx-calendar-gap": "var(--sp'
+        'ace-2)", "--rx-calendar-weekday-font-size": "var(--font-size-1)", "fontS'
+        'ize": "var(--font-size-1)", "lineHeight": "var(--line-height-1)", "lette'
+        'rSpacing": "var(--letter-spacing-1)", "--rx-calendar-selected-background'
+        '": "var(--accent-9)", "--rx-calendar-selected-hover-background": "var(--'
+        'accent-10)", "--rx-calendar-selected-color": "var(--accent-contrast)", "'
+        '--rx-calendar-range-background": "var(--accent-a3)", "--rx-calendar-rang'
+        'e-color": "var(--accent-a11)"} });'
+    ),
+    "const sx_4b4ba4aacb_c = stylex.props(sx_4b4ba4aacb.s).className;",
+    (
+        'const sx_c81cadab59 = stylex.create({ s: {"display": "inline-flex", "fle'
+        'xDirection": "column", "gap": "var(--rx-calendar-gap)", "boxSizing": "bo'
+        'rder-box", "fontFamily": "var(--default-font-family)", "fontWeight": "va'
+        'r(--font-weight-regular)", "fontStyle": "normal", "color": "var(--gray-1'
+        '2)", "userSelect": "none", "WebkitTapHighlightColor": "transparent", "--'
+        'rx-calendar-cell-size": "var(--space-6)", "--rx-calendar-day-radius": "m'
+        'ax(var(--radius-2), var(--radius-full))", "--rx-calendar-gap": "var(--sp'
+        'ace-3)", "--rx-calendar-weekday-font-size": "var(--font-size-1)", "fontS'
+        'ize": "var(--font-size-2)", "lineHeight": "var(--line-height-2)", "lette'
+        'rSpacing": "var(--letter-spacing-2)", "--rx-calendar-selected-background'
+        '": "var(--accent-a5)", "--rx-calendar-selected-hover-background": "var(-'
+        '-accent-a6)", "--rx-calendar-selected-color": "var(--accent-a12)", "--rx'
+        '-calendar-range-background": "var(--accent-a3)", "--rx-calendar-range-co'
+        'lor": "var(--accent-a11)"} });'
+    ),
+    "const sx_c81cadab59_c = stylex.props(sx_c81cadab59.s).className;",
+    (
+        'const sx_4c3a00b2af = stylex.create({ s: {"display": "inline-flex", "fle'
+        'xDirection": "column", "rowGap": "var(--space-1)", "columnGap": "var(--s'
+        'pace-1)", "boxSizing": "border-box", "fontFamily": "var(--default-font-f'
+        'amily)", "fontWeight": "var(--font-weight-regular)", "fontStyle": "norma'
+        'l", "color": "var(--gray-12)", "userSelect": "auto", "WebkitTapHighlight'
+        'Color": "transparent", "--rx-calendar-selected-background": "var(--accen'
+        't-9)", "--rx-calendar-selected-hover-background": "var(--accent-10)", "-'
+        '-rx-calendar-selected-color": "var(--accent-contrast)", "--rx-calendar-r'
+        'ange-background": "var(--accent-a3)", "--rx-calendar-range-color": "var('
+        '--accent-a11)", "--rx-calendar-cell-size": "var(--space-6)", "--rx-calen'
+        'dar-day-radius": "max(var(--radius-2), var(--radius-full))", "--rx-calen'
+        'dar-gap": "var(--space-3)", "--rx-calendar-weekday-font-size": "var(--fo'
+        'nt-size-1)", "fontSize": "var(--font-size-2)", "lineHeight": "var(--line'
+        '-height-2)", "letterSpacing": "var(--letter-spacing-2)"} });'
+    ),
+    "const sx_4c3a00b2af_c = stylex.props(sx_4c3a00b2af.s).className;",
+    (
+        'const sx_7396ce3201 = stylex.create({ s: {"appearance": "none", "marginT'
+        'op": "0", "marginRight": "0", "marginBottom": "0", "marginLeft": "0", "b'
+        'orderTopWidth": "0", "borderRightWidth": "0", "borderBottomWidth": "0", '
+        '"borderLeftWidth": "0", "borderTopStyle": "none", "borderRightStyle": "n'
+        'one", "borderBottomStyle": "none", "borderLeftStyle": "none", "backgroun'
+        'dColor": {"default": "transparent", ":focus:not([data-type=\'literal\'])":'
+        ' "var(--text-field-selection-color)", "::selection": "transparent"}, "ba'
+        'ckgroundImage": "none", "boxSizing": "content-box", "color": {"default":'
+        ' "inherit", "[data-type=\'literal\']": "var(--gray-a10)", ":is([data-empty'
+        ']:not([data-type=\'literal\']))": "var(--gray-a10)", ":is([data-disabled],'
+        ' [data-readonly])": "var(--gray-a11)", "::placeholder": "var(--gray-a10)'
+        '"}, "fontFamily": "inherit", "fontSize": "inherit", "fontWeight": "norma'
+        'l", "fontStyle": "normal", "lineHeight": "inherit", "letterSpacing": "in'
+        'herit", "textTransform": "inherit", "wordSpacing": "inherit", "outlineSt'
+        'yle": "none", "outlineWidth": "medium", "outlineColor": "currentcolor", '
+        '"outlineOffset": "0", "whiteSpace": "pre", "WebkitTapHighlightColor": "t'
+        'ransparent", "width": {"default": "2ch", "[data-type=\'year\']": "4ch", "['
+        'data-type=\'dayPeriod\']": "3ch", "[data-type=\'literal\']": "auto"}, "paddi'
+        'ngTop": "0", "paddingBottom": "0", "paddingLeft": {"default": "1px", "[d'
+        'ata-type=\'literal\']": "0"}, "paddingRight": {"default": "1px", "[data-ty'
+        'pe=\'literal\']": "0"}, "textAlign": "center", "fontVariantNumeric": "tabu'
+        'lar-nums", "borderTopLeftRadius": "var(--radius-1)", "borderTopRightRadi'
+        'us": "var(--radius-1)", "borderBottomRightRadius": "var(--radius-1)", "b'
+        'orderBottomLeftRadius": "var(--radius-1)", "caretColor": "transparent", '
+        '"cursor": {"default": "text", "[data-type=\'literal\']": "default", "[data'
+        '-disabled]": "var(--cursor-disabled)"}, "opacity": {"::placeholder": 1}}'
+        " });"
+    ),
+    "const sx_7396ce3201_c = stylex.props(sx_7396ce3201.s).className;",
+    (
+        'const sx_2e3c5156cc = stylex.create({ s: {"display": "inline-flex", "ali'
+        'gnItems": "center", "fontFamily": "var(--default-font-family)", "fontWei'
+        'ght": "var(--font-weight-regular)", "fontStyle": "normal", "textAlign": '
+        '"start", "boxSizing": "border-box", "height": "var(--text-field-height)"'
+        ', "padding": "var(--text-field-border-width)", "borderRadius": "var(--te'
+        'xt-field-border-radius)", "outlineWidth": {":has(> :is(input, textarea):'
+        'focus)": "2px"}, "outlineStyle": {":has(> :is(input, textarea):focus)": '
+        '"solid"}, "outlineColor": {":has(> :is(input, textarea):focus)": "var(--'
+        'text-field-focus-color)"}, "outlineOffset": {":has(> :is(input, textarea'
+        '):focus)": "-1px"}, "backgroundColor": {"default": "var(--color-surface)'
+        '", "::selection": "var(--text-field-selection-color)"}, "--rx-text-field'
+        '-indent": {"default": "var(--text-field-padding)", ":has(> [data-side=\'l'
+        'eft\'])": "0"}, "--rx-text-field-padding-left": {"default": "var(--text-f'
+        'ield-padding)", ":has(> [data-side=\'left\'])": "0"}, "--rx-text-field-pad'
+        'ding-right": {"default": "var(--text-field-padding)", ":has(> [data-side'
+        '=\'right\'])": "0"}, "--rx-text-field-radius-left": {"default": "calc(var('
+        '--text-field-border-radius) - var(--text-field-border-width))", ":has(> '
+        '[data-side=\'left\'])": "0"}, "--rx-text-field-radius-right": {"default": '
+        '"calc(var(--text-field-border-radius) - var(--text-field-border-width))"'
+        ', ":has(> [data-side=\'right\'])": "0"}, "--rx-text-field-slot-cursor": {"'
+        'default": "text", ":has(> :is(input, textarea):is(:disabled, :read-only)'
+        ':placeholder-shown)": "var(--cursor-disabled)"}, "paddingTop": "0", "pad'
+        'dingBottom": "0", "paddingLeft": "var(--text-field-padding)", "paddingRi'
+        'ght": "var(--text-field-padding)", "cursor": "text", "fontVariantNumeric'
+        '": "tabular-nums", "whiteSpace": "nowrap", "boxShadow": {"default": "ins'
+        'et 0 0 0 var(--text-field-border-width) var(--gray-a7)", ":has(> :is(inp'
+        'ut, textarea):is(:disabled, :read-only))": "inset 0 0 0 var(--text-field'
+        '-border-width) var(--gray-a6)", ":has(> :is(input, textarea):autofill:no'
+        't(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--focus-a5), inset'
+        ' 0 0 0 1px var(--gray-a5)"}, "--text-field-focus-color": {"default": "va'
+        'r(--focus-8)", ":has(> :is(input, textarea):is(:disabled, :read-only))":'
+        ' "var(--gray-8)"}, "--text-field-height": "var(--space-6)", "--text-fiel'
+        'd-padding": "calc(var(--space-2) - var(--text-field-border-width))", "--'
+        'text-field-border-radius": "max(var(--radius-2), var(--radius-full))", "'
+        '--text-field-native-icon-size": "var(--space-4)", "fontSize": "var(--fon'
+        't-size-2)", "letterSpacing": "var(--letter-spacing-2)", "--rx-text-field'
+        '-slot-gap": "var(--space-2)", "--rx-text-field-slot-padding": "var(--spa'
+        'ce-2)", "--text-field-selection-color": {"default": "var(--focus-a5)", "'
+        ':has(> :is(input, textarea):is(:disabled, :read-only))": "var(--gray-a5)'
+        '"}, "--text-field-border-width": "1px", "color": "var(--gray-12)", "--rx'
+        '-text-field-slot-color": "var(--gray-a11)", "backgroundImage": {":has(> '
+        ':is(input, textarea):is(:disabled, :read-only))": "linear-gradient(var(-'
+        '-gray-a2), var(--gray-a2))", ":has(> :is(input, textarea):autofill:not(:'
+        'is(:disabled, :read-only)))": "linear-gradient(var(--focus-a2), var(--fo'
+        'cus-a2))"}, "backgroundClip": "content-box"} });'
+    ),
+    "const sx_2e3c5156cc_c = stylex.props(sx_2e3c5156cc.s).className;",
+]
+
+
 # What the page of the form controls declares for the components bound to
 # state: a text field, and the parts of a select.
 CONTROLS_MEMO_DECLARATIONS = [
@@ -789,6 +941,7 @@ def UIComponentsApp(radix: bool = False):
 
         name: rx.Field[str] = rx.field("Ada")
         plan: rx.Field[str] = rx.field("Free")
+        billing: rx.Field[str] = rx.field("")
         submitted: rx.Field[dict[str, Any]] = rx.field(default_factory=dict)
 
         @rx.event
@@ -808,6 +961,15 @@ def UIComponentsApp(radix: bool = False):
                 plan: The chosen option.
             """
             self.plan = plan
+
+        @rx.event
+        def set_billing(self, billing: str):
+            """Follow the select that starts with nothing chosen.
+
+            Args:
+                billing: The chosen option.
+            """
+            self.billing = billing
 
         @rx.event
         def submit(self, data: dict[str, Any]):
@@ -836,6 +998,15 @@ def UIComponentsApp(radix: bool = False):
                     on_change=ControlState.set_plan,
                     id="plan",
                 ),
+                # A select whose state chooses nothing shows its placeholder.
+                rx.ui.select(
+                    ["Monthly", "Yearly"],
+                    placeholder="Billing",
+                    value=ControlState.billing,
+                    on_change=ControlState.set_billing,
+                    id="billing",
+                ),
+                rx.el.span(ControlState.billing, id="billing-value"),
                 rx.ui.text_area(name="notes", default_value="None", id="notes"),
                 rx.ui.checkbox("Agree", name="agree", default_checked=True, id="agree"),
                 # The label that the error of a switch given text names.
@@ -1513,6 +1684,7 @@ def test_equal_styles_share_one_declaration(ui_app: AppHarness, page: Page):
         *ACTIONS_MEMO_DECLARATIONS,
         *CONTROLS_MEMO_DECLARATIONS,
         *PANEL_MEMO_DECLARATIONS,
+        *DATES_MEMO_DECLARATIONS,
         *STYLED_MEMO_DECLARATIONS,
     ]
 
@@ -2259,6 +2431,14 @@ def test_form_controls_work_in_an_app(ui_app: AppHarness, page: Page):
     page.get_by_role("option", name="Pro").click()
     expect(plan).to_have_text("Pro")
     expect(page.get_by_role("listbox")).to_be_hidden()
+
+    # An empty value from state chooses nothing, and the choice reaches state.
+    billing = page.locator("#billing")
+    expect(billing).to_have_text("Billing")
+    billing.click()
+    page.get_by_role("option", name="Yearly").click()
+    expect(page.locator("#billing-value")).to_have_text("Yearly")
+    expect(billing).to_have_text("Yearly")
 
     # Native inputs: a click, and the keys of the browser.
     page.get_by_text("Alerts", exact=True).click()
