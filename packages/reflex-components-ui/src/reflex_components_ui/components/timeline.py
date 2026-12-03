@@ -149,6 +149,14 @@ def _event(item: Any, literal: bool) -> Component:
     """
 
     def get(key: str) -> Any:
+        """Read a key of the event.
+
+        Args:
+            key: The key.
+
+        Returns:
+            Its value: None where a dict lacks it, else the Var of the field.
+        """
         return item.get(key) if literal else item[key]
 
     parts: list[Component] = [TimelineMarker.create(), TimelineConnector.create()]

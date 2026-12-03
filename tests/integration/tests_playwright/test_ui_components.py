@@ -1063,6 +1063,11 @@ def UIComponentsApp(radix: bool = False):
             self.changes.append(f"shown {shown}")
 
     def navigation():
+        """The page of the collapsible.
+
+        Returns:
+            The page.
+        """
         return rx.el.main(
             rx.el.button("toggle", id="nav-toggle", on_click=rx.toggle_color_mode),
             # A collapsible bound to state, in a card.
@@ -1123,6 +1128,11 @@ def UIComponentsApp(radix: bool = False):
             self.expanded = expanded
 
     def navigation_timelines():
+        """The page of the timeline and the waterfall.
+
+        Returns:
+            The page.
+        """
         return rx.el.main(
             rx.el.button(
                 "toggle", id="timelines-toggle", on_click=rx.toggle_color_mode
@@ -1267,6 +1277,11 @@ def UIComponentsApp(radix: bool = False):
             )
 
     def navigation_layout():
+        """The page of the resizable group, the carousel and the image cropper.
+
+        Returns:
+            The page.
+        """
         cropper = rx.ui.image_cropper
         return rx.el.main(
             rx.el.button("toggle", id="layout-toggle", on_click=rx.toggle_color_mode),
@@ -1398,6 +1413,11 @@ def UIComponentsApp(radix: bool = False):
             self.message = message
 
     def navigation_menus():
+        """The page of the menubar and the trigger menu.
+
+        Returns:
+            The page.
+        """
         mb = rx.ui.menubar
         return rx.el.main(
             rx.el.button("toggle", id="menus-toggle", on_click=rx.toggle_color_mode),
@@ -1513,6 +1533,11 @@ def UIComponentsApp(radix: bool = False):
             self.pressed.append(name)
 
     def navigation_bars():
+        """The page of the navigation menu, the toolbar and the pagination.
+
+        Returns:
+            The page.
+        """
         nm, tb = rx.ui.navigation_menu, rx.ui.toolbar
         return rx.el.main(
             rx.el.button("toggle", id="bars-toggle", on_click=rx.toggle_color_mode),
@@ -1611,6 +1636,11 @@ def UIComponentsApp(radix: bool = False):
             return rx.ui.toast.success("From the server", id="server")
 
     def navigation_feedback():
+        """The page of the toasts, the shortcuts and the preferences.
+
+        Returns:
+            The page.
+        """
         return rx.el.main(
             rx.el.button("toggle", id="feedback-toggle", on_click=rx.toggle_color_mode),
             # A toast shown on the page, and one a backend handler shows.

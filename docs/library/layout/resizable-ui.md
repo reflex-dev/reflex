@@ -91,28 +91,28 @@ rx.ui.resizable.root(
 )
 ```
 
-## Controlled
+## Saving the Layout
 
-`layout` and `on_layout_change` keep each panel's size, in percent, in state; `on_layout_commit` fires once a drag or a key press ends, for saving. `auto_save_id` saves the layout in the browser on its own instead, and restores it on the next visit.
+`on_layout_commit` fires once a drag or a key press ends, with each panel's size in percent: save it there. `on_layout_change` fires on every frame of a drag, so a handler of the backend on it sends an event each frame; bind `layout` and `on_layout_change` only when the page must follow a drag as it happens. `auto_save_id` saves the layout in the browser on its own instead, and restores it on the next visit.
 
 ```python demo exec
 class UIResizableState(rx.State):
     layout: list[float] = [40, 60]
 
     @rx.event
-    def set_layout(self, layout: list[float]):
+    def save_layout(self, layout: list[float]):
         self.layout = layout
 
 
-def ui_controlled_resizable():
+def ui_saved_resizable():
     return rx.ui.flex(
-        rx.ui.text("Layout: ", rx.ui.code(UIResizableState.layout.to_string())),
+        rx.ui.text("Saved: ", rx.ui.code(UIResizableState.layout.to_string())),
         rx.ui.resizable.root(
             rx.ui.resizable.panel(rx.ui.text("Left"), min_size=20, padding="12px"),
             rx.ui.resizable.handle(aria_label="Resize left"),
             rx.ui.resizable.panel(rx.ui.text("Right"), min_size=20, padding="12px"),
-            layout=UIResizableState.layout,
-            on_layout_change=UIResizableState.set_layout,
+            default_layout=[40, 60],
+            on_layout_commit=UIResizableState.save_layout,
             step=10,
             variant="surface",
             height="120px",
