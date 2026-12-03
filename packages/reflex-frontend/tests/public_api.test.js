@@ -42,6 +42,7 @@ const PUBLIC_API = {
     "mergeSlotProps",
     "processEvent",
     "pyAnd",
+    "pyCapitalize",
     "pyFlatMap",
     "pyLstrip",
     "pyMod",

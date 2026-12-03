@@ -65,7 +65,7 @@ def navbar_sidebar_button(active_tab: rx.Var[str] | str = "") -> rx.Component:
                         sections.FRAMEWORK,
                     ),
                     ("Cloud", f"/docs{cloud.overview.path}", sections.CLOUD),
-                    ("XY", "/docs/xy/", sections.XY),
+                    ("XY", sections.XY_DOCS_URL, sections.XY),
                     ("Book a Demo", "https://reflex.dev/demo/", None),
                 )
             ],
