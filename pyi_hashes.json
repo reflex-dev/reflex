@@ -133,7 +133,7 @@
   "packages/reflex-components-ui/src/reflex_components_ui/components/avatar.pyi": "1080f3728e6c364564ed2db171cbc9ea",
   "packages/reflex-components-ui/src/reflex_components_ui/components/badge.pyi": "931a30084dd0d8fc51bc3cbb4f1ecf61",
   "packages/reflex-components-ui/src/reflex_components_ui/components/button.pyi": "9e3f6fccbe30356fdbbe576471d6222e",
-  "packages/reflex-components-ui/src/reflex_components_ui/components/calendar.pyi": "3f2c34141a78fbfcb306e648b992fb5d",
+  "packages/reflex-components-ui/src/reflex_components_ui/components/calendar.pyi": "a088e36e7397323c3678ab6b2f6faebe",
   "packages/reflex-components-ui/src/reflex_components_ui/components/callout.pyi": "c14ceb97d76256fe8a6a046241a56137",
   "packages/reflex-components-ui/src/reflex_components_ui/components/card.pyi": "216ef9d814bbe8d09e2dbc7f11800c67",
   "packages/reflex-components-ui/src/reflex_components_ui/components/checkbox.pyi": "ef1a020a11e8df952af2d5fcd91f746d",

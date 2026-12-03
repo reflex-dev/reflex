@@ -1168,6 +1168,7 @@ def UIComponentsApp(radix: bool = False):
             rx.ui.calendar(
                 value=DateState.day,
                 on_value_change=DateState.set_day,
+                month=DateState.month,
                 on_month_change=DateState.set_month,
                 today="2026-10-20",
                 id="calendar",
@@ -2688,8 +2689,8 @@ def test_dates_and_times_work_in_an_app(ui_app: AppHarness, page: Page):
     expect(calendar.locator("[aria-current=date]")).to_have_attribute(
         "data-value", "2026-10-20"
     )
-    # Next turns the month, which the handler hears; Page Down turns it
-    # again and keeps the focus on the same day of the month.
+    # Next turns the month state holds; Page Down turns it again and keeps
+    # the focus on the same day of the month while state catches up.
     calendar.get_by_role("button", name="Next month").click()
     expect(page.locator("#month")).to_have_text("2026-11")
     expect(calendar.get_by_role("heading")).to_have_text("November 2026")

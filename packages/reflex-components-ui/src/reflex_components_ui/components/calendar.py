@@ -384,8 +384,9 @@ class CalendarRoot(CalendarOptions):
 
     tag = "Calendar"
 
-    # Bound to state, it shows the value it last reported until state sends
-    # one back, so presses and keys in quick succession are not lost.
+    # Bound to state with a handler, its value and month each show what it last
+    # reported until state sends it back, so presses and keys in quick
+    # succession are not lost, nor the focus a key moves to another month.
     _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
         (
             "value",
@@ -393,6 +394,7 @@ class CalendarRoot(CalendarOptions):
             "onValueChange",
             "on_value_change",
         ),
+        ("month", "month", "onMonthChange", "on_month_change"),
     )
 
     styles: ClassVar[ComponentStyles] = CALENDAR
