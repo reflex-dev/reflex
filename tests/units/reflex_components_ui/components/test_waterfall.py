@@ -293,9 +293,10 @@ def test_waterfall_events(ui_plugin: UIPlugin):
     )
     assert component.render()["props"][2:] == [
         (
-            "onExpandedChange:((_expanded) => (addEvents([(ReflexEvent("
-            f'"{state}.expand", ({{ ["expanded"] : _expanded }}), ({{  }})))], '
-            "[_expanded], ({  }))))"
+            # The details of a change follow its value.
+            "onExpandedChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
+            f'"{state}.expand", ({{ ["expanded"] : _ev_0 }}), ({{  }})))], '
+            "[_ev_0, _ev_1], ({  }))))"
         ),
         (
             "onHighlight:((_value, _details) => (addEvents([(ReflexEvent("
@@ -303,9 +304,9 @@ def test_waterfall_events(ui_plugin: UIPlugin):
             '_details?.["index"] }), ({  })))], [_value, _details], ({  }))))'
         ),
         (
-            "onValueChange:((_value) => (addEvents([(ReflexEvent("
-            f'"{state}.select", ({{ ["value"] : _value }}), ({{  }})))], '
-            "[_value], ({  }))))"
+            "onValueChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
+            f'"{state}.select", ({{ ["value"] : _ev_0 }}), ({{  }})))], '
+            "[_ev_0, _ev_1], ({  }))))"
         ),
     ]
 

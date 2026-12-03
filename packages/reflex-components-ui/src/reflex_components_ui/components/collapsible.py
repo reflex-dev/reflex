@@ -20,6 +20,7 @@ from reflex_components_ui.components.select import (
     _CHEVRON,  # pyright: ignore[reportAttributeAccessIssue]
     _icon,  # pyright: ignore[reportAttributeAccessIssue]
 )
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.collapsible import (
     COLLAPSIBLE,
@@ -36,6 +37,12 @@ LiteralCollapsibleVariant = Literal["ghost", "surface", "soft"]
 
 class CollapsibleRoot(HandingRoot):
     """Shows and hides one panel, keeping what it holds."""
+
+    _controlled: ClassVar[tuple[str, str, str] | None] = (
+        "open",
+        "open",
+        "onOpenChange",
+    )
 
     library = _LIBRARY
 
@@ -67,7 +74,7 @@ class CollapsibleRoot(HandingRoot):
         doc="The accent color of the soft variant."
     )
 
-    on_open_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_open_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc="Fired when the panel opens or closes, with whether it is open."
     )
 

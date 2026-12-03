@@ -27,6 +27,7 @@ from reflex_components_core.el import elements
 from reflex_components_ui.base import Part
 from reflex_components_ui.components._as_child import AsChildPart
 from reflex_components_ui.components._sdk import SDKPart, entry
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.pagination import (
     PAGINATION,
@@ -96,6 +97,12 @@ def _icon(path: str, forward: bool) -> Component:
 class PaginationRoot(SDKPart, elements.Nav):
     """The navigation between pages. Name it with aria_label."""
 
+    _controlled: ClassVar[tuple[str, str, str] | None] = (
+        "page",
+        "page",
+        "onPageChange",
+    )
+
     library = _LIBRARY
 
     tag = "Pagination"
@@ -152,7 +159,7 @@ class PaginationRoot(SDKPart, elements.Nav):
         doc="Whether the current page has a higher contrast color."
     )
 
-    on_page_change: EventHandler[passthrough_event_spec(int)] = field(
+    on_page_change: EventHandler[with_details(passthrough_event_spec(int))] = field(
         doc="Fired when the page changes, with the new page."
     )
 

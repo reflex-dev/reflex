@@ -229,13 +229,18 @@ def test_carousel_bound_to_state(ui_plugin: UIPlugin):
         "reflex___state____state.tests___units___reflex_components_ui___"
         "components___test_carousel____carousel_state"
     )
+    # A change hands its details after the value; the end of a move has none.
     page = (
+        f'((_ev_0, _ev_1) => (addEvents([(ReflexEvent("{state}.set_page", '
+        '({ ["page"] : _ev_0 }), ({  })))], [_ev_0, _ev_1], ({  }))))'
+    )
+    page_complete = (
         f'((_ev_0) => (addEvents([(ReflexEvent("{state}.set_page", '
         '({ ["page"] : _ev_0 }), ({  })))], [_ev_0], ({  }))))'
     )
     playing = (
-        f'((_ev_0) => (addEvents([(ReflexEvent("{state}.set_playing", '
-        '({ ["playing"] : _ev_0 }), ({  })))], [_ev_0], ({  }))))'
+        f'((_ev_0, _ev_1) => (addEvents([(ReflexEvent("{state}.set_playing", '
+        '({ ["playing"] : _ev_0 }), ({  })))], [_ev_0, _ev_1], ({  }))))'
     )
     bound = (
         "reflex___state____state__tests___units___reflex_components_ui___"
@@ -244,10 +249,14 @@ def test_carousel_bound_to_state(ui_plugin: UIPlugin):
     assert component.render()["props"] == [
         "className:sx_7447947095_c",
         f"onPageChange:{page}",
-        f"onPageChangeComplete:{page}",
+        f"onPageChangeComplete:{page_complete}",
         f"onPlayingChange:{playing}",
         f"page:{bound}.page_rx_state_",
         f"playing:{bound}.playing_rx_state_",
+        # Bound to state, it is shown the page it last reported until state answers.
+        "rxAs:UISDKCarousel",
+        'rxChange:"onPageChange"',
+        'rxValue:"page"',
     ]
 
 

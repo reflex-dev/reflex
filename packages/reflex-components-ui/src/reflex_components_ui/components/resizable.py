@@ -16,6 +16,7 @@ from reflex_base.event import EventHandler
 from reflex_base.vars.base import Var
 
 from reflex_components_ui.components._sdk import SDKPart, entry
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.resizable import (
     RESIZABLE,
@@ -44,6 +45,12 @@ def layout_event(layout: Var[list[float]]) -> tuple[Var[list[float]]]:
 
 class ResizableRoot(SDKPart):
     """The group: lays its panels out along its orientation."""
+
+    _controlled: ClassVar[tuple[str, str, str] | None] = (
+        "layout",
+        "layout",
+        "onLayoutChange",
+    )
 
     library = _LIBRARY
 
@@ -85,11 +92,11 @@ class ResizableRoot(SDKPart):
         doc="The accent color of a handle that is moved, hovered or focused."
     )
 
-    on_layout_change: EventHandler[layout_event] = field(
+    on_layout_change: EventHandler[with_details(layout_event)] = field(
         doc="Fired while the layout changes, on every frame of a drag and every key, with each panel's size in percent."
     )
 
-    on_layout_commit: EventHandler[layout_event] = field(
+    on_layout_commit: EventHandler[with_details(layout_event)] = field(
         doc="Fired once an interaction that changed the layout ends, with each panel's size in percent. For saving."
     )
 

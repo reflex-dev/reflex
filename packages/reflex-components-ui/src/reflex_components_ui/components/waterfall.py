@@ -26,6 +26,7 @@ from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.components.select import (
     _icon,  # pyright: ignore[reportAttributeAccessIssue]
 )
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.waterfall import (
     WATERFALL,
@@ -96,6 +97,12 @@ class WaterfallPart(SDKPart):
 class WaterfallRoot(WaterfallPart):
     """The spans of a trace as a treegrid of rows, with one tab stop."""
 
+    _controlled: ClassVar[tuple[str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+    )
+
     tag = "Waterfall"
 
     styles: ClassVar[ComponentStyles] = WATERFALL
@@ -144,11 +151,11 @@ class WaterfallRoot(WaterfallPart):
         doc="The color of the bars and of the selected row."
     )
 
-    on_value_change: EventHandler[on_value_change_spec] = field(
+    on_value_change: EventHandler[with_details(on_value_change_spec)] = field(
         doc="Fired when a row is selected by a click, Enter or Space, with its span's value."
     )
 
-    on_expanded_change: EventHandler[on_expanded_change_spec] = field(
+    on_expanded_change: EventHandler[with_details(on_expanded_change_spec)] = field(
         doc="Fired when spans expand or collapse, with the values of the expanded spans."
     )
 

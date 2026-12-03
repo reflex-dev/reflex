@@ -160,20 +160,30 @@ def test_collapsible_bound_to_state(ui_plugin: UIPlugin):
         on_open_change=CollapsibleState.set_shown,
         on_open_change_complete=CollapsibleState.set_shown,
     )
-    event = (
-        "((_ev_0) => (addEvents([(ReflexEvent("
+    handler = (
         '"reflex___state____state.tests___units___reflex_components_ui___'
         'components___test_collapsible____collapsible_state.set_shown", '
-        '({ ["shown"] : _ev_0 }), ({  })))], [_ev_0], ({  }))))'
+        '({ ["shown"] : _ev_0 }), ({  })))]'
     )
     assert component.render()["props"] == [
         "className:sx_f6ad520fb5_c",
-        f"onOpenChange:{event}",
-        f"onOpenChangeComplete:{event}",
+        # The details of a change follow whether it is open.
+        (
+            f"onOpenChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent({handler}, "
+            "[_ev_0, _ev_1], ({  }))))"
+        ),
+        (
+            f"onOpenChangeComplete:((_ev_0) => (addEvents([(ReflexEvent({handler}, "
+            "[_ev_0], ({  }))))"
+        ),
         (
             "open:reflex___state____state__tests___units___reflex_components_ui___"
             "components___test_collapsible____collapsible_state.shown_rx_state_"
         ),
+        # Bound to state, it is shown what it last reported until state answers.
+        "rxAs:UISDKCollapsible",
+        'rxChange:"onOpenChange"',
+        'rxValue:"open"',
     ]
 
 

@@ -21,6 +21,7 @@ from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_ui.components._group import literal
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.constants import UI_SDK_CORE
+from reflex_components_ui.event import with_details
 from reflex_components_ui.props import LiteralVariant
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.image_cropper import (
@@ -60,6 +61,12 @@ def crop_event(crop: Var[dict[str, Any]]) -> tuple[Var[dict[str, Any]]]:
 
 class ImageCropperRoot(SDKPart):
     """The cropper: holds the crop and the image's ``src``, and groups its parts."""
+
+    _controlled: ClassVar[tuple[str, str, str] | None] = (
+        "crop",
+        "crop",
+        "onCropChange",
+    )
 
     library = _LIBRARY
 
@@ -107,11 +114,11 @@ class ImageCropperRoot(SDKPart):
         doc="The accent color of the selection and its handles."
     )
 
-    on_crop_change: EventHandler[crop_event] = field(
+    on_crop_change: EventHandler[with_details(crop_event)] = field(
         doc="Fired while the crop changes, on every step of a drag, a key or the wheel, and once the image loads, with the crop."
     )
 
-    on_crop_commit: EventHandler[crop_event] = field(
+    on_crop_commit: EventHandler[with_details(crop_event)] = field(
         doc="Fired once an interaction that changed the crop ends, with the crop. For saving."
     )
 

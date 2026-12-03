@@ -36,6 +36,7 @@ from reflex_components_ui.components.select import (
     _CHECK,  # pyright: ignore[reportAttributeAccessIssue]
     _icon,  # pyright: ignore[reportAttributeAccessIssue]
 )
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.menu import MENU_CONTENT, MENU_GROUP, MENU_LABEL
 from reflex_components_ui.styles.menubar import (
@@ -172,7 +173,7 @@ class MenubarMenu(MenuRoot):
         doc="What screen readers hear once an item has been pending for a second."
     )
 
-    on_open_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_open_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc="Fired when the menu opens or closes, with whether it is open."
     )
 
@@ -446,7 +447,7 @@ class MenubarCheckboxItem(_CheckedItem):
         doc="Whether the item is checked at first, when uncontrolled."
     )
 
-    on_checked_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_checked_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc="Fired when the item toggles, with whether it is checked."
     )
 
@@ -461,6 +462,12 @@ class MenubarRadioItem(_CheckedItem):
 
 class MenubarRadioGroup(SDKPart):
     """Radio items that share one value."""
+
+    _controlled: ClassVar[tuple[str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+    )
 
     library = LIBRARY
 
@@ -478,7 +485,7 @@ class MenubarRadioGroup(SDKPart):
 
     name: Var[str] = field(doc="Identifies the group in the menu's on_value_change.")
 
-    on_value_change: EventHandler[passthrough_event_spec(str)] = field(
+    on_value_change: EventHandler[with_details(passthrough_event_spec(str))] = field(
         doc="Fired when the selection changes, with the selected value."
     )
 
@@ -572,7 +579,7 @@ class MenubarSub(MenuRoot):
         doc="Milliseconds the pointer rests on the trigger before the submenu opens."
     )
 
-    on_open_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_open_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc="Fired when the submenu opens or closes, with whether it is open."
     )
 

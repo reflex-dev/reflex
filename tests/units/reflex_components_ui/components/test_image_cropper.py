@@ -183,9 +183,10 @@ def test_image_cropper_bound_to_state(ui_plugin: UIPlugin):
         on_crop_change=ImageCropperState.set_crop,
         on_crop_commit=ImageCropperState.set_crop,
     )
+    # The details of a change follow the crop.
     event = (
-        f'((_crop) => (addEvents([(ReflexEvent("{STATE}.set_crop", '
-        '({ ["crop"] : _crop }), ({  })))], [_crop], ({  }))))'
+        f'((_ev_0, _ev_1) => (addEvents([(ReflexEvent("{STATE}.set_crop", '
+        '({ ["crop"] : _ev_0 }), ({  })))], [_ev_0, _ev_1], ({  }))))'
     )
     assert component.render()["props"] == [
         "className:sx_ab3ee3217d_c",
@@ -195,6 +196,10 @@ def test_image_cropper_bound_to_state(ui_plugin: UIPlugin):
         ),
         f"onCropChange:{event}",
         f"onCropCommit:{event}",
+        # Bound to state, it is shown the crop it last reported until state answers.
+        "rxAs:UISDKImageCropper",
+        'rxChange:"onCropChange"',
+        'rxValue:"crop"',
     ]
 
 

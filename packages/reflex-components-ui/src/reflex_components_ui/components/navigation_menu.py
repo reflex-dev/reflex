@@ -24,6 +24,7 @@ from reflex_components_ui.components.select import (
     _CHEVRON,  # pyright: ignore[reportAttributeAccessIssue]
     _icon,  # pyright: ignore[reportAttributeAccessIssue]
 )
+from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.navigation_menu import (
     NAVIGATION_MENU,
@@ -58,6 +59,12 @@ def _on_value_change(value: Var[str | None]) -> tuple[Var[str | None]]:
 
 class NavigationMenuRoot(SDKPart, elements.Nav):
     """The navigation. Name it with aria_label."""
+
+    _controlled: ClassVar[tuple[str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+    )
 
     library = _LIBRARY
 
@@ -101,7 +108,7 @@ class NavigationMenuRoot(SDKPart, elements.Nav):
         doc="The accent color of the current page's link and of the indicator."
     )
 
-    on_value_change: EventHandler[_on_value_change] = field(
+    on_value_change: EventHandler[with_details(_on_value_change)] = field(
         doc="Fired when an item opens, with its value, or the open one closes, with None."
     )
 

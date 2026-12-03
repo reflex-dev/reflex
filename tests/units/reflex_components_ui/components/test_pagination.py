@@ -265,15 +265,20 @@ def test_pagination_bound_to_state(ui_plugin: UIPlugin):
         "className:sx_fc81d4ff5f_c",
         'getHref:((page) => ("/p/{page}").replaceAll("{page}", String(page)))',
         (
-            "onPageChange:((_ev_0) => (addEvents([(ReflexEvent("
+            # The details of a change follow the page.
+            "onPageChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
             '"reflex___state____state.tests___units___reflex_components_ui___'
             'components___test_pagination____pagination_state.set_page", '
-            '({ ["page"] : _ev_0 }), ({  })))], [_ev_0], ({  }))))'
+            '({ ["page"] : _ev_0 }), ({  })))], [_ev_0, _ev_1], ({  }))))'
         ),
         (
             "page:reflex___state____state__tests___units___reflex_components_ui___"
             "components___test_pagination____pagination_state.page_rx_state_"
         ),
+        # Bound to state, it is shown the page it last reported until state answers.
+        "rxAs:UISDKPagination",
+        'rxChange:"onPageChange"',
+        'rxValue:"page"',
     ]
 
 

@@ -124,11 +124,12 @@ def test_resizable_bound_to_state(ui_plugin: UIPlugin):
         on_layout_change=ResizableState.set_layout,
         on_layout_commit=ResizableState.set_layout,
     )
+    # The details of a change follow the layout.
     event = (
-        "((_layout) => (addEvents([(ReflexEvent("
+        "((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
         '"reflex___state____state.tests___units___reflex_components_ui___'
         'components___test_resizable____resizable_state.set_layout", '
-        '({ ["layout"] : _layout }), ({  })))], [_layout], ({  }))))'
+        '({ ["layout"] : _ev_0 }), ({  })))], [_ev_0, _ev_1], ({  }))))'
     )
     assert component.render()["props"] == [
         "className:sx_db09fd5922_c",
@@ -138,6 +139,10 @@ def test_resizable_bound_to_state(ui_plugin: UIPlugin):
         ),
         f"onLayoutChange:{event}",
         f"onLayoutCommit:{event}",
+        # Bound to state, it is shown the layout it last reported until state answers.
+        "rxAs:UISDKResizable",
+        'rxChange:"onLayoutChange"',
+        'rxValue:"layout"',
     ]
 
 

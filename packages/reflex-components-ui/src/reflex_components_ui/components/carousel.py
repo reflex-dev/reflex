@@ -20,6 +20,7 @@ from reflex_components_core.el import elements
 
 from reflex_components_ui.base import Part
 from reflex_components_ui.components._sdk import SDKPart, entry
+from reflex_components_ui.event import with_details
 from reflex_components_ui.props import LiteralVariant
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.carousel import (
@@ -101,6 +102,12 @@ def icon(path: str, part: str | None = None) -> Component:
 class CarouselRoot(SDKPart):
     """The carousel: a region that holds the slides and the controls that page them."""
 
+    _controlled: ClassVar[tuple[str, str, str] | None] = (
+        "page",
+        "page",
+        "onPageChange",
+    )
+
     library = _LIBRARY
 
     tag = "Carousel"
@@ -155,7 +162,7 @@ class CarouselRoot(SDKPart):
         doc="Whether swiping, dragging and scrolling move the slides. Without it, only the controls and keys do."
     )
 
-    on_page_change: EventHandler[passthrough_event_spec(int)] = field(
+    on_page_change: EventHandler[with_details(passthrough_event_spec(int))] = field(
         doc="Fired when the page changes, with the new page, from 1."
     )
 
@@ -163,7 +170,7 @@ class CarouselRoot(SDKPart):
         doc="Fired once the slides come to rest on a page, after a spring, a drag or a scroll, with that page."
     )
 
-    on_playing_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_playing_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc="Fired when rotation starts or stops, with whether it rotates."
     )
 

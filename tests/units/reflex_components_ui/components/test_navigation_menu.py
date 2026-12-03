@@ -277,11 +277,16 @@ def test_navigation_menu_bound_to_state(ui_plugin: UIPlugin):
             '["callback"] : null }), ({  })))], [_ev_0], ({  }))))'
         ),
         (
-            "onValueChange:((_value) => (addEvents([(ReflexEvent("
+            # The details of a change follow the value.
+            "onValueChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
             '"reflex___state____state.tests___units___reflex_components_ui___'
             'components___test_navigation_menu____navigation_menu_state.set_section", '
-            '({ ["section"] : _value }), ({  })))], [_value], ({  }))))'
+            '({ ["section"] : _ev_0 }), ({  })))], [_ev_0, _ev_1], ({  }))))'
         ),
+        # Bound to state, it is shown the value it last reported until state answers.
+        "rxAs:UISDKNavigationMenu",
+        'rxChange:"onValueChange"',
+        'rxValue:"value"',
         (
             "value:reflex___state____state__tests___units___reflex_components_ui___"
             "components___test_navigation_menu____navigation_menu_state.section_rx_state_"
