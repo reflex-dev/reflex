@@ -26,7 +26,11 @@ class AlarmState(rx.State):
 
 
 def test_time_input_renders_a_segment_for_each_part(ui_plugin: UIPlugin):
-    """A time of Python is ISO; one of state is sent as it is, and comes back as a time."""
+    """A time of Python or of state reaches UI SDK as it reports one: ``HH:MM`` by the minute.
+
+    State sends a time as ``"09:30:00"``: cut to the minute, the value UI SDK
+    reported is recognized when state sends it back. A handler gets a time.
+    """
     component = rx.ui.time_input(
         value=AlarmState.alarm,
         on_value_change=AlarmState.set_alarm,
@@ -42,7 +46,7 @@ def test_time_input_renders_a_segment_for_each_part(ui_plugin: UIPlugin):
         "name": "ReflexUIScoped",
         "props": [
             "className:sx_d45221f3cc_c",
-            'defaultValue:"09:30:00"',
+            'defaultValue:"09:30"',
             "hourCycle:12",
             (
                 "onValueChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
@@ -52,7 +56,7 @@ def test_time_input_renders_a_segment_for_each_part(ui_plugin: UIPlugin):
             "rxAs:UISDKTimeInput",
             'rxChange:"onValueChange"',
             'rxValue:"value"',
-            f"value:reflex___state____state__{state}.alarm_rx_state_",
+            f"value:(reflex___state____state__{state}.alarm_rx_state_)?.slice(0, 5)",
         ],
         "children": [
             {
@@ -78,3 +82,21 @@ def test_time_input_imports_its_entry_alone(ui_plugin: UIPlugin):
             ImportVar(tag="TimeInputSegment", alias="UISDKTimeInputSegment"),
         ],
     }
+
+
+def test_time_input_by_the_second_keeps_the_seconds(ui_plugin: UIPlugin):
+    """A time input by the second writes ``HH:MM:SS``, without microseconds or an offset."""
+    component = rx.ui.time_input(
+        value=AlarmState.alarm,
+        granularity="second",
+        min=datetime.time(9, 0, 5, 250, tzinfo=datetime.UTC),
+    )
+    state = (
+        "reflex___state____state__tests___units___reflex_components_ui___"
+        "components___test_time_input____alarm_state.alarm_rx_state_"
+    )
+    assert [
+        prop
+        for prop in component.render()["props"]
+        if prop.startswith(("min", "value"))
+    ] == ['min:"09:00:05"', f"value:({state})?.slice(0, 8)"]

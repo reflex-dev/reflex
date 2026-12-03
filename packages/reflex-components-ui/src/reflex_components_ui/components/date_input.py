@@ -11,6 +11,7 @@ sends one, and a handler that takes one gets it.
 from __future__ import annotations
 
 import datetime
+import json
 from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar, Literal, TypedDict, TypeVar
 
@@ -18,9 +19,10 @@ from reflex_base.components.component import Component, ComponentNamespace, fiel
 from reflex_base.components.tags import CommonTag
 from reflex_base.event import EventHandler
 from reflex_base.utils.types import safe_issubclass, value_inside_optional
-from reflex_base.vars.base import Var
+from reflex_base.vars.base import Var, VarData
 from reflex_components_core.core.breakpoints import Responsive
 
+from reflex_components_ui.components._group import literal
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.components._template import TemplatePart
 from reflex_components_ui.components.calendar import ISODate
@@ -65,29 +67,68 @@ class SegmentState(TypedDict):
     label: str
 
 
-def iso(value: Any) -> Any:
-    """Write a date, a time or a date and time as UI SDK reads it.
+def _cut(cuts: dict[str, int], granularity: Any) -> int | str:
+    """Find how long a value is written at a granularity.
 
-    State sends a ``datetime.datetime`` as ``"2026-11-02 14:30:00"``: UI SDK
-    reads the ISO ``"2026-11-02T14:30:00"``.
+    Args:
+        cuts: The length of a value at each granularity.
+        granularity: The granularity, or a Var holding it.
+
+    Returns:
+        The length, or the JavaScript that works it out from a Var.
+    """
+    if not isinstance(granularity, Var):
+        return cuts[granularity]
+    choices = " : ".join(
+        f"{granularity!s} === {json.dumps(unit)} ? {length}"
+        for unit, length in cuts.items()
+    )
+    return f"({choices} : {max(cuts.values())})"
+
+
+def iso(value: Any, cuts: dict[str, int], granularity: Any) -> Any:
+    """Write a date, a time or a date and time in the form UI SDK reports it.
+
+    UI SDK reports ``"14:30"`` and ``"2026-11-02T14:30"`` by the minute, with
+    seconds by the second: a value in that form is recognized when state
+    sends back the one the input reported. State sends a time as
+    ``"14:30:00"`` and a date and time as ``"2026-11-02 14:30:00"``, which
+    are cut in the browser. An aware value is the wall-clock time of its own
+    zone, without the offset UI SDK does not read.
 
     Args:
         value: A value of an input, as given.
+        cuts: The length of a value at each granularity.
+        granularity: The granularity of the input, or a Var holding it.
 
     Returns:
-        The value, a date and time with a ``T`` in it.
+        The value, as UI SDK reports it.
     """
-    if isinstance(value, (datetime.date, datetime.time)):
+    cut = _cut(cuts, granularity)
+    if isinstance(value, (datetime.datetime, datetime.time)):
+        written = value.replace(tzinfo=None).isoformat(timespec="seconds")
+        if isinstance(cut, int):
+            return written[:cut]
+        return Var(f"{json.dumps(written)}.slice(0, {cut})", _var_type=str)
+    if isinstance(value, datetime.date):
         return value.isoformat()
-    if isinstance(value, Var) and safe_issubclass(
-        value_inside_optional(value._var_type), datetime.datetime
-    ):
-        return Var(
-            f'({value!s})?.replace(" ", "T")',
-            _var_type=str,
-            _var_data=value._get_all_var_data(),
-        )
-    return value
+    if not isinstance(value, Var):
+        return value
+    var_type = value_inside_optional(value._var_type)
+    if safe_issubclass(var_type, datetime.datetime):
+        expression = f'({value!s})?.slice(0, {cut}).replace(" ", "T")'
+    elif safe_issubclass(var_type, datetime.time):
+        expression = f"({value!s})?.slice(0, {cut})"
+    else:
+        return value
+    return Var(
+        expression,
+        _var_type=str,
+        _var_data=VarData.merge(
+            value._get_all_var_data(),
+            granularity._get_all_var_data() if isinstance(granularity, Var) else None,
+        ),
+    )
 
 
 class SegmentedRoot(TemplatePart):
@@ -108,6 +149,10 @@ class SegmentedRoot(TemplatePart):
         "value",
         "onValueChange",
     )
+
+    # The granularity it has without one, and how long a value is at each.
+    _granularity: ClassVar[str]
+    _cuts: ClassVar[dict[str, int]]
 
     # The class of a segment.
     _segment: ClassVar[type[Component]]
@@ -183,9 +228,12 @@ class SegmentedRoot(TemplatePart):
         Returns:
             The input.
         """
+        granularity = literal(props.get("granularity"))
+        if granularity is None:
+            granularity = cls._granularity
         for name in _VALUES:
             if name in props:
-                props[name] = iso(props[name])
+                props[name] = iso(props[name], cls._cuts, granularity)
         return super().create(*children, **props)
 
 
@@ -242,6 +290,15 @@ class DateInputRoot(SegmentedRoot):
     tag = "DateInput"
 
     _segment: ClassVar[type[Component]] = DateInputSegment
+
+    _granularity: ClassVar[str] = "day"
+
+    _cuts: ClassVar[dict[str, int]] = {
+        "day": 10,
+        "hour": 16,
+        "minute": 16,
+        "second": 19,
+    }
 
     value: Var[ISODate | None] = field(
         doc=(

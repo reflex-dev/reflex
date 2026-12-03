@@ -34,6 +34,7 @@ class PickerState(rx.State):
 
     mode: Literal["single", "range"] = "range"
     due: datetime.date | None = None
+    when: datetime.datetime | None = None
 
     @rx.event
     def set_due(self, due: datetime.date | None):
@@ -224,3 +225,38 @@ def test_date_picker_imports_its_entry_and_the_calendars(ui_plugin: UIPlugin):
             ImportVar(tag="CalendarDay", alias="UISDKCalendarDay"),
         ],
     }
+
+
+def test_date_picker_shows_a_grid_for_each_month(ui_plugin: UIPlugin):
+    """A date picker given no parts and two months shows two grids, side by side."""
+    content = rx.ui.date_picker(mode="range", months=2).render()["children"][1]
+    months = content["children"][1]
+    assert (
+        months["props"],
+        [(grid["name"], grid["props"][1]) for grid in months["children"]],
+    ) == (
+        ["className:sx_bdacc5999c_c"],
+        [("UISDKCalendarGrid", "offset:0"), ("UISDKCalendarGrid", "offset:1")],
+    )
+
+
+def test_date_picker_writes_dates_of_python_and_state_as_dates(ui_plugin: UIPlugin):
+    """A date and time is a date to a date picker: its own date, as ISO."""
+    component = rx.ui.date_picker(
+        value=PickerState.when,
+        min=datetime.datetime(2026, 10, 16, 9, 0),
+        max=datetime.datetime(2026, 12, 31, 23, 0, tzinfo=datetime.UTC),
+    )
+    assert [
+        prop
+        for prop in component.render()["props"]
+        if prop.startswith(("min", "max", "value"))
+    ] == [
+        'max:"2026-12-31"',
+        'min:"2026-10-16"',
+        (
+            "value:(reflex___state____state__tests___units___reflex_components_ui"
+            "___components___test_date_picker____picker_state.when_rx_state_)?."
+            "slice(0, 10)"
+        ),
+    ]

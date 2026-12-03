@@ -124,6 +124,7 @@ class CalendarState(rx.State):
 
     day: datetime.date | None = datetime.date(2026, 10, 16)
     months: int = 2
+    stay: list[datetime.datetime] = []
 
     @rx.event
     def set_day(self, day: datetime.date | None, details: ChangeDetails):
@@ -368,3 +369,50 @@ def test_day_draws_its_states(
         },
         "textDecorationLine": {"default": "none", "[data-unavailable]": "line-through"},
     }
+
+
+def test_calendar_writes_dates_of_python_and_state_as_dates(ui_plugin: UIPlugin):
+    """A date and time is a date to a calendar: its own date, as ISO, alone or in a list."""
+    component = rx.ui.calendar.root(
+        value=CalendarState.stay,
+        mode="range",
+        default_month="2026-10",
+        min=datetime.datetime(2026, 10, 16, 9, 0),
+        today=datetime.datetime(2026, 10, 20, 23, 0, tzinfo=datetime.UTC),
+        default_value=[
+            datetime.datetime(2026, 10, 12, 8, 0),
+            datetime.date(2026, 10, 15),
+        ],
+    )
+    assert [
+        prop
+        for prop in component.render()["props"]
+        if prop.startswith(("min", "today", "value", "defaultValue"))
+    ] == [
+        'defaultValue:["2026-10-12", "2026-10-15"]',
+        'min:"2026-10-16"',
+        'today:"2026-10-20"',
+        (
+            "value:reflex___state____state__tests___units___reflex_components_ui"
+            "___components___test_calendar____calendar_state.stay_rx_state_?.map"
+            "((date) => date?.slice(0, 10))"
+        ),
+    ]
+
+
+def test_weeks_call_a_function_with_the_whole_cell(ui_plugin: UIPlugin):
+    """A cell has its date, whether it is outside the month, and whether it is hidden."""
+    weeks = rx.ui.calendar.weeks(
+        lambda cell: rx.ui.calendar.day(
+            data_outside=cell.outside, data_hidden=cell.hidden, value=cell.date
+        )
+    )
+    assert weeks.render()["children"] == [
+        {
+            "contents": (
+                "((cell) => ((jsx(UISDKCalendarDay, ({className:sx_73550efafc_c,"
+                '"data-hidden":cell?.["hidden"],"data-outside":cell?.["outside"],'
+                'value:cell?.["date"]})))))'
+            )
+        }
+    ]

@@ -465,6 +465,7 @@ def UIComponentsApp(radix: bool = False):
     Args:
         radix: Whether the app also has Radix Themes and its components.
     """
+    import asyncio
     import datetime
     import json
     from pathlib import Path
@@ -1095,13 +1096,22 @@ def UIComponentsApp(radix: bool = False):
 
         @rx.event
         def set_day(self, day: datetime.date | None, details: ChangeDetails):
-            """Follow the calendar, and say why it changed."""
+            """Follow the calendar, and say why it changed.
+
+            Args:
+                day: The selected date.
+                details: Why it changed, and from what.
+            """
             self.day = day
             self.reason = details["reason"]
 
         @rx.event
         def set_month(self, month: str):
-            """Follow the month the calendar shows."""
+            """Follow the month the calendar shows.
+
+            Args:
+                month: The first month shown, like "2026-11".
+            """
             self.month = month
 
         @rx.event
@@ -1111,25 +1121,49 @@ def UIComponentsApp(radix: bool = False):
 
         @rx.event
         def set_stay(self, stay: list[str] | None):
-            """Follow the range calendar."""
+            """Follow the range calendar.
+
+            Args:
+                stay: The start and the end, or None.
+            """
             self.stay = stay or []
 
         @rx.event
         def set_due(self, due: datetime.date | None):
-            """Follow the date picker."""
+            """Follow the date picker.
+
+            Args:
+                due: The chosen date.
+            """
             self.due = due
 
         @rx.event
         def set_born(self, born: datetime.date | None):
-            """Follow the date input."""
+            """Follow the date input.
+
+            Args:
+                born: The date, or None until every part holds something.
+            """
             self.born = born
 
         @rx.event
-        def set_alarm(self, alarm: datetime.time | None):
-            """Follow the time input."""
+        async def set_alarm(self, alarm: datetime.time | None):
+            """Follow the time input.
+
+            Args:
+                alarm: The time, or None until every part holds something.
+            """
+            # Slow, as a server far away is: a second key arrives before
+            # state sends the first value back.
+            await asyncio.sleep(0.3)
             self.alarm = alarm
 
     def dates():
+        """The calendar, the date picker and the date and time inputs, bound to state.
+
+        Returns:
+            The page.
+        """
         return rx.el.main(
             rx.ui.calendar(
                 value=DateState.day,
@@ -2732,8 +2766,12 @@ def test_dates_and_times_work_in_an_app(ui_app: AppHarness, page: Page):
     alarm = page.get_by_role("group", name="Alarm")
     hour = alarm.get_by_role("spinbutton", name="hour")
     expect(hour).to_have_value("09")
+    # Two steps in quick succession, while state is slow to answer: the value
+    # state sends back is recognized as one the input reported.
     hour.press("ArrowUp")
-    expect(page.locator("#alarm-value")).to_have_text("time 10:30:00")
+    hour.press("ArrowUp")
+    expect(page.locator("#alarm-value")).to_have_text("time 11:30:00")
+    expect(hour).to_have_value("11")
     hour.press("Tab")
     expect(alarm.get_by_role("spinbutton", name="minute")).to_be_focused()
 
@@ -2745,6 +2783,15 @@ def test_dates_and_times_follow_the_theme(ui_app: AppHarness, page: Page):
     expect(page.locator("#ready")).to_have_text("ready")
 
     def day(calendar: str, date: str) -> dict[str, str]:
+        """Read the colors and the size of a day.
+
+        Args:
+            calendar: The id of its calendar.
+            date: Its ISO date.
+
+        Returns:
+            Its computed color, background, width and height.
+        """
         return page.locator(f"#{calendar} [data-value='{date}']").evaluate(
             "(day) => { const style = getComputedStyle(day);"
             " return { color: style.color, background: style.backgroundColor,"
@@ -2752,6 +2799,14 @@ def test_dates_and_times_follow_the_theme(ui_app: AppHarness, page: Page):
         )
 
     def box(selector: str) -> dict[str, str]:
+        """Read the colors, the height and the border of an input's box.
+
+        Args:
+            selector: Where the box is.
+
+        Returns:
+            Its computed color, background, height and box shadow.
+        """
         return page.locator(selector).evaluate(
             "(box) => { const style = getComputedStyle(box);"
             " return { color: style.color, background: style.backgroundColor,"

@@ -42,6 +42,10 @@ class TimeInputRoot(SegmentedRoot):
 
     _segment: ClassVar[type[Component]] = TimeInputSegment
 
+    _granularity: ClassVar[str] = "minute"
+
+    _cuts: ClassVar[dict[str, int]] = {"hour": 5, "minute": 5, "second": 8}
+
     # The stub names what a handler of a time takes.
     _pyi_imports: ClassVar[dict[str, list[str]]] = {
         # The stub of the base class leaves its private members out.

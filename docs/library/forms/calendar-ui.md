@@ -33,7 +33,7 @@ rx.ui.calendar(default_value="2026-10-16")
 
 ## Dates in State
 
-A value is an ISO string such as `"2026-10-16"`. A state field typed `datetime.date` is sent as one, and a handler whose argument is typed `datetime.date` receives one. `on_value_change` passes the new value and the details of the change: its `reason`, such as `"item-press"`, and its `source`, such as `"keyboard"`, `"mouse"` or `"agent"`. A handler may take the value alone.
+A value is an ISO string such as `"2026-10-16"`. A state field typed `datetime.date` is sent as one (a `datetime.datetime` as its own date), and a handler whose argument is typed `datetime.date` receives one. `on_value_change` passes the new value and the details of the change: its `reason`, such as `"item-press"`, and its `source`, such as `"keyboard"`, `"mouse"` or `"agent"`. A handler may take the value alone.
 
 ```python demo exec
 class UICalendarState(rx.State):

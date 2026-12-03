@@ -55,7 +55,7 @@ def ui_date_input_state_example():
 
 ## Date and Time
 
-`granularity` adds the time down to `"hour"`, `"minute"` or `"second"`; the value becomes a local date and time like `"2026-11-02T14:30"`, and a `datetime.datetime` field of state works as one. `hour_cycle` chooses a 12 or 24 hour clock.
+`granularity` adds the time down to `"hour"`, `"minute"` or `"second"`; the value becomes a local date and time like `"2026-11-02T14:30"`, and a `datetime.datetime` field of state works as one: it is cut to the granularity, and an aware one is the wall-clock time of its own zone. `hour_cycle` chooses a 12 or 24 hour clock.
 
 ```python demo
 rx.ui.date_input(

@@ -45,7 +45,9 @@ from reflex_components_ui.components.calendar import (
     CalendarWeeks,
     CalendarYearSelect,
     DateValue,
+    as_date,
     date_event,
+    date_props,
     default_parts,
     icon,
 )
@@ -233,9 +235,9 @@ class DatePickerRoot(CalendarOptions):
                 DatePickerField.create(
                     *_inputs(props.get("mode")), DatePickerTrigger.create()
                 ),
-                DatePickerContent.create(),
+                DatePickerContent.create(*default_parts(props.get("months"))),
             )
-        return super().create(*children, **props)
+        return super().create(*children, **date_props(props))
 
 
 def _inputs(mode: Any) -> tuple[Component, ...]:
@@ -424,6 +426,21 @@ class DatePickerPreset(DatePickerPart):
     value: Var[PresetValue] = field(
         doc="The value it selects: an ISO date, or `[start, end]` in range mode."
     )
+
+    @classmethod
+    def create(cls, *children: Any, **props: Any) -> Component:
+        """Create a preset.
+
+        Args:
+            *children: What it shows.
+            **props: The properties of the preset.
+
+        Returns:
+            The preset, its value written as ISO dates.
+        """
+        if "value" in props:
+            props["value"] = as_date(props["value"])
+        return super().create(*children, **props)
 
 
 class DatePickerPresets(Part):

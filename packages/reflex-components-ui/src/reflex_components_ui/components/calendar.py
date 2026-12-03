@@ -16,11 +16,12 @@ from __future__ import annotations
 
 import datetime
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar, Literal, TypedDict, TypeVar
+from typing import Any, ClassVar, Literal, TypedDict, TypeVar, get_args
 
 from reflex_base.components.component import Component, ComponentNamespace, field
 from reflex_base.components.tags import CommonTag
 from reflex_base.event import EventHandler
+from reflex_base.utils.types import safe_issubclass, value_inside_optional
 from reflex_base.vars.base import Var
 from reflex_base.vars.sequence import ArrayVar
 from reflex_components_core.core.breakpoints import Responsive
@@ -55,6 +56,75 @@ ISODate = str | datetime.date
 # The value of a calendar or a date picker: a date, a list of them, or none.
 DateValue = ISODate | Sequence[ISODate] | None
 
+
+def _is_datetime(var_type: Any) -> bool:
+    """Tell whether a type is a date and time, or an optional one.
+
+    Args:
+        var_type: The type of a Var.
+
+    Returns:
+        Whether it is.
+    """
+    return safe_issubclass(value_inside_optional(var_type), datetime.datetime)
+
+
+def as_date(value: Any) -> Any:
+    """Write a date, a date and time, or a list of them as the ISO dates UI SDK reads.
+
+    A date and time is its own date: an aware one in its own zone. State sends
+    one as ``"2026-10-16 14:30:00"``, which is cut to the date in the browser.
+
+    Args:
+        value: A date of a calendar or a date picker, as given.
+
+    Returns:
+        The value, its dates ISO strings.
+    """
+    if isinstance(value, datetime.datetime):
+        return value.date().isoformat()
+    if isinstance(value, datetime.date):
+        return value.isoformat()
+    if isinstance(value, (list, tuple)):
+        return [as_date(item) for item in value]
+    if not isinstance(value, Var):
+        return value
+    if _is_datetime(value._var_type):
+        return Var(
+            f"({value!s})?.slice(0, 10)",
+            _var_type=str,
+            _var_data=value._get_all_var_data(),
+        )
+    if any(
+        _is_datetime(arg) for arg in get_args(value_inside_optional(value._var_type))
+    ):
+        return Var(
+            f"{value!s}?.map((date) => date?.slice(0, 10))",
+            _var_type=list[str],
+            _var_data=value._get_all_var_data(),
+        )
+    return value
+
+
+# The props of a calendar or a date picker that hold dates.
+DATE_PROPS = ("value", "default_value", "min", "max", "today")
+
+
+def date_props(props: dict[str, Any]) -> dict[str, Any]:
+    """Write the dates among the props of a calendar or a date picker as ISO dates.
+
+    Args:
+        props: The props it is created with.
+
+    Returns:
+        The props.
+    """
+    for name in DATE_PROPS:
+        if name in props:
+            props[name] = as_date(props[name])
+    return props
+
+
 CHEVRON_LEFT = (
     "M8.84182 3.13514C9.04327 3.32401 9.05348 3.64042 8.86462 3.84188L5.43521 "
     "7.49991L8.86462 11.1579C9.05348 11.3594 9.04327 11.6758 8.84182 11.8647C"
@@ -75,6 +145,7 @@ class CalendarCell(TypedDict):
     """A cell of a grid's weeks, which ``rx.ui.calendar.weeks`` calls its function with."""
 
     date: str
+    outside: bool
     hidden: bool
 
 
@@ -379,7 +450,7 @@ class CalendarRoot(CalendarOptions):
         """
         if not children:
             children = default_parts(props.get("months"))
-        return super().create(*children, **props)
+        return super().create(*children, **date_props(props))
 
 
 def default_parts(months: Any) -> tuple[Component, ...]:

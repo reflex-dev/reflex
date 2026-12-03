@@ -51,30 +51,56 @@ def test_date_input_renders_a_segment_for_each_part(ui_plugin: UIPlugin):
     )
 
 
-def test_date_input_writes_dates_and_times_as_iso(ui_plugin: UIPlugin):
-    """A date and time of Python or of state reaches UI SDK as ISO, with a ``T``."""
-    component = rx.ui.date_input(
+def test_date_input_writes_dates_and_times_as_ui_sdk_reports_them(ui_plugin: UIPlugin):
+    """A date and time of Python or of state reaches UI SDK in the form it reports.
+
+    That is ISO with a ``T``, cut to the granularity and without an offset,
+    so the value UI SDK reported is recognized when state sends it back. An
+    aware date and time is written as the wall-clock time of its own zone.
+    """
+    state = (
+        "reflex___state____state__tests___units___reflex_components_ui___"
+        "components___test_date_input____input_state.at_rx_state_"
+    )
+    by_minute = rx.ui.date_input(
         value=InputState.at,
         granularity="minute",
-        min=datetime.datetime(2026, 1, 1, 9, 0),
-        max=datetime.date(2026, 12, 31),
+        min=datetime.datetime(2026, 1, 1, 9, 0, 30),
+        max=datetime.datetime(2026, 12, 31, 18, 0, tzinfo=datetime.UTC),
     )
-    rendered = component.render()
-    assert (rendered["name"], rendered["props"]) == (
+    by_day = rx.ui.date_input(
+        value=InputState.at, default_value=datetime.datetime(2026, 11, 2, 14, 30)
+    )
+    by_second = rx.ui.date_input(
+        value=InputState.at,
+        granularity="second",
+        min=datetime.datetime(2026, 1, 1, 9, 0, 30, 500),
+    )
+    rendered = by_minute.render()
+    assert (
+        rendered["name"],
+        rendered["props"],
+        [p for p in by_day.render()["props"] if p.startswith(("value", "default"))],
+        [p for p in by_second.render()["props"] if p.startswith(("value", "min"))],
+    ) == (
         "ReflexUIScoped",
         [
             "className:sx_2e3c5156cc_c",
             'granularity:"minute"',
-            'max:"2026-12-31"',
-            'min:"2026-01-01T09:00:00"',
+            'max:"2026-12-31T18:00"',
+            'min:"2026-01-01T09:00"',
             "rxAs:UISDKDateInput",
             'rxChange:"onValueChange"',
             'rxValue:"value"',
-            (
-                "value:(reflex___state____state__tests___units___reflex_components_ui"
-                "___components___test_date_input____input_state.at_rx_state_)?."
-                'replace(" ", "T")'
-            ),
+            f'value:({state})?.slice(0, 16).replace(" ", "T")',
+        ],
+        [
+            'defaultValue:"2026-11-02"',
+            f'value:({state})?.slice(0, 10).replace(" ", "T")',
+        ],
+        [
+            'min:"2026-01-01T09:00:30"',
+            f'value:({state})?.slice(0, 19).replace(" ", "T")',
         ],
     )
 
