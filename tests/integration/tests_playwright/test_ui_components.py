@@ -2331,6 +2331,7 @@ def UIComponentsApp(radix: bool = False):
         view: str = ""
         densities: rx.Field[list[str]] = rx.field(["cozy", "compact"])
         density: str = "cozy"
+        scheme: str = ""
 
         @rx.event
         def compact(self):
@@ -2363,6 +2364,15 @@ def UIComponentsApp(radix: bool = False):
                 view: Its value.
             """
             self.view = view
+
+        @rx.event
+        def set_scheme(self, scheme: str):
+            """Follow the color scheme.
+
+            Args:
+                scheme: "system", "light" or "dark".
+            """
+            self.scheme = scheme
 
         @rx.event
         def notify(self):
@@ -2424,6 +2434,18 @@ def UIComponentsApp(radix: bool = False):
                 id="density-preference",
             ),
             rx.el.button("Compact", id="compact", on_click=FeedbackState.compact),
+            # The color scheme, which Reflex's color mode keeps.
+            rx.ui.preferences.root(
+                attribute="data-color-scheme",
+                on_value_change=FeedbackState.set_scheme,
+                id="scheme-preference",
+            ),
+            rx.el.button(
+                "Dark",
+                id="dark-scheme",
+                on_click=rx.ui.preferences.set("data-color-scheme", "dark"),
+            ),
+            rx.el.span(FeedbackState.scheme, id="feedback-scheme"),
             rx.el.span(FeedbackState.log.join(", "), id="feedback-log"),
             rx.el.span(FeedbackState.view, id="feedback-view"),
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
@@ -4695,6 +4717,25 @@ def test_preferences_work_in_an_app(ui_app: AppHarness, page: Page):
     expect(density).to_have_attribute("data-density", "cozy")
     page.locator("#compact").click()
     expect(density).to_have_attribute("data-density", "compact")
+
+
+def test_color_scheme_preference_is_the_color_mode(ui_app: AppHarness, page: Page):
+    """The color scheme a preference shows is Reflex's color mode, both ways.
+
+    Setting the scheme sets the color mode; toggling the color mode moves the
+    scheme; the handler hears both.
+    """
+    _goto_feedback(ui_app, page)
+    html = page.locator("html")
+    page.locator("#dark-scheme").click()
+    expect(html).to_have_class("dark")
+    expect(html).to_have_attribute("data-color-scheme", "dark")
+    expect(page.locator("#feedback-scheme")).to_have_text("dark")
+    page.locator("#feedback-toggle").click()
+    expect(html).to_have_class("light")
+    expect(html).to_have_attribute("data-color-scheme", "light")
+    expect(page.locator("#feedback-scheme")).to_have_text("light")
+    assert page.evaluate("localStorage.getItem('theme')") == "light"
 
 
 def test_dates_and_times_work_in_an_app(ui_app: AppHarness, page: Page):
