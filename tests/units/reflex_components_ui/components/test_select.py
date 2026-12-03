@@ -80,7 +80,7 @@ def test_select(ui_plugin: UIPlugin):
         on_change=SelectState.set_fruit,
     )
     assert tree(component.render()) == (
-        "UISDKSelect",
+        "ReflexUIScoped",
         [
             "loop:false",
             'name:"fruit"',
@@ -90,6 +90,9 @@ def test_select(ui_plugin: UIPlugin):
                 '({ ["fruit"] : _ev_0 }), ({  })))], [_ev_0, _ev_1], ({  }))))'
             ),
             "required:true",
+            "rxAs:UISDKSelect",
+            'rxChange:"onValueChange"',
+            'rxValue:"value"',
             f"value:reflex___state____state__{STATE}.fruit_rx_state_",
         ],
         [

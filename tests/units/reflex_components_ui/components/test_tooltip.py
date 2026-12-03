@@ -121,6 +121,9 @@ def test_tooltip_bound_to_state(ui_plugin: UIPlugin):
             "closeAutoFocus?.(); })"
         ),
         f"open:{TooltipState.shown!s}",
+        "rxAs:UISDKTooltip",
+        'rxChange:"onOpenChange"',
+        'rxValue:"open"',
         'type:"description"',
     ]
     assert root[2][1][1] == [

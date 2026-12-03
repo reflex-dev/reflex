@@ -86,6 +86,13 @@ def _icon(part: str, path: str, **attributes: Any) -> Component:
 class SelectRoot(PopupRootPart):
     """Displays a list of options for the user to pick from, triggered by a button."""
 
+    # The value: what an app binds most, and the open state a select keeps.
+    _controlled: ClassVar[tuple[str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+    )
+
     # A form finds the name this submits under, for a handler that types it.
     _is_form_control: ClassVar[bool] = True
 

@@ -280,6 +280,12 @@ class PopupRootPart(SDKPart):
     and calls them by the reason.
     """
 
+    _controlled: ClassVar[tuple[str, str, str] | None] = (
+        "open",
+        "open",
+        "onOpenChange",
+    )
+
     # What UI SDK is given where neither the root nor its content says, by the
     # name of the prop of UI SDK: the defaults of Radix where UI SDK's differ.
     _defaults: ClassVar[dict[str, Any]] = {}

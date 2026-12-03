@@ -161,6 +161,9 @@ def test_accordion_bound_to_state(ui_plugin: UIPlugin):
             f'"{name}.set_open", ({{ ["value"] : _ev_0 }}), ({{  }})))], [_ev_0, _ev_1], '
             "({  }))))"
         ),
+        "rxAs:UISDKAccordion",
+        'rxChange:"onValueChange"',
+        'rxValue:"value"',
         f"value:(Array.isArray({open_}) ? {open_} : ({open_} ? [{open_}] : []))",
     ]
 

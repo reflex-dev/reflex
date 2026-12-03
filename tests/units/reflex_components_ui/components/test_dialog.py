@@ -132,6 +132,9 @@ def test_dialog_bound_to_state(ui_plugin: UIPlugin):
             "open:reflex___state____state__tests___units___reflex_components_ui___"
             "components___test_dialog____dialog_state.open_rx_state_"
         ),
+        "rxAs:UISDKDialog",
+        'rxChange:"onOpenChange"',
+        'rxValue:"open"',
     ]
 
 

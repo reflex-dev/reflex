@@ -255,7 +255,7 @@ def test_dropdown_menu_bound_to_state(ui_plugin: UIPlugin):
         'components___test_dropdown_menu____menu_state.set_shown"'
     )
     assert _tree(component.render()) == (
-        "UISDKMenu",
+        "ReflexUIScoped",
         [
             "loop:false",
             (
@@ -277,6 +277,9 @@ def test_dropdown_menu_bound_to_state(ui_plugin: UIPlugin):
                 "open:reflex___state____state__tests___units___reflex_components_ui___"
                 "components___test_dropdown_menu____menu_state.shown_rx_state_"
             ),
+            "rxAs:UISDKMenu",
+            'rxChange:"onOpenChange"',
+            'rxValue:"open"',
         ],
         [
             (

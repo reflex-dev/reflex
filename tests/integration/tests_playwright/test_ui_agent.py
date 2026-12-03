@@ -212,3 +212,23 @@ def test_an_agent_reads_and_fills_in_the_page(agent_app: AppHarness, page: Page)
     expect(
         page.get_by_role("group", name="Volume").get_by_role("slider")
     ).to_have_value("60")
+
+
+def test_a_slider_bound_to_state_keeps_every_fast_key_step(
+    agent_app: AppHarness, page: Page
+):
+    """Two steps pressed before the state echoes the first are both taken.
+
+    The second step starts from the value the slider reported, not from the
+    one the state has not yet sent back.
+    """
+    assert agent_app.frontend_url is not None
+    page.goto(agent_app.frontend_url)
+    expect(page.locator("#ready")).to_have_text("ready")
+    thumb = page.get_by_role("group", name="Volume").get_by_role("slider")
+    thumb.focus()
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#volume")).to_have_text("[33]")
+    expect(thumb).to_have_value("33")

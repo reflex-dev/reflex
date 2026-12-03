@@ -195,6 +195,9 @@ def test_slider_bound_to_state(ui_plugin: UIPlugin):
         "className:sx_9d165cc942_c",
         f"onValueChange:{handler}",
         f"onValueCommit:{handler}",
+        "rxAs:UISDKSlider",
+        'rxChange:"onValueChange"',
+        'rxValue:"value"',
         f"value:{SliderState.span!s}",
     ]
     thumbs = slider.children[0].children[1].children[0]

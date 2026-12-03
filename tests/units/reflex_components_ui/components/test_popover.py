@@ -58,7 +58,7 @@ def test_popover(ui_plugin: UIPlugin):
     )
     handler = f'"reflex___state____state.{STATE}.set_shown"'
     assert tree(component.render()) == (
-        "UISDKPopover",
+        "ReflexUIScoped",
         [
             "modal:true",
             (
@@ -75,6 +75,9 @@ def test_popover(ui_plugin: UIPlugin):
                 "change?.(value, details); if (value) openAutoFocus?.(); else closeAutoFocus?.(); })"
             ),
             f"open:reflex___state____state__{STATE}.shown_rx_state_",
+            "rxAs:UISDKPopover",
+            'rxChange:"onOpenChange"',
+            'rxValue:"open"',
         ],
         [
             ("UISDKPopoverTrigger", ['render:(jsx("button", ({}), "Open"))'], []),

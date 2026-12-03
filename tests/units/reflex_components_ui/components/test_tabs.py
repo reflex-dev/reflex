@@ -166,6 +166,9 @@ def test_tabs_bound_to_state(ui_plugin: UIPlugin):
             'components___test_tabs____tabs_state.set_tab", ({ ["tab"] : _ev_0 }), '
             "({  })))], [_ev_0, _ev_1], ({  }))))"
         ),
+        "rxAs:UISDKTabs",
+        'rxChange:"onValueChange"',
+        'rxValue:"value"',
         (
             "value:reflex___state____state__tests___units___reflex_components_ui___"
             "components___test_tabs____tabs_state.tab_rx_state_"

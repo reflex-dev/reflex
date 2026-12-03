@@ -93,6 +93,9 @@ def test_hover_card_bound_to_state(ui_plugin: UIPlugin):
             "closeAutoFocus?.(); })"
         ),
         f"open:{HoverCardState.shown!s}",
+        "rxAs:UISDKHoverCard",
+        'rxChange:"onOpenChange"',
+        'rxValue:"open"',
     ]
 
 
