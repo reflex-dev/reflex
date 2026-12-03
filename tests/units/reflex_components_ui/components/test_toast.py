@@ -4,10 +4,16 @@ import math
 from collections.abc import Callable
 from typing import Any
 
+from reflex_base.components.component import BaseComponent, Component
 from reflex_base.event import EventSpec
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.object import ObjectVar
-from reflex_components_ui.components.toast import default_toast
+from reflex_components_ui.components.toast import (
+    AppToastRegion,
+    DefaultToastRegion,
+    ToastRegion,
+    default_toast,
+)
 from reflex_components_ui.plugin import UIPlugin
 
 import reflex as rx
@@ -51,28 +57,105 @@ def _script(event: EventSpec) -> str:
     return str(event.args[0][1])
 
 
+def _app_wraps(component: Component) -> list[tuple[int, BaseComponent]]:
+    """Collect the app wraps the vars of a component ask for.
+
+    Args:
+        component: The component.
+
+    Returns:
+        Each wrap, with its priority.
+    """
+    return [
+        wrap
+        for var in component._get_vars()
+        if (var_data := var._get_all_var_data()) is not None
+        for wrap in var_data.app_wraps
+    ]
+
+
+def _placed(placement: Component) -> Component:
+    """Find the region a placement wraps the app in.
+
+    Args:
+        placement: What ``rx.ui.toast.region`` returns.
+
+    Returns:
+        The region.
+    """
+    ((_, wrap),) = _app_wraps(placement)
+    (region,) = wrap.children
+    assert isinstance(region, Component)
+    return region
+
+
+def test_toast_region_wraps_the_app(ui_plugin: UIPlugin):
+    """A placed region renders nothing where it is: it wraps every page, in a fragment.
+
+    The pages are its siblings rather than its children, which UI SDK renders
+    for each toast.
+    """
+    placement = rx.ui.toast.region(side="bottom")
+    assert placement.render() == {"name": "Fragment", "props": [], "children": []}
+    ((priority, wrap),) = _app_wraps(placement)
+    assert (priority, type(wrap), [type(child) for child in wrap.children]) == (
+        13,
+        AppToastRegion,
+        [ToastRegion],
+    )
+    assert AppToastRegion._app_wrap_yields_to is None
+
+
+def test_toast_asks_for_the_region_of_the_app(ui_plugin: UIPlugin):
+    """A toast wraps the app in a region of its own, which gives way to a placed one.
+
+    It sits at the top end of the viewport: ``rx.toast`` shows its toasts at
+    the bottom end.
+    """
+    button = rx.ui.button("Save", on_click=rx.ui.toast("Saved"))
+    ((priority, wrap),) = [
+        (priority, wrap)
+        for priority, wrap in _app_wraps(button)
+        if isinstance(wrap, AppToastRegion)
+    ]
+    (region,) = wrap.children
+    assert isinstance(region, Component)
+    assert (priority, type(wrap), wrap._app_wrap_yields_to) == (
+        12,
+        DefaultToastRegion,
+        (13, "Fragment"),
+    )
+    # The region an app places without props, which renders the default toast.
+    default = rx.ui.toast.region()
+    assert region.render() == _placed(default).render()
+    props = region.render()["props"]
+    assert (props[0], props[-2:]) == ('align:"end"', [REGION, 'side:"top"'])
+
+
 def test_toast_region_renders_its_children_for_each_toast(ui_plugin: UIPlugin):
     """The region renders its children as UI SDK's function of a toast, with its props.
 
     Where the region is, ``side`` and ``align``, is said to UI SDK, which says
     it back on the element for the style table.
     """
-    component = rx.ui.toast.region(
-        rx.ui.toast.item(
-            rx.ui.toast.title(),
-            rx.ui.toast.description(),
-            rx.ui.toast.action(dismiss=False, variant="soft"),
-            rx.ui.toast.close("Dismiss"),
-            color_scheme="ruby",
-        ),
-        side="top",
-        align="start",
-        max_visible=4,
-        expanded=True,
-        shortcut="alt+t",
-        pending_announcement="Working",
-        aria_label="Alerts",
-        id="alerts",
+    component = _placed(
+        rx.ui.toast.region(
+            rx.ui.toast.item(
+                rx.ui.toast.title(),
+                rx.ui.toast.description(),
+                rx.ui.toast.action(dismiss=False, variant="soft"),
+                rx.ui.toast.close("Dismiss"),
+                color_scheme="ruby",
+            ),
+            side="top",
+            align="start",
+            max_visible=4,
+            expanded=True,
+            shortcut="alt+t",
+            pending_announcement="Working",
+            aria_label="Alerts",
+            id="alerts",
+        )
     )
     assert component.render() == {
         "name": "UISDKToastRegion",
@@ -103,20 +186,25 @@ def test_toast_region_renders_its_children_for_each_toast(ui_plugin: UIPlugin):
 
 def test_toast_region_takes_a_function_of_the_toast(ui_plugin: UIPlugin):
     """A function child is given the toast's data, for what UI SDK's parts do not show."""
-    component = rx.ui.toast.region(
-        lambda toast: rx.ui.toast.item(
-            rx.ui.toast.title(toast.data.to(dict).name.to(str))
+    component = _placed(
+        rx.ui.toast.region(
+            lambda toast: rx.ui.toast.item(
+                rx.ui.toast.title(toast.data.to(dict).name.to(str))
+            )
         )
     )
+    # Given no edge or place, it is at the top end.
     assert component.render() == {
         "name": "UISDKToastRegion",
         "props": [
+            'align:"end"',
             (
                 "children:((toast) => ((jsx(UISDKToast, ({className:sx_20a7cf6cb0_c}), "
                 "(jsx(UISDKToastTitle, ({className:sx_07b55f3834_c}), "
                 'toast?.["data"]?.["name"]))))))'
             ),
             REGION,
+            'side:"top"',
         ],
         "children": [],
     }
@@ -236,7 +324,7 @@ def test_toast_styles_lay_out_the_stack(
     ui_plugin: UIPlugin, declared_styles: Callable[[Any], list[dict[str, Any]]]
 ):
     """The region sits at its edge, and each toast takes its place from UI SDK's measures."""
-    region = rx.ui.toast.region(rx.ui.toast.item("x"))
+    region = _placed(rx.ui.toast.region(rx.ui.toast.item("x")))
     item = rx.ui.toast.item("x")
     (region_style,) = declared_styles(region)
     (item_style,) = declared_styles(item)
@@ -273,7 +361,7 @@ def test_toast_styles_lay_out_the_stack(
 
 def test_toast_region_hands_the_toaster_to_events(ui_plugin: UIPlugin):
     """The region leaves UI SDK's ``toast`` where an event finds it, and imports its parts."""
-    component = rx.ui.toast.region(rx.ui.toast.item(rx.ui.toast.title()))
+    component = _placed(rx.ui.toast.region(rx.ui.toast.item(rx.ui.toast.title())))
     assert [str(hook) for hook in component._get_all_hooks()] == [
         'refs["__ui_sdk_toast"] = toast;'
     ]

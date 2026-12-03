@@ -15,13 +15,13 @@ import reflex as rx
 
 `rx.ui.toast` shows short messages at an edge of the viewport. It renders the parts of a UI SDK toast, whose styles are compiled at build time: UI SDK keeps the queue, announces each toast to screen readers once, times it out, pauses the timers under the pointer, the focus or a hidden page, stacks the toasts and expands them on hover, dismisses one on a swipe or Escape, and moves the focus to the newest one on F6. [rx.ui](/rx-ui/overview/) covers installing the package.
 
-Place `rx.ui.toast.region()` once on the page, then show a toast from any event handler with `rx.ui.toast("Saved")`, as with `rx.toast`.
+Show a toast from any event handler with `rx.ui.toast("Saved")`. The app is given a region for its toasts as soon as it shows one, which wraps every page, so a toast shows wherever the browser is, even from a backend handler; `rx.ui.toast.region(...)` configures that region.
 
 ## Parts
 
 | Part | Renders | Does |
 | --- | --- | --- |
-| `rx.ui.toast.region` (`root`) | a `section` in the top layer | Shows the toasts, and renders its children for each one. |
+| `rx.ui.toast.region` (`root`) | a `section` in the top layer, around every page | Configures the app's region, which shows the toasts and renders its children for each one. It renders nothing where it is placed. |
 | `rx.ui.toast.item` | an `li` | One toast. |
 | `rx.ui.toast.title` | a `div` | The toast's title, unless it is given children. |
 | `rx.ui.toast.description` | a `div` | The toast's description, unless it is given children. |
@@ -36,7 +36,6 @@ rx.ui.flex(
         "Create event",
         on_click=rx.ui.toast("Event created", description="Friday at 10:00 AM"),
     ),
-    rx.ui.toast.region(),
 )
 ```
 
@@ -97,9 +96,21 @@ def ui_toast_actions():
     )
 ```
 
+## One Region for the App
+
+UI SDK keeps one queue of toasts, so an app has one region. `rx.ui.toast.region(...)` placed on a page, such as in a layout every page shares, gives that region its props and children for the whole app: it renders nothing where it is placed. Place it once: where pages place it with different props, one of them configures the app. An app that shows a toast from a page and places no region gets one with the default props. Only a toast an event of a page shows asks for it: an app whose toasts all come from backend handlers places `rx.ui.toast.region()` on a page.
+
+## Beside rx.toast
+
+`rx.toast` shows its toasts with sonner, at the bottom right of the viewport by default, where Reflex's connection toaster also says the backend is unreachable; Reflex shows a backend error at the top center. The rx.ui region sits at the top end unless it is given a `side` or an `align`, apart from both. Next to `rx.toast`:
+
+- There is no `rx.ui.toast.provider`: `rx.ui.toast.region(...)` configures the region, which the app gets on its own.
+- `position="bottom-right"` is `side="bottom", align="end"`, where `align` follows the writing direction.
+- The options are UI SDK's (`type`, `duration`, `priority`, `dismissible`, `action`, `cancel`, `data`, `on_dismiss`), not sonner's: a toast's look comes from the region's children, not from per-toast `style` or `class_name`.
+
 ## Position and Stacking
 
-The region's `side` is `"top"` or `"bottom"` and its `align` `"start"`, `"center"` or `"end"`, which follow the writing direction. `max_visible` toasts show at once, three by default; `expanded` keeps the stack open. `shortcut` is the key that moves the focus into the region, `"F6"` by default, and `None` turns it off.
+The region's `side` is `"top"` (the default) or `"bottom"` and its `align` `"start"`, `"center"` or `"end"` (the default), which follow the writing direction. `max_visible` toasts show at once, three by default; `expanded` keeps the stack open. `shortcut` is the key that moves the focus into the region, `"F6"` by default, and `None` turns it off.
 
 ```python
 rx.ui.toast.region(side="top", align="center", max_visible=4, shortcut="alt+t")

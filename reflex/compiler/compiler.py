@@ -1478,6 +1478,11 @@ def _resolve_app_wrap_components(
 
     surface_var_app_wraps(list(app_wrappers.values()))
 
+    # A wrap that stands in for another one gives way to it.
+    for key, wrapper in tuple(app_wrappers.items()):
+        if wrapper._app_wrap_yields_to in app_wrappers:
+            del app_wrappers[key]
+
     # Decided last: only now is every toast call in the frontend accounted for.
     if (toaster := _resolve_toaster(app, app_wrappers)) is not None:
         app_wrappers[44, "ToasterProvider"] = toaster
