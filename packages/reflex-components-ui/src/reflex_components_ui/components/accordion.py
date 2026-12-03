@@ -19,6 +19,7 @@ from reflex_components_lucide.icon import Icon
 from reflex_components_ui.base import own_scope, scope_ids
 from reflex_components_ui.components._group import choose, descendants, literal
 from reflex_components_ui.components._sdk import SDKPart, entry
+from reflex_components_ui.event import with_details
 from reflex_components_ui.props import style_before
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.accordion import (
@@ -112,6 +113,12 @@ def on_value_change_handler(value: Var[str | list[str]]) -> tuple[Var[str | list
 class AccordionRoot(AccordionComponent):
     """An accordion component."""
 
+    _controlled: ClassVar[tuple[str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+    )
+
     tag = "Accordion"
 
     styles: ClassVar[ComponentStyles] = ACCORDION
@@ -154,7 +161,7 @@ class AccordionRoot(AccordionComponent):
 
     _valid_children: ClassVar[list[str]] = ["AccordionItem"]
 
-    on_value_change: EventHandler[on_value_change_handler] = field(
+    on_value_change: EventHandler[with_details(on_value_change_handler)] = field(
         doc="Fired when the opened the accordions changes."
     )
 
@@ -296,11 +303,13 @@ def _said(handler: Var, multiple: Var | bool) -> Var:
     """
     if multiple is True:
         return handler
-    first = f'({handler!s})(value[0] ?? "")'
+    first = f'({handler!s})(value[0] ?? "", details)'
     if multiple is False:
-        return Var(f"((value) => {first})", _var_data=handler._get_all_var_data())
+        return Var(
+            f"((value, details) => {first})", _var_data=handler._get_all_var_data()
+        )
     return Var(
-        f"((value) => ({multiple!s}) ? ({handler!s})(value) : {first})",
+        f"((value, details) => ({multiple!s}) ? ({handler!s})(value, details) : {first})",
         _var_data=VarData.merge(
             handler._get_all_var_data(), multiple._get_all_var_data()
         ),

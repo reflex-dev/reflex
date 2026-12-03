@@ -21,6 +21,7 @@ from reflex_components_core.core.foreach import foreach
 
 from reflex_components_ui.base import Part
 from reflex_components_ui.components._sdk import SDKPart, entry
+from reflex_components_ui.event import with_details
 from reflex_components_ui.props import style_before
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.slider import SLIDER
@@ -54,6 +55,12 @@ def int_values_event(value: Var[list[int]]) -> tuple[Var[list[int]]]:
 
 
 on_value_event_spec = (float_values_event, int_values_event)
+
+# The same, with the details of the change after the values.
+_on_value_change_spec = (
+    with_details(float_values_event),
+    with_details(int_values_event),
+)
 
 
 def _label(index: int, count: int) -> dict[str, Any]:
@@ -113,6 +120,12 @@ class _SliderPart(SDKPart, Part):
 class Slider(SDKPart):
     """Provides user selection from a range of values."""
 
+    _controlled: ClassVar[tuple[str, str, str] | None] = (
+        "value",
+        "value",
+        "onValueChange",
+    )
+
     # A form finds the name this submits under, for a handler that types it.
     _is_form_control: ClassVar[bool] = True
 
@@ -170,11 +183,11 @@ class Slider(SDKPart):
         doc="The orientation of the slider."
     )
 
-    on_change: EventHandler[on_value_event_spec] = field(
+    on_change: EventHandler[_on_value_change_spec] = field(
         doc="Fired when the value of the slider changes."
     )
 
-    on_value_commit: EventHandler[on_value_event_spec] = field(
+    on_value_commit: EventHandler[_on_value_change_spec] = field(
         doc="Fired when a thumb is released after being dragged."
     )
 

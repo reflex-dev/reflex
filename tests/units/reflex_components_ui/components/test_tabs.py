@@ -50,7 +50,7 @@ def _trigger(text: str, class_name: str, *props: str) -> dict[str, Any]:
             },
             {
                 "name": '"span"',
-                "props": ["className:sx_09d7e7be39_c"],
+                "props": ['"aria-hidden":true', "className:sx_09d7e7be39_c"],
                 "children": [{"contents": f'"{text}"'}],
             },
         ],
@@ -161,11 +161,14 @@ def test_tabs_bound_to_state(ui_plugin: UIPlugin):
     )
     assert component.render()["props"] == [
         (
-            "onValueChange:((_ev_0) => (addEvents([(ReflexEvent("
+            "onValueChange:((_ev_0, _ev_1) => (addEvents([(ReflexEvent("
             '"reflex___state____state.tests___units___reflex_components_ui___'
             'components___test_tabs____tabs_state.set_tab", ({ ["tab"] : _ev_0 }), '
-            "({  })))], [_ev_0], ({  }))))"
+            "({  })))], [_ev_0, _ev_1], ({  }))))"
         ),
+        "rxAs:UISDKTabs",
+        'rxChange:"onValueChange"',
+        'rxValue:"value"',
         (
             "value:reflex___state____state__tests___units___reflex_components_ui___"
             "components___test_tabs____tabs_state.tab_rx_state_"
