@@ -152,11 +152,17 @@ config = rx.Config(
 
 ### UploadPlugin
 
-The `UploadPlugin` serves the file upload endpoint, `/_upload`, which receives the files `rx.upload_files` sends and serves the files saved in `rx.get_upload_dir()`.
+The `UploadPlugin` serves the upload endpoint, `/_upload`. The endpoint receives the files that `rx.upload_files` sends, and serves the files saved in `rx.get_upload_dir()`.
 
-An app that lists it in neither `plugins` nor `disable_plugins` gets it implicitly, and serves `/_upload` when the app uses uploads: when importing the app and building its frontend creates an `rx.upload` or calls `rx.get_upload_dir` or `rx.get_upload_url`. A call made later, from an event handler, does not count. A production backend that starts without building the frontend also goes by the uploads an earlier start found. Only a compile of the frontend, which builds everything, can tell that the app has stopped using uploads.
+| Config | `/_upload` | `rx.upload`, `rx.get_upload_url` |
+| --- | --- | --- |
+| Neither `plugins` nor `disable_plugins` (default) | Served when the app uses uploads | Work |
+| `plugins=[rx.plugins.UploadPlugin()]` | Always served | Work |
+| `disable_plugins=[rx.plugins.UploadPlugin]` | Never served, even when `plugins` also lists it | Raise a `ConfigError` |
 
-Add it to `plugins` to serve `/_upload` whether or not the app does, for example when the app sends `rx.upload_files` from a component of its own rather than `rx.upload`:
+By default, the app uses uploads if it creates an `rx.upload` or calls `rx.get_upload_dir` or `rx.get_upload_url` when it is built. A call from an event handler does not count.
+
+Add the plugin to `plugins` when the app sends `rx.upload_files` from a component of its own and does none of these. Otherwise each upload fails with the message `The server rejected the upload (404): Not Found`:
 
 ```python
 import reflex as rx
@@ -169,7 +175,7 @@ config = rx.Config(
 )
 ```
 
-Add it to `disable_plugins` to never serve `/_upload`, for an app that stores files elsewhere and wants no route that accepts them. `rx.upload` and `rx.get_upload_url` then raise a `ConfigError` where they are called, rather than building pages that send files to, or link to, an endpoint that is not there. `rx.get_upload_dir()` still returns the directory:
+Add the plugin to `disable_plugins` when the app stores files elsewhere and must not accept files through the backend:
 
 ```python
 import reflex as rx
@@ -179,6 +185,14 @@ config = rx.Config(
     disable_plugins=[rx.plugins.UploadPlugin],
 )
 ```
+
+With the plugin disabled:
+
+- `rx.upload` and `rx.get_upload_url` raise a `ConfigError` where the app calls them. For `rx.upload`, the message is: `rx.upload needs the upload endpoint, /_upload, but UploadPlugin is in disable_plugins. Remove the rx.upload call, or remove UploadPlugin from disable_plugins.`
+- `rx.upload_files` on a component of your own does not raise. Each upload fails with the same message.
+- `rx.get_upload_dir()` still returns the directory.
+
+After you remove uploads from an app, run `reflex run`, `reflex compile` or `reflex export` once, so that the backend stops serving `/_upload`. `reflex export --backend-only` does not compile, so it keeps the previous setting.
 
 ## Plugin Management
 
@@ -250,7 +264,14 @@ class Plugin:
         pass
 ```
 
-A production backend can start without building the frontend: it replays only the pages an earlier compile recorded as defining state. A plugin that learns something by building the frontend records it in `post_frontend_compile`, which receives the `app` and runs once a compile has built every page, the app root with its wraps, and the initial state (never on a dry run), then reads it back in `post_compile`. `UploadPlugin` works this way: `post_frontend_compile` records whether the frontend used uploads, and `post_compile` also records any uploads a backend start sees, then serves `/_upload` when either record says the app uses them.
+`post_frontend_compile` and `post_compile` run at different times:
+
+| Hook | Runs |
+| --- | --- |
+| `post_frontend_compile(app=...)` | Once a compile has written the whole frontend: every page, the app wraps and the initial state. It does not run on a dry run (`reflex compile --dry`), or on a backend start that skips the frontend compile. |
+| `post_compile(app=...)` | On every backend start. |
+
+A production backend start skips the frontend compile, and may evaluate only the pages that use state. To keep something that only the full compile can see, save it in `post_frontend_compile` and read it in `post_compile`.
 
 ### Creating Custom Plugins
 
