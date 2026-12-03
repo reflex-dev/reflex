@@ -23,6 +23,7 @@ from reflex_base.vars.object import ObjectVar
 from reflex_components_core.base.fragment import Fragment
 from reflex_components_core.core.cond import cond
 
+from reflex_components_ui._ui_sdk_parts import DatePickerVars
 from reflex_components_ui.base import Part, UIComponent
 from reflex_components_ui.components._group import literal
 from reflex_components_ui.components._sdk import (
@@ -487,6 +488,9 @@ class DatePickerPresets(Part):
 
 class DatePicker(ComponentNamespace):
     """The parts of a date picker, and the date picker of one call."""
+
+    # The CSS variables UI SDK sets on the parts, as values of a style.
+    vars = DatePickerVars
 
     root = staticmethod(DatePickerRoot.create)
     field = staticmethod(DatePickerField.create)

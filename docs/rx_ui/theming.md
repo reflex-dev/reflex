@@ -40,6 +40,8 @@ config = rx.Config(
 | `appearance` | `"inherit"`, `"light"`, `"dark"` | `"inherit"`: the color mode of the app |
 | `panel_background` | `"solid"`, `"translucent"` | `"translucent"` |
 | `has_background` | `True`, `False` | `True` |
+| `look` | `"radix"`, `"ui-sdk"`, `"none"`: see [Looks](#looks) | `"radix"` |
+| `slots` | the style of each [slot](/docs/rx-ui/styling/#slots) on every page | `{}` |
 
 The options are typed as `Literal`s, so a type checker catches a value an
 option does not take. At runtime the app stops where `rxconfig.py` is loaded:

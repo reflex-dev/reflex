@@ -15,6 +15,7 @@ from reflex_base.event import EventHandler, no_args_event_spec, passthrough_even
 from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 
+from reflex_components_ui._ui_sdk_parts import MenuVars
 from reflex_components_ui.components._menu import (
     LIBRARY,
     MenuCheckboxItem,
@@ -415,6 +416,9 @@ class ContextMenuRadioItem(HighLevelRadioGroup):
 
 class ContextMenu(ComponentNamespace):
     """Menu representing a set of actions, displayed at the origin of a pointer right-click or long-press."""
+
+    # The CSS variables UI SDK sets on the parts, as values of a style.
+    vars = MenuVars
 
     root = staticmethod(ContextMenuRoot.create)
     trigger = staticmethod(ContextMenuTrigger.create)

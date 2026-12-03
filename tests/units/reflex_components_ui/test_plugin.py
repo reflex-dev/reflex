@@ -133,7 +133,7 @@ def test_plugin_has_a_theme():
     assert repr(UIPlugin()) == (
         "UIPlugin(theme=Theme(accent_color='blue', gray_color='auto', "
         "radius='medium', scaling='100%', appearance='inherit', "
-        "panel_background='translucent', has_background=True, look='radix'), agent=False)"
+        "panel_background='translucent', has_background=True, look='radix', slots={}), agent=False)"
     )
 
 

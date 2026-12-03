@@ -31,6 +31,18 @@ def LooksApp(look: str):
                 id="view",
             ),
             rx.ui.badge("New", id="new"),
+            rx.ui.card("Plan", id="plan"),
+            rx.ui.box(
+                rx.ui.button("Saved", id="saved", disabled=True),
+                slots={
+                    "button": {
+                        "background_color": {
+                            "default": "rgb(1, 2, 3)",
+                            "[data-disabled]": "rgb(4, 5, 6)",
+                        }
+                    }
+                },
+            ),
             rx.el.span("ready", id="ready"),
         )
 
@@ -39,7 +51,13 @@ def LooksApp(look: str):
 
     config = rx.config.get_config()
     config.plugins = [
-        rx.plugins.UIPlugin(theme=rx.ui.Theme(look=look, accent_color="indigo"))  # pyright: ignore[reportArgumentType]
+        rx.plugins.UIPlugin(  # pyright: ignore[reportPrivateImportUsage]
+            theme=rx.ui.Theme(
+                look=look,  # pyright: ignore[reportArgumentType]
+                accent_color="indigo",
+                slots={"card": {"padding_left": "21px"}},
+            )
+        )
     ]
 
 
@@ -151,3 +169,31 @@ def test_no_look_leaves_the_components_to_the_app(no_look_app: AppHarness, page:
         page.locator(f"#{id_}").get_attribute("data-slot") for id_ in ("save", "new")
     ] == ["button", "badge"]
     assert page.evaluate(NAMES_A_SCALE) is False
+
+
+def _assert_slots_styled(harness: AppHarness, page: Page):
+    """Check that the slots of the app's theme and of a box style the elements of the page.
+
+    Args:
+        harness: The running app.
+        page: The browser page.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url)
+    expect(page.locator("#ready")).to_have_text("ready")
+    styles = page.evaluate(LOOK, ["#plan", "#saved"])
+    assert (styles["#plan"][3], styles["#saved"][0]) == ("21px", "rgb(4, 5, 6)")
+
+
+def test_slots_style_the_elements_of_a_page_under_ui_sdks_look(
+    ui_sdk_app: AppHarness, page: Page
+):
+    """The theme of the app styles every card over UI SDK's look, and a box the buttons inside it, in the state each is in."""
+    _assert_slots_styled(ui_sdk_app, page)
+
+
+def test_slots_style_the_elements_of_a_page_under_no_look(
+    no_look_app: AppHarness, page: Page
+):
+    """The same styles, with no look under them."""
+    _assert_slots_styled(no_look_app, page)

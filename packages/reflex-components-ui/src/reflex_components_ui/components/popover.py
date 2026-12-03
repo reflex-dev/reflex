@@ -15,6 +15,7 @@ from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.el import elements
 
+from reflex_components_ui._ui_sdk_parts import PopoverVars
 from reflex_components_ui.components._sdk import (
     PlacedContent,
     PopupRootPart,
@@ -163,6 +164,9 @@ class PopoverClose(SDKPart):
 
 class Popover(ComponentNamespace):
     """Floating element for displaying rich content, triggered by a button."""
+
+    # The CSS variables UI SDK sets on the parts, as values of a style.
+    vars = PopoverVars
 
     root = staticmethod(PopoverRoot.create)
     trigger = staticmethod(PopoverTrigger.create)

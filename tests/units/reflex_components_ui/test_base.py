@@ -15,6 +15,7 @@ from reflex_base.registry import RegistrationContext
 from reflex_base.utils.exceptions import ConfigError
 from reflex_base.utils.serializers import serialize
 from reflex_base.vars.base import LiteralVar, Var
+from reflex_components_core.base.bare import Bare
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_ui import tokens
 from reflex_components_ui.base import Part, UIComponent
@@ -1514,3 +1515,174 @@ def test_under_no_look_an_input_bound_to_state_has_no_class(
         "spellCheck",
         "value",
     ]
+
+
+class SlotState(rx.State):
+    """What a list of styled elements is rendered from."""
+
+    labels: rx.Field[list[str]] = rx.field(["a", "b"])
+
+
+def _styled(component: Component) -> list[Any]:
+    """Get the merged styles of each rx.ui element inside a component.
+
+    Args:
+        component: The component.
+
+    Returns:
+        The styles of each element with a slot, by the slot, in the order of the tree.
+    """
+    found = []
+    stack: list[Any] = [component]
+    while stack:
+        current = stack.pop(0)
+        slot = getattr(current, "_slot_key", None)
+        if slot is not None:
+            found.append((slot, current._element_styles()))
+        stack[:0] = [*current.children, *current._get_components_in_props()]
+        if isinstance(current, Bare):
+            stack[:0] = list(current._contents_components())
+    return found
+
+
+def test_slots_style_an_element_over_its_look_and_the_app_under_its_own_style(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The app's theme, then each element around, the nearest last, then the element's own style."""
+    app: Any = {"color": "red", "padding": "1px", "margin": "1px", "gap": "1px"}
+    outer: Any = {"padding": "2px", "margin": "2px", "gap": "2px"}
+    inner: Any = {"margin": "3px", "gap": "3px"}
+    own: Any = {"gap": "4px"}
+    # Each style given to the element itself, in the same order.
+    expected = _styled(
+        rx.ui.theme(rx.ui.box(rx.ui.button("Save", style=[app, outer, inner, own])))
+    )
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(slots={"button": app}))]
+    )
+    page = rx.ui.theme(
+        rx.ui.box(rx.ui.button("Save", style=own), slots={"button": inner}),
+        slots={"button": outer, "badge": {"color": "blue"}},
+    )
+    assert _styled(page) == expected
+
+
+def test_slots_reach_an_element_under_a_condition_in_a_list_and_in_a_var():
+    """What is rendered under rx.cond, once per item of rx.foreach, or in the contents of a Var is styled as a child is."""
+    style: Any = {"color": {"default": "blue", "[data-disabled]": "gray"}}
+    page = rx.ui.box(
+        rx.cond(SlotState.labels, rx.ui.badge("some"), rx.ui.badge("none")),
+        rx.foreach(SlotState.labels, lambda label: rx.ui.badge(label)),
+        slots={"badge": style},
+    )
+    styled = [merged for slot, merged in _styled(page) if slot == "badge"]
+    assert styled == [_styled(rx.ui.badge("b", style=style))[0][1]] * 3
+
+
+def test_slots_style_the_parts_of_a_component_by_the_slot_of_each():
+    """A part's slot is its component's, then its name: the thumb of a slider is `slider-thumb`."""
+    page = rx.ui.box(
+        rx.ui.slider(default_value=[3]),
+        slots={"slider-thumb": {"opacity": "0.3"}, "slider": {"opacity": "0.5"}},
+    )
+    opacities = {
+        slot: merged.style.style.get("opacity")
+        for slot, merged in _styled(page)
+        if slot.startswith("slider")
+    }
+    assert opacities == {
+        "slider": "0.5",
+        "slider-control": None,
+        "slider-track": None,
+        "slider-range": None,
+        "slider-thumbs": None,
+        "slider-thumb": "0.3",
+    }
+
+
+def test_a_part_of_ui_sdk_has_the_slot_ui_sdk_renders():
+    """The slot of a part UI SDK renders is its `data-slot`; another element's is the name an app creates it by."""
+    assert [
+        getattr(component, "_slot_key", None)
+        for component in (
+            rx.ui.tabs.trigger("One", value="one"),
+            rx.ui.select.item("One", value="one"),
+            rx.ui.popover.content(),
+            rx.ui.button(),
+            rx.ui.data_list.item(),
+        )
+    ] == ["tabs-tab", "select-item", "popover-content", "button", "data-list-item"]
+
+
+@pytest.mark.parametrize(
+    ("slots", "message"),
+    [
+        (
+            [{"color": "red"}],
+            (
+                "rx.ui.box: slots must be a dict from the slot of an element "
+                "to its style, not list."
+            ),
+        ),
+        (
+            {"btn": {"color": "red"}},
+            'rx.ui.box: no element has the slot "btn". Did you mean "button"?',
+        ),
+        (
+            {"button": "red"},
+            (
+                'rx.ui.box: the style of the slot "button" must be a dict of '
+                "styles, not str."
+            ),
+        ),
+        (
+            {"button": {"colr": "red"}},
+            (
+                'rx.ui.box: the slot "button": unknown CSS property "colr". '
+                'Did you mean "color"?'
+            ),
+        ),
+    ],
+)
+def test_slots_are_checked_where_they_are_given(slots: Any, message: str):
+    with pytest.raises(StyleError) as error:
+        rx.ui.box(slots=slots)
+    assert str(error.value) == message
+
+
+def test_the_slots_of_the_app_are_checked_when_a_component_reads_them(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The theme is created with the configuration, before rx.ui's components are imported.
+
+    A slot named as an app creates the element, when that is not its slot, is
+    answered with the slot.
+    """
+    monkeypatch.setattr(
+        get_config(),
+        "plugins",
+        [UIPlugin(theme=rx.ui.Theme(slots={"tabs-trigger": {"color": "red"}}))],
+    )
+    with pytest.raises(StyleError) as error:
+        rx.ui.button()
+    assert str(error.value) == (
+        'rx.ui.Theme: no element has the slot "tabs-trigger". '
+        'rx.ui.tabs.trigger has the slot "tabs-tab".'
+    )
+
+
+def test_a_namespace_of_ui_sdk_names_the_css_variables_of_its_parts():
+    """A variable UI SDK sets, such as the width of a popover's anchor, is a value of a style."""
+    assert (
+        rx.ui.popover.vars.anchor_width,
+        rx.ui.select.vars.available_height,
+        rx.ui.tabs.vars.active_tab_width,
+        rx.ui.dropdown_menu.vars.transform_origin,
+    ) == (
+        "var(--anchor-width)",
+        "var(--available-height)",
+        "var(--active-tab-width)",
+        "var(--transform-origin)",
+    )
+    content = rx.ui.popover.content(min_width=rx.ui.popover.vars.anchor_width)
+    assert _styled(content)[0][1].style.style["minWidth"] == "var(--anchor-width)"
