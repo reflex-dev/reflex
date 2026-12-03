@@ -213,3 +213,25 @@ def test_collapsible_refuses_a_size_it_does_not_have(ui_plugin: UIPlugin):
     assert str(error.value) == (
         'rx.ui.collapsible.root: unknown size "4". The values are "1", "2", "3".'
     )
+
+
+def test_collapsible_hands_its_parts_only_what_they_read(ui_plugin: UIPlugin):
+    """A part takes from its root only the props its style table reads: the variant.
+
+    The size reaches the parts through custom properties of the root, so a
+    root given a size alone hands them nothing, and they keep their styles.
+    """
+    sized = rx.ui.collapsible.root(
+        rx.ui.collapsible.trigger("Order"), rx.ui.collapsible.panel("x"), size="1"
+    )
+    styled = rx.ui.collapsible.root(
+        rx.ui.collapsible.trigger("Order"),
+        rx.ui.collapsible.panel("x"),
+        size="1",
+        variant="surface",
+    )
+    assert [part._handed for part in sized.children] == [{}, {}]  # pyright: ignore[reportAttributeAccessIssue]
+    assert [str(part._handed["variant"]) for part in styled.children] == [  # pyright: ignore[reportAttributeAccessIssue]
+        '"surface"',
+        '"surface"',
+    ]

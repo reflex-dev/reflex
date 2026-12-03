@@ -8,7 +8,8 @@ them the props they read as private variants of their style tables, such as
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+import functools
+from collections.abc import Iterator
 from typing import Any, ClassVar
 
 from reflex_base.vars.base import Var
@@ -17,25 +18,18 @@ from reflex_components_ui.components._group import descendants
 from reflex_components_ui.components._sdk import SDKPart
 
 
-def _private_variants(styles: Mapping[str, Any]) -> set[str]:
-    """Find the private variants a style table reads, its parts' included.
-
-    Args:
-        styles: The style table.
-
-    Returns:
-        The names that start with an underscore.
-    """
-    names = {name for name in styles.get("variants", ()) if name.startswith("_")}
-    for compound in styles.get("compound", ()):
-        names.update(name for name in compound["props"] if name.startswith("_"))
-    for part in styles.get("parts", {}).values():
-        names |= _private_variants(part)
-    return names
-
-
 class HandedPart(SDKPart):
     """A part whose style table reads what its root hands it, as ``_<prop>``."""
+
+    @classmethod
+    @functools.cache
+    def _private_variants(cls) -> frozenset[str]:
+        """Find the private variants the style table reads, its parts' included.
+
+        Returns:
+            The names, which start with an underscore.
+        """
+        return frozenset(name for name in cls._style_props()[1] if name.startswith("_"))
 
     def _post_init(self, *args, **kwargs):
         """Initialize the part, as one outside its root.
@@ -47,7 +41,7 @@ class HandedPart(SDKPart):
         # What the root hands the part, by the name of the prop of the root,
         # and the private variants of its table, left out until it does.
         self._handed: dict[str, Any] = {}
-        for name in _private_variants(type(self).styles):
+        for name in self._private_variants():
             setattr(self, name, None)
         super()._post_init(*args, **kwargs)
 
@@ -57,8 +51,14 @@ class HandedPart(SDKPart):
         Args:
             handed: Each prop of the root, by its name, that it was given.
         """
-        self._handed = handed
-        for name, value in handed.items():
+        read = self._private_variants()
+        self._handed = {
+            name: value for name, value in handed.items() if f"_{name}" in read
+        }
+        if not self._handed:
+            # Nothing the table reads: the styles merged at creation stand.
+            return
+        for name, value in self._handed.items():
             setattr(self, f"_{name}", value)
         self._merge_styles()  # pyright: ignore[reportAttributeAccessIssue]
 
