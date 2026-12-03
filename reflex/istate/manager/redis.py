@@ -413,31 +413,22 @@ class StateManagerRedis(StateManager):
             )
         return required_state_classes
 
-    def _get_populated_states(
-        self,
-        target_state: BaseState,
-        populated_states: dict[str, BaseState] | None = None,
-    ) -> dict[str, BaseState]:
-        """Recursively determine which states from target_state are already fetched.
+    @staticmethod
+    def _get_populated_states(target_state: BaseState) -> dict[str, BaseState]:
+        """Collect the already-loaded states by walking down from the root.
 
         Args:
-            target_state: The state to check for populated states.
-            populated_states: Recursive argument tracking states seen in previous calls.
+            target_state: A state in the tree.
 
         Returns:
             A dictionary of state full name to state instance.
         """
-        if populated_states is None:
-            populated_states = {}
-        if target_state.get_full_name() in populated_states:
-            return populated_states
-        populated_states[target_state.get_full_name()] = target_state
-        for substate in target_state.substates.values():
-            self._get_populated_states(substate, populated_states=populated_states)
-        if target_state.parent_state is not None:
-            self._get_populated_states(
-                target_state.parent_state, populated_states=populated_states
-            )
+        populated_states = {}
+        stack = [target_state._get_root_state()]
+        while stack:
+            state = stack.pop()
+            populated_states[type(state).get_full_name()] = state
+            stack.extend(state.substates.values())
         return populated_states
 
     def _drop_stale_cached_vars(self, token: BaseStateToken, state: BaseState) -> None:
@@ -592,12 +583,10 @@ class StateManagerRedis(StateManager):
             if (existing := flat_state_tree.get(state_full_name)) is not None:
                 # Keep the instance and its links, replacing only its values and
                 # the bookkeeping that belongs to the previous lock.
-                vars(existing).clear()
-                vars(existing).update(vars(state))
-                existing.dirty_vars.clear()
-                existing.dirty_substates.clear()
-                existing._was_touched = False
-                existing._mutations = 0
+                substates = existing.substates
+                existing._init_bookkeeping(existing.parent_state)
+                object.__setattr__(existing, "substates", substates)
+                object.__setattr__(existing, "__dict__", vars(state))
                 continue
             flat_state_tree[state_full_name] = state
             if state.get_parent_state() is not None:
@@ -634,12 +623,14 @@ class StateManagerRedis(StateManager):
 
         tree_key = (token.cache_key, token.cls.get_root_state())
         async with self._state_load_lock(token.lock_key):
+            existing = self._state_trees.get(tree_key)
             root = await self._load_state_tree(
                 token,
-                for_state_instance=self._state_trees.get(tree_key),
+                for_state_instance=existing,
                 lock_id=lock_id,
             )
-            self._state_trees[tree_key] = root
+            if existing is None:
+                self._state_trees[tree_key] = root
         return cast(TOKEN_TYPE, root)
 
     @override

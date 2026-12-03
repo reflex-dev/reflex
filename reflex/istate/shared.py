@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncIterator
-from dataclasses import MISSING
+from dataclasses import MISSING, dataclass, field
 from typing import TYPE_CHECKING, Self, TypeVar
 
 from reflex_base.constants import ROUTER_DATA, ROUTER_VARS
@@ -138,6 +138,14 @@ async def _patch_state(
         )
 
 
+@dataclass(slots=True)
+class _HeldLinkedTree:
+    """The locked root and the states patched into a client's tree."""
+
+    root: BaseState
+    patched: dict[type[BaseState], BaseState] = field(default_factory=dict)
+
+
 class SharedStateBaseInternal(State):
     """The private base state for all shared states."""
 
@@ -150,7 +158,7 @@ class SharedStateBaseInternal(State):
     )
     if TYPE_CHECKING:
         _exit_stack: contextlib.AsyncExitStack | None
-        _held_locks: dict[str, dict[type[BaseState], BaseState]] | None
+        _held_locks: dict[str, _HeldLinkedTree] | None
         _held_locks_lock: asyncio.Lock
         # The dirty vars of the last event, applied to linked clients; None
         # outside of shared states.
@@ -334,22 +342,18 @@ class SharedStateBaseInternal(State):
         from reflex.istate.manager import get_state_manager
 
         holder = self._linked_locks_holder()
-        if holder._exit_stack is None or holder._held_locks is None:
+        if holder._exit_stack is None or (held_locks := holder._held_locks) is None:
             msg = "Cannot link shared state outside of _modify_linked_states context."
             raise ReflexRuntimeError(msg)
 
-        linked_root_state = None
-
-        # Get the newly linked state and update pointers/delta for subsequent events.
-        if token not in holder._held_locks:
+        if (held_tree := held_locks.get(token)) is None:
             async with holder._held_locks_lock:
-                if token not in holder._held_locks:
+                if (held_tree := held_locks.get(token)) is None:
                     linked_root_state = await holder._exit_stack.enter_async_context(
                         get_state_manager().modify_state(
                             BaseStateToken(ident=token, cls=type(self))
                         )
                     )
-                    holder._held_locks.setdefault(token, {})
                     # Set client_token on the linked root so that subsequent get_state
                     # calls when directly modifying a linked token will load the
                     # associated instance.
@@ -361,17 +365,17 @@ class SharedStateBaseInternal(State):
                         linked_root_state.rx_router_session = dc.replace(
                             session, client_token=token
                         )
-        if linked_root_state is None:
-            linked_root_state = await get_state_manager().get_state(
-                BaseStateToken(ident=token, cls=type(self))
-            )
-        linked_state = await linked_root_state.get_state(type(self))
+                    held_tree = held_locks[token] = _HeldLinkedTree(linked_root_state)
+
+        state_cls = type(self)
+        linked_state = await held_tree.root.get_state(state_cls)
         if not isinstance(linked_state, SharedState):
             msg = f"Linked state for token {token} is not a SharedState."
             raise ReflexRuntimeError(msg)
-        # Avoid unnecessary dirtiness of shared state when there are no changes.
-        if type(self) not in holder._held_locks[token]:
-            holder._held_locks[token][type(self)] = linked_state
+        # Another lookup can finish patching this class while its load awaits.
+        if state_cls in held_tree.patched:
+            return linked_state
+        held_tree.patched[state_cls] = linked_state
         if self.rx_router_session.client_token not in linked_state._linked_from:
             linked_state._linked_from.add(self.rx_router_session.client_token)
         if linked_state._linked_to != token:
@@ -395,8 +399,8 @@ class SharedStateBaseInternal(State):
             return []
         return [
             linked_state
-            for linked_state_cls_to_instance in held_locks.values()
-            for linked_state in linked_state_cls_to_instance.values()
+            for held_tree in held_locks.values()
+            for linked_state in held_tree.patched.values()
             if isinstance(linked_state, SharedState)
         ]
 
