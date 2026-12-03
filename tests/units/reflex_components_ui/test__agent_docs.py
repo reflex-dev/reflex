@@ -347,7 +347,10 @@ wheel, is in the rx-ui skill's `references/new-components.md`.
   `knob = rx.ui.primitives.slider.create_parts(root="div", control="div",
   track="div", thumb="div", thumb_input="input")`, then
   `knob.root(knob.control(...), value=..., on_value_change=...)`. The root
-  takes the primitive's options; each part the props of its slot. The
+  takes the primitive's options; each part the props of its slot. A
+  primitive with no root slot (dialog, menu, popover, tooltip...) takes no
+  `root=`: its `parts.root(...)` renders no element and takes the options.
+  An "action" option, such as a menu's `on_action`, gets the value alone. The
   primitives: PRIMITIVES.
 - **Define a primitive** as `definePrimitive` does:
   `rx.ui.define_primitive("star-rating", options={{...}}, state=...,

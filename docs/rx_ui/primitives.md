@@ -191,6 +191,55 @@ slider's `setValue`, so a disabled or read-only knob ignores the wheel, and
 `on_value_change` gets the reason `"wheel"`. `setValue` commits nothing: a
 handler that saves on `on_value_commit` saves a wheel step on its change.
 
+### Primitives Without a Root
+
+Fourteen of UI SDK's primitives have no root slot, because their parts are
+separate elements: `alert_dialog`, `autocomplete`, `checkbox_group`, `dialog`,
+`drawer`, `field_group`, `field_set`, `hover_card`, `input_group`, `menu`,
+`popover`, `toggle_group`, `tooltip` and `trigger_menu`. `create_parts` takes
+no `root=` for them. As `createParts` gives it, `parts.root(...)` renders no
+element: it shares the instance with the parts inside, and takes the
+primitive's options.
+
+```python
+menu = rx.ui.primitives.menu.create_parts(trigger="button", content="div", item="div")
+
+
+class Editor(rx.State):
+    last_action: str = ""
+
+    @rx.event
+    def run(self, value: str):
+        self.last_action = value
+
+
+def actions_menu():
+    return menu.root(
+        menu.trigger("Actions"),
+        menu.content(
+            menu.item("Duplicate", value="duplicate"),
+            menu.item("Delete", value="delete", destructive=True),
+            padding="4px",
+            border_radius=rx.ui.tokens.radius[3],
+            background_color=rx.ui.tokens.color.panel_solid,
+            box_shadow=rx.ui.tokens.shadow[5],
+        ),
+        on_action=Editor.run,
+    )
+```
+
+The menu places its content beside the trigger, moves through the items with
+the keys, and closes after an item is chosen; the parts give it no look, so
+the content's background, shadow and padding are the app's.
+
+**Actions.** An option of the "action" kind is an event whose handler gets
+the value alone, with no `rx.ui.ChangeDetails`: `on_action` of a menu, a
+command, a tree and a button, and `on_select` of a trigger menu. An option
+that changes a value, such as `on_open_change`, takes the details as well.
+
+**Form controls.** A part whose props include `name` is a form control: a
+form with a typed submit handler sees the value under that name.
+
 ### What UI SDK Allows
 
 - **A primitive can't be extended.** Its parts are its slots, and its options
@@ -337,6 +386,22 @@ A Python `if` or `for` runs while the app compiles, not in the browser: use
 `js.if_`, or the methods of the values, such as `items().find(...)`. A
 function can't read a state var: it runs outside React. Give the value to
 the root as an option.
+
+### Two Kinds of Expression
+
+The functions of a primitive and of its parts get one of two kinds of value:
+
+| Function | Gets | Annotate with |
+| --- | --- | --- |
+| A part's child: `knob.track(lambda state: ...)` | a Reflex `Var` of the slot's state, as any state var | `rx.Var` |
+| A definition's `state`, `api`, `sync`; a slot's `attrs`, `press`, `on`, `bind`; `js.function`, `js.once` and the functions given to them | an `rx.ui.js.Expr`, compiled to JavaScript once | `rx.ui.js.Expr` |
+
+They read names differently. An `Expr` reads an attribute in camel case:
+`options.default_value` is `options.defaultValue`. A `Var` reads a key as it
+is written, so `state.default_value` is the key `default_value`: read a key in
+camel case by index, `state["defaultValue"]`. An `Expr` is a `Var`, so it
+goes wherever a var does; the `Var` of a render function is not an `Expr`,
+and is used as a state var is, in props, styles and children.
 
 ### Functions in JavaScript
 
