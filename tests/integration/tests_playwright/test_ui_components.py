@@ -1075,6 +1075,89 @@ def UIComponentsApp(radix: bool = False):
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
+    class FeedbackState(rx.State):
+        """What the toasts, the shortcuts and the preferences are bound to."""
+
+        log: list[str] = []
+        view: str = ""
+
+        @rx.event
+        def note(self, entry: str):
+            """Write down what happened.
+
+            Args:
+                entry: What happened.
+            """
+            self.log.append(entry)
+
+        @rx.event
+        def dismissed(self, reason: str):
+            """Write down why a toast closed.
+
+            Args:
+                reason: Why, as UI SDK says it.
+            """
+            self.log.append(f"dismissed {reason}")
+
+        @rx.event
+        def set_view(self, view: str):
+            """Follow the view preference.
+
+            Args:
+                view: Its value.
+            """
+            self.view = view
+
+        @rx.event
+        def notify(self):
+            """Show a toast from the backend.
+
+            Returns:
+                The event that shows it.
+            """
+            return rx.ui.toast.success("From the server", id="server")
+
+    def navigation_feedback():
+        return rx.el.main(
+            rx.el.button("toggle", id="feedback-toggle", on_click=rx.toggle_color_mode),
+            # A toast shown on the page, and one a backend handler shows.
+            rx.el.button(
+                "Archive",
+                id="archive",
+                on_click=rx.ui.toast(
+                    "Message archived",
+                    description="From the inbox",
+                    duration=float("inf"),
+                    action={"label": "Undo", "on_action": FeedbackState.note("undo")},
+                    on_dismiss=FeedbackState.dismissed,
+                ),
+            ),
+            rx.el.button("Notify", id="notify", on_click=FeedbackState.notify),
+            rx.ui.toast.region(),
+            # Shortcuts bound to handlers, and the keys of one for this platform.
+            rx.ui.shortcuts({"mod+s": FeedbackState.note("saved")}),
+            rx.ui.shortcuts.shortcut(
+                keys="n", on_press=FeedbackState.note("new"), description="New note"
+            ),
+            rx.ui.shortcuts.hint(keys="mod+s", id="save-hint"),
+            # A preference kept in local storage, set from an event.
+            rx.ui.preferences.root(
+                rx.el.span("files", id="files"),
+                attribute="data-view",
+                values=["list", "grid"],
+                default_value="list",
+                storage="local",
+                on_value_change=FeedbackState.set_view,
+                id="view-preference",
+            ),
+            rx.el.button(
+                "Grid", id="grid", on_click=rx.ui.preferences.set("data-view", "grid")
+            ),
+            rx.el.span(FeedbackState.log.join(", "), id="feedback-log"),
+            rx.el.span(FeedbackState.view, id="feedback-view"),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
     def panel():
         return rx.el.main(
             rx.ui.theme_panel(),
@@ -1103,6 +1186,7 @@ def UIComponentsApp(radix: bool = False):
     app.add_page(overlays, route="/overlays")
     app.add_page(panel, route="/panel")
     app.add_page(navigation, route="/navigation")
+    app.add_page(navigation_feedback, route="/navigation-feedback")
     app.add_page(literal, route="/literal")
     app.add_page(styled, route="/styled")
     app.add_page(theme, route="/theme")
@@ -2446,6 +2530,7 @@ def _console_problems(harness: AppHarness, page: Page, route: str) -> list[str]:
         "/overlays",
         "/panel",
         "/navigation",
+        "/navigation-feedback",
         "/literal",
         "/styled",
         "/theme",
@@ -2524,3 +2609,78 @@ def test_collapsible_works_in_an_app(ui_app: AppHarness, page: Page):
     page.locator("#nav-toggle").click()
     expect(page.locator("html")).to_have_class("dark")
     expect(order).to_have_css("border-top-color", "rgba(214, 235, 253, 0.19)")
+
+
+def _goto_feedback(harness: AppHarness, page: Page) -> None:
+    """Open the page of the toasts, the shortcuts and the preferences.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/navigation-feedback")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_toast_works_in_an_app(ui_app: AppHarness, page: Page):
+    """A toast shown from an event handler is UI SDK's: F6, Escape and its action reach state."""
+    _goto_feedback(ui_app, page)
+    log = page.locator("#feedback-log")
+    toasts = page.locator("[data-slot=toast]")
+    page.locator("#archive").click()
+    expect(toasts).to_have_count(1)
+    expect(toasts.locator("[data-slot=toast-title]")).to_have_text("Message archived")
+    expect(toasts.locator("[data-slot=toast-description]")).to_have_text(
+        "From the inbox"
+    )
+    expect(page.get_by_role("region", name="Notifications", exact=True)).to_be_visible()
+    # F6 moves the focus to the newest toast, and Escape dismisses it.
+    page.keyboard.press("F6")
+    expect(toasts).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(toasts).to_have_count(0)
+    expect(log).to_have_text("dismissed escape-key")
+    # The action runs its handler, then the toast closes.
+    page.locator("#archive").click()
+    page.get_by_role("button", name="Undo").click()
+    expect(toasts).to_have_count(0)
+    expect(log).to_have_text("dismissed escape-key, undo, dismissed action")
+    # A toast a backend handler shows has its type, and the icon of that type.
+    page.locator("#notify").click()
+    expect(toasts).to_have_attribute("data-type", "success")
+    expect(toasts.locator("[data-slot=toast-title]")).to_have_text("From the server")
+    expect(toasts.locator("svg.lucide-circle-check")).to_be_visible()
+    expect(toasts.locator("svg.lucide-circle-x")).to_be_hidden()
+    # The panel follows the color mode.
+    expect(toasts).to_have_css("background-color", "rgb(255, 255, 255)")
+    page.locator("#feedback-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(toasts).to_have_css("background-color", "rgb(24, 25, 27)")
+    toasts.get_by_role("button", name="Close").click()
+    expect(toasts).to_have_count(0)
+
+
+def test_shortcuts_work_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK runs the handler of a shortcut, and writes its keys for the platform."""
+    _goto_feedback(ui_app, page)
+    hint = page.locator("#save-hint")
+    expect(hint).to_have_text("\u2066Ctrl+S\u2069")
+    expect(hint).to_have_attribute("aria-keyshortcuts", "Control+S")
+    page.keyboard.press("Control+s")
+    page.keyboard.press("n")
+    expect(page.locator("#feedback-log")).to_have_text("saved, new")
+
+
+def test_preferences_work_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK puts a preference on its attribute, saves it, and applies it again on load."""
+    _goto_feedback(ui_app, page)
+    preference = page.locator("#view-preference")
+    expect(preference).to_have_attribute("data-view", "list")
+    page.locator("#grid").click()
+    expect(preference).to_have_attribute("data-view", "grid")
+    expect(page.locator("#feedback-view")).to_have_text("grid")
+    page.reload()
+    expect(page.locator("#ready")).to_have_text("ready")
+    expect(preference).to_have_attribute("data-view", "grid")
+    expect(page.locator("#feedback-view")).to_have_text("grid")
