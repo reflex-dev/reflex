@@ -15,6 +15,7 @@ SKILL_FILES = [
     "SKILL.md",
     "references/accessibility.md",
     "references/build-interface.md",
+    "references/new-components.md",
     "references/state-and-events.md",
     "references/styling.md",
     "references/testing.md",
@@ -264,11 +265,14 @@ def _build(value: Any) -> int:
     _examples(),
     ids=[f"{path}:{number}" for path, number, _ in _examples()],
 )
-def test_skill_examples_build(ui_plugin, path: str, number: int, code: str):
+def test_skill_examples_build(
+    ui_plugin, primitive_files, path: str, number: int, code: str
+):
     """Every python example of the skill runs, and each component it builds renders.
 
     Args:
         ui_plugin: The configured plugin, as an app has it.
+        primitive_files: The primitives the example makes, the test's own.
         path: The file of the example.
         number: The number of the example in the file.
         code: The example.
@@ -298,6 +302,8 @@ def test_skill_has_examples():
     """The examples the test above builds are the ones the skill has."""
     assert [(path, number) for path, number, _ in _examples()] == [
         ("references/build-interface.md", 0),
+        ("references/new-components.md", 0),
+        ("references/new-components.md", 1),
         ("references/state-and-events.md", 0),
         ("references/state-and-events.md", 1),
         ("references/state-and-events.md", 2),

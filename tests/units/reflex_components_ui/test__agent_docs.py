@@ -13,6 +13,7 @@ from reflex_components_ui._reference import (
     PropReference,
     StateAttribute,
 )
+from reflex_components_ui._ui_sdk_primitives import SDK_PRIMITIVES
 from reflex_components_ui.constants import UI_SDK_VERSION
 
 
@@ -326,11 +327,39 @@ mix the two in one layout.
 - **Names.** Name every control: a visible label, or `aria_label` on the part
   that renders the control.
 
+## New components
+
+For a component rx.ui doesn't ship, build it from UI SDK's primitives, in
+Python, under UI SDK's own names, so UI SDK's docs apply
+(https://reflex.dev/docs/rx-ui/primitives/). Never write keyboard, focus,
+drag or ARIA logic UI SDK already has.
+
+- **Reuse a primitive** of UI SDK's own components with parts of your own:
+  `knob = rx.ui.primitives.slider.create_parts(root="div", control="div",
+  track="div", thumb="div", thumb_input="input")`, then
+  `knob.root(knob.control(...), value=..., on_value_change=...)`. The root
+  takes the primitive's options; each part the props of its slot. The
+  primitives: PRIMITIVES.
+- **Define a primitive** as `definePrimitive` does:
+  `rx.ui.define_primitive("star-rating", options={{...}}, state=...,
+  api=..., slots={{"root": rx.ui.slot(...), "star": rx.ui.slot(...)}})`.
+  Each function is Python run once at compile time with `rx.ui.js`: attributes
+  read in camel case, `js.const`, `js.do`, `js.if_`, `js.cond`; UI SDK's
+  behaviours are `rx.ui.core.create_change`, `rx.ui.core.create_roving_focus`...
+- **JavaScript of your own**: `rx.ui.js.module("js/knob.js")`, relative to
+  the Python file, ships the module and those it imports; its exports go
+  where a value does: `format=knob_js.gain_text`, `api=knob_js.knob_api`.
+- **A part's child can be a function of its slot's state**, as in React:
+  `knob.track(lambda state: rx.ui.box(rotate=...))`. Parts take styles,
+  `slots` by their `data-slot` (`<name>-<slot>`), state binding and
+  `rx.ui.ChangeDetails`, as every rx.ui component.
+
 ## Components
 
 - [rx.ui.widget](./components/widget.md): Holds the widget's state. `rx.ui.widget.root` and 1 part.
 """
-    assert agent_docs.index([WIDGET]) == expected
+    primitives = ", ".join(f"`{name}`" for name in SDK_PRIMITIVES)
+    assert agent_docs.index([WIDGET]) == expected.replace("PRIMITIVES", primitives)
 
 
 def test_library_pages(tmp_path: Path):

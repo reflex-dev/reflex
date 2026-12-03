@@ -161,5 +161,7 @@ rx.el.ul(
   and the design tokens.
 - [Agents](/rx-ui/agents/): let an agent in the browser read and drive the
   components through UI SDK's agent bridge.
+- [Primitives](/rx-ui/primitives/): build new components in Python from UI
+  SDK's primitives, the pieces its own components are made of.
 - [Built for Agents](/rx-ui/agent-docs/): the docs and the skill that rx.ui ships
   for coding agents, and the command that installs the skill.

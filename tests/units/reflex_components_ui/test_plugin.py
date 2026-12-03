@@ -47,8 +47,14 @@ def test_plugin_adds_the_wrapped_stylex_plugin_to_vite():
     ]
 
 
-def test_plugin_writes_every_file_of_the_javascript_package():
-    """The assets are the files under js/src, each where the app imports it."""
+def test_plugin_writes_every_file_of_the_javascript_package(
+    primitive_files: dict[str, Any],
+):
+    """The assets are the files under js/src, each where the app imports it.
+
+    Args:
+        primitive_files: The primitives made so far: none.
+    """
     shipped = {
         path.relative_to(JS_SRC).as_posix(): path.read_text()
         for path in JS_SRC.rglob("*")

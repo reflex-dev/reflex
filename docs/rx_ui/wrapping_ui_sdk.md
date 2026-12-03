@@ -101,7 +101,9 @@ The slot of the part is the `data-slot` UI SDK renders, `toggle` here. The
 parts, their `data-slot`, the attributes of their state, and the props and
 callbacks of each.
 
-## What Stays in JavaScript
+## A New Component
 
-`SDKComponent` wraps a part of UI SDK as it is: the behaviour is UI SDK's,
-written in JavaScript. A new behaviour is written there, not in Python.
+`SDKComponent` wraps a part of UI SDK as it is. To build a component UI SDK
+doesn't have, such as a knob or a rating of your own, render one of UI SDK's
+primitives with parts of your own, or define a primitive in Python from UI
+SDK's behaviours: see [Primitives](/docs/rx-ui/primitives/).

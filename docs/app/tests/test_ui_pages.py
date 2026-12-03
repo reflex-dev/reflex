@@ -180,15 +180,22 @@ def test_every_rx_ui_component_has_a_page():
     # theming guide documents, the options of the agent bridge and the
     # details of a change, which the agents guide documents, the base of a
     # wrapped part of UI SDK, which its guide documents, the options a list
-    # loads, which a page of its own documents, and the color helpers, which
-    # the color picker's page documents.
+    # loads, which a page of its own documents, the color helpers, which the
+    # color picker's page documents, and what primitives are built with,
+    # which the primitives guide documents.
     assert set(reflex_components_ui.__all__) - documented - set(UI_ALIASES) == {
         "Agent",
         "ChangeDetails",
+        "Primitive",
         "SDKComponent",
         "Theme",
         "async_options",
         "color",
+        "core",
+        "define_primitive",
+        "js",
+        "primitives",
+        "slot",
         "tokens",
     }
 

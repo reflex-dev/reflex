@@ -3589,6 +3589,241 @@ def UIComponentsApp(radix: bool = False):
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
+    # The app's own JavaScript, as an app keeps it beside its Python: a module
+    # the knob formats its value with, which imports a module of its own and
+    # a helper of UI SDK.
+    here = Path(__file__).parent
+    (here / "js").mkdir(exist_ok=True)
+    (here / "js" / "knob.js").write_text(
+        'import { decibels } from "./format.js";\n\n'
+        "export const gainText = (value) => decibels(value);\n"
+    )
+    (here / "js" / "format.js").write_text(
+        'import { formatNumber } from "@ui-sdk/core/number";\n\n'
+        "export const decibels = (value) =>\n"
+        '  `${formatNumber((value - 100) * 0.6, "en-US", { maximumFractionDigits: 1 })} dB`;\n'
+    )
+    knob_js = rx.ui.js.module("js/knob.js")
+    js = rx.ui.js
+
+    def rating_api(context):
+        """The api of UI SDK's star rating of "Compose Behaviors", in Python.
+
+        Args:
+            context: The context of the instance.
+
+        Returns:
+            Its methods and behaviours.
+        """
+        change = js.const("change", rx.ui.core.create_change(context))
+        roving = js.const(
+            "roving",
+            rx.ui.core.create_roving_focus(
+                context,
+                slot="star",
+                key="focused",
+                remember=False,
+                preferred=lambda star: js.number(star.key) == context.store.get().value,
+                claims=lambda state, star: js.cond(
+                    state.value, js.number(star.key) == state.value, star.key == "1"
+                ),
+                orientation=lambda: "both",
+                loop=lambda: True,
+            ),
+        )
+
+        def keydown(event, el):
+            moved = js.const("moved", roving.keydown(event, el))
+            js.if_(
+                moved,
+                lambda: js.do(
+                    change(
+                        "value",
+                        js.number(moved.key),
+                        reason="list-navigation",
+                        event=event,
+                    )
+                ),
+            )
+
+        return {
+            "roving": roving,
+            "rate": lambda value, event: change(
+                "value", value, reason="item-press", event=event
+            ),
+            "keydown": keydown,
+        }
+
+    star_rating = rx.ui.define_primitive(
+        "star-rating",
+        options={
+            "value": "number",
+            "default_value": "number",
+            "on_value_change": "callback",
+        },
+        controlled=["value"],
+        state=lambda options: {
+            "value": js.coalesce(options.value, options.default_value, 0),
+            "focused": None,
+        },
+        api=rating_api,
+        slots={
+            "root": rx.ui.slot(role="radiogroup"),
+            "star": rx.ui.slot(
+                props={"value": "string"},
+                role="radio",
+                focus="roving",
+                attrs=lambda state, part: {
+                    "type": "button",
+                    "aria-checked": js.string(js.number(part.key) == state.value),
+                    "tabindex": part.api.roving.tab_index(state, part),
+                    "data-filled": js.cond(js.number(part.key) <= state.value, ""),
+                },
+                press=lambda part, event: part.api.rate(js.number(part.key), event),
+                on={
+                    "keydown": lambda event, part: js.if_(
+                        part.el, lambda: js.do(part.api.keydown(event, part.el))
+                    )
+                },
+                bind=lambda el, part: part.api.roving.bind(el, part),
+            ),
+        },
+    )
+    stars = star_rating.create_parts(root="div", star="button")
+
+    knob = rx.ui.primitives.slider.create_parts(
+        root="div", control="div", track="div", thumb="div", thumb_input="input"
+    )
+
+    class PrimitiveState(rx.State):
+        """What the rating and the knob are bound to."""
+
+        stars: rx.Field[int] = rx.field(2)
+        stars_reason: rx.Field[str] = rx.field("")
+        gain: rx.Field[float] = rx.field(40)
+        committed: rx.Field[float] = rx.field(40)
+        gain_reason: rx.Field[str] = rx.field("")
+
+        @rx.event
+        def set_stars(self, value: int, details: ChangeDetails):
+            """Follow the rating.
+
+            Args:
+                value: The stars.
+                details: What changed them.
+            """
+            self.stars = value
+            self.stars_reason = f"{details['reason']} {details['source']}"
+
+        @rx.event
+        def set_gain(self, value: float, details: ChangeDetails):
+            """Follow the knob while it turns.
+
+            Args:
+                value: The gain.
+                details: What changed it.
+            """
+            self.gain = value
+            self.gain_reason = f"{details['reason']} {details['source']}"
+
+        @rx.event
+        def commit_gain(self, value: float):
+            """Keep the gain the knob settles on.
+
+            Args:
+                value: The gain.
+            """
+            self.committed = value
+
+    def primitives():
+        """Show a primitive defined in Python, and a knob on UI SDK's slider.
+
+        Returns:
+            The page.
+        """
+        return rx.el.main(
+            rx.ui.button("Before", id="before"),
+            stars.root(
+                *[
+                    stars.star(
+                        "★",
+                        value=str(n),
+                        aria_label=f"{n} stars",
+                        color={
+                            "default": "rgb(128, 128, 128)",
+                            "[data-filled]": tokens.accent[9],
+                        },
+                    )
+                    for n in range(1, 6)
+                ],
+                id="stars",
+                aria_label="Stars",
+                display="flex",
+                value=PrimitiveState.stars,
+                on_value_change=PrimitiveState.set_stars,
+                slots={"star-rating-star": {"font_size": "24px"}},
+            ),
+            rx.el.span(PrimitiveState.stars, id="stars-value"),
+            rx.el.span(PrimitiveState.stars_reason, id="stars-reason"),
+            knob.root(
+                knob.control(
+                    knob.track(
+                        # The dial, turned by the slider's value: from -135 to
+                        # 135 degrees across 0 to 100.
+                        lambda state: rx.fragment(
+                            rx.ui.box(
+                                rx.ui.box(
+                                    width="4px",
+                                    height="40%",
+                                    margin="0 auto",
+                                    background_color=tokens.gray[12],
+                                ),
+                                id="dial",
+                                width="100%",
+                                height="100%",
+                                border_radius="50%",
+                                background_color=tokens.accent[9],
+                                rotate=(state.value.to(float) * 2.7 - 135).to_string()
+                                + "deg",
+                            ),
+                            # Twice as tall as the knob, it covers the knob
+                            # wherever the value puts it, so a press anywhere
+                            # drags from where it lands.
+                            knob.thumb(
+                                knob.thumb_input(aria_label="Gain", id="gain-input"),
+                                width="100%",
+                                height="200%",
+                                background_color="transparent",
+                                border="none",
+                                border_radius="0",
+                            ),
+                        ),
+                        width="100%",
+                        height="100%",
+                        background_color="transparent",
+                    ),
+                    id="knob-control",
+                    width="64px",
+                    height="64px",
+                    overflow="hidden",
+                ),
+                id="knob",
+                width="64px",
+                min_width="0",
+                orientation="vertical",
+                min=0,
+                max=100,
+                format=knob_js.gain_text,
+                value=PrimitiveState.gain,
+                on_value_change=PrimitiveState.set_gain,
+                on_value_commit=PrimitiveState.commit_gain,
+            ),
+            rx.el.span(PrimitiveState.gain, id="gain"),
+            rx.el.span(PrimitiveState.committed, id="committed"),
+            rx.el.span(PrimitiveState.gain_reason, id="gain-reason"),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
     # The style of the app for a component of the wave, as an app writes it.
     app = rx.App(
         stylesheets=["unlayered.css"],
@@ -3614,6 +3849,7 @@ def UIComponentsApp(radix: bool = False):
     app.add_page(styled, route="/styled")
     app.add_page(theme, route="/theme")
     app.add_page(sweep, route="/sweep")
+    app.add_page(primitives, route="/primitives")
     if radix:
         app.add_page(mixed, route="/mixed")
 
@@ -4699,6 +4935,98 @@ def test_groups_without_a_name_in_a_list_are_chosen_apart(
     ]
 
 
+def _goto_primitives(harness: AppHarness, page: Page) -> None:
+    """Open the page of the primitives, once it is hydrated.
+
+    Args:
+        harness: The running app.
+        page: The page.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/primitives")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_primitive_defined_in_python_works(ui_app: AppHarness, page: Page):
+    """UI SDK's star rating of "Compose Behaviors", defined in Python, in a real app.
+
+    A press and the arrow keys change the value bound to state, with UI SDK's
+    reason and source; one tab stop moves with the value; the slots of the
+    page style the stars by their `data-slot`.
+    """
+    _goto_primitives(ui_app, page)
+    group = page.get_by_role("radiogroup", name="Stars")
+    radios = group.get_by_role("radio")
+    expect(radios).to_have_count(5)
+    assert [radio.get_attribute("aria-checked") for radio in radios.all()] == [
+        "false",
+        "true",
+        "false",
+        "false",
+        "false",
+    ]
+    assert radios.evaluate_all(
+        "stars => stars.map(star => [star.tabIndex, star.hasAttribute('data-filled'), "
+        "getComputedStyle(star).fontSize])"
+    ) == [
+        [-1, True, "24px"],
+        [0, True, "24px"],
+        [-1, False, "24px"],
+        [-1, False, "24px"],
+        [-1, False, "24px"],
+    ]
+    page.get_by_role("radio", name="4 stars").click()
+    expect(page.locator("#stars-value")).to_have_text("4")
+    expect(page.locator("#stars-reason")).to_have_text("item-press mouse")
+    expect(page.get_by_role("radio", name="4 stars")).to_be_focused()
+    page.keyboard.press("ArrowLeft")
+    expect(page.locator("#stars-value")).to_have_text("3")
+    expect(page.locator("#stars-reason")).to_have_text("list-navigation keyboard")
+    expect(page.get_by_role("radio", name="3 stars")).to_have_attribute(
+        "aria-checked", "true"
+    )
+    expect(page.get_by_role("radio", name="3 stars")).to_have_attribute("tabindex", "0")
+    page.locator("#before").focus()
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("radio", name="3 stars")).to_be_focused()
+
+
+def test_knob_is_ui_sdks_slider(ui_app: AppHarness, page: Page):
+    """A knob drawn by the app on UI SDK's slider: its keys, drag, commit and ARIA are UI SDK's.
+
+    The value reads as the app's own JavaScript module formats it. A press
+    does not move the value: a drag up turns it up from where it was, by the
+    share of the knob's height it moves.
+    """
+    _goto_primitives(ui_app, page)
+    gain = page.get_by_role("slider", name="Gain")
+    expect(gain).to_have_attribute("aria-valuetext", "-36 dB")
+    expect(gain).to_have_attribute("aria-orientation", "vertical")
+    page.locator("#before").focus()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    expect(gain).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    page.keyboard.press("ArrowUp")
+    expect(page.locator("#gain")).to_have_text("42")
+    expect(page.locator("#committed")).to_have_text("42")
+    expect(page.locator("#gain-reason")).to_have_text("step-key keyboard")
+    expect(gain).to_have_attribute("aria-valuetext", "-34.8 dB")
+    expect(page.locator("#dial")).to_have_css("rotate", "-21.6deg")
+    box = page.locator("#knob-control").bounding_box()
+    assert box is not None
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x, y - box["height"] / 4, steps=4)
+    expect(page.locator("#gain")).to_have_text("67")
+    expect(page.locator("#gain-reason")).to_have_text("drag mouse")
+    expect(page.locator("#committed")).to_have_text("42")
+    page.mouse.up()
+    expect(page.locator("#committed")).to_have_text("67")
+    expect(page.locator("#dial")).to_have_css("rotate", "45.9deg")
+
+
 def _goto_controls(harness: AppHarness, page: Page) -> None:
     """Open the page of the form controls, once it is hydrated.
 
@@ -5173,6 +5501,7 @@ def _console_problems(harness: AppHarness, page: Page, route: str) -> list[str]:
         "/styled",
         "/theme",
         "/sweep",
+        "/primitives",
     ],
 )
 def test_pages_report_no_problem(ui_app: AppHarness, page: Page, route: str):

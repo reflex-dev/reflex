@@ -39,6 +39,10 @@ project's package manager and add `rx.plugins.UIPlugin()` to `plugins` in
    the table of which component does which job.
 2. **Wire state and events**: [references/state-and-events.md](references/state-and-events.md).
 3. **Style it**: [references/styling.md](references/styling.md).
+- **Build a component rx.ui doesn't ship**, like a knob or a rating of your
+  own: [references/new-components.md](references/new-components.md). It is
+  made of UI SDK's primitives, in Python: never hand-write the keys, focus,
+  drag or ARIA UI SDK already has.
 
 Every path ends the same way:
 
