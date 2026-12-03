@@ -313,3 +313,27 @@ def test_ui_api_reference_lists_each_component_in_the_toc():
     ]
     assert len(section) == 2
     assert ui_api_reference([]) == ([], [])
+
+
+def test_rx_ui_only_component_is_its_own_library_page():
+    """A component of rx.ui alone is documented on the library page of its name."""
+    from reflex_components_ui.components.collapsible import (
+        CollapsiblePanel,
+        CollapsibleRoot,
+        CollapsibleTrigger,
+    )
+
+    from reflex_docs.pages.docs import all_docs, ui_library_pages
+
+    assert ui_library_pages["collapsible"] == (
+        "/library/disclosure/collapsible/",
+        "Collapsible",
+        [
+            (CollapsibleRoot, "rx.ui.collapsible.root"),
+            (CollapsibleTrigger, "rx.ui.collapsible.trigger"),
+            (CollapsiblePanel, "rx.ui.collapsible.panel"),
+        ],
+    )
+    assert {doc for doc in all_docs if "/collapsible" in doc} == {
+        "docs/library/disclosure/collapsible.md"
+    }
