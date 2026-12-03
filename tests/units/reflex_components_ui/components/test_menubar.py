@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from reflex_base.config import get_config
 from reflex_base.utils.imports import ImportVar
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import StyleError
@@ -413,4 +414,24 @@ def test_menubar_refuses_a_size_it_does_not_have(ui_plugin: UIPlugin):
         mb.root(size="4")  # pyright: ignore[reportArgumentType]
     assert str(error.value) == (
         'rx.ui.menubar.root: unknown size "4". The values are "1", "2", "3".'
+    )
+
+
+def test_menubar_check_shows_on_a_checked_item_alone_under_every_look(
+    monkeypatch: pytest.MonkeyPatch,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+):
+    """A checkbox item's check shows while it is checked, with no look as with Radix's."""
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(look="none"))]
+    )
+    item, indicator, *_ = declared_styles(mb.checkbox_item("Ruler"))
+    assert (item, indicator) == (
+        {
+            "--rx-menu-check": {
+                "default": "none",
+                "[aria-checked='true']": "inline-flex",
+            }
+        },
+        {"display": "var(--rx-menu-check)"},
     )
