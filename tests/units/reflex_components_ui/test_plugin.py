@@ -5,12 +5,20 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from reflex_base.plugins import VitePluginEntry
+from reflex_base.components.component import Component
+from reflex_base.plugins import (
+    CompileContext,
+    CompilerHooks,
+    PageContext,
+    VitePluginEntry,
+)
 from reflex_components_ui.constants import JS_SRC
 from reflex_components_ui.plugin import UIPlugin, add_base_stylesheet
+from reflex_components_ui.style import VAR_MODULES
 from reflex_components_ui.themes import Theme, ThemeError
 
 import reflex as rx
+from reflex.compiler.plugins import default_page_plugins
 
 
 def test_plugin_installs_the_style_compiler_for_the_build_only():
@@ -118,3 +126,45 @@ def test_plugin_refuses_a_theme_of_radix_themes():
         "theme of Radix Themes, rx.theme(...), goes to "
         "rx.plugins.RadixThemesPlugin."
     )
+
+
+def _side_effect_imports(root: Component, plugin: UIPlugin) -> list[str]:
+    """Compile a page through the page plugins and the rx.ui plugin.
+
+    Args:
+        root: The root of the page.
+        plugin: The rx.ui plugin, as an app configures it.
+
+    Returns:
+        The modules the page imports for what they do, not for a name.
+    """
+    page_ctx = PageContext(name="page", route="/page", root_component=root)
+    hooks = CompilerHooks(plugins=(*default_page_plugins(), plugin))
+    compile_ctx = CompileContext(pages=[], hooks=hooks)
+    with compile_ctx, page_ctx:
+        page_ctx.root_component = hooks.compile_component(
+            page_ctx.root_component, page_context=page_ctx, compile_context=compile_ctx
+        )
+        hooks.compile_page(page_ctx, compile_context=compile_ctx)
+    return [
+        import_var.tag
+        for import_var in page_ctx.merged_imports(collapse=True).get("", [])
+        if import_var.tag is not None
+    ]
+
+
+def test_a_color_outside_rx_ui_styles_imports_its_scale(ui_plugin: UIPlugin):
+    """A scale named only by rx.color in another component's props is still defined.
+
+    Args:
+        ui_plugin: The plugin, as an app configures it.
+    """
+    chart = rx.recharts.line_chart(
+        rx.recharts.line(data_key="value", stroke=rx.color("tomato", 9)),
+        data=[{"value": 1}],
+    )
+    # The chart's own defaults are of the accent, as in rx.recharts.
+    assert sorted(_side_effect_imports(chart, ui_plugin)) == sorted([
+        VAR_MODULES["--accent-9"],
+        VAR_MODULES["--tomato-9"],
+    ])
