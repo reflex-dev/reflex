@@ -124,6 +124,7 @@ class CalendarState(rx.State):
 
     day: datetime.date | None = datetime.date(2026, 10, 16)
     months: int = 2
+    month: str = "2026-10"
     stay: list[datetime.datetime] = []
     either: datetime.date | datetime.datetime = datetime.date(2026, 10, 16)
     maybe: datetime.datetime | None = None
@@ -299,6 +300,35 @@ def test_calendar_bound_to_state(ui_plugin: UIPlugin):
                 "___components___test_calendar____calendar_state.day_rx_state_"
             ),
         ],
+    )
+
+
+def test_calendar_keeps_its_value_and_month_each_on_its_own(ui_plugin: UIPlugin):
+    """A value and a month bound to state with handlers are each kept until state answers.
+
+    A month bound to state without a handler of its change is the state's
+    alone.
+    """
+    both = rx.ui.calendar.root(
+        value=CalendarState.day,
+        on_value_change=CalendarState.set_day,
+        month=CalendarState.month,
+        on_month_change=CalendarState.show,
+    )
+    unheard = rx.ui.calendar.root(
+        value=CalendarState.day,
+        on_value_change=CalendarState.set_day,
+        month=CalendarState.month,
+    )
+    assert (
+        [prop for prop in both.render()["props"] if prop.startswith("rx")],
+        [prop for prop in unheard.render()["props"] if prop.startswith("rx")],
+    ) == (
+        [
+            "rxAs:UISDKCalendar",
+            'rxBound:[["value", "onValueChange"], ["month", "onMonthChange"]]',
+        ],
+        ["rxAs:UISDKCalendar", 'rxChange:"onValueChange"', 'rxValue:"value"'],
     )
 
 
