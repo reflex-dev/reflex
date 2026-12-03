@@ -115,7 +115,8 @@ rx.ui.select.root(
 ```
 
 Selectors that reach another element, such as `"& > div"` or
-`"[data-open] &"`, are an error: style the other component directly.
+`"[data-open] &"`, are an error: style the other component directly, or write
+the rule in a stylesheet (section 8).
 
 For global CSS (a stylesheet of your own), a part of UI SDK has a
 `data-slot`, such as `[data-slot="select-trigger"]`, listed on its page.
@@ -189,6 +190,47 @@ Then build with props and tokens as usual. Don't set colors, fonts, corners or
 shadows on components to get the brand: the theme already gives every
 component, and every `tokens.*` value, the brand.
 
+## 8. Beyond a style dict
+
+A `style` dict, or keyword styles, style one element under conditions on that
+element: pseudo-elements (`"::before"`, `"::placeholder"`), its
+pseudo-classes (`":nth-child(2)"`, `":has(> img)"`), its state attributes
+(`"[data-open]"`), `@media` and `@container`, and several background layers
+through `background_image` and the other longhands. It cannot reach another
+element: no child (`"& > div"`) and no parent's state (`"[data-open] &"`,
+"the title while the card is hovered"). For those, give the elements a
+`class_name` and write the rule in a stylesheet of the app,
+`rx.App(stylesheets=["/styles.css"])` with the file in `assets/`:
+
+```python
+rx.ui.card(
+    rx.ui.heading("Night Drive", class_name="track-title"),
+    class_name="track-card",
+)
+```
+
+```css
+.track-card:hover .track-title {
+  color: var(--accent-11);
+}
+```
+
+rx.ui's own rules are in the `reflex-ui` cascade layer and the app's
+stylesheet in none, so the app's rule wins whatever the specificity: never
+`!important`. In CSS, a token is its custom property: `var(--accent-11)`.
+
+## 9. A design of the app's own: `look="none"`
+
+`rx.ui.Theme(look="none")` gives every component no look at all, popups
+included: a dialog's content, a select's list and a menu have no background,
+border, shadow or padding until the app's stylesheet gives them some. Style
+each part from the stylesheet by its `data-slot`
+(`[data-slot="dialog-content"]`, `[data-slot="select-content"]`,
+`[data-slot="menu-item"]`) and state (`[data-open]`, `[data-highlighted]`,
+`[data-selected]`, `[data-pressed]`); each component's page lists them under
+"Styling hooks". Choose it only when the design is the app's own from scratch:
+a brand on top of the default look is the recipe above.
+
 ## What raises an error
 
 - Lengths without a unit: `gap="3"`, `width="100"`. Use `spacing="3"`, a token
@@ -199,7 +241,7 @@ component, and every `tokens.*` value, the brand.
   `reflex_components_ui.style.keyframes({...})` and the longhands.
 - `background` with layers or bound to state: use `background_color`,
   `background_image` and the other longhands.
-- Selectors that reach another element.
+- Selectors that reach another element: see section 8.
 
 ## Tailwind
 
