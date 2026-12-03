@@ -789,6 +789,7 @@ def UIComponentsApp(radix: bool = False):
 
         name: rx.Field[str] = rx.field("Ada")
         plan: rx.Field[str] = rx.field("Free")
+        billing: rx.Field[str] = rx.field("")
         submitted: rx.Field[dict[str, Any]] = rx.field(default_factory=dict)
 
         @rx.event
@@ -808,6 +809,15 @@ def UIComponentsApp(radix: bool = False):
                 plan: The chosen option.
             """
             self.plan = plan
+
+        @rx.event
+        def set_billing(self, billing: str):
+            """Follow the select that starts with nothing chosen.
+
+            Args:
+                billing: The chosen option.
+            """
+            self.billing = billing
 
         @rx.event
         def submit(self, data: dict[str, Any]):
@@ -836,6 +846,15 @@ def UIComponentsApp(radix: bool = False):
                     on_change=ControlState.set_plan,
                     id="plan",
                 ),
+                # A select whose state chooses nothing shows its placeholder.
+                rx.ui.select(
+                    ["Monthly", "Yearly"],
+                    placeholder="Billing",
+                    value=ControlState.billing,
+                    on_change=ControlState.set_billing,
+                    id="billing",
+                ),
+                rx.el.span(ControlState.billing, id="billing-value"),
                 rx.ui.text_area(name="notes", default_value="None", id="notes"),
                 rx.ui.checkbox("Agree", name="agree", default_checked=True, id="agree"),
                 # The label that the error of a switch given text names.
@@ -2258,6 +2277,14 @@ def test_form_controls_work_in_an_app(ui_app: AppHarness, page: Page):
     page.get_by_role("option", name="Pro").click()
     expect(plan).to_have_text("Pro")
     expect(page.get_by_role("listbox")).to_be_hidden()
+
+    # An empty value from state chooses nothing, and the choice reaches state.
+    billing = page.locator("#billing")
+    expect(billing).to_have_text("Billing")
+    billing.click()
+    page.get_by_role("option", name="Yearly").click()
+    expect(page.locator("#billing-value")).to_have_text("Yearly")
+    expect(billing).to_have_text("Yearly")
 
     # Native inputs: a click, and the keys of the browser.
     page.get_by_text("Alerts", exact=True).click()
