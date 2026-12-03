@@ -62,7 +62,7 @@ def ui_calendar_state_example():
     )
 ```
 
-`month` controls the month shown, like `"2026-10"`, with `on_month_change`. A month bound to state waits for state to change: a key that moves the focus into another month turns it only once state has, so bind `month` when the app turns the calendar itself, and otherwise use `default_month` and listen with `on_month_change`.
+`month` controls the month shown, like `"2026-10"`, with `on_month_change`. Bound to state with a handler, the value and the month each show what the calendar last reported until state sends it back, so a key that moves the focus into another month turns it at once. To only hear the month, use `default_month` and `on_month_change`.
 
 ## Range and Multiple
 
