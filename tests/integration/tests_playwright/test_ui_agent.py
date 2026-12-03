@@ -13,7 +13,19 @@ from reflex.testing import AppHarness
 
 def AgentApp():
     """An app whose page an agent fills in: its components are bound to state."""
+    from reflex_base.event import passthrough_event_spec
+    from reflex_components_ui.event import with_details
+
     import reflex as rx
+
+    class Toggle(rx.ui.SDKComponent):
+        """A part of UI SDK that rx.ui does not wrap, wrapped by the app."""
+
+        library = rx.ui.SDKComponent.entry("toggle")
+        tag = "Toggle"
+
+        pressed: rx.Var[bool]
+        on_pressed_change: rx.EventHandler[with_details(passthrough_event_spec(bool))]
 
     class AgentState(rx.State):
         plan: rx.Field[str] = rx.field("free")
@@ -24,6 +36,7 @@ def AgentApp():
         view: rx.Field[str] = rx.field("list")
         email: rx.Field[str] = rx.field("")
         toppings: rx.Field[list[str]] = rx.field(default_factory=list)
+        bold: rx.Field[bool] = rx.field(False)
         sources: rx.Field[list[str]] = rx.field(default_factory=list)
 
         @rx.event
@@ -60,6 +73,11 @@ def AgentApp():
         def set_toppings(self, value: list[str], details: rx.ui.ChangeDetails):
             self.toppings = value
             self.sources.append(f"toppings:{details['source']}")
+
+        @rx.event
+        def set_bold(self, pressed: bool, details: rx.ui.ChangeDetails):
+            self.bold = pressed
+            self.sources.append(f"bold:{details['source']}")
 
         @rx.event
         def set_region(self, value: str):
@@ -143,6 +161,13 @@ def AgentApp():
                 disabled=True,
                 aria_label="Size",
             ),
+            Toggle.create(
+                "Bold",
+                pressed=AgentState.bold,
+                on_pressed_change=AgentState.set_bold,
+                id="bold",
+            ),
+            rx.el.span(AgentState.bold.to_string(), id="bold-value"),
             rx.el.span(AgentState.alerts.to_string(), id="alerts-value"),
             rx.el.span(AgentState.email, id="email-value"),
             rx.el.span(AgentState.toppings.to_string(), id="toppings-value"),
@@ -160,7 +185,7 @@ def AgentApp():
 
     config = rx.config.get_config()
     config.plugins = [
-        rx.plugins.UIPlugin(
+        rx.plugins.UIPlugin(  # pyright: ignore[reportPrivateImportUsage]
             agent=rx.ui.Agent(
                 webmcp=True,
                 allow='(step) => !step.confirm?.startsWith("Never")',
@@ -296,6 +321,7 @@ def test_an_agent_reads_and_fills_in_the_page(agent_app: AppHarness, page: Page)
             "confirm": "Never move the data",
         },
         *NATIVE,
+        TOGGLE,
     ]
 
     result = page.evaluate(
@@ -378,7 +404,7 @@ def test_an_agent_changes_native_controls(agent_app: AppHarness, page: Page):
     expect(page.locator("#ready")).to_have_text("ready")
     native = page.evaluate(
         "window.reflexUIAgent.snapshot().filter((entry) => "
-        "Number(entry.ref.slice(1)) >= 5)"
+        "Number(entry.ref.slice(1)) >= 5 && entry.component !== 'toggle')"
     )
     assert native == NATIVE
     result = page.evaluate(
@@ -406,3 +432,37 @@ def test_an_agent_changes_native_controls(agent_app: AppHarness, page: Page):
     expect(page.locator("#alerts")).to_be_checked()
     expect(page.get_by_role("radio", name="Grid")).to_be_checked()
     expect(page.locator("#email")).to_have_value("ada@example.com")
+
+
+# What the agent sees of the part of UI SDK the app wraps itself.
+TOGGLE = {
+    "ref": "c11",
+    "component": "toggle",
+    "actions": ["setPressed"],
+    "label": "Bold",
+    "pressed": False,
+}
+
+
+def test_an_agent_changes_a_part_of_ui_sdk_the_app_wraps(
+    agent_app: AppHarness, page: Page
+):
+    """A component the app builds on rx.ui.SDKComponent is seen and changed by the agent as rx.ui's own are."""
+    assert agent_app.frontend_url is not None
+    page.goto(agent_app.frontend_url)
+    expect(page.locator("#ready")).to_have_text("ready")
+    result = page.evaluate(
+        """window.reflexUIAgent.act({ steps: [
+            { ref: "Bold", action: "setPressed", args: [true] },
+        ] })"""
+    )
+    assert result["ok"] is True
+    expect(page.locator("#bold-value")).to_have_text("true")
+    expect(page.locator("#bold")).to_have_attribute("data-pressed", "")
+    assert json.loads(page.locator("#sources").inner_text()) == ["bold:agent"]
+    page.locator("#bold").click()
+    expect(page.locator("#bold-value")).to_have_text("false")
+    assert json.loads(page.locator("#sources").inner_text()) == [
+        "bold:agent",
+        "bold:mouse",
+    ]

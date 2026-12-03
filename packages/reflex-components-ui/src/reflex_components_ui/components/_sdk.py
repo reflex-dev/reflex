@@ -162,6 +162,39 @@ class SDKPart(UIComponent):
         return tag
 
 
+class SDKComponent(SDKPart):
+    """A part of UI SDK that an app wraps as a component of rx.ui.
+
+    UI SDK gives the part its behaviour: focus, keys, ARIA and the state it
+    says in ``data-*`` attributes. rx.ui gives it what its own components
+    have: a style table and ``style`` compiled to static CSS, ``class_name``,
+    ``as_child``, ``slots`` by the part's ``data-slot``, and the agent bridge,
+    which sees every part of UI SDK.
+
+    A subclass names the entry point of ``@ui-sdk/react`` and the export it
+    renders, and declares the props it passes on::
+
+        class Toggle(rx.ui.SDKComponent):
+            library = rx.ui.SDKComponent.entry("toggle")
+            tag = "Toggle"
+
+            pressed: rx.Var[bool]
+            on_pressed_change: rx.EventHandler[with_details(passthrough_event_spec(bool))]
+    """
+
+    @staticmethod
+    def entry(name: str) -> str:
+        """Name an entry point of ``@ui-sdk/react``, at the version rx.ui pins.
+
+        Args:
+            name: The entry point, such as ``toggle``.
+
+        Returns:
+            The library of a part of it.
+        """
+        return entry(name)
+
+
 def entry(name: str) -> str:
     """Name an entry point of ``@ui-sdk/react``, at the version rx.ui pins.
 
