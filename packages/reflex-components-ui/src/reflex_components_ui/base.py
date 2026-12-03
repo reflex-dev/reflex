@@ -1249,29 +1249,17 @@ _NO_TABLE: ComponentStyles = {}
 # No style for any slot.
 _NO_SLOTS: Mapping[str, Mapping[str, Any]] = types.MappingProxyType({})
 
-# The slots of the theme of the app, once checked, and the theme.
-_app_slots: tuple[Theme | None, Mapping[str, Mapping[str, Any]]] = (None, _NO_SLOTS)
-
 
 def app_slots(theme: Theme | None) -> Mapping[str, Mapping[str, Any]]:
     """Get the style the theme of the app gives each slot.
 
-    The slots are checked the first time a component asks, rather than
-    where the theme is created: that is the configuration of the app, which
-    is read before its components are imported.
-
     Args:
-        theme: The theme of the app.
+        theme: The theme of the app, whose slots it checked when it was made.
 
     Returns:
-        The style of each slot, checked.
+        The style of each slot.
     """
-    global _app_slots
-    if theme is None or not theme.slots:
-        return _NO_SLOTS
-    if _app_slots[0] is not theme:
-        _app_slots = (theme, check_slots("rx.ui.Theme", theme.slots))
-    return _app_slots[1]
+    return _NO_SLOTS if theme is None else theme.slots
 
 
 def part_slot(slot: str, part: str) -> str:

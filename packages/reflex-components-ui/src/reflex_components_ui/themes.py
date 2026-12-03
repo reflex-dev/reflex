@@ -214,6 +214,8 @@ class Theme:
 
         Raises:
             ThemeError: If an option has a value it does not take.
+            StyleError: If a slot is no element's, or its style does not
+                compile.
         """
         for option in OPTIONS:
             _check("rx.ui.Theme", option, getattr(self, option))
@@ -224,6 +226,11 @@ class Theme:
             choices = ", ".join(f'"{look}"' for look in LOOKS)
             msg = f"rx.ui.Theme: unknown look {shown}.{suggestion} The values are {choices}."
             raise ThemeError(msg)
+        if self.slots:
+            # The components, which name the slots, import this module.
+            from reflex_components_ui.base import check_slots
+
+            check_slots("rx.ui.Theme", self.slots)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

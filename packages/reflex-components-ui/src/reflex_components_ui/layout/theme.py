@@ -312,6 +312,16 @@ class AppTheme(ThemeElement):
 
     styles: ClassVar[ComponentStyles] = APP_THEME
 
+    @classmethod
+    def _slot_name(cls) -> str | None:  # pyright: ignore[reportIncompatibleMethodOverride]
+        """Get the slot of the element around the app, which every theme has.
+
+        Returns:
+            ``theme``: the slots of the app's theme style it as a theme in a
+            page.
+        """
+        return "theme"
+
     def _ui_sdk_tokens(self, props: Mapping[str, Any]) -> Mapping[str, Any] | None:
         """Get the style that sets UI SDK's tokens from the theme of the app.
 

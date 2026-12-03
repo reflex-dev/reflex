@@ -510,3 +510,20 @@ def test_under_ui_sdks_look_a_bound_appearance_paints_while_it_is_its_own(
         "background_color": f'({own} ? "var(--ui-background)" : undefined)',
         "color": f'({own} ? "var(--ui-foreground)" : undefined)',
     }
+
+
+def test_the_slot_theme_of_the_app_styles_the_element_around_the_app(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The theme of the app gives the slot "theme" to its own element, as to every theme inside a page."""
+    monkeypatch.setattr(
+        get_config(),
+        "plugins",
+        [UIPlugin(theme=rx.ui.Theme(slots={"theme": {"padding": "3px"}}))],
+    )
+    app: Any = AppTheme.create()
+    style = app._element_styles().style.style
+    assert {key: style[key] for key in ("paddingTop", "paddingLeft")} == {
+        "paddingTop": "3px",
+        "paddingLeft": "3px",
+    }

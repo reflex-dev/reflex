@@ -1678,27 +1678,6 @@ def test_slots_are_checked_where_they_are_given(slots: Any, message: str):
     assert str(error.value) == message
 
 
-def test_the_slots_of_the_app_are_checked_when_a_component_reads_them(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """The theme is created with the configuration, before rx.ui's components are imported.
-
-    A slot named as an app creates the element, when that is not its slot, is
-    answered with the slot.
-    """
-    monkeypatch.setattr(
-        get_config(),
-        "plugins",
-        [UIPlugin(theme=rx.ui.Theme(slots={"tabs-trigger": {"color": "red"}}))],
-    )
-    with pytest.raises(StyleError) as error:
-        rx.ui.button()
-    assert str(error.value) == (
-        'rx.ui.Theme: no element has the slot "tabs-trigger". '
-        'rx.ui.tabs.trigger has the slot "tabs-tab".'
-    )
-
-
 def test_a_namespace_of_ui_sdk_names_the_css_variables_of_its_parts():
     """A variable UI SDK sets, such as the width of a popover's anchor, is a value of a style."""
     assert (

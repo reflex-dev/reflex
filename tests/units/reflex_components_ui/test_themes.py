@@ -10,6 +10,7 @@ import pytest
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import LiteralVar
 from reflex_components_ui import _radix_tokens, themes
+from reflex_components_ui.style import StyleError
 from reflex_components_ui.themes import (
     Theme,
     ThemeError,
@@ -897,3 +898,35 @@ def test_an_unknown_look_is_refused():
         'rx.ui.Theme: unknown look "uisdk". Did you mean "ui-sdk"? The values '
         'are "radix", "ui-sdk", "none".'
     )
+
+
+@pytest.mark.parametrize(
+    ("slots", "message"),
+    [
+        (
+            {"btn": {"color": "red"}},
+            'rx.ui.Theme: no element has the slot "btn". Did you mean "button"?',
+        ),
+        (
+            {"tabs-trigger": {"color": "red"}},
+            (
+                'rx.ui.Theme: no element has the slot "tabs-trigger". '
+                'rx.ui.tabs.trigger has the slot "tabs-tab".'
+            ),
+        ),
+        (
+            {"button": {"colr": "red"}},
+            (
+                'rx.ui.Theme: the slot "button": unknown CSS property "colr". '
+                'Did you mean "color"?'
+            ),
+        ),
+    ],
+)
+def test_the_slots_of_the_app_theme_are_checked_where_it_is_created(
+    slots: Any, message: str
+):
+    """A mistake in the slots of the app's theme stops the app where the theme is written, as a component's slots do."""
+    with pytest.raises(StyleError) as error:
+        rx.ui.Theme(slots=slots)
+    assert str(error.value) == message
