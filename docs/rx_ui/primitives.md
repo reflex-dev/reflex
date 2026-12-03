@@ -84,15 +84,29 @@ def gain_knob():
                         knob.thumb_input(aria_label="Gain"),
                         width="100%",
                         height="200%",
+                        background_color="transparent",
+                        border="none",
+                        border_radius="0",
                     ),
                 ),
                 width="100%",
                 height="100%",
+                background_color="transparent",
             ),
             width="64px",
             height="64px",
             overflow="hidden",
+            border_radius="50%",
+            # The focus is on the range input in the thumb, which UI SDK
+            # hides: the knob shows it.
+            outline={
+                "default": "none",
+                ":has(:focus-visible)": f"2px solid {rx.ui.tokens.focus[8]}",
+            },
+            outline_offset="2px",
         ),
+        width="64px",
+        min_width="0",
         orientation="vertical",
         min=0,
         max=100,
@@ -113,7 +127,7 @@ SDK's docs.
 
 ### The Knob's Recipe
 
-Three things make a slider a knob, and each matters:
+Five things make a slider a knob, and each matters:
 
 - **The track is the knob**, as tall as it: the slider drags along its track,
   so a drag up the knob's height turns it from its minimum to its maximum,
@@ -126,9 +140,11 @@ Three things make a slider a knob, and each matters:
   control keeps the thumb within the knob, and keeps the knob in its own box.
 - **The dial is drawn from the slider's state**, by the render function of
   the track.
-
-The focus is on the range input inside the thumb, which UI SDK hides: show
-it on the knob, as `outline={":has(:focus-visible)": ...}` on the control.
+- **The thumb and the track are transparent, and the root is the knob's
+  width.** The parts carry the slider's `data-slot`s, so they keep a
+  slider's look, and the root a slider's width, until you set them.
+- **The focus is shown on the control**, by `":has(:focus-visible)"`: it is
+  on the range input inside the thumb, which UI SDK hides.
 
 ### The Wheel
 

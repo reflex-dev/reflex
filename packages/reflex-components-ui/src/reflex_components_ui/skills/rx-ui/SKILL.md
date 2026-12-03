@@ -39,16 +39,14 @@ project's package manager and add `rx.plugins.UIPlugin()` to `plugins` in
    the table of which component does which job.
 2. **Wire state and events**: [references/state-and-events.md](references/state-and-events.md).
 3. **Style it**: [references/styling.md](references/styling.md).
-- **Build a component rx.ui doesn't ship**, like a knob or a rating of your
-  own: [references/new-components.md](references/new-components.md). It is
-  made of UI SDK's primitives, in Python: never hand-write the keys, focus,
-  drag or ARIA UI SDK already has.
+4. **Build a component rx.ui doesn't ship**, like a knob, a stepper or a
+   rating of your own: [references/new-components.md](references/new-components.md).
 
 Every path ends the same way:
 
-4. **Name every control**: [references/accessibility.md](references/accessibility.md).
-5. **Check the traps**: [references/traps.md](references/traps.md).
-6. **Test it**: [references/testing.md](references/testing.md).
+5. **Name every control**: [references/accessibility.md](references/accessibility.md).
+6. **Check the traps**: [references/traps.md](references/traps.md).
+7. **Test it**: [references/testing.md](references/testing.md).
 
 ## Rules
 
@@ -57,6 +55,14 @@ Every path ends the same way:
   component does: see the table in build-interface.md. `rx.el` elements are
   fine for plain markup; `rx.ui.box`, `rx.ui.flex` and `rx.ui.text` are their
   styled counterparts.
+- **A new component is built in Python, from UI SDK's primitives.** In this
+  order: render a primitive UI SDK already has with parts of your own
+  (`rx.ui.primitives.slider.create_parts(...)`); else define one from UI
+  SDK's behaviours (`rx.ui.define_primitive`, `rx.ui.slot`,
+  `rx.ui.core.create_roving_focus`...); and only for logic that reads better
+  in JavaScript, a module of your own (`rx.ui.js.module("js/knob.js")`), used
+  by the primitive. Never a React component or a `role=` element written by
+  hand for keys, focus, drag or ARIA that UI SDK has.
 - **Icons are `rx.icon`.** `rx.icon("plus")` (Lucide) is rx.ui's icon set, and
   goes in any rx.ui component: `rx.ui.button(rx.icon("plus"), "Add")`. "Use
   rx.ui" never means "avoid `rx.icon`", `rx.cond`, `rx.foreach` or `rx.el`.
