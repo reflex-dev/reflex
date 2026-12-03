@@ -30,14 +30,16 @@ from reflex_base.utils import format
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import LiteralVar, Var, VarData
 from reflex_base.vars.object import ObjectVar
+from reflex_components_core.base.bare import Bare
 from reflex_components_core.base.fragment import Fragment
 from reflex_components_core.core.cond import cond
 from reflex_components_lucide.icon import Icon
 
 from reflex_components_ui.base import Part, UIComponent
 from reflex_components_ui.components._sdk import SDKPart, element, entry
+from reflex_components_ui.components._template import argument, hook_reading
 from reflex_components_ui.components.spinner import Spinner
-from reflex_components_ui.style import ComponentStyles
+from reflex_components_ui.style import ComponentStyles, StyleError
 from reflex_components_ui.styles.toast import (
     TOAST,
     TOAST_ACTION,
@@ -51,6 +53,10 @@ from reflex_components_ui.styles.toast import (
 from reflex_components_ui.themes import LiteralAccentColor, LiteralRadius
 
 _LIBRARY = entry("toast")
+
+# The toast, as what the region renders for each one reads it: a name no other
+# code of a page has, UI SDK's own `toast` function included.
+_TOAST = argument("toast")
 
 LiteralToastType = Literal["default", "success", "error", "info", "warning", "loading"]
 LiteralToastSide = Literal["top", "bottom"]
@@ -108,6 +114,8 @@ class ToastRegion(ToastPart):
     title, description, action and buttons.
     """
 
+    _named_as: ClassVar[str | None] = "toast.region"
+
     tag = "ToastRegion"
 
     styles: ClassVar[ComponentStyles] = TOAST_REGION
@@ -149,17 +157,29 @@ class ToastRegion(ToastPart):
             The region.
         """
         region = super().create(**props)
-        toast = ObjectVar("toast", _var_type=dict[str, Any])
+        toast = ObjectVar(_TOAST, _var_type=dict[str, Any])
         if (
             len(children) == 1
             and callable(children[0])
             and not isinstance(children[0], BaseComponent)
         ):
-            template = children[0](toast)
+            rendered = children[0](toast)
+            template = (
+                rendered if isinstance(rendered, Component) else Bare.create(rendered)
+            )
         elif children:
             template = Fragment.create(*children)
         else:
             template = default_toast(toast)
+        if hook_reading(template, (_TOAST,)) is not None:
+            msg = (
+                f"{cls._display_name()}: the element it renders for each toast "  # pyright: ignore[reportAttributeAccessIssue]
+                "runs a hook that reads the toast, such as an on_mount handler "
+                "given it. UI SDK renders the element inside a function, where "
+                "a hook cannot run: handle an event of the toast instead, such "
+                "as on_dismiss."
+            )
+            raise StyleError(msg)
         region._template = template  # pyright: ignore[reportAttributeAccessIssue]
         return region
 
@@ -248,7 +268,7 @@ class ToastRegion(ToastPart):
         if self._template is None:
             return tag
         return tag.add_props(
-            children=Var(f"((toast) => ({element(self._template)!s}))")
+            children=Var(f"(({_TOAST}) => ({element(self._template)!s}))")
         )
 
 
