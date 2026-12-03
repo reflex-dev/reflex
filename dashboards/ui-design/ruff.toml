@@ -1,0 +1,6 @@
+# An example app, not the framework: allow app-style relative imports, scripts
+# that print, and the en dashes of the UI's copy.
+extend = "../../pyproject.toml"
+
+[lint]
+extend-ignore = ["TID252", "D100", "D104", "INP001", "T201", "E731", "RUF001", "RUF002", "FURB118", "ASYNC240"]

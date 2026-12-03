@@ -1,0 +1,8 @@
+.web
+*.db
+.states
+__pycache__/
+*.py[cod]
+assets/external/
+reflex.lock
+.ruff_cache/
