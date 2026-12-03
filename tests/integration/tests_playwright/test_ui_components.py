@@ -2003,7 +2003,7 @@ def UIComponentsApp(radix: bool = False):
                 label="City",
             ),
             rx.ui.combobox(
-                rx.ui.async_options("/api/movies", debounce=50, immediate=True),
+                rx.ui.async_options("/api/movies", debounce=50),
                 label="Movie",
                 on_value_change=CollectionsState.pick_movie,
             ),
@@ -2017,7 +2017,7 @@ def UIComponentsApp(radix: bool = False):
         )
 
     def movies_api():
-        """Answer with a page of the movies that match a text, as an API route of the app.
+        """Answer with a page of the movies that match a text, as an API route of the app that needs its session.
 
         Returns:
             The app that serves the route.
@@ -2030,6 +2030,10 @@ def UIComponentsApp(radix: bool = False):
         titles = ["Alien", "Amelie", "Arrival", "Inception", "Interstellar", "Parasite"]
 
         def movies(request: Request) -> JSONResponse:
+            # A route of the app that serves only its browser session: the
+            # options load with the session cookie, on another port too.
+            if request.scope.get("reflex.session") is None:
+                return JSONResponse({"detail": "no session"}, status_code=401)
             query = request.query_params.get("query", "").lower()
             page = int(request.query_params.get("page", "0"))
             found = [title for title in titles if query in title.lower()]
