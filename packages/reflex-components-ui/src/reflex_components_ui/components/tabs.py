@@ -15,11 +15,13 @@ from reflex_base.event import EventHandler, passthrough_event_spec
 from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 
+from reflex_components_ui._ui_sdk_parts import TabsVars
 from reflex_components_ui.base import Part
 from reflex_components_ui.components._group import descendants
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
+from reflex_components_ui.styles import ui_sdk
 from reflex_components_ui.styles.tabs import TABS, TABS_CONTENT, TABS_LIST, TABS_TRIGGER
 from reflex_components_ui.themes import LiteralAccentColor
 
@@ -29,11 +31,13 @@ _LIBRARY = entry("tabs")
 class TabsRoot(SDKPart):
     """Set of content sections to be displayed one at a time."""
 
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "value",
-        "value",
-        "onValueChange",
-        "on_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "value",
+            "value",
+            "onValueChange",
+            "on_change",
+        ),
     )
 
     library = _LIBRARY
@@ -191,6 +195,8 @@ class TabsList(TabsPart):
 class TabsTrigger(TabsPart):
     """The button that activates its associated content."""
 
+    ui_sdk_styles: ClassVar[ComponentStyles | None] = ui_sdk.TABS_TRIGGER
+
     tag = "TabsTab"
 
     styles: ClassVar[ComponentStyles] = TABS_TRIGGER
@@ -248,6 +254,9 @@ class TabsContent(TabsPart):
 
 class Tabs(ComponentNamespace):
     """Set of content sections to be displayed one at a time."""
+
+    # The CSS variables UI SDK sets on the parts, as values of a style.
+    vars = TabsVars
 
     root = __call__ = staticmethod(TabsRoot.create)
     list = staticmethod(TabsList.create)

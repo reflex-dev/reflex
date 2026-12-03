@@ -20,6 +20,8 @@ LiteralSeparatorSize = Literal["1", "2", "3", "4"]
 class Separator(UIComponent):
     """Visually or semantically separates content."""
 
+    _ui_slot: ClassVar[str | None] = "separator"
+
     tag = "span"
 
     styles: ClassVar[ComponentStyles] = SEPARATOR

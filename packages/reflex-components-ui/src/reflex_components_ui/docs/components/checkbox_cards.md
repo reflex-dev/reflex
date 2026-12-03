@@ -29,7 +29,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_value_change` | `rx.ui.checkbox_cards.root` | `list[str]` | Fired when the set of checked cards changes. |
+| `on_value_change` | `rx.ui.checkbox_cards.root` | `list[str]`, `ChangeDetails` | Fired when the set of checked cards changes. |
 
 ## API Reference
 
@@ -59,7 +59,7 @@ Root element for a CheckboxCards component.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_value_change` | `list[str]` | Fired when the set of checked cards changes. |
+| `on_value_change` | `list[str]`, `ChangeDetails` | Fired when the set of checked cards changes. |
 
 ### rx.ui.checkbox_cards.item
 

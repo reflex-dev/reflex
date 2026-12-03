@@ -19,6 +19,7 @@ from reflex_components_lucide.icon import Icon
 
 from reflex_components_ui.base import UIComponent
 from reflex_components_ui.style import ComponentStyles
+from reflex_components_ui.styles import ui_sdk
 from reflex_components_ui.styles.callout import CALLOUT_ICON, CALLOUT_ROOT, CALLOUT_TEXT
 from reflex_components_ui.themes import LiteralAccentColor
 
@@ -27,6 +28,10 @@ CalloutVariant = Literal["soft", "surface", "outline"]
 
 class CalloutRoot(UIComponent, elements.Div):
     """Groups Icon and Text parts of a Callout."""
+
+    ui_sdk_styles: ClassVar[ComponentStyles | None] = ui_sdk.CALLOUT
+
+    _ui_slot: ClassVar[str | None] = "callout"
 
     tag = "div"
 

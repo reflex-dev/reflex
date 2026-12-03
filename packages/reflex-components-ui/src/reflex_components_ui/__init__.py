@@ -9,6 +9,7 @@ _SUBMODULES: set[str] = {"tokens"}
 _SUBMOD_ATTRS: lazy_loader.SubmodAttrsType = {
     "agent": ["Agent"],
     "event": ["ChangeDetails"],
+    "components._sdk": ["SDKComponent"],
     "components.accordion": ["accordion"],
     "components.alert_dialog": ["alert_dialog"],
     "components.aspect_ratio": ["aspect_ratio"],

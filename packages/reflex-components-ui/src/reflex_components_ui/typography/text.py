@@ -46,6 +46,9 @@ LiteralType = Literal[
 class Text(UIComponent, elements.Span, MarkdownComponentMap):
     """A foundational text primitive: a ``p``, or the element ``as_`` names."""
 
+    # Layout and type, which every look has.
+    _look_free: ClassVar[bool] = True
+
     tag = "span"
 
     styles: ClassVar[ComponentStyles] = TEXT
@@ -101,6 +104,9 @@ class Span(Text):
 class Em(UIComponent, elements.Em):
     """Marks text to stress emphasis."""
 
+    # Layout and type, which every look has.
+    _look_free: ClassVar[bool] = True
+
     tag = "em"
 
     styles: ClassVar[ComponentStyles] = EM
@@ -119,6 +125,9 @@ class Kbd(UIComponent, elements.Kbd):
 class Quote(UIComponent, elements.Q):
     """A short inline quotation."""
 
+    # Layout and type, which every look has.
+    _look_free: ClassVar[bool] = True
+
     tag = "q"
 
     styles: ClassVar[ComponentStyles] = QUOTE
@@ -126,6 +135,9 @@ class Quote(UIComponent, elements.Q):
 
 class Strong(UIComponent, elements.Strong):
     """Marks text to signify strong importance."""
+
+    # Layout and type, which every look has.
+    _look_free: ClassVar[bool] = True
 
     tag = "strong"
 

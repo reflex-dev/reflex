@@ -38,11 +38,13 @@ LiteralCollapsibleVariant = Literal["ghost", "surface", "soft"]
 class CollapsibleRoot(HandingRoot):
     """Shows and hides one panel, keeping what it holds."""
 
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "open",
-        "open",
-        "onOpenChange",
-        "on_open_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "open",
+            "open",
+            "onOpenChange",
+            "on_open_change",
+        ),
     )
 
     library = _LIBRARY

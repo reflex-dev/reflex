@@ -23,6 +23,7 @@ from reflex_base.vars.object import ObjectVar
 from reflex_components_core.base.fragment import Fragment
 from reflex_components_core.core.cond import cond
 
+from reflex_components_ui._ui_sdk_parts import DatePickerVars
 from reflex_components_ui.base import Part, UIComponent
 from reflex_components_ui.components._group import literal
 from reflex_components_ui.components._sdk import (
@@ -116,11 +117,13 @@ class DatePickerRoot(CalendarOptions):
 
     # Bound to state, it shows the value it last reported until state sends
     # one back, so presses and keys in quick succession are not lost.
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "value",
-        "value",
-        "onValueChange",
-        "on_value_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "value",
+            "value",
+            "onValueChange",
+            "on_value_change",
+        ),
     )
 
     styles: ClassVar[ComponentStyles] = DATE_PICKER
@@ -485,6 +488,9 @@ class DatePickerPresets(Part):
 
 class DatePicker(ComponentNamespace):
     """The parts of a date picker, and the date picker of one call."""
+
+    # The CSS variables UI SDK sets on the parts, as values of a style.
+    vars = DatePickerVars
 
     root = staticmethod(DatePickerRoot.create)
     field = staticmethod(DatePickerField.create)

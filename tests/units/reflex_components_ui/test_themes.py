@@ -103,6 +103,8 @@ def test_theme_defaults_are_the_ones_of_radix_but_for_the_accent():
         "accent_color": "blue",
         "appearance": "inherit",
         "has_background": True,
+        "look": "radix",
+        "slots": {},
     }
     assert _radix_tokens.DEFAULTS["accent_color"] == "indigo"
 
@@ -111,6 +113,10 @@ def test_theme_is_a_frozen_value():
     theme = Theme(accent_color="indigo", radius="large")
     assert theme == Theme(radius="large", accent_color="indigo")
     assert hash(theme) == hash(Theme(radius="large", accent_color="indigo"))
+    # The style of the slots is a dict, which has no hash.
+    styled = Theme(radius="large", slots={"button": {"color": "red"}})
+    assert hash(styled) == hash(Theme(radius="large"))
+    assert styled != Theme(radius="large")
     with pytest.raises(dataclasses.FrozenInstanceError):
         theme.radius = "small"  # pyright: ignore [reportAttributeAccessIssue]
 
@@ -880,4 +886,14 @@ def test_theme_panel_tables_join_every_theme():
             },
             key=operator.itemgetter(0, 1),
         )
+    )
+
+
+def test_an_unknown_look_is_refused():
+    """A look the components do not have is an error that lists the ones they have."""
+    with pytest.raises(ThemeError) as error:
+        Theme(look="uisdk")  # pyright: ignore[reportArgumentType]
+    assert str(error.value) == (
+        'rx.ui.Theme: unknown look "uisdk". Did you mean "ui-sdk"? The values '
+        'are "radix", "ui-sdk", "none".'
     )

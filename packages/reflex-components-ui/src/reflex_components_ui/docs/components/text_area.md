@@ -38,7 +38,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 | --- | --- | --- | --- |
 | `on_focus` | `rx.ui.text_area` | `str` | Fired when the input gains focus |
 | `on_blur` | `rx.ui.text_area` | `str` | Fired when the input loses focus |
-| `on_change` | `rx.ui.text_area` | `str` | Fired when the input value changes |
+| `on_change` | `rx.ui.text_area` | `str`, `ChangeDetails` | Fired when the value of the textarea changes. |
 | `on_key_down` | `rx.ui.text_area` | `str`, `KeyInputInfo` | Fired when a key is pressed down |
 | `on_key_up` | `rx.ui.text_area` | `str`, `KeyInputInfo` | Fired when a key is released |
 
@@ -81,7 +81,7 @@ The input part of a TextArea, may be used by itself.
 | --- | --- | --- |
 | `on_focus` | `str` | Fired when the input gains focus |
 | `on_blur` | `str` | Fired when the input loses focus |
-| `on_change` | `str` | Fired when the input value changes |
+| `on_change` | `str`, `ChangeDetails` | Fired when the value of the textarea changes. |
 | `on_key_down` | `str`, `KeyInputInfo` | Fired when a key is pressed down |
 | `on_key_up` | `str`, `KeyInputInfo` | Fired when a key is released |
 

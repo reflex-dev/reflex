@@ -21,6 +21,9 @@ LiteralFlexWrap = Literal["nowrap", "wrap", "wrap-reverse"]
 class Flex(UIComponent, elements.Div):
     """Component for creating flex layouts."""
 
+    # Layout and type, which every look has.
+    _look_free: ClassVar[bool] = True
+
     tag = "div"
 
     styles: ClassVar[ComponentStyles] = FLEX

@@ -160,11 +160,13 @@ def test_every_rx_ui_component_has_a_page():
     assert set(UI_ALIASES.values()) <= documented
     # Not components: the theme of the plugin and the design tokens, which the
     # theming guide documents, the options of the agent bridge and the
-    # details of a change, which the agents guide documents, and the options
-    # a list loads, which a page of its own documents.
+    # details of a change, which the agents guide documents, the base of a
+    # wrapped part of UI SDK, which its guide documents, and the options a
+    # list loads, which a page of its own documents.
     assert set(reflex_components_ui.__all__) - documented - set(UI_ALIASES) == {
         "Agent",
         "ChangeDetails",
+        "SDKComponent",
         "Theme",
         "async_options",
         "tokens",
@@ -441,7 +443,8 @@ def test_ui_events_section_renders_the_table_of_the_agent_docs():
         "| --- | --- | --- | --- |\n"
         "| `on_change` | `rx.ui.switch` | `bool`, `ChangeDetails` | "
         "Fired when the value of the switch changes |\n"
-        "| `on_value_change` | `rx.ui.checkbox_group.root` | `list[str]` | "
+        "| `on_value_change` | `rx.ui.checkbox_group.root` | `list[str]`, "
+        "`ChangeDetails` | "
         "Fired when the set of checked checkboxes changes. |"
     )
 

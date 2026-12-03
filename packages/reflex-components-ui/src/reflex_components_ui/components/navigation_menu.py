@@ -60,11 +60,13 @@ def _on_value_change(value: Var[str | None]) -> tuple[Var[str | None]]:
 class NavigationMenuRoot(SDKPart, elements.Nav):
     """The navigation. Name it with aria_label."""
 
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "value",
-        "value",
-        "onValueChange",
-        "on_value_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "value",
+            "value",
+            "onValueChange",
+            "on_value_change",
+        ),
     )
 
     library = _LIBRARY

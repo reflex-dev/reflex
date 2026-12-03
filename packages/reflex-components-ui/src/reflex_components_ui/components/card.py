@@ -11,11 +11,16 @@ from reflex_components_core.el import elements
 
 from reflex_components_ui.base import UIComponent
 from reflex_components_ui.style import ComponentStyles
+from reflex_components_ui.styles import ui_sdk
 from reflex_components_ui.styles.card import CARD
 
 
 class Card(UIComponent, elements.Div):
     """Container that groups related content and actions."""
+
+    ui_sdk_styles: ClassVar[ComponentStyles | None] = ui_sdk.CARD
+
+    _ui_slot: ClassVar[str | None] = "card"
 
     tag = "div"
 

@@ -333,35 +333,27 @@ class SearchRoot(CollectionRoot):
 
 
 class TypedRoot(SearchRoot):
-    """A root controlled by its text where state binds it, else by its value.
+    """A root controlled by its text and its value where state binds them.
 
-    A value bound to state shows what the element last reported until state
-    sends it back, so a fast change is not lost: the text, which changes at
-    each key, takes precedence.
+    Each bound to state shows what the element last reported until state
+    sends it back, on its own, so a fast change of either is not lost: the
+    text changes at each key.
     """
 
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "value",
-        "value",
-        "onValueChange",
-        "on_value_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "query",
+            "query",
+            "onQueryChange",
+            "on_query_change",
+        ),
+        (
+            "value",
+            "value",
+            "onValueChange",
+            "on_value_change",
+        ),
     )
-
-    def _bound(self) -> tuple[str, str] | None:
-        """Get the props of the value the root is controlled by from state.
-
-        Returns:
-            The props of the text and of its callback where state binds the
-            text and a handler follows it, else those of the value, or None.
-        """
-        query = getattr(self, "query", None)
-        if (
-            isinstance(query, Var)
-            and query._get_all_var_data() is not None
-            and "on_query_change" in self._given_triggers  # pyright: ignore[reportAttributeAccessIssue]
-        ):
-            return "query", "onQueryChange"
-        return super()._bound()  # pyright: ignore[reportAttributeAccessIssue]
 
 
 class ElementlessRoot(TypedRoot):

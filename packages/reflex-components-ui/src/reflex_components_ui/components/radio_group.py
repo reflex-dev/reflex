@@ -27,6 +27,7 @@ from reflex_components_ui.event import with_native_details
 from reflex_components_ui.layout.flex import Flex
 from reflex_components_ui.props import LiteralSpacing
 from reflex_components_ui.style import ComponentStyles
+from reflex_components_ui.styles import ui_sdk
 from reflex_components_ui.styles.control import GROUP
 from reflex_components_ui.styles.radio import RADIO
 from reflex_components_ui.themes import LiteralAccentColor
@@ -37,6 +38,10 @@ LiteralFlexDirection = Literal["row", "column", "row-reverse", "column-reverse"]
 
 class RadioGroupItem(GroupInput):
     """An item in the group that can be checked."""
+
+    ui_sdk_styles: ClassVar[ComponentStyles | None] = ui_sdk.RADIO
+
+    _ui_slot: ClassVar[str | None] = "radio"
 
     styles: ClassVar[ComponentStyles] = RADIO
 
@@ -57,6 +62,10 @@ class RadioGroupItem(GroupInput):
 
 class RadioGroupRoot(GroupRoot):
     """A set of interactive radio buttons where only one can be selected at a time."""
+
+    ui_sdk_styles: ClassVar[ComponentStyles | None] = ui_sdk.RADIO_GROUP
+
+    _ui_slot: ClassVar[str | None] = "radio-group"
 
     _agent_control: ClassVar[str | None] = "radio-group"
 

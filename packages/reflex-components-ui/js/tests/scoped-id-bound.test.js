@@ -173,3 +173,90 @@ test("a part bound to no state is shown as it is given", () => {
   expect(shown()).toBe("5");
   expect(reported).toEqual([[6, {}]]);
 });
+
+/**
+ * A part with two values bound to state: a count and a page, each with a
+ * button that asks for the next.
+ *
+ * @param {{ value: number, month: number, onValueChange: (value: number) => void, onMonthChange: (month: number) => void }} props
+ *   The values and the callbacks that report their changes.
+ * @returns {import("react").ReactElement} The buttons.
+ */
+function Pair({ value, month, onValueChange, onMonthChange }) {
+  return createElement(
+    "div",
+    null,
+    createElement(
+      "button",
+      { id: "value", onClick: () => onValueChange(value + 1) },
+      String(value),
+    ),
+    createElement(
+      "button",
+      { id: "month", onClick: () => onMonthChange(month + 1) },
+      String(month),
+    ),
+  );
+}
+
+test("two values bound to state are kept apart, changed in turn", () => {
+  /** @type {Array<[string, number]>} */
+  const reports = [];
+  /**
+   * Render the part as the state gives it its values.
+   *
+   * @param {number} value The count.
+   * @param {number} month The page.
+   */
+  const renderPair = (value, month) =>
+    act(() =>
+      root.render(
+        createElement(ReflexUIScoped, {
+          rxAs: Pair,
+          rxBound: [
+            ["value", "onValueChange"],
+            ["month", "onMonthChange"],
+          ],
+          value,
+          month,
+          onValueChange: (/** @type {number} */ next) =>
+            reports.push(["value", next]),
+          onMonthChange: (/** @type {number} */ next) =>
+            reports.push(["month", next]),
+        }),
+      ),
+    );
+  /** @param {string} id The button. */
+  const pressPair = (id) =>
+    act(() =>
+      /** @type {HTMLElement} */ (container.querySelector(`#${id}`)).click(),
+    );
+  /** @returns {Array<string | null | undefined>} What each button shows. */
+  const both = () =>
+    ["value", "month"].map(
+      (id) => container.querySelector(`#${id}`)?.textContent,
+    );
+  renderPair(1, 6);
+  pressPair("value");
+  pressPair("month");
+  pressPair("value");
+  pressPair("month");
+  expect(reports).toEqual([
+    ["value", 2],
+    ["month", 7],
+    ["value", 3],
+    ["month", 8],
+  ]);
+  expect(both()).toEqual(["3", "8"]);
+  // The echo of one value answers its own reports and leaves the other's.
+  renderPair(2, 6);
+  expect(both()).toEqual(["3", "8"]);
+  renderPair(2, 7);
+  expect(both()).toEqual(["3", "8"]);
+  renderPair(3, 8);
+  expect(both()).toEqual(["3", "8"]);
+  // A value from elsewhere for one is shown, and the other keeps its own.
+  pressPair("month");
+  renderPair(10, 8);
+  expect(both()).toEqual(["10", "9"]);
+});

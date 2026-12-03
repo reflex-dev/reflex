@@ -17,6 +17,7 @@ from reflex_components_ui.event import with_native_details
 from reflex_components_ui.layout.flex import Flex
 from reflex_components_ui.props import LiteralSpacing, literal_value
 from reflex_components_ui.style import ComponentStyles, StyleError
+from reflex_components_ui.styles import ui_sdk
 from reflex_components_ui.styles.checkbox import CHECKBOX
 from reflex_components_ui.themes import LiteralAccentColor
 from reflex_components_ui.typography.text import Text
@@ -27,6 +28,10 @@ LiteralCheckboxVariant = Literal["classic", "surface", "soft"]
 
 class CheckedInput(UIComponent):
     """A native input that is checked or not: a checkbox, a switch."""
+
+    ui_sdk_styles: ClassVar[ComponentStyles | None] = ui_sdk.CHECKBOX
+
+    _ui_slot: ClassVar[str | None] = "checkbox"
 
     tag = "input"
 

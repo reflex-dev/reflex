@@ -66,6 +66,7 @@ PAGE_APPS = (
     "ui_button",
     "kitchen_sink_rx",
     "kitchen_sink_ui",
+    "kitchen_sink_ui_sdk",
 )
 
 EXPORT_ARGS = ("export", "--frontend-only", "--no-zip", "--env", "prod")

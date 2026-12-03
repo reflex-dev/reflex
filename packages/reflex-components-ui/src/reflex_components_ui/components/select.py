@@ -19,6 +19,7 @@ from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.core.foreach import foreach
 from reflex_components_core.el import elements
 
+from reflex_components_ui._ui_sdk_parts import SelectVars
 from reflex_components_ui.base import Part
 from reflex_components_ui.components._group import descendants, literal
 from reflex_components_ui.components._sdk import (
@@ -87,11 +88,13 @@ class SelectRoot(PopupRootPart):
     """Displays a list of options for the user to pick from, triggered by a button."""
 
     # The value: what an app binds most, and the open state a select keeps.
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "value",
-        "value",
-        "onValueChange",
-        "on_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "value",
+            "value",
+            "onValueChange",
+            "on_change",
+        ),
     )
 
     # A form finds the name this submits under, for a handler that types it.
@@ -752,6 +755,9 @@ class HighLevelSelect(SelectRoot):
 
 class Select(ComponentNamespace):
     """Select components namespace."""
+
+    # The CSS variables UI SDK sets on the parts, as values of a style.
+    vars = SelectVars
 
     root = staticmethod(SelectRoot.create)
     trigger = staticmethod(SelectTrigger.create)

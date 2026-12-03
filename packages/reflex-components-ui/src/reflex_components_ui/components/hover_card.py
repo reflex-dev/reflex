@@ -15,6 +15,7 @@ from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.el import elements
 
+from reflex_components_ui._ui_sdk_parts import HoverCardVars
 from reflex_components_ui.components._sdk import (
     COLLISION_PADDING,
     PlacedContent,
@@ -148,6 +149,9 @@ class HoverCardContent(PlacedContent, elements.Div):
 
 class HoverCard(ComponentNamespace):
     """For sighted users to preview content available behind a link."""
+
+    # The CSS variables UI SDK sets on the parts, as values of a style.
+    vars = HoverCardVars
 
     root = __call__ = staticmethod(HoverCardRoot.create)
     trigger = staticmethod(HoverCardTrigger.create)

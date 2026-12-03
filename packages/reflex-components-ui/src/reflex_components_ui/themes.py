@@ -13,7 +13,7 @@ import hashlib
 import json
 import operator
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal, get_args
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from reflex_base.utils.exceptions import ReflexError
 from reflex_base.utils.imports import ImportDict, ImportVar
@@ -22,6 +22,9 @@ from reflex_base.vars.base import LiteralVar, Var
 from reflex_components_ui import _radix_tokens
 from reflex_components_ui.constants import WEB_DIR
 from reflex_components_ui.style.lower import suggest
+
+if TYPE_CHECKING:
+    from reflex_components_ui.style import StyleProps
 
 LiteralAccentColor = Literal[
     "tomato",
@@ -56,6 +59,10 @@ LiteralRadius = Literal["none", "small", "medium", "large", "full"]
 LiteralScaling = Literal["90%", "95%", "100%", "105%", "110%"]
 LiteralAppearance = Literal["inherit", "light", "dark"]
 LiteralPanelBackground = Literal["solid", "translucent"]
+LiteralLook = Literal["radix", "ui-sdk", "none"]
+
+# The looks of the components: Radix Themes', UI SDK's own, or none at all.
+LOOKS: tuple[str, ...] = get_args(LiteralLook)
 
 # The values of each option, in the order an error message lists them.
 OPTIONS: dict[str, tuple[str, ...]] = {
@@ -100,6 +107,22 @@ _RADIUS_SCOPE = next(
 
 class ThemeError(ReflexError, ValueError):
     """A theme option that cannot be applied."""
+
+
+def check_option(
+    name: str, option: str, value: Any, accepts: str | None = None
+) -> None:
+    """Fail on a value an option of an element does not take, unless it is bound to state.
+
+    Args:
+        name: What the option was given to, which starts the error message.
+        option: The option.
+        value: Its value, or a Var.
+        accepts: The option whose values it takes, when it is another one.
+    """
+    value = literal_option(value)
+    if not isinstance(value, Var):
+        _check(name, option, value, accepts)
 
 
 def _check(name: str, option: str, value: object, accepts: str | None = None) -> None:
@@ -161,6 +184,15 @@ class Theme:
             mode of the app, ``"inherit"`` to follow it.
         panel_background: Whether panels such as cards are see-through.
         has_background: Whether the theme paints the background of the page.
+        look: The look of the components: ``"radix"``, the look of Radix
+            Themes; ``"ui-sdk"``, UI SDK's own look (``@ui-sdk/core/web.css``),
+            themed by the other options through its ``--ui-*`` tokens; or
+            ``"none"``, no look at all, for a design of the app's own. An app
+            has one look: a theme inside a page takes the app's.
+        slots: The style of the elements of every page by their slot, such
+            as ``{"button": {"border_radius": "999px"}}``: over a
+            component's look, under the slots an element around it gives
+            and its own style.
     """
 
     accent_color: LiteralAccentColor = "blue"
@@ -170,6 +202,12 @@ class Theme:
     appearance: LiteralAppearance = "inherit"
     panel_background: LiteralPanelBackground = "translucent"
     has_background: bool = True
+    look: LiteralLook = "radix"
+    # Left out of the hash, as a dict has none: two themes that differ only
+    # in it hash the same, and are not equal.
+    slots: Mapping[str, StyleProps] = dataclasses.field(
+        default_factory=dict, hash=False
+    )
 
     def __post_init__(self):
         """Check every option, so that a mistake stops the app where it is made.
@@ -180,6 +218,12 @@ class Theme:
         for option in OPTIONS:
             _check("rx.ui.Theme", option, getattr(self, option))
         _check_flag("rx.ui.Theme", "has_background", self.has_background)
+        if self.look.__class__ is not str or self.look not in LOOKS:
+            shown = f'"{self.look}"' if isinstance(self.look, str) else repr(self.look)
+            suggestion = suggest(self.look, LOOKS) if isinstance(self.look, str) else ""
+            choices = ", ".join(f'"{look}"' for look in LOOKS)
+            msg = f"rx.ui.Theme: unknown look {shown}.{suggestion} The values are {choices}."
+            raise ThemeError(msg)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -522,6 +566,26 @@ def theme_styles(
     return builder.finish(f'"{THEME_CLASS} " + {builder.call(builder.refs)}')
 
 
+def look_theme_styles(name: str, style: str | None) -> ThemeStyles:
+    """Work out what a theme element needs under a look other than Radix's.
+
+    No theme of Radix Themes: under UI SDK's look the element's own style
+    sets UI SDK's tokens, and under no look there is nothing to set.
+
+    Args:
+        name: What the options were given to.
+        style: The compiled style of the element itself.
+
+    Returns:
+        The class of every theme element, and the element's own style.
+    """
+    if style is None:
+        return ThemeStyles(classes=json.dumps(THEME_CLASS), imports=())
+    builder = _Builder(name)
+    builder.refs.append(style)
+    return builder.finish(f'"{THEME_CLASS} " + {builder.call(builder.refs)}')
+
+
 def app_theme_styles(theme: Theme, style: str | None = None) -> ThemeStyles:
     """Work out the StyleX themes of the element that wraps an app.
 
@@ -533,7 +597,10 @@ def app_theme_styles(theme: Theme, style: str | None = None) -> ThemeStyles:
         What the element needs: every option is set, so that nothing depends
         on what is around the app.
     """
-    return theme_styles("rx.ui.Theme", **dataclasses.asdict(theme), style=style)
+    options = {
+        option: getattr(theme, option) for option in (*OPTIONS, "has_background")
+    }
+    return theme_styles("rx.ui.Theme", **options, style=style)
 
 
 def color_scheme_styles(name: str, color_scheme: Any) -> ThemeStyles:
