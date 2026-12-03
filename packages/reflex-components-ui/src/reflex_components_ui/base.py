@@ -574,7 +574,7 @@ class UIComponent(Component):
         radius = self._given_or_default("radius", kwargs) if self._own_radius else None
         self._accent = self._radius = None
         self._take_look(color_scheme, radius)
-        if look == "ui-sdk" and (tokens := self._ui_sdk_tokens(kwargs)) is not None:
+        if (tokens := self._theme_tokens(look, kwargs)) is not None:
             self._styles.insert(0, tokens)
         # Whether a parent with `as_child` renders as this element, and
         # whether this element renders as its only child.
@@ -727,10 +727,13 @@ class UIComponent(Component):
                 0, theme_tokens(accent_color=color_scheme, radius=radius)
             )
 
-    def _ui_sdk_tokens(self, props: Mapping[str, Any]) -> Mapping[str, Any] | None:
-        """Get the tokens of UI SDK an element sets of its options, under UI SDK's look.
+    def _theme_tokens(
+        self, look: str, props: Mapping[str, Any]
+    ) -> Mapping[str, Any] | None:
+        """Get the custom properties an element sets of the options of its theme.
 
         Args:
+            look: The look of the app.
             props: The props the element is created with.
 
         Returns:

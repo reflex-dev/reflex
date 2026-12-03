@@ -41,6 +41,11 @@ ACCENT_VALUES = (
     '"brown", "orange", "sky", "mint", "lime", "yellow", "amber", "gold", '
     '"bronze", "gray"'
 )
+# What the theme of an app takes beside the names of the scales.
+OWN_COLOR = (
+    'an opaque CSS color: a hex color such as "#d9480f", a named color, or '
+    "rgb(), hsl(), oklch() or oklab()"
+)
 
 ACCENT_IMPORTS = tuple(
     (f"themes/accent/{name}.js", f"accent{name.capitalize()}", None)
@@ -106,6 +111,10 @@ def test_theme_defaults_are_the_ones_of_radix_but_for_the_accent():
         "has_background": True,
         "look": "radix",
         "slots": {},
+        "background": None,
+        "fonts": {},
+        "tokens": {},
+        "shadows": None,
     }
     assert _radix_tokens.DEFAULTS["accent_color"] == "indigo"
 
@@ -129,18 +138,22 @@ def test_theme_is_a_frozen_value():
             {"accent_color": "indgo"},
             (
                 'rx.ui.Theme: unknown accent_color "indgo". Did you mean "indigo"? '
-                f"The values are {ACCENT_VALUES}."
+                f"The values are {ACCENT_VALUES}, or {OWN_COLOR}."
             ),
         ),
         (
             {"accent_color": "mauve"},
-            f'rx.ui.Theme: unknown accent_color "mauve". The values are {ACCENT_VALUES}.',
+            (
+                'rx.ui.Theme: unknown accent_color "mauve". The values are '
+                f"{ACCENT_VALUES}, or {OWN_COLOR}."
+            ),
         ),
         (
             {"gray_color": "slat"},
             (
                 'rx.ui.Theme: unknown gray_color "slat". Did you mean "slate"? The '
-                'values are "auto", "gray", "mauve", "slate", "sage", "olive", "sand".'
+                'values are "auto", "gray", "mauve", "slate", "sage", "olive", '
+                f'"sand", or {OWN_COLOR}.'
             ),
         ),
         (
@@ -929,4 +942,211 @@ def test_the_slots_of_the_app_theme_are_checked_where_it_is_created(
     """A mistake in the slots of the app's theme stops the app where the theme is written, as a component's slots do."""
     with pytest.raises(StyleError) as error:
         rx.ui.Theme(slots=slots)
+    assert str(error.value) == message
+
+
+# The scales of #d9480f and #8b8d98 as custom properties: those of
+# test_palette.py, light and dark.
+OWN_SCALES = {
+    "--accent-1": "light-dark(#fffcfb, #160f0d)",
+    "--accent-2": "light-dark(#fff8f5, #1e1512)",
+    "--accent-3": "light-dark(#ffebe5, #38180e)",
+    "--accent-4": "light-dark(#ffdcd1, #4d1706)",
+    "--accent-5": "light-dark(#ffcdbe, #5d1f0a)",
+    "--accent-6": "light-dark(#febda9, #6d2b17)",
+    "--accent-7": "light-dark(#f5a992, #843c26)",
+    "--accent-8": "light-dark(#eb9074, #aa4f33)",
+    "--accent-9": "#d9480f",
+    "--accent-10": "light-dark(#c73d00, #c83c00)",
+    "--accent-11": "light-dark(#ce4002, #fd997a)",
+    "--accent-12": "light-dark(#5a2a1b, #fad4c8)",
+    "--accent-a1": "light-dark(#ff400004, #e6000006)",
+    "--accent-a2": "light-dark(#ff4d000a, #fe5a240e)",
+    "--accent-a3": "light-dark(#ff3b001a, #fe3c002a)",
+    "--accent-a4": "light-dark(#ff3d002e, #fd290041)",
+    "--accent-a5": "light-dark(#ff3b0041, #fd3c0052)",
+    "--accent-a6": "light-dark(#fd3c0056, #fe542163)",
+    "--accent-a7": "light-dark(#e836006d, #fd693c7c)",
+    "--accent-a8": "light-dark(#db34008b, #ff7246a4)",
+    "--accent-a9": "light-dark(#d73d00f0, #fe520fd7)",
+    "--accent-a10": "light-dark(#c73d00, #fe4900c5)",
+    "--accent-a11": "light-dark(#ce3e00fd, #ff9a7bfd)",
+    "--accent-a12": "light-dark(#471100e4, #ffd8ccfa)",
+    "--accent-contrast": "#ffffff",
+    "--accent-surface": "light-dark(#fff6f3cc, #2b191380)",
+    "--accent-indicator": "var(--accent-9)",
+    "--accent-track": "var(--accent-9)",
+    "--gray-1": "light-dark(#fcfcfd, #111113)",
+    "--gray-2": "light-dark(#f9f9fb, #19191b)",
+    "--gray-3": "light-dark(#f0f0f3, #222225)",
+    "--gray-4": "light-dark(#e7e8ec, #292a2e)",
+    "--gray-5": "light-dark(#e0e1e6, #303136)",
+    "--gray-6": "light-dark(#d8d9e0, #393a40)",
+    "--gray-7": "light-dark(#cdced6, #47484f)",
+    "--gray-8": "light-dark(#b9bbc6, #5e606a)",
+    "--gray-9": "light-dark(#8b8d98, #6c6e79)",
+    "--gray-10": "light-dark(#81838d, #797b86)",
+    "--gray-11": "light-dark(#62636c, #b1b3bd)",
+    "--gray-12": "light-dark(#1e1f24, #eeeef0)",
+    "--gray-a1": "light-dark(#00005503, #1111bb03)",
+    "--gray-a2": "light-dark(#00005506, #cbcbf90b)",
+    "--gray-a3": "light-dark(#0000330f, #d6d6f916)",
+    "--gray-a4": "light-dark(#000b3618, #d1d9f920)",
+    "--gray-a5": "light-dark(#0009321f, #d7ddfd28)",
+    "--gray-a6": "light-dark(#00073527, #d9defc33)",
+    "--gray-a7": "light-dark(#00062e32, #dee2fd43)",
+    "--gray-a8": "light-dark(#00083046, #dde3fd60)",
+    "--gray-a9": "light-dark(#00051d74, #e0e4fd70)",
+    "--gray-a10": "light-dark(#0005197e, #e3e7fd7e)",
+    "--gray-a11": "light-dark(#0002119d, #edf0feb9)",
+    "--gray-a12": "light-dark(#000107e1, #fdfdffef)",
+    "--gray-contrast": "#ffffff",
+    "--gray-surface": "light-dark(#ffffffcc, rgba(0, 0, 0, 0.05))",
+    "--gray-indicator": "var(--gray-9)",
+    "--gray-track": "var(--gray-9)",
+}
+
+
+def test_a_color_of_the_apps_own_is_its_scale_under_radixs_look():
+    """A CSS color is a scale made as Radix makes a custom palette: step 9 is the color, and the contrast white on it."""
+    theme = rx.ui.Theme(accent_color="#D9480F", gray_color="#8B8D98")
+    assert themes.theme_properties(theme, "radix") == OWN_SCALES
+    assert OWN_SCALES["--accent-9"] == "#d9480f"
+    assert OWN_SCALES["--accent-contrast"] == "#ffffff"
+    # Neither is a theme of Radix Themes: their scales are custom properties.
+    assert {module for module, _, _ in app_theme_styles(theme).imports} == {
+        "class-name.js",
+        "themes/focus.js",
+        "themes/panel.js",
+        "themes/radius.js",
+        "themes/scaling.js",
+        "themes/scope.js",
+        "themes/theme.js",
+    }
+
+
+def test_the_auto_gray_of_a_color_of_the_apps_own_is_that_of_its_closest_scale():
+    """An orange is closest to tomato, whose gray is mauve."""
+    theme = rx.ui.Theme(accent_color="#D9480F")
+    assert themes.auto_gray("#D9480F") == "mauve"
+    assert ("themes/gray/mauve.js", "grayMauve", None) in app_theme_styles(
+        theme
+    ).imports
+    assert themes.theme_properties(theme, "radix") == {
+        key: value for key, value in OWN_SCALES.items() if key.startswith("--accent-")
+    }
+
+
+@pytest.mark.parametrize("look", ["radix", "ui-sdk", "none"])
+def test_the_background_fonts_shadows_and_tokens_of_the_app_theme(look: str):
+    """Under every look the theme sets them as custom properties, the tokens last; UI SDK's look reads its own too."""
+    theme = rx.ui.Theme(
+        look=look,  # pyright: ignore[reportArgumentType]
+        background=("#F5F1E8", "#14161A"),
+        fonts={
+            "body": "Inter, sans-serif",
+            "heading": "Fraunces",
+            "code": "JetBrains Mono",
+        },
+        shadows="none",
+        tokens={"--radius-2": "2px", "--shadow-3": "0 1px red"},
+    )
+    ui_sdk = look == "ui-sdk"
+    assert themes.theme_properties(theme, look) == {
+        "--color-background": "light-dark(#F5F1E8, #14161A)",
+        **({"--ui-background": "light-dark(#F5F1E8, #14161A)"} if ui_sdk else {}),
+        "--default-font-family": "Inter, sans-serif",
+        **({"--ui-font-sans": "Inter, sans-serif"} if ui_sdk else {}),
+        "--heading-font-family": "Fraunces",
+        "--code-font-family": "JetBrains Mono",
+        **({"--ui-font-mono": "JetBrains Mono"} if ui_sdk else {}),
+        # Under another look than Radix's, no stylesheet sets the font.
+        **({"font_family": "Inter, sans-serif"} if look != "radix" else {}),
+        "--shadow-1": "0 0 #0000",
+        "--shadow-2": "0 0 #0000",
+        "--shadow-3": "0 1px red",
+        "--shadow-4": "0 0 #0000",
+        "--shadow-5": "0 0 #0000",
+        "--shadow-6": "0 0 #0000",
+        **({"--ui-shadow": "0 0 #0000"} if ui_sdk else {}),
+        "--radius-2": "2px",
+    }
+
+
+def test_a_background_is_one_color_or_one_for_each_appearance():
+    """One color is both; light-dark() is read as the pair it writes."""
+    assert [
+        rx.ui.Theme(background=background).backgrounds()
+        for background in ("#fff", ("#fff", "#000"), "light-dark(#fff, rgb(0 0 0))")
+    ] == [("#fff", "#fff"), ("#fff", "#000"), ("#fff", "rgb(0 0 0)")]
+    assert rx.ui.Theme().backgrounds() is None
+
+
+def test_the_scales_of_a_color_of_the_apps_own_are_made_against_its_background():
+    """The steps ease from the background, and the translucent ones are over it."""
+    theme = rx.ui.Theme(accent_color="#D9480F", background=("#F5F1E8", "#14161A"))
+    properties = themes.theme_properties(theme, "radix")
+    assert [properties[f"--accent-{step}"] for step in ("1", "9", "a1", "a9")] == [
+        "light-dark(#f0edec, #1b1412)",
+        "#d9480f",
+        "light-dark(#d9dbff2d, #f4000008)",
+        "light-dark(#d83d00ef, #ff510dd6)",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (
+            {"background": "url(paper.png)"},
+            (
+                "rx.ui.Theme: background 'url(paper.png)' cannot be used: "
+                '"url(paper.png)" is no opaque CSS color: a hex color such as '
+                '"#d9480f", a named color, or rgb(), hsl(), oklch() or oklab().'
+            ),
+        ),
+        (
+            {"background": ("#fff",)},
+            (
+                "rx.ui.Theme: background is a CSS color, or a pair of them for the "
+                "light and the dark appearance, not ('#fff',)."
+            ),
+        ),
+        (
+            {"fonts": {"bdy": "Inter"}},
+            (
+                "rx.ui.Theme: fonts has no 'bdy'. Did you mean \"body\"? It takes "
+                '"body", "heading", "code".'
+            ),
+        ),
+        (
+            {"fonts": {"body": 1}},
+            "rx.ui.Theme: fonts['body'] must be a string, not 1.",
+        ),
+        (
+            {"tokens": {"radius-2": "2px"}},
+            (
+                "rx.ui.Theme: tokens are custom properties, whose names start with "
+                "\"--\", not 'radius-2'."
+            ),
+        ),
+        (
+            {"tokens": {"--radius-2": 2}},
+            "rx.ui.Theme: token --radius-2 must be a string, not 2.",
+        ),
+        (
+            {"shadows": "small"},
+            (
+                'rx.ui.Theme: shadows takes "none" to take every shadow away, not '
+                "'small'."
+            ),
+        ),
+    ],
+)
+def test_theme_refuses_a_background_font_token_or_shadows_it_cannot_set(
+    options: dict[str, Any], message: str
+):
+    """Each new option is checked where the theme is made, with what it takes."""
+    with pytest.raises(ThemeError) as error:
+        rx.ui.Theme(**options)
     assert str(error.value) == message
