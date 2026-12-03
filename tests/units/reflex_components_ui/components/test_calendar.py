@@ -125,6 +125,8 @@ class CalendarState(rx.State):
     day: datetime.date | None = datetime.date(2026, 10, 16)
     months: int = 2
     stay: list[datetime.datetime] = []
+    either: datetime.date | datetime.datetime = datetime.date(2026, 10, 16)
+    maybe: datetime.datetime | None = None
 
     @rx.event
     def set_day(self, day: datetime.date | None, details: ChangeDetails):
@@ -416,3 +418,43 @@ def test_weeks_call_a_function_with_the_whole_cell(ui_plugin: UIPlugin):
             )
         }
     ]
+
+
+def test_a_date_of_state_is_cut_by_its_shape(ui_plugin: UIPlugin):
+    """A field that may hold a date and time is cut as one value; a list of them, each."""
+    state = (
+        "reflex___state____state__tests___units___reflex_components_ui___"
+        "components___test_calendar____calendar_state"
+    )
+    assert [
+        rx.ui.calendar.root(value=value).render()["props"][-1]
+        for value in (CalendarState.either, CalendarState.maybe, CalendarState.stay)
+    ] == [
+        f"value:({state}.either_rx_state_)?.slice(0, 10)",
+        f"value:({state}.maybe_rx_state_)?.slice(0, 10)",
+        f"value:{state}.stay_rx_state_?.map((date) => date?.slice(0, 10))",
+    ]
+
+
+def test_weeks_refuse_a_hook_that_reads_the_cell(ui_plugin: UIPlugin):
+    """A hook of a day the weeks render runs once for the calendar, where no cell is.
+
+    So a day that runs one reading its cell, such as ``on_mount`` with its
+    date, is an error that says what to do instead. A day that reads its
+    cell in props alone is no error.
+    """
+    with pytest.raises(StyleError) as error:
+        rx.ui.calendar.weeks(
+            lambda cell: rx.ui.calendar.day(
+                value=cell.date, on_mount=CalendarState.show(cell.date)
+            )
+        )
+    rx.ui.calendar.weeks(
+        lambda cell: rx.ui.calendar.day(value=cell.date, data_outside=cell.outside)
+    )
+    assert str(error.value) == (
+        "rx.ui.calendar.weeks: the element it renders for each cell runs a hook "
+        "that reads the cell, such as an on_mount handler given it. UI SDK renders "
+        "the element inside a function, where a hook cannot run: handle an event "
+        "of the component instead, such as on_value_change."
+    )
