@@ -147,6 +147,23 @@ html.dark {
     transition: transform var(--animation-duration) var(--animation-easing);
   }
 
+  /*
+   * The ticks a waterfall's axis renders on its own, which no class reaches:
+   * a line down from each time, the time after it.
+   */
+  [data-rx-waterfall-axis] > [data-slot="waterfall-tick"] {
+    box-sizing: border-box;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    inset-inline-start: var(--waterfall-tick);
+    display: flex;
+    align-items: center;
+    padding-inline-start: var(--space-1);
+    border-inline-start: 1px solid var(--gray-a6);
+    white-space: nowrap;
+  }
+
   /* The thumb of the scrollbar of a text area, under the pointer. */
   @media (hover: hover) {
     [data-rx-text-area-input]:not(:disabled)::-webkit-scrollbar-thumb:hover {

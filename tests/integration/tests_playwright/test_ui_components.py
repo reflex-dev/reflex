@@ -1075,6 +1075,117 @@ def UIComponentsApp(radix: bool = False):
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
+    class TimelinesState(rx.State):
+        """What the timeline and the waterfall are bound to."""
+
+        events: list[dict[str, str]] = [
+            {
+                "title": "Placed",
+                "time": "Nov 1",
+                "date_time": "2026-11-01",
+                "status": "complete",
+            },
+            {
+                "title": "Shipped",
+                "time": "Nov 3",
+                "date_time": "2026-11-03",
+                "status": "current",
+            },
+            {
+                "title": "Delivered",
+                "time": "Nov 5",
+                "date_time": "2026-11-05",
+                "status": "upcoming",
+            },
+        ]
+        selected: str = ""
+        expanded: rx.Field[list[str]] = rx.field([])
+
+        @rx.event
+        def select(self, value: str | None):
+            """Follow the selected span.
+
+            Args:
+                value: The value of the selected span, or None.
+            """
+            self.selected = value or ""
+
+        @rx.event
+        def expand(self, expanded: list[str]):
+            """Follow the expanded spans.
+
+            Args:
+                expanded: Their values.
+            """
+            self.expanded = expanded
+
+    def navigation_timelines():
+        return rx.el.main(
+            rx.el.button(
+                "toggle", id="timelines-toggle", on_click=rx.toggle_color_mode
+            ),
+            # A timeline of events in state, and one written part by part.
+            rx.ui.timeline(
+                TimelinesState.events, aria_label="Order", id="order-status"
+            ),
+            rx.ui.timeline.root(
+                rx.ui.timeline.item(
+                    rx.ui.timeline.marker(),
+                    rx.ui.timeline.connector(),
+                    rx.ui.timeline.title("Kickoff"),
+                    rx.ui.timeline.time("January", date_time="2026-01"),
+                    value="kickoff",
+                ),
+                rx.ui.timeline.item(
+                    rx.ui.timeline.marker(),
+                    rx.ui.timeline.title("Launch"),
+                    value="launch",
+                ),
+                orientation="horizontal",
+                loop=False,
+                aria_label="Roadmap",
+            ),
+            # A trace whose selection and expanded spans reach state.
+            rx.ui.waterfall(
+                [
+                    {
+                        "value": "checkout",
+                        "label": "POST /checkout",
+                        "start": 0,
+                        "duration": 900,
+                        "children": [
+                            {
+                                "value": "auth",
+                                "label": "auth.verify",
+                                "start": 10,
+                                "duration": 60,
+                            },
+                            {
+                                "value": "charge",
+                                "label": "payments.charge",
+                                "start": 100,
+                                "duration": 700,
+                            },
+                        ],
+                    },
+                    {
+                        "value": "email",
+                        "label": "email.enqueue",
+                        "start": 880,
+                        "duration": 20,
+                    },
+                ],
+                aria_label="Checkout trace",
+                on_value_change=TimelinesState.select,
+                on_expanded_change=TimelinesState.expand,
+                variant="surface",
+                id="trace",
+            ),
+            rx.el.span(TimelinesState.selected, id="trace-selected"),
+            rx.el.span(TimelinesState.expanded.join(","), id="trace-expanded"),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
     def panel():
         return rx.el.main(
             rx.ui.theme_panel(),
@@ -1103,6 +1214,7 @@ def UIComponentsApp(radix: bool = False):
     app.add_page(overlays, route="/overlays")
     app.add_page(panel, route="/panel")
     app.add_page(navigation, route="/navigation")
+    app.add_page(navigation_timelines, route="/navigation-timelines")
     app.add_page(literal, route="/literal")
     app.add_page(styled, route="/styled")
     app.add_page(theme, route="/theme")
@@ -2446,6 +2558,7 @@ def _console_problems(harness: AppHarness, page: Page, route: str) -> list[str]:
         "/overlays",
         "/panel",
         "/navigation",
+        "/navigation-timelines",
         "/literal",
         "/styled",
         "/theme",
@@ -2524,3 +2637,97 @@ def test_collapsible_works_in_an_app(ui_app: AppHarness, page: Page):
     page.locator("#nav-toggle").click()
     expect(page.locator("html")).to_have_class("dark")
     expect(order).to_have_css("border-top-color", "rgba(214, 235, 253, 0.19)")
+
+
+def _goto_timelines(harness: AppHarness, page: Page) -> None:
+    """Open the page of the timeline and the waterfall.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/navigation-timelines")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_timeline_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK gives a timeline one tab stop, the current step first, and the arrow keys."""
+    _goto_timelines(ui_app, page)
+    order = page.get_by_role("list", name="Order")
+    events = order.get_by_role("listitem")
+    expect(events).to_have_count(3)
+    expect(events.nth(1)).to_have_attribute("aria-current", "step")
+    page.locator("#timelines-toggle").focus()
+    page.keyboard.press("Tab")
+    expect(events.nth(1)).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    expect(events.nth(2)).to_be_focused()
+    page.keyboard.press("Home")
+    expect(events.nth(0)).to_be_focused()
+    # The complete step's marker is filled with the accent, the line after the
+    # last step is not drawn.
+    marker = events.nth(0).locator("[data-slot=timeline-marker]")
+    expect(marker).to_have_css("background-color", "rgb(62, 99, 221)")
+    expect(events.nth(2).locator("[data-slot=timeline-connector]")).to_have_css(
+        "display", "none"
+    )
+    # A horizontal timeline that does not loop stops at its end.
+    roadmap = page.get_by_role("list", name="Roadmap").get_by_role("listitem")
+    roadmap.nth(0).focus()
+    page.keyboard.press("ArrowRight")
+    expect(roadmap.nth(1)).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(roadmap.nth(1)).to_be_focused()
+    # An upcoming step's marker follows the color mode.
+    upcoming = events.nth(2).locator("[data-slot=timeline-marker]")
+    expect(upcoming).to_have_css("background-color", "rgb(255, 255, 255)")
+    page.locator("#timelines-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(upcoming).to_have_css("background-color", "rgb(17, 17, 19)")
+
+
+def test_waterfall_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK expands and selects the spans of a waterfall from the keyboard, and state follows."""
+    _goto_timelines(ui_app, page)
+    trace = page.get_by_role("treegrid", name="Checkout trace")
+    rows = trace.locator("[data-slot=waterfall-row]")
+    checkout, auth = rows.nth(0), rows.nth(1)
+    expect(auth).to_be_hidden()
+    page.locator("#timelines-toggle").focus()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    expect(checkout).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(checkout).to_have_attribute("aria-expanded", "true")
+    expect(page.locator("#trace-expanded")).to_have_text("checkout")
+    expect(checkout.locator("[data-slot=waterfall-indicator]")).to_have_css(
+        "transform", "matrix(0, 1, -1, 0, 0, 0)"
+    )
+    page.keyboard.press("ArrowDown")
+    expect(auth).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(auth).to_have_attribute("aria-selected", "true")
+    expect(page.locator("#trace-selected")).to_have_text("auth")
+    # The bar of a span is placed on the axis by what its row says, to the
+    # pixel the browser rounds a length to, and lines up with the axis.
+    placed, share = auth.locator("[data-slot=waterfall-bar]").evaluate(
+        """(bar) => [
+            parseFloat(getComputedStyle(bar, '::before').insetInlineStart),
+            bar.getBoundingClientRect().width
+                * parseFloat(getComputedStyle(bar).getPropertyValue('--waterfall-start'))
+                / 100,
+        ]"""
+    )
+    assert round(placed, 1) == round(share, 1)
+    axis = trace.locator("[data-slot=waterfall-axis]").bounding_box()
+    bar = auth.locator("[data-slot=waterfall-bar]").bounding_box()
+    assert axis is not None
+    assert bar is not None
+    assert (bar["x"], bar["width"]) == (axis["x"], axis["width"])
+    # The selected row follows the color mode.
+    expect(auth).to_have_css("background-color", "rgba(0, 71, 241, 0.07)")
+    page.locator("#timelines-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(auth).to_have_css("background-color", "rgba(47, 98, 255, 0.235)")
