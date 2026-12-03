@@ -44,6 +44,7 @@ from reflex_base.event.processor.event_processor import QueueShutDown
 from reflex_base.plugins import CompileContext, CompilerHooks, PageContext, Plugin
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionToken, SessionTokenManager
+from reflex_base.state.token import BaseStateToken
 from reflex_base.style import Style
 from reflex_base.utils import exceptions, format, memo_paths
 from reflex_base.utils.imports import ImportVar
@@ -98,7 +99,6 @@ from reflex.istate.data import HeaderData, RouterData, URLData
 from reflex.istate.manager.disk import StateManagerDisk
 from reflex.istate.manager.memory import StateManagerMemory
 from reflex.istate.manager.redis import StateManagerRedis
-from reflex.istate.manager.token import BaseStateToken
 from reflex.istate.shared import UPDATE_OTHER_CLIENT_TASKS
 from reflex.istate.storage import Cookie, LocalStorage, SessionStorage
 from reflex.model import Model
@@ -4939,6 +4939,8 @@ async def test_modify_state_session_authorization(
     root = dataclasses.replace(
         root,
         session_token=session if authorization == "inherited" else SessionToken.SYSTEM,
+        # The lock is taken through the event context, with its state manager.
+        state_manager=app_with_processor.state_manager,
     )
     kwargs = (
         {}
@@ -5881,7 +5883,15 @@ async def event_namespace_with_processor_mock(
         The EventNamespace instance.
     """
     app = App()
-    app._event_processor = Mock(enqueue=AsyncMock())
+    # State locks are taken through the event context, so the app shares its
+    # state manager, as it does when the event processor creates the context.
+    app._state_manager = attached_mock_event_context.state_manager
+    app._event_processor = Mock(
+        enqueue=AsyncMock(),
+        _root_context=EventContext(
+            token="", state_manager=app.state_manager, enqueue_impl=AsyncMock()
+        ),
+    )
     app._session_token_manager = SessionTokenManager("test", secrets=(b"s" * 32,))
     event_namespace = EventNamespace("/event", app)
     event_namespace.emit = AsyncMock()
@@ -6041,6 +6051,38 @@ async def test_link_token_to_sid_records_the_connecting_identity(
     assert state.router_data[constants.RouteVar.CLIENT_TOKEN] == new_token
     assert state.rx_router_session.client_token == new_token
     assert state.rx_router_session.session_id == "sid2"
+
+
+@pytest.mark.asyncio
+async def test_link_token_to_sid_updates_a_state_an_earlier_event_held(
+    token: str,
+    event_namespace_with_processor_mock: EventNamespace,
+):
+    """Reconnecting updates the session of a state an earlier event had locked.
+
+    The in-memory state manager hands back the same instance, still bound to
+    the event context that last held its lock.
+
+    Args:
+        token: A token.
+        event_namespace_with_processor_mock: The event namespace fixture.
+    """
+    event_namespace = event_namespace_with_processor_mock
+    app = event_namespace.app
+    assert app._state is not None
+    state_token = BaseStateToken(ident=token, cls=app._state)
+    async with app._event_processor._root_context.fork(token=token).modify_state(  # pyright: ignore[reportOptionalMemberAccess]
+        state_token
+    ):
+        pass
+
+    await event_namespace.link_token_to_sid("sid1", token)
+
+    # Read as the next event does: with oplock, a lease holder writes back
+    # lazily, so `get_state` could still read the stored copy.
+    async with app.state_manager.modify_state(state_token) as state:
+        assert state.rx_router_session.session_id == "sid1"
+        assert state.rx_router_session.client_token == token
 
 
 @pytest.mark.asyncio
@@ -6936,9 +6978,9 @@ async def test_on_connect_reports_state_schema_mismatch(
         pytest.param(None, id="no-auth"),
     ],
 )
-@pytest.mark.usefixtures("attached_mock_event_context")
 async def test_on_connect_sends_no_mismatch_without_one(
     event_namespace: EventNamespace,
+    attached_mock_event_context: EventContext,
     auth: dict[str, Any] | None,
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -6946,14 +6988,18 @@ async def test_on_connect_sends_no_mismatch_without_one(
 
     Args:
         event_namespace: The event namespace.
+        attached_mock_event_context: The active event context, which takes the state lock.
         auth: The CONNECT auth payload.
         monkeypatch: Environment fixture.
     """
     monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "off")
     on_event, emit = _schema_checking_namespace(event_namespace, "same")
     state = Mock(router_data={})
-    event_namespace.app.state_manager.modify_state = Mock(
-        return_value=AsyncMock(__aenter__=AsyncMock(return_value=state))
+    cast(Any, event_namespace.app).set_contexts = contextlib.nullcontext
+    monkeypatch.setattr(
+        attached_mock_event_context.state_manager,
+        "modify_state",
+        Mock(return_value=AsyncMock(__aenter__=AsyncMock(return_value=state))),
     )
 
     await event_namespace.on_connect("new_sid", {"QUERY_STRING": "token=abc"}, auth)

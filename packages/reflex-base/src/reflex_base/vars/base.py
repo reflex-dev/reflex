@@ -50,6 +50,7 @@ from reflex_base.constants.colors import Color
 from reflex_base.constants.compiler import Hooks
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.environment import _on_env_var_set, environment
+from reflex_base.state.proxy import MutableProxy, _check_writable
 from reflex_base.utils import console, exceptions, imports, serializers, types
 from reflex_base.utils.compat import MISSING_TYPE, annotations_from_namespace
 from reflex_base.utils.decorator import once
@@ -90,6 +91,7 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from reflex.state import BaseState
     from reflex_base.components.component import BaseComponent
+    from reflex_base.state.node import StateNode
     from reflex_base.vars.function import FunctionArgs
 
     from .color import LiteralColorVar
@@ -2866,7 +2868,7 @@ class ComputedVar(Var[RETURN_TYPE]):
         return f"__last_delta_{self._js_expr}"
 
     def _pending_delta_record(
-        self, instance: BaseState, value: Any, token: str
+        self, instance: StateNode, value: Any, token: str
     ) -> tuple[str, tuple[str, Any] | None] | None:
         """Decide whether the value an uncached var contributes has to be sent.
 
@@ -2905,7 +2907,7 @@ class ComputedVar(Var[RETURN_TYPE]):
             return None
         return attr, recorded
 
-    def needs_update(self, instance: BaseState) -> bool:
+    def needs_update(self, instance: StateNode) -> bool:
         """Check if the computed var needs to be updated.
 
         Args:
@@ -3150,7 +3152,7 @@ class ComputedVar(Var[RETURN_TYPE]):
             )
             return d
 
-    def mark_dirty(self, instance: BaseState) -> None:
+    def mark_dirty(self, instance: StateNode) -> None:
         """Mark this ComputedVar as dirty.
 
         Args:
@@ -4259,11 +4261,6 @@ class Field(Generic[FIELD_TYPE]):
         default: FIELD_TYPE | MISSING_TYPE | None
         default_factory: Callable[[], FIELD_TYPE | None] | None
 
-    # The MutableProxy type, installed by reflex.istate.proxy: mutable values
-    # are wrapped in it when read, so in-place changes mark the field dirty.
-    # Until then no value is a proxy: isinstance against () is always false.
-    _proxy: ClassVar[Any] = ()
-
     # The class and attribute the field is bound to, set by __set_name__.
     _owner: type | None = None
     _name: str = ""
@@ -4598,7 +4595,9 @@ class Field(Generic[FIELD_TYPE]):
             if type(instance) is self._owner
             else _owner_state(instance, self._owner)  # pyright: ignore[reportArgumentType]
         )
-        if isinstance(value, self._proxy):
+        if self._tracked:
+            _check_writable(state)
+        if isinstance(value, MutableProxy):
             value = value.__wrapped__  # pyright: ignore[reportAttributeAccessIssue]
         if (
             # Only values sent to the client are type checked.
@@ -4753,7 +4752,7 @@ class Field(Generic[FIELD_TYPE]):
             and self.is_var
             and is_mutable_type(value_type)
         ):
-            return self._proxy(wrapped=value, state=state, field_name=self._name)
+            return MutableProxy(wrapped=value, state=state, field_name=self._name)
         return value
 
 
@@ -5019,11 +5018,7 @@ def _validate_state_declaration(
                 f"{base.__name__}; use different names instead."
             )
             raise StateValueError(msg)
-        if (
-            not issubclass(base, root)
-            and base is not EvenMoreBasicBaseState
-            and base is not object
-        ):
+        if not issubclass(base, root) and base not in root.__mro__:
             _validate_inherited_members(root, base, seen)
         seen.update(vars(base))
 
