@@ -17,7 +17,19 @@ def LooksApp(look: str):
     Args:
         look: The look of the app.
     """
+    from reflex_base.vars.base import Var
+    from reflex_base.vars.function import FunctionStringVar
+    from reflex_components_ui.color_scheme import COLOR_SCHEME
+
     import reflex as rx
+
+    class Preferences(rx.ui.SDKComponent):
+        """UI SDK's preferences, which put the color scheme on the page."""
+
+        library = rx.ui.SDKComponent.entry("preferences")
+        tag = "Preferences"
+
+        preferences: rx.Var[list]
 
     def index():
         return rx.el.main(
@@ -43,6 +55,22 @@ def LooksApp(look: str):
                     }
                 },
             ),
+            Preferences.create(
+                rx.el.button("Toggle", on_click=rx.toggle_color_mode, id="toggle-mode"),
+                rx.el.button(
+                    "Dark scheme",
+                    # The scheme's own `set`, as UI SDK's code calls it.
+                    on_click=FunctionStringVar.create(
+                        f"() => {COLOR_SCHEME!s}.set('dark')",
+                        _var_data=COLOR_SCHEME._get_all_var_data(),
+                    ),
+                    id="dark-scheme",
+                ),
+                preferences=Var(
+                    f"[{COLOR_SCHEME!s}]", _var_data=COLOR_SCHEME._get_all_var_data()
+                ),
+            ),
+            rx.el.span(rx.color_mode, id="color-mode"),
             rx.el.span("ready", id="ready"),
         )
 
@@ -197,3 +225,27 @@ def test_slots_style_the_elements_of_a_page_under_no_look(
 ):
     """The same styles, with no look under them."""
     _assert_slots_styled(no_look_app, page)
+
+
+def test_ui_sdks_color_scheme_is_reflexs_color_mode(ui_sdk_app: AppHarness, page: Page):
+    """The scheme on `data-color-scheme` follows the color mode, and setting the scheme sets the color mode, which Reflex saves."""
+    assert ui_sdk_app.frontend_url is not None
+    page.goto(ui_sdk_app.frontend_url)
+    expect(page.locator("#ready")).to_have_text("ready")
+    html = page.locator("html")
+    expect(page.locator("#color-mode")).to_have_text("system")
+    expect(html).to_have_attribute("data-color-scheme", "system")
+    page.locator("#toggle-mode").click()
+    expect(page.locator("#color-mode")).to_have_text("dark")
+    expect(html).to_have_attribute("data-color-scheme", "dark")
+    page.locator("#toggle-mode").click()
+    expect(html).to_have_attribute("data-color-scheme", "light")
+    page.locator("#dark-scheme").click()
+    expect(page.locator("#color-mode")).to_have_text("dark")
+    expect(html).to_have_attribute("data-color-scheme", "dark")
+    expect(html).to_have_class("dark")
+    assert page.evaluate("localStorage.getItem('theme')") == "dark"
+    page.reload()
+    expect(page.locator("#ready")).to_have_text("ready")
+    expect(html).to_have_attribute("data-color-scheme", "dark")
+    expect(page.locator("#color-mode")).to_have_text("dark")

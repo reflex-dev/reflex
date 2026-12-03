@@ -186,6 +186,12 @@ has the controls of `rx.color_mode`: `rx.ui.color_mode.icon`,
 the [Theme](/library/other/theme/ui/) page with `rx.ui.theme_panel`, a panel
 that edits the theme of the page while you design it.
 
+Under UI SDK's look, the components follow the color mode too: UI SDK's
+stylesheet and the tokens of the theme are written with `light-dark()`,
+which the color mode of the page chooses between. UI SDK's own color scheme,
+the `data-color-scheme` its preferences put on the page, is kept by the color
+mode: there is one choice of light or dark in the app, Reflex's.
+
 ## Tokens
 
 `rx.ui.tokens` names every design token. A token is the `var()` of a custom
