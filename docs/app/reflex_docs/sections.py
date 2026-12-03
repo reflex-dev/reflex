@@ -19,6 +19,9 @@ ENTERPRISE = "enterprise"
 CLOUD = "cloud"
 XY = "xy"
 
+# XY's docs are a separate app mounted here, so its pages are not routes of this app.
+XY_DOCS_URL = "/docs/xy/"
+
 _SECTION_BY_SEGMENT = {
     "": OVERVIEW,
     "ai": AI,

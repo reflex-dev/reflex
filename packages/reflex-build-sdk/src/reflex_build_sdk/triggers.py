@@ -2,8 +2,10 @@
 
 A trigger in a Reflex Build project feeds events to entry points that an app
 declares. The platform POSTs them in batches to the app's ``/_triggers`` route,
-signed in the Standard Webhooks format with ``REFLEX_TRIGGER_SECRET``, and reads
-one result per event from the reply::
+signed in the Standard Webhooks format, and reads one result per event from the
+reply. It signs with an Ed25519 key of the app's own (``v1a``) and ships the app
+only the public half, in ``REFLEX_TRIGGER_PUBLIC_KEY``, so nothing the app holds
+can sign a delivery::
 
     entry_points = triggers.EntryPoints()
 
@@ -21,32 +23,43 @@ one result per event from the reply::
         except triggers.InvalidDelivery:
             return Response(status_code=400)
         results = {event.id: await start_event(event) for event in delivery.events}
-        return Response(triggers.reply(results), media_type="application/json")
+        return Response(delivery.reply(results), media_type="application/json")
 
-``start_event`` answers ``Result.INVALID`` for an event whose entry point
-``entry_points.get`` doesn't find, or whose payload raises ``InvalidPayload``.
+``start_event`` answers ``Invalid(reason)`` for an event whose entry point
+``entry_points.get`` doesn't find, or ``Invalid(error.reason)`` for one whose
+payload raises ``InvalidPayload``. ``delivery.reply`` sends that reason to a
+platform that asked for reasons, and a bare ``INVALID`` to one that did not.
 
-The module uses the standard library only. ``event=`` takes any class with
-pydantic's ``model_validate`` and ``model_json_schema``, and ``start`` is kept as
-given, so neither pydantic nor reflex-workflow is imported here.
+Signing and verifying need ``cryptography``, which the ``triggers`` extra
+installs; it is imported when a key is first used, so declaring entry points and
+answering a delivery need nothing beyond the standard library. ``event=`` takes
+any class with pydantic's ``model_validate`` and ``model_json_schema``, and
+``start`` is kept as given, so neither pydantic nor reflex-workflow is imported
+here.
 """
 
 from __future__ import annotations
 
 import base64
-import binascii
 import dataclasses
 import enum
-import hashlib
-import hmac
 import json
 import os
 import time
+import types
+import typing
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from typing import Any, Generic, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
+
+if TYPE_CHECKING:
+    from cryptography.exceptions import InvalidSignature as BadSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey,
+        Ed25519PublicKey,
+    )
 
 __all__ = [
-    "SECRET_ENV",
+    "PUBLIC_KEY_ENV",
     "TOLERANCE_SECONDS",
     "WIRE_VERSION",
     "Delivery",
@@ -54,18 +67,20 @@ __all__ = [
     "EntryPoints",
     "Event",
     "EventModel",
+    "Invalid",
     "InvalidDelivery",
     "InvalidPayload",
     "InvalidSignature",
     "Result",
     "parse_delivery",
+    "public_key",
     "reply",
     "sign",
     "verify",
 ]
 
-SECRET_ENV = "REFLEX_TRIGGER_SECRET"
-"""The environment variable the platform ships the app's trigger secret in."""
+PUBLIC_KEY_ENV = "REFLEX_TRIGGER_PUBLIC_KEY"
+"""The environment variable the platform ships the app's public key in."""
 
 TOLERANCE_SECONDS = 300
 """How far a delivery's timestamp may be from the app's clock, either way."""
@@ -76,8 +91,14 @@ WIRE_VERSION = 1
 _ID_HEADER = "webhook-id"
 _TIMESTAMP_HEADER = "webhook-timestamp"
 _SIGNATURE_HEADER = "webhook-signature"
-_SECRET_PREFIX = "whsec_"
-_SIGNATURE_VERSION = "v1"
+_SIGNING_KEY_PREFIX = "whsk_"
+_PUBLIC_KEY_PREFIX = "whpk_"
+_SIGNATURE_VERSION = "v1a"
+_ED25519_KEY_BYTES = 32
+_ED25519_SIGNATURE_BYTES = 64
+_REASON_MAX_CHARS = 500
+_PAYLOAD_ERRORS_SHOWN = 3
+_LOC_PART_MAX_CHARS = 64
 
 E = TypeVar("E")
 E_co = TypeVar("E_co", covariant=True)
@@ -89,11 +110,26 @@ class InvalidDelivery(Exception):  # noqa: N818
 
 
 class InvalidSignature(InvalidDelivery):
-    """The request was not signed by the platform with this app's secret."""
+    """The request was not signed by the platform with this app's key."""
 
 
 class InvalidPayload(Exception):  # noqa: N818
-    """An event's payload does not fit the entry point's event class."""
+    """An event's payload does not fit the entry point's event class.
+
+    ``str()`` of it is the validation error as raised, which may quote the
+    payload. ``reason`` names only where the payload broke the event class and
+    how, never a value from it, so it is what is safe to send to the platform.
+    """
+
+    def __init__(self, message: str, reason: str | None = None) -> None:
+        """Keep the message and the reason.
+
+        Args:
+            message: The validation error's own message.
+            reason: Where and how the payload broke the event class.
+        """
+        super().__init__(message)
+        self.reason = reason or "the payload does not fit the event class"
 
 
 class Result(enum.StrEnum):
@@ -104,6 +140,18 @@ class Result(enum.StrEnum):
     SKIPPED = "SKIPPED"
     INVALID = "INVALID"
     ERROR = "ERROR"
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Invalid:
+    """An ``INVALID`` result that says why, for ``Delivery.reply``.
+
+    The reason is shown to the project's members in the trigger's event log, so
+    it must not quote the payload: the sender may have put secrets in it.
+    ``InvalidPayload.reason`` is safe to pass.
+    """
+
+    reason: str
 
 
 class EventModel(Protocol[E_co]):
@@ -145,74 +193,152 @@ class Delivery:
     id: str
     timestamp: int
     events: tuple[Event, ...]
+    reply_reasons: bool = False
+    """Whether the platform reads a reason beside an ``INVALID`` result."""
+
+    def reply(self, results: Mapping[str, Result | str | Invalid]) -> bytes:
+        """Format the response body, with each ``Invalid`` reason the platform reads.
+
+        A platform that did not ask for reasons reads only bare results, so it
+        is answered as ``reply`` answers.
+
+        Args:
+            results: The result per event id.
+
+        Returns:
+            The JSON body.
+        """
+        return _reply_body(results, reasons=self.reply_reasons)
 
 
-def _key_bytes(secret: str) -> bytes:
-    """Decode a secret into the HMAC key.
+def _keys(value: str | Iterable[str]) -> list[str]:
+    """List the keys given as one space-separated string or several.
 
     Args:
-        secret: A ``whsec_``-prefixed base64 key, or a raw string.
+        value: The key or keys.
 
     Returns:
-        The key bytes.
+        The non-empty keys.
+    """
+    return value.split() if isinstance(value, str) else [v for v in value if v]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Ed25519:
+    """What signing and verifying use from cryptography."""
+
+    private_key: type[Ed25519PrivateKey]
+    public_key: type[Ed25519PublicKey]
+    bad_signature: type[BadSignature]
+
+
+def _ed25519() -> _Ed25519:
+    """Import cryptography's Ed25519 keys and its signature error.
+
+    Every use of cryptography goes through here, so it is imported only when a
+    key is first used, and its absence is reported the same way everywhere.
+
+    Returns:
+        The key classes and the error a failed verification raises.
 
     Raises:
-        ValueError: If a ``whsec_`` key is not base64 or decodes to nothing,
-            since an empty key is one anyone can sign with.
+        ImportError: If cryptography is not installed.
     """
-    if not secret.startswith(_SECRET_PREFIX):
-        return secret.encode()
     try:
-        key = base64.b64decode(secret.removeprefix(_SECRET_PREFIX), validate=True)
-    except binascii.Error:
-        key = b""
-    if not key:
-        msg = f"a trigger secret is not a valid {_SECRET_PREFIX} key"
-        raise ValueError(msg)
-    return key
+        from cryptography.exceptions import InvalidSignature as BadSignature
+        from cryptography.hazmat.primitives.asymmetric import ed25519
+    except ImportError as error:
+        msg = (
+            "trigger signatures need the cryptography package: install"
+            " reflex-build-sdk[triggers]"
+        )
+        raise ImportError(msg) from error
+    return _Ed25519(ed25519.Ed25519PrivateKey, ed25519.Ed25519PublicKey, BadSignature)
 
 
-def _signature(key: bytes, msg_id: str, timestamp: int, body: bytes) -> str:
-    """Compute one Standard Webhooks signature.
+def _ed25519_key(value: str, prefix: str) -> bytes:
+    """Decode a ``whsk_`` or ``whpk_`` key into its 32 raw bytes.
 
     Args:
-        key: The HMAC key to sign with.
+        value: The key.
+        prefix: The prefix it must carry.
+
+    Returns:
+        The raw key.
+
+    Raises:
+        ValueError: If it lacks the prefix, is not base64, or is not 32 bytes.
+    """
+    raw = b""
+    if value.startswith(prefix):
+        try:
+            raw = base64.b64decode(value.removeprefix(prefix), validate=True)
+        except ValueError:
+            raw = b""
+    if len(raw) != _ED25519_KEY_BYTES:
+        msg = f"a trigger key is not a valid {prefix} key"
+        raise ValueError(msg)
+    return raw
+
+
+def _private_key(signing_key: str) -> Ed25519PrivateKey:
+    """Load a ``whsk_`` signing key.
+
+    Args:
+        signing_key: A ``whsk_``-prefixed base64 Ed25519 private key (32 bytes).
+
+    Returns:
+        The ``Ed25519PrivateKey``.
+    """
+    return _ed25519().private_key.from_private_bytes(
+        _ed25519_key(signing_key, _SIGNING_KEY_PREFIX)
+    )
+
+
+def _signed_content(msg_id: str, timestamp: int, body: bytes) -> bytes:
+    """The bytes a Standard Webhooks signature covers.
+
+    Args:
         msg_id: The request's id.
         timestamp: The request's timestamp.
         body: The request body.
 
     Returns:
-        The base64 HMAC-SHA256 of ``{msg_id}.{timestamp}.{body}``.
+        ``{msg_id}.{timestamp}.{body}``.
     """
-    signed = f"{msg_id}.{timestamp}.".encode() + body
-    digest = hmac.new(key, signed, hashlib.sha256).digest()
-    return base64.b64encode(digest).decode()
+    return f"{msg_id}.{timestamp}.".encode() + body
 
 
-def _secrets(secret: str | Iterable[str]) -> list[str]:
-    """List the secrets given as one space-separated string or several.
+def public_key(signing_key: str) -> str:
+    """The public key an app verifies a ``whsk_`` signing key's deliveries with.
 
     Args:
-        secret: The secret or secrets.
+        signing_key: A ``whsk_``-prefixed base64 Ed25519 private key (32 bytes).
 
     Returns:
-        The non-empty secrets.
+        The ``whpk_``-prefixed base64 public key.
+
+    Raises:
+        ValueError: If the signing key is not a valid ``whsk_`` key.
+        ImportError: If cryptography is not installed.
     """
-    return secret.split() if isinstance(secret, str) else [v for v in secret if v]
+    raw = _private_key(signing_key).public_key().public_bytes_raw()
+    return _PUBLIC_KEY_PREFIX + base64.b64encode(raw).decode()
 
 
 def sign(
     body: bytes,
-    secret: str | Iterable[str],
+    signing_key: str | Iterable[str],
     *,
     msg_id: str,
     timestamp: int | None = None,
 ) -> dict[str, str]:
-    """Sign a request the way the platform does, one signature per secret.
+    """Sign a request the way the platform does, one ``v1a`` signature per key.
 
     Args:
         body: The request body.
-        secret: The app's trigger secret, or several while one is rotated out.
+        signing_key: The ``whsk_`` signing key, or several while one is rotated
+            out, separated by spaces or as an iterable.
         msg_id: The request's id, ``webhook-id``.
         timestamp: Seconds since the epoch; now when omitted.
 
@@ -220,16 +346,17 @@ def sign(
         The ``webhook-id``, ``webhook-timestamp`` and ``webhook-signature`` headers.
 
     Raises:
-        ValueError: If no secret is given, or one is not a valid key.
+        ValueError: If no key is given, or one is not a valid ``whsk_`` key.
+        ImportError: If cryptography is not installed.
     """
-    secrets = _secrets(secret)
-    if not secrets:
-        msg = "sign needs at least one secret"
+    keys = [_private_key(value) for value in _keys(signing_key)]
+    if not keys:
+        msg = "sign needs at least one signing key"
         raise ValueError(msg)
-    keys = [_key_bytes(value) for value in secrets]
     timestamp = int(time.time()) if timestamp is None else timestamp
+    content = _signed_content(msg_id, timestamp, body)
     signatures = " ".join(
-        f"{_SIGNATURE_VERSION},{_signature(key, msg_id, timestamp, body)}"
+        f"{_SIGNATURE_VERSION},{base64.b64encode(key.sign(content)).decode()}"
         for key in keys
     )
     return {
@@ -239,15 +366,43 @@ def sign(
     }
 
 
+def _matches(key: Ed25519PublicKey, content: bytes, offered: str) -> bool:
+    """Check one offered ``v1a`` signature value against one public key.
+
+    Args:
+        key: The public key.
+        content: The signed content, from ``_signed_content``.
+        offered: The base64 value after the version in ``webhook-signature``.
+
+    Returns:
+        Whether the value is that key's signature of the content.
+    """
+    try:
+        signature = base64.b64decode(offered, validate=True)
+    except ValueError:
+        return False
+    if len(signature) != _ED25519_SIGNATURE_BYTES:
+        return False
+    try:
+        key.verify(signature, content)
+    except _ed25519().bad_signature:
+        return False
+    return True
+
+
 def verify(
     body: bytes,
     headers: Mapping[str, str],
     *,
-    secret: str | Iterable[str] | None = None,
+    public_keys: str | Iterable[str] | None = None,
     tolerance: int = TOLERANCE_SECONDS,
     now: float | None = None,
 ) -> tuple[str, int]:
-    """Check that a request was signed by the platform with this app's secret.
+    """Check that a request was signed by the platform for this app.
+
+    Only ``v1a`` Ed25519 signatures are accepted, against a public key the app
+    holds; nothing it holds can make one. When no key is given,
+    ``REFLEX_TRIGGER_PUBLIC_KEY`` is read.
 
     A ``GET /_triggers`` is signed over an empty body, so this is what that route
     calls before answering the manifest.
@@ -255,8 +410,8 @@ def verify(
     Args:
         body: The raw request body.
         headers: The request headers; any mapping, matched without case.
-        secret: The secret to check against, or several separated by spaces;
-            ``REFLEX_TRIGGER_SECRET`` by default.
+        public_keys: The ``whpk_`` public key to check against, or several
+            while one is rotated out, separated by spaces or as an iterable.
         tolerance: Seconds the timestamp may be off the clock by, either way.
         now: The clock, for tests.
 
@@ -264,16 +419,23 @@ def verify(
         The request's id and timestamp.
 
     Raises:
-        InvalidSignature: If no secret is set or one is not a valid key, a
+        InvalidSignature: If no key is set or one is not a valid key, a
             header is missing, the timestamp is out of tolerance, or no
             signature matches.
+        ImportError: If cryptography is not installed.
     """
-    secrets = _secrets(os.environ.get(SECRET_ENV, "") if secret is None else secret)
-    if not secrets:
-        msg = f"no trigger secret: {SECRET_ENV} is not set"
+    if public_keys is None:
+        public_keys = os.environ.get(PUBLIC_KEY_ENV, "")
+    values = _keys(public_keys)
+    if not values:
+        msg = f"no trigger key: {PUBLIC_KEY_ENV} is not set"
         raise InvalidSignature(msg)
+    public_key_type = _ed25519().public_key
     try:
-        keys = [_key_bytes(value) for value in secrets]
+        keys = [
+            public_key_type.from_public_bytes(_ed25519_key(value, _PUBLIC_KEY_PREFIX))
+            for value in values
+        ]
     except ValueError as error:
         raise InvalidSignature(str(error)) from None
     lowered = {name.lower(): value for name, value in headers.items()}
@@ -294,16 +456,15 @@ def verify(
         msg = "webhook-timestamp is outside the allowed tolerance"
         raise InvalidSignature(msg)
     offered = [
-        value.encode()
-        for version, _, value in (
+        value
+        for given, _, value in (
             part.partition(",") for part in presented.split(" ") if part
         )
-        if version == _SIGNATURE_VERSION
+        if given == _SIGNATURE_VERSION
     ]
-    for key in keys:
-        expected = _signature(key, msg_id, timestamp, body).encode()
-        if any(hmac.compare_digest(expected, candidate) for candidate in offered):
-            return msg_id, timestamp
+    content = _signed_content(msg_id, timestamp, body)
+    if any(_matches(key, content, value) for key in keys for value in offered):
+        return msg_id, timestamp
     msg = "no signature matches"
     raise InvalidSignature(msg)
 
@@ -352,7 +513,7 @@ def parse_delivery(
     body: bytes,
     headers: Mapping[str, str],
     *,
-    secret: str | Iterable[str] | None = None,
+    public_keys: str | Iterable[str] | None = None,
     tolerance: int = TOLERANCE_SECONDS,
     now: float | None = None,
 ) -> Delivery:
@@ -365,7 +526,7 @@ def parse_delivery(
     Args:
         body: The raw request body.
         headers: The request headers.
-        secret: The secret to check against; ``REFLEX_TRIGGER_SECRET`` by default.
+        public_keys: The public keys to check against, as ``verify`` takes them.
         tolerance: Seconds the timestamp may be off the clock by, either way.
         now: The clock, for tests.
 
@@ -377,7 +538,11 @@ def parse_delivery(
         InvalidDelivery: If it is, but this version of the SDK cannot read it.
     """
     msg_id, timestamp = verify(
-        body, headers, secret=secret, tolerance=tolerance, now=now
+        body,
+        headers,
+        public_keys=public_keys,
+        tolerance=tolerance,
+        now=now,
     )
     try:
         parsed = json.loads(body)
@@ -392,8 +557,127 @@ def parse_delivery(
         msg = "the delivery has no events"
         raise InvalidDelivery(msg)
     return Delivery(
-        id=msg_id, timestamp=timestamp, events=tuple(_event(raw) for raw in events)
+        id=msg_id,
+        timestamp=timestamp,
+        events=tuple(_event(raw) for raw in events),
+        reply_reasons=parsed.get("reply_reasons") is True,
     )
+
+
+def _shape(annotation: Any) -> Any:
+    """Unwrap ``Annotated`` and ``Optional`` from an annotation.
+
+    Args:
+        annotation: A field's annotation.
+
+    Returns:
+        The annotation inside them.
+    """
+    while True:
+        origin = typing.get_origin(annotation)
+        args = typing.get_args(annotation)
+        if origin is typing.Annotated:
+            annotation = args[0]
+        elif origin in (typing.Union, types.UnionType):
+            members = [arg for arg in args if arg is not type(None)]
+            if len(members) != 1:
+                return annotation
+            annotation = members[0]
+        else:
+            return annotation
+
+
+def _declared_field(shape: Any, part: str) -> Any:
+    """Find the field of a model named or aliased *part*.
+
+    Args:
+        shape: The model class, or anything else.
+        part: One part of an error location.
+
+    Returns:
+        The field, or None when *shape* declares no such field.
+    """
+    fields = getattr(shape, "model_fields", None) if isinstance(shape, type) else None
+    if not isinstance(fields, Mapping):
+        return None
+    for name, field in fields.items():
+        aliases = (
+            name,
+            getattr(field, "alias", None),
+            getattr(field, "validation_alias", None),
+        )
+        if part in aliases:
+            return field
+    return None
+
+
+def _location(event: Any, loc: Iterable[Any]) -> str:
+    """*loc* with every part the event class does not declare replaced by ``*``.
+
+    A field name or alias comes from the app's code and a list index is a
+    number, but a dict key, a union member's tag, or anything this cannot place
+    may be the payload's own text, so it is never quoted.
+
+    Args:
+        event: The event class the payload was validated against.
+        loc: A pydantic error location.
+
+    Returns:
+        The location, dotted.
+    """
+    parts = []
+    shape: Any = _shape(event)
+    for part in loc:
+        field = _declared_field(shape, part) if isinstance(part, str) else None
+        if field is not None:
+            parts.append(part[:_LOC_PART_MAX_CHARS])
+            shape = _shape(getattr(field, "annotation", None))
+            continue
+        args = typing.get_args(shape)
+        if isinstance(part, int) and not isinstance(part, bool):
+            parts.append(str(part))
+            shape = _shape(args[0]) if len(args) >= 1 else None
+            continue
+        parts.append("*")
+        is_mapping = isinstance(typing.get_origin(shape), type) and issubclass(
+            typing.get_origin(shape), Mapping
+        )
+        shape = _shape(args[1]) if is_mapping and len(args) == 2 else None
+    return ".".join(parts)
+
+
+def _payload_reason(error: Exception, event: Any = None) -> str:
+    """Where and how a payload broke the event class, quoting none of it.
+
+    A pydantic ``ValidationError`` lists each error's location and kind
+    (``email: missing``); its messages are left out, since a custom validator's
+    can quote the value. A location keeps only what *event* declares (field
+    names, aliases and list indices); a dict key is the payload's own text, so
+    it reads ``*``. Any other error is named by its type alone.
+
+    Args:
+        error: What the event class raised.
+        event: The event class the payload was validated against.
+
+    Returns:
+        The reason.
+    """
+    errors = getattr(error, "errors", None)
+    try:
+        listed = (
+            errors(include_url=False, include_input=False) if callable(errors) else None
+        )
+    except TypeError:
+        listed = None
+    if not isinstance(listed, list) or not listed:
+        return f"the payload does not fit the event class ({type(error).__name__})"
+    parts = []
+    for item in listed[:_PAYLOAD_ERRORS_SHOWN]:
+        loc = _location(event, item.get("loc") or ())
+        kind = str(item.get("type") or "invalid")
+        parts.append(f"{loc}: {kind}" if loc else kind)
+    more = len(listed) - _PAYLOAD_ERRORS_SHOWN
+    return "; ".join(parts) + (f"; and {more} more" if more > 0 else "")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -420,7 +704,9 @@ class EntryPoint(Generic[E, R]):
         try:
             event = self.event.model_validate(payload)
         except (ValueError, TypeError) as error:
-            raise InvalidPayload(str(error)) from error
+            raise InvalidPayload(
+                str(error), _payload_reason(error, self.event)
+            ) from error
         return self.function(event)
 
     def describe(self) -> dict[str, Any]:
@@ -519,8 +805,49 @@ class EntryPoints:
         }
 
 
-def reply(results: Mapping[str, Result | str]) -> bytes:
+def _answer(result: Result | str | Invalid, *, reasons: bool) -> Any:
+    """One event's answer as JSON.
+
+    Args:
+        result: The event's result.
+        reasons: Whether the platform reads a reason beside ``INVALID``.
+
+    Returns:
+        The bare result, or an ``Invalid``'s result and reason.
+    """
+    if not isinstance(result, Invalid):
+        return Result(result).value
+    if not reasons:
+        return Result.INVALID.value
+    return {"result": Result.INVALID.value, "reason": result.reason[:_REASON_MAX_CHARS]}
+
+
+def _reply_body(
+    results: Mapping[str, Result | str | Invalid], *, reasons: bool
+) -> bytes:
+    """Format the response body.
+
+    Args:
+        results: The result per event id.
+        reasons: Whether the platform reads a reason beside ``INVALID``.
+
+    Returns:
+        The JSON body.
+    """
+    return json.dumps(
+        {
+            event_id: _answer(result, reasons=reasons)
+            for event_id, result in results.items()
+        },
+        separators=(",", ":"),
+    ).encode()
+
+
+def reply(results: Mapping[str, Result | str | Invalid]) -> bytes:
     """Format the response body: each event's id mapped to its result.
+
+    An ``Invalid`` is answered as a bare ``INVALID``; ``Delivery.reply`` also
+    sends its reason when the platform reads one.
 
     Args:
         results: The result per event id.
@@ -528,7 +855,4 @@ def reply(results: Mapping[str, Result | str]) -> bytes:
     Returns:
         The JSON body.
     """
-    return json.dumps(
-        {event_id: Result(result).value for event_id, result in results.items()},
-        separators=(",", ":"),
-    ).encode()
+    return _reply_body(results, reasons=False)

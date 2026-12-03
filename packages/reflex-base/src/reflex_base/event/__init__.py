@@ -9,7 +9,7 @@ import types
 import warnings
 from base64 import b64encode
 from collections.abc import Callable, Generator, Mapping, Sequence
-from functools import cached_property, lru_cache, partial
+from functools import cache, cached_property, lru_cache, partial, wraps
 from typing import (
     TYPE_CHECKING,
     Annotated,
@@ -475,6 +475,50 @@ class EventActionsMixin:
         )
 
 
+@cache
+def _on_owner(fn: Callable, state: type) -> Callable:
+    """Wrap an inherited event handler function to run on the ancestor declaring it.
+
+    The ancestor is found when called, as entering the state may have reloaded
+    its tree since the handler was accessed. The wrapper is the same kind of
+    function as the handler, with its name.
+
+    Args:
+        fn: The handler function.
+        state: The state class declaring the handler.
+
+    Returns:
+        A function taking the state the handler was accessed on as ``self``.
+    """
+    if inspect.iscoroutinefunction(fn):
+
+        async def on_owner_co(self: Any, *args: Any, **kwargs: Any) -> Any:
+            return await fn(_owner_state(self, state), *args, **kwargs)
+
+        on_owner = on_owner_co
+    elif inspect.isasyncgenfunction(fn):
+
+        async def on_owner_gen(self: Any, *args: Any, **kwargs: Any) -> Any:
+            async for value in fn(_owner_state(self, state), *args, **kwargs):
+                yield value
+
+        on_owner = on_owner_gen
+    elif inspect.isgeneratorfunction(fn):
+
+        def on_owner_sync_gen(self: Any, *args: Any, **kwargs: Any) -> Any:
+            # The value a generator handler returns is an event to run, too.
+            return (yield from fn(_owner_state(self, state), *args, **kwargs))  # noqa: B901
+
+        on_owner = on_owner_sync_gen
+    else:
+
+        def on_owner_fn(self: Any, *args: Any, **kwargs: Any) -> Any:
+            return fn(_owner_state(self, state), *args, **kwargs)
+
+        on_owner = on_owner_fn
+    return wraps(fn)(on_owner)
+
+
 # Set on the stand-in a background handler binds to on a state instance, so a
 # returned or yielded `self.background_handler` is recognized as a mistake.
 _BOUND_BACKGROUND_TASK_MARKER = "_reflex_bound_background_task"
@@ -524,24 +568,22 @@ def _is_bound_event_handler(value: Any) -> bool:
 
     That is what ``self.handler`` evaluates to (see ``EventHandler.__get__``):
     returned or yielded as an event, it is a mistake for ``type(self).handler``.
-    An inherited handler accessed through a background task's state proxy is a
-    ``functools.partial`` and is not recognized.
 
     Args:
         value: The value to check.
 
     Returns:
-        True for a handler's function bound to its state, or to a proxy of it,
-        and for the stand-in a background handler binds to.
+        True for a handler's function bound to its state, or to a substate
+        inheriting it, and for the stand-in a background handler binds to.
     """
     if type(value) is not types.MethodType:
         return getattr(value, _BOUND_BACKGROUND_TASK_MARKER, None) is True
     func = value.__func__
-    handlers = getattr(value.__self__, "event_handlers", None)
-    return (
-        isinstance(handlers, dict)
-        and (handler := handlers.get(func.__name__)) is not None
-        and handler.fn is func
+    # Looked up on the class, so a handler a substate inherits is found too;
+    # that one is bound through the wrapper `_on_owner` makes.
+    handler = getattr(type(value.__self__), func.__name__, None)
+    return isinstance(handler, EventHandler) and handler.fn is getattr(
+        func, "__wrapped__", func
     )
 
 
@@ -572,11 +614,6 @@ class EventHandler(EventActionsMixin):
     fn: Any = dataclasses.field(default=None)
 
     state: "type[BaseState] | None" = dataclasses.field(default=None, repr=False)
-
-    # The StateProxy type, installed by reflex.istate.proxy, which binds the
-    # handlers `super()` reaches from a background task. Until then nothing is one:
-    # isinstance against () is always false.
-    _state_proxy: ClassVar[Any] = ()
 
     _type_hints: dict[str, Any] | None = dataclasses.field(
         default=None, repr=False, compare=False
@@ -778,8 +815,8 @@ class EventHandler(EventActionsMixin):
 
         Returns:
             This handler for class access, else its function bound to the
-            instance of the handler's state (an ancestor of ``instance`` for
-            an inherited handler).
+            instance of the handler's state (for an inherited handler, the
+            ancestor of ``instance`` declaring it, found when called).
         """
         if instance is None:
             return self
@@ -791,24 +828,19 @@ class EventHandler(EventActionsMixin):
             # Held by a class that is not its state, nor a substate of it.
             return self
         instance_type = type(instance)
-        if instance_type is self.state:
-            state = instance
-        elif instance_type is not owner and issubclass(
-            instance_type, EventHandler._state_proxy
+        # A handler the instance's class overrides is only reached through
+        # `super()`, which runs the overridden background handler in the
+        # overriding one's task.
+        if (
+            self.is_background
+            and getattr(instance_type, self.fn.__name__, None) is self
         ):
-            # Only `super()` hands a background task's proxy to the descriptor
-            # (the proxy binds its own attributes), to run the overridden
-            # handler in the same task. Attribute access passes the instance's
-            # own type as `owner`, so the check stays off that path; `super()`
-            # passes the wrapped state's class.
-            return EventHandler._state_proxy._bind_overridden_handler(
-                instance, self.fn, self.state
+            return _no_chain_background_task(
+                _owner_state(instance, self.state), self.fn
             )
-        else:
-            state = _owner_state(instance, self.state)
-        if self.is_background:
-            return _no_chain_background_task(state, self.fn)
-        return types.MethodType(self.fn, state)
+        if instance_type is self.state:
+            return types.MethodType(self.fn, instance)
+        return types.MethodType(_on_owner(self.fn, self.state), instance)
 
     def __call__(self, *args: Any, **kwargs: Any) -> "EventSpec":
         """Pass arguments to the handler to get an event spec.
@@ -824,8 +856,12 @@ class EventHandler(EventActionsMixin):
 
         Raises:
             EventHandlerTypeError: If the arguments are invalid.
+            BackendVarFormatError: If an argument is a field with no frontend var.
         """
-        from reflex_base.utils.exceptions import EventHandlerTypeError
+        from reflex_base.utils.exceptions import (
+            BackendVarFormatError,
+            EventHandlerTypeError,
+        )
 
         if args and isinstance(args[0], self.state or _base_state_type()):
             # A decorator stacked above @rx.event calls the handler like the
@@ -843,11 +879,10 @@ class EventHandler(EventActionsMixin):
             return self.fn(*args, **kwargs)
 
         # Get the function args.
-        if self.state is not None:
-            # Skip the `self` arg for state-bound event handlers.
-            fn_args = list(self._parameters)[1:]
-        else:
-            fn_args = list(self._parameters)
+        # Skip the `self` arg for state-bound event handlers.
+        fn_args = _named_parameters(
+            self._parameters, 1 if self.state is not None else 0
+        )
 
         if not isinstance(
             repeated_arg := next(
@@ -892,6 +927,8 @@ class EventHandler(EventActionsMixin):
             # Otherwise, convert to JSON.
             try:
                 payload.append((Var(_js_expr=fn_arg), LiteralVar.create(arg)))
+            except BackendVarFormatError:
+                raise
             except TypeError as e:
                 msg = f"Arguments to event handlers must be Vars or JSON-serializable. Got {arg!r} of type {type(arg)}."
                 raise EventHandlerTypeError(msg) from e
@@ -1021,9 +1058,8 @@ class EventSpec(EventActionsMixin):
         """
         return Event(
             name=format.format_event_handler(self.handler),
-            # Detach mutable values from any state-bound proxies (e.g.
-            # ImmutableMutableProxy from a background task's StateProxy),
-            # copying only subtrees that are actually proxied.
+            # Detach mutable values from any state-bound proxies, copying
+            # only subtrees that are actually proxied.
             payload={
                 k._js_expr: _detach_state_proxies(v._decode()) for k, v in self.args
             },
@@ -1057,13 +1093,19 @@ class EventSpec(EventActionsMixin):
 
         Raises:
             EventHandlerTypeError: If the arguments are invalid.
+            BackendVarFormatError: If an argument is a field with no frontend var.
         """
-        from reflex_base.utils.exceptions import EventHandlerTypeError
+        from reflex_base.utils.exceptions import (
+            BackendVarFormatError,
+            EventHandlerTypeError,
+        )
 
         n_self_args = 1 if self.handler.state is not None else 0
 
         # Get the remaining unfilled function args.
-        fn_args = list(self.handler._parameters)[n_self_args + len(self.args) :]
+        fn_args = _named_parameters(self.handler._parameters, n_self_args)[
+            len(self.args) :
+        ]
         fn_args = (Var(_js_expr=arg) for arg in fn_args)
 
         # Construct the payload.
@@ -1072,6 +1114,8 @@ class EventSpec(EventActionsMixin):
         try:
             for arg in args:
                 values.append(LiteralVar.create(value=arg))  # noqa: PERF401, RUF100
+        except BackendVarFormatError:
+            raise
         except TypeError as e:
             msg = f"Arguments to event handlers must be Vars or JSON-serializable. Got {arg!r} of type {type(arg)}."
             raise EventHandlerTypeError(msg) from e
@@ -1937,6 +1981,24 @@ def set_value(ref: str, value: Any) -> EventSpec:
     )
 
 
+def _dispatch_value(state: str, delta: dict[str, Any]) -> EventSpec:
+    """Apply a delta to a state on the frontend only.
+
+    Args:
+        state: The full name of the state.
+        delta: The values of its vars to show, by delta key.
+
+    Returns:
+        An event applying the delta on the frontend.
+    """
+    return server_side(
+        "_dispatch_value",
+        inspect.signature(_dispatch_value),
+        state=state,
+        delta=delta,
+    )
+
+
 def remove_cookie(key: str, options: dict[str, Any] | None = None) -> EventSpec:
     """Remove a cookie on the frontend.
 
@@ -2428,18 +2490,14 @@ def call_event_handler(
             event_callback.handler.fn.__qualname__,
         )
 
-        event_callback_spec_args = list(parameters)
+        event_callback_spec_args = _named_parameters(parameters, n_self_args)
 
         type_hints_of_provided_callback = event_callback.handler._get_type_hints()
 
         argument_names = [str(arg) for arg, value in event_callback.args]
 
         _check_event_args_subclass_of_callback(
-            [
-                arg
-                for arg in event_callback_spec_args[n_self_args:]
-                if arg not in argument_names
-            ],
+            [arg for arg in event_callback_spec_args if arg not in argument_names],
             event_spec_return_types,
             type_hints_of_provided_callback,
             event_callback.handler.fn.__qualname__,
@@ -2463,12 +2521,12 @@ def call_event_handler(
     )
 
     if event_spec_return_types:
-        event_callback_spec_args = list(parameters)
+        event_callback_spec_args = _named_parameters(parameters, n_self_args)
 
         type_hints_of_provided_callback = event_callback._get_type_hints()
 
         _check_event_args_subclass_of_callback(
-            event_callback_spec_args[n_self_args:],
+            event_callback_spec_args,
             event_spec_return_types,
             type_hints_of_provided_callback,
             event_callback.fn.__qualname__,
@@ -2655,6 +2713,87 @@ def args_specs_from_fields(
     }
 
 
+# The parameter kinds that take any number of arguments, none included.
+_VARIADIC_PARAMETER_KINDS = (
+    inspect.Parameter.VAR_POSITIONAL,
+    inspect.Parameter.VAR_KEYWORD,
+)
+
+
+def _named_parameters(
+    parameters: Mapping[str, inspect.Parameter], n_self_args: int = 0
+) -> list[str]:
+    """Get the names an event handler's arguments are sent by.
+
+    ``*args`` and ``**kwargs`` take no argument by their own name.
+
+    Args:
+        parameters: The parameters of the event handler's function.
+        n_self_args: How many leading parameters take the state, which is
+            not sent.
+
+    Returns:
+        The names of its other parameters, in order.
+    """
+    return [
+        parameter.name
+        for parameter in list(parameters.values())[n_self_args:]
+        if parameter.kind not in _VARIADIC_PARAMETER_KINDS
+    ]
+
+
+def _max_positional_args(parameters: Mapping[str, inspect.Parameter]) -> int | None:
+    """Get how many of a trigger's arguments a function takes by position.
+
+    Args:
+        parameters: The parameters of the function.
+
+    Returns:
+        The number of its positional parameters, or None when it takes ``*args``.
+    """
+    count = 0
+    for parameter in parameters.values():
+        if parameter.kind is inspect.Parameter.VAR_POSITIONAL:
+            return None
+        if parameter.kind in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        ):
+            count += 1
+    return count
+
+
+def _check_no_required_keyword_only(
+    fn: Callable, parameters: Mapping[str, inspect.Parameter], key: str | None
+) -> None:
+    """Reject a callable with a keyword-only parameter that has no default.
+
+    A callable gets the trigger's arguments by position, so it never gets one.
+
+    Args:
+        fn: The callable given to the event trigger.
+        parameters: Its parameters.
+        key: The name of the event trigger.
+
+    Raises:
+        EventFnArgMismatchError: If it has a required keyword-only parameter.
+    """
+    for parameter in parameters.values():
+        if (
+            parameter.kind is inspect.Parameter.KEYWORD_ONLY
+            and parameter.default is inspect.Parameter.empty
+        ):
+            msg = (
+                f"Event {key} cannot pass the keyword-only argument "
+                f"{parameter.name!r} of {fn}: a function given to an event "
+                "trigger gets the trigger's arguments by position only. Give "
+                f"{parameter.name!r} a default value, or move it before the `*` "
+                "so it takes one of the trigger's arguments.\n"
+                "See https://reflex.dev/docs/events/event-arguments/"
+            )
+            raise EventFnArgMismatchError(msg)
+
+
 def check_fn_match_arg_spec(
     user_func: Callable,
     user_func_parameters: Mapping[str, inspect.Parameter],
@@ -2677,15 +2816,19 @@ def check_fn_match_arg_spec(
     Raises:
         EventFnArgMismatchError: Raised if the number of mandatory arguments do not match
     """
-    user_args = list(user_func_parameters)
+    # `*args` and `**kwargs` take no argument of their own; a keyword-only
+    # parameter without a default is as required as a positional one.
+    user_args = [
+        p
+        for p in user_func_parameters.values()
+        if p.kind not in _VARIADIC_PARAMETER_KINDS
+    ]
     # Drop the first argument if it's a bound method
     if inspect.ismethod(user_func) and user_func.__self__ is not None:
         user_args = user_args[1:]
 
     user_default_args = [
-        p.default
-        for p in user_func_parameters.values()
-        if p.default is not inspect.Parameter.empty
+        p.default for p in user_args if p.default is not inspect.Parameter.empty
     ]
     number_of_user_args = len(user_args) - number_of_bound_args
     number_of_user_default_args = len(user_default_args) if user_default_args else 0
@@ -2777,12 +2920,11 @@ def call_event_fn(
     parameters = inspect.signature(fn).parameters
 
     # Check that fn signature matches arg_spec
+    _check_no_required_keyword_only(fn, parameters, key)
     check_fn_match_arg_spec(fn, parameters, parsed_args, key=key)
 
-    number_of_fn_args = len(parameters)
-
-    # Call the function with the parsed args.
-    out = fn(*[*parsed_args][:number_of_fn_args])
+    # Call the function with as many of the parsed args as it takes.
+    out = fn(*parsed_args[: _max_positional_args(parameters)])
 
     def _dispatch_mixed_event_var(event_like_var: Var) -> FunctionVar:
         """Wrap a mixed event-like Var into a callable frontend dispatcher.
@@ -3249,6 +3391,11 @@ class EventCallback(Generic[*P], EventActionsMixin):
         self.func = func
 
     @overload
+    def __call__(  # pyright: ignore [reportOverlappingOverload]
+        self: "EventCallback[()]",
+    ) -> "EventSpec": ...
+
+    @overload
     def __call__(
         self: "EventCallback[*Q]",
     ) -> "EventCallback[*Q]": ...
@@ -3259,21 +3406,19 @@ class EventCallback(Generic[*P], EventActionsMixin):
     # cover longer handlers, so that each receiver matches one overload per number of
     # values, and a wrong value is reported as such rather than as no overload matching.
     @overload
-    def __call__(
-        self: "EventCallback[V]", value: V | Var[V]
-    ) -> "EventCallback[()]": ...
+    def __call__(self: "EventCallback[V]", value: V | Var[V]) -> "EventSpec": ...
 
     # An upload spec stands in for the files, or the chunks, that reflex uploads to the
     # handler. Only as the handler's sole argument: bound args next to it aren't typed.
     @overload
     def __call__(
         self: "EventCallback[list[UploadFile]]", value: FileUpload
-    ) -> "EventCallback[()]": ...
+    ) -> "EventSpec": ...
 
     @overload
     def __call__(
         self: "EventCallback[UploadChunkIterator]", value: UploadFilesChunk
-    ) -> "EventCallback[()]": ...
+    ) -> "EventSpec": ...
 
     @overload
     def __call__(
@@ -3283,7 +3428,7 @@ class EventCallback(Generic[*P], EventActionsMixin):
     @overload
     def __call__(
         self: "EventCallback[V, V2]", value: V | Var[V], value2: V2 | Var[V2]
-    ) -> "EventCallback[()]": ...
+    ) -> "EventSpec": ...
 
     @overload
     def __call__(
@@ -3301,7 +3446,7 @@ class EventCallback(Generic[*P], EventActionsMixin):
         value: V | Var[V],
         value2: V2 | Var[V2],
         value3: V3 | Var[V3],
-    ) -> "EventCallback[()]": ...
+    ) -> "EventSpec": ...
 
     @overload
     def __call__(
@@ -3328,7 +3473,7 @@ class EventCallback(Generic[*P], EventActionsMixin):
         value2: V2 | Var[V2],
         value3: V3 | Var[V3],
         value4: V4 | Var[V4],
-    ) -> "EventCallback[()]": ...
+    ) -> "EventSpec": ...
 
     @overload
     def __call__(
@@ -3370,7 +3515,7 @@ class EventCallback(Generic[*P], EventActionsMixin):
         value3: V3 | Var[V3],
         value4: V4 | Var[V4],
         value5: V5 | Var[V5],
-    ) -> "EventCallback[()]": ...
+    ) -> "EventSpec": ...
 
     @overload
     def __call__(
@@ -3391,7 +3536,7 @@ class EventCallback(Generic[*P], EventActionsMixin):
         value4: V4 | Var[V4],
         value5: V5 | Var[V5],
         value6: V6 | Var[V6],
-    ) -> "EventCallback[()]": ...
+    ) -> "EventSpec": ...
 
     @overload
     def __call__(
@@ -3414,7 +3559,7 @@ class EventCallback(Generic[*P], EventActionsMixin):
         value5: V5 | Var[V5],
         value6: V6 | Var[V6],
         value7: V7 | Var[V7],
-    ) -> "EventCallback[()]": ...
+    ) -> "EventSpec": ...
 
     @overload
     def __call__(
@@ -3439,7 +3584,7 @@ class EventCallback(Generic[*P], EventActionsMixin):
         value6: V6 | Var[V6],
         value7: V7 | Var[V7],
         value8: V8 | Var[V8],
-    ) -> "EventCallback[()]": ...
+    ) -> "EventSpec": ...
 
     @overload
     def __call__(
@@ -3454,7 +3599,7 @@ class EventCallback(Generic[*P], EventActionsMixin):
         value8: V8 | Var[V8],
     ) -> "EventCallback[V9, *Q]": ...
 
-    def __call__(self, *values) -> "EventCallback":  # pyright: ignore [reportInconsistentOverload]
+    def __call__(self, *values) -> "EventCallback | EventSpec":  # pyright: ignore [reportInconsistentOverload]
         """Call the function with the values.
 
         Args:
@@ -3909,6 +4054,8 @@ class EventNamespace:
     call_script = staticmethod(call_script)
     call_function = staticmethod(call_function)
     run_script = staticmethod(run_script)
+    # For Var.dispatch_value, which imports it lazily.
+    _dispatch_value = staticmethod(_dispatch_value)
     __file__ = __file__
 
     @property

@@ -1,3 +1,4 @@
+import inspect
 import json
 import logging
 import shutil
@@ -20,6 +21,7 @@ from reflex_base.event import (
     EventSpec,
     LambdaEventCallback,
     _check_event_args_subclass_of_callback,
+    _is_bound_event_handler,
     call_event_handler,
     event,
     event_sequence,
@@ -32,7 +34,6 @@ from reflex_base.utils import console, format, log
 from reflex_base.utils.exceptions import (
     BackendVarFormatError,
     EventHandlerArgTypeMismatchError,
-    EventHandlerTypeError,
     EventHandlerValueError,
 )
 from reflex_base.utils.form import FormData
@@ -42,6 +43,7 @@ from typing_extensions import TypeAliasType
 
 import reflex as rx
 from reflex.state import BaseState
+from tests.units.field_errors import backend_var_error
 
 
 def make_var(value) -> Var:
@@ -266,20 +268,96 @@ def test_state_event_handler_type_hints_are_stable_after_class_patch():
     assert handler.prevent_default._type_hints is handler._type_hints
 
 
-def test_backend_var_event_arg_reports_repr():
-    """A backend var passed as an event arg reports its repr, not a format error."""
+async def test_inherited_handler_binds_like_its_function():
+    """An inherited handler accessed on a substate keeps its kind and name, and runs on its state."""
 
-    class S(BaseState):
+    class BindParent(BaseState):
+        value: int = 0
+
+        def sync_handler(self, amount: int):
+            self.value += amount
+
+        async def async_handler(self, amount: int):
+            self.value += amount
+
+        def gen_handler(self):
+            self.value += 1
+            yield
+            return "returned"  # noqa: B901
+
+        async def async_gen_handler(self):
+            self.value += 1
+            yield
+
+    class BindChild(BindParent):
+        pass
+
+    parent = BindParent()  # pyright: ignore[reportCallIssue]
+    child = cast("BindParent", parent.substates[BindChild.get_name()])
+    for name in ("sync_handler", "async_handler", "gen_handler", "async_gen_handler"):
+        bound = getattr(child, name)
+        assert inspect.ismethod(bound)
+        assert bound.__self__ is child
+        assert bound.__name__ == name
+    assert not inspect.iscoroutinefunction(child.sync_handler)
+    assert inspect.iscoroutinefunction(child.async_handler)
+    assert inspect.isgeneratorfunction(child.gen_handler)
+    assert inspect.isasyncgenfunction(child.async_gen_handler)
+
+    child.sync_handler(1)
+    await child.async_handler(2)
+    gen = child.gen_handler()
+    next(gen)
+    with pytest.raises(StopIteration) as stop:
+        next(gen)
+    assert stop.value.value == "returned"
+    async for _ in child.async_gen_handler():
+        pass
+    assert parent.value == 5
+
+    with pytest.raises(ValueError, match="non-async"):
+        await rx.run_in_thread(child.async_handler)  # pyright: ignore[reportArgumentType]
+
+
+def test_inherited_handler_on_a_substate_is_a_bound_event_handler():
+    """A handler accessed on a state is recognized as bound, inherited or not."""
+
+    class BoundParent(BaseState):
+        def handler(self):
+            pass
+
+        def _helper(self):
+            pass
+
+    class BoundChild(BoundParent):
+        pass
+
+    parent = BoundParent()  # pyright: ignore[reportCallIssue]
+    child = cast("BoundParent", parent.substates[BoundChild.get_name()])
+    assert _is_bound_event_handler(parent.handler) is True
+    assert _is_bound_event_handler(child.handler) is True
+    assert _is_bound_event_handler(child._helper) is False
+
+
+def test_backend_var_event_arg_raises_format_error():
+    """A backend var passed as an event arg raises the backend var format error."""
+
+    class BackendEventArgState(BaseState):
         _secret: int = 42
 
         @event
         def on_event(self, value: int):
             pass
 
-    with pytest.raises(EventHandlerTypeError, match=r"Got Field\(default=42"):
-        S.on_event(S._secret)
-    with pytest.raises(EventHandlerTypeError, match=r"Got Field\(default=42"):
-        cast(EventSpec, S.on_event()).add_args(S._secret)  # pyright: ignore[reportArgumentType]
+    expected = backend_var_error("BackendEventArgState._secret")
+    with pytest.raises(BackendVarFormatError) as call_info:
+        BackendEventArgState.on_event(BackendEventArgState._secret)
+    with pytest.raises(BackendVarFormatError) as add_args_info:
+        cast(EventSpec, BackendEventArgState.on_event()).add_args(
+            BackendEventArgState._secret  # pyright: ignore[reportArgumentType]
+        )
+    assert str(call_info.value) == expected
+    assert str(add_args_info.value) == expected
 
 
 class BackendTriggerState(BaseState):
@@ -451,7 +529,7 @@ def test_from_event_type_shares_plain_payload_values():
 
 def test_from_event_type_detaches_proxied_payload_values():
     """A MutableProxy payload value is detached from the state by copy."""
-    from reflex.istate.proxy import MutableProxy
+    from reflex_base.state.proxy import MutableProxy
 
     state = _ProxyPayloadState()
     proxied = state.rows
@@ -468,7 +546,7 @@ def test_from_event_type_detaches_proxied_payload_values():
 
 def test_from_event_type_detaches_nested_proxied_payload_values():
     """Proxies nested in plain containers are detached; clean parts shared."""
-    from reflex.istate.proxy import MutableProxy
+    from reflex_base.state.proxy import MutableProxy
 
     state = _ProxyPayloadState()
     plain = [{"z": 9}]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+from collections.abc import Sequence
 
 import reflex as rx
 from reflex.vars import VarData
@@ -35,7 +36,7 @@ from .sidebar_items.enterprise import (
 from .sidebar_items.learn import backend, frontend, hosting, learn, workflows
 from .sidebar_items.recipes import recipes
 from .sidebar_items.reference import api_reference, changelog_items
-from .state import SideBarBase, SideBarItem
+from .state import SideBarBase, SideBarItem, SideBarSection
 
 
 def _normalize_route_js(pathname: str) -> str:
@@ -278,7 +279,7 @@ def sidebar_label(url: str) -> str | None:
     return _labels_by_route().get(url.strip("/"))
 
 
-def filter_out_non_sidebar_items(items: list[SideBarBase]) -> list[SideBarItem]:
+def filter_out_non_sidebar_items(items: Sequence[SideBarBase]) -> list[SideBarItem]:
     """Filter out non-sidebar items making sure only SideBarItems are present.
 
     Args:
@@ -293,12 +294,29 @@ def filter_out_non_sidebar_items(items: list[SideBarBase]) -> list[SideBarItem]:
 def create_sidebar_section(
     section_title: str,
     section_url: str,
-    items: list[SideBarItem],
+    items: Sequence[SideBarBase],
     url: rx.vars.StringVar[str],
     connected_line: bool = False,
     guide_margin_class: str = "ml-[2.5rem]",
 ) -> rx.Component:
-    """Render a titled section of the sidebar."""
+    """Render a titled section of the sidebar.
+
+    A SideBarSection among the items stands for the section's landing page: it
+    gets no row of its own, so the heading is marked as the current page there.
+
+    Args:
+        section_title: The section heading.
+        section_url: The section's landing route.
+        items: The section's items.
+        url: The normalized route of the current page.
+        connected_line: Whether to draw the shared vertical guide.
+        guide_margin_class: Indentation aligned with the section guide.
+
+    Returns:
+        The sidebar section.
+    """
+    landing = next((item for item in items if isinstance(item, SideBarSection)), None)
+    items = filter_out_non_sidebar_items(items)
     return docs_sidebar_section(
         section_title,
         section_url,
@@ -307,6 +325,7 @@ def create_sidebar_section(
             for item in items
         ),
         connected_line=connected_line,
+        active=url == landing.link if landing is not None else False,
     )
 
 
@@ -503,19 +522,19 @@ def sidebar_comp() -> rx.Component:
         create_sidebar_section(
             "User Interface",
             ui.overview.path,
-            filter_out_non_sidebar_items(frontend),
+            frontend,
             url,
         ),
         create_sidebar_section(
             "State",
             state.overview.path,
-            filter_out_non_sidebar_items(backend),
+            backend,
             url,
         ),
         create_sidebar_section(
             "Workflows",
             workflows_pages.overview.path,
-            filter_out_non_sidebar_items(workflows),
+            workflows,
             url,
         ),
         create_sidebar_section(
