@@ -255,26 +255,29 @@ class SharedStateBaseInternal(State):
         if not isinstance(self, SharedState):
             msg = "Can only link SharedState instances."
             raise ReflexRuntimeError(msg)
-        if self._linked_to == token:
-            return self  # already linked to this token
+        active_state = self._get_state_from_cache(type(self))
+        if active_state._linked_to == token:
+            return active_state
         if is_client_token(token):
             # A link to a client token reaches that client's own state. Check
             # before the earlier link changes, so a rejected link keeps it.
             authorize(EventContext.get().session_token, token)
-        if self._linked_to and self._linked_to != token:
+        if active_state._linked_to:
             # Disassociate from previous linked token since unlink will not be called.
-            self._linked_from.discard(self.rx_router_session.client_token)
+            active_state._linked_from.discard(
+                active_state.rx_router_session.client_token
+            )
         # TODO: Change StateManager to accept token + class instead of combining them in a string.
         if "_" in token:
             msg = f"Invalid token {token} for linking state {self.get_full_name()}, cannot use underscore (_) in the token name."
             raise ReflexRuntimeError(msg)
 
         # Associate substate with the given link token.
-        state_name = self.get_full_name()
-        if self._reflex_internal_links is None:
-            self._reflex_internal_links = {}
-        self._reflex_internal_links[state_name] = token
-        return await self._internal_patch_linked_state(token, full_delta=True)
+        state_name = active_state.get_full_name()
+        if active_state._reflex_internal_links is None:
+            active_state._reflex_internal_links = {}
+        active_state._reflex_internal_links[state_name] = token
+        return await active_state._internal_patch_linked_state(token, full_delta=True)
 
     async def _unlink(self):
         """Unlink this shared state from its linked token.
@@ -372,17 +375,20 @@ class SharedStateBaseInternal(State):
         if not isinstance(linked_state, SharedState):
             msg = f"Linked state for token {token} is not a SharedState."
             raise ReflexRuntimeError(msg)
-        # Another lookup can finish patching this class while its load awaits.
-        if state_cls in held_tree.patched:
+        # The class may have been patched earlier in the event, then switched to
+        # another token. Check which instance actually occupies the client's tree.
+        original_state = self._get_state_from_cache(state_cls)
+        if original_state is linked_state:
             return linked_state
         held_tree.patched[state_cls] = linked_state
-        if self.rx_router_session.client_token not in linked_state._linked_from:
-            linked_state._linked_from.add(self.rx_router_session.client_token)
+        client_token = original_state.rx_router_session.client_token
+        if client_token not in linked_state._linked_from:
+            linked_state._linked_from.add(client_token)
         if linked_state._linked_to != token:
             linked_state._linked_to = token
         await holder._exit_stack.enter_async_context(
             _patch_state(
-                original_state=self,
+                original_state=original_state,
                 linked_state=linked_state,
                 full_delta=full_delta,
             )

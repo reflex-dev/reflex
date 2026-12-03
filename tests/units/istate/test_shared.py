@@ -2,6 +2,7 @@
 
 import asyncio
 import pickle
+import uuid
 from contextlib import asynccontextmanager
 from typing import cast
 from unittest.mock import AsyncMock, Mock, patch
@@ -15,6 +16,8 @@ from reflex_base.session import SessionToken
 
 import reflex as rx
 from reflex.istate.data import RouterData, SessionData
+from reflex.istate.manager import StateManager
+from reflex.istate.manager.redis import StateManagerRedis
 from reflex.istate.manager.token import BaseStateToken
 from reflex.istate.shared import (
     SharedStateBaseInternal,
@@ -210,6 +213,71 @@ async def test_modify_linked_states_releases_locks_when_cancelled(
         assert shared_base._held_locks is None
         async with asyncio.timeout(1), state_manager.modify_state(held_token):
             pass
+    finally:
+        EventContext.reset(context_token)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state_manager", ["in_process", "redis"], indirect=True)
+async def test_relink_to_an_already_locked_token(
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context: RegistrationContext,
+    mock_root_event_context: EventContext,
+    state_manager: StateManager,
+):
+    """Relinking from A through B to A restores the live A state immediately.
+
+    Args:
+        monkeypatch: Restore root metadata changed by defining a shared state.
+        clean_registration_context: Isolate the temporary shared state.
+        mock_root_event_context: Provides the configured state manager.
+        state_manager: The state manager for this run.
+    """
+    links = State.get_fields()["_reflex_internal_links"]
+    monkeypatch.setattr(links, "default", links.default)
+    monkeypatch.setattr(links, "default_factory", links.default_factory)
+    monkeypatch.setattr(
+        State, "_always_dirty_substates", State._always_dirty_substates.copy()
+    )
+
+    class SwitchingState(rx.SharedState):
+        value: str = ""
+
+    suffix = uuid.uuid4().hex
+    private_token = BaseStateToken(ident=f"private-{suffix}", cls=SwitchingState)
+    first_token = BaseStateToken(ident=f"first-{suffix}", cls=SwitchingState)
+    second_token = BaseStateToken(ident=f"second-{suffix}", cls=SwitchingState)
+    context_token = EventContext.set(mock_root_event_context)
+    try:
+        async with state_manager.modify_state_with_links(private_token) as root:
+            root.rx_router_session = SessionData(client_token=private_token.ident)
+            private = await root.get_state(SwitchingState)
+            first = await private._link_to(first_token.ident)
+            first.value = "first"
+            second = await first._link_to(second_token.ident)
+            second.value = "second"
+            assert await root.get_state(SwitchingState) is second
+
+            assert await second._link_to(first_token.ident) is first
+            assert await root.get_state(SwitchingState) is first
+            assert first._linked_from == {private_token.ident}
+            assert not second._linked_from
+            assert first.value == "first"
+
+            assert await first._link_to(second_token.ident) is second
+            assert await first._link_to(first_token.ident) is first
+            assert await root.get_state(SwitchingState) is first
+
+        assert await root.get_state(SwitchingState) is private
+        if isinstance(state_manager, StateManagerRedis):
+            # Flush any outstanding lease before checking the stored snapshot.
+            await state_manager.close()
+        for state_token, expected_value in (
+            (first_token, "first"),
+            (second_token, "second"),
+        ):
+            saved = await state_manager.get_state(state_token)
+            assert (await saved.get_state(SwitchingState)).value == expected_value
     finally:
         EventContext.reset(context_token)
 

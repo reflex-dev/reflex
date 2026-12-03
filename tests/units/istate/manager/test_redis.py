@@ -120,14 +120,28 @@ async def test_reacquiring_lock_refreshes_retained_states(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("custom_constructor", [False, True])
 async def test_missing_state_refreshes_in_place_and_tree_is_collectible(
     state_manager_redis: StateManagerRedis,
+    monkeypatch: pytest.MonkeyPatch,
+    custom_constructor: bool,
 ):
     """Reset expired data in place and collect the tree when no references remain.
 
     Args:
         state_manager_redis: The Redis state manager.
+        monkeypatch: Restore the default constructor after the test.
+        custom_constructor: Whether fresh TreeFirst instances set a field in their constructor.
     """
+
+    def init_first(state: TreeFirst, **kwargs):
+        """Initialize a field as part of construction."""
+        BaseState.__init__(state, **kwargs)
+        vars(state)["first_value"] = 3
+
+    if custom_constructor:
+        monkeypatch.setattr(TreeFirst, "__init__", init_first)
+
     manager = state_manager_redis
     manager._oplock_enabled = False
     token = BaseStateToken(ident=str(uuid.uuid4()), cls=TreeFirst)
@@ -146,7 +160,7 @@ async def test_missing_state_refreshes_in_place_and_tree_is_collectible(
     async with manager.modify_state(token.with_cls(TreeSecond)) as current:
         assert current is root_ref()
         assert current.substates[TreeFirst.get_name()] is first
-        assert first.first_value == 0
+        assert first.first_value == (3 if custom_constructor else 0)
         assert not first.dirty_vars
     assert await manager.redis.get(key) is None
 

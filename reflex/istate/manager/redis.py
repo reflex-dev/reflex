@@ -539,11 +539,13 @@ class StateManagerRedis(StateManager):
         required = self._get_required_state_classes(
             requested_state_cls, subclasses=True
         )
-        populated = {type(state) for state in flat_state_tree.values()}
-        required_state_classes = sorted(
-            required | populated if lock_id is not None else required - populated,
-            key=lambda x: x.get_full_name(),
-        )
+        if flat_state_tree:
+            populated = map(type, flat_state_tree.values())
+            if lock_id is None:
+                required.difference_update(populated)
+            else:
+                required.update(populated)
+        required_state_classes = sorted(required, key=lambda cls: cls.get_full_name())
 
         # Read all values and confirm lock ownership in the same Redis command.
         keys: list[str | bytes] = [
@@ -558,7 +560,7 @@ class StateManagerRedis(StateManager):
             msg = f"Lock expired for token {token} before refreshing its state tree."
             raise LockExpiredError(msg)
 
-        loaded: dict[str, BaseState] = {}
+        loaded: list[tuple[str, BaseState | None]] = []
         for state_cls, redis_state in zip(
             required_state_classes,
             redis_states,
@@ -568,26 +570,40 @@ class StateManagerRedis(StateManager):
 
             if redis_state is not None:
                 # Deserialize the substate.
-                with contextlib.suppress(StateSchemaMismatchError):
+                try:
                     state = BaseState._deserialize(data=redis_state)
+                except StateSchemaMismatchError:
+                    pass
+                else:
                     self._drop_stale_cached_vars(token, state)
-            if state is None:
-                # Key didn't exist or schema mismatch so create a new instance for this token.
+            state_full_name = state_cls.get_full_name()
+            # Missing states with the standard constructor have no stored fields.
+            # For an existing instance, reuse its allocation and restore defaults.
+            # The MRO check also excludes constructors called by super().
+            if state is None and (
+                state_full_name not in flat_state_tree
+                or state_cls.__new__ is not object.__new__
+                or state_cls.__init__ is not BaseState.__init__
+                or state_cls.__mro__[-3] is not BaseState
+            ):
                 state = state_cls(
                     init_substates=False,
                     _reflex_internal_init=True,
                 )
-            loaded[state_cls.get_full_name()] = state
+            loaded.append((state_full_name, state))
 
-        for state_full_name, state in loaded.items():
+        for state_full_name, state in loaded:
             if (existing := flat_state_tree.get(state_full_name)) is not None:
                 # Keep the instance and its links, replacing only its values and
                 # the bookkeeping that belongs to the previous lock.
                 substates = existing.substates
                 existing._init_bookkeeping(existing.parent_state)
                 object.__setattr__(existing, "substates", substates)
-                object.__setattr__(existing, "__dict__", vars(state))
+                object.__setattr__(
+                    existing, "__dict__", vars(state) if state is not None else {}
+                )
                 continue
+            assert state is not None
             flat_state_tree[state_full_name] = state
             if state.get_parent_state() is not None:
                 parent_state_name, _dot, state_name = state_full_name.rpartition(".")
