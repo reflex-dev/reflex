@@ -1,0 +1,137 @@
+# Style it
+
+Every style compiles to static CSS while the app compiles. Reach for these in
+order, and stop at the first that does the job.
+
+## 1. Props
+
+Most components take some of `size` (`"1"` to `"3"` or `"4"`, as the page's
+type says), `variant`, `color_scheme`, `radius` and `high_contrast`. Layout
+components take `spacing`, `align`, `justify`, `direction`, `wrap` and
+`columns`. Their values are the steps of the theme:
+
+```python
+rx.ui.button("Delete", color_scheme="red", variant="soft", size="2")
+rx.ui.flex(..., spacing="3", align="center", justify="between")
+```
+
+`color_scheme` takes an accent (`AccentColor` in the page's types: "tomato",
+"red", ... "gray"). A literal imports one color scale; a state var imports
+all 26.
+
+## 2. Tokens
+
+`rx.ui.tokens` names each design token as the `var()` of its custom property,
+a plain `str` that goes wherever a CSS value does:
+
+```python
+tokens = rx.ui.tokens
+
+tokens.space[4]  # steps 1 to 9
+tokens.radius[3]  # steps 1 to 6, and .full
+tokens.shadow[3]  # steps 1 to 6
+tokens.font_size[2]  # steps 1 to 9, also line_height, letter_spacing
+tokens.font_weight.bold  # light, regular, medium, bold
+tokens.accent[9]  # steps 1 to 12 of the accent, .a[n] translucent, .contrast
+tokens.gray[11]  # the theme's gray, like the accent
+tokens.color.panel  # background, overlay, surface, panel_solid, ...
+tokens.scale("ruby")[9]  # a scale by name: see the trap below
+```
+
+A wrong step is an error naming the steps that exist. Prefer `accent` and
+`gray`: they follow the theme, a nested `rx.ui.theme` and `color_scheme`.
+
+## 3. Keyword styles and `style`
+
+Any keyword that isn't a prop or an event is a CSS property in snake_case;
+`style={...}` takes the same, or a list merged in order. Your style wins over
+the component's own:
+
+```python
+rx.ui.box(
+    "Hover me",
+    padding=rx.ui.tokens.space[3],
+    border_radius=rx.ui.tokens.radius[3],
+    background_color=rx.ui.tokens.accent[3],
+    _hover={"background_color": rx.ui.tokens.accent[4]},
+)
+```
+
+`style` is typed (`StyleProps`): a type checker flags a misspelled property or
+a keyword a property doesn't take, and the compile raises a `StyleError` that
+names the component and suggests the right name. A custom property or an
+`@media` block goes through `unchecked`:
+
+```python
+from reflex_components_ui.style import unchecked
+
+rx.ui.box(style=unchecked({"--gap": "8px", "gap": "var(--gap)"}))
+```
+
+## 4. State selectors
+
+A block keyed by a condition applies under it, on the element itself:
+
+- a pseudo-class: `_hover`, `":hover"`, `":focus-visible"`, `":checked"`,
+  `":disabled"`;
+- a state attribute: `"[data-open]"`, `"[data-highlighted]"`,
+  `"[data-disabled]"`, `"[data-side='top']"`;
+- a query: `"@media (prefers-reduced-motion: no-preference)"`.
+
+Put it on the part that has the state. The page's "Styling hooks" for each
+part list the state attributes UI SDK sets on it, with what each means, and
+the conditions rx.ui's own styles use. A trigger has `data-open` while its
+popup is open; an item has `data-highlighted` under the pointer or keyboard:
+
+```python
+rx.ui.select.trigger(
+    aria_label="Plan",
+    style={"[data-open]": {"border_color": rx.ui.tokens.accent[8]}},
+)
+```
+
+Selectors that reach another element, such as `"& > div"` or
+`"[data-open] &"`, are an error: style the other component directly.
+
+For global CSS (a stylesheet of your own), a part of UI SDK has a
+`data-slot`, such as `[data-slot="select-trigger"]`, listed on its page.
+
+## 5. Two breakpoint scales
+
+A value per breakpoint, `rx.breakpoints(initial=..., sm=..., md=...)` or a
+list, means a different width depending on where it goes:
+
+| Where the value goes                         | Breakpoints                      | `xs` / `sm` / `md` / `lg` / `xl`   |
+| -------------------------------------------- | -------------------------------- | ---------------------------------- |
+| A prop: `size`, `spacing`, `columns`, `direction`, `variant`... | Radix Themes' | 520 / 768 / 1024 / 1280 / 1640px |
+| A style: a keyword style or a key of `style` | the app's (`rx.Config`)          | 30em / 48em / 62em / 80em / 96em (480 / 768 / 992 / 1280 / 1536px) |
+
+So `rx.ui.grid(columns=rx.breakpoints(initial="1", md="3"))` switches at
+1024px, and `rx.ui.grid(grid_template_columns=rx.breakpoints(initial="1fr",
+md="1fr 1fr 1fr"))` at 992px. Don't mix the two for one layout: use the prop
+when there is one, and the style otherwise.
+
+## 6. Values bound to state
+
+A state var as a style value, `width=State.width`, compiles to a custom
+property the element sets. A prop bound to state, `variant=State.kind`,
+compiles every value it can take. A whole `style=State.style_dict` becomes an
+inline style without conditions or breakpoints: avoid it.
+
+## What raises an error
+
+- Lengths without a unit: `gap="3"`, `width="100"`. Use `spacing="3"`, a token
+  or `"12px"`.
+- Radix's spacing shorthands as CSS: `p`, `px`, `m`, `mt`... on a component
+  that doesn't declare them. Use `padding=rx.ui.tokens.space[2]`.
+- The `animation` shorthand: set `animation_name` with
+  `reflex_components_ui.style.keyframes({...})` and the longhands.
+- `background` with layers or bound to state: use `background_color`,
+  `background_image` and the other longhands.
+- Selectors that reach another element.
+
+## Tailwind
+
+With `rx.plugins.TailwindV4Plugin()`, a utility in `class_name` beats the
+component's styles. Use it for one-off layout if the project already uses
+Tailwind; otherwise stay with props and tokens.

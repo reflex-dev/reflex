@@ -1,0 +1,96 @@
+---
+title: "rx.ui Built for Agents"
+meta_description: "rx.ui ships Markdown docs and a skill for coding agents: an llms.txt index, a page per component generated from the components, and a skill you install with one command."
+---
+
+# Built for Agents
+
+A coding agent builds a good interface when it can look up, quickly and
+without guessing, which component does the job, what each prop takes, what an
+event hands its handler, and which element a prop ends up on. `rx.ui` ships
+that context inside the package, written for agents and generated from the
+components themselves, so it always matches the version installed.
+
+## The Agent Docs
+
+The `reflex-components-ui` package carries Markdown docs for agents in its
+`docs/` directory. Print where they are with:
+
+```bash
+python -m reflex_components_ui.agents docs
+```
+
+- `llms.txt` is the index: how to set up rx.ui, the conventions every
+  component shares, and a line per component with a link to its page.
+- `components/<name>.md` is one page per component of `rx.ui`: an example
+  taken from its page in these docs, its parts and what each renders, an
+  events table, and an API reference.
+
+Each component's page answers the questions agents otherwise answer by reading
+the source:
+
+```md definition
+# Which events, and what their handlers receive
+Every event of every part, with the types of the arguments its handler gets:
+`on_change` hands `rx.ui.switch` a `bool` and `rx.ui.select` a `str`, while
+`rx.ui.checkbox_group.root` calls its event `on_value_change` and hands it a
+`list[str]`.
+
+# Where attributes land
+What happens to `aria_label`, `id`, `class_name`, `style`, `custom_attrs` and
+`on_click` given to each part, found by rendering it. The root of a select
+renders no element, so `rx.ui.select(aria_label=...)` names nothing; the page
+says so and points at the trigger, which renders the control.
+
+# How to style each state
+The `data-slot` and the state attributes UI SDK sets on each part, such as
+`data-open` on a trigger while its popup is open, with what each means, and the
+conditions rx.ui's own styles select it by.
+
+# Every prop
+Its type as you write the value, `Responsive[...]` where it takes a value per
+breakpoint, and its description.
+```
+
+The pages are generated from the registry of `rx.ui` and the `doc=` of each
+field, so a component added to `rx.ui` gets its page with the next release. The
+same reference renders the props and events tables of each rx.ui tab in these
+docs.
+
+## The Skill
+
+The rx-ui skill tells an agent how to build with rx.ui: which component to pick
+for which job and what not to hand-roll, the Python API conventions, state and
+events, styling with tokens, props and state selectors and the two breakpoint
+scales, how to name every control, the traps that cost agents the most time,
+and how to test the result with Playwright by role and name.
+
+Install it into a project with:
+
+```bash
+python -m reflex_components_ui.agents install-skill
+```
+
+It writes `SKILL.md` and its `references/` to `.claude/skills/rx-ui/`, where
+Claude Code finds project skills. Give `--dest` to write it elsewhere, such as
+the skills directory another agent reads, and `--force` to replace a copy
+installed earlier, for example after upgrading `reflex-components-ui`:
+
+```bash
+python -m reflex_components_ui.agents install-skill --dest .agents/skills/rx-ui --force
+```
+
+Nothing is installed unless you run the command. The skill points the agent at
+the agent docs of the installed version, so it stays correct as the package
+moves.
+
+## Without the Skill
+
+An agent that doesn't take skills can still use the docs. Add a note to the
+project's `AGENTS.md` or `CLAUDE.md`:
+
+```md
+Before building UI with rx.ui, run `python -m reflex_components_ui.agents docs`
+and read `llms.txt` in the directory it prints, then the page of each
+component you use.
+```

@@ -1,0 +1,1 @@
+Give each **rx.ui** tab of the component library its own props table, an events table with what each handler receives, and where each part's attributes land, rendered from the same reference as the agent docs of `rx.ui`, and add the [Built for Agents](https://reflex.dev/docs/rx-ui/agents/) page.

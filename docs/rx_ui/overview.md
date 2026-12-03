@@ -140,3 +140,5 @@ rx.el.ul(
   what each kind of dynamic value costs.
 - [Theming and Tokens](/rx-ui/theming/): the theme of the app, nested themes
   and the design tokens.
+- [Built for Agents](/rx-ui/agents/): the docs and the skill that rx.ui ships
+  for coding agents, and the command that installs the skill.
