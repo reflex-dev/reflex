@@ -102,7 +102,7 @@ Captures user input with an optional slot for buttons and icons.
 
 Styling hooks:
 
-- rx.ui's own styles select it by `:focus`, `[data-side='left']`, `[data-side='right']`, `:disabled`, `:read-only`, `:placeholder-shown`, `:autofill`.
+- rx.ui's own styles select it by `:focus`, `[data-side='left']`, `[data-side='right']`, `:disabled`, `:read-only`, `:placeholder-shown`, `[aria-invalid='true']`, `:autofill`.
 
 ### rx.ui.text_field.slot
 

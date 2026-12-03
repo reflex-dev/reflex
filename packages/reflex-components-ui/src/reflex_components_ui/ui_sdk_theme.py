@@ -15,7 +15,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from reflex_base.vars.base import LiteralVar, Var
+from reflex_base.vars.base import LiteralVar, Var, VarData
 
 from reflex_components_ui._radix_tokens import MATCHING_GRAY
 from reflex_components_ui.constants import JS_SRC
@@ -225,15 +225,7 @@ def theme_tokens(
     if accent_color is not None:
         style |= _option(accent_color, tables["accent_color"])
     if gray_color is not None:
-        if isinstance(gray_color, str) and gray_color == "auto":
-            if isinstance(accent_color, str):
-                gray_color = MATCHING_GRAY[accent_color]
-            elif accent_color is not None:
-                gray_color = Var(
-                    f"({json.dumps(MATCHING_GRAY)}[{accent_color!s}])",
-                    _var_type=str,
-                    _var_data=Var.create(accent_color)._get_all_var_data(),
-                )
+        gray_color = _gray(gray_color, accent_color)
         if not (isinstance(gray_color, str) and gray_color == "auto"):
             style |= _option(gray_color, tables["gray_color"])
     if radius is not None:
@@ -241,8 +233,62 @@ def theme_tokens(
     if scaling is not None:
         style |= _option(scaling, tables["scaling"])
     if has_background is True:
+        style |= _PAINTED
+    elif isinstance(has_background, Var):
+        # Painted while the state holds True: otherwise the properties are
+        # not set, and the element shows what is behind it.
         style |= {
-            "background_color": "var(--ui-background)",
-            "color": "var(--ui-foreground)",
+            prop: Var(
+                f'({has_background!s} ? "{value}" : undefined)',
+                _var_type=str,
+                _var_data=has_background._get_all_var_data(),
+            )
+            for prop, value in _PAINTED.items()
         }
     return style
+
+
+# The background and the text of an element that paints its background.
+_PAINTED = {
+    "background_color": "var(--ui-background)",
+    "color": "var(--ui-foreground)",
+}
+
+
+def _gray(gray_color: Any, accent_color: Any) -> Any:
+    """Resolve the gray "auto" to the one that matches the accent.
+
+    Args:
+        gray_color: The gray, a value or a Var.
+        accent_color: The accent color, a value, a Var or None.
+
+    Returns:
+        The gray: a value where both are known, else a Var that chooses it
+        in the browser. "auto" stays where there is no accent to match.
+    """
+    matching = json.dumps(MATCHING_GRAY)
+    if isinstance(gray_color, Var):
+        accent = (
+            json.dumps(accent_color)
+            if isinstance(accent_color, str)
+            else "undefined"
+            if accent_color is None
+            else str(accent_color)
+        )
+        return Var(
+            f'(({gray_color!s}) === "auto" ? {matching}[{accent}] : ({gray_color!s}))',
+            _var_type=str,
+            _var_data=VarData.merge(
+                gray_color._get_all_var_data(),
+                Var.create(accent_color)._get_all_var_data(),
+            ),
+        )
+    if gray_color != "auto" or accent_color is None:
+        return gray_color
+    if isinstance(accent_color, str):
+        return MATCHING_GRAY[accent_color]
+    return Var(
+        f"({matching}[{accent_color!s}])",
+        _var_type=str,
+        _var_data=Var.create(accent_color)._get_all_var_data(),
+    )

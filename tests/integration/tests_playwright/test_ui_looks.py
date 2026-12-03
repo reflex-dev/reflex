@@ -87,6 +87,7 @@ def LooksApp(look: str):
                 ),
             ),
             rx.el.span(rx.color_mode, id="color-mode"),
+            rx.ui.visually_hidden("For screen readers", id="hidden"),
             rx.el.span("ready", id="ready"),
         )
 
@@ -279,6 +280,14 @@ CONTROLS = """() => {
 }"""
 
 
+# The box of visually hidden content, and how it is placed.
+HIDDEN = """() => {
+  const el = document.querySelector("#hidden");
+  const box = el.getBoundingClientRect();
+  return [box.width, box.height, getComputedStyle(el).position];
+}"""
+
+
 def test_ui_sdks_look_draws_bound_text_controls_and_progress(
     ui_sdk_app: AppHarness, page: Page
 ):
@@ -303,6 +312,8 @@ def test_no_look_keeps_what_progress_does(no_look_app: AppHarness, page: Page):
     assert no_look_app.frontend_url is not None
     page.goto(no_look_app.frontend_url)
     expect(page.locator("#ready")).to_have_text("ready")
+    # What hides content is no look: it hides under none too.
+    assert page.evaluate(HIDDEN) == [1, 1, "absolute"]
     assert page.evaluate(CONTROLS) == {
         "input": ["input", "0px"],
         "notes": ["textarea", "0px"],

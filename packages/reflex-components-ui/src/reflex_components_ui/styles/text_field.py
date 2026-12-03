@@ -9,6 +9,12 @@ from reflex_components_ui.style import ComponentStyles, unchecked
 from reflex_components_ui.tokens import Step9
 
 accent, gray, focus = tokens.accent, tokens.gray, tokens.focus
+red = tokens.scale("red")
+
+# What an invalid control draws, as a date picker out of range does: a red
+# border, and a red ring while it has the focus.
+INVALID_BORDER = f"inset 0 0 0 1px {red.a[8]}"
+INVALID_RING = red[8]
 
 _HEIGHT = "--text-field-height"
 _PADDING = "--text-field-padding"
@@ -37,6 +43,8 @@ FOCUSED = f":has({_INPUT}:focus)"
 OFF = ":is(:disabled, :read-only)"
 DISABLED = f":has({_INPUT}{OFF})"
 AUTOFILLED = f":has({_INPUT}:autofill:not({OFF}))"
+# An input the app marks invalid, with `aria_invalid`, that takes text.
+INVALID = f":has({_INPUT}[aria-invalid='true']:not({OFF}))"
 _LEFT_SLOT = ":has(> [data-side='left'])"
 _RIGHT_SLOT = ":has(> [data-side='right'])"
 
@@ -111,6 +119,8 @@ def _variant(
     for key, value in disabled.items():
         style.setdefault(key, {})[DISABLED] = value
     style.setdefault("box_shadow", {})[AUTOFILLED] = autofilled
+    style["box_shadow"][INVALID] = INVALID_BORDER
+    style[FOCUS_COLOR][INVALID] = INVALID_RING
     if not soft:
         style["background_clip"] = "content-box"
         style.setdefault("background_image", {})[AUTOFILLED] = (

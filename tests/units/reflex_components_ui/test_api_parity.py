@@ -120,7 +120,8 @@ def component_names() -> list[str]:
 
 
 # The namespaces of rx.ui that rx has no counterpart of: components UI SDK
-# gives behaviour to that Radix Themes does not have.
+# gives behaviour to that Radix Themes does not have, and the helper that
+# hides content from the page alone.
 UI_ONLY = frozenset((
     "autocomplete",
     "calendar",
@@ -131,6 +132,7 @@ UI_ONLY = frozenset((
     "listbox",
     "time_input",
     "tree",
+    "visually_hidden",
 ))
 
 # The components compared with their rx counterpart.

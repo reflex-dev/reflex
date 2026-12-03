@@ -116,7 +116,7 @@ Styling hooks:
 - `data-readonly`: Present when the date can be seen but not changed.
 - `data-disabled`: Present when the date picker is disabled.
 - `data-invalid`: Present when an input holds text that isn't a date, or a date that can't be picked.
-- rx.ui's own styles select it by `:focus`, `[data-side='left']`, `[data-side='right']`, `:disabled`, `:read-only`, `:placeholder-shown`, `[data-invalid]`, `:autofill`.
+- rx.ui's own styles select it by `:focus`, `[data-side='left']`, `[data-side='right']`, `:disabled`, `:read-only`, `:placeholder-shown`, `[data-invalid]`, `[aria-invalid='true']`, `:autofill`.
 
 ### rx.ui.date_picker.root
 
@@ -185,7 +185,7 @@ Styling hooks:
 - `data-readonly`: Present when the date can be seen but not changed.
 - `data-disabled`: Present when the date picker is disabled.
 - `data-invalid`: Present when an input holds text that isn't a date, or a date that can't be picked.
-- rx.ui's own styles select it by `:focus`, `[data-side='left']`, `[data-side='right']`, `:disabled`, `:read-only`, `:placeholder-shown`, `[data-invalid]`, `:autofill`.
+- rx.ui's own styles select it by `:focus`, `[data-side='left']`, `[data-side='right']`, `:disabled`, `:read-only`, `:placeholder-shown`, `[data-invalid]`, `[aria-invalid='true']`, `:autofill`.
 
 ### rx.ui.date_picker.field
 
