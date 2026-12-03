@@ -2,8 +2,10 @@
 
 import hashlib
 
+import pytest
 from reflex_base.utils.imports import ImportVar
 from reflex_components_ui.plugin import UIPlugin
+from reflex_components_ui.style import StyleError
 
 import reflex as rx
 
@@ -116,4 +118,17 @@ def test_preferences_set(ui_plugin: UIPlugin):
     event = rx.ui.preferences.set("data-view", "grid")
     assert str(event.args[0][1]) == (
         '(() => refs["__ui_sdk_preference:" + "data-view"]?.set("grid"))'
+    )
+
+
+@pytest.mark.parametrize("attribute", ["data-color-scheme", "class"])
+def test_preferences_refuse_the_color_scheme(ui_plugin: UIPlugin, attribute: str):
+    """The color scheme is Reflex's color mode: a preference cannot keep a second one."""
+    with pytest.raises(StyleError) as error:
+        rx.ui.preferences.root(
+            attribute=attribute, values=["light", "dark"], default_value="light"
+        )
+    assert str(error.value) == (
+        f'rx.ui.preferences.root: attribute "{attribute}" is the color scheme, '
+        "which Reflex's color mode keeps. Use rx.color_mode or rx.toggle_color_mode."
     )

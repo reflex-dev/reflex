@@ -156,7 +156,7 @@
   "packages/reflex-components-ui/src/reflex_components_ui/components/navigation_menu.pyi": "73a744397a80cda198b729771c4b7225",
   "packages/reflex-components-ui/src/reflex_components_ui/components/pagination.pyi": "2a0b960588e3f59835d47ccb93124bff",
   "packages/reflex-components-ui/src/reflex_components_ui/components/popover.pyi": "7787a66f92de1340870a47ffd8ddada7",
-  "packages/reflex-components-ui/src/reflex_components_ui/components/preferences.pyi": "c3eb93b51cf164a0d0f5007b17ebff99",
+  "packages/reflex-components-ui/src/reflex_components_ui/components/preferences.pyi": "2fa9d65d0a4304a29620afd4d7ca8d81",
   "packages/reflex-components-ui/src/reflex_components_ui/components/progress.pyi": "ba32f562c590556d634f16062120fa34",
   "packages/reflex-components-ui/src/reflex_components_ui/components/radio_cards.pyi": "0a0f621c1ceed962d86896ad1600e98f",
   "packages/reflex-components-ui/src/reflex_components_ui/components/radio_group.pyi": "e7f9c6ffd5f3d882ebe2fa4c06c0bcd0",

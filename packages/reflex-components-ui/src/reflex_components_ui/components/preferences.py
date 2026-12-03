@@ -24,8 +24,10 @@ from reflex_base.event import (
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import LiteralVar, Var, VarData, get_unique_variable_name
 
+from reflex_components_ui.components._group import literal
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.constants import UI_SDK_CORE
+from reflex_components_ui.style import StyleError
 
 LiteralPreferenceStorage = Literal["local", "session", "cookie"]
 
@@ -38,6 +40,11 @@ _STORAGE = {
     "session": "createSessionStorage",
     "cookie": "createCookieStorage",
 }
+
+
+# The attributes of the color scheme: UI SDK's, and the class Reflex's color
+# mode sets on the page.
+_COLOR_SCHEME_ATTRIBUTES = frozenset({"data-color-scheme", "class"})
 
 
 class PreferencesRoot(SDKPart):
@@ -100,7 +107,19 @@ class PreferencesRoot(SDKPart):
         Args:
             *args: Args to initialize the component.
             **kwargs: Kwargs to initialize the component.
+
+        Raises:
+            StyleError: If the preference is the color scheme, which Reflex's
+                color mode keeps: a second one would drift from it.
         """
+        attribute = literal(kwargs.get("attribute"))
+        if attribute in _COLOR_SCHEME_ATTRIBUTES:
+            msg = (
+                f'{self._display_name()}: attribute "{attribute}" is the color '  # pyright: ignore[reportAttributeAccessIssue]
+                "scheme, which Reflex's color mode keeps. Use rx.color_mode or "
+                "rx.toggle_color_mode."
+            )
+            raise StyleError(msg)
         super()._post_init(*args, **kwargs)
         self._preference = get_unique_variable_name()
 

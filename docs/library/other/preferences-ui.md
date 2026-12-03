@@ -10,7 +10,7 @@ import reflex as rx
 
 `rx.ui.preferences` puts a value people choose on a `data-*` attribute, so CSS styles the page by it. It renders UI SDK's `Preferences`, which saves the value in local storage, session storage or a cookie and, in the server render, a script that puts the saved value on the attribute before the page hydrates: the page shows the choice from its first paint. [rx.ui](/rx-ui/overview/) covers installing the package.
 
-The root renders an element with `display: contents`, so it adds no box of its own. It holds one preference; nest roots for several. For the light and dark appearance, use `rx.ui.color_mode`.
+The root renders an element with `display: contents`, so it adds no box of its own. It holds one preference; nest roots for several. The light and dark appearance is Reflex's color mode, so a preference on `data-color-scheme` or `class` is refused: use `rx.ui.color_mode`, `rx.color_mode` or `rx.toggle_color_mode`.
 
 ## Basic Example
 
