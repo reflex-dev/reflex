@@ -4,12 +4,14 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from reflex_base.components.memo import create_passthrough_component_memo
 from reflex_base.utils.imports import ImportVar
 from reflex_components_ui.components._icons import PATHS
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import StyleError
 
 import reflex as rx
+from reflex.compiler.utils import compile_experimental_component_memo
 
 TOKEN_INPUT = "@ui-sdk/react@0.1.0-beta.17/token-input"
 
@@ -178,9 +180,12 @@ def test_token_input_with_its_editor(ui_plugin: UIPlugin):
 
 
 def test_token_input_declares_the_styles_of_its_tokens(ui_plugin: UIPlugin):
-    """The styles of a token are declared by the root, which a compile may move into a module of its own."""
-    component = rx.ui.token_input()
-    assert [code.split(" = ")[0] for code in component.add_custom_code()] == [
+    """The module a compile moves a token input into declares the styles of its tokens."""
+    _, definition = create_passthrough_component_memo(
+        rx.ui.token_input.root(rx.ui.token_input.editor())
+    )
+    compiled, _ = compile_experimental_component_memo(definition)
+    assert [code.split(" = ")[0] for code in compiled["custom_code"]] == [
         "const sx_5b011b49f0",
         "const sx_b10531ab65",
         "const sx_ba0675bf6c",

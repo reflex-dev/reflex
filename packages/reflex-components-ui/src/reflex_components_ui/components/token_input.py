@@ -208,18 +208,6 @@ class TokenInputRoot(SDKPart):
         own = super()._get_components_in_props()
         return own if self._token is None else [*own, self._token]
 
-    def add_custom_code(self) -> list[str]:
-        """Declare the styles of how each token renders, in the module of the token input.
-
-        A compile that moves the token input into a module of its own takes
-        the custom code of the token input itself, not of the components in
-        its props.
-
-        Returns:
-            The custom code of the token.
-        """
-        return [] if self._token is None else list(self._token._get_all_custom_code())
-
     def _exclude_props(self) -> list[str]:
         """Keep the props rendered under other names off the token input.
 

@@ -879,3 +879,21 @@ def test_document_root_controls_preserve_no_id_and_page_refs():
 
     assert not document_root._get_all_hooks()
     assert page_script._get_all_hooks()
+
+
+def test_memo_root_declares_the_custom_code_of_components_in_its_props() -> None:
+    """A component a memo root renders from a prop is declared in the memo's module."""
+
+    class Coded(Div):
+        def add_custom_code(self) -> list[str]:
+            return ["const coded = 1;"]
+
+    class Holder(Div):
+        slot: rx.Var[rx.Component]
+
+    with RegistrationContext.ensure_context().fork():
+        _, definition = create_passthrough_component_memo(
+            Holder.create(Div.create("child"), slot=Coded.create())
+        )
+        compiled, _ = utils.compile_experimental_component_memo(definition)
+    assert compiled["custom_code"] == {"const coded = 1;": None}
