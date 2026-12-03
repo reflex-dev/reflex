@@ -16,3 +16,12 @@ def test_text_area_padding_is_stable_across_style_passes():
     first = text_area._add_style_recursive({}).render()["props"]
 
     assert text_area._add_style_recursive({}).render()["props"] == first
+
+
+def test_text_area_padding_merges_with_an_inner_textarea_style():
+    """Padding still reaches the inner textarea when it already has a style."""
+    text_area = rx.text_area(padding="20px", style={"& textarea": {"color": "red"}})
+
+    assert text_area._add_style_recursive({}).render()["props"] == [
+        'css:({ ["& textarea"] : ({ ["padding"] : "20px", ["color"] : "red" }) })'
+    ]

@@ -113,8 +113,12 @@ class TextArea(RadixThemesComponent, elements.Textarea):
         """
         super()._post_init(*args, **kwargs)
         padding = self.style.pop("padding", None)
-        if padding is not None and "& textarea" not in self.style:
-            self.style["& textarea"] = {"padding": padding}
+        if padding is not None:
+            # A padding set on the inner textarea itself wins.
+            self.style["& textarea"] = {
+                "padding": padding,
+                **self.style.get("& textarea", {}),
+            }
 
 
 text_area = TextArea.create
