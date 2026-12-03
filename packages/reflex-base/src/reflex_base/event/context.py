@@ -15,19 +15,19 @@ from typing import TYPE_CHECKING, Any, Protocol
 from reflex_base import otel
 from reflex_base.context.base import BaseContext
 from reflex_base.session import SessionToken, authorize
+from reflex_base.state.proxy import _tree_lock_of
 from reflex_base.utils.compat import MISSING_TYPE
 from reflex_base.utils.format import to_snake_case
-from reflex_base.vars.base import _tree_lock_of
 
 if TYPE_CHECKING:
     from opentelemetry.context import Context
 
     from reflex.app_mixins.middleware import MiddlewareMixin
     from reflex.istate.manager import StateManager
-    from reflex.istate.manager.token import StateToken
     from reflex.state import BaseState
     from reflex_base.event import Event
     from reflex_base.event.processor.future import EventFuture
+    from reflex_base.state.token import StateToken
 
 
 logger = logging.getLogger(__name__)

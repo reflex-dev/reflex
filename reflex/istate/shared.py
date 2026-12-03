@@ -12,11 +12,12 @@ from reflex_base.event import Event, get_hydrate_event
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionToken, authorize, is_client_token
+from reflex_base.state.delta import _suppress_delta_recording
+from reflex_base.state.proxy import _forget_tree_lock
+from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import ReflexRuntimeError
-from reflex_base.vars.base import _forget_tree_lock, _owner_state
+from reflex_base.vars.base import _owner_state
 
-from reflex.istate.delta import _suppress_delta_recording
-from reflex.istate.manager.token import BaseStateToken
 from reflex.state import BaseState, OnLoadInternalState, State, _override_base_method
 
 logger = logging.getLogger(__name__)

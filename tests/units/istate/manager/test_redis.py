@@ -17,6 +17,7 @@ import pytest
 import pytest_asyncio
 from reflex_base.constants import Env
 from reflex_base.environment import environment
+from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import EnvironmentVarValueError, LockExpiredError
 from reflex_base.vars.base import computed_var
 
@@ -27,7 +28,6 @@ from reflex.istate.manager.redis import (
     _default_lock_expiration,
     _default_oplock_hold_time_ms,
 )
-from reflex.istate.manager.token import BaseStateToken
 from reflex.state import BaseState
 from reflex.utils import prerequisites
 from tests.units.mock_redis import mock_redis, real_redis

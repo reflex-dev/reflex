@@ -37,6 +37,7 @@ from reflex_base.event.processor.base_state_processor import (
     _transform_event_payload,
 )
 from reflex_base.registry import RegistrationContext
+from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.form import FORM_DATA_ENTRIES_KEY, FormData
 from reflex_base.utils.types import Receive, Scope, Send
 
@@ -50,7 +51,6 @@ from reflex.istate.manager import StateManager
 from reflex.istate.manager.disk import StateManagerDisk
 from reflex.istate.manager.memory import StateManagerMemory
 from reflex.istate.manager.redis import StateManagerRedis
-from reflex.istate.manager.token import BaseStateToken
 from reflex.middleware.middleware import Middleware
 from reflex.state import (
     BaseState,

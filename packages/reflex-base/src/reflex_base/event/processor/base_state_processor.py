@@ -16,7 +16,6 @@ from time import perf_counter
 from types import FunctionType, MethodType
 from typing import TYPE_CHECKING, Any, get_args
 
-from reflex.istate.manager.token import BaseStateToken
 from reflex.utils import types
 from reflex_base import otel
 from reflex_base.constants import CompileVars
@@ -32,6 +31,7 @@ from reflex_base.event.context import EventContext
 from reflex_base.event.processor.event_processor import EventProcessor, EventQueueEntry
 from reflex_base.event.processor.future import EventFuture
 from reflex_base.registry import RegisteredEventHandler
+from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.form import form_data_as_dict, transform_form_data
 from reflex_base.utils.format import format_event_handler
 from reflex_base.utils.serializers import deserializers
