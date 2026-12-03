@@ -104,7 +104,11 @@ def ui_avatar_editor():
         rx.ui.button(
             "Save Avatar",
             on_click=rx.ui.image_cropper.crop_image(
-                PHOTO, UIAvatarState.crop, UIAvatarState.set_avatar, width=128, shape="circle"
+                PHOTO,
+                UIAvatarState.crop,
+                UIAvatarState.set_avatar,
+                width=128,
+                shape="circle",
             ),
         ),
         rx.cond(
@@ -172,7 +176,10 @@ rx.ui.image_cropper.root(
     rx.ui.image_cropper.viewport(
         rx.ui.image_cropper.image(alt="Mountains at sunset"),
         rx.ui.image_cropper.selection(
-            style={"border_style": "dashed", "box_shadow": "0 0 0 9999px rgba(0, 0, 0, 0.3)"}
+            style={
+                "border_style": "dashed",
+                "box_shadow": "0 0 0 9999px rgba(0, 0, 0, 0.3)",
+            }
         ),
     ),
     src=PHOTO,

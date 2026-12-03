@@ -48,9 +48,9 @@ rx.ui.carousel.root(
     rx.ui.flex(
         rx.ui.carousel.previous(),
         rx.ui.carousel.viewport(
-            rx.ui.carousel.content(
-                *[rx.ui.carousel.item(tile(str(n))) for n in range(1, 6)]
-            ),
+            rx.ui.carousel.content(*[
+                rx.ui.carousel.item(tile(str(n))) for n in range(1, 6)
+            ]),
         ),
         rx.ui.carousel.next(),
         align="center",
@@ -68,12 +68,10 @@ Write one indicator for each slide, and name each one. Its page is inferred from
 ```python demo
 rx.ui.carousel.root(
     rx.ui.carousel.viewport(
-        rx.ui.carousel.content(
-            *[
-                rx.ui.carousel.item(tile(name))
-                for name in ["Dunes", "Forest", "Glacier", "Canyon"]
-            ]
-        ),
+        rx.ui.carousel.content(*[
+            rx.ui.carousel.item(tile(name))
+            for name in ["Dunes", "Forest", "Glacier", "Canyon"]
+        ]),
     ),
     rx.ui.carousel.indicator_group(
         *[
@@ -94,14 +92,12 @@ rx.ui.carousel.root(
 ```python demo
 rx.ui.carousel.root(
     rx.ui.carousel.viewport(
-        rx.ui.carousel.content(
-            *[
-                rx.ui.carousel.item(
-                    tile(str(n)), flex_basis="calc((100% - 2 * var(--carousel-gap)) / 3)"
-                )
-                for n in range(1, 9)
-            ]
-        ),
+        rx.ui.carousel.content(*[
+            rx.ui.carousel.item(
+                tile(str(n)), flex_basis="calc((100% - 2 * var(--carousel-gap)) / 3)"
+            )
+            for n in range(1, 9)
+        ]),
     ),
     rx.ui.flex(
         rx.ui.carousel.previous(aria_label="Previous page"),
@@ -122,9 +118,9 @@ rx.ui.carousel.root(
 ```python demo
 rx.ui.carousel.root(
     rx.ui.carousel.viewport(
-        rx.ui.carousel.content(
-            *[rx.ui.carousel.item(tile(str(n))) for n in range(1, 5)]
-        ),
+        rx.ui.carousel.content(*[
+            rx.ui.carousel.item(tile(str(n))) for n in range(1, 5)
+        ]),
     ),
     rx.ui.flex(
         rx.ui.carousel.play_toggle(),
@@ -158,9 +154,9 @@ def ui_controlled_carousel():
         rx.ui.text("Page: ", rx.ui.code(UICarouselState.page)),
         rx.ui.carousel.root(
             rx.ui.carousel.viewport(
-                rx.ui.carousel.content(
-                    *[rx.ui.carousel.item(tile(str(n))) for n in range(1, 4)]
-                ),
+                rx.ui.carousel.content(*[
+                    rx.ui.carousel.item(tile(str(n))) for n in range(1, 4)
+                ]),
             ),
             rx.ui.flex(rx.ui.carousel.previous(), rx.ui.carousel.next(), spacing="2"),
             page=UICarouselState.page,
@@ -206,15 +202,13 @@ Each part keeps UI SDK's `data-slot` (`carousel`, `carousel-viewport`, `carousel
 ```python demo
 rx.ui.carousel.root(
     rx.ui.carousel.viewport(
-        rx.ui.carousel.content(
-            *[
-                rx.ui.carousel.item(
-                    tile(str(n)),
-                    style={"opacity": {"default": "0.4", "[data-active]": "1"}},
-                )
-                for n in range(1, 5)
-            ]
-        ),
+        rx.ui.carousel.content(*[
+            rx.ui.carousel.item(
+                tile(str(n)),
+                style={"opacity": {"default": "0.4", "[data-active]": "1"}},
+            )
+            for n in range(1, 5)
+        ]),
     ),
     rx.ui.carousel.indicator_group(
         *[rx.ui.carousel.indicator(aria_label=f"Slide {n}") for n in range(1, 5)],

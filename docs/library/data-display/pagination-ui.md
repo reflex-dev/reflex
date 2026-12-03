@@ -51,7 +51,12 @@ class UIPaginationState(rx.State):
 
 def ui_controlled_pagination():
     return rx.ui.flex(
-        rx.ui.text("Showing results ", (UIPaginationState.page - 1) * 20 + 1, " to ", UIPaginationState.page * 20),
+        rx.ui.text(
+            "Showing results ",
+            (UIPaginationState.page - 1) * 20 + 1,
+            " to ",
+            UIPaginationState.page * 20,
+        ),
         rx.ui.pagination(
             page=UIPaginationState.page,
             on_page_change=UIPaginationState.set_page,
@@ -79,8 +84,12 @@ rx.ui.pagination(page_count=50, default_page=25, siblings=2, boundaries=2)
 rx.ui.flex(
     rx.ui.pagination(page_count=5, default_page=2, variant="soft", size="1"),
     rx.ui.pagination(page_count=5, default_page=2, variant="solid", size="2"),
-    rx.ui.pagination(page_count=5, default_page=2, variant="surface", color_scheme="green"),
-    rx.ui.pagination(page_count=5, default_page=2, variant="outline", size="3", high_contrast=True),
+    rx.ui.pagination(
+        page_count=5, default_page=2, variant="surface", color_scheme="green"
+    ),
+    rx.ui.pagination(
+        page_count=5, default_page=2, variant="outline", size="3", high_contrast=True
+    ),
     direction="column",
     spacing="3",
 )
@@ -103,7 +112,10 @@ rx.ui.pagination.root(
     rx.ui.pagination.list(
         rx.ui.pagination.item(rx.ui.pagination.first()),
         rx.ui.pagination.item(rx.ui.pagination.previous("Back")),
-        *[rx.ui.pagination.item(rx.ui.pagination.link(page=page)) for page in (1, 2, 3)],
+        *[
+            rx.ui.pagination.item(rx.ui.pagination.link(page=page))
+            for page in (1, 2, 3)
+        ],
         rx.ui.pagination.item(rx.ui.pagination.next("Forward")),
         rx.ui.pagination.item(rx.ui.pagination.last()),
     ),

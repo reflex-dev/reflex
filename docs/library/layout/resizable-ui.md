@@ -27,11 +27,17 @@ Give the group a size: the panels share it.
 ```python demo
 rx.ui.resizable.root(
     rx.ui.resizable.panel(
-        rx.ui.text("Files", weight="medium"), default_size=35, min_size=20, padding="12px"
+        rx.ui.text("Files", weight="medium"),
+        default_size=35,
+        min_size=20,
+        padding="12px",
     ),
     rx.ui.resizable.handle(aria_label="Resize files"),
     rx.ui.resizable.panel(
-        rx.ui.text("page.py", weight="medium"), default_size=65, min_size=40, padding="12px"
+        rx.ui.text("page.py", weight="medium"),
+        default_size=65,
+        min_size=40,
+        padding="12px",
     ),
     variant="surface",
     height="160px",
@@ -48,9 +54,13 @@ rx.ui.resizable.root(
     rx.ui.resizable.handle(aria_label="Resize files"),
     rx.ui.resizable.panel(
         rx.ui.resizable.root(
-            rx.ui.resizable.panel(rx.ui.text("Editor"), default_size=60, padding="12px"),
+            rx.ui.resizable.panel(
+                rx.ui.text("Editor"), default_size=60, padding="12px"
+            ),
             rx.ui.resizable.handle(aria_label="Resize editor"),
-            rx.ui.resizable.panel(rx.ui.text("Terminal"), default_size=40, padding="12px"),
+            rx.ui.resizable.panel(
+                rx.ui.text("Terminal"), default_size=40, padding="12px"
+            ),
             orientation="vertical",
         ),
         default_size=70,

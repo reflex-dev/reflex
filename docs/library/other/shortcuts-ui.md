@@ -72,12 +72,14 @@ A handler that takes arguments gets the key that was pressed and the modifiers h
 A shortcut with a `scope` runs only while that scope is on. `rx.ui.shortcuts.scope` turns it on while `active` is true and it is in the page, such as while a note is being edited:
 
 ```python
-rx.ui.text_area(
-    on_focus=State.set_editing(True),
-    on_blur=State.set_editing(False),
-),
-rx.ui.shortcuts.scope(name="note", active=State.editing),
-rx.ui.shortcuts.shortcut(keys="mod+enter", on_press=State.save, scope="note"),
+(
+    rx.ui.text_area(
+        on_focus=State.set_editing(True),
+        on_blur=State.set_editing(False),
+    ),
+)
+(rx.ui.shortcuts.scope(name="note", active=State.editing),)
+(rx.ui.shortcuts.shortcut(keys="mod+enter", on_press=State.save, scope="note"),)
 ```
 
 ## Inside a Popup

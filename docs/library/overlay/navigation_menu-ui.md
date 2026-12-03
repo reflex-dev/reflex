@@ -144,7 +144,9 @@ A vertical menu moves between its items with the up and down arrows, and opens i
 ```python demo
 rx.ui.navigation_menu.root(
     rx.ui.navigation_menu.list(
-        rx.ui.navigation_menu.item(rx.ui.navigation_menu.link("Overview", href="#overview", current=True)),
+        rx.ui.navigation_menu.item(
+            rx.ui.navigation_menu.link("Overview", href="#overview", current=True)
+        ),
         rx.ui.navigation_menu.item(
             rx.ui.navigation_menu.trigger("Settings"),
             rx.ui.navigation_menu.content(
@@ -197,8 +199,12 @@ Each part keeps UI SDK's `data-slot` (`navigation-menu`, `navigation-menu-list`,
 ```python demo
 rx.ui.navigation_menu.root(
     rx.ui.navigation_menu.list(
-        rx.ui.navigation_menu.item(rx.ui.navigation_menu.link("Home", href="#home", current=True)),
-        rx.ui.navigation_menu.item(rx.ui.navigation_menu.link("Pricing", href="#pricing")),
+        rx.ui.navigation_menu.item(
+            rx.ui.navigation_menu.link("Home", href="#home", current=True)
+        ),
+        rx.ui.navigation_menu.item(
+            rx.ui.navigation_menu.link("Pricing", href="#pricing")
+        ),
     ),
     rx.ui.navigation_menu.indicator(style={"height": "3px"}),
     color_scheme="crimson",

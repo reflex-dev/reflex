@@ -53,7 +53,9 @@ rx.ui.flex(
     rx.ui.button("Loading", on_click=rx.ui.toast.loading("Uploading…", id="upload")),
     rx.ui.button(
         "Finish upload",
-        on_click=rx.ui.toast.update("upload", "Uploaded", type="success", duration=3000),
+        on_click=rx.ui.toast.update(
+            "upload", "Uploaded", type="success", duration=3000
+        ),
     ),
     wrap="wrap",
     spacing="2",
@@ -111,15 +113,15 @@ The region renders its children for each toast: the title and description show t
 rx.ui.toast.region(
     lambda toast: rx.ui.toast.item(
         rx.ui.avatar(fallback=toast.data.to(dict).initials.to(str), size="2"),
-        rx.ui.flex(
-            rx.ui.toast.title(), rx.ui.toast.description(), direction="column"
-        ),
+        rx.ui.flex(rx.ui.toast.title(), rx.ui.toast.description(), direction="column"),
         rx.ui.toast.action(variant="soft"),
         rx.ui.toast.close(),
     ),
 )
 
-rx.ui.toast("Hollis Grant", description="Can you review the draft?", data={"initials": "HG"})
+rx.ui.toast(
+    "Hollis Grant", description="Can you review the draft?", data={"initials": "HG"}
+)
 ```
 
 ## Options

@@ -51,7 +51,12 @@ rx.ui.waterfall(
             "children": [
                 {"value": "auth", "label": "auth.verify", "start": 12, "duration": 64},
                 {"value": "cart", "label": "cart.load", "start": 80, "duration": 310},
-                {"value": "payment", "label": "payments.charge", "start": 400, "duration": 470},
+                {
+                    "value": "payment",
+                    "label": "payments.charge",
+                    "start": 400,
+                    "duration": 470,
+                },
             ],
         },
         {"value": "email", "label": "email.enqueue", "start": 880, "duration": 30},
@@ -102,7 +107,9 @@ rx.ui.waterfall.root(
     format={"style": "unit", "unit": "millisecond", "unitDisplay": "narrow"},
     aria_label="Network requests",
     size="1",
-    style={"grid_template_columns": "minmax(max-content, 10rem) max-content minmax(8rem, 1fr)"},
+    style={
+        "grid_template_columns": "minmax(max-content, 10rem) max-content minmax(8rem, 1fr)"
+    },
 )
 ```
 
@@ -149,9 +156,24 @@ def ui_waterfall_trace():
                     "start": 0,
                     "duration": 1200,
                     "children": [
-                        {"value": "session", "label": "session", "start": 20, "duration": 80},
-                        {"value": "metrics", "label": "metrics", "start": 110, "duration": 640},
-                        {"value": "html", "label": "stream html", "start": 760, "duration": 420},
+                        {
+                            "value": "session",
+                            "label": "session",
+                            "start": 20,
+                            "duration": 80,
+                        },
+                        {
+                            "value": "metrics",
+                            "label": "metrics",
+                            "start": 110,
+                            "duration": 640,
+                        },
+                        {
+                            "value": "html",
+                            "label": "stream html",
+                            "start": 760,
+                            "duration": 420,
+                        },
                     ],
                 },
             ],

@@ -91,8 +91,12 @@ class UIToolbarState(rx.State):
 def ui_toolbar_state():
     return rx.ui.flex(
         rx.ui.toolbar.root(
-            rx.ui.toolbar.button("−", on_click=UIToolbarState.change_zoom(-10), aria_label="Zoom out"),
-            rx.ui.toolbar.button("+", on_click=UIToolbarState.change_zoom(10), aria_label="Zoom in"),
+            rx.ui.toolbar.button(
+                "−", on_click=UIToolbarState.change_zoom(-10), aria_label="Zoom out"
+            ),
+            rx.ui.toolbar.button(
+                "+", on_click=UIToolbarState.change_zoom(10), aria_label="Zoom in"
+            ),
             rx.ui.toolbar.separator(),
             rx.ui.toolbar.input(
                 placeholder="Find",

@@ -1427,7 +1427,7 @@ def UIComponentsApp(radix: bool = False):
                         "char": "@",
                         "items": [
                             {"value": "hollis", "label": "Hollis Grant"},
-                            {"value": "ines", "label": "Ines Moreau"},
+                            {"value": "nina", "label": "Nina Moreau"},
                             "kofi",
                         ],
                     }
@@ -3334,24 +3334,24 @@ def test_trigger_menu_works_in_an_app(ui_app: AppHarness, page: Page):
     _goto_menus(ui_app, page)
     field = page.get_by_role("textbox", name="Message")
     field.click()
-    page.keyboard.type("Hi @in")
+    page.keyboard.type("Hi @ni")
     listbox = page.get_by_role("listbox")
     option = listbox.get_by_role("option")
-    expect(option).to_have_text(["Ines Moreau"])
+    expect(option).to_have_text(["Nina Moreau"])
     # The items UI SDK lists from the data have the look of a menu's: the
     # first is highlighted, in the accent color.
     expect(option).to_have_attribute("data-highlighted", "")
     expect(option).to_have_css("background-color", "rgb(62, 99, 221)")
     expect(field).to_be_focused()
     page.keyboard.press("Enter")
-    expect(field).to_have_value("Hi @Ines Moreau ")
-    expect(page.locator("#menus-chosen")).to_have_text("@ines")
+    expect(field).to_have_value("Hi @Nina Moreau ")
+    expect(page.locator("#menus-chosen")).to_have_text("@nina")
     expect(page.get_by_role("listbox")).to_have_count(0)
     # A query that matches nothing keeps the list open on its empty part.
     page.keyboard.type("@zz")
     expect(page.locator("[data-slot=trigger-menu-empty]")).to_have_text("No one found")
     page.keyboard.press("Escape")
-    expect(page.locator("#menus-message")).to_have_text("Hi @Ines Moreau @zz")
+    expect(page.locator("#menus-message")).to_have_text("Hi @Nina Moreau @zz")
 
 
 def _goto_bars(harness: AppHarness, page: Page) -> None:

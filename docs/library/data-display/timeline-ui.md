@@ -141,16 +141,26 @@ The list may be in state: the timeline renders an item for each row.
 ```python demo exec
 class UITimelineState(rx.State):
     updates: list[dict[str, str]] = [
-        {"title": "Ada", "time": "Nov 10", "description": "Shipped the onboarding flow."},
-        {"title": "Grace", "time": "Nov 9", "description": "Fixed the flaky upload test."},
+        {
+            "title": "Ada",
+            "time": "Nov 10",
+            "description": "Shipped the onboarding flow.",
+        },
+        {
+            "title": "Grace",
+            "time": "Nov 9",
+            "description": "Fixed the flaky upload test.",
+        },
     ]
     loading: bool = False
 
     @rx.event
     def load_more(self):
-        self.updates.append(
-            {"title": "Linus", "time": "Nov 8", "description": "Moved the docs."}
-        )
+        self.updates.append({
+            "title": "Linus",
+            "time": "Nov 8",
+            "description": "Moved the docs.",
+        })
 
 
 def ui_timeline_feed():
@@ -197,7 +207,12 @@ rx.ui.timeline.root(
         rx.ui.timeline.connector(),
         rx.ui.timeline.title(
             "Payment received",
-            style={"color": {"default": "inherit", "[data-complete]": rx.ui.tokens.accent[11]}},
+            style={
+                "color": {
+                    "default": "inherit",
+                    "[data-complete]": rx.ui.tokens.accent[11],
+                }
+            },
         ),
         status="complete",
     ),

@@ -88,7 +88,7 @@ def test_trigger_menu(ui_plugin: UIPlugin):
                         keywords=["h"],
                     ),
                     tm.separator(),
-                    tm.item("Ines", value="ines", disabled=True),
+                    tm.item("Nina", value="nina", disabled=True),
                 ),
             ),
             size="1",
@@ -200,9 +200,9 @@ def test_trigger_menu(ui_plugin: UIPlugin):
                                     "props": [
                                         "className:sx_5c93cdaf19_c",
                                         "disabled:true",
-                                        'value:"ines"',
+                                        'value:"nina"',
                                     ],
-                                    "children": [{"contents": '"Ines"'}],
+                                    "children": [{"contents": '"Nina"'}],
                                 },
                             ],
                         }

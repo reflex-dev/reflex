@@ -49,7 +49,7 @@ rx.ui.trigger_menu(
             "char": "@",
             "items": [
                 {"value": "hollis", "label": "Hollis Grant"},
-                {"value": "ines", "label": "Inès Moreau"},
+                {"value": "nina", "label": "Nina Moreau"},
                 {"value": "kofi", "label": "Kofi Mensah"},
             ],
         }
@@ -132,7 +132,7 @@ rx.ui.trigger_menu.root(
                     rx.ui.trigger_menu.item_icon("👤"), "Hollis Grant", value="hollis"
                 ),
                 rx.ui.trigger_menu.item(
-                    rx.ui.trigger_menu.item_icon("👤"), "Inès Moreau", value="ines"
+                    rx.ui.trigger_menu.item_icon("👤"), "Nina Moreau", value="nina"
                 ),
             ),
             rx.ui.trigger_menu.separator(),

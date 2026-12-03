@@ -79,7 +79,9 @@ def ui_controlled_collapsible():
             variant="surface",
             style={"width": "300px"},
         ),
-        rx.ui.button("Toggle", on_click=UICollapsibleState.set_open(~UICollapsibleState.open)),
+        rx.ui.button(
+            "Toggle", on_click=UICollapsibleState.set_open(~UICollapsibleState.open)
+        ),
         direction="column",
         spacing="3",
     )
