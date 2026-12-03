@@ -1,96 +1,143 @@
 ---
-title: "rx.ui Built for Agents"
-meta_description: "rx.ui ships Markdown docs and a skill for coding agents: an llms.txt index, a page per component generated from the components, and a skill you install with one command."
+title: "rx.ui Agents"
+meta_description: "Let an agent in the browser read and drive the rx.ui components of a page through UI SDK's agent bridge, and tell its changes apart in your event handlers."
 ---
 
-# Built for Agents
+# Agents
 
-A coding agent builds a good interface when it can look up, quickly and
-without guessing, which component does the job, what each prop takes, what an
-event hands its handler, and which element a prop ends up on. `rx.ui` ships
-that context inside the package, written for agents and generated from the
-components themselves, so it always matches the version installed.
+The `rx.ui` components built on [UI SDK](https://ui-sdk.dev) can be read and
+driven by an agent running in the page: a browser assistant, a test, or a
+model given the page's tools over WebMCP. UI SDK's agent bridge lists those
+components with their labels, values and the actions they take, and runs an
+agent's steps through the same code a person's clicks and keys go through, so
+your event handlers and the state they update see the change as they would
+any other.
 
-## The Agent Docs
+## Turn the Bridge On
 
-The `reflex-components-ui` package carries Markdown docs for agents in its
-`docs/` directory. Print where they are with:
+The bridge is opt-in. Give `UIPlugin` `agent=True`:
 
-```bash
-python -m reflex_components_ui.agents docs
+```python
+# rxconfig.py
+import reflex as rx
+
+config = rx.Config(
+    app_name="shop",
+    plugins=[rx.plugins.UIPlugin(agent=True)],
+)
 ```
 
-- `llms.txt` is the index: how to set up rx.ui, the conventions every
-  component shares, and a line per component with a link to its page.
-- `components/<name>.md` is one page per component of `rx.ui`: an example
-  taken from its page in these docs, its parts and what each renders, an
-  events table, and an API reference.
+The app then creates the bridge when it loads, before the page hydrates, so
+it knows every component the page renders. An app without `agent` loads none
+of it.
 
-Each component's page answers the questions agents otherwise answer by reading
-the source:
+The bridge is on `window.reflexUIAgent`:
 
-```md definition
-# Which events, and what their handlers receive
-Every event of every part, with the types of the arguments its handler gets:
-`on_change` hands `rx.ui.switch` a `bool` and `rx.ui.select` a `str`, while
-`rx.ui.checkbox_group.root` calls its event `on_value_change` and hands it a
-`list[str]`.
+```javascript
+const agent = window.reflexUIAgent;
 
-# Where attributes land
-What happens to `aria_label`, `id`, `class_name`, `style`, `custom_attrs` and
-`on_click` given to each part, found by rendering it. The root of a dialog or
-a select renders no element, so what it is given reaches no element; the page
-says so, and says which part renders the control instead.
+agent.snapshot();
+// [{ ref: "c1", component: "select", label: "Plan", value: "free",
+//    open: false, actions: ["setOpen", "setValue", "clear", "setQuery"] }, ...]
 
-# How to style each state
-The `data-slot` and the state attributes UI SDK sets on each part, such as
-`data-open` on a trigger while its popup is open, with what each means, and the
-conditions rx.ui's own styles select it by.
-
-# Every prop
-Its type as you write the value, `Responsive[...]` where it takes a value per
-breakpoint, and its description.
+await agent.act({ steps: [
+  { ref: "Plan", action: "setValue", args: ["pro"] },
+  { ref: "Volume", action: "setValue", args: [[60]] },
+] });
+// { ok: true, values: { "c1 Plan": "pro", "c2 Volume": [60] }, ... }
 ```
 
-The pages are generated from the registry of `rx.ui` and the `doc=` of each
-field, so a component added to `rx.ui` gets its page with the next release. The
-same reference renders the props and events tables of each rx.ui tab in these
-docs.
+A step names a component by its `ref` from the snapshot, or by its label: the
+text of its label, its `aria_label`, or its trigger. `act` runs the steps in
+order and stops at the first that fails.
 
-## The Skill
+## Options
 
-The rx-ui skill tells an agent how to build with rx.ui: which component to pick
-for which job and what not to hand-roll, the Python API conventions, state and
-events, styling with tokens, props and state selectors and the two breakpoint
-scales, how to name every control, the traps that cost agents the most time,
-and how to test the result with Playwright by role and name.
+`rx.ui.Agent` takes the options of the bridge:
 
-Install it into a project with:
-
-```bash
-python -m reflex_components_ui.agents install-skill
+```python
+rx.plugins.UIPlugin(
+    agent=rx.ui.Agent(
+        webmcp=True,
+        allow='(step) => !step.confirm?.startsWith("Delete")',
+        timeout=10_000,
+    ),
+)
 ```
 
-It writes `SKILL.md` and its `references/` to `.claude/skills/rx-ui/`, where
-Claude Code finds project skills. Give `--dest` to write it elsewhere, such as
-the skills directory another agent reads, and `--force` to replace a copy
-installed earlier, for example after upgrading `reflex-components-ui`:
+- `webmcp` registers the bridge's `act`, `query` and `snapshot` tools with the
+  browser's WebMCP (`document.modelContext`), where the browser has it.
+- `allow` is a javascript function, `(step, { signal }) => boolean | Promise<boolean>`,
+  that decides whether a step may run. It runs in the browser before the page
+  renders, so it is plain javascript that uses no state. Without it, a step
+  on an element that asks for a person (below) fails, and WebMCP's steps are
+  all refused.
+- `timeout` is how long, in milliseconds, a step may wait for the page.
 
-```bash
-python -m reflex_components_ui.agents install-skill --dest .agents/skills/rx-ui --force
+## Mark What Needs a Person
+
+Data attributes on a part the page renders tell the bridge what an agent may
+do with it:
+
+```python
+rx.ui.select.root(
+    rx.ui.select.trigger(
+        aria_label="Region",
+        data_agent_confirm="Move the account's data to another region",
+    ),
+    rx.ui.select.content(...),
+    value=State.region,
+    on_change=State.set_region,
+)
 ```
 
-Nothing is installed unless you run the command. The skill points the agent at
-the agent docs of the installed version, so it stays correct as the package
-moves.
+- `data_agent_confirm="..."`: a step on it needs a person. `allow` is given
+  the sentence as `step.confirm`; without `allow` the step fails.
+- `data_agent_hidden=True`: the bridge leaves it, and what is in it, out of
+  its snapshot.
+- `data_agent_secret=True`: its value reads `"[redacted]"`. Password fields are
+  redacted without it.
 
-## Without the Skill
+Put them on an element the page renders: the root of a select, a menu or a
+dialog renders none, so mark its trigger or its content.
 
-An agent that doesn't take skills can still use the docs. Add a note to the
-project's `AGENTS.md` or `CLAUDE.md`:
+## Tell an Agent's Changes Apart
 
-```md
-Before building UI with rx.ui, run `python -m reflex_components_ui.agents docs`
-and read `llms.txt` in the directory it prints, then the page of each
-component you use.
+A handler of a change of these components can take a second argument, the
+details of the change. `source` says what it came from: `"agent"` for a step
+of the bridge, or `"keyboard"`, `"mouse"`, `"touch"`, `"pen"`, `"virtual"` or
+`"programmatic"`. `reason` says what asked for it, such as `"item-press"` or
+`"escape-key"`.
+
+```python
+class State(rx.State):
+    plan: str = "free"
+
+    @rx.event
+    def set_plan(self, value: str, details: rx.ui.ChangeDetails):
+        self.plan = value
+        if details["source"] == "agent":
+            ...
 ```
+
+A handler that takes the value alone works as before. This applies to
+`on_change` of a select, a slider and tabs, `on_value_change` of an accordion,
+`on_change` of a menu's checkbox item, and `on_open_change` of the popups.
+
+## Components Bound to State
+
+A component bound to state is told of its new value a round trip after it
+reports a change. Until the state sends the value back, the component shows
+the one it reported, so that a second key pressed, or a second step of an
+agent, starts from the first. If the state sends nothing back, because the
+handler kept the value it had, the component shows the state's value again
+after a second.
+
+## What the Bridge Sees
+
+The bridge sees the components UI SDK gives their behaviour: select, slider,
+tabs, accordion, the menus, dialog, alert dialog, drawer, popover, hover card,
+and tooltip. The components that are native elements,
+so that they work before the page's javascript loads (a plain input, a text
+area, a checkbox, a radio group, a switch, a segmented control, the cards and
+buttons), are not in its snapshot.

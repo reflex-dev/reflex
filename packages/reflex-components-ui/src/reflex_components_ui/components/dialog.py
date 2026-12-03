@@ -20,6 +20,7 @@ from reflex_components_ui.components._dialog import (
     DialogTriggerBase,
 )
 from reflex_components_ui.components._sdk import entry
+from reflex_components_ui.event import with_details
 
 _LIBRARY = entry("dialog")
 
@@ -33,7 +34,7 @@ class DialogRoot(DialogRootBase):
 
     open: Var[bool] = field(doc="The controlled open state of the dialog.")
 
-    on_open_change: EventHandler[passthrough_event_spec(bool)] = field(
+    on_open_change: EventHandler[with_details(passthrough_event_spec(bool))] = field(
         doc="Fired when the open state changes."
     )
 
