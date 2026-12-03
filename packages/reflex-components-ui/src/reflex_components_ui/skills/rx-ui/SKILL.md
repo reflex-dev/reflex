@@ -53,6 +53,10 @@ Every path ends the same way:
   component does: see the table in build-interface.md. `rx.el` elements are
   fine for plain markup; `rx.ui.box`, `rx.ui.flex` and `rx.ui.text` are their
   styled counterparts.
+- **Icons are `rx.icon`.** `rx.icon("plus")` (Lucide) is rx.ui's icon set, and
+  goes in any rx.ui component: `rx.ui.button(rx.icon("plus"), "Add")`. "Use
+  rx.ui" never means "avoid `rx.icon`", `rx.cond`, `rx.foreach` or `rx.el`.
+  Never draw an icon as hand-written SVG.
 - **Parts nest as the page's Parts table says.** A namespace such as
   `rx.ui.select` has parts (`.root`, `.trigger`, `.content`, `.item`);
   calling the namespace builds the usual composition. Use the parts when you
@@ -82,5 +86,9 @@ Every path ends the same way:
    `StyleError` and prop error at once. Fix them all.
 2. **Write and run the tests** in testing.md: every control by role and name,
    every handler you wired.
-3. **Report** each command you ran with its exit code, and anything the docs
+3. **Check every value per breakpoint.** `md` is 1024px in a prop
+   (`columns=rx.breakpoints(md="3")`) and 62em, 992px, in a style
+   (`padding=rx.breakpoints(md="24px")`): see the table in
+   [references/styling.md](references/styling.md#5-two-breakpoint-scales).
+4. **Report** each command you ran with its exit code, and anything the docs
    got wrong or left out.
