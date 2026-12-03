@@ -1475,6 +1475,673 @@ def UIComponentsApp(radix: bool = False):
             })
 
         return Starlette(routes=[Route("/api/movies", movies)])
+    class NavigationState(rx.State):
+        """What the navigation, layout and feedback components are bound to."""
+
+        shown: bool = False
+        changes: rx.Field[list[str]] = rx.field([])
+
+        @rx.event
+        def set_shown(self, shown: bool):
+            """Follow the collapsible bound to state.
+
+            Args:
+                shown: Whether its panel is open.
+            """
+            self.shown = shown
+            self.changes.append(f"shown {shown}")
+
+    def navigation():
+        """The page of the collapsible.
+
+        Returns:
+            The page.
+        """
+        return rx.el.main(
+            rx.el.button("toggle", id="nav-toggle", on_click=rx.toggle_color_mode),
+            # A collapsible bound to state, in a card.
+            rx.ui.collapsible.root(
+                rx.ui.collapsible.trigger("Order #4189", id="order-trigger"),
+                rx.ui.collapsible.panel("Linen shirt", id="order-panel"),
+                open=NavigationState.shown,
+                on_open_change=NavigationState.set_shown,
+                variant="surface",
+                id="order",
+            ),
+            rx.el.span(NavigationState.changes.join(", "), id="nav-changes"),
+            # A toast on a page that places no region: the app's shows it.
+            rx.el.button(
+                "Notify", id="nav-notify", on_click=rx.ui.toast("Order placed")
+            ),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
+    class TimelinesState(rx.State):
+        """What the timeline and the waterfall are bound to."""
+
+        events: list[dict[str, str]] = [
+            {
+                "title": "Placed",
+                "time": "Nov 1",
+                "date_time": "2026-11-01",
+                "status": "complete",
+            },
+            {
+                "title": "Shipped",
+                "time": "Nov 3",
+                "date_time": "2026-11-03",
+                "status": "current",
+            },
+            {
+                "title": "Delivered",
+                "time": "Nov 5",
+                "date_time": "2026-11-05",
+                "status": "upcoming",
+            },
+        ]
+        selected: str = ""
+        expanded: rx.Field[list[str]] = rx.field([])
+
+        @rx.event
+        def select(self, value: str | None):
+            """Follow the selected span.
+
+            Args:
+                value: The value of the selected span, or None.
+            """
+            self.selected = value or ""
+
+        @rx.event
+        def expand(self, expanded: list[str]):
+            """Follow the expanded spans.
+
+            Args:
+                expanded: Their values.
+            """
+            self.expanded = expanded
+
+    def navigation_timelines():
+        """The page of the timeline and the waterfall.
+
+        Returns:
+            The page.
+        """
+        return rx.el.main(
+            rx.el.button(
+                "toggle", id="timelines-toggle", on_click=rx.toggle_color_mode
+            ),
+            # A timeline of events in state, and one written part by part.
+            rx.ui.timeline(
+                TimelinesState.events, aria_label="Order", id="order-status"
+            ),
+            rx.ui.timeline.root(
+                rx.ui.timeline.item(
+                    rx.ui.timeline.marker(),
+                    rx.ui.timeline.connector(),
+                    rx.ui.timeline.title("Kickoff"),
+                    rx.ui.timeline.time("January", date_time="2026-01"),
+                    value="kickoff",
+                ),
+                rx.ui.timeline.item(
+                    rx.ui.timeline.marker(),
+                    rx.ui.timeline.title("Launch"),
+                    value="launch",
+                ),
+                orientation="horizontal",
+                loop=False,
+                aria_label="Roadmap",
+            ),
+            # A trace whose selection and expanded spans reach state.
+            rx.ui.waterfall(
+                [
+                    {
+                        "value": "checkout",
+                        "label": "POST /checkout",
+                        "start": 0,
+                        "duration": 900,
+                        "children": [
+                            {
+                                "value": "auth",
+                                "label": "auth.verify",
+                                "start": 10,
+                                "duration": 60,
+                            },
+                            {
+                                "value": "charge",
+                                "label": "payments.charge",
+                                "start": 100,
+                                "duration": 700,
+                            },
+                        ],
+                    },
+                    {
+                        "value": "email",
+                        "label": "email.enqueue",
+                        "start": 880,
+                        "duration": 20,
+                    },
+                ],
+                aria_label="Checkout trace",
+                on_value_change=TimelinesState.select,
+                on_expanded_change=TimelinesState.expand,
+                variant="surface",
+                id="trace",
+            ),
+            rx.el.span(TimelinesState.selected, id="trace-selected"),
+            rx.el.span(TimelinesState.expanded.join(","), id="trace-expanded"),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
+    # A landscape, drawn rather than fetched, as the image cropper's photo.
+    photo = (
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' "
+        "width='640' height='420'%3E%3Crect width='640' height='420' "
+        "fill='%23e5e5e5'/%3E%3Ccircle cx='460' cy='150' r='56' fill='%23fafafa'/%3E"
+        "%3Cpath d='M0 330l160-80 120 70 150-80 210 85v95H0z' fill='%23525252'/%3E"
+        "%3C/svg%3E"
+    )
+
+    class LayoutState(rx.State):
+        """What the resizable group, the carousel and the image cropper are bound to."""
+
+        layout: list[float] = [40, 60]
+        committed: str = ""
+        page: int = 1
+        crop: str = ""
+        avatar: str = ""
+
+        @rx.event
+        def set_layout(self, layout: list[float]):
+            """Follow the layout of the group.
+
+            Args:
+                layout: Each panel's size in percent.
+            """
+            self.layout = layout
+
+        @rx.event
+        def commit_layout(self, layout: list[float]):
+            """Note the layout once a move ends.
+
+            Args:
+                layout: Each panel's size in percent.
+            """
+            self.committed = ", ".join(str(round(size)) for size in layout)
+
+        @rx.event
+        def set_page(self, page: int):
+            """Follow the page of the carousel.
+
+            Args:
+                page: The page, from 1.
+            """
+            self.page = page
+
+        @rx.event
+        def set_crop(self, crop: dict[str, Any]):
+            """Note the crop once a move of the selection ends.
+
+            Args:
+                crop: The crop, in the image's own pixels.
+            """
+            self.crop = f"{crop['x']} {crop['y']} {crop['width']} {crop['height']}"
+
+        @rx.event
+        def set_avatar(self, avatar: str):
+            """Show the image cut out of the photo.
+
+            Args:
+                avatar: The image, as a data URL.
+            """
+            self.avatar = avatar
+
+        @rx.event
+        def crop_on_the_server(self):
+            """Crop the photo from a handler of the backend.
+
+            Returns:
+                The event that crops it in the browser.
+            """
+            return rx.ui.image_cropper.crop_image(
+                photo,
+                {"x": 0, "y": 0, "width": 210, "height": 210},
+                LayoutState.set_avatar,
+                width=32,
+            )
+
+    def navigation_layout():
+        """The page of the resizable group, the carousel and the image cropper.
+
+        Returns:
+            The page.
+        """
+        cropper = rx.ui.image_cropper
+        return rx.el.main(
+            rx.el.button("toggle", id="layout-toggle", on_click=rx.toggle_color_mode),
+            rx.ui.resizable.root(
+                rx.ui.resizable.panel("Files", min_size=20, id="files"),
+                rx.ui.resizable.handle(aria_label="Resize files", id="files-handle"),
+                rx.ui.resizable.panel("Editor", min_size=20, id="editor"),
+                layout=LayoutState.layout,
+                on_layout_change=LayoutState.set_layout,
+                on_layout_commit=LayoutState.commit_layout,
+                step=10,
+                variant="surface",
+                id="ide",
+                height="120px",
+            ),
+            rx.el.span(LayoutState.committed, id="layout-committed"),
+            rx.ui.carousel.root(
+                rx.ui.carousel.viewport(
+                    rx.ui.carousel.content(*[
+                        rx.ui.carousel.item(name, height="60px")
+                        for name in ("Dunes", "Forest", "Glacier")
+                    ]),
+                    id="slides",
+                ),
+                rx.ui.carousel.previous(id="previous-slide"),
+                rx.ui.carousel.next(id="next-slide"),
+                rx.ui.carousel.indicator_group(
+                    *[
+                        rx.ui.carousel.indicator(aria_label=name)
+                        for name in ("Dunes", "Forest", "Glacier")
+                    ],
+                    aria_label="Choose a photo",
+                ),
+                page=LayoutState.page,
+                on_page_change=LayoutState.set_page,
+                aria_label="Photos",
+                id="photos",
+                width="300px",
+            ),
+            rx.el.span(LayoutState.page, id="carousel-page"),
+            cropper.root(
+                cropper.viewport(
+                    cropper.image(alt="Hills"),
+                    cropper.selection(cropper.grid(), id="selection"),
+                    cropper.handle(position="se"),
+                ),
+                cropper.rotate(),
+                src=photo,
+                aspect_ratio=1,
+                default_crop={"x": 100, "y": 100, "width": 200, "height": 200},
+                on_crop_commit=LayoutState.set_crop,
+                id="cropper",
+                width="320px",
+            ),
+            rx.el.span(LayoutState.crop, id="crop"),
+            rx.el.button(
+                "crop",
+                id="crop-button",
+                on_click=cropper.crop_image(
+                    photo,
+                    {"x": 0, "y": 0, "width": 210, "height": 210},
+                    LayoutState.set_avatar,
+                    width=64,
+                ),
+            ),
+            rx.el.button(
+                "crop on the server",
+                id="backend-crop-button",
+                on_click=LayoutState.crop_on_the_server,
+            ),
+            rx.cond(
+                LayoutState.avatar,
+                rx.el.img(src=LayoutState.avatar, id="avatar", alt="Avatar"),
+            ),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
+    class MenusState(rx.State):
+        """What the menubar and the trigger menu are bound to."""
+
+        chosen: rx.Field[list[str]] = rx.field([])
+        ruler: rx.Field[bool] = rx.field(False)
+        appearance: rx.Field[str] = rx.field("system")
+        message: rx.Field[str] = rx.field("")
+
+        @rx.event
+        def choose(self, value: str):
+            """Follow an item of the menubar that runs.
+
+            Args:
+                value: The value of the item.
+            """
+            self.chosen.append(value)
+
+        @rx.event
+        def set_ruler(self, checked: bool):
+            """Follow the checkbox item of the menubar.
+
+            Args:
+                checked: Whether it is checked.
+            """
+            self.ruler = checked
+
+        @rx.event
+        def set_appearance(self, value: str):
+            """Follow the radio group of the menubar.
+
+            Args:
+                value: The selected value.
+            """
+            self.appearance = value
+
+        @rx.event
+        def mention(self, value: str):
+            """Follow a choice of the trigger menu.
+
+            Args:
+                value: The value of the chosen item.
+            """
+            self.chosen.append(f"@{value}")
+
+        @rx.event
+        def set_message(self, message: str):
+            """Follow the text of the trigger menu's field.
+
+            Args:
+                message: The text.
+            """
+            self.message = message
+
+    def navigation_menus():
+        """The page of the menubar and the trigger menu.
+
+        Returns:
+            The page.
+        """
+        mb = rx.ui.menubar
+        return rx.el.main(
+            rx.el.button("toggle", id="menus-toggle", on_click=rx.toggle_color_mode),
+            mb.root(
+                mb.menu(
+                    mb.trigger("File", id="file-trigger"),
+                    mb.content(
+                        mb.item("New", value="new", shortcut="mod+n"),
+                        mb.item("Open", value="open"),
+                        mb.separator(),
+                        mb.sub(
+                            mb.sub_trigger("Share"),
+                            mb.sub_content(mb.item("Mail", value="mail")),
+                        ),
+                    ),
+                    on_action=MenusState.choose,
+                ),
+                mb.menu(
+                    mb.trigger("View", id="view-trigger"),
+                    mb.content(
+                        mb.checkbox_item(
+                            "Ruler",
+                            value="ruler",
+                            checked=MenusState.ruler,
+                            on_checked_change=MenusState.set_ruler,
+                        ),
+                        mb.separator(),
+                        mb.radio_group(
+                            mb.group_label("Appearance"),
+                            mb.radio_item("Light", value="light"),
+                            mb.radio_item("Dark", value="dark"),
+                            mb.radio_item("System", value="system"),
+                            value=MenusState.appearance,
+                            on_value_change=MenusState.set_appearance,
+                        ),
+                        variant="soft",
+                    ),
+                ),
+                mb.menu(
+                    mb.trigger("Help", disabled=True, id="help-trigger"),
+                    mb.content(mb.item("About")),
+                ),
+                aria_label="Application",
+                id="menubar",
+            ),
+            rx.ui.trigger_menu(
+                triggers=[
+                    {
+                        "char": "@",
+                        "items": [
+                            {"value": "hollis", "label": "Hollis Grant"},
+                            {"value": "nina", "label": "Nina Moreau"},
+                            "kofi",
+                        ],
+                    },
+                    {
+                        "char": "#",
+                        "items": [
+                            {
+                                "type": "group",
+                                "label": "Teams",
+                                "items": ["design", "growth"],
+                            },
+                            {"type": "separator"},
+                            {"type": "group", "label": "Rooms", "items": ["general"]},
+                        ],
+                    },
+                ],
+                empty="No one found",
+                on_select=MenusState.mention,
+                on_change=MenusState.set_message,
+                placeholder="Type @ to mention someone",
+                aria_label="Message",
+                id="message",
+            ),
+            rx.el.span(MenusState.chosen.join(", "), id="menus-chosen"),
+            rx.el.span(MenusState.ruler.to_string(), id="menus-ruler"),
+            rx.el.span(MenusState.appearance, id="menus-appearance"),
+            rx.el.span(MenusState.message, id="menus-message"),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
+    class BarsState(rx.State):
+        """What the navigation menu, the toolbar and the pagination are bound to."""
+
+        section: str = ""
+        page: int = 3
+        query: str = ""
+        pressed: rx.Field[list[str]] = rx.field(default_factory=list)
+
+        @rx.event
+        def set_section(self, section: str | None):
+            """Follow the navigation menu.
+
+            Args:
+                section: The value of the open item, or None.
+            """
+            self.section = section or "none"
+
+        @rx.event
+        def set_page(self, page: int):
+            """Follow the pagination.
+
+            Args:
+                page: The new page.
+            """
+            self.page = page
+
+        @rx.event
+        def set_query(self, query: str):
+            """Follow the field of the toolbar.
+
+            Args:
+                query: What it holds.
+            """
+            self.query = query
+
+        @rx.event
+        def press(self, name: str):
+            """Note a button of the toolbar that was pressed.
+
+            Args:
+                name: Its name.
+            """
+            self.pressed.append(name)
+
+    def navigation_bars():
+        """The page of the navigation menu, the toolbar and the pagination.
+
+        Returns:
+            The page.
+        """
+        nm, tb = rx.ui.navigation_menu, rx.ui.toolbar
+        return rx.el.main(
+            rx.el.button("toggle", id="bars-toggle", on_click=rx.toggle_color_mode),
+            nm.root(
+                nm.list(
+                    nm.item(
+                        nm.trigger("Products", id="products"),
+                        nm.content(
+                            nm.link("Analytics", href="#analytics", id="analytics"),
+                            nm.link("Storage", href="#storage"),
+                        ),
+                        value="products",
+                    ),
+                    nm.item(
+                        nm.trigger("Learn", id="learn"),
+                        nm.content(nm.link("Guides", href="#guides")),
+                        value="learn",
+                    ),
+                    nm.item(nm.link("Blog", href="#blog", current=True, id="blog")),
+                ),
+                nm.viewport(id="nav-viewport"),
+                nm.indicator(),
+                on_value_change=BarsState.set_section,
+                aria_label="Main",
+                id="site-nav",
+            ),
+            rx.el.span(BarsState.section, id="nav-section"),
+            tb.root(
+                tb.group(
+                    tb.button("Bold", on_click=BarsState.press("bold"), id="bold"),
+                    tb.button("Italic", on_click=BarsState.press("italic")),
+                    aria_label="Format",
+                ),
+                tb.separator(id="bars-separator"),
+                tb.input(
+                    placeholder="Find",
+                    on_change=BarsState.set_query,
+                    id="find",
+                ),
+                tb.button("Share", disabled=True, id="share"),
+                aria_label="Editor",
+                id="editor",
+            ),
+            rx.el.span(BarsState.pressed.join(","), id="pressed"),
+            rx.el.span(BarsState.query, id="query"),
+            rx.ui.pagination(
+                page=BarsState.page,
+                page_count=20,
+                on_page_change=BarsState.set_page,
+                id="pages",
+            ),
+            rx.el.span(BarsState.page, id="page"),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
+    class FeedbackState(rx.State):
+        """What the toasts, the shortcuts and the preferences are bound to."""
+
+        log: rx.Field[list[str]] = rx.field([])
+        view: str = ""
+        densities: rx.Field[list[str]] = rx.field(["cozy", "compact"])
+        density: str = "cozy"
+
+        @rx.event
+        def compact(self):
+            """Make the density preference compact by default."""
+            self.density = "compact"
+
+        @rx.event
+        def note(self, entry: str):
+            """Write down what happened.
+
+            Args:
+                entry: What happened.
+            """
+            self.log.append(entry)
+
+        @rx.event
+        def dismissed(self, reason: str):
+            """Write down why a toast closed.
+
+            Args:
+                reason: Why, as UI SDK says it.
+            """
+            self.log.append(f"dismissed {reason}")
+
+        @rx.event
+        def set_view(self, view: str):
+            """Follow the view preference.
+
+            Args:
+                view: Its value.
+            """
+            self.view = view
+
+        @rx.event
+        def notify(self):
+            """Show a toast from the backend.
+
+            Returns:
+                The event that shows it.
+            """
+            return rx.ui.toast.success("From the server", id="server")
+
+    def navigation_feedback():
+        """The page of the toasts, the shortcuts and the preferences.
+
+        Returns:
+            The page.
+        """
+        return rx.el.main(
+            rx.el.button("toggle", id="feedback-toggle", on_click=rx.toggle_color_mode),
+            # A toast shown on the page, and one a backend handler shows.
+            rx.el.button(
+                "Archive",
+                id="archive",
+                on_click=rx.ui.toast(
+                    "Message archived",
+                    description="From the inbox",
+                    duration=float("inf"),
+                    action={"label": "Undo", "on_action": FeedbackState.note("undo")},
+                    on_dismiss=FeedbackState.dismissed,
+                ),
+            ),
+            # No page places a region: the toasts these pages show give the app
+            # its default one, which a toast from the backend reaches too.
+            rx.el.button("Notify", id="notify", on_click=FeedbackState.notify),
+            # Shortcuts bound to handlers, and the keys of one for this platform.
+            rx.ui.shortcuts({"mod+s": FeedbackState.note("saved")}),
+            rx.ui.shortcuts.shortcut(
+                keys="n", on_press=FeedbackState.note("new"), description="New note"
+            ),
+            rx.ui.shortcuts.hint(keys="mod+s", id="save-hint"),
+            # A preference kept in local storage, set from an event.
+            rx.ui.preferences.root(
+                rx.el.span("files", id="files"),
+                attribute="data-view",
+                values=["list", "grid"],
+                default_value="list",
+                storage="local",
+                on_value_change=FeedbackState.set_view,
+                id="view-preference",
+            ),
+            rx.el.button(
+                "Grid", id="grid", on_click=rx.ui.preferences.set("data-view", "grid")
+            ),
+            # A preference whose options are bound to state, and kept nowhere.
+            rx.ui.preferences.root(
+                rx.el.span("rows"),
+                attribute="data-density",
+                values=FeedbackState.densities,
+                default_value=FeedbackState.density,
+                id="density-preference",
+            ),
+            rx.el.button("Compact", id="compact", on_click=FeedbackState.compact),
+            rx.el.span(FeedbackState.log.join(", "), id="feedback-log"),
+            rx.el.span(FeedbackState.view, id="feedback-view"),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
 
     class DateState(rx.State):
         """What the dates page is bound to: dates and times, typed as such."""
@@ -1701,6 +2368,12 @@ def UIComponentsApp(radix: bool = False):
     app.add_page(overlays, route="/overlays")
     app.add_page(panel, route="/panel")
     app.add_page(collections, route="/collections")
+    app.add_page(navigation, route="/navigation")
+    app.add_page(navigation_feedback, route="/navigation-feedback")
+    app.add_page(navigation_bars, route="/navigation-bars")
+    app.add_page(navigation_menus, route="/navigation-menus")
+    app.add_page(navigation_layout, route="/navigation-layout")
+    app.add_page(navigation_timelines, route="/navigation-timelines")
     app.add_page(dates, route="/dates")
     app.add_page(literal, route="/literal")
     app.add_page(styled, route="/styled")
@@ -3182,6 +3855,12 @@ def _console_problems(harness: AppHarness, page: Page, route: str) -> list[str]:
         "/overlays",
         "/panel",
         "/collections",
+        "/navigation",
+        "/navigation-feedback",
+        "/navigation-bars",
+        "/navigation-menus",
+        "/navigation-layout",
+        "/navigation-timelines",
         "/dates",
         "/literal",
         "/styled",
@@ -3227,6 +3906,504 @@ def test_pages_beside_radix_themes_report_no_problem(
         route: The route of the page.
     """
     assert _console_problems(mixed_app, page, route) == []
+
+
+def _goto_navigation(harness: AppHarness, page: Page) -> None:
+    """Open the page of the navigation, layout and feedback components.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/navigation")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_collapsible_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK opens the panel from the keyboard, and the state follows it, in both modes."""
+    _goto_navigation(ui_app, page)
+    trigger, panel = page.locator("#order-trigger"), page.locator("#order-panel")
+    expect(trigger).to_have_attribute("aria-expanded", "false")
+    expect(panel).to_have_count(0)
+    trigger.focus()
+    page.keyboard.press("Enter")
+    expect(panel).to_have_text("Linen shirt")
+    expect(trigger).to_have_attribute("aria-expanded", "true")
+    expect(trigger).to_be_focused()
+    page.keyboard.press("Space")
+    expect(panel).to_have_count(0)
+    expect(page.locator("#nav-changes")).to_have_text("shown True, shown False")
+    # The card follows the color mode: its line is gray-a6 of each appearance.
+    order = page.locator("#order")
+    expect(order).to_have_css("border-top-color", "rgba(0, 0, 47, 0.15)")
+    page.locator("#nav-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(order).to_have_css("border-top-color", "rgba(214, 235, 253, 0.19)")
+
+
+def _goto_timelines(harness: AppHarness, page: Page) -> None:
+    """Open the page of the timeline and the waterfall.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/navigation-timelines")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_timeline_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK gives a timeline one tab stop, the current step first, and the arrow keys."""
+    _goto_timelines(ui_app, page)
+    order = page.get_by_role("list", name="Order")
+    events = order.get_by_role("listitem")
+    expect(events).to_have_count(3)
+    expect(events.nth(1)).to_have_attribute("aria-current", "step")
+    page.locator("#timelines-toggle").focus()
+    page.keyboard.press("Tab")
+    expect(events.nth(1)).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    expect(events.nth(2)).to_be_focused()
+    page.keyboard.press("Home")
+    expect(events.nth(0)).to_be_focused()
+    # The complete step's marker is filled with the accent, the line after the
+    # last step is not drawn.
+    marker = events.nth(0).locator("[data-slot=timeline-marker]")
+    expect(marker).to_have_css("background-color", "rgb(62, 99, 221)")
+    expect(events.nth(2).locator("[data-slot=timeline-connector]")).to_have_css(
+        "display", "none"
+    )
+    # A horizontal timeline that does not loop stops at its end.
+    roadmap = page.get_by_role("list", name="Roadmap").get_by_role("listitem")
+    roadmap.nth(0).focus()
+    page.keyboard.press("ArrowRight")
+    expect(roadmap.nth(1)).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(roadmap.nth(1)).to_be_focused()
+    # An upcoming step's marker follows the color mode.
+    upcoming = events.nth(2).locator("[data-slot=timeline-marker]")
+    expect(upcoming).to_have_css("background-color", "rgb(255, 255, 255)")
+    page.locator("#timelines-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(upcoming).to_have_css("background-color", "rgb(17, 17, 19)")
+
+
+def test_waterfall_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK expands and selects the spans of a waterfall from the keyboard, and state follows."""
+    _goto_timelines(ui_app, page)
+    trace = page.get_by_role("treegrid", name="Checkout trace")
+    rows = trace.locator("[data-slot=waterfall-row]")
+    checkout, auth = rows.nth(0), rows.nth(1)
+    expect(auth).to_be_hidden()
+    page.locator("#timelines-toggle").focus()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    expect(checkout).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(checkout).to_have_attribute("aria-expanded", "true")
+    expect(page.locator("#trace-expanded")).to_have_text("checkout")
+    expect(checkout.locator("[data-slot=waterfall-indicator]")).to_have_css(
+        "transform", "matrix(0, 1, -1, 0, 0, 0)"
+    )
+    page.keyboard.press("ArrowDown")
+    expect(auth).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(auth).to_have_attribute("aria-selected", "true")
+    expect(page.locator("#trace-selected")).to_have_text("auth")
+    # The bar of a span is placed on the axis by what its row says, to the
+    # pixel the browser rounds a length to, and lines up with the axis.
+    placed, share = auth.locator("[data-slot=waterfall-bar]").evaluate(
+        """(bar) => [
+            parseFloat(getComputedStyle(bar, '::before').insetInlineStart),
+            bar.getBoundingClientRect().width
+                * parseFloat(getComputedStyle(bar).getPropertyValue('--waterfall-start'))
+                / 100,
+        ]"""
+    )
+    assert round(placed, 1) == round(share, 1)
+    axis = trace.locator("[data-slot=waterfall-axis]").bounding_box()
+    bar = auth.locator("[data-slot=waterfall-bar]").bounding_box()
+    assert axis is not None
+    assert bar is not None
+    assert (bar["x"], bar["width"]) == (axis["x"], axis["width"])
+    # The selected row follows the color mode.
+    expect(auth).to_have_css("background-color", "rgba(0, 71, 241, 0.07)")
+    page.locator("#timelines-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(auth).to_have_css("background-color", "rgba(47, 98, 255, 0.235)")
+
+
+def _goto_navigation_layout(harness: AppHarness, page: Page) -> None:
+    """Open the page of the resizable group, the carousel and the image cropper.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/navigation-layout")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_resizable_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK moves a handle with the arrow keys, and the layout reaches the state."""
+    _goto_navigation_layout(ui_app, page)
+    handle = page.get_by_role("separator", name="Resize files")
+    expect(handle).to_have_attribute("aria-valuenow", "40")
+    handle.focus()
+    page.keyboard.press("ArrowRight")
+    expect(handle).to_have_attribute("aria-valuenow", "50")
+    expect(handle).to_be_focused()
+    expect(page.locator("#layout-committed")).to_have_text("50, 50")
+    page.keyboard.press("Home")
+    expect(handle).to_have_attribute("aria-valuenow", "20")
+    expect(page.locator("#layout-committed")).to_have_text("20, 80")
+    # The focused handle is drawn in the accent color, and the card follows
+    # the color mode.
+    expect(handle).to_have_css("background-color", "rgb(62, 99, 221)")
+    group = page.locator("#ide")
+    expect(group).to_have_css("border-top-color", "rgba(0, 0, 47, 0.15)")
+    page.locator("#layout-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(group).to_have_css("border-top-color", "rgba(214, 235, 253, 0.19)")
+
+
+def test_carousel_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK pages the slides with its buttons, its dots and the arrow keys, and the page reaches the state."""
+    _goto_navigation_layout(ui_app, page)
+    previous, following = page.locator("#previous-slide"), page.locator("#next-slide")
+    expect(previous).to_have_attribute("aria-label", "Previous slide")
+    expect(previous).to_have_attribute("aria-disabled", "true")
+    following.click()
+    expect(page.locator("#carousel-page")).to_have_text("2")
+    expect(page.get_by_role("tab", name="Forest")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    page.locator("#slides").focus()
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#carousel-page")).to_have_text("3")
+    expect(following).to_have_attribute("aria-disabled", "true")
+    page.get_by_role("tab", name="Dunes").click()
+    expect(page.locator("#carousel-page")).to_have_text("1")
+    # The dot of the page shown is the accent color, the others gray.
+    expect(page.get_by_role("tab", name="Dunes")).to_have_css(
+        "background-color", "rgb(62, 99, 221)"
+    )
+
+
+def test_image_cropper_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK moves the selection with the arrow keys, and crops an image for a handler."""
+    _goto_navigation_layout(ui_app, page)
+    selection = page.locator("#selection")
+    expect(page.locator("#cropper")).not_to_have_attribute("data-loading", "")
+    selection.focus()
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#crop")).to_have_text("102 100 200 200")
+    page.keyboard.press("Shift+ArrowDown")
+    expect(page.locator("#crop")).to_have_text("102 120 200 200")
+    expect(selection).to_be_focused()
+    page.locator("#crop-button").click()
+    avatar = page.locator("#avatar")
+    expect(avatar).to_have_js_property("naturalWidth", 64)
+    expect(avatar).to_have_js_property("naturalHeight", 64)
+    # A handler of the backend crops the image as the page does.
+    page.locator("#backend-crop-button").click()
+    expect(avatar).to_have_js_property("naturalWidth", 32)
+    expect(avatar).to_have_js_property("naturalHeight", 32)
+
+
+def _goto_menus(harness: AppHarness, page: Page) -> None:
+    """Open the page of the menubar and the trigger menu.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/navigation-menus")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_menubar_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK moves between the menus with the keys, and the state follows the items."""
+    _goto_menus(ui_app, page)
+    bar = page.get_by_role("menubar", name="Application")
+    file, view = page.locator("#file-trigger"), page.locator("#view-trigger")
+    expect(bar).to_have_attribute("data-orientation", "horizontal")
+    # One tab stop, on the first trigger; the arrow keys move between them.
+    page.locator("#menus-toggle").focus()
+    page.keyboard.press("Tab")
+    expect(file).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(view).to_be_focused()
+    page.keyboard.press("ArrowLeft")
+    expect(file).to_be_focused()
+    # ArrowDown opens the menu at its first item, which shows its shortcut.
+    page.keyboard.press("ArrowDown")
+    menu = page.get_by_role("menu")
+    expect(menu).to_have_count(1)
+    new = page.get_by_role("menuitem", name="New")
+    expect(new).to_be_focused()
+    expect(new).to_have_attribute("aria-keyshortcuts", "Control+N")
+    shortcut = new.locator("[data-slot=menu-shortcut]")
+    expect(shortcut).to_have_text("\u2066Ctrl+N\u2069")
+    expect(shortcut).to_have_css("padding-left", "16px")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    expect(file).to_be_focused()
+    expect(page.locator("#menus-chosen")).to_have_text("open")
+    # With a menu open, ArrowRight moves to the next menu; its items reach state.
+    page.keyboard.press("Enter")
+    page.keyboard.press("ArrowRight")
+    ruler = page.get_by_role("menuitemcheckbox", name="Ruler")
+    expect(ruler).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#menus-ruler")).to_have_text("true")
+    expect(ruler).to_have_attribute("aria-checked", "true")
+    page.get_by_role("menuitemradio", name="Dark").click()
+    expect(page.locator("#menus-appearance")).to_have_text("dark")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    expect(view).to_be_focused()
+    # A disabled trigger stays focusable and opens nothing.
+    help_ = page.locator("#help-trigger")
+    page.keyboard.press("End")
+    expect(help_).to_be_focused()
+    expect(help_).to_have_attribute("aria-disabled", "true")
+    page.keyboard.press("ArrowDown")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    # The bar follows the color mode: its edge is gray-a5 of each appearance.
+    expect(bar).to_have_css("box-shadow", "rgba(0, 9, 50, 0.12) 0px 0px 0px 1px inset")
+    page.locator("#menus-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(bar).to_have_css(
+        "box-shadow", "rgba(217, 237, 254, 0.145) 0px 0px 0px 1px inset"
+    )
+
+
+def test_trigger_menu_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK opens the suggestions at a typed trigger and inserts the choice."""
+    _goto_menus(ui_app, page)
+    field = page.get_by_role("textbox", name="Message")
+    field.click()
+    page.keyboard.type("Hi @ni")
+    listbox = page.get_by_role("listbox")
+    option = listbox.get_by_role("option")
+    expect(option).to_have_text(["Nina Moreau"])
+    # The items UI SDK lists from the data have the look of a menu's: the
+    # first is highlighted, in the accent color.
+    expect(option).to_have_attribute("data-highlighted", "")
+    expect(option).to_have_css("background-color", "rgb(62, 99, 221)")
+    expect(field).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(field).to_have_value("Hi @Nina Moreau ")
+    expect(page.locator("#menus-chosen")).to_have_text("@nina")
+    expect(page.get_by_role("listbox")).to_have_count(0)
+    # A query that matches nothing keeps the list open on its empty part.
+    page.keyboard.type("@zz")
+    expect(page.locator("[data-slot=trigger-menu-empty]")).to_have_text("No one found")
+    page.keyboard.press("Escape")
+    expect(page.locator("#menus-message")).to_have_text("Hi @Nina Moreau @zz")
+    # UI SDK renders grouped data itself: each group under its label, a line
+    # between them, in the look of a menu.
+    page.keyboard.type(" #")
+    listbox = page.get_by_role("listbox")
+    labels = listbox.locator("[data-slot=trigger-menu-group-label]")
+    expect(labels).to_have_text(["Teams", "Rooms"])
+    expect(labels.first).to_have_css("color", "rgba(0, 7, 27, 0.498)")
+    separator = listbox.locator("[data-slot=trigger-menu-separator]")
+    expect(separator).to_have_count(1)
+    expect(separator).to_have_css("height", "1px")
+    options = listbox.get_by_role("option")
+    expect(options).to_have_text(["design", "growth", "general"])
+    expect(options.first).to_have_attribute("data-highlighted", "")
+    expect(options.first).to_have_css("background-color", "rgb(62, 99, 221)")
+    page.keyboard.press("ArrowDown")
+    expect(options.nth(1)).to_have_attribute("data-highlighted", "")
+    expect(options.first).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    page.keyboard.press("Enter")
+    expect(page.locator("#menus-chosen")).to_have_text("@nina, @growth")
+    expect(field).to_be_focused()
+
+
+def _goto_bars(harness: AppHarness, page: Page) -> None:
+    """Open the page of the navigation menu, the toolbar and the pagination.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/navigation-bars")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_navigation_menu_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK opens a panel in the viewport from the keyboard, and the state follows it."""
+    _goto_bars(ui_app, page)
+    products, viewport = page.locator("#products"), page.locator("#nav-viewport")
+    expect(products).to_have_attribute("aria-expanded", "false")
+    products.focus()
+    page.keyboard.press("Enter")
+    expect(products).to_have_attribute("aria-expanded", "true")
+    expect(page.locator("#nav-section")).to_have_text("products")
+    expect(viewport.get_by_role("link", name="Analytics")).to_be_visible()
+    # The arrow keys move between the triggers, and Escape closes the panel.
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#learn")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.locator("#nav-section")).to_have_text("none")
+    expect(products).to_have_attribute("aria-expanded", "false")
+    # The current page's link says so, in the accent color.
+    blog = page.locator("#blog")
+    expect(blog).to_have_attribute("aria-current", "page")
+    expect(blog).to_have_css("color", "rgba(0, 43, 183, 0.773)")
+
+
+def test_toolbar_works_in_an_app(ui_app: AppHarness, page: Page):
+    """The toolbar is one tab stop, its arrow keys reach every item, and its items reach state."""
+    _goto_bars(ui_app, page)
+    editor = page.get_by_role("toolbar", name="Editor")
+    expect(editor).to_have_attribute("aria-orientation", "horizontal")
+    page.locator("#blog").focus()
+    page.keyboard.press("Tab")
+    expect(page.locator("#bold")).to_be_focused()
+    page.keyboard.press("Enter")
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("Space")
+    expect(page.locator("#pressed")).to_have_text("bold,italic")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#find")).to_be_focused()
+    page.keyboard.type("ui")
+    expect(page.locator("#query")).to_have_text("ui")
+    # The disabled button stays reachable, and says so.
+    page.keyboard.press("ArrowRight")
+    share = page.locator("#share")
+    expect(share).to_be_focused()
+    expect(share).to_have_attribute("aria-disabled", "true")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#bold")).to_be_focused()
+    expect(page.locator("#bars-separator")).to_have_attribute(
+        "aria-orientation", "vertical"
+    )
+
+
+def test_pagination_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK works out the range of pages, and the page reaches state, in both modes."""
+    _goto_bars(ui_app, page)
+    pages = page.locator("#pages")
+    expect(pages.get_by_role("listitem")).to_have_text([
+        "",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "…",
+        "20",
+        "",
+    ])
+    current = pages.locator("[aria-current=page]")
+    expect(current).to_have_text("3")
+    pages.get_by_role("button", name="Next page").click()
+    expect(page.locator("#page")).to_have_text("4")
+    expect(current).to_have_text("4")
+    pages.get_by_role("button", name="20").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#page")).to_have_text("20")
+    expect(pages.get_by_role("button", name="Next page")).to_have_attribute(
+        "aria-disabled", "true"
+    )
+    # The current page is the accent's soft fill, in each appearance.
+    expect(current).to_have_css("background-color", "rgba(0, 71, 241, 0.07)")
+    page.locator("#bars-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(current).to_have_css("background-color", "rgba(47, 98, 255, 0.235)")
+
+
+def _goto_feedback(harness: AppHarness, page: Page) -> None:
+    """Open the page of the toasts, the shortcuts and the preferences.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/navigation-feedback")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_toast_works_in_an_app(ui_app: AppHarness, page: Page):
+    """A toast shown from an event handler is UI SDK's: F6, Escape and its action reach state."""
+    _goto_feedback(ui_app, page)
+    log = page.locator("#feedback-log")
+    toasts = page.locator("[data-slot=toast]")
+    page.locator("#archive").click()
+    expect(toasts).to_have_count(1)
+    expect(toasts.locator("[data-slot=toast-title]")).to_have_text("Message archived")
+    expect(toasts.locator("[data-slot=toast-description]")).to_have_text(
+        "From the inbox"
+    )
+    expect(page.get_by_role("region", name="Notifications", exact=True)).to_be_visible()
+    # F6 moves the focus to the newest toast, and Escape dismisses it.
+    page.keyboard.press("F6")
+    expect(toasts).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(toasts).to_have_count(0)
+    expect(log).to_have_text("dismissed escape-key")
+    # The action runs its handler, then the toast closes.
+    page.locator("#archive").click()
+    page.get_by_role("button", name="Undo").click()
+    expect(toasts).to_have_count(0)
+    expect(log).to_have_text("dismissed escape-key, undo, dismissed action")
+    # A toast a backend handler shows has its type, and the icon of that type.
+    page.locator("#notify").click()
+    expect(toasts).to_have_attribute("data-type", "success")
+    expect(toasts.locator("[data-slot=toast-title]")).to_have_text("From the server")
+    expect(toasts.locator("svg.lucide-circle-check")).to_be_visible()
+    expect(toasts.locator("svg.lucide-circle-x")).to_be_hidden()
+    # The panel follows the color mode.
+    expect(toasts).to_have_css("background-color", "rgb(255, 255, 255)")
+    page.locator("#feedback-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(toasts).to_have_css("background-color", "rgb(24, 25, 27)")
+    toasts.get_by_role("button", name="Close").click()
+    expect(toasts).to_have_count(0)
+
+
+def test_shortcuts_work_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK runs the handler of a shortcut, and writes its keys for the platform."""
+    _goto_feedback(ui_app, page)
+    hint = page.locator("#save-hint")
+    expect(hint).to_have_text("\u2066Ctrl+S\u2069")
+    expect(hint).to_have_attribute("aria-keyshortcuts", "Control+S")
+    page.keyboard.press("Control+s")
+    page.keyboard.press("n")
+    expect(page.locator("#feedback-log")).to_have_text("saved, new")
+
+
+def test_preferences_work_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK puts a preference on its attribute, saves it, and applies it again on load."""
+    _goto_feedback(ui_app, page)
+    preference = page.locator("#view-preference")
+    expect(preference).to_have_attribute("data-view", "list")
+    page.locator("#grid").click()
+    expect(preference).to_have_attribute("data-view", "grid")
+    expect(page.locator("#feedback-view")).to_have_text("grid")
+    page.reload()
+    expect(page.locator("#ready")).to_have_text("ready")
+    expect(preference).to_have_attribute("data-view", "grid")
+    expect(page.locator("#feedback-view")).to_have_text("grid")
+    # An option bound to state creates the preference again when it changes:
+    # with nothing saved, the new default shows.
+    density = page.locator("#density-preference")
+    expect(density).to_have_attribute("data-density", "cozy")
+    page.locator("#compact").click()
+    expect(density).to_have_attribute("data-density", "compact")
 
 
 def test_dates_and_times_work_in_an_app(ui_app: AppHarness, page: Page):
@@ -3452,3 +4629,22 @@ def test_dates_and_times_follow_the_theme(ui_app: AppHarness, page: Page):
             "shadow": "none",
         },
     ]
+
+
+def test_toast_shows_without_a_region_on_its_page(ui_app: AppHarness, page: Page):
+    """A toast shows in the region the app is given, though no page places one.
+
+    The pages that show a toast give the app its default region, which wraps
+    every page: it is still there after navigating.
+    """
+    _goto_feedback(ui_app, page)
+    _goto_navigation(ui_app, page)
+    page.locator("#nav-notify").click()
+    toasts = page.locator("[data-slot=toast]")
+    expect(toasts).to_have_count(1)
+    expect(toasts.locator("[data-slot=toast-title]")).to_have_text("Order placed")
+    # One region for the app, at the top end: rx.toast's is at the bottom end.
+    region = page.locator("[data-slot=toast-region]")
+    expect(region).to_have_count(1)
+    expect(region).to_have_attribute("data-side", "top")
+    expect(region).to_have_attribute("data-align", "end")

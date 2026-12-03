@@ -69,10 +69,32 @@ def var_members(namespace: Var) -> list[str]:
     )
 
 
+# The components of UI SDK that have no Radix counterpart in rx: their API is
+# UI SDK's, so nothing here compares them. `rx.toast` is sonner's, which
+# rx.ui.toast does not mirror.
+UI_SDK_ONLY = frozenset({
+    "carousel",
+    "collapsible",
+    "image_cropper",
+    "menubar",
+    "navigation_menu",
+    "pagination",
+    "preferences",
+    "resizable",
+    "shortcuts",
+    "timeline",
+    "toast",
+    "toolbar",
+    "trigger_menu",
+    "waterfall",
+})
+
+
 def component_names() -> list[str]:
     """List the names of rx.ui that create a component.
 
-    A theme of the plugin and the design tokens are no components. A
+    A theme of the plugin and the design tokens are no components, and a
+    component of UI SDK alone has no Radix counterpart to compare. A
     namespace is its own name when it is called, then each of its members:
     ``text``, ``text.em``. The color mode is a Var with members:
     ``color_mode.button``.
@@ -82,6 +104,8 @@ def component_names() -> list[str]:
     """
     names = []
     for name in reflex_components_ui.__all__:
+        if name in UI_SDK_ONLY:
+            continue
         value = getattr(reflex_components_ui, name)
         if isinstance(value, types.MethodType):
             names.append(name)
