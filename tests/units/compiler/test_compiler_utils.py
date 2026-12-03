@@ -2031,8 +2031,14 @@ def test_write_script_stubs_after_a_compile_killed_mid_write(
 
 @pytest.mark.parametrize(
     "record",
-    ['{"/app/party.js": [', '["/app/party.js"]', '{"<party>": "<party>"}'],
-    ids=["cut-short", "list", "files-not-a-list"],
+    [
+        '{"/app/party.js": [',
+        '["/app/party.js"]',
+        '{"<party>": "<party>"}',
+        # Written as the byte 0xFF, which is not UTF-8.
+        '{"<party>": "\udcff"}',
+    ],
+    ids=["cut-short", "list", "files-not-a-list", "not-utf-8"],
 )
 def test_write_script_stubs_rewrites_a_record_of_another_shape(
     stub_app: tuple[Path, dict[Path, Any]], record: str
@@ -2045,8 +2051,10 @@ def test_write_script_stubs_rewrites_a_record_of_another_shape(
     """
     party, modules = stub_app
     web_dir = utils.get_web_dir()
-    (web_dir / "script_stubs.json").write_text(
-        record.replace("<party>", json.dumps(str(party))[1:-1])
+    (web_dir / "script_stubs.json").write_bytes(
+        record.replace("<party>", json.dumps(str(party))[1:-1]).encode(
+            "utf-8", "surrogateescape"
+        )
     )
     _fake_signatures(_print_signatures("{}", repr([str(party)])))
     untyped = (

@@ -853,9 +853,11 @@ def write_script_stubs(modules: Mapping[Path, _ScriptExports]) -> None:
         if not modules:
             return
         text = "{}"
-    # A record of another shape, as another version can leave, reads as empty,
-    # as a fresh clone's missing one does: the types are read again, and each
-    # stub that comes out the same is left as it is.
+    except UnicodeDecodeError:
+        text = "{}"
+    # A record of another shape, as another version can leave, or one that is
+    # not UTF-8 reads as empty, as a fresh clone's missing one does: the types
+    # are read again, and each stub that comes out the same is left as it is.
     old = _parse_json(text, dict[str, _StubRecord | None]) or {}
     # None for a module whose types the next compile reads again.
     record = {str(path): old.get(str(path)) for path in modules}
