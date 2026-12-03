@@ -57,18 +57,18 @@ between components. The common ones:
 
 | Component                                   | Event             | Handler receives                  |
 | ------------------------------------------- | ----------------- | --------------------------------- |
-| `rx.ui.switch`, `rx.ui.checkbox`            | `on_change`       | `bool`                            |
+| `rx.ui.switch`, `rx.ui.checkbox`            | `on_change`       | `bool`, `ChangeDetails`           |
 | `rx.ui.input`, `rx.ui.text_area`            | `on_change`       | `str`, on every keystroke          |
 | `rx.ui.input`, `rx.ui.text_area`            | `on_blur`         | `str`, when focus leaves          |
 | `rx.ui.input`, `rx.ui.text_area`            | `on_key_down`     | `str` (the key), `KeyInputInfo`   |
 | `rx.ui.select`, `rx.ui.select.root`         | `on_change`       | `str`, `ChangeDetails`            |
-| `rx.ui.radio_group`, `.root`                | `on_change`       | `str`                             |
-| `rx.ui.segmented_control.root`              | `on_change`       | `str`                             |
+| `rx.ui.radio_group`, `.root`                | `on_change`       | `str`, `ChangeDetails`            |
+| `rx.ui.segmented_control.root`              | `on_change`       | `str`, `ChangeDetails`            |
 | `rx.ui.tabs`, `rx.ui.tabs.root`             | `on_change`       | `str`, `ChangeDetails`            |
 | `rx.ui.slider`                              | `on_change`, `on_value_commit` | `list[float]`, `ChangeDetails` |
 | `rx.ui.checkbox_group.root`                 | `on_value_change` | `list[str]`                       |
 | `rx.ui.checkbox_cards.root`                 | `on_value_change` | `list[str]`                       |
-| `rx.ui.radio_cards.root`                    | `on_value_change` | `str`                             |
+| `rx.ui.radio_cards.root`                    | `on_value_change` | `str`, `ChangeDetails`            |
 | `rx.ui.accordion.root`                      | `on_value_change` | `str \| list[str]`, `ChangeDetails` |
 | `rx.ui.dialog`, `.popover`, `.dropdown_menu`, `.select`, `.tooltip`, `.hover_card` roots | `on_open_change` | `bool`, `ChangeDetails` |
 | `rx.ui.dropdown_menu.item`, `rx.ui.context_menu.item` | `on_select` | nothing                       |
@@ -80,9 +80,9 @@ component isn't here.
 
 ## The details of a change
 
-Where a page's "Handler receives" ends in `ChangeDetails` (the select, slider,
-tabs and accordion, a menu's checkbox item, and the popups' `on_open_change`),
-the handler may take the details of the change as a second argument, or leave
+Where a page's "Handler receives" ends in `ChangeDetails` (most controls:
+the switch, checkbox, radio group, segmented control, select, slider, tabs,
+accordion, radio cards, and the popups' `on_open_change`), the handler may take the details of the change as a second argument, or leave
 them out:
 
 ```python

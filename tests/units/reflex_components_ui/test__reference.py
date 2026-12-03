@@ -127,7 +127,7 @@ def test_a_component_that_renders_an_element():
         events=(
             EventReference(
                 name="on_change",
-                payload=("bool",),
+                payload=("bool", "ChangeDetails"),
                 description="Fired when the value of the switch changes",
             ),
         ),
@@ -316,7 +316,7 @@ def test_a_shortcut_takes_the_events_of_what_it_creates():
     assert part_references()["rx.ui.radio_group"].events == (
         EventReference(
             name="on_change",
-            payload=("str",),
+            payload=("str", "ChangeDetails"),
             description="Fired when the value of the radio group changes.",
         ),
     )

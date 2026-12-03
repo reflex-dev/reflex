@@ -12,7 +12,13 @@ components take `spacing`, `align`, `justify`, `direction`, `wrap` and
 
 ```python
 rx.ui.button("Delete", color_scheme="red", variant="soft", size="2")
-rx.ui.flex(rx.ui.text("Total"), rx.ui.badge("Paid"), spacing="3", align="center", justify="between")
+rx.ui.flex(
+    rx.ui.text("Total"),
+    rx.ui.badge("Paid"),
+    spacing="3",
+    align="center",
+    justify="between",
+)
 ```
 
 `color_scheme` takes an accent (`AccentColor` in the page's types: "tomato",

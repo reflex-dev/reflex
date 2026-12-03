@@ -100,7 +100,9 @@ rx.ui.container(
         rx.ui.heading("Revenue", size="6"),
         rx.ui.grid(
             rx.ui.card(rx.ui.text("Today"), rx.ui.heading(Dashboard.today, size="7")),
-            rx.ui.card(rx.ui.text("This week"), rx.ui.heading(Dashboard.week, size="7")),
+            rx.ui.card(
+                rx.ui.text("This week"), rx.ui.heading(Dashboard.week, size="7")
+            ),
             columns=rx.breakpoints(initial="1", sm="2"),
             spacing="4",
         ),

@@ -426,7 +426,7 @@ def test_ui_events_section_renders_the_table_of_the_agent_docs():
         "\n"
         "| Event | On | Handler receives | Fires |\n"
         "| --- | --- | --- | --- |\n"
-        "| `on_change` | `rx.ui.switch` | `bool` | "
+        "| `on_change` | `rx.ui.switch` | `bool`, `ChangeDetails` | "
         "Fired when the value of the switch changes |\n"
         "| `on_value_change` | `rx.ui.checkbox_group.root` | `list[str]` | "
         "Fired when the set of checked checkboxes changes. |"
