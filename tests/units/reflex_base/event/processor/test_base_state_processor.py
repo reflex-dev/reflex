@@ -1038,20 +1038,16 @@ async def test_background_flush_failure_does_not_mask_handler_exception(
 
 
 @pytest.mark.parametrize("processor_state_manager", ["redis"], indirect=True)
-async def test_background_event_releases_the_dispatch_state_tree(
+async def test_background_event_reuses_the_redis_state_tree(
     wired_app: App,
     real_base_state_processor: BaseStateEventProcessor,
     token: str,
 ):
-    """A suspended background handler does not keep the dispatch-time tree alive.
+    """A background handler keeps one Redis tree and releases it when finished.
 
-    Regression: after dropping the state lock, ``_execute_event`` kept the
-    tree it loaded under that lock referenced from its frame locals for as
-    long as the background handler ran. With a manager that loads a fresh
-    tree for every lock, like redis, each running background task pinned an
-    extra copy of the session's state. Once the handler has entered
-    ``async with self``, its proxy wraps the tree loaded there, and nothing
-    should reference the dispatch-time one anymore.
+    The proxy should reuse the dispatch-time tree when it reacquires the
+    lock. Once the handler exits, the manager's weak cache should allow
+    the tree to be collected.
 
     Args:
         wired_app: The App wired to the processor's state manager.
@@ -1059,6 +1055,7 @@ async def test_background_event_releases_the_dispatch_state_tree(
         token: The client token.
     """
     dispatch_root: list[weakref.ref[BaseState]] = []
+    locked_root: list[weakref.ref[BaseState]] = []
     ticked = asyncio.Event()
     resume = asyncio.Event()
 
@@ -1069,32 +1066,35 @@ async def test_background_event_releases_the_dispatch_state_tree(
                 weakref.ref(self.__wrapped__._get_root_state())  # pyright: ignore [reportAttributeAccessIssue]
             )
             async with self:
-                pass
+                locked_root.append(
+                    weakref.ref(self.__wrapped__._get_root_state())  # pyright: ignore [reportAttributeAccessIssue]
+                )
             ticked.set()
             await resume.wait()
 
     assert real_base_state_processor._root_context is not None
     state_manager = real_base_state_processor._root_context.state_manager
     assert isinstance(state_manager, StateManagerRedis)
-    # Oplock serves every lock from one cached tree, so there is no second tree.
+    # Exercise the Redis reload path instead of the lease fast path.
     state_manager._oplock_enabled = False
     async with state_manager.modify_state(
         BaseStateToken(ident=token, cls=State)
     ) as seed_root:
         seed_root.router_data = {"pathname": "/", "query": {}}
+    del seed_root
 
     async with real_base_state_processor as processor:
         await processor.enqueue(token, Event.from_event_type(RetainingBgState.bg())[0])
-        await asyncio.wait_for(ticked.wait(), timeout=5)
-        gc.collect()
-        retained = dispatch_root[0]() is not None
-        resume.set()
+        try:
+            await asyncio.wait_for(ticked.wait(), timeout=5)
+            assert dispatch_root[0]() is not None
+            assert dispatch_root[0]() is locked_root[0]()
+        finally:
+            resume.set()
         await processor.join(5)
 
-    assert not retained, (
-        "the dispatch-time state tree stayed referenced while the background "
-        "handler was suspended outside `async with self`"
-    )
+    gc.collect()
+    assert dispatch_root[0]() is None
 
 
 async def test_chained_event_keeps_originating_router_data(
