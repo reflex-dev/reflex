@@ -15,7 +15,7 @@ from collections.abc import (
     Iterable,
     Sequence,
 )
-from typing import Any, TypeAlias
+from typing import Any, TypeAlias, overload
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -398,6 +398,40 @@ def _one_database(
     raise TypeError(msg)
 
 
+@overload
+def run_workflows(
+    database: Database | async_sessionmaker[AsyncSession],
+    *,
+    workflows: Iterable[type[Workflow]] | None = None,
+    max_concurrency: int = 8,
+    poll_interval: datetime.timedelta = datetime.timedelta(seconds=1),
+    lease: datetime.timedelta = datetime.timedelta(minutes=5),
+    shutdown_timeout: datetime.timedelta = datetime.timedelta(seconds=30),
+    lanes: Collection[str] = (DEFAULT_LANE,),
+    max_idle_interval: datetime.timedelta | None = None,
+    listen_engine: AsyncEngine | None = None,
+    on_idle: OnIdle | None = None,
+    suspends_when_idle: bool = False,
+) -> contextlib.AbstractAsyncContextManager[None]: ...
+
+
+@overload
+def run_workflows(
+    *,
+    session_factory: async_sessionmaker[AsyncSession],
+    workflows: Iterable[type[Workflow]] | None = None,
+    max_concurrency: int = 8,
+    poll_interval: datetime.timedelta = datetime.timedelta(seconds=1),
+    lease: datetime.timedelta = datetime.timedelta(minutes=5),
+    shutdown_timeout: datetime.timedelta = datetime.timedelta(seconds=30),
+    lanes: Collection[str] = (DEFAULT_LANE,),
+    max_idle_interval: datetime.timedelta | None = None,
+    listen_engine: AsyncEngine | None = None,
+    on_idle: OnIdle | None = None,
+    suspends_when_idle: bool = False,
+) -> contextlib.AbstractAsyncContextManager[None]: ...
+
+
 @contextlib.asynccontextmanager
 async def run_workflows(
     database: Database | async_sessionmaker[AsyncSession] | None = None,
@@ -603,6 +637,22 @@ async def wake(timeout: datetime.timedelta) -> bool:
         return await settled.after(seen, timeout)
     finally:
         _waiting -= 1
+
+
+@overload
+def connect_workflows(
+    database: Database | async_sessionmaker[AsyncSession],
+    *,
+    lease: datetime.timedelta = datetime.timedelta(minutes=5),
+) -> contextlib.AbstractAsyncContextManager[None]: ...
+
+
+@overload
+def connect_workflows(
+    *,
+    session_factory: async_sessionmaker[AsyncSession],
+    lease: datetime.timedelta = datetime.timedelta(minutes=5),
+) -> contextlib.AbstractAsyncContextManager[None]: ...
 
 
 @contextlib.asynccontextmanager

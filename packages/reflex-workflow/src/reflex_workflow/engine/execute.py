@@ -712,7 +712,7 @@ async def execute(
     async with runtime.store.reading() as tx:
         # Every column, deferred ones too: the step runs on a detached row, which
         # cannot load one it reads later.
-        loaded = await tx.load(cls, rows.pk_filter(cls, pk))
+        loaded = await tx.load(cls, rows.pk_filter(cls, pk), every_column=True)
         if not loaded:
             return "missing"
         row = loaded[0]
@@ -845,51 +845,54 @@ async def run_attempt(
     parent = row.parent
     joining = parent is not None and parent.get(PARENT_FAN_OUT) is not None
     try:
-        async with runtime.store.writing() as tx:
-            # A schedule the database cannot express is worked out here,
-            # against the database clock, so every time the engine writes
-            # comes from one.
-            if callable(repeat):
-                refused = await wake_on_schedule(tx, repeat, values)
-                if refused is not None:
-                    outcome, recorded = "failed", refused
-            # The children go in first so the row can record how many of them
-            # it is waiting for; a fenced parent rolls all of it back together.
-            if scheduled is not None and scheduled.children is not None:
-                started = await start_children(tx, row, scheduled.children, version + 1)
-                values["children_left"] = started
-                if not started:
-                    values["wake_at"] = func.now()
-            done = is_finished(values)
-            if joining and done:
-                # Counted once: the pointer stops naming the fan-out as this
-                # commit lands, so a child that is run again cannot release
-                # its parent a second time while its siblings are still going.
-                values["parent"] = unjoin(cls)
-            landed = await commit_attempt(
-                tx,
-                cls,
-                pk,
-                version,
-                values,
-                {
-                    "step": current,
-                    "attempt": attempt,
-                    "outcome": outcome,
-                    "error": recorded,
-                    "took_ms": int((time.monotonic() - began) * 1000),
-                },
-                parent if joining and done else None,
-            )
-            # A fenced commit rolls back the children started for it too.
-            _fence_unless(landed)
-            # A step that asked for the next one now leaves work another
-            # worker could take; one scheduled for later waits for a timer.
-            if scheduled is not None and scheduled.delay == NO_DELAY:
-                await notify.announce(tx, cls.__tablename__)
-    except _Fenced:
-        await release(runtime, cls, pk, held)
-        return "fenced"
+        try:
+            async with runtime.store.writing() as tx:
+                # A schedule the database cannot express is worked out here,
+                # against the database clock, so every time the engine writes
+                # comes from one.
+                if callable(repeat):
+                    refused = await wake_on_schedule(tx, repeat, values)
+                    if refused is not None:
+                        outcome, recorded = "failed", refused
+                # The children go in first so the row can record how many of them
+                # it is waiting for; a fenced parent rolls all of it back together.
+                if scheduled is not None and scheduled.children is not None:
+                    started = await start_children(
+                        tx, row, scheduled.children, version + 1
+                    )
+                    values["children_left"] = started
+                    if not started:
+                        values["wake_at"] = func.now()
+                done = is_finished(values)
+                if joining and done:
+                    # Counted once: the pointer stops naming the fan-out as this
+                    # commit lands, so a child that is run again cannot release
+                    # its parent a second time while its siblings are still going.
+                    values["parent"] = unjoin(cls)
+                landed = await commit_attempt(
+                    tx,
+                    cls,
+                    pk,
+                    version,
+                    values,
+                    {
+                        "step": current,
+                        "attempt": attempt,
+                        "outcome": outcome,
+                        "error": recorded,
+                        "took_ms": int((time.monotonic() - began) * 1000),
+                    },
+                    parent if joining and done else None,
+                )
+                # A fenced commit rolls back the children started for it too.
+                _fence_unless(landed)
+                # A step that asked for the next one now leaves work another
+                # worker could take; one scheduled for later waits for a timer.
+                if scheduled is not None and scheduled.delay == NO_DELAY:
+                    await notify.announce(tx, cls.__tablename__)
+        except _Fenced:
+            await release(runtime, cls, pk, held)
+            return "fenced"
     except Exception as err:
         otel.record_failure(err)
         logger.exception(

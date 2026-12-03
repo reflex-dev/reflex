@@ -92,7 +92,7 @@ class Runtime:
             TypeError: If the engine runs on a ``Database`` instead, whose
                 connections the application reaches through its own driver.
         """
-        if not isinstance(self.database, async_sessionmaker):
+        if isinstance(self.database, Database):
             msg = (
                 "reflex_workflow runs on a Database here, not a SQLAlchemy "
                 "session factory; use the application's own connections."

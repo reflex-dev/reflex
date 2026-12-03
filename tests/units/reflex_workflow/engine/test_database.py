@@ -16,15 +16,31 @@ from reflex_workflow import Workflow, step
 from reflex_workflow.engine import database, notify, runner, runtime
 from reflex_workflow.engine.handles import insertion
 from reflex_workflow.model import REGISTRY, as_call
-from sqlalchemy import Enum, Numeric, String, select, update
-from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy import (
+    Enum,
+    Float,
+    Numeric,
+    String,
+    Table,
+    TypeDecorator,
+    select,
+    update,
+)
+from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.dialects.postgresql import ARRAY, HSTORE, JSONB
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_scoped_session,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
     class_mapper,
     mapped_column,
     reconstructor,
+    sessionmaker,
 )
 
 
@@ -114,9 +130,10 @@ def _forget_paint():
     yield
     REGISTRY.pop(Paint.__tablename__, None)
     REGISTRY.pop(Mixed.__tablename__, None)
+    REGISTRY.pop(Spaced.__tablename__, None)
 
 
-def test_a_statement_is_sent_as_psycopg_text_with_its_values_processed():
+async def test_a_statement_is_sent_as_psycopg_text_with_its_values_processed():
     paint_id = uuid.UUID("12345678-1234-5678-1234-567812345678")
     statement = (
         update(Paint)
@@ -124,29 +141,53 @@ def test_a_statement_is_sent_as_psycopg_text_with_its_values_processed():
         .values(color=Color.BLUE, extra={"tone": "cool"}, label="100%")
         .returning(Paint.id)
     )
+    connection = Recorded()
 
-    assert database.compile_statement(statement) == (
+    await database.execute(connection, statement)
+
+    assert connection.sent == [
         (
-            "UPDATE database_paint SET color=%(color)s, label=%(label)s::VARCHAR, "
-            "extra=%(extra)s::JSONB WHERE database_paint.id IN (%(id_1_1)s::UUID) "
-            "AND (database_paint.extra ->> %(extra_1)s::TEXT) = "
-            "%(param_1)s::VARCHAR RETURNING database_paint.id"
-        ),
-        {
-            "color": "BLUE",
-            "label": "100%",
-            "extra": '{"tone": "cool"}',
-            "id_1_1": paint_id,
-            "extra_1": "tone",
-            "param_1": "warm",
-        },
-    )
+            (
+                "UPDATE database_paint SET color=%(color)s, label=%(label)s::VARCHAR, "
+                "extra=%(extra)s::JSONB WHERE database_paint.id IN (%(id_1_1)s::UUID) "
+                "AND (database_paint.extra ->> %(extra_1)s::TEXT) = "
+                "%(param_1)s::VARCHAR RETURNING database_paint.id"
+            ),
+            {
+                "color": "BLUE",
+                "label": "100%",
+                "extra": '{"tone": "cool"}',
+                "id_1_1": paint_id,
+                "extra_1": "tone",
+                "param_1": "warm",
+            },
+        )
+    ]
 
 
-def test_an_insert_fills_in_the_defaults_sqlalchemy_would():
+async def test_a_statement_is_compiled_once_for_every_run_of_its_shape():
+    cache = database._ENGINE._compiled_cache
+    assert cache is not None
+    connection = Recorded()
+
+    await database.execute(connection, update(Paint).values(label="first"))
+    compiled = len(cache)
+    await database.execute(connection, update(Paint).values(label="second"))
+
+    assert len(cache) == compiled
+    assert connection.sent == [
+        ("UPDATE database_paint SET label=%(label)s::VARCHAR", {"label": "first"}),
+        ("UPDATE database_paint SET label=%(label)s::VARCHAR", {"label": "second"}),
+    ]
+
+
+async def test_an_insert_fills_in_the_defaults_sqlalchemy_would():
     paint = Paint(color=Color.RED, price=2.5)
-    sql, params = database.compile_statement(insertion(paint, as_call(Paint.mix)))
+    connection = Recorded()
 
+    await database.execute(connection, insertion(paint, as_call(Paint.mix)))
+
+    [(sql, params)] = connection.sent
     assert sql == (
         "INSERT INTO database_paint (id, color, price, label, next_step, "
         "next_args, wake_at, attempts, last_error, claimed_until, parent, "
@@ -171,6 +212,134 @@ def test_an_insert_fills_in_the_defaults_sqlalchemy_would():
         "parent": None,
         "wf_version": 0,
     }
+
+
+class Spaced(Base, Workflow):
+    """A run whose column names SQLAlchemy has to escape as bind names."""
+
+    __tablename__ = "database_spaced"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    note: Mapped[str] = mapped_column("my note", String, default="dflt")
+    shade: Mapped[Color] = mapped_column("my.enum", Enum(Color))
+
+    @step
+    async def mix(self):
+        """Do nothing."""
+
+
+async def test_a_column_whose_name_is_escaped_still_gets_its_default_and_type():
+    connection = Recorded()
+
+    await database.execute(
+        connection, insertion(Spaced(id=1, shade=Color.RED), as_call(Spaced.mix))
+    )
+
+    [(sql, params)] = connection.sent
+    assert sql == (
+        'INSERT INTO database_spaced (id, "my note", "my.enum", next_step, '
+        "next_args, wake_at, attempts, last_error, claimed_until, parent, "
+        "wf_version) VALUES (%(id)s::INTEGER, %(my_note)s::VARCHAR, "
+        "%(my_enum)s, %(next_step)s::VARCHAR, %(next_args)s::JSONB, now(), "
+        "%(attempts)s::INTEGER, %(last_error)s::VARCHAR, "
+        "%(claimed_until)s::TIMESTAMP WITH TIME ZONE, %(parent)s::JSONB, "
+        "%(wf_version)s::INTEGER) ON CONFLICT DO NOTHING RETURNING "
+        "database_spaced.id"
+    )
+    assert params == {
+        "id": 1,
+        "my_note": "dflt",
+        "my_enum": "RED",
+        "next_step": "mix",
+        "next_args": '{"args": [], "kwargs": {}}',
+        "attempts": 0,
+        "last_error": None,
+        "claimed_until": None,
+        "parent": None,
+        "wf_version": 0,
+    }
+
+
+class Grams(TypeDecorator):
+    """A number stored as numeric and read as a float."""
+
+    impl = Numeric(asdecimal=False)
+    cache_ok = True
+
+
+class Measured(Base):
+    """Numbers inside a decorated type and inside arrays."""
+
+    __tablename__ = "database_measured"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    weight: Mapped[float] = mapped_column(Grams)
+    scores: Mapped[list[float]] = mapped_column(ARRAY(Numeric(asdecimal=False)))
+    ratios: Mapped[list[float]] = mapped_column(ARRAY(Float))
+    exact: Mapped[list[decimal.Decimal]] = mapped_column(ARRAY(Float(asdecimal=True)))
+
+
+async def test_numbers_inside_decorated_and_array_types_are_read_by_their_item_type():
+    connection = Recorded([
+        (decimal.Decimal("1.5"), [decimal.Decimal("2.5")], [0.5], [0.25])
+    ])
+
+    rows = await database.execute(
+        connection,
+        select(Measured.weight, Measured.scores, Measured.ratios, Measured.exact),
+    )
+
+    assert rows.all() == [(1.5, [2.5], [0.5], [decimal.Decimal("0.25")])]
+
+
+class Tagged(Base):
+    """An hstore column, which travels as its text."""
+
+    __tablename__ = "database_tagged"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tags: Mapped[dict[str, str]] = mapped_column(HSTORE)
+
+
+async def test_hstore_is_sent_as_text_and_read_from_text_or_a_dict():
+    connection = Recorded([('"a"=>"1"',), ({"b": "2"},)])
+
+    table = Tagged.__table__
+    assert isinstance(table, Table)
+    rows = await database.execute(
+        connection, update(table).values(tags={"a": "1"}).returning(table.c.tags)
+    )
+
+    assert rows.all() == [({"a": "1"},), ({"b": "2"},)]
+    assert connection.sent == [
+        (
+            (
+                "UPDATE database_tagged SET tags=%(tags)s::HSTORE "
+                "RETURNING database_tagged.tags"
+            ),
+            {"tags": '"a"=>"1"'},
+        )
+    ]
+
+
+async def test_a_database_is_told_from_a_session_factory_by_its_shape():
+    engine = create_async_engine("postgresql+psycopg://nobody@127.0.0.1:1/none")
+    factories = [
+        async_sessionmaker(engine),
+        sessionmaker(engine, class_=AsyncSession),  # pyright: ignore[reportCallIssue, reportArgumentType]
+        async_scoped_session(async_sessionmaker(engine), asyncio.current_task),
+    ]
+
+    stores = [database.store_for(factory) for factory in factories]  # pyright: ignore[reportArgumentType]
+
+    assert [type(store) for store in stores] == [database.SessionStore] * 3
+    assert type(database.store_for(Recording(Recorded()))) is database.DriverStore
+    for factory in factories:
+        assert (
+            runtime.Runtime(factory, asyncio.Event(), MINUTE).session_factory  # pyright: ignore[reportArgumentType]
+            is factory
+        )
+    await engine.dispose()
 
 
 async def test_rows_come_back_processed_by_their_column_types():
@@ -252,6 +421,10 @@ async def test_a_load_builds_detached_rows_from_what_the_driver_returns():
         "mix",
     )
     assert (paint.wake_at, paint.wf_version) == (later, 4)
+    # Loaded the way a session loads it: detached, and known by its key, so a
+    # session it is added to updates the row rather than inserting it again.
+    state = sa_inspect(paint)
+    assert (state.detached, state.identity) == (True, (paint_id,))
 
 
 async def test_announce_runs_on_a_drivers_connection():
@@ -371,13 +544,13 @@ async def test_a_database_is_given_under_one_name():
     sessions = async_sessionmaker()
 
     with pytest.raises(TypeError) as both:
-        async with runner.connect_workflows(on_driver, session_factory=sessions):
+        async with runner.connect_workflows(on_driver, session_factory=sessions):  # pyright: ignore[reportCallIssue]
             pass
     assert str(both.value) == (
         "give reflex_workflow its database as database or session_factory, not both."
     )
     with pytest.raises(TypeError) as neither:
-        async with runner.connect_workflows():
+        async with runner.connect_workflows():  # pyright: ignore[reportCallIssue]
             pass
     assert str(neither.value) == (
         "reflex_workflow needs a database: a Database or a SQLAlchemy session factory."

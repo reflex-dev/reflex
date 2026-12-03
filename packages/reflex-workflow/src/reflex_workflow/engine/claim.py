@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import logging
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from sqlalchemy import Update, and_, case, func, null, or_, select, update
@@ -593,6 +593,50 @@ def soonest(cls: type[Workflow], steps: Collection[str] | None):
     return select(due, due - func.now())
 
 
+async def _ask_until_refused(
+    runtime: Runtime,
+    tables: Iterator[type[Workflow]],
+    runnable: dict[type[Workflow], list[str] | None],
+    known: list[Due],
+) -> tuple[int, bool]:
+    """Ask tables when their next run is due, in one transaction, until one refuses.
+
+    One table that cannot be asked -- not migrated yet, say -- must not decide
+    the wait for all the others, which is what taking none of their answers
+    would do. Its own rows wait for the next pass, as they do when the claim
+    cannot read it either.
+
+    Args:
+        runtime: The running engine.
+        tables: The tables to ask, taken from as each is asked.
+        runnable: What the worker may run of each, by class.
+        known: Where each answer goes.
+
+    Returns:
+        How many tables were asked, and whether the last of them refused.
+    """
+    asked = 0
+    try:
+        async with runtime.store.reading() as tx:
+            for cls in tables:
+                asked += 1
+                try:
+                    found = (
+                        await tx.execute(soonest(cls, runnable[cls]))
+                    ).one_or_none()
+                except Exception as err:
+                    logger.exception(
+                        "reflex_workflow could not ask when %s is next due",
+                        cls.__qualname__,
+                    )
+                    raise _Refused from err
+                if found is not None and found[0] is not None:
+                    known.append(Due(*found))
+    except _Refused:
+        return asked, True
+    return asked, False
+
+
 async def next_due(
     runtime: Runtime,
     workflows: Collection[type[Workflow]],
@@ -619,31 +663,11 @@ async def next_due(
     # One transaction for every table, and a fresh one after a table refuses,
     # since the statement that failed has aborted the one it ran in.
     while True:
-        try:
-            async with runtime.store.reading() as tx:
-                for cls in tables:
-                    asked += 1
-                    try:
-                        found = (
-                            await tx.execute(soonest(cls, runnable[cls]))
-                        ).one_or_none()
-                    except Exception as err:
-                        # One table that cannot be asked -- not migrated yet,
-                        # say -- must not decide the wait for all the others,
-                        # which is what taking none of their answers would do.
-                        # Its own rows wait for the next pass, as they do when
-                        # the claim cannot read it either.
-                        refused += 1
-                        logger.exception(
-                            "reflex_workflow could not ask when %s is next due",
-                            cls.__qualname__,
-                        )
-                        raise _Refused from err
-                    if found is not None and found[0] is not None:
-                        known.append(Due(*found))
-        except _Refused:
-            continue
-        break
+        more, stopped = await _ask_until_refused(runtime, tables, runnable, known)
+        asked += more
+        if not stopped:
+            break
+        refused += 1
     if refused and refused == asked:
         # Every table refused, which is a database that is not answering rather
         # than a table that is not there. Told apart because the caller waits

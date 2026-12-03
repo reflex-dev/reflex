@@ -140,8 +140,8 @@ async with run_workflows(PoolDatabase(pool)):
 The engine still builds every statement with SQLAlchemy against your mapped tables, then compiles it for the connection:
 
 - `sql` is PostgreSQL text with psycopg's `%(name)s` placeholders. A bind the server cannot type from where it stands carries a cast, so a driver that sends strings untyped still lets the server type them.
-- `params` holds Python values the way psycopg adapts them. JSON and JSONB values arrive as JSON text.
-- `execute` returns every row as a sequence of column values, in the order the statement names them, or nothing when the statement returns no rows. Return values the way psycopg does: decoded JSON, `uuid.UUID`, and `datetime`.
+- `params` holds Python values the way psycopg adapts them. JSON, JSONB, and hstore values arrive as their text.
+- `execute` returns every row as a sequence of column values, in the order the statement names them, or nothing when the statement returns no rows. Return values the way psycopg does: decoded JSON, `uuid.UUID`, and `datetime`. Hstore may come back as its text or as a `dict`.
 - `transaction()` commits when the block ends and rolls back if it raises. Errors pass through unchanged. A unique violation is recognized by the error's `sqlstate` attribute of `"23505"`, which is how `start(first, key=...)` tells a duplicate run apart from a clash.
 
 Workers hear about new work through `LISTEN` only if the `Database` also has a `listen(channel)` method: an async context manager that is listening once entered and yields each notification's payload. Without one, workers poll, waiting up to `max_idle_interval` for work another process writes.
@@ -149,18 +149,15 @@ Workers hear about new work through `LISTEN` only if the `Database` also has a `
 To start a run in the same transaction as your own writes, build its statement with `insertion` and run it on the connection you hold, then announce it so listening workers pick it up at commit; workers without `listen(channel)` find it on their next poll:
 
 ```python
-from reflex_workflow.engine import notify
-from reflex_workflow.engine.database import execute
-from reflex_workflow.engine.handles import insertion
-from reflex_workflow.model import as_call
+from reflex_workflow import announce, as_call, execute, insertion
 
 async with database.transaction() as conn:
     ...  # your own statements on conn
     if (await execute(conn, insertion(order, as_call(Order.fulfill)))).first():
-        await notify.announce(conn, Order.__tablename__)
+        await announce(conn, Order.__tablename__)
 ```
 
-`execute` and `announce` take a SQLAlchemy `AsyncSession` too.
+`execute` and `announce` take a SQLAlchemy `AsyncSession` or `AsyncConnection` too.
 
 ## Databases that suspend when idle
 

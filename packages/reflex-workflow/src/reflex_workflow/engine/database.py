@@ -1,34 +1,39 @@
 """Where the engine's statements run: a SQLAlchemy session factory, or any driver.
 
-The engine builds every statement with SQLAlchemy Core, against the workflow
-tables the application maps. Given an ``async_sessionmaker`` it runs them on its
-sessions, as it always has. Given a ``Database`` instead -- an object with a
-``transaction()`` that yields a ``Connection`` -- it compiles each statement to
-SQL text and parameters and hands that to the connection, so an application
-whose connections SQLAlchemy cannot drive runs the engine on its own pool.
+The engine builds every statement with SQLAlchemy, against the workflow tables
+the application maps. Given a session factory it runs them on its sessions, as
+it always has. Given a ``Database`` instead -- an object with a
+``transaction()`` that yields a ``Connection`` -- it runs them through a
+SQLAlchemy engine whose DBAPI connection hands each statement's SQL text and
+parameters to that ``Connection``. SQLAlchemy still compiles the statements,
+processes their values and loads ORM rows, so an application whose connections
+SQLAlchemy cannot drive gets the same rows on its own pool.
 """
 
 from __future__ import annotations
 
 import abc
 import contextlib
+import contextvars
 import json
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Protocol, TypeVar, cast, runtime_checkable
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar, runtime_checkable
 
 from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import JSON, JSONB
+from sqlalchemy.dialects.postgresql import HSTORE, JSON, JSONB
 from sqlalchemy.dialects.postgresql.psycopg import PGDialect_psycopg
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.orm import class_mapper, undefer
-from sqlalchemy.orm.attributes import instance_state, set_committed_value
+from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionmaker
+from sqlalchemy.orm import Session, undefer
+from sqlalchemy.pool import NullPool
 from sqlalchemy.sql import sqltypes
+from sqlalchemy.util import await_only, greenlet_spawn
 
 if TYPE_CHECKING:
-    from sqlalchemy import ColumnElement
+    from sqlalchemy import ColumnElement, Select
+    from sqlalchemy.engine import Connection as BoundConnection
+    from sqlalchemy.engine.interfaces import ExecutionContext
     from sqlalchemy.sql.base import Executable
-    from sqlalchemy.sql.compiler import SQLCompiler
-    from sqlalchemy.sql.elements import ClauseElement
 
 T = TypeVar("T")
 
@@ -68,6 +73,7 @@ class Connection(Protocol):
         ...
 
 
+@runtime_checkable
 class Database(Protocol):
     """A database the engine runs on through a driver of the application's choosing.
 
@@ -214,12 +220,45 @@ class _JSONBText(_AsText, JSONB):
     """Jsonb, as text."""
 
 
+class _HStoreText(HSTORE):
+    """Hstore, sent as its text and read back from its text or a driver's dict."""
+
+    render_bind_cast = True
+
+    def result_processor(self, dialect: Any, coltype: Any) -> Callable[[Any], Any]:
+        """Parse a value the driver left as text, and keep one it decoded.
+
+        Args:
+            dialect: The dialect.
+            coltype: The column's type code.
+
+        Returns:
+            The processor.
+        """
+        parse = super().result_processor(dialect, coltype)
+        return lambda value: parse(value) if isinstance(value, str) else value
+
+
+class _DBAPI:
+    """The DBAPI module the bridge's dialect names, for the errors it tells apart.
+
+    A driver's own errors are none of these, so SQLAlchemy raises them as they
+    are rather than wrapping them.
+    """
+
+    paramstyle = "pyformat"
+
+    class Error(Exception):
+        """Never raised: no driver error is one of SQLAlchemy's to wrap."""
+
+
 class _Dialect(PGDialect_psycopg):
-    """psycopg's dialect, with json sent as text rather than in psycopg's wrapper.
+    """psycopg's dialect, running each statement on a ``Database``'s connection.
 
     The dialect writes the cast the server needs to type each parameter, so a
-    driver can send strings untyped, as psycopg does. Its json wrapper is the
-    one thing only psycopg can send.
+    driver can send strings untyped, as psycopg does. Json goes as its text
+    rather than in psycopg's wrapper, and hstore as its text form, so no driver
+    has to know how to adapt either.
     """
 
     colspecs = {
@@ -227,123 +266,249 @@ class _Dialect(PGDialect_psycopg):
         sqltypes.JSON: _JSONText,
         JSON: _JSONText,
         JSONB: _JSONBText,
+        HSTORE: _HStoreText,
     }
+    supports_statement_cache = True
+
+    def __init__(self) -> None:
+        """Set up without psycopg, which a ``Database`` need not have installed."""
+        super().__init__()
+        self.dbapi = _DBAPI  # pyright: ignore[reportAttributeAccessIssue]
+
+    def do_execute(
+        self,
+        cursor: Any,
+        statement: str,
+        parameters: Any,
+        context: ExecutionContext | None = None,
+    ) -> None:
+        """Run a statement on the bridge's cursor, which needs its context.
+
+        Args:
+            cursor: The bridge's cursor.
+            statement: The SQL.
+            parameters: Its parameters.
+            context: The execution, whose compiled statement names the columns.
+        """
+        cursor.run(statement, parameters, context)
+
+    def do_execute_no_params(
+        self, cursor: Any, statement: str, context: ExecutionContext | None = None
+    ) -> None:
+        """Run a statement that has no parameters.
+
+        Args:
+            cursor: The bridge's cursor.
+            statement: The SQL.
+            context: The execution.
+        """
+        cursor.run(statement, {}, context)
 
 
 DIALECT = _Dialect()
 
 
-def _result_processor(column: Any) -> Callable[[Any], Any] | None:
-    impl = column.type.dialect_impl(DIALECT)
-    if isinstance(impl, sqltypes.Float):
-        coltype = _FLOAT8_OID
-    elif isinstance(impl, sqltypes.Numeric):
-        coltype = _NUMERIC_OID
-    else:
-        coltype = None
-    return impl.result_processor(DIALECT, coltype)
+def _type_code(type_: Any) -> int | None:
+    """Name the type OID SQLAlchemy reads a column's values by, where it needs one.
 
-
-def compile_statement(statement: Executable) -> tuple[str, dict[str, Any]]:
-    """Turn a statement into the text and parameters a ``Connection`` runs.
+    Only numbers need one: psycopg's dialect converts between floats and
+    decimals by the type the server sent, which a driver does not report.
 
     Args:
-        statement: A SQLAlchemy Core statement.
+        type_: The column's SQLAlchemy type.
 
     Returns:
-        The SQL and its parameters, each already processed by its column type.
+        The OID, or None for a type whose values need none.
     """
-    compiled = cast(
-        "SQLCompiler", cast("ClauseElement", statement).compile(dialect=DIALECT)
-    )
-    expanded = compiled.construct_expanded_state()
-    # The expanded state processes only the parameters it expanded, an IN
-    # list's members; every other parameter is processed by its own type.
-    processors = {
-        name: process
-        for bind, name in compiled.bind_names.items()
-        if (process := bind.type.dialect_impl(DIALECT).bind_processor(DIALECT))
-        is not None
-    }
-    processors.update(expanded.processors)
-    values = dict(expanded.parameters)
-    # A column default or onupdate worked out in Python is SQLAlchemy's to
-    # fill in as it executes, which this does instead.
-    for column in compiled.insert_prefetch:
-        values[column.key] = _python_default(column.default, values)
-    for column in compiled.update_prefetch:
-        values[column.key] = _python_default(column.onupdate, values)
-    params = {
-        name: processors[name](value) if name in processors else value
-        for name, value in values.items()
-    }
-    return expanded.statement, params
+    while True:
+        if isinstance(type_, sqltypes.TypeDecorator):
+            type_ = type_.impl_instance
+        elif isinstance(type_, sqltypes.ARRAY):
+            type_ = type_.item_type
+        else:
+            break
+    if isinstance(type_, sqltypes.Float):
+        return _FLOAT8_OID
+    if isinstance(type_, sqltypes.Numeric):
+        return _NUMERIC_OID
+    return None
 
 
-class _DefaultContext:
-    """What a context-sensitive default is given: the row's other values."""
+class _Cursor:
+    """A DBAPI cursor that runs each statement on a ``Connection``."""
 
-    __slots__ = ("current_parameters",)
+    arraysize = 1
 
-    def __init__(self, parameters: dict[str, Any]) -> None:
-        self.current_parameters = parameters
-
-    def get_current_parameters(self, isolate_multiinsert_groups: bool = True) -> dict:
-        """Return the statement's values, as SQLAlchemy's context does.
+    def __init__(self, connection: Connection) -> None:
+        """Keep the connection.
 
         Args:
-            isolate_multiinsert_groups: Ignored: the engine inserts one row at a time.
+            connection: The driver's open transaction.
+        """
+        self.connection = connection
+        self.description: list[tuple[Any, ...]] | None = None
+        self.rowcount = -1
+        self.rows: Sequence[Sequence[Any]] = ()
+        self.at = 0
+
+    def run(
+        self,
+        statement: str,
+        parameters: Mapping[str, Any],
+        context: ExecutionContext | None,
+    ) -> None:
+        """Run one statement, waiting for the driver from SQLAlchemy's greenlet.
+
+        Args:
+            statement: The SQL.
+            parameters: Its parameters.
+            context: The execution, whose compiled statement names the columns
+                the rows hold.
+        """
+        rows = await_only(self.connection.execute(statement, parameters))
+        compiled: Any = context.compiled if context is not None else None
+        columns = compiled._result_columns if compiled is not None else ()
+        self.description = [
+            (name, _type_code(type_), None, None, None, None, None)
+            for _, name, _, type_ in columns
+        ] or None
+        self.rows = rows or ()
+        self.at = 0
+        self.rowcount = len(self.rows)
+
+    def fetchone(self) -> Sequence[Any] | None:
+        """Return the next row.
 
         Returns:
-            The values.
+            The row, or None when every row has been read.
         """
-        return self.current_parameters
+        if self.at >= len(self.rows):
+            return None
+        self.at += 1
+        return self.rows[self.at - 1]
+
+    def fetchmany(self, size: int | None = None) -> Sequence[Sequence[Any]]:
+        """Return the next rows.
+
+        Args:
+            size: The most to return.
+
+        Returns:
+            The rows.
+        """
+        end = self.at + (size or self.arraysize)
+        rows, self.at = self.rows[self.at : end], min(end, len(self.rows))
+        return rows
+
+    def fetchall(self) -> Sequence[Sequence[Any]]:
+        """Return every row not yet read.
+
+        Returns:
+            The rows.
+        """
+        rows, self.at = self.rows[self.at :], len(self.rows)
+        return rows
+
+    def close(self) -> None:
+        """Let the rows go."""
+        self.rows = ()
 
 
-def _python_default(default: Any, values: dict[str, Any]) -> Any:
-    if default.is_scalar:
-        return default.arg
-    return default.arg(_DefaultContext(values))
+class _DBAPIConnection:
+    """A DBAPI connection over a ``Connection``, whose ``Database`` ends the transaction."""
+
+    def __init__(self, connection: Connection) -> None:
+        """Keep the connection.
+
+        Args:
+            connection: The driver's open transaction.
+        """
+        self.connection = connection
+
+    def cursor(self) -> _Cursor:
+        """Open a cursor.
+
+        Returns:
+            The cursor.
+        """
+        return _Cursor(self.connection)
+
+    def commit(self) -> None:
+        """Leave the commit to the ``Database``, when its transaction ends."""
+
+    def rollback(self) -> None:
+        """Leave the rollback to the ``Database``, when its transaction raises."""
+
+    def close(self) -> None:
+        """Leave the connection to the ``Database``."""
 
 
-async def run(connection: Connection, statement: Executable) -> Rows:
-    """Run one statement on a driver's connection, reading back what it returns.
+_OPENING: contextvars.ContextVar[Connection] = contextvars.ContextVar("_OPENING")
+
+
+def _connect() -> Any:
+    """Wrap the driver connection a SQLAlchemy connection is being opened over.
+
+    Returns:
+        The DBAPI connection.
+    """
+    return _DBAPIConnection(_OPENING.get())
+
+
+# One engine for every Database, so a statement is compiled once per shape.
+_ENGINE = Engine(
+    NullPool(_connect),
+    DIALECT,
+    make_url("postgresql+psycopg://"),
+)
+
+
+@contextlib.contextmanager
+def _bound(connection: Connection) -> Iterator[BoundConnection]:
+    """Open a SQLAlchemy connection whose statements run on a driver's.
 
     Args:
         connection: The driver's open transaction.
-        statement: A SQLAlchemy Core statement.
+
+    Yields:
+        The SQLAlchemy connection.
+    """
+    token = _OPENING.set(connection)
+    try:
+        bound = _ENGINE.connect()
+    finally:
+        _OPENING.reset(token)
+    with bound:
+        yield bound
+
+
+def _rows(statement: Executable, result: Any) -> Rows:
+    """Read a result's rows, the way the engine reads them.
+
+    Args:
+        statement: The statement that produced it.
+        result: Its SQLAlchemy result.
 
     Returns:
-        Its rows, each value processed by its column type.
+        Its rows, and none for a statement that names no columns.
     """
-    sql, params = compile_statement(statement)
-    raw = await connection.execute(sql, params)
-    if not raw:
-        return Rows(())
-    columns = _columns(statement)
-    processors = [_result_processor(column) for column in columns]
-    if not any(processors):
-        return Rows(raw)
-    return Rows([
-        tuple(
-            process(value) if process is not None else value
-            for process, value in zip(processors, row, strict=True)
-        )
-        for row in raw
-    ])
+    # DML without RETURNING has no rows to read, and reading them would raise.
+    return Rows(result.all() if getattr(statement, "exported_columns", ()) else ())
 
 
 async def execute(
-    connection: AsyncSession | Connection | Transaction, statement: Executable
+    connection: AsyncSession | AsyncConnection | Connection | Transaction,
+    statement: Executable,
 ) -> Rows:
     """Run one of the engine's statements in a transaction the caller holds.
 
     For writing a run in the same transaction as the application's own rows:
-    ``insertion(...)`` builds the statement that starts one, and
-    ``notify.announce`` tells the workers once it commits.
+    ``insertion(...)`` builds the statement that starts one, and ``announce``
+    tells the workers once it commits.
 
     Args:
-        connection: A SQLAlchemy session, or a driver's open transaction.
+        connection: A SQLAlchemy session or connection, or a ``Database``'s
+            connection.
         statement: The statement.
 
     Returns:
@@ -351,20 +516,10 @@ async def execute(
     """
     if isinstance(connection, Transaction):
         return await connection.execute(statement)
-    if isinstance(connection, AsyncSession):
-        return await _on_session(connection, statement)
-    return await run(connection, statement)
-
-
-async def _on_session(session: AsyncSession, statement: Executable) -> Rows:
-    result = await session.execute(statement)
-    # A statement that names no columns -- DML without RETURNING -- has no
-    # rows to read, and reading them would raise.
-    return Rows(result.all() if _columns(statement) else ())
-
-
-def _columns(statement: Executable) -> Sequence[Any]:
-    return getattr(statement, "exported_columns", ())
+    if isinstance(connection, (AsyncSession, AsyncConnection)):
+        return _rows(statement, await connection.execute(statement))
+    with _bound(connection) as bound:
+        return await _DriverTransaction(bound).execute(statement)
 
 
 class Transaction(abc.ABC):
@@ -381,7 +536,6 @@ class Transaction(abc.ABC):
             Its rows.
         """
 
-    @abc.abstractmethod
     async def load(
         self,
         cls: type[T],
@@ -389,17 +543,34 @@ class Transaction(abc.ABC):
         *,
         order_by: Sequence[Any] = (),
         limit: int | None = None,
+        every_column: bool = False,
     ) -> list[T]:
-        """Load matching rows of a mapped class, every column read.
+        """Load matching rows of a mapped class, as a session loads them.
 
-        The instances are detached once the transaction ends: a step runs on
-        one and the engine diffs what it changed, so nothing loads later.
+        The instances are detached once the transaction ends.
 
         Args:
             cls: The mapped class.
             where: The conditions.
             order_by: The order to return them in.
             limit: The most to return.
+            every_column: Read deferred columns too, for a row that is used
+                detached and cannot load one later.
+
+        Returns:
+            The instances.
+        """
+        stmt = select(cls).where(*where).order_by(*order_by).limit(limit)
+        if every_column:
+            stmt = stmt.options(undefer("*"))
+        return await self.load_statement(stmt)
+
+    @abc.abstractmethod
+    async def load_statement(self, statement: Select[Any]) -> list[Any]:
+        """Load the instances an ORM select names.
+
+        Args:
+            statement: The select.
 
         Returns:
             The instances.
@@ -407,64 +578,81 @@ class Transaction(abc.ABC):
 
 
 class _SessionTransaction(Transaction):
+    """A transaction on a SQLAlchemy session."""
+
     def __init__(self, session: AsyncSession) -> None:
+        """Keep the session.
+
+        Args:
+            session: The session.
+        """
         self.session = session
 
     async def execute(self, statement: Executable) -> Rows:
-        return await _on_session(self.session, statement)
+        """Run one statement on the session.
 
-    async def load(
-        self,
-        cls: type[T],
-        where: Sequence[ColumnElement[bool]],
-        *,
-        order_by: Sequence[Any] = (),
-        limit: int | None = None,
-    ) -> list[T]:
-        stmt = select(cls).where(*where).order_by(*order_by).options(undefer("*"))
-        if limit is not None:
-            stmt = stmt.limit(limit)
-        return list((await self.session.execute(stmt)).scalars().all())
+        Args:
+            statement: The statement.
+
+        Returns:
+            Its rows.
+        """
+        return _rows(statement, await self.session.execute(statement))
+
+    async def load_statement(self, statement: Select[Any]) -> list[Any]:
+        """Load the instances an ORM select names, on the session.
+
+        Args:
+            statement: The select.
+
+        Returns:
+            The instances.
+        """
+        return list((await self.session.execute(statement)).unique().scalars())
 
 
 class _DriverTransaction(Transaction):
-    def __init__(self, connection: Connection) -> None:
-        self.connection = connection
+    """A transaction on a ``Database``'s connection, through the bridge's engine."""
+
+    def __init__(self, bound: BoundConnection) -> None:
+        """Keep the SQLAlchemy connection.
+
+        Args:
+            bound: The SQLAlchemy connection over the driver's.
+        """
+        self.bound = bound
 
     async def execute(self, statement: Executable) -> Rows:
-        return await run(self.connection, statement)
+        """Run one statement on the driver's connection.
 
-    async def load(
-        self,
-        cls: type[T],
-        where: Sequence[ColumnElement[bool]],
-        *,
-        order_by: Sequence[Any] = (),
-        limit: int | None = None,
-    ) -> list[T]:
-        mapper = class_mapper(cls)
-        attrs = list(mapper.column_attrs)
-        stmt = (
-            select(*(attr.columns[0] for attr in attrs))
-            .where(*where)
-            .order_by(*order_by)
+        Args:
+            statement: The statement.
+
+        Returns:
+            Its rows.
+        """
+        return await greenlet_spawn(
+            lambda: _rows(statement, self.bound.execute(statement))
         )
-        if limit is not None:
-            stmt = stmt.limit(limit)
-        load_hooks = mapper.class_manager.dispatch.load
-        loaded = []
-        for row in (await self.execute(stmt)).all():
-            # Built as a load builds it, without calling the class's __init__,
-            # and with every value committed, so nothing reads as changed.
-            instance = mapper.class_manager.new_instance()
-            for attr, value in zip(attrs, row, strict=True):
-                set_committed_value(instance, attr.key, value)
-            # The class's load hooks, ``@reconstructor`` among them, run as a
-            # session's load would run them.
-            if load_hooks:
-                load_hooks(instance_state(instance), None)
-            loaded.append(instance)
-        return loaded
+
+    async def load_statement(self, statement: Select[Any]) -> list[Any]:
+        """Load the instances an ORM select names, with a session on the bridge.
+
+        Eager loads run their own statements on the same connection, and the
+        instances are detached when the session closes, as a session's are.
+
+        Args:
+            statement: The select.
+
+        Returns:
+            The instances.
+        """
+
+        def load() -> list[Any]:
+            with Session(self.bound) as session:
+                return list(session.execute(statement).unique().scalars())
+
+        return await greenlet_spawn(load)
 
 
 class Store(abc.ABC):
@@ -490,7 +678,7 @@ class Store(abc.ABC):
 class SessionStore(Store):
     """Transactions on a SQLAlchemy session factory's sessions."""
 
-    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+    def __init__(self, sessions: Callable[[], AsyncSession]) -> None:
         """Keep the factory.
 
         Args:
@@ -538,7 +726,8 @@ class DriverStore(Store):
             The transaction.
         """
         async with self.database.transaction() as connection:
-            yield _DriverTransaction(connection)
+            with _bound(connection) as bound:
+                yield _DriverTransaction(bound)
 
     def writing(self) -> contextlib.AbstractAsyncContextManager[Transaction]:
         """Open one of the database's transactions.
@@ -553,11 +742,12 @@ def store_for(database: Database | async_sessionmaker[AsyncSession]) -> Store:
     """Return where the engine runs, for what the application gave it.
 
     Args:
-        database: A SQLAlchemy session factory, or a ``Database``.
+        database: A ``Database``, told apart by its ``transaction`` method, or
+            anything that makes SQLAlchemy ``AsyncSession``s when called.
 
     Returns:
         The store.
     """
-    if isinstance(database, async_sessionmaker):
-        return SessionStore(database)
-    return DriverStore(database)
+    if isinstance(database, Database):
+        return DriverStore(database)
+    return SessionStore(database)

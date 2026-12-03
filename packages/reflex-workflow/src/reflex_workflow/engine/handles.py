@@ -106,9 +106,11 @@ def _unique_violation(error: Exception) -> tuple[bool, str | None]:
     orig = error.orig if isinstance(error, DBAPIError) else error
     if orig is None or getattr(orig, "sqlstate", None) != _UNIQUE_VIOLATION:
         return False, None
-    # psycopg names it on diag; SQLAlchemy's asyncpg adapter chains asyncpg's error.
+    # psycopg names it on diag, asyncpg on the error itself, and SQLAlchemy's
+    # asyncpg adapter chains asyncpg's error.
     return True, (
         getattr(getattr(orig, "diag", None), "constraint_name", None)
+        or getattr(orig, "constraint_name", None)
         or getattr(orig.__cause__, "constraint_name", None)
     )
 

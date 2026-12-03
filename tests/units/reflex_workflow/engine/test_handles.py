@@ -353,3 +353,17 @@ def test_key_must_be_one_unique_column_of_the_row():
     assert _refusal(Onboarding, Seat.team) == (
         f"TypeError: key= must be one column of Onboarding, not {Seat.team!r}."
     )
+
+
+class UniqueViolation(Exception):
+    """A unique violation the way asyncpg raises it, naming its constraint itself."""
+
+    sqlstate = "23505"
+    constraint_name = "uq_handles_onboarding_seat"
+
+
+def test_a_drivers_own_unique_violation_names_its_constraint():
+    assert handles._unique_violation(UniqueViolation()) == (
+        True,
+        "uq_handles_onboarding_seat",
+    )

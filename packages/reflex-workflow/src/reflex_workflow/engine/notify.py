@@ -10,11 +10,16 @@ from collections.abc import AsyncIterator, Callable, Collection
 from typing import NamedTuple, TypeAlias
 
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+)
 from sqlalchemy.pool import QueuePool
 
 from reflex_workflow.engine import database
-from reflex_workflow.engine.database import Connection, Listening, Transaction
+from reflex_workflow.engine.database import Connection, Database, Listening, Transaction
 from reflex_workflow.engine.runtime import Runtime
 
 logger = logging.getLogger(__name__)
@@ -29,7 +34,7 @@ MAX_RECONNECT = datetime.timedelta(seconds=30)
 
 
 async def announce(
-    connection: AsyncSession | Connection | Transaction, table: str
+    connection: AsyncSession | AsyncConnection | Connection | Transaction, table: str
 ) -> None:
     """Say that a table has work ready, when this transaction commits.
 
@@ -37,8 +42,8 @@ async def announce(
     rolls back, so a run that was never written is never announced.
 
     Args:
-        connection: The transaction doing the writing: a SQLAlchemy session, or
-            a ``Database``'s connection.
+        connection: The transaction doing the writing: a SQLAlchemy session or
+            connection, or a ``Database``'s connection.
         table: The table that now has work.
     """
     await database.execute(connection, select(func.pg_notify(CHANNEL, table)))
@@ -167,7 +172,8 @@ def can_spare_a_connection(sessions: async_sessionmaker[AsyncSession]) -> bool:
     Returns:
         Whether the pool has room for the listener and the work beside it.
     """
-    bind = sessions.kw.get("bind")
+    # A scoped session's registry has no settings of its own to read.
+    bind = getattr(sessions, "kw", {}).get("bind")
     pool = getattr(getattr(bind, "sync_engine", None), "pool", None)
     if not isinstance(pool, QueuePool):
         return True
@@ -202,18 +208,17 @@ async def wake_on_notify(
     ear: Ear
     if listen_engine is not None:
         ear = session_ear(async_sessionmaker(listen_engine, expire_on_commit=False))
-    elif isinstance(runtime.database, async_sessionmaker):
-        if not can_spare_a_connection(runtime.database):
-            logger.info(
-                "reflex_workflow's connection pool has no room to listen; "
-                "workers will poll"
-            )
-            return
-        ear = session_ear(runtime.database)
     elif isinstance(runtime.database, Listening):
         ear = database_ear(runtime.database)
-    else:
+    elif isinstance(runtime.database, Database):
         logger.info("reflex_workflow's database has no listen(); workers will poll")
+        return
+    elif can_spare_a_connection(runtime.database):
+        ear = session_ear(runtime.database)
+    else:
+        logger.info(
+            "reflex_workflow's connection pool has no room to listen; workers will poll"
+        )
         return
     wanted = frozenset(tables)
     # Backing off before reconnecting, rather than waiting on a condition: what
