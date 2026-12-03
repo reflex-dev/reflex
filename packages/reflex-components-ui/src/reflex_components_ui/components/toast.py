@@ -11,6 +11,7 @@ it from any event handler.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 import math
 from collections.abc import Iterator, Sequence
@@ -66,6 +67,11 @@ _TOASTER = Var(
     _js_expr=f"refs[{json.dumps('__ui_sdk_toast')}]",
     _var_data=VarData(imports={f"$/{Dirs.REFS_PATH}": [ImportVar(tag="refs")]}),
 )
+
+# Where the app is wrapped in the region an app places, and below it in the
+# one a toast asks for: both inside the theme of rx.ui, which is at 15.
+PLACED_REGION_PRIORITY = 13
+DEFAULT_REGION_PRIORITY = 12
 
 # The accent of the default toast of each type: the colors of a callout.
 _TYPE_COLORS: dict[str, str] = {
@@ -229,17 +235,113 @@ class ToastRegion(ToastPart):
             props: The props to render (if None, then use get_props).
 
         Returns:
-            The tag.
+            The tag, at the top end of the viewport unless it is given an edge
+            or a place: the bottom end is where ``rx.toast`` shows its toasts.
         """
         tag = super()._render(props)
-        if self.align is not None:
-            # A variant of the style table, so not rendered by it.
-            tag = tag.add_props(align=self.align)
+        if self.side is None:
+            tag = tag.add_props(side="top")
+        # A variant of the style table, so not rendered by it.
+        tag = tag.add_props(align="end" if self.align is None else self.align)
         if self._template is None:
             return tag
         return tag.add_props(
             children=Var(f"((toast) => ({element(self._template)!s}))")
         )
+
+
+class AppToastRegion(Fragment):
+    """The region of the app's toasts, which wraps every page.
+
+    UI SDK keeps one queue of toasts, so an app has one region, mounted
+    above its pages: a toast shown from any page, or from a backend handler,
+    shows on the page the browser is at.
+    """
+
+
+class DefaultToastRegion(AppToastRegion):
+    """The region a toast asks for, which gives way to one the app places."""
+
+    _app_wrap_yields_to: ClassVar[tuple[int, str] | None] = (
+        PLACED_REGION_PRIORITY,
+        "Fragment",
+    )
+
+
+@functools.cache
+def _default_region() -> VarData:
+    """Ask for the region of the app, as a toast does.
+
+    Returns:
+        The var data that wraps the app in the region, made once: the
+        region needs the plugin of rx.ui, which an app configures first.
+    """
+    return VarData(
+        app_wraps=[
+            (DEFAULT_REGION_PRIORITY, DefaultToastRegion.create(ToastRegion.create()))
+        ]
+    )
+
+
+class ToastRegionPlacement(Fragment):
+    """Where a page places the region of the app's toasts: it renders nothing there."""
+
+    def _post_init(self, *args, **kwargs):
+        """Initialize the placement, which holds the region of the app.
+
+        Args:
+            *args: Args to initialize the component.
+            **kwargs: Kwargs to initialize the component.
+        """
+        self._region: Component | None = None
+        super()._post_init(*args, **kwargs)
+
+    def _get_vars(
+        self, include_children: bool = False, ignore_ids: set[int] | None = None
+    ) -> Iterator[Var]:
+        """Walk all Vars used in the placement: the one that wraps the app in the region.
+
+        Args:
+            include_children: Whether to include Vars from children.
+            ignore_ids: The ids to ignore.
+
+        Yields:
+            Each var referenced by the component.
+        """
+        yield from super()._get_vars(include_children, ignore_ids)
+        if self._region is not None:
+            yield Var(
+                "",
+                _var_data=VarData(app_wraps=[(PLACED_REGION_PRIORITY, self._region)]),
+            )
+
+
+class PlacedToastRegion(ToastRegion):
+    """Places and configures the region of the app's toasts.
+
+    UI SDK keeps one queue of toasts, so the app has one region, which wraps
+    every page: it is given the props and children given here, wherever the
+    page places it. A page that places none shows its toasts in a region at
+    the top end of the viewport.
+    """
+
+    @classmethod
+    def create(cls, *children: Any, **props: Any) -> Component:
+        """Place the region of the app's toasts.
+
+        Args:
+            *children: What each toast renders, or one function that takes
+                the toast's data and returns it.
+            **props: The properties of the region.
+
+        Returns:
+            The placement, which renders nothing where it is.
+        """
+        placement = ToastRegionPlacement.create()
+        placement._region = AppToastRegion.create(  # pyright: ignore[reportAttributeAccessIssue]
+            ToastRegion.create(*children, **props)
+        )
+        return placement
 
 
 class ToastItem(ToastPart):
@@ -566,7 +668,9 @@ def _call(method: str | None, *args: Var) -> EventSpec:
         Var(
             f"{function!s}({', '.join(str(arg) for arg in args)})",
             _var_data=VarData.merge(
-                _TOASTER._get_all_var_data(), *(arg._get_all_var_data() for arg in args)
+                _TOASTER._get_all_var_data(),
+                _default_region(),
+                *(arg._get_all_var_data() for arg in args),
             ),
         )
     )
@@ -689,7 +793,7 @@ class Toast(ComponentNamespace):
     loading = staticmethod(loading)
     update = staticmethod(update)
     dismiss = staticmethod(dismiss)
-    root = region = staticmethod(ToastRegion.create)
+    root = region = staticmethod(PlacedToastRegion.create)
     item = staticmethod(ToastItem.create)
     title = staticmethod(ToastTitle.create)
     description = staticmethod(ToastDescription.create)

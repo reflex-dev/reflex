@@ -3597,3 +3597,36 @@ def test_refs_imported_from_state_and_refs_compile_as_one_import(
         REACT_JSX_MEMO,
         'import {refs,useRegisteredRef} from "$/utils/refs"',
     ]
+
+
+class _StandIn(rx.Fragment):
+    """An app wrap that stands in for the wrap at (7, "Fragment")."""
+
+    _app_wrap_yields_to = (7, "Fragment")
+
+
+@pytest.mark.usefixtures("clean_registration_context")
+def test_app_wrap_gives_way_to_the_wrap_it_stands_in_for(mocker: MockerFixture):
+    """A wrap is left out where the app has the wrap it stands in for, and kept otherwise."""
+    mocker.patch(
+        "reflex_base.config._get_config", return_value=rx.Config(app_name="testing")
+    )
+    app = rx.App(enable_state=False)
+    stand_in = _StandIn.create()
+    page = rx.el.div(
+        Var("", _var_data=VarData(app_wraps=[(6, stand_in)])),
+    )
+
+    def keys(page: Component) -> list[tuple[int, str]]:
+        wraps = compiler._resolve_app_wrap_components(
+            app, collect_subtree_app_wraps(page)
+        )
+        return sorted(
+            key for key, wrap in wraps.items() if wrap is stand_in or key[0] == 7
+        )
+
+    assert keys(page) == [(6, "Fragment")]
+    placed = rx.el.div(
+        page, Var("", _var_data=VarData(app_wraps=[(7, rx.Fragment.create())]))
+    )
+    assert keys(placed) == [(7, "Fragment")]

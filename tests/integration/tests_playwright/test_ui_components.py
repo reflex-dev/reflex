@@ -1075,6 +1075,10 @@ def UIComponentsApp(radix: bool = False):
                 id="order",
             ),
             rx.el.span(NavigationState.changes.join(", "), id="nav-changes"),
+            # A toast on a page that places no region: the app's shows it.
+            rx.el.button(
+                "Notify", id="nav-notify", on_click=rx.ui.toast("Order placed")
+            ),
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
@@ -3948,3 +3952,18 @@ def test_dates_and_times_follow_the_theme(ui_app: AppHarness, page: Page):
             "shadow": "none",
         },
     ]
+
+
+def test_toast_shows_without_a_region_on_its_page(ui_app: AppHarness, page: Page):
+    """A toast shows in the app's region, on a page that places none, after navigating."""
+    _goto_feedback(ui_app, page)
+    _goto_navigation(ui_app, page)
+    page.locator("#nav-notify").click()
+    toasts = page.locator("[data-slot=toast]")
+    expect(toasts).to_have_count(1)
+    expect(toasts.locator("[data-slot=toast-title]")).to_have_text("Order placed")
+    # One region for the app, at the top end: rx.toast's is at the bottom end.
+    region = page.locator("[data-slot=toast-region]")
+    expect(region).to_have_count(1)
+    expect(region).to_have_attribute("data-side", "top")
+    expect(region).to_have_attribute("data-align", "end")
