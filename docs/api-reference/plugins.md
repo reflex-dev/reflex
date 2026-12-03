@@ -189,10 +189,10 @@ config = rx.Config(
 With the plugin disabled:
 
 - `rx.upload` and `rx.get_upload_url` raise a `ConfigError` where the app calls them. For `rx.upload`, the message is: `rx.upload needs the upload endpoint, /_upload, but UploadPlugin is in disable_plugins. Remove the rx.upload call, or remove UploadPlugin from disable_plugins.`
-- `rx.upload_files` on a component of your own does not raise. Each upload fails with the same message.
+- `rx.upload_files` on a component of your own does not raise. Each upload fails with the 404 rejection: `The server rejected the upload (404): Not Found` in development, `The server rejected the upload.` in production.
 - `rx.get_upload_dir()` still returns the directory.
 
-After you remove uploads from an app, run `reflex run`, `reflex compile` or `reflex export` once, so that the backend stops serving `/_upload`. `reflex export --backend-only` does not compile, so it keeps the previous setting.
+After you remove uploads from an app, run `reflex run`, `reflex compile` or `reflex export` once to update the setting. The backend stops serving `/_upload` on its next start; a backend already running keeps it until restarted. `reflex export --backend-only` does not compile, so it keeps the previous setting.
 
 ## Plugin Management
 
