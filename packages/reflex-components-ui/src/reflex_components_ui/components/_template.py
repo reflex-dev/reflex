@@ -23,6 +23,9 @@ from reflex_components_core.base.bare import Bare
 from reflex_components_ui.components._sdk import SDKPart
 from reflex_components_ui.style import StyleError
 
+# A string of JavaScript, in any of its quotes.
+_STRINGS = re.compile(r"""(["'`])(?:\\.|(?!\1).)*\1""", re.DOTALL)
+
 
 def argument(name: str) -> str:
     """Name an argument of a function UI SDK calls, as the template reads it.
@@ -114,10 +117,15 @@ class TemplatePart(SDKPart):
             )
         )
         template = result if isinstance(result, Component) else Bare.create(result)
-        hooks = " ".join([
-            *template._get_all_hooks_internal(),
-            *template._get_all_hooks(),
-        ])
+        # The code of its hooks, without the strings in it, which read nothing.
+        hooks = _STRINGS.sub(
+            '""',
+            " ".join([
+                *template._get_all_hooks_internal(),
+                *template._get_all_hooks(),
+            ]),
+        )
+
         for name, _ in cls._arguments:
             if re.search(rf"\b{argument(name)}\b", hooks):
                 msg = (

@@ -495,3 +495,23 @@ def test_a_template_may_hold_a_hook_that_names_a_thing_as_its_argument(
             )
         }
     ]
+
+
+def test_a_template_may_name_its_argument_in_a_string(ui_plugin: UIPlugin):
+    """A hook that only says the argument's name in a string does not read the cell.
+
+    Neither the word ``cell`` nor the argument's name in JavaScript, inside
+    a string a handler is given, is a read of it.
+    """
+    weeks = [
+        rx.ui.calendar.weeks(
+            lambda cell, word=word: rx.ui.calendar.day(
+                value=cell.date, on_mount=CalendarState.show(word)
+            )
+        )
+        for word in ("cell", "rx_tpl_cell")
+    ]
+    assert [part.render()["name"] for part in weeks] == [
+        "UISDKCalendarWeeks",
+        "UISDKCalendarWeeks",
+    ]
