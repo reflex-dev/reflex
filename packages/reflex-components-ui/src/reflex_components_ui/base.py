@@ -315,10 +315,12 @@ class UIComponent(Component):
     _own_radius: ClassVar[bool] = True
 
     # A value the element is controlled by, which a change it reports asks
-    # to change: the field, and the props of the value and of the callback
-    # as rendered. Bound to state, the element is shown the value it last
-    # reported until the state sends one back: see `scoped-id.js`.
-    _controlled: ClassVar[tuple[str, str, str] | None] = None
+    # to change: the field, the props of the value and of the callback as
+    # rendered, and the event trigger of the change. Bound to state and given
+    # a handler of its change, the element is shown the value it last
+    # reported until the state sends one back: see `scoped-id.js`. Without a
+    # handler, it shows the state's value alone.
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = None
 
     # The kind of native control the element is to UI SDK's agent bridge,
     # which sees only the components UI SDK gives a behaviour: with the
@@ -527,6 +529,9 @@ class UIComponent(Component):
         # The merged styles the emitted source was made from.
         self._emitted_for: Merged | None = None
         super()._post_init(*args, **kwargs)
+        # The events the app gave handlers of, before a subclass takes one
+        # to call from a callback of its own.
+        self._given_triggers = frozenset(self.event_triggers)
         self._as: Var | None = None
         if "as_" in fields:
             self._set_tag()
@@ -859,10 +864,11 @@ class UIComponent(Component):
 
         Returns:
             The props of the value and of the callback that reports a change
-            of it, or None when the element is given no value of the state.
+            of it, or None when the element is given no value of the state,
+            or no handler of its change.
         """
         controlled = self._controlled
-        if controlled is None:
+        if controlled is None or controlled[3] not in self._given_triggers:
             return None
         value = getattr(self, controlled[0], None)
         if not isinstance(value, Var) or value._get_all_var_data() is None:

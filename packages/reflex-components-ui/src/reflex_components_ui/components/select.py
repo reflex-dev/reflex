@@ -87,10 +87,11 @@ class SelectRoot(PopupRootPart):
     """Displays a list of options for the user to pick from, triggered by a button."""
 
     # The value: what an app binds most, and the open state a select keeps.
-    _controlled: ClassVar[tuple[str, str, str] | None] = (
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
         "value",
         "value",
         "onValueChange",
+        "on_change",
     )
 
     # A form finds the name this submits under, for a handler that types it.

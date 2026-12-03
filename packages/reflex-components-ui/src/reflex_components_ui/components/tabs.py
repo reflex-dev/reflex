@@ -29,10 +29,11 @@ _LIBRARY = entry("tabs")
 class TabsRoot(SDKPart):
     """Set of content sections to be displayed one at a time."""
 
-    _controlled: ClassVar[tuple[str, str, str] | None] = (
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
         "value",
         "value",
         "onValueChange",
+        "on_change",
     )
 
     library = _LIBRARY

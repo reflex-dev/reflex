@@ -76,35 +76,35 @@ function radios(root) {
 const checked = (name) =>
   definePrimitive({
     name,
-  state: () => ({ checked: false }),
-  controlled: ["checked"],
-  api: (context) => ({
-    /** Read whether the checkbox is checked, as the page shows it. */
-    read() {
-      const el = input(context.element("root"));
-      if (el) context.store.set({ checked: el.checked });
-    },
-    /**
-     * Check or uncheck the checkbox.
-     *
-     * @param {boolean} checked Whether it is to be checked.
-     */
-    setChecked(checked) {
-      const el = input(context.element("root"));
-      if (el && el.checked !== Boolean(checked)) press(el);
-    },
-  }),
-  agent: { actions: ["setChecked"] },
-  slots: (slot) => ({
-    root: slot({
-      bind: (el, part) => {
-        const read = () => part.api.read();
-        read();
-        el.addEventListener("change", read);
-        return () => el.removeEventListener("change", read);
+    state: () => ({ checked: false }),
+    controlled: ["checked"],
+    api: (context) => ({
+      /** Read whether the checkbox is checked, as the page shows it. */
+      read() {
+        const el = input(context.element("root"));
+        if (el) context.store.set({ checked: el.checked });
+      },
+      /**
+       * Check or uncheck the checkbox.
+       *
+       * @param {boolean} checked Whether it is to be checked.
+       */
+      setChecked(checked) {
+        const el = input(context.element("root"));
+        if (el && el.checked !== Boolean(checked)) press(el);
       },
     }),
-  }),
+    agent: { actions: ["setChecked"] },
+    slots: (slot) => ({
+      root: slot({
+        bind: (el, part) => {
+          const read = () => part.api.read();
+          read();
+          el.addEventListener("change", read);
+          return () => el.removeEventListener("change", read);
+        },
+      }),
+    }),
   });
 
 /**
@@ -117,52 +117,52 @@ const checked = (name) =>
 const choice = (name) =>
   definePrimitive({
     name,
-  state: () => ({ value: /** @type {string | undefined} */ (undefined) }),
-  controlled: ["value"],
-  api: (context) => ({
-    /** Read the value of the checked radio button, as the page shows it. */
-    read() {
-      const checked = radios(context.element("root")).find(
-        (radio) => radio.el.checked,
-      );
-      context.store.set({ value: checked?.value });
-    },
-    /** @returns {Array<{ value: string, label: string }>} The choices. */
-    items() {
-      return radios(context.element("root")).map(({ value, label }) => ({
-        value,
-        label,
-      }));
-    },
-    /**
-     * Check the radio button of a value, or of a label.
-     *
-     * @param {string} value The value, or the text of its label.
-     */
-    setValue(value) {
-      const wanted = String(value);
-      const choices = radios(context.element("root"));
-      const radio =
-        choices.find((choice) => choice.value === wanted) ??
-        choices.find((choice) => choice.label === wanted);
-      if (radio && !radio.el.checked) press(radio.el);
-    },
-  }),
-  agent: {
-    actions: ["setValue"],
-    closed: true,
-    items: (api) => api.items(),
-  },
-  slots: (slot) => ({
-    root: slot({
-      bind: (el, part) => {
-        const read = () => part.api.read();
-        read();
-        el.addEventListener("change", read);
-        return () => el.removeEventListener("change", read);
+    state: () => ({ value: /** @type {string | undefined} */ (undefined) }),
+    controlled: ["value"],
+    api: (context) => ({
+      /** Read the value of the checked radio button, as the page shows it. */
+      read() {
+        const checked = radios(context.element("root")).find(
+          (radio) => radio.el.checked,
+        );
+        context.store.set({ value: checked?.value });
+      },
+      /** @returns {Array<{ value: string, label: string }>} The choices. */
+      items() {
+        return radios(context.element("root")).map(({ value, label }) => ({
+          value,
+          label,
+        }));
+      },
+      /**
+       * Check the radio button of a value, or of a label.
+       *
+       * @param {string} value The value, or the text of its label.
+       */
+      setValue(value) {
+        const wanted = String(value);
+        const choices = radios(context.element("root"));
+        const radio =
+          choices.find((choice) => choice.value === wanted) ??
+          choices.find((choice) => choice.label === wanted);
+        if (radio && !radio.el.checked) press(radio.el);
       },
     }),
-  }),
+    agent: {
+      actions: ["setValue"],
+      closed: true,
+      items: (api) => api.items(),
+    },
+    slots: (slot) => ({
+      root: slot({
+        bind: (el, part) => {
+          const read = () => part.api.read();
+          read();
+          el.addEventListener("change", read);
+          return () => el.removeEventListener("change", read);
+        },
+      }),
+    }),
   });
 
 /**
