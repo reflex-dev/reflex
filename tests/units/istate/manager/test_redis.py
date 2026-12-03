@@ -111,6 +111,8 @@ async def test_reacquiring_lock_refreshes_retained_states(
     async with manager.modify_state(second_token) as current:
         assert current is root
         assert current.substates[TreeFirst.get_name()] is first
+        assert first.parent_state is root
+        assert current.substates[TreeSecond.get_name()].parent_state is root
         assert first.first_value == 2
         first.first_value += 1
 

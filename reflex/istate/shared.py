@@ -258,6 +258,10 @@ class SharedStateBaseInternal(State):
         active_state = self._get_state_from_cache(type(self))
         if active_state._linked_to == token:
             return active_state
+        # Validate the new token before changing the current link.
+        if "_" in token:
+            msg = f"Invalid token {token} for linking state {self.get_full_name()}, cannot use underscore (_) in the token name."
+            raise ReflexRuntimeError(msg)
         if is_client_token(token):
             # A link to a client token reaches that client's own state. Check
             # before the earlier link changes, so a rejected link keeps it.
@@ -267,11 +271,6 @@ class SharedStateBaseInternal(State):
             active_state._linked_from.discard(
                 active_state.rx_router_session.client_token
             )
-        # TODO: Change StateManager to accept token + class instead of combining them in a string.
-        if "_" in token:
-            msg = f"Invalid token {token} for linking state {self.get_full_name()}, cannot use underscore (_) in the token name."
-            raise ReflexRuntimeError(msg)
-
         # Associate substate with the given link token.
         state_name = active_state.get_full_name()
         if active_state._reflex_internal_links is None:

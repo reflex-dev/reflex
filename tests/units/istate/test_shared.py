@@ -13,6 +13,7 @@ from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionToken
+from reflex_base.utils.exceptions import ReflexRuntimeError
 
 import reflex as rx
 from reflex.istate.data import RouterData, SessionData
@@ -250,6 +251,7 @@ async def test_relink_to_an_already_locked_token(
     context_token = EventContext.set(mock_root_event_context)
     try:
         async with state_manager.modify_state_with_links(private_token) as root:
+            assert isinstance(root, State)
             root.rx_router_session = SessionData(client_token=private_token.ident)
             private = await root.get_state(SwitchingState)
             first = await private._link_to(first_token.ident)
@@ -267,6 +269,18 @@ async def test_relink_to_an_already_locked_token(
             assert await first._link_to(second_token.ident) is second
             assert await first._link_to(first_token.ident) is first
             assert await root.get_state(SwitchingState) is first
+
+            with pytest.raises(ReflexRuntimeError) as invalid_link:
+                await first._link_to("bad_token")
+            assert str(invalid_link.value) == (
+                f"Invalid token bad_token for linking state {SwitchingState.get_full_name()}, "
+                "cannot use underscore (_) in the token name."
+            )
+            assert root._reflex_internal_links == {
+                SwitchingState.get_full_name(): first_token.ident
+            }
+            assert await root.get_state(SwitchingState) is first
+            assert first._linked_from == {private_token.ident}
 
         assert await root.get_state(SwitchingState) is private
         if isinstance(state_manager, StateManagerRedis):
