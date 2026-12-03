@@ -230,6 +230,9 @@ class UIPlugin(Plugin):
                 class_name=self.theme.appearance
             )
 
+    # The enter hook checks and marks components, and replaces none.
+    _compiler_can_replace_enter_component = False
+
     def enter_component(
         self,
         comp: BaseComponent,
@@ -239,20 +242,66 @@ class UIPlugin(Plugin):
         compile_context: Any,
         in_prop_tree: bool = False,
     ) -> None:
-        """Check that the app places its region of toasts one way.
+        """Check the region of toasts, and make the buttons of a form submit it.
 
         Args:
             comp: The component being compiled.
             page_context: The page being compiled.
             compile_context: The compile the page is part of.
             in_prop_tree: Whether the component is held in a prop.
+        """
+        self._compiler_bind_enter_component(page_context, compile_context)(
+            comp, in_prop_tree
+        )
+
+    def _compiler_bind_enter_component(
+        self, page_context: PageContext, compile_context: Any
+    ) -> Callable[[BaseComponent, bool], None]:
+        """Bind the hook that checks the region of toasts and marks the buttons of forms.
+
+        Args:
+            page_context: The page being compiled.
+            compile_context: The compile the page is part of.
+
+        Returns:
+            The hook, for one page.
+        """
+        # The button module imports this one.
+        from reflex_components_core.el.elements.forms import Form
+
+        from reflex_components_ui.components.button import mark_form_buttons
+
+        region_type = _toast_region_placement()
+        marked: set[int] = set()
+
+        def enter_component(comp: BaseComponent, in_prop_tree: bool) -> None:
+            """Check a region of toasts, and mark a form's buttons the first time.
+
+            Args:
+                comp: The component the compiler enters.
+                in_prop_tree: Whether it is rendered inside a prop.
+            """
+            if type(comp) is region_type:
+                self._place_toast_region(comp, page_context, compile_context)
+            elif isinstance(comp, Form) and id(comp) not in marked:
+                mark_form_buttons(comp, marked)
+
+        return enter_component
+
+    def _place_toast_region(
+        self, comp: BaseComponent, page_context: PageContext, compile_context: Any
+    ) -> None:
+        """Check that the app places its region of toasts one way.
+
+        Args:
+            comp: The placement of the region.
+            page_context: The page being compiled.
+            compile_context: The compile the page is part of.
 
         Raises:
             StyleError: If the region is placed with other props or children
                 than where it was placed first: the app has one region.
         """
-        if type(comp) is not _toast_region_placement():
-            return
         region = comp._region  # pyright: ignore[reportAttributeAccessIssue]
         placed = self._toast_region
         if placed is None or placed[0] is not compile_context:

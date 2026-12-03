@@ -78,7 +78,7 @@ def test_button_toggles_the_color_mode(
     """A transparent icon button in the flow of the page."""
     component = compiled(rx.ui.color_mode.button())
     assert component.render() == {
-        "name": '"button"',
+        "name": "UISDKButton",
         "props": [
             '"aria-label":"Toggle color mode"',
             "className:sx_7c9bd25a71_c",
@@ -185,7 +185,7 @@ def test_button_that_allows_the_system_mode_opens_a_menu(
         "name": "UISDKMenuTrigger",
         "props": [
             (
-                'render:(jsx("button", ({"aria-label":"Choose color mode",'
+                'render:(jsx(UISDKButton, ({"aria-label":"Choose color mode",'
                 "className:sx_7c9bd25a71_c}), (jsx(Fragment, "
                 '({}), ((resolvedColorMode?.valueOf?.() === "light"?.valueOf?.()) ? '
                 "(jsx(Fragment, ({}), (jsx(LucideSun, ({}))))) : (jsx(Fragment, ({}), "

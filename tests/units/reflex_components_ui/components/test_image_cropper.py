@@ -245,6 +245,9 @@ def test_crop_image_hands_the_image_to_a_handler(ui_plugin: UIPlugin):
         if "ui-sdk" in module
     } == {
         "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
+        "@ui-sdk/react@0.1.0-beta.17/button": [
+            ImportVar(tag="Button", alias="UISDKButton")
+        ],
         IMAGE: [ImportVar(tag="cropImage", alias="UISDKcropImage")],
     }
     assert button._get_all_imports()["$/utils/refs"] == [ImportVar(tag="refs")]

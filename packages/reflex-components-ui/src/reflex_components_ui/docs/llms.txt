@@ -32,8 +32,8 @@ into `.claude/skills/rx-ui`.
   gets the arguments the page lists under "Handler receives", or fewer. The
   event that reports a new value is named after the `rx` component each one
   mirrors, so the name differs between components:
-  - `on_change`: `rx.ui.checkbox`, `rx.ui.context_menu`, `rx.ui.radio_group`, `rx.ui.segmented_control`, `rx.ui.select`, `rx.ui.slider`, `rx.ui.switch`, `rx.ui.tabs`, `rx.ui.text_area`, `rx.ui.text_field`, `rx.ui.toolbar`, `rx.ui.trigger_menu`.
-  - `on_value_change`: `rx.ui.accordion`, `rx.ui.autocomplete`, `rx.ui.calendar`, `rx.ui.checkbox_cards`, `rx.ui.checkbox_group`, `rx.ui.combobox`, `rx.ui.command`, `rx.ui.date_input`, `rx.ui.date_picker`, `rx.ui.listbox`, `rx.ui.menubar`, `rx.ui.navigation_menu`, `rx.ui.preferences`, `rx.ui.radio_cards`, `rx.ui.time_input`, `rx.ui.tree`, `rx.ui.waterfall`.
+  - `on_change`: `rx.ui.checkbox`, `rx.ui.color_picker`, `rx.ui.context_menu`, `rx.ui.radio_group`, `rx.ui.segmented_control`, `rx.ui.select`, `rx.ui.slider`, `rx.ui.switch`, `rx.ui.tabs`, `rx.ui.text_area`, `rx.ui.text_field`, `rx.ui.toolbar`, `rx.ui.trigger_menu`.
+  - `on_value_change`: `rx.ui.accordion`, `rx.ui.autocomplete`, `rx.ui.calendar`, `rx.ui.checkbox_cards`, `rx.ui.checkbox_group`, `rx.ui.color_picker`, `rx.ui.combobox`, `rx.ui.command`, `rx.ui.date_input`, `rx.ui.date_picker`, `rx.ui.file_input`, `rx.ui.number_input`, `rx.ui.otp_input`, `rx.ui.password_input`, `rx.ui.listbox`, `rx.ui.menubar`, `rx.ui.navigation_menu`, `rx.ui.preferences`, `rx.ui.radio_cards`, `rx.ui.rating`, `rx.ui.text_area`, `rx.ui.toggle_group`, `rx.ui.token_input`, `rx.ui.time_input`, `rx.ui.tree`, `rx.ui.waterfall`.
   - `on_checked_change`: `rx.ui.menubar`, `rx.ui.tree`.
 - **Details of a change.** Where "Handler receives" ends in `ChangeDetails`,
   the handler may take it as a second argument,
@@ -84,6 +84,7 @@ into `.claude/skills/rx-ui`.
 - [rx.ui.checkbox_group](./components/checkbox_group.md): Root element for a CheckboxGroup component. `rx.ui.checkbox_group.root` and 1 part.
 - [rx.ui.collapsible](./components/collapsible.md): Shows and hides one panel, keeping what it holds. `rx.ui.collapsible` and 3 parts.
 - [rx.ui.color_mode](./components/color_mode.md): Displays the current color mode as an icon. `rx.ui.color_mode.icon` and 2 parts.
+- [rx.ui.color_picker](./components/color_picker.md): Choose a color, by dragging across an area and along sliders, typing it or picking a preset. `rx.ui.color_picker` and 12 parts.
 - [rx.ui.combobox](./components/combobox.md): Search a list of options and choose one, or several with ``multiple``. `rx.ui.combobox` and 26 parts.
 - [rx.ui.command](./components/command.md): A search field over an always-open list of commands, in a panel. `rx.ui.command` and 13 parts.
 - [rx.ui.data_list](./components/data_list.md): Root element for a DataList component. `rx.ui.data_list.root` and 3 parts.
@@ -93,11 +94,17 @@ into `.claude/skills/rx-ui`.
 - [rx.ui.dialog](./components/dialog.md): Root component for Dialog. `rx.ui.dialog` and 6 parts.
 - [rx.ui.dropdown_menu](./components/dropdown_menu.md): The Dropdown Menu Root Component. `rx.ui.dropdown_menu.root` and 9 parts.
 - [rx.ui.drawer](./components/drawer.md): The Root component of a Drawer, contains all parts of a drawer. `rx.ui.drawer` and 9 parts.
+- [rx.ui.file_input](./components/file_input.md): Holds the files someone chooses, drops or pastes, and the rules they are checked by. `rx.ui.file_input` and 6 parts.
 - [rx.ui.form](./components/form.md): A form: a ``form`` element that hands the values of its controls to a handler. `rx.ui.form` and 7 parts.
 - [rx.ui.hover_card](./components/hover_card.md): For sighted users to preview content available behind a link. `rx.ui.hover_card` and 3 parts.
 - [rx.ui.icon_button](./components/icon_button.md): A button designed specifically for usage with a single icon. `rx.ui.icon_button`.
 - [rx.ui.image_cropper](./components/image_cropper.md): The cropper: holds the crop and the image's ``src``, and groups its parts. `rx.ui.image_cropper` and 9 parts.
 - [rx.ui.inset](./components/inset.md): Applies a negative margin to allow content to bleed into the surrounding container. `rx.ui.inset`.
+- [rx.ui.label](./components/label.md): Names a control, and moves focus to it, checks it or clicks it on a press. `rx.ui.label`.
+- [rx.ui.meter](./components/meter.md): A measurement within a known range, such as the storage used of a quota. `rx.ui.meter` and 5 parts.
+- [rx.ui.number_input](./components/number_input.md): Holds a number, which its parts show, type and step. `rx.ui.number_input` and 7 parts.
+- [rx.ui.otp_input](./components/otp_input.md): Holds a one-time code, which its slots show a character each of. `rx.ui.otp_input` and 4 parts.
+- [rx.ui.password_input](./components/password_input.md): The box of a password field, which holds its value and whether it shows. `rx.ui.password_input` and 3 parts.
 - [rx.ui.listbox](./components/listbox.md): An always-visible list to choose one option from, or several with ``multiple``. `rx.ui.listbox` and 7 parts.
 - [rx.ui.menubar](./components/menubar.md): A row of menus with one tab stop, which sizes their triggers. `rx.ui.menubar` and 17 parts.
 - [rx.ui.navigation_menu](./components/navigation_menu.md): The navigation. Name it with aria_label. `rx.ui.navigation_menu` and 9 parts.
@@ -107,6 +114,7 @@ into `.claude/skills/rx-ui`.
 - [rx.ui.progress](./components/progress.md): A progress bar component. `rx.ui.progress`.
 - [rx.ui.radio_cards](./components/radio_cards.md): Root element for RadioCards component. `rx.ui.radio_cards.root` and 1 part.
 - [rx.ui.radio_group](./components/radio_group.md): A set of interactive radio buttons where only one can be selected at a time. `rx.ui.radio_group` and 2 parts.
+- [rx.ui.rating](./components/rating.md): A score out of a number of stars, which a press or the arrow keys pick. `rx.ui.rating` and 2 parts.
 - [rx.ui.resizable](./components/resizable.md): The group: lays its panels out along its orientation. `rx.ui.resizable` and 3 parts.
 - [rx.ui.scroll_area](./components/scroll_area.md): Custom styled, cross-browser scrollable area using native functionality. `rx.ui.scroll_area`.
 - [rx.ui.segmented_control](./components/segmented_control.md): Root element for a SegmentedControl component. `rx.ui.segmented_control.root` and 1 part.
@@ -122,6 +130,9 @@ into `.claude/skills/rx-ui`.
 - [rx.ui.text_area](./components/text_area.md): The input part of a TextArea, may be used by itself. `rx.ui.text_area`.
 - [rx.ui.text_field](./components/text_field.md): Captures user input with an optional slot for buttons and icons. `rx.ui.text_field` and 1 part.
 - [rx.ui.theme_panel](./components/theme_panel.md): Visual editor for creating and editing themes. `rx.ui.theme_panel`.
+- [rx.ui.toggle](./components/toggle.md): A button that stays pressed until it is pressed again. `rx.ui.toggle` and 2 parts.
+- [rx.ui.toggle_group](./components/toggle_group.md): Toggles that share a value, one tab stop and the arrow keys between them. `rx.ui.toggle_group` and 2 parts.
+- [rx.ui.token_input](./components/token_input.md): Holds the text and the tokens. It renders no element: its editor is the box. `rx.ui.token_input` and 4 parts.
 - [rx.ui.time_input](./components/time_input.md): A time of day typed one part at a time, on the clock of the locale. `rx.ui.time_input` and 2 parts.
 - [rx.ui.timeline](./components/timeline.md): A list of dated events, with one tab stop and the arrow keys between them. `rx.ui.timeline.root` and 6 parts.
 - [rx.ui.toast](./components/toast.md): Places and configures the region of the app's toasts. `rx.ui.toast.root` and 6 parts.

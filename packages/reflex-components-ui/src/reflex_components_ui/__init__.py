@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from reflex_base.utils import lazy_loader
 
-_SUBMODULES: set[str] = {"tokens"}
+_SUBMODULES: set[str] = {"color", "tokens"}
 
 _SUBMOD_ATTRS: lazy_loader.SubmodAttrsType = {
     "agent": ["Agent"],
@@ -27,6 +27,7 @@ _SUBMOD_ATTRS: lazy_loader.SubmodAttrsType = {
     "components.checkbox_group": ["checkbox_group"],
     "components.collapsible": ["collapsible"],
     "components.color_mode": ["color_mode"],
+    "components.color_picker": ["color_picker"],
     "components.combobox": ["combobox"],
     "components.command": ["command"],
     "components.data_list": ["data_list"],
@@ -36,11 +37,17 @@ _SUBMOD_ATTRS: lazy_loader.SubmodAttrsType = {
     "components.dialog": ["dialog"],
     "components.dropdown_menu": ["dropdown_menu", "menu"],
     "components.drawer": ["drawer"],
+    "components.file_input": ["file_input"],
     "components.form": ["form"],
     "components.hover_card": ["hover_card"],
     "components.icon_button": ["icon_button"],
     "components.image_cropper": ["image_cropper"],
     "components.inset": ["inset"],
+    "components.label": ["label"],
+    "components.meter": ["meter"],
+    "components.number_input": ["number_input"],
+    "components.otp_input": ["otp_input"],
+    "components.password_input": ["password_input"],
     "components.listbox": ["listbox"],
     "components.menubar": ["menubar"],
     "components.navigation_menu": ["navigation_menu"],
@@ -50,6 +57,7 @@ _SUBMOD_ATTRS: lazy_loader.SubmodAttrsType = {
     "components.progress": ["progress"],
     "components.radio_cards": ["radio_cards"],
     "components.radio_group": ["radio", "radio_group"],
+    "components.rating": ["rating"],
     "components.resizable": ["resizable"],
     "components.scroll_area": ["scroll_area"],
     "components.segmented_control": ["segmented_control"],
@@ -65,6 +73,8 @@ _SUBMOD_ATTRS: lazy_loader.SubmodAttrsType = {
     "components.text_area": ["text_area"],
     "components.text_field": ["input", "text_field"],
     "components.theme_panel": ["theme_panel"],
+    "components.toggle": ["toggle", "toggle_group"],
+    "components.token_input": ["token_input"],
     "components.time_input": ["time_input"],
     "components.timeline": ["timeline"],
     "components.toast": ["toast"],

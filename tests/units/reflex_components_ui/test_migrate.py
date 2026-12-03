@@ -724,8 +724,7 @@ def test_reports_follow_the_allowlist():
     assert props == {
         key
         for key in migrate._PROP_NOTES
-        if key[0].startswith(("text", "dialog.", "alert_dialog."))
-        or key == ("segmented_control", "name")
+        if key[0] not in ("scroll_area", "checkbox_group", "checkbox_cards")
     }
 
 

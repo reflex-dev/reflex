@@ -145,7 +145,7 @@ def test_dialog_trigger_keeps_the_styles_of_its_child(
     trigger = compiled(rx.ui.dialog.trigger(rx.ui.button("Open")))
     (button,) = trigger._get_components_in_props()
     assert trigger.render()["props"] == [
-        f'render:(jsx("button", ({{className:{button._emit().classes}}}), "Open"))'
+        f'render:(jsx(UISDKButton, ({{className:{button._emit().classes}}}), "Open"))'
     ]
     assert trigger._get_all_custom_code() == button._get_all_custom_code()
 

@@ -177,6 +177,12 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - pixels, size-responsive-large@800: When the size of rx.avatar grows at a breakpoint from one of the four small sizes to a larger one, Radix Themes keeps the smaller letters the small size has for a fallback of two letters. rx.ui.avatar gives the two letters the size they have in an avatar of the larger size alone.
 - style, `font-size`, `line-height`: When the size of rx.avatar grows at a breakpoint from one of the four small sizes to a larger one, Radix Themes keeps the smaller letters the small size has for a fallback of two letters. rx.ui.avatar gives the two letters the size they have in an avatar of the larger size alone.
 
+### button
+
+- prop `focusable_when_disabled`, `pending_announcement`: UI SDK's button adds them: focusable_when_disabled keeps a disabled button in the order of Tab with aria-disabled, so it can hold the focus and host a tooltip that says why, and pending_announcement is what a screen reader hears while a handler that returns a Promise runs. rx.button has neither.
+- behaviour, `rx.ui`, "is a button with its text in the server render": UI SDK's button says it is disabled with the presence attribute data-disabled="", where rx.button writes data-disabled="true". The styles of rx.ui.button select the attribute, whatever its value.
+- a11y, disabled-true_holds-link: A disabled rx.button rendered as a link stays an active link that navigates. rx.ui.button renders UI SDK's button, which marks a disabled link aria-disabled and keeps it from navigating.
+
 ### checkbox
 
 - behaviour, `rx`, "is checked by a click with JavaScript disabled": rx.checkbox is a button that JavaScript turns into a checkbox: until it has run, a click does nothing. rx.ui.checkbox is a native input, which is checked by a click on it or on its label with or without JavaScript.
@@ -207,6 +213,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 ### color_mode
 
 - a11y, *: rx.color_mode.button is an icon button without a name, which a screen reader announces as "button". rx.ui.color_mode.button names itself "Toggle color mode", or "Choose color mode" when it opens the menu of modes, and takes aria_label to name it otherwise.
+
+### color_mode.button
+
+- prop `focusable_when_disabled`, `pending_announcement`: UI SDK's button adds them: focusable_when_disabled keeps a disabled button in the order of Tab with aria-disabled, so it can hold the focus and host a tooltip that says why, and pending_announcement is what a screen reader hears while a handler that returns a Promise runs. rx.button has neither.
 
 ### color_mode.switch
 
@@ -286,6 +296,11 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - behaviour, `rx`, "the dark appearance of a theme around a hover card reaches it": rx.theme around part of a page does not take an appearance of its own: what is inside follows the color mode of the app, a hover card included. rx.ui.theme does, and a hover card declared inside a dark rx.ui.theme is dark.
 - style, `position`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `max-height`, `max-width`: Radix places a hover card with a wrapper element it moves by a transform, and the card inside it is positioned relatively, with no margins and no bounds of its own. rx.ui.hover_card is placed itself, in the top layer: fixed, where UI SDK puts it beside its trigger, and no larger than the room UI SDK measures. It is drawn on the same pixels.
 - style, `height`: A hover card taller than the page grows past the bottom of the page in rx.hover_card. rx.ui.hover_card is no taller than the room the viewport leaves, and scrolls what it holds.
+
+### icon_button
+
+- prop `focusable_when_disabled`, `pending_announcement`: UI SDK's button adds them: focusable_when_disabled keeps a disabled button in the order of Tab with aria-disabled, so it can hold the focus and host a tooltip that says why, and pending_announcement is what a screen reader hears while a handler that returns a Promise runs. rx.button has neither.
+- behaviour, `rx.ui`, "is a button around an icon in the server render": UI SDK's button says it is disabled with the presence attribute data-disabled="", where rx.icon_button writes data-disabled="true". The styles of rx.ui.icon_button select the attribute, whatever its value.
 
 ### popover
 
@@ -387,6 +402,11 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 ### text.span
 
 - prop `form`, `html_for`: As for rx.ui.text: rx.text.span passes html_for and form on as CSS keys, which the browser ignores; rx.ui.text.span renders them as attributes when it is a label.
+
+### text_area
+
+- prop `auto_resize`, `submit_shortcut`: UI SDK's textarea adds them: auto_resize grows the text area with its text, and submit_shortcut submits on Enter or Cmd/Ctrl+Enter, with a new line on the other. rx.text_area has neither.
+- event `on_submit`, `on_value_change`: UI SDK's textarea adds them: on_submit fires on the submit shortcut with the text, and on_value_change with the new text, as UI SDK's other inputs say a change. rx.text_area has neither.
 
 ### text_field
 

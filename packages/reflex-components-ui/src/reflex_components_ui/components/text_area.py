@@ -1,4 +1,8 @@
-"""A text area: a box around a native textarea."""
+"""A text area: a box around UI SDK's ``Textarea``, a native textarea.
+
+UI SDK grows the textarea with its text when asked, and submits on a
+shortcut key: Enter, or Cmd or Ctrl with Enter.
+"""
 
 from __future__ import annotations
 
@@ -6,14 +10,15 @@ import functools
 from typing import ClassVar, Literal
 
 from reflex_base.components.component import Component, field
-from reflex_base.event import EventHandler, input_event
+from reflex_base.event import EventHandler, input_event, passthrough_event_spec
 from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.el import elements
 
 from reflex_components_ui.base import UIComponent
+from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.components.text_field import DebouncedControl, control_props
-from reflex_components_ui.event import with_native_details
+from reflex_components_ui.event import with_details, with_native_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.text_area import TEXT_AREA, TEXT_AREA_INPUT
 from reflex_components_ui.themes import LiteralAccentColor, LiteralRadius
@@ -22,19 +27,46 @@ LiteralTextAreaSize = Literal["1", "2", "3"]
 LiteralTextAreaResize = Literal["none", "vertical", "horizontal", "both"]
 
 
-class TextAreaInput(UIComponent, elements.Textarea):
-    """The textarea of a text area."""
+class TextareaOptions(UIComponent):
+    """What UI SDK's ``Textarea`` adds to a native textarea."""
+
+    auto_resize: Var[bool] = field(
+        doc="Grow and shrink with the text. Bound it with min_height and max_height; past the maximum, it scrolls."
+    )
+
+    submit_shortcut: Var[Literal["enter", "mod+enter"]] = field(
+        doc='Which keys submit: "enter", with Shift+Enter for a new line, or "mod+enter" (Cmd or Ctrl with Enter), with Enter for a new line. Without it, Enter always starts a new line.'
+    )
+
+    on_submit: EventHandler[passthrough_event_spec(str)] = field(
+        doc="Fired with the value on the submit shortcut, unless an input method is composing. Without it, the shortcut submits the form the text area is in."
+    )
+
+    on_value_change: EventHandler[with_details(passthrough_event_spec(str))] = field(
+        doc="Fired with the new value when the user changes it: typing, a form reset."
+    )
+
+
+class TextAreaInput(SDKPart, TextareaOptions, elements.Textarea):
+    """The textarea of a text area: UI SDK's ``Textarea``."""
+
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "value",
+            "value",
+            "onValueChange",
+            "on_value_change",
+        ),
+    )
 
     # The value, then the details of the change, which a handler may take.
     on_change: EventHandler[with_native_details(input_event)] = field(
         doc="Fired when the value changes."
     )
 
-    _agent_control: ClassVar[str | None] = "textarea"
+    library = entry("textarea")
 
-    _ui_slot: ClassVar[str | None] = "textarea"
-
-    tag = "textarea"
+    tag = "Textarea"
 
     _named_as: ClassVar[str | None] = "text_area"
 
@@ -65,7 +97,7 @@ class TextAreaInput(UIComponent, elements.Textarea):
         super()._post_init(*args, **kwargs)
 
 
-class TextArea(UIComponent, elements.Textarea):
+class TextArea(TextareaOptions, elements.Textarea):
     """The input part of a TextArea, may be used by itself."""
 
     on_change: EventHandler[with_native_details(input_event)] = field(
@@ -157,7 +189,7 @@ class TextArea(UIComponent, elements.Textarea):
             The component.
         """
         wrapper = DebouncedControl.take_props(props)
-        own = control_props(props, elements.Textarea)
+        own = control_props(props, TextAreaInput)
         padding = props.pop("padding", None)
         if padding is not None:
             own["style"] = {"padding": padding}

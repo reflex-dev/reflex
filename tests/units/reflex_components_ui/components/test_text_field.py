@@ -691,7 +691,7 @@ def test_debounced_control_keeps_the_inline_style_of_its_control(
             "className:sx_0a033d6452_c",
             '"data-rx-text-area-input":""',
             "debounceTimeout:300",
-            'element:"textarea"',
+            "element:UISDKTextarea",
             'onChange:((_e) => (addEvents([(ReflexEvent("reflex___state____state.tests___units___reflex_components_ui___components___test_text_field____field_state.set_text", ({ ["text"] : _e?.["target"]?.["value"] }), ({  })))], [_e], ({  }))))',
             f'style:({{ "--v0": ({padding!s}) ?? "initial" }})',
             f"value:{FieldState.text!s}",

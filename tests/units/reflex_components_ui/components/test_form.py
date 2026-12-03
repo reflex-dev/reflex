@@ -448,7 +448,7 @@ def test_form_without_messages(
                         "props": ["className:sx_e203309830_c"],
                         "children": [
                             {
-                                "name": '"textarea"',
+                                "name": "UISDKTextarea",
                                 "props": [
                                     "className:sx_8eecb42f44_c",
                                     '"data-rx-text-area-input":""',
@@ -464,7 +464,7 @@ def test_form_without_messages(
             },
             {"name": '"span"', "props": [], "children": [{"contents": '"x"'}]},
             {
-                "name": '"button"',
+                "name": "UISDKButton",
                 "props": ["className:sx_16addd9092_c", 'type:"submit"'],
                 "children": [{"contents": '"Send"'}],
             },

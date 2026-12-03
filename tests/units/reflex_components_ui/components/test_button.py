@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from reflex_base.components.dynamic import _RENDERING_DYNAMIC_COMPONENT
+from reflex_base.utils.imports import ImportVar
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import Keyframes, StyleError
 from reflex_components_ui.themes import ThemeError
@@ -68,7 +69,7 @@ def test_button_plain(
     """A button is solid, of the second size, and a native button."""
     component = rx.ui.button("Save")
     assert component.render() == {
-        "name": '"button"',
+        "name": "UISDKButton",
         "props": ["className:sx_16addd9092_c"],
         "children": [{"contents": '"Save"'}],
     }
@@ -185,12 +186,12 @@ def test_button_soft_with_a_color_and_a_radius(
         high_contrast=True,
     )
     assert component.render() == {
-        "name": '"button"',
+        "name": "UISDKButton",
         "props": [
             (
                 'className:sx_eb445af6ab_c + " " + reflexUIClasses_e201574881 + " " + '
                 "reflexUIClasses_4c7cd6a7ce"
-            )
+            ),
         ],
         "children": [{"contents": '"Save"'}],
     }
@@ -278,7 +279,7 @@ def test_button_ghost(
     """A ghost button takes back with margins the padding it adds."""
     component = rx.ui.button("Save", variant="ghost", size="3")
     assert component.render() == {
-        "name": '"button"',
+        "name": "UISDKButton",
         "props": ["className:sx_d9250aa972_c"],
         "children": [{"contents": '"Save"'}],
     }
@@ -677,10 +678,9 @@ def test_button_disabled(
     """A disabled button says so in data-disabled, which its styles select on."""
     component = rx.ui.button("Save", disabled=True, type="submit")
     assert component.render() == {
-        "name": '"button"',
+        "name": "UISDKButton",
         "props": [
             "className:sx_16addd9092_c",
-            '"data-disabled":true',
             "disabled:true",
             'type:"submit"',
         ],
@@ -695,8 +695,11 @@ def test_button_loading(
     """A loading button is disabled, and shows a spinner over children that keep their place."""
     component = rx.ui.button("Save", loading=True, size="4")
     assert component.render() == {
-        "name": '"button"',
-        "props": ["className:sx_b0c5b54627_c", '"data-disabled":true', "disabled:true"],
+        "name": "UISDKButton",
+        "props": [
+            "className:sx_b0c5b54627_c",
+            "disabled:true",
+        ],
         "children": [
             {
                 "name": '"span"',
@@ -925,18 +928,12 @@ def test_button_bound_to_state(
     """Loading and disabled bound to state choose the children and the attributes in the browser."""
     component = rx.ui.button("Save", loading=ButtonState.busy, disabled=ButtonState.off)
     assert component.render() == {
-        "name": '"button"',
+        "name": "UISDKButton",
         "props": [
             (
                 'className:sx_ee694bd455_c + " " + '
                 "(sx_ee694bd455_0[reflex___state____state__tests___units___reflex_components_ui___components___test_button____button_state.busy_rx_state_] "
                 '?? "")'
-            ),
-            (
-                '"data-disabled":((reflex___state____state__tests___units___reflex_components_ui___components___test_button____button_state.off_rx_state_ '
-                "|| "
-                "reflex___state____state__tests___units___reflex_components_ui___components___test_button____button_state.busy_rx_state_) "
-                "|| undefined)"
             ),
             (
                 "disabled:(reflex___state____state__tests___units___reflex_components_ui___components___test_button____button_state.off_rx_state_ "
@@ -1053,19 +1050,18 @@ def test_button_bound_to_state(
 def test_button_as_child(
     ui_plugin: UIPlugin,
 ):
-    """With as_child the only child is the element, with the styles of the button."""
+    """With as_child UI SDK renders the only child, a link that stays one, with the styles of the button."""
     component = rx.ui.button(
         rx.el.a("Docs", href="/docs"), as_child=True, disabled=True
     )
     assert component.render() == {
-        "name": "ReactRouterLink",
+        "name": "UISDKButton",
         "props": [
             "className:sx_16addd9092_c",
-            '"data-disabled":true',
             "disabled:true",
-            'to:"/docs"',
+            'render:(jsx(ReactRouterLink, ({to:"/docs"}), "Docs"))',
         ],
-        "children": [{"contents": '"Docs"'}],
+        "children": [],
     }
 
 
@@ -1073,7 +1069,10 @@ def test_button_as_child_literal_var(ui_plugin: UIPlugin):
     """A literal Var for as_child is read as its value, loading or not."""
     child = rx.el.a("Docs", href="/docs")
     expected = rx.ui.button(child, as_child=True, loading=False).render()
-    assert expected["name"] == "ReactRouterLink"
+    assert expected["props"] == [
+        "className:sx_16addd9092_c",
+        'render:(jsx(ReactRouterLink, ({to:"/docs"}), "Docs"))',
+    ]
     assert (
         rx.ui.button(child, as_child=rx.Var.create(True), loading=False).render()
         == expected
@@ -1142,4 +1141,99 @@ def test_button_rendered_from_state_cannot_carry_a_radius(ui_plugin: UIPlugin):
         "rx.ui.button: radius cannot be applied to a component rendered from "
         "state: its code is evaluated in the browser and never reaches the StyleX "
         "compiler. Render the component in a page and show it with rx.cond."
+    )
+
+
+def test_button_takes_the_options_of_ui_sdk(ui_plugin: UIPlugin):
+    """A disabled button can stay focusable, says what it waits for, and keeps a type it is given."""
+    component = rx.ui.button(
+        "Publish",
+        disabled=True,
+        focusable_when_disabled=True,
+        pending_announcement="Saving",
+        type="button",
+        aria_describedby="hint",
+    )
+    assert component.render() == {
+        "name": "UISDKButton",
+        "props": [
+            '"aria-describedby":"hint"',
+            "className:sx_16addd9092_c",
+            "disabled:true",
+            "focusableWhenDisabled:true",
+            'pendingAnnouncement:"Saving"',
+            'type:"button"',
+        ],
+        "children": [{"contents": '"Publish"'}],
+    }
+
+
+def test_button_rendered_by_a_trigger_takes_its_type(ui_plugin: UIPlugin):
+    """A trigger of rx.ui renders the button with UI SDK's type: it is no submit button."""
+    trigger = rx.ui.dialog.trigger(rx.ui.button("Open"))
+    assert trigger.render() == {
+        "name": "UISDKDialogTrigger",
+        "props": ['render:(jsx(UISDKButton, ({className:sx_16addd9092_c}), "Open"))'],
+        "children": [],
+    }
+
+
+def test_button_in_a_radix_trigger_has_no_type_of_its_own(ui_plugin: UIPlugin):
+    """The trigger of rx.popover gives its child its own type: the button has none to override it."""
+    trigger = rx.popover.trigger(rx.ui.button("Open"))
+    assert trigger.render() == {
+        "name": "RadixThemesPopover.Trigger",
+        "props": [],
+        "children": [
+            {
+                "name": "UISDKButton",
+                "props": ["className:sx_16addd9092_c"],
+                "children": [{"contents": '"Open"'}],
+            }
+        ],
+    }
+
+
+def test_button_chosen_in_a_trigger_by_a_condition_has_no_type(ui_plugin: UIPlugin):
+    """A button a trigger renders through rx.cond is no submit button either."""
+    trigger = rx.ui.dialog.trigger(
+        rx.cond(ButtonState.busy, rx.ui.button("Wait"), rx.ui.button("Open"))
+    )
+    assert trigger.render() == {
+        "name": "UISDKDialogTrigger",
+        "props": [
+            (
+                "render:(jsx(Fragment, ({}), (reflex___state____state__tests___"
+                "units___reflex_components_ui___components___test_button____"
+                "button_state.busy_rx_state_ ? (jsx(Fragment, ({}), "
+                '(jsx(UISDKButton, ({className:sx_16addd9092_c}), "Wait")))) : '
+                "(jsx(Fragment, ({}), (jsx(UISDKButton, "
+                '({className:sx_16addd9092_c}), "Open")))))))'
+            )
+        ],
+        "children": [],
+    }
+
+
+def test_button_imports_ui_sdk(ui_plugin: UIPlugin):
+    """A page with a button imports UI SDK's button, pinned, and nothing else of it."""
+    imports = rx.ui.button("Save")._get_all_imports()
+    assert {
+        module: names for module, names in imports.items() if "ui-sdk" in module
+    } == {
+        "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
+        "@ui-sdk/react@0.1.0-beta.17/button": [
+            ImportVar(tag="Button", alias="UISDKButton")
+        ],
+    }
+
+
+def test_button_as_child_bound_to_state_fails(ui_plugin: UIPlugin):
+    """The element is chosen at compile time, so as_child cannot follow the state."""
+    with pytest.raises(StyleError) as raised:
+        rx.ui.button(rx.el.a("Docs"), as_child=ButtonState.busy)  # pyright: ignore[reportArgumentType]
+    assert str(raised.value) == (
+        "rx.ui.button: as_child is bound to state, but the element is chosen at "
+        "compile time. Give it True or False, and choose between two components "
+        "with rx.cond."
     )

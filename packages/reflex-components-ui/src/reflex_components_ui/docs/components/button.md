@@ -34,7 +34,7 @@ def ui_counter():
 
 | Call | Renders | Goes inside |
 | --- | --- | --- |
-| `rx.ui.button` | `<button>` |   |
+| `rx.ui.button` | UI SDK's `Button` `[data-slot="button"]` |   |
 
 ## API Reference
 
@@ -42,8 +42,8 @@ def ui_counter():
 
 Trigger an action or event, such as submitting a form or displaying a dialog.
 
-- Renders: `<button>`.
-- Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → `<button>`.
+- Renders: UI SDK's `Button` `[data-slot="button"]`.
+- Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → UI SDK's `Button` `[data-slot="button"]`.
 - Also takes `as_child`, the global HTML attributes (`title`, `tab_index`, `role`, ...), the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
 
 | Prop | Type | Description |
@@ -64,8 +64,13 @@ Trigger an action or event, such as submitting a form or displaying a dialog.
 | `high_contrast` | `bool` | Whether to render the button with higher contrast color against background |
 | `radius` | `"full" \| "large" \| "medium" \| "none" \| "small"` | Override theme radius for button: "none" \| "small" \| "medium" \| "large" \| "full" |
 | `loading` | `bool` | If set, show an rx.spinner instead of the component children. |
+| `focusable_when_disabled` | `bool` | Keep a disabled button in the tab order, with aria-disabled in place of the native attribute, so that it can hold focus and host a tooltip that says why it is disabled. Presses still do nothing. |
+| `pending_announcement` | `str` | What screen readers hear once the button has been pending for a second, while a Promise its click handler returned runs. Defaults to "Loading"; an empty string says nothing. |
 | `variant` | `"classic" \| "ghost" \| "outline" \| "soft" \| "solid" \| "surface"` | Variant of button: "solid" \| "soft" \| "outline" \| "ghost" |
 
 Styling hooks:
 
+- Selector: `[data-slot="button"]`
+- `data-pending`: Present while the Promise its press handler returned is running.
+- `data-disabled`: Present when disabled.
 - rx.ui's own styles select it by `:any-link`, `[data-disabled]`, `:hover`, `:active`, `[data-state='open']`, `[data-open]`, `:focus-visible`.

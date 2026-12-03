@@ -1343,10 +1343,11 @@ def test_under_another_look_an_element_has_no_look_of_radix_and_says_its_slot(
     declared_styles: Callable[[Any], list[dict[str, Any]]],
     look: str,
 ):
-    """Under UI SDK's look or none, a button has none of Radix's styles nor themes, and says its slot and its variants, with Radix's defaults, for a stylesheet to select it by.
+    """Under UI SDK's look or none, a button has none of Radix's styles nor themes, and says its variants, with Radix's defaults, for a stylesheet to select it by.
 
-    Its accent color is UI SDK's tokens under UI SDK's look, and nothing under
-    none: no scale of Radix Themes is loaded.
+    UI SDK's button says its slot itself. Its accent color is UI SDK's tokens
+    under UI SDK's look, and nothing under none: no scale of Radix Themes is
+    loaded.
     """
     monkeypatch.setattr(
         get_config(),
@@ -1357,7 +1358,6 @@ def test_under_another_look_an_element_has_no_look_of_radix_and_says_its_slot(
     attributes = [
         '"data-accent-color":"ruby"',
         '"data-size":"2"',
-        '"data-slot":"button"',
         '"data-variant":"solid"',
     ]
     if look == "none":
@@ -1366,9 +1366,11 @@ def test_under_another_look_an_element_has_no_look_of_radix_and_says_its_slot(
     else:
         assert button.render()["props"] == ["className:sx_7f1d8b8dfa_c", *attributes]
         assert declared_styles(button) == [theme_tokens(accent_color="ruby")]
-    # StyleX alone, for the tokens: no theme module of the javascript package.
+    # UI SDK's button, and StyleX for the tokens: no theme module of the
+    # javascript package.
+    sdk = {"@ui-sdk/core@0.1.0-beta.17", "@ui-sdk/react@0.1.0-beta.17/button"}
     assert set(button._get_all_imports()) == (
-        {"@stylexjs/stylex"} if look == "ui-sdk" else set()
+        {"@stylexjs/stylex", *sdk} if look == "ui-sdk" else sdk
     )
 
 
@@ -1387,13 +1389,11 @@ def test_under_another_look_a_value_for_each_breakpoint_is_no_attribute(
     )
     responsive = rx.ui.button("Save", size={"initial": "1", "md": "2"})  # pyright: ignore[reportArgumentType]
     assert responsive.render()["props"] == [
-        '"data-slot":"button"',
         '"data-variant":"solid"',
     ]
     bound = rx.ui.button("Save", size=LookSizeState.size)  # pyright: ignore[reportArgumentType]
     assert bound.render()["props"] == [
         f'"data-size":{LookSizeState.size!s}',
-        '"data-slot":"button"',
         '"data-variant":"solid"',
     ]
 

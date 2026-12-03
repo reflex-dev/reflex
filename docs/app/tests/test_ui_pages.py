@@ -161,14 +161,16 @@ def test_every_rx_ui_component_has_a_page():
     # Not components: the theme of the plugin and the design tokens, which the
     # theming guide documents, the options of the agent bridge and the
     # details of a change, which the agents guide documents, the base of a
-    # wrapped part of UI SDK, which its guide documents, and the options a
-    # list loads, which a page of its own documents.
+    # wrapped part of UI SDK, which its guide documents, the options a list
+    # loads, which a page of its own documents, and the color helpers, which
+    # the color picker's page documents.
     assert set(reflex_components_ui.__all__) - documented - set(UI_ALIASES) == {
         "Agent",
         "ChangeDetails",
         "SDKComponent",
         "Theme",
         "async_options",
+        "color",
         "tokens",
     }
 

@@ -11,9 +11,12 @@ import reflex as rx
 # Button
 
 `rx.ui.button` and `rx.ui.icon_button` take the props of `rx.button` and
-`rx.icon_button` and render a plain `button` element whose styles are compiled
-at build time. See [rx.ui](/rx-ui/overview/) for how to install the package and
-opt in.
+`rx.icon_button` and render UI SDK's `Button`, a native `button` element whose
+styles are compiled at build time. See [rx.ui](/rx-ui/overview/) for how to
+install the package and opt in.
+
+The button has a `data-slot` of `button`, and `data-disabled` while it is
+disabled, for styles of your own.
 
 ## Basic Example
 
@@ -97,3 +100,71 @@ rx.ui.flex(
     spacing="3",
 )
 ```
+
+## Forms
+
+A button in a form submits it, as a native `button` does, unless it is given a
+`type`: `type="button"` for a button that only runs its `on_click`, or
+`type="reset"` to restore the form's default values. A button a trigger renders,
+such as the child of `rx.ui.dialog.trigger` or `rx.popover.trigger`, submits
+nothing, through `rx.cond` or `rx.foreach` too. Outside a form, a button is a
+plain button, unless `form` names the `id` of the form it submits.
+
+A button inside an `rx.memo` component is compiled once for every place the
+component is used, in a form or not, so it does not know it is in one: give
+it `type="submit"` when it submits its form.
+
+```python demo
+rx.ui.form(
+    rx.ui.flex(
+        rx.ui.input(name="email", default_value="ada@example.com"),
+        rx.ui.button("Subscribe"),
+        rx.ui.button("Reset", type="reset", variant="soft"),
+        spacing="2",
+    ),
+    reset_on_submit=False,
+)
+```
+
+## Focusable When Disabled
+
+`disabled=True` takes a button out of the tab order. With
+`focusable_when_disabled=True` it stays there, marked with `aria-disabled`, so it
+keeps the focus while it turns disabled and can say why it is unavailable,
+through `aria_describedby`. Presses still do nothing.
+
+```python demo
+rx.ui.flex(
+    rx.ui.button(
+        "Publish",
+        disabled=True,
+        focusable_when_disabled=True,
+        aria_describedby="publish-hint",
+    ),
+    rx.ui.text("Add a title to publish.", id="publish-hint", size="2"),
+    spacing="3",
+    align="center",
+)
+```
+
+## Links
+
+With `as_child=True` the button renders its only child, such as a link, with
+the look of a button. A link stays a link: it keeps its `href` and opens in a
+new tab as a link does. A disabled one cannot navigate and leaves the tab
+order.
+
+```python demo
+rx.ui.flex(
+    rx.ui.button(rx.el.a("Get started", href="#links"), as_child=True),
+    rx.ui.button(rx.el.a("Changelog", href="#links"), as_child=True, disabled=True),
+    spacing="3",
+)
+```
+
+## Pending
+
+`pending_announcement` is what screen readers hear once a press has been
+running for a second, while a Promise the click handler returned is still
+pending ("Loading" by default). A Reflex event handler returns no Promise: use
+`loading`, bound to state, to show that a handler is running.

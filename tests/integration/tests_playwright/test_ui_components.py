@@ -172,6 +172,221 @@ PANEL_MEMO_DECLARATIONS = [
     "const sx_fd86994bd3_c = stylex.props(sx_fd86994bd3.s).className;",
 ]
 
+# What the components of the inputs page that the compile memoizes declare
+# in its module.
+INPUTS_MEMO_DECLARATIONS = [
+    (
+        'const sx_773c4a78ae = stylex.create({ s: {"boxSizing": "border-box", "'
+        'display": "flex", "flexDirection": "column", "rowGap": "var(--space-3)'
+        '", "columnGap": "var(--space-3)", "width": "calc(var(--space-9) * 4)",'
+        ' "maxWidth": "100%", "fontFamily": "var(--default-font-family)"} });'
+    ),
+    "const sx_773c4a78ae_c = stylex.props(sx_773c4a78ae.s).className;",
+    (
+        'const sx_832840c55a = stylex.create({ s: {"boxSizing": "border-box", "'
+        'display": "flex", "flexDirection": "column", "gap": "var(--rx-file-inp'
+        'ut-gap)", "fontFamily": "var(--default-font-family)", "fontWeight": "v'
+        'ar(--font-weight-regular)", "fontStyle": "normal", "textAlign": "start'
+        '", "color": "var(--gray-12)", "fontSize": "var(--rx-file-input-font-si'
+        'ze)", "lineHeight": "var(--rx-file-input-line-height)", "letterSpacing'
+        '": "var(--rx-file-input-letter-spacing)", "--rx-file-input-font-size":'
+        ' "var(--font-size-2)", "--rx-file-input-line-height": "var(--line-heig'
+        'ht-2)", "--rx-file-input-letter-spacing": "var(--letter-spacing-2)", "'
+        '--rx-file-input-gap": "var(--space-3)", "--rx-file-input-padding": "va'
+        'r(--space-5)", "--rx-file-input-radius": "max(var(--radius-4), var(--r'
+        'adius-full))", "--rx-file-input-item-height": "var(--space-7)"} });'
+    ),
+    "const sx_832840c55a_c = stylex.props(sx_832840c55a.s).className;",
+    (
+        'const sx_5b011b49f0 = stylex.create({ s: {"boxSizing": "border-box", "'
+        'display": "inline-flex", "alignItems": "center", "rowGap": "2px", "col'
+        'umnGap": "2px", "verticalAlign": "baseline", "height": "var(--rx-token'
+        '-input-token-height)", "paddingLeft": "var(--rx-token-input-token-padd'
+        'ing)", "paddingRight": "var(--rx-token-input-token-padding)", "borderR'
+        'adius": "var(--rx-token-input-token-radius)", "fontSize": "var(--rx-to'
+        'ken-input-token-font-size)", "lineHeight": "1", "fontWeight": "var(--f'
+        'ont-weight-medium)", "whiteSpace": "nowrap", "color": {"default": "var'
+        '(--accent-a11)", "[data-disabled]": "var(--gray-a11)"}, "backgroundCol'
+        'or": {"default": "var(--accent-a3)", "[data-selected]": "var(--accent-'
+        'a5)", "[data-disabled]": "var(--gray-a3)"}, "boxShadow": {"[data-selec'
+        'ted]": "inset 0 0 0 1px var(--accent-a8)", "[data-unresolved]": "inset'
+        ' 0 0 0 1px var(--gray-a8)"}, "outlineStyle": {"[data-unresolved]": "da'
+        'shed"}, "outlineWidth": {"[data-unresolved]": "1px"}, "outlineColor": '
+        '{"[data-unresolved]": "var(--accent-a8)"}, "outlineOffset": {"[data-un'
+        'resolved]": "-1px"}, "opacity": {"[data-pending]": 0.6}} });'
+    ),
+    "const sx_5b011b49f0_c = stylex.props(sx_5b011b49f0.s).className;",
+    (
+        'const sx_b10531ab65 = stylex.create({ s: {"boxSizing": "border-box", "'
+        'display": {"default": "inline-flex", ":is([data-disabled], [data-reado'
+        'nly])": "none"}, "alignItems": "center", "justifyContent": "center", "'
+        'marginRight": "-2px", "borderRadius": "var(--rx-token-input-token-radi'
+        'us)", "cursor": "default", "opacity": {"default": 0.7, ":hover": 1}, "'
+        'backgroundColor": {":hover": "var(--accent-a4)"}} });'
+    ),
+    "const sx_b10531ab65_c = stylex.props(sx_b10531ab65.s).className;",
+    (
+        'const sx_ba0675bf6c = stylex.create({ s: {"width": "1em", "height": "1'
+        'em", "flexShrink": 0} });'
+    ),
+    "const sx_ba0675bf6c_c = stylex.props(sx_ba0675bf6c.s).className;",
+    (
+        'const sx_036aa990a7 = stylex.create({ s: {"boxSizing": "border-box", "'
+        'display": "grid", "gridTemplateColumns": "1fr auto", "alignItems": "ba'
+        'seline", "columnGap": "var(--space-3)", "rowGap": "var(--space-1)", "f'
+        'lexGrow": 1, "fontFamily": "var(--default-font-family)", "--rx-meter-h'
+        'eight": "calc(var(--space-2) * 0.75)", "--rx-meter-font-size": "var(--'
+        'font-size-1)", "--rx-meter-line-height": "var(--line-height-1)", "--rx'
+        '-meter-letter-spacing": "var(--letter-spacing-1)", "--rx-meter-track-c'
+        'olor": "var(--gray-a3)", "--rx-meter-track-image": "none", "--rx-meter'
+        '-track-shadow": "inset 0 0 0 1px var(--gray-a4)", "--rx-meter-fill-col'
+        'or": "var(--accent-track)", "--rx-meter-fill-image": "none", "width": '
+        '"300px"} });'
+    ),
+    "const sx_036aa990a7_c = stylex.props(sx_036aa990a7.s).className;",
+    (
+        'const sx_d394c1eee5 = stylex.create({ s: {"boxSizing": "border-box", "'
+        'display": "inline-flex", "alignItems": "center", "verticalAlign": "top'
+        '", "--rx-rating-accent": "var(--accent-9)", "--rx-rating-size": "calc('
+        'var(--space-4) * 1.25)"} });'
+    ),
+    "const sx_d394c1eee5_c = stylex.props(sx_d394c1eee5.s).className;",
+    (
+        'const sx_447ca6cb86 = stylex.create({ s: {"marginTop": "0", "marginRig'
+        'ht": "0", "marginBottom": "0", "marginLeft": "0", "borderTopWidth": "0'
+        '", "borderRightWidth": "0", "borderBottomWidth": "0", "borderLeftWidth'
+        '": "0", "borderTopStyle": "none", "borderRightStyle": "none", "borderB'
+        'ottomStyle": "none", "borderLeftStyle": "none", "appearance": "none", '
+        '"boxSizing": "border-box", "display": "inline-flex", "alignItems": "ce'
+        'nter", "justifyContent": "center", "flexShrink": 0, "userSelect": "non'
+        'e", "verticalAlign": "top", "fontFamily": "var(--default-font-family)"'
+        ', "fontStyle": "normal", "fontWeight": "var(--font-weight-medium)", "t'
+        'extAlign": "center", "height": "var(--toggle-height)", "minWidth": "va'
+        'r(--toggle-height)", "backgroundImage": "none", "outlineStyle": {"defa'
+        'ult": "none", ":focus-visible": "solid"}, "WebkitTapHighlightColor": "'
+        'transparent", "cursor": {"default": "var(--cursor-button)", "[data-dis'
+        'abled]": "var(--cursor-disabled)"}, "--toggle-height": "var(--space-6)'
+        '", "borderRadius": "max(var(--radius-2), var(--radius-full))", "paddin'
+        'gLeft": "var(--space-3)", "paddingRight": "var(--space-3)", "rowGap": '
+        '"var(--space-2)", "columnGap": "var(--space-2)", "fontSize": "var(--fo'
+        'nt-size-2)", "lineHeight": "var(--line-height-2)", "letterSpacing": "v'
+        'ar(--letter-spacing-2)", "color": {"default": "var(--gray-a11)", "@med'
+        'ia (hover: hover)": {":hover:not([data-pressed], [data-disabled])": "v'
+        'ar(--gray-a12)"}, "[data-pressed]": "var(--accent-a11)", "[data-disabl'
+        'ed]": "var(--gray-a8)"}, "backgroundColor": {"default": "var(--gray-a3'
+        ')", "@media (hover: hover)": {":hover:not([data-pressed], [data-disabl'
+        'ed])": "var(--gray-a4)"}, "[data-pressed]": "var(--accent-a4)", "[data'
+        '-disabled]": "var(--gray-a3)"}, "outlineWidth": {":focus-visible": "2p'
+        'x"}, "outlineColor": {":focus-visible": "var(--focus-8)"}, "outlineOff'
+        'set": {":focus-visible": "-1px"}} });'
+    ),
+    "const sx_447ca6cb86_c = stylex.props(sx_447ca6cb86.s).className;",
+    (
+        'const sx_d830557f8e = stylex.create({ s: {"boxSizing": "border-box", "'
+        'display": "inline-flex", "alignItems": "center", "rowGap": "var(--spac'
+        'e-1)", "columnGap": "var(--space-1)", "flexDirection": "row"} });'
+    ),
+    "const sx_d830557f8e_c = stylex.props(sx_d830557f8e.s).className;",
+    (
+        'const sx_065d273e24 = stylex.create({ s: {"boxSizing": "border-box", "'
+        'position": "relative", "display": "flex", "alignItems": "center", "row'
+        'Gap": "var(--space-2)", "columnGap": "var(--space-2)", "width": "fit-c'
+        'ontent", "cursor": {"default": "text", "[data-disabled]": "var(--curso'
+        'r-disabled)"}} });'
+    ),
+    "const sx_065d273e24_c = stylex.props(sx_065d273e24.s).className;",
+    (
+        'const sx_e203309830 = stylex.create({ s: {"display": "flex", "flexDire'
+        'ction": "column", "boxSizing": "border-box", "fontFamily": "var(--defa'
+        'ult-font-family)", "fontWeight": "var(--font-weight-regular)", "fontSt'
+        'yle": "normal", "textAlign": "start", "overflowX": "hidden", "overflow'
+        'Y": "hidden", "padding": "var(--text-area-border-width)", "outlineWidt'
+        'h": {":focus-within": "2px"}, "outlineStyle": {":focus-within": "solid'
+        '"}, "outlineOffset": {":focus-within": "-1px"}, "minHeight": "var(--sp'
+        'ace-9)", "borderTopLeftRadius": "var(--radius-2)", "borderTopRightRadi'
+        'us": "var(--radius-2)", "borderBottomRightRadius": "var(--radius-2)", '
+        '"borderBottomLeftRadius": "var(--radius-2)", "--text-area-border-width'
+        '": "1px", "backgroundClip": "content-box", "backgroundColor": "var(--c'
+        'olor-surface)", "backgroundImage": {":has(> :is(input, textarea):autof'
+        'ill:not(:is(:disabled, :read-only)))": "linear-gradient(var(--focus-a2'
+        '), var(--focus-a2))", ":has(> :is(input, textarea):is(:disabled, :read'
+        '-only))": "linear-gradient(var(--gray-a2), var(--gray-a2))"}, "boxShad'
+        'ow": {"default": "inset 0 0 0 var(--text-area-border-width) var(--gray'
+        '-a7)", ":has(> :is(input, textarea):autofill:not(:is(:disabled, :read-'
+        'only)))": "inset 0 0 0 1px var(--focus-a5), inset 0 0 0 1px var(--gray'
+        '-a5)", ":has(> :is(input, textarea):is(:disabled, :read-only))": "inse'
+        't 0 0 0 var(--text-area-border-width) var(--gray-a6)", ":has(> :is(inp'
+        "ut, textarea)[aria-invalid='true']:not(:is(:disabled, :read-only)))\": "
+        '"inset 0 0 0 1px var(--red-a8)"}, "color": "var(--gray-12)", "outlineC'
+        'olor": {":focus-within:not(:has(> :is(input, textarea):is(:disabled, :'
+        'read-only)))": "var(--focus-8)", ":focus-within:has(> :is(input, texta'
+        'rea):is(:disabled, :read-only))": "var(--gray-8)", ":focus-within:has('
+        "> :is(input, textarea)[aria-invalid='true']:not(:is(:disabled, :read-o"
+        'nly)))": "var(--red-8)"}} });'
+    ),
+    "const sx_e203309830_c = stylex.props(sx_e203309830.s).className;",
+    (
+        'const sx_8eecb42f44 = stylex.create({ s: {"appearance": "none", "margi'
+        'nTop": "0", "marginRight": "0", "marginBottom": "0", "marginLeft": "0"'
+        ', "borderTopWidth": {"default": "0", "::-webkit-scrollbar-track": "var'
+        '(--space-1)", "::-webkit-scrollbar-thumb": "var(--space-1)"}, "borderR'
+        'ightWidth": {"default": "0", "::-webkit-scrollbar-track": "var(--space'
+        '-1)", "::-webkit-scrollbar-thumb": "var(--space-1)"}, "borderBottomWid'
+        'th": {"default": "0", "::-webkit-scrollbar-track": "var(--space-1)", "'
+        '::-webkit-scrollbar-thumb": "var(--space-1)"}, "borderLeftWidth": {"de'
+        'fault": "0", "::-webkit-scrollbar-track": "var(--space-1)", "::-webkit'
+        '-scrollbar-thumb": "var(--space-1)"}, "borderTopStyle": {"default": "n'
+        'one", "::-webkit-scrollbar-track": "solid", "::-webkit-scrollbar-thumb'
+        '": "solid"}, "borderRightStyle": {"default": "none", "::-webkit-scroll'
+        'bar-track": "solid", "::-webkit-scrollbar-thumb": "solid"}, "borderBot'
+        'tomStyle": {"default": "none", "::-webkit-scrollbar-track": "solid", "'
+        '::-webkit-scrollbar-thumb": "solid"}, "borderLeftStyle": {"default": "'
+        'none", "::-webkit-scrollbar-track": "solid", "::-webkit-scrollbar-thum'
+        'b": "solid"}, "backgroundColor": {"default": "transparent", "::-webkit'
+        '-scrollbar-track": "var(--gray-a3)", "::-webkit-scrollbar-thumb": "var'
+        '(--gray-a8)", "::selection": {":is(:disabled, :read-only)": "var(--gra'
+        'y-a5)"}}, "backgroundImage": "none", "boxSizing": "border-box", "color'
+        '": {"default": "inherit", ":is(:disabled, :read-only)": "var(--gray-a1'
+        '1)", "::placeholder": "var(--gray-a10)"}, "fontFamily": "inherit", "fo'
+        'ntSize": "var(--font-size-2)", "fontWeight": "normal", "fontStyle": "n'
+        'ormal", "lineHeight": "var(--line-height-2)", "letterSpacing": "var(--'
+        'letter-spacing-2)", "textTransform": "inherit", "wordSpacing": "inheri'
+        't", "outlineStyle": "none", "outlineWidth": "medium", "outlineColor": '
+        '"currentcolor", "outlineOffset": "0", "whiteSpace": "pre-wrap", "Webki'
+        'tTapHighlightColor": "transparent", "borderTopLeftRadius": {"default":'
+        ' "inherit", "::-webkit-scrollbar-track": "var(--space-3)", "::-webkit-'
+        'scrollbar-thumb": "var(--space-3)"}, "borderTopRightRadius": {"default'
+        '": "inherit", "::-webkit-scrollbar-track": "var(--space-3)", "::-webki'
+        't-scrollbar-thumb": "var(--space-3)"}, "borderBottomRightRadius": {"de'
+        'fault": "inherit", "::-webkit-scrollbar-track": "var(--space-3)", "::-'
+        'webkit-scrollbar-thumb": "var(--space-3)"}, "borderBottomLeftRadius": '
+        '{"default": "inherit", "::-webkit-scrollbar-track": "var(--space-3)", '
+        '"::-webkit-scrollbar-thumb": "var(--space-3)"}, "resize": "none", "dis'
+        'play": "block", "width": {"default": "100%", "::-webkit-scrollbar": "v'
+        'ar(--space-3)"}, "flexGrow": 1, "textAlign": "start", "textIndent": "i'
+        'nitial", "padding": "var(--text-area-padding-y) var(--text-area-paddin'
+        'g-x)", "cursor": {"default": "auto", ":is(:disabled, :read-only):not(:'
+        'placeholder-shown)": "text", ":is(:disabled, :read-only):placeholder-s'
+        'hown": "var(--cursor-disabled)"}, "WebkitTextFillColor": {":is(:disabl'
+        'ed, :read-only)": "var(--gray-a11)", ":autofill": "var(--gray-12)"}, "'
+        'backgroundClip": {":autofill": "text", "::-webkit-scrollbar-track": "c'
+        'ontent-box", "::-webkit-scrollbar-thumb": "content-box"}, "height": {"'
+        '::-webkit-scrollbar": "var(--space-3)"}, "borderTopColor": {"::-webkit'
+        '-scrollbar-track": "transparent", "::-webkit-scrollbar-thumb": "transp'
+        'arent"}, "borderRightColor": {"::-webkit-scrollbar-track": "transparen'
+        't", "::-webkit-scrollbar-thumb": "transparent"}, "borderBottomColor": '
+        '{"::-webkit-scrollbar-track": "transparent", "::-webkit-scrollbar-thum'
+        'b": "transparent"}, "borderLeftColor": {"::-webkit-scrollbar-track": "'
+        'transparent", "::-webkit-scrollbar-thumb": "transparent"}, "--text-are'
+        'a-padding-y": "calc(var(--space-1) * 1.5 - var(--text-area-border-widt'
+        'h))", "--text-area-padding-x": "calc(var(--space-2) - var(--text-area-'
+        'border-width))", "userSelect": {"::placeholder": "none"}, "opacity": {'
+        '"::placeholder": {"default": 1, ":is(:disabled, :read-only)": 0.5}}} }'
+        ");"
+    ),
+    "const sx_8eecb42f44_c = stylex.props(sx_8eecb42f44.s).className;",
+]
+
 # What the collections page declares in the module of the components the
 # compile memoizes: the parts bound to state, and those they hold.
 COLLECTIONS_MEMO_DECLARATIONS = [
@@ -2686,6 +2901,649 @@ def UIComponentsApp(radix: bool = False):
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
+    class ColorPickerState(rx.State):
+        """What the color pickers of the inputs page are bound to."""
+
+        color: str = "#0ea5e9"
+        committed: str = ""
+
+        @rx.event
+        def set_color(self, color: str):
+            """Follow the picker.
+
+            Args:
+                color: The color, as CSS.
+            """
+            self.color = color
+
+        @rx.event
+        def commit(self, color: str):
+            """Keep the color an interaction ended on.
+
+            Args:
+                color: The color, as CSS.
+            """
+            self.committed = color
+
+    def color_picker_section():
+        """Show the color pickers the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
+        return rx.el.section(
+            rx.ui.color_picker(
+                value=ColorPickerState.color,
+                on_value_change=ColorPickerState.set_color,
+                on_value_commit=ColorPickerState.commit,
+                presets=["#ef4444", "#22c55e", "#6366f1"],
+                alpha=True,
+                aria_label="Brand color",
+                id="color_picker-brand",
+            ),
+            rx.el.span(ColorPickerState.color, id="color_picker-value"),
+            rx.el.span(ColorPickerState.committed, id="color_picker-committed"),
+            rx.el.span(
+                rx.ui.color.format(ColorPickerState.color, "hsl", precision=3),
+                id="color_picker-hsl",
+            ),
+            rx.el.span(
+                # Rounded: the server and the browser can differ in the last digit.
+                round(
+                    rx.ui.color.contrast_ratio(ColorPickerState.color, "white"), 2
+                ).to_string(),
+                id="color_picker-contrast",
+            ),
+            rx.ui.color_picker.root(
+                rx.ui.color_picker.channel_input(channel="red", aria_label="Red"),
+                rx.ui.color_picker.input(aria_label="Form color"),
+                space="srgb",
+                format="hex",
+                default_value="#336699",
+                name="color_picker_form",
+                variant="soft",
+                size="3",
+                aria_label="Form picker",
+                id="color_picker-form",
+            ),
+            id="color_picker",
+        )
+
+    class FileInputState(rx.State):
+        """What the file input of the inputs page hands its files to."""
+
+        names: list[str] = []
+        rejected: list[str] = []
+        uploaded: list[str] = []
+
+        @rx.event
+        def change(self, files: list[dict[str, Any]]):
+            """Keep each file the input holds.
+
+            Args:
+                files: The files, described.
+            """
+            self.names = [f"{f['name']}:{f['size']}:{f['type']}" for f in files]
+
+        @rx.event
+        def reject(self, rejected: list[dict[str, Any]]):
+            """Keep each file the input turned down, and why.
+
+            Args:
+                rejected: The files and their reasons.
+            """
+            self.rejected = [
+                f"{r['file']['name']}:{','.join(r['reasons'])}" for r in rejected
+            ]
+
+        @rx.event
+        async def upload(self, files: list[rx.UploadFile]):
+            """Keep the name and the length of each uploaded file.
+
+            Args:
+                files: The uploaded files.
+            """
+            self.uploaded = [f"{f.name}:{len(await f.read())}" for f in files]
+
+    def file_input_section():
+        """Show the file inputs the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
+        return rx.el.section(
+            rx.ui.file_input(
+                multiple=True,
+                upload_id="file-input-upload",
+                accept=[".txt", ".csv"],
+                max_size=1000,
+                on_value_change=FileInputState.change,
+                on_reject=FileInputState.reject,
+                id="file_input-root",
+            ),
+            rx.el.button(
+                "Upload",
+                id="file_input-upload",
+                on_click=FileInputState.upload(
+                    rx.upload_files(upload_id="file-input-upload")
+                ),
+            ),
+            rx.el.div(
+                rx.foreach(FileInputState.names, rx.el.span), id="file_input-names"
+            ),
+            rx.el.div(
+                rx.foreach(FileInputState.rejected, rx.el.span),
+                id="file_input-rejected",
+            ),
+            rx.el.div(
+                rx.foreach(FileInputState.uploaded, rx.el.span),
+                id="file_input-uploaded",
+            ),
+            rx.el.div(
+                rx.foreach(rx.selected_files("file-input-upload"), rx.el.span),
+                id="file_input-selected",
+            ),
+            id="file_input",
+        )
+
+    class TokenInputState(rx.State):
+        """What the token input of the inputs page is bound to."""
+
+        value: rx.Field[list[Any]] = rx.field([])
+        submitted: rx.Field[list[Any]] = rx.field([])
+
+        @rx.event
+        def change(self, value: list[Any]):
+            """Follow the token input.
+
+            Args:
+                value: The text and the tokens.
+            """
+            self.value = value
+
+        @rx.event
+        def submit(self, value: list[Any]):
+            """Keep what was submitted.
+
+            Args:
+                value: The text and the tokens.
+            """
+            self.submitted = value
+
+    def token_input_section():
+        """Show the token inputs the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
+        return rx.el.section(
+            rx.ui.token_input(
+                default_value=[
+                    "Ask ",
+                    {"type": "mention", "value": "ada", "label": "Ada", "id": "ada"},
+                    " now",
+                ],
+                placeholder="Write a message",
+                submit_shortcut="enter",
+                on_value_change=TokenInputState.change,
+                on_submit=TokenInputState.submit,
+                aria_label="Message",
+                id="token_input-editor",
+            ),
+            rx.el.span(TokenInputState.value.to_string(), id="token_input-value"),
+            rx.el.span(
+                TokenInputState.submitted.to_string(), id="token_input-submitted"
+            ),
+            rx.ui.token_input(
+                placeholder="Nothing yet", aria_label="Empty", id="token_input-empty"
+            ),
+            id="token_input",
+        )
+
+    class MeterState(rx.State):
+        """What the meter of the inputs page is bound to."""
+
+        used: float = 68
+
+        @rx.event
+        def fill(self):
+            """Use more of the storage."""
+            self.used = 90
+
+    def meter_section():
+        """Show the meters the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
+        return rx.el.section(
+            rx.ui.meter(
+                value=MeterState.used,
+                label="Storage used",
+                id="meter-storage",
+                width="300px",
+            ),
+            rx.ui.meter(
+                value=3,
+                max=12,
+                format={"style": "decimal"},
+                value_label="{value} of {max} files",
+                aria_label="Files",
+                id="meter-files",
+            ),
+            rx.el.button("Fill", id="meter-fill", on_click=MeterState.fill),
+            id="meter",
+        )
+
+    class RatingState(rx.State):
+        """What the rating of the inputs page is bound to."""
+
+        score: rx.Field[float | None] = rx.field(2)
+
+        @rx.event
+        def set_score(self, score: float | None):
+            """Follow the rating.
+
+            Args:
+                score: The score, or None once it is cleared.
+            """
+            self.score = score
+
+    def rating_section():
+        """Show the ratings the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
+        return rx.el.section(
+            rx.ui.rating(
+                value=RatingState.score,  # pyright: ignore[reportArgumentType]
+                on_value_change=RatingState.set_score,
+                deselectable=True,
+                aria_label="Score",
+                id="rating-score",
+            ),
+            rx.el.span(RatingState.score.to_string(), id="rating-value"),
+            rx.ui.rating(
+                default_value=3.5,
+                read_only=True,
+                value_label="{value} of {max}",
+                id="rating-average",
+            ),
+            id="rating",
+        )
+
+    class ToggleState(rx.State):
+        """What the toggles of the inputs page are bound to."""
+
+        pinned: rx.Field[bool] = rx.field(False)
+        formats: rx.Field[list[str]] = rx.field(["bold"])
+
+        @rx.event
+        def set_pinned(self, pinned: bool):
+            """Follow the toggle.
+
+            Args:
+                pinned: Whether it is pressed.
+            """
+            self.pinned = pinned
+
+        @rx.event
+        def set_formats(self, formats: list[str]):
+            """Follow the group.
+
+            Args:
+                formats: The values of the pressed toggles.
+            """
+            self.formats = formats
+
+    def toggle_section():
+        """Show the toggles and toggle groups the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
+        return rx.el.section(
+            rx.ui.toggle(
+                "Pin",
+                pressed=ToggleState.pinned,
+                on_pressed_change=ToggleState.set_pinned,
+                id="toggle-pin",
+            ),
+            rx.el.span(ToggleState.pinned.to_string(), id="toggle-pinned"),
+            rx.ui.toggle_group(
+                ["bold", "italic", "underline"],
+                value=ToggleState.formats,
+                on_value_change=ToggleState.set_formats,
+                multiple=True,
+                variant="surface",
+                aria_label="Formatting",
+                id="toggle-group",
+            ),
+            rx.el.span(ToggleState.formats.to_string(), id="toggle-formats"),
+            id="toggle",
+        )
+
+    class NumberInputState(rx.State):
+        """What the number inputs of the inputs page are bound to."""
+
+        count: rx.Field[float | None] = rx.field(3)
+        committed: rx.Field[str] = rx.field("")
+
+        @rx.event
+        def set_count(self, value: float | None):
+            """Follow the number input.
+
+            Args:
+                value: The number, or None when the input is empty.
+            """
+            self.count = value
+
+        @rx.event
+        def commit(self, value: float | None):
+            """Keep the number once an interaction ends.
+
+            Args:
+                value: The number, or None when the input is empty.
+            """
+            self.committed = str(value)
+
+    def number_input_section():
+        """Show the number inputs the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
+        return rx.el.section(
+            rx.ui.number_input(
+                value=NumberInputState.count,  # pyright: ignore[reportArgumentType]
+                on_value_change=NumberInputState.set_count,
+                on_value_commit=NumberInputState.commit,
+                min=0,
+                max=1000,
+                aria_label="Quantity",
+                id="number_input-count",
+            ),
+            rx.ui.number_input(
+                default_value=0.5,
+                format={"style": "percent"},
+                step=0.01,
+                size="1",
+                variant="soft",
+                aria_label="Discount",
+                id="number_input-percent",
+            ),
+            rx.ui.number_input.root(
+                rx.ui.number_input.group(
+                    rx.ui.number_input.scrub_area("W", id="number_input-scrub"),
+                    rx.ui.number_input.control(aria_label="Width"),
+                ),
+                default_value=100,
+            ),
+            rx.el.span(NumberInputState.count.to_string(), id="number_input-value"),
+            rx.el.span(NumberInputState.committed, id="number_input-committed"),
+            id="number_input",
+        )
+
+    class OTPInputState(rx.State):
+        """What the OTP input of the inputs page is bound to."""
+
+        code: rx.Field[str] = rx.field("")
+        complete: rx.Field[str] = rx.field("")
+
+        @rx.event
+        def set_code(self, value: str):
+            """Follow the code.
+
+            Args:
+                value: The code.
+            """
+            self.code = value
+
+        @rx.event
+        def verify(self, value: str):
+            """Keep the code once every slot is filled.
+
+            Args:
+                value: The whole code.
+            """
+            self.complete = value
+
+    def otp_input_section():
+        """Show the one-time code inputs the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
+        return rx.el.section(
+            rx.ui.otp_input(
+                groups=[3, 3],
+                value=OTPInputState.code,
+                on_value_change=OTPInputState.set_code,
+                on_value_commit=OTPInputState.verify,
+                pattern="digits",
+                aria_label="Verification code",
+                id="otp_input-code",
+            ),
+            rx.ui.otp_input(
+                max_length=4,
+                pattern="[0-9A-F]",
+                size="3",
+                variant="soft",
+                aria_label="Device code",
+                id="otp_input-hex",
+            ),
+            rx.el.span(OTPInputState.code, id="otp_input-value"),
+            rx.el.span(OTPInputState.complete, id="otp_input-complete"),
+            id="otp_input",
+        )
+
+    class PasswordInputState(rx.State):
+        """What the password input of the inputs page is bound to."""
+
+        password: rx.Field[str] = rx.field("")
+        shown: rx.Field[bool] = rx.field(False)
+        submitted: rx.Field[str] = rx.field("")
+
+        @rx.event
+        def set_password(self, value: str):
+            """Follow the password.
+
+            Args:
+                value: The password.
+            """
+            self.password = value
+
+        @rx.event
+        def set_shown(self, value: bool):
+            """Follow whether the password shows.
+
+            Args:
+                value: Whether it shows.
+            """
+            self.shown = value
+
+        @rx.event
+        def submit(self, data: dict):
+            """Keep what the form submitted.
+
+            Args:
+                data: The form's values.
+            """
+            self.submitted = json.dumps(data, sort_keys=True)
+
+    def password_input_section():
+        """Show the password inputs the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
+        return rx.el.section(
+            rx.el.form(
+                rx.ui.password_input(
+                    value=PasswordInputState.password,
+                    on_value_change=PasswordInputState.set_password,
+                    on_visible_change=PasswordInputState.set_shown,
+                    name="password",
+                    aria_label="Password",
+                    placeholder="Password",
+                    id="password_input-field",
+                ),
+                rx.el.button("Sign in", id="password_input-submit"),
+                on_submit=PasswordInputState.submit,
+            ),
+            rx.el.span(PasswordInputState.password, id="password_input-value"),
+            rx.el.span(PasswordInputState.shown.to_string(), id="password_input-shown"),
+            rx.el.span(PasswordInputState.submitted, id="password_input-submitted"),
+            id="password_input",
+        )
+
+    class ButtonInputsState(rx.State):
+        """What the buttons of the inputs page change."""
+
+        submitted: str = ""
+        clicks: int = 0
+
+        @rx.event
+        def submit(self, data: dict[str, Any]):
+            """Keep what the form handed over.
+
+            Args:
+                data: The values of the form.
+            """
+            self.submitted = json.dumps(data, sort_keys=True)
+
+        @rx.event
+        def click(self):
+            """Count a press."""
+            self.clicks += 1
+
+    def button_section():
+        """Show the buttons, in a form and as a link the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
+        return rx.el.section(
+            rx.ui.form(
+                rx.el.input(name="who", default_value="ada"),
+                rx.ui.dialog.root(
+                    rx.ui.dialog.trigger(rx.ui.button("Open", id="button-open")),
+                    rx.ui.dialog.content(
+                        rx.ui.dialog.title("Inside a form"),
+                        rx.ui.dialog.close(rx.ui.button("Close", id="button-close")),
+                    ),
+                ),
+                rx.ui.button("Plain", type="button", id="button-plain"),
+                rx.ui.button("Send", id="button-send"),
+                on_submit=ButtonInputsState.submit,
+                reset_on_submit=False,
+            ),
+            rx.el.span(ButtonInputsState.submitted, id="button-submitted"),
+            rx.ui.button(
+                rx.el.a("Docs", href="/wave"),
+                as_child=True,
+                disabled=True,
+                id="button-link",
+            ),
+            rx.ui.button(
+                "Off",
+                disabled=True,
+                focusable_when_disabled=True,
+                on_click=ButtonInputsState.click,
+                id="button-off",
+            ),
+            rx.el.span(ButtonInputsState.clicks, id="button-clicks"),
+            id="button",
+        )
+
+    def label_section():
+        """Show the labels the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
+        return rx.el.section(
+            rx.ui.label("Volume", html_for="label-volume", id="label-volume-label"),
+            rx.ui.slider(id="label-volume", default_value=40),
+            rx.ui.label(rx.ui.switch(id="label-updates"), "Updates", id="label-wrap"),
+            id="label",
+        )
+
+    class TextAreaInputsState(rx.State):
+        """What the text areas of the inputs page are bound to."""
+
+        text: str = "Hi"
+        sent: str = ""
+
+        @rx.event
+        def set_text(self, value: str):
+            """Follow the bound text area.
+
+            Args:
+                value: Its text.
+            """
+            self.text = value
+
+        @rx.event
+        def send(self, value: str):
+            """Keep what the chat submitted.
+
+            Args:
+                value: Its text.
+            """
+            self.sent = value
+
+    def text_area_section():
+        """Show the text areas the tests of the inputs page look at.
+
+        Returns:
+            The section.
+        """
+        return rx.el.section(
+            rx.ui.label("Notes", html_for="text_area-notes"),
+            rx.ui.text_area(
+                id="text_area-notes",
+                value=TextAreaInputsState.text,
+                on_change=TextAreaInputsState.set_text,
+            ),
+            rx.el.span(TextAreaInputsState.text, id="text_area-text"),
+            rx.ui.text_area(
+                id="text_area-chat",
+                aria_label="Chat",
+                submit_shortcut="enter",
+                on_submit=TextAreaInputsState.send,
+                auto_resize=True,
+                min_height="40px",
+                max_height="200px",
+            ),
+            rx.el.span(TextAreaInputsState.sent, id="text_area-sent"),
+            id="text_area",
+        )
+
+    def inputs():
+        """Show a section for each form input, and a switch of the color mode.
+
+        Returns:
+            The page.
+        """
+        return rx.el.main(
+            rx.el.button("dark", id="inputs-dark", on_click=rx.toggle_color_mode),
+            color_picker_section(),
+            file_input_section(),
+            token_input_section(),
+            meter_section(),
+            rating_section(),
+            toggle_section(),
+            number_input_section(),
+            otp_input_section(),
+            password_input_section(),
+            button_section(),
+            label_section(),
+            text_area_section(),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
     def panel():
         return rx.el.main(
             rx.ui.theme_panel(),
@@ -2714,6 +3572,7 @@ def UIComponentsApp(radix: bool = False):
     app.add_page(controls, route="/controls")
     app.add_page(overlays, route="/overlays")
     app.add_page(panel, route="/panel")
+    app.add_page(inputs, route="/inputs")
     app.add_page(collections, route="/collections")
     app.add_page(navigation, route="/navigation")
     app.add_page(navigation_feedback, route="/navigation-feedback")
@@ -2964,6 +3823,7 @@ def test_equal_styles_share_one_declaration(ui_app: AppHarness, page: Page):
         *ACTIONS_MEMO_DECLARATIONS,
         *CONTROLS_MEMO_DECLARATIONS,
         *PANEL_MEMO_DECLARATIONS,
+        *INPUTS_MEMO_DECLARATIONS,
         *COLLECTIONS_MEMO_DECLARATIONS,
         *NAVIGATION_MEMO_DECLARATIONS,
         *DATES_MEMO_DECLARATIONS,
@@ -3673,7 +4533,8 @@ def test_display_and_action_components_work_in_an_app(ui_app: AppHarness, page: 
     expect(bound).to_have_text("AB")
     expect(bound).to_have_css("font-size", "18px")
     expect(save).to_be_disabled()
-    expect(save).to_have_attribute("data-disabled", "true")
+    # UI SDK's button says it is disabled with a presence attribute.
+    expect(save).to_have_attribute("data-disabled", "")
     expect(save.locator("span > span > span")).to_have_count(8)
     page.locator("#done").click()
     expect(save).to_be_enabled()
@@ -4204,10 +5065,23 @@ def test_theme_panel_and_color_mode_controls_work_in_an_app(
 
 # Resolves once React has attached its props to the elements of the page, and
 # then two frames later, once the root committed and its effects ran.
+# Wait until React has hydrated the page, or give up after 15 seconds: the
+# first element of the body that is not a script is React's once it has. A
+# page whose server render React rejects is rendered again in the browser,
+# which reports why as an error.
 SETTLED = """async () => {
-    while (!document.querySelector("body *") ||
-        !Object.keys(document.querySelector("body *")).some(
-            (key) => key.startsWith("__reactProps$"))) {
+    const deadline = Date.now() + 15000;
+    const hydrated = () => {
+        const first = document.querySelector("body > :not(script)");
+        return first && Object.keys(first).some(
+            (key) => key.startsWith("__reactProps$"));
+    };
+    while (!hydrated()) {
+        if (Date.now() > deadline) {
+            const first = document.querySelector("body > :not(script)");
+            throw new Error(
+                `not hydrated after 15 s: ${first ? first.outerHTML.slice(0, 200) : "no element"}`);
+        }
         await new Promise((resolve) => setTimeout(resolve, 50));
     }
     await new Promise((resolve) =>
@@ -4258,6 +5132,7 @@ def _console_problems(harness: AppHarness, page: Page, route: str) -> list[str]:
         "/controls",
         "/overlays",
         "/panel",
+        "/inputs",
         "/collections",
         "/navigation",
         "/navigation-feedback",
@@ -5071,3 +5946,521 @@ def test_toast_shows_without_a_region_on_its_page(ui_app: AppHarness, page: Page
     expect(region).to_have_count(1)
     expect(region).to_have_attribute("data-side", "top")
     expect(region).to_have_attribute("data-align", "end")
+
+
+def _goto_inputs(harness: AppHarness, page: Page) -> None:
+    """Open the page of the form inputs.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/inputs")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_color_picker_keys_and_presets_reach_state(ui_app: AppHarness, page: Page):
+    """The keys move the area's thumb, a preset and a typed color set the value, in state."""
+    _goto_inputs(ui_app, page)
+    value = page.locator("#color_picker-value")
+    committed = page.locator("#color_picker-committed")
+    expect(value).to_have_text("#0ea5e9")
+    # The helpers of rx.ui.color follow the value in the browser.
+    expect(page.locator("#color_picker-hsl")).to_have_text("hsl(199 89% 48%)")
+    expect(page.locator("#color_picker-contrast")).to_have_text("2.77")
+
+    # A key moves the thumb a step and commits, like the end of a drag.
+    thumb = page.locator("#color_picker-brand [data-slot='color-picker-area-thumb']")
+    thumb.focus()
+    page.keyboard.press("ArrowDown")
+    expect(value).to_have_text("#0ea3e6")
+    expect(committed).to_have_text("#0ea3e6")
+    expect(thumb).to_be_focused()
+
+    # The presets are one tab stop, and the arrow keys move between them.
+    presets = page.locator("#color_picker-brand").get_by_role("option")
+    presets.first.click()
+    expect(value).to_have_text("#ef4444")
+    expect(presets.first).to_have_attribute("data-selected", "")
+    page.keyboard.press("ArrowRight")
+    expect(presets.nth(1)).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(value).to_have_text("#22c55e")
+    expect(committed).to_have_text("#22c55e")
+
+    # The input reads any CSS color on Enter.
+    text = page.get_by_label("Color", exact=True)
+    text.fill("rebeccapurple")
+    text.press("Enter")
+    expect(value).to_have_text("#663399")
+    expect(page.locator("#color_picker-hsl")).to_have_text("hsl(270 50% 40%)")
+
+
+def test_color_picker_channel_input_edits_one_channel(ui_app: AppHarness, page: Page):
+    """A channel input sets its channel on Enter, and the hidden input holds the value."""
+    _goto_inputs(ui_app, page)
+    red = page.get_by_label("Red", exact=True)
+    expect(red).to_have_value("51")
+    red.fill("255")
+    red.press("Enter")
+    expect(page.get_by_label("Form color", exact=True)).to_have_value("#ff6699")
+    expect(page.locator("input[name='color_picker_form']")).to_have_value("#ff6699")
+
+
+def test_color_picker_looks_follow_the_color_mode(ui_app: AppHarness, page: Page):
+    """The thumbs are rings of white in both modes; a soft input takes the dark accent."""
+    _goto_inputs(ui_app, page)
+    thumb = page.locator("#color_picker-brand [data-slot='color-picker-area-thumb']")
+    soft = page.locator("#color_picker-form [data-slot='color-picker-input']")
+
+    def looks() -> list[str]:
+        """Read how the thumb and the soft input are drawn.
+
+        Returns:
+            The border color and the width of the thumb, then the height and the
+            fill of the input.
+        """
+        return [
+            thumb.evaluate("e => getComputedStyle(e).borderTopColor"),
+            thumb.evaluate("e => getComputedStyle(e).width"),
+            soft.evaluate("e => getComputedStyle(e).height"),
+            soft.evaluate("e => getComputedStyle(e).backgroundColor"),
+        ]
+
+    light = looks()
+    page.locator("#inputs-dark").click()
+    expect(page.locator("html")).to_have_class("dark")
+    dark = looks()
+    assert (light, dark) == (
+        ["rgb(255, 255, 255)", "16px", "40px", "rgba(0, 71, 241, 0.07)"],
+        ["rgb(255, 255, 255)", "16px", "40px", "rgba(47, 98, 255, 0.235)"],
+    )
+
+
+def test_file_input_checks_lists_and_uploads_files(
+    ui_app: AppHarness, page: Page, tmp_path: Path
+):
+    """A file input checks the files, lists the accepted ones and hands them to an upload.
+
+    The handlers get a description of each file, the list removes one with
+    Delete, and ``rx.upload_files`` uploads what the input holds.
+    """
+    _goto_inputs(ui_app, page)
+    accepted = tmp_path / "notes.txt"
+    accepted.write_text("hello")
+    turned_down = tmp_path / "photo.png"
+    turned_down.write_bytes(b"x" * 10)
+    page.locator("#file_input-root input[type=file]").set_input_files([
+        str(accepted),
+        str(turned_down),
+    ])
+    expect(page.locator("#file_input-names")).to_have_text("notes.txt:5:text/plain")
+    expect(page.locator("#file_input-rejected")).to_have_text("photo.png:file-type")
+    expect(page.locator("#file_input-selected")).to_have_text("notes.txt")
+    item = page.locator("#file_input [data-slot=file-input-item]")
+    expect(item).to_have_count(1)
+    expect(item.get_by_role("button")).to_have_accessible_name("Remove notes.txt")
+
+    page.locator("#file_input-upload").click()
+    expect(page.locator("#file_input-uploaded")).to_have_text("notes.txt:5")
+
+    item.focus()
+    page.keyboard.press("Delete")
+    expect(item).to_have_count(0)
+    expect(page.locator("#file_input-names")).to_have_text("")
+    expect(page.locator("#file_input-selected")).to_have_text("")
+
+
+def test_file_input_trigger_is_reached_with_the_keyboard_and_follows_the_color_mode(
+    ui_app: AppHarness, page: Page
+):
+    """The trigger is a button in the tab order, and the drop zone is drawn from the tokens in either mode."""
+    _goto_inputs(ui_app, page)
+    trigger = page.locator("#file_input [data-slot=file-input-trigger]")
+    trigger.focus()
+    expect(trigger).to_be_focused()
+    expect(trigger).to_have_attribute("type", "button")
+    dropzone = page.locator("#file_input [data-slot=file-input-dropzone]")
+    light = dropzone.evaluate("(element) => getComputedStyle(element).backgroundColor")
+    page.locator("#inputs-dark").click()
+    expect(dropzone).not_to_have_css("background-color", light)
+
+
+def test_token_input_edits_text_and_tokens(ui_app: AppHarness, page: Page):
+    """Typing reaches the state, Enter submits, and the cross removes a token as one piece."""
+    _goto_inputs(ui_app, page)
+    editor = page.get_by_role("textbox", name="Message")
+    token = page.locator("#token_input [data-slot=token-input-token]")
+    expect(token).to_have_text("Ada")
+    editor.click()
+    page.keyboard.press("End")
+    page.keyboard.type("!")
+    ada = '{"type":"mention","value":"ada","label":"Ada","id":"ada","status":null}'
+    expect(page.locator("#token_input-value")).to_have_text(f'["Ask ",{ada}," now!"]')
+    page.keyboard.press("Enter")
+    expect(page.locator("#token_input-submitted")).to_have_text(
+        f'["Ask ",{ada}," now!"]'
+    )
+    token.locator("[data-slot=token-input-token-remove]").click()
+    expect(token).to_have_count(0)
+    expect(page.locator("#token_input-value")).to_have_text('["Ask now!"]')
+    expect(editor).to_be_focused()
+
+
+def test_token_input_shows_its_placeholder_and_follows_the_color_mode(
+    ui_app: AppHarness, page: Page
+):
+    """An empty editor draws its placeholder, and its box is drawn from the tokens in either mode."""
+    _goto_inputs(ui_app, page)
+    empty = page.locator("#token_input-empty")
+    expect(empty).to_have_attribute("data-empty", "")
+    assert (
+        empty.evaluate("(element) => getComputedStyle(element, '::before').content")
+        == '"Nothing yet"'
+    )
+    light = empty.evaluate("(element) => getComputedStyle(element).backgroundColor")
+    page.locator("#inputs-dark").click()
+    expect(empty).not_to_have_css("background-color", light)
+
+
+def test_meter_shows_its_value_from_state(ui_app: AppHarness, page: Page):
+    """A meter names itself by its label, says its value, and follows state."""
+    _goto_inputs(ui_app, page)
+    storage = page.get_by_role("meter", name="Storage used")
+    expect(storage).to_have_attribute("aria-valuetext", "68%")
+    expect(page.locator("#meter-storage [data-slot='meter-value']")).to_have_text("68%")
+    page.locator("#meter-fill").click()
+    expect(storage).to_have_attribute("aria-valuenow", "90")
+    expect(
+        page.locator("#meter-storage [data-slot='meter-indicator']")
+    ).to_have_attribute("style", "inset-inline-start: 0px; width: 90%;")
+    files = page.get_by_role("meter", name="Files")
+    expect(files).to_have_attribute("aria-valuetext", "3 of 12 files")
+    expect(page.locator("#meter-files [data-slot='meter-value']")).to_have_text("3")
+
+
+def test_meter_track_follows_the_color_mode(ui_app: AppHarness, page: Page):
+    """The track and the fill take the colors of the light and the dark appearance."""
+    _goto_inputs(ui_app, page)
+    track = "#meter-storage [data-slot='meter-track']"
+    indicator = "#meter-storage [data-slot='meter-indicator']"
+    read = (
+        "(selectors) => selectors.map((selector) => "
+        "getComputedStyle(document.querySelector(selector)).backgroundColor)"
+    )
+    light = page.evaluate(read, [track, indicator])
+    page.locator("#inputs-dark").click()
+    dark = page.evaluate(read, [track, indicator])
+    assert (light, dark) == (
+        ["rgba(0, 0, 51, 0.06)", "rgb(62, 99, 221)"],
+        ["rgba(221, 234, 248, 0.08)", "rgb(62, 99, 221)"],
+    )
+
+
+def test_rating_picks_a_score_with_the_pointer_and_the_keys(
+    ui_app: AppHarness, page: Page
+):
+    """A press, the arrow keys and Space change the score in state; a read-only one is an image."""
+    _goto_inputs(ui_app, page)
+    rating = page.locator("#rating-score")
+    rating.get_by_role("radio", name="4 stars").click()
+    expect(page.locator("#rating-value")).to_have_text("4")
+    expect(rating.get_by_role("radio", name="4 stars")).to_be_focused()
+    page.keyboard.press("ArrowLeft")
+    expect(page.locator("#rating-value")).to_have_text("3")
+    expect(rating.get_by_role("radio", name="3 stars")).to_be_focused()
+    # A deselectable rating clears on Space on its checked star.
+    page.keyboard.press("Space")
+    expect(page.locator("#rating-value")).to_have_text("null")
+    expect(page.get_by_role("img", name="3.5 of 5")).to_be_visible()
+
+
+def test_rating_fills_its_stars_up_to_the_score(ui_app: AppHarness, page: Page):
+    """The fill of each star is cut where the score ends, in light and dark alike."""
+    _goto_inputs(ui_app, page)
+    fills = page.locator("#rating-average [data-slot='rating-item']").evaluate_all(
+        '(items) => items.map((item) => getComputedStyle(item.querySelector("svg:last-of-type")).clipPath)'
+    )
+    assert fills == [
+        "inset(0px 0% 0px 0px)",
+        "inset(0px 0% 0px 0px)",
+        "inset(0px 0% 0px 0px)",
+        "inset(0px 50% 0px 0px)",
+        "inset(0px 100% 0px 0px)",
+    ]
+    # The whole star under the fill, and the fill, of the first star.
+    read = (
+        "(item) => [...item.querySelectorAll('svg')].map("
+        "(svg) => getComputedStyle(svg).color)"
+    )
+    star = page.locator("#rating-average [data-slot='rating-item']").first
+    light = star.evaluate(read)
+    page.locator("#inputs-dark").click()
+    dark = star.evaluate(read)
+    assert (light, dark) == (
+        ["rgba(0, 0, 47, 0.15)", "rgb(62, 99, 221)"],
+        ["rgba(214, 235, 253, 0.19)", "rgb(62, 99, 221)"],
+    )
+
+
+def test_toggle_presses_with_the_pointer_and_the_keys(ui_app: AppHarness, page: Page):
+    """A toggle and a group hand what is pressed to state; the arrow keys move between toggles."""
+    _goto_inputs(ui_app, page)
+    pin = page.locator("#toggle-pin")
+    expect(pin).to_have_attribute("aria-pressed", "false")
+    pin.click()
+    expect(page.locator("#toggle-pinned")).to_have_text("true")
+    expect(pin).to_have_attribute("aria-pressed", "true")
+    pin.press("Space")
+    expect(page.locator("#toggle-pinned")).to_have_text("false")
+
+    group = page.locator("#toggle-group")
+    group.get_by_role("button", name="italic").click()
+    expect(page.locator("#toggle-formats")).to_have_text('["bold","italic"]')
+    # The group is one tab stop: the arrow keys move the focus, Space presses.
+    page.keyboard.press("ArrowRight")
+    expect(group.get_by_role("button", name="underline")).to_be_focused()
+    page.keyboard.press("Space")
+    expect(page.locator("#toggle-formats")).to_have_text(
+        '["bold","italic","underline"]'
+    )
+    page.keyboard.press("Home")
+    expect(group.get_by_role("button", name="bold")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#toggle-formats")).to_have_text('["italic","underline"]')
+
+
+def test_toggle_is_gray_at_rest_and_accent_when_pressed(ui_app: AppHarness, page: Page):
+    """A pressed toggle takes the accent color, in light and dark alike."""
+    _goto_inputs(ui_app, page)
+    probe = {"toggle-pin": {"color": ""}}
+    page.mouse.move(0, 0)
+    rest = _computed_styles(page, probe)
+    page.locator("#toggle-pin").click()
+    page.mouse.move(0, 0)
+    pressed = _computed_styles(page, probe)
+    page.locator("#inputs-dark").click()
+    dark = _computed_styles(page, probe)
+    assert (rest, pressed, dark) == (
+        {"toggle-pin": {"color": "rgba(0, 7, 20, 0.624)"}},
+        {"toggle-pin": {"color": "rgba(0, 43, 183, 0.773)"}},
+        {"toggle-pin": {"color": "rgb(158, 177, 255)"}},
+    )
+
+
+def test_number_input_steps_with_keys_and_buttons(ui_app: AppHarness, page: Page):
+    """The keys and the step buttons change the number, which reaches the state."""
+    _goto_inputs(ui_app, page)
+    count = page.locator("#number_input-count")
+    expect(count).to_have_value("3")
+    count.press("ArrowUp")
+    expect(page.locator("#number_input-value")).to_have_text("4")
+    expect(page.locator("#number_input-committed")).to_have_text("4")
+    section = page.locator("#number_input")
+    section.get_by_role("button", name="Increase").first.click()
+    expect(count).to_have_value("5")
+    expect(page.locator("#number_input-value")).to_have_text("5")
+    # A typed number is clamped and formatted when it is committed.
+    count.fill("1200")
+    count.press("Enter")
+    expect(count).to_have_value("1,000")
+    expect(page.locator("#number_input-committed")).to_have_text("1000")
+    count.press("Home")
+    expect(page.locator("#number_input-value")).to_have_text("0")
+    expect(section.get_by_role("button", name="Decrease").first).to_have_attribute(
+        "data-disabled", ""
+    )
+    # Typed fast, every key reaches the input and the state.
+    count.press("Control+a")
+    count.press_sequentially("987", delay=0)
+    expect(page.locator("#number_input-value")).to_have_text("987")
+    expect(count).to_have_value("987")
+    # A percent is a fraction, shown in the format.
+    percent = page.locator("#number_input-percent")
+    expect(percent).to_have_value("50%")
+    percent.press("ArrowUp")
+    expect(percent).to_have_value("51%")
+
+
+def test_number_input_box_looks_like_a_text_field(ui_app: AppHarness, page: Page):
+    """The box takes the focus ring of a text field, in light and dark."""
+    _goto_inputs(ui_app, page)
+    count = page.locator("#number_input-count")
+    group = page.locator("#number_input [data-slot='number-input-group']").first
+    count.focus()
+    assert group.evaluate(
+        "(e) => { const s = getComputedStyle(e); return [s.outlineStyle, s.outlineWidth, s.height] }"
+    ) == ["solid", "2px", "32px"]
+    light = group.evaluate("(e) => getComputedStyle(e).backgroundColor")
+    page.locator("#inputs-dark").click()
+    page.wait_for_function(
+        "([e, light]) => getComputedStyle(e).backgroundColor !== light",
+        arg=[group.element_handle(), light],
+    )
+    scrub = page.locator("#number_input-scrub")
+    assert scrub.evaluate(
+        "(e) => { const s = getComputedStyle(e); return [s.cursor, s.alignSelf] }"
+    ) == ["ew-resize", "center"]
+
+
+def test_otp_input_fills_its_slots_from_one_input(ui_app: AppHarness, page: Page):
+    """Typed fast, every accepted character reaches a slot and the state.
+
+    A character the pattern refuses is dropped, the active slot is ringed
+    and draws the caret, and a full code is committed.
+    """
+    _goto_inputs(ui_app, page)
+    code = page.locator("#otp_input-code")
+    slots = page.locator("#otp_input [data-slot='otp-input-slot']")
+    code.focus()
+    first = slots.nth(0)
+    expect(first).to_have_attribute("data-fake-caret", "")
+    assert first.evaluate(
+        "(e) => [getComputedStyle(e).outlineStyle, getComputedStyle(e, '::after').animationName !== 'none']"
+    ) == ["solid", True]
+    code.press_sequentially("12a3456", delay=0)
+    expect(page.locator("#otp_input-value")).to_have_text("123456")
+    expect(page.locator("#otp_input-complete")).to_have_text("123456")
+    assert slots.evaluate_all(
+        "(slots) => slots.slice(0, 6).map((s) => s.textContent)"
+    ) == [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+    ]
+    expect(page.locator("#otp_input [data-slot='otp-input']").first).to_have_attribute(
+        "data-complete", ""
+    )
+    code.press("Backspace")
+    expect(page.locator("#otp_input-value")).to_have_text("12345")
+    # A regular expression of the source given: hexadecimal digits.
+    hex_code = page.locator("#otp_input-hex")
+    hex_code.press_sequentially("1ZF9B")
+    expect(hex_code).to_have_value("1F9B")
+
+
+def test_password_input_keeps_every_key_and_shows_on_toggle(
+    ui_app: AppHarness, page: Page
+):
+    """Typed fast into a field bound to state, no key is lost; the toggle shows it."""
+    _goto_inputs(ui_app, page)
+    field = page.locator("#password_input-field")
+    field.press_sequentially("hunter2!", delay=0)
+    expect(page.locator("#password_input-value")).to_have_text("hunter2!")
+    expect(field).to_have_value("hunter2!")
+    expect(field).to_have_attribute("type", "password")
+    toggle = page.locator("#password_input").get_by_role("button", name="Show password")
+    eyes = toggle.locator("svg")
+    assert [
+        eye.evaluate("(e) => getComputedStyle(e).display") for eye in eyes.all()
+    ] == ["block", "none"]
+    toggle.click()
+    expect(field).to_have_attribute("type", "text")
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#password_input-shown")).to_have_text("true")
+    # A press with the pointer leaves the focus in the input.
+    expect(field).to_be_focused()
+    assert [
+        eye.evaluate("(e) => getComputedStyle(e).display") for eye in eyes.all()
+    ] == ["none", "block"]
+    # The keyboard reaches the toggle after the input, and Space presses it.
+    field.press("Tab")
+    expect(toggle).to_be_focused()
+    toggle.press("Space")
+    expect(field).to_have_attribute("type", "password")
+    # Submitting hides the password, which the form hands over.
+    toggle.press("Space")
+    page.locator("#password_input-submit").click()
+    expect(page.locator("#password_input-submitted")).to_have_text(
+        '{"password": "hunter2!"}'
+    )
+    expect(field).to_have_attribute("type", "password")
+    expect(page.locator("#password_input-shown")).to_have_text("false")
+
+
+def test_button_submits_its_form_unless_a_trigger_renders_it(
+    ui_app: AppHarness, page: Page
+):
+    """A button submits its form as a native one does; a trigger's and a typed one do not."""
+    _goto_inputs(ui_app, page)
+    submitted = page.locator("#button-submitted")
+    page.locator("#button-open").click()
+    expect(page.locator("[data-slot='dialog-content']")).to_be_visible()
+    page.locator("#button-close").click()
+    expect(page.locator("[data-slot='dialog-content']")).to_be_hidden()
+    page.locator("#button-plain").click()
+    expect(submitted).to_have_text("")
+    page.locator("#button-send").focus()
+    page.keyboard.press("Enter")
+    expect(submitted).to_have_text('{"who": "ada"}')
+
+
+def test_button_disabled_but_focusable_and_a_disabled_link(
+    ui_app: AppHarness, page: Page
+):
+    """A disabled button can keep the focus and runs nothing; a disabled link stays a link that cannot navigate."""
+    _goto_inputs(ui_app, page)
+    off = page.locator("#button-off")
+    off.focus()
+    expect(off).to_be_focused()
+    expect(off).to_have_attribute("aria-disabled", "true")
+    off.press("Enter")
+    off.press("Space")
+    off.click(force=True)
+    expect(page.locator("#button-clicks")).to_have_text("0")
+    link = page.locator("#button-link")
+    expect(link).to_have_attribute("href", "/wave")
+    expect(link).to_have_attribute("data-slot", "button")
+    here = page.url
+    link.click(force=True)
+    expect(page).to_have_url(here)
+
+
+def test_label_names_and_reaches_its_control(ui_app: AppHarness, page: Page):
+    """A label names a slider's thumb and focuses it; one around a switch toggles it."""
+    _goto_inputs(ui_app, page)
+    page.locator("#label-volume-label").click()
+    thumb = page.get_by_role("slider", name="Volume")
+    expect(thumb).to_be_focused()
+    thumb.press("ArrowRight")
+    expect(thumb).to_have_value("41")
+    updates = page.locator("#label-updates")
+    expect(updates).not_to_be_checked()
+    page.get_by_text("Updates", exact=True).click()
+    expect(updates).to_be_checked()
+    style = page.locator("#label-volume-label").evaluate(
+        "e => { const s = getComputedStyle(e); return [s.fontWeight, s.fontSize]; }"
+    )
+    assert style == ["500", "14px"]
+
+
+def test_text_area_bound_to_state_follows_typing(ui_app: AppHarness, page: Page):
+    """A text area bound to state keeps what is typed, and the state follows it."""
+    _goto_inputs(ui_app, page)
+    notes = page.locator("#text_area-notes")
+    expect(notes).to_have_attribute("data-slot", "textarea")
+    notes.focus()
+    notes.press("End")
+    notes.press_sequentially(" there")
+    expect(page.locator("#text_area-text")).to_have_text("Hi there")
+    expect(notes).to_have_value("Hi there")
+
+
+def test_text_area_grows_and_submits_on_its_shortcut(ui_app: AppHarness, page: Page):
+    """Shift+Enter starts a line and the text area grows; Enter hands the value to on_submit."""
+    _goto_inputs(ui_app, page)
+    chat = page.locator("#text_area-chat")
+    before = chat.evaluate("e => e.offsetHeight")
+    chat.press_sequentially("one")
+    chat.press("Shift+Enter")
+    chat.press_sequentially("two")
+    chat.press("Shift+Enter")
+    chat.press_sequentially("three")
+    assert chat.evaluate("e => e.offsetHeight") > before
+    chat.press("Enter")
+    expect(page.locator("#text_area-sent")).to_have_text("one\ntwo\nthree")
+    expect(chat).to_have_value("one\ntwo\nthree")
