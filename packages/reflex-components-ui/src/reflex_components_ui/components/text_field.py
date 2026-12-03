@@ -132,6 +132,8 @@ class DebouncedControl(DebounceInput):
 class TextFieldInput(UIComponent, elements.Input):
     """The input of a text field."""
 
+    _ui_slot: ClassVar[str | None] = "input"
+
     tag = "input"
 
     _named_as: ClassVar[str | None] = "input"
@@ -153,6 +155,8 @@ class TextFieldInput(UIComponent, elements.Input):
 
 class TextFieldRoot(UIComponent, elements.Input):
     """Captures user input with an optional slot for buttons and icons."""
+
+    _ui_slot: ClassVar[str | None] = "input-group"
 
     tag = "div"
 

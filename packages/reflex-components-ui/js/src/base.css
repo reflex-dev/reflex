@@ -4,12 +4,13 @@
  *
  *   __reflex_base, theme, base   resets: Reflex's own, Tailwind's theme and preflight
  *   ui-sdk                       what UI SDK's behaviours add, such as hiding closed content
+ *   ui-sdk-look                  UI SDK's own look, under `look="ui-sdk"`
  *   reflex-ui                    the components, then the `style` of an element
  *   components, utilities        Tailwind, so a `class_name` utility overrides a component
  *
  * Unlayered CSS (an app's stylesheets, Emotion, Radix Themes) beats every layer.
  */
-@layer __reflex_base, theme, base, ui-sdk, reflex-ui, components, utilities;
+@layer __reflex_base, theme, base, ui-sdk, ui-sdk-look, reflex-ui, components, utilities;
 
 /*
  * What UI SDK adds once a component mounts, here for the page the server

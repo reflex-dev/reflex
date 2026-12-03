@@ -46,6 +46,9 @@ LiteralListStyleTypeOrdered = Literal[
 class BaseList(UIComponent, BaseHTML, MarkdownComponentMap):
     """Base class for ordered and unordered lists."""
 
+    # Layout and type, which every look has.
+    _look_free: ClassVar[bool] = True
+
     tag = "ul"
 
     styles: ClassVar[ComponentStyles] = LIST
@@ -158,6 +161,9 @@ class OrderedList(BaseList, Ol):
 
 class ListItem(UIComponent, Li, MarkdownComponentMap):
     """Display an item of an ordered or unordered list."""
+
+    # Layout and type, which every look has.
+    _look_free: ClassVar[bool] = True
 
     tag = "li"
 

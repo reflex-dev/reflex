@@ -20,6 +20,7 @@ from reflex_components_ui.components._group import descendants
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.event import with_details
 from reflex_components_ui.style import ComponentStyles
+from reflex_components_ui.styles import ui_sdk
 from reflex_components_ui.styles.tabs import TABS, TABS_CONTENT, TABS_LIST, TABS_TRIGGER
 from reflex_components_ui.themes import LiteralAccentColor
 
@@ -190,6 +191,8 @@ class TabsList(TabsPart):
 
 class TabsTrigger(TabsPart):
     """The button that activates its associated content."""
+
+    ui_sdk_styles: ClassVar[ComponentStyles | None] = ui_sdk.TABS_TRIGGER
 
     tag = "TabsTab"
 

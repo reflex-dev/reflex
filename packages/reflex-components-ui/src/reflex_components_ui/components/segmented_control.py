@@ -34,6 +34,7 @@ from reflex_components_ui.components._group import (
 from reflex_components_ui.event import with_native_details
 from reflex_components_ui.props import style_before
 from reflex_components_ui.style import ComponentStyles
+from reflex_components_ui.styles import ui_sdk
 from reflex_components_ui.styles.cards import CARD_INPUT
 from reflex_components_ui.styles.segmented_control import (
     COUNT,
@@ -49,6 +50,10 @@ from reflex_components_ui.themes import LiteralAccentColor
 
 class SegmentedControlRoot(GroupRoot):
     """Root element for a SegmentedControl component."""
+
+    ui_sdk_styles: ClassVar[ComponentStyles | None] = ui_sdk.SEGMENTED_CONTROL
+
+    _ui_slot: ClassVar[str | None] = "segmented-control"
 
     _agent_control: ClassVar[str | None] = "segmented-control"
 
@@ -181,6 +186,9 @@ class SegmentedControlRoot(GroupRoot):
 class SegmentedControlInput(GroupInput):
     """The radio button of an item, which is not seen."""
 
+    # Hidden, which is what it is, not a look.
+    _look_free: ClassVar[bool] = True
+
     styles: ClassVar[ComponentStyles] = CARD_INPUT
 
     _type: ClassVar[str] = "radio"
@@ -206,6 +214,10 @@ class SegmentedControlInput(GroupInput):
 
 class SegmentedControlItem(UIComponent):
     """An item in the SegmentedControl component."""
+
+    ui_sdk_styles: ClassVar[ComponentStyles | None] = ui_sdk.SEGMENTED_CONTROL_ITEM
+
+    _ui_slot: ClassVar[str | None] = "segmented-control-item"
 
     tag = "label"
 

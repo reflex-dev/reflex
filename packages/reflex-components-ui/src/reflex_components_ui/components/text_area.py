@@ -23,6 +23,8 @@ LiteralTextAreaResize = Literal["none", "vertical", "horizontal", "both"]
 class TextAreaInput(UIComponent, elements.Textarea):
     """The textarea of a text area."""
 
+    _ui_slot: ClassVar[str | None] = "textarea"
+
     tag = "textarea"
 
     _named_as: ClassVar[str | None] = "text_area"

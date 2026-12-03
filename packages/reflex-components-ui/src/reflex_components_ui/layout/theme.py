@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Iterator
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 from reflex_base.components.component import Component, field
 from reflex_base.components.dynamic import is_rendering_dynamic_component
@@ -14,7 +14,12 @@ from reflex_base.utils.exceptions import ConfigError
 from reflex_base.utils.imports import ImportDict
 from reflex_base.vars.base import Var
 
-from reflex_components_ui.base import MISSING_PLUGIN_ERROR, UIComponent, add_styles
+from reflex_components_ui.base import (
+    MISSING_PLUGIN_ERROR,
+    UIComponent,
+    add_styles,
+    current_look,
+)
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.style.emit import Emitted, style_object
@@ -31,8 +36,10 @@ from reflex_components_ui.themes import (
     ThemeStyles,
     app_theme_styles,
     literal_option,
+    look_theme_styles,
     theme_styles,
 )
+from reflex_components_ui.ui_sdk_theme import theme_tokens
 
 
 class Appearance(UIComponent):
@@ -45,6 +52,9 @@ class Appearance(UIComponent):
     theme. This element has no box, so the theme element is laid out as a
     child of what is around both.
     """
+
+    # Layout and type, which every look has.
+    _look_free: ClassVar[bool] = True
 
     tag = "div"
 
@@ -69,6 +79,9 @@ class ThemeElement(UIComponent):
 
     An option that is left out is inherited from the theme around the element.
     """
+
+    # Layout and type, which every look has.
+    _look_free: ClassVar[bool] = True
 
     tag = "div"
 
@@ -122,6 +135,14 @@ class ThemeElement(UIComponent):
             The theme element, inside the element that carries the class of
             its appearance when it has one of its own.
         """
+        if "look" in props:
+            msg = (
+                f"{cls._display_name()}: look is the app's, so that a page "
+                "loads one look. Set it on the theme of the app: "
+                'rx.plugins.UIPlugin(theme=rx.ui.Theme(look="ui-sdk")) in '
+                "rxconfig.py."
+            )
+            raise ThemeError(msg)
         element = super().create(*children, **props)
         appearance = literal_option(props.get("appearance"))
         if appearance is None or (
@@ -140,6 +161,40 @@ class ThemeElement(UIComponent):
             ``rx.ui.theme``.
         """
         return "rx.ui.theme"
+
+    def _post_init(self, *args, **kwargs):
+        """Initialize the theme, which sets UI SDK's tokens under its look.
+
+        Args:
+            *args: Args to initialize the component.
+            **kwargs: Kwargs to initialize the component.
+        """
+        super()._post_init(*args, **kwargs)
+        if current_look() == "ui-sdk":
+            # Under the element's own styles, which may set a token too. The
+            # generated stub of the base class leaves its private members out.
+            self._styles.insert(0, self._ui_sdk_tokens())  # pyright: ignore [reportAttributeAccessIssue]
+            self._merge_styles()  # pyright: ignore [reportAttributeAccessIssue]
+
+    def _ui_sdk_tokens(self) -> dict[str, Any]:
+        """Get the style that sets UI SDK's tokens from the options given.
+
+        Returns:
+            The tokens of each option the element sets; the others it takes
+            from the theme around it. It paints the background where it
+            sets an appearance of its own, as under Radix's look.
+        """
+        appearance = literal_option(self.appearance)
+        background = literal_option(self.has_background)
+        if background is None:
+            background = appearance is not None and appearance != "inherit"
+        return theme_tokens(
+            accent_color=self.accent_color,
+            gray_color=self.gray_color,
+            radius=self.radius,
+            scaling=self.scaling,
+            has_background=background,
+        )
 
     def _get_vars(
         self, include_children: bool = False, ignore_ids: set[int] | None = None
@@ -194,6 +249,14 @@ class ThemeElement(UIComponent):
         if plugin is None:
             raise ConfigError(MISSING_PLUGIN_ERROR)
         style = style_object(self._own_styles())
+        if plugin.theme.look != "radix":
+            if style is None:
+                return look_theme_styles(self._display_name(), None)
+            statement, name = style
+            theme = look_theme_styles(self._display_name(), name)
+            return dataclasses.replace(
+                theme, declarations=(statement, *theme.declarations)
+            )
         if style is None:
             return self._resolve_theme_styles(plugin, None)
         statement, name = style
@@ -263,6 +326,21 @@ class AppTheme(ThemeElement):
     """The element around an app, which carries the theme of the plugin."""
 
     styles: ClassVar[ComponentStyles] = APP_THEME
+
+    def _ui_sdk_tokens(self) -> dict[str, Any]:
+        """Get the style that sets UI SDK's tokens from the theme of the app.
+
+        Returns:
+            The tokens of every option of the theme.
+        """
+        theme = cast("UIPlugin", get_plugin(UIPlugin)).theme
+        return theme_tokens(
+            accent_color=theme.accent_color,
+            gray_color=theme.gray_color,
+            radius=theme.radius,
+            scaling=theme.scaling,
+            has_background=theme.has_background,
+        )
 
     def _resolve_theme_styles(self, plugin: UIPlugin, style: str | None) -> ThemeStyles:
         """Work out the StyleX themes of the theme of the app.

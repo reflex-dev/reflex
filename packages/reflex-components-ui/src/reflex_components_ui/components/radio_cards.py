@@ -104,6 +104,9 @@ class RadioCardsRoot(CardsRoot):
 class RadioCardsInput(GroupInput):
     """The radio button of a card, which is not seen."""
 
+    # Hidden, which is what it is, not a look.
+    _look_free: ClassVar[bool] = True
+
     styles: ClassVar[ComponentStyles] = CARD_INPUT
 
     _type: ClassVar[str] = "radio"

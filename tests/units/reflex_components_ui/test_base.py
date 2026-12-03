@@ -20,6 +20,7 @@ from reflex_components_ui.base import Part, UIComponent
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import ComponentStyles, StyleError
 from reflex_components_ui.themes import LiteralAccentColor, ThemeError
+from reflex_components_ui.ui_sdk_theme import theme_tokens
 
 import reflex as rx
 from reflex.compiler import compiler
@@ -1330,3 +1331,62 @@ def test_a_value_bound_to_state_without_a_handler_is_the_states_alone(
         "UISDKSlider",
         ["className:sx_9d165cc942_c", f"value:{ShownState.level!s}"],
     )
+
+
+@pytest.mark.parametrize("look", ["ui-sdk", "none"])
+def test_under_another_look_an_element_has_no_look_of_radix_and_says_its_slot(
+    monkeypatch: pytest.MonkeyPatch,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+    look: str,
+):
+    """Under UI SDK's look or none, a button has none of Radix's styles nor themes, and says its slot and its variants, with Radix's defaults, for a stylesheet to select it by.
+
+    Its accent color is UI SDK's tokens under UI SDK's look, and nothing under
+    none: no scale of Radix Themes is loaded.
+    """
+    monkeypatch.setattr(
+        get_config(),
+        "plugins",
+        [UIPlugin(theme=rx.ui.Theme(look=look))],  # pyright: ignore[reportArgumentType]
+    )
+    button = rx.ui.button("Save", color_scheme="ruby")
+    attributes = [
+        '"data-accent-color":"ruby"',
+        '"data-size":"2"',
+        '"data-slot":"button"',
+        '"data-variant":"solid"',
+    ]
+    if look == "none":
+        assert button.render()["props"] == attributes
+        assert declared_styles(button) == [{}]
+    else:
+        assert button.render()["props"] == ["className:sx_7f1d8b8dfa_c", *attributes]
+        assert declared_styles(button) == [theme_tokens(accent_color="ruby")]
+    # StyleX alone, for the tokens: no theme module of the javascript package.
+    assert set(button._get_all_imports()) == (
+        {"@stylexjs/stylex"} if look == "ui-sdk" else set()
+    )
+
+
+def test_under_ui_sdks_look_a_native_control_has_a_look_of_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A native control, which UI SDK's stylesheet does not draw, has its table for UI SDK's look; a component with parts keeps them, with no look; layout has its table under every look."""
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(look="ui-sdk"))]
+    )
+    from reflex_components_ui.base import look_table
+    from reflex_components_ui.components.checkbox import Checkbox
+    from reflex_components_ui.components.tabs import TabsTrigger
+    from reflex_components_ui.layout.flex import Flex
+    from reflex_components_ui.styles import ui_sdk
+
+    assert look_table(Checkbox, "ui-sdk") is ui_sdk.CHECKBOX
+    assert look_table(Checkbox, "none") == {}
+    assert look_table(Checkbox, "radix") is Checkbox.styles
+    assert look_table(TabsTrigger, "ui-sdk") == {
+        "parts": {"inner": {}, "hidden": {"base": {"display": "none"}}}
+    }
+    # The same object each time: the merge keeps tables by their identity.
+    assert look_table(TabsTrigger, "none") is look_table(TabsTrigger, "none")
+    assert Flex._look_free  # pyright: ignore[reportAttributeAccessIssue]

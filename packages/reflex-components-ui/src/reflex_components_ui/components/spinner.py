@@ -58,6 +58,8 @@ class SpinnerWrapper(UIComponent):
 class Spinner(UIComponent):
     """A spinner component."""
 
+    _ui_slot: ClassVar[str | None] = "spinner"
+
     tag = "span"
 
     styles: ClassVar[ComponentStyles] = SPINNER

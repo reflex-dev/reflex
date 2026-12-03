@@ -106,6 +106,9 @@ class CheckboxCardsRoot(CardsRoot):
 class CheckboxCardsInput(GroupInput):
     """The checkbox of a card, at its end."""
 
+    # Hidden, which is what it is, not a look.
+    _look_free: ClassVar[bool] = True
+
     styles: ClassVar[ComponentStyles] = CHECKBOX_CARDS_CHECKBOX
 
     _type: ClassVar[str] = "checkbox"
