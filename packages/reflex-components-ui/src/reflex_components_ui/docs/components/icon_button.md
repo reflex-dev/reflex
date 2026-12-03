@@ -1,0 +1,58 @@
+# rx.ui.icon_button
+
+A button designed specifically for usage with a single icon.
+
+Human docs, with live demos: https://reflex.dev/docs/library/forms/button/ui/
+
+## Example
+
+```python
+rx.ui.flex(
+    rx.ui.icon_button(rx.icon("plus"), aria_label="Add", variant="solid"),
+    rx.ui.icon_button(rx.icon("pencil"), aria_label="Edit", variant="soft"),
+    rx.ui.icon_button(
+        rx.icon("trash-2"), aria_label="Delete", color_scheme="red", variant="outline"
+    ),
+    spacing="3",
+)
+```
+
+## Parts
+
+| Call | Renders | Goes inside |
+| --- | --- | --- |
+| `rx.ui.icon_button` | `<button>` |   |
+
+## API Reference
+
+### rx.ui.icon_button
+
+A button designed specifically for usage with a single icon.
+
+- Renders: `<button>`.
+- Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → `<button>`.
+- Also takes `as_child`, the global HTML attributes (`title`, `tab_index`, `role`, ...), the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
+
+| Prop | Type | Description |
+| --- | --- | --- |
+| `auto_focus` | `bool` | Automatically focuses the button when the page loads |
+| `disabled` | `bool` | Disables the button |
+| `form` | `str` | Associates the button with a form (by id) |
+| `form_action` | `str` | URL to send the form data to (for type="submit" buttons) |
+| `form_enc_type` | `str` | How the form data should be encoded when submitting to the server (for type="submit" buttons) |
+| `form_method` | `str` | HTTP method to use for sending form data (for type="submit" buttons) |
+| `form_no_validate` | `bool` | Bypasses form validation when submitting (for type="submit" buttons) |
+| `form_target` | `str` | Specifies where to display the response after submitting the form (for type="submit" buttons) |
+| `name` | `str` | Name of the button, used when sending form data |
+| `type` | `"submit" \| "reset" \| "button"` | Type of the button (submit, reset, or button) |
+| `value` | `str \| int \| float` | Value of the button, used when sending form data |
+| `size` | `Responsive["1" \| "2" \| "3" \| "4"]` | Button size "1" - "4" |
+| `color_scheme` | `AccentColor` | Override theme color for button |
+| `high_contrast` | `bool` | Whether to render the button with higher contrast color against background |
+| `radius` | `"none" \| "small" \| "medium" \| "large" \| "full"` | Override theme radius for button: "none" \| "small" \| "medium" \| "large" \| "full" |
+| `loading` | `bool` | If set, show an rx.spinner instead of the component children. |
+| `variant` | `"classic" \| "solid" \| "soft" \| "surface" \| "outline" \| "ghost"` | Variant of button: "classic" \| "solid" \| "soft" \| "surface" \| "outline" \| "ghost" |
+
+Styling hooks:
+
+- rx.ui's own styles select it by `:any-link`, `[data-disabled]`, `:hover`, `:active`, `[data-state='open']`, `[data-open]`, `:focus-visible`.

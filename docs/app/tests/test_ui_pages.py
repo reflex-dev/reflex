@@ -2,7 +2,6 @@
 
 import importlib
 from pathlib import Path
-from typing import Literal
 
 import pytest
 
@@ -352,30 +351,114 @@ def _cell_texts(component) -> list[list[str]]:
     return rows
 
 
-def test_compact_props_table_lists_props_without_triggers():
-    import reflex as rx
-    from reflex_docgen import PropDocumentation
+def test_ui_props_and_events_tables():
+    """The props and events tables list each one in a row of plain text cells."""
+    from reflex_components_ui._reference import EventReference, PropReference
 
-    from reflex_docs.pages.docs.component import compact_props_table
+    from reflex_docs.pages.docs.component import ui_events_table, ui_props_table
 
-    props = [
-        PropDocumentation(
-            name="size",
-            type=rx.Var[Literal["1", "2"]],
-            description="Button size.",
-            default_value='"2"',
-        ),
-        PropDocumentation(
-            name="on_click", type=rx.Var[str], description=None, default_value=None
-        ),
-        PropDocumentation(
-            name="loading", type=rx.Var[bool], description=None, default_value=None
-        ),
+    assert _cell_texts(
+        ui_props_table([
+            PropReference(
+                name="size", type='Responsive["1" | "2"]', description="Its size."
+            ),
+            PropReference(name="loading", type="bool", description=""),
+        ])
+    ) == [["size", 'Responsive["1" | "2"]', "Its size."], ["loading", "bool", ""]]
+    assert _cell_texts(
+        ui_events_table([
+            EventReference(
+                name="on_change", payload=("str",), description="Fires on a change."
+            ),
+            EventReference(name="on_open", payload=(), description="Fires on open."),
+            EventReference(
+                name="on_key_down",
+                payload=("str", "KeyInputInfo"),
+                description="Fires on a key.",
+            ),
+        ])
+    ) == [
+        ["on_change", "str", "Fires on a change."],
+        ["on_open", "nothing", "Fires on open."],
+        ["on_key_down", "str, KeyInputInfo", "Fires on a key."],
     ]
-    assert _cell_texts(compact_props_table(props)) == [
-        ["size", 'Literal["1", "2"]', 'Button size. Defaults to "2".'],
-        ["loading", "bool", ""],
+
+
+def test_ui_part_facts_say_where_attributes_land():
+    """A part says what it renders, what it goes in, and where attributes land."""
+    from reflex_components_ui._reference import part_references
+
+    from reflex_docs.pages.docs.component import ui_part_facts
+
+    assert ui_part_facts(part_references()["rx.ui.select.root"]) == (
+        "- **Renders** no element: UI SDK's `Select` holds the state of its parts.\n"
+        "- `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` "
+        "reach no element: they are dropped."
+    )
+    assert ui_part_facts(part_references()["rx.ui.select.item"]) == (
+        '- **Renders** UI SDK\'s `SelectItem` `[data-slot="select-item"]`.\n'
+        "- **Goes inside** `rx.ui.select.group`, `rx.ui.select.content`.\n"
+        "- `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` "
+        'reach UI SDK\'s `SelectItem` `[data-slot="select-item"]`.'
+    )
+
+
+def test_ui_events_section_lists_the_events_of_the_page():
+    """The events section is in the contents, and left out without events."""
+    from reflex_components_ui._agent_docs import events_markdown
+    from reflex_components_ui._reference import part_references
+
+    from reflex_docs.docgen_pipeline import render_markdown
+    from reflex_docs.pages.docs.component import ui_events_section
+    from reflex_docs.templates.docpage import h2_comp
+
+    section, toc = ui_events_section(["rx.ui.switch", "rx.ui.checkbox_group.root"])
+    parts = part_references()
+    assert toc == [(2, "Events")]
+    assert [component.render() for component in section] == [
+        h2_comp(text="Events").render(),
+        render_markdown(
+            events_markdown([parts["rx.ui.switch"], parts["rx.ui.checkbox_group.root"]])
+        ).render(),
     ]
+    assert ui_events_section(["rx.ui.box"]) == ([], [])
+
+
+def test_ui_events_section_renders_the_table_of_the_agent_docs():
+    """The events of a page are the table the agent docs list them in."""
+    from reflex_components_ui._agent_docs import events_markdown
+    from reflex_components_ui._reference import part_references
+
+    parts = part_references()
+    assert events_markdown([
+        parts["rx.ui.switch"],
+        parts["rx.ui.checkbox_group.root"],
+    ]) == (
+        "A handler takes the arguments listed, or fewer: "
+        "`def set_value(self, value: str)`.\n"
+        "\n"
+        "| Event | On | Handler receives | Fires |\n"
+        "| --- | --- | --- | --- |\n"
+        "| `on_change` | `rx.ui.switch` | `bool`, `ChangeDetails` | "
+        "Fired when the value of the switch changes |\n"
+        "| `on_value_change` | `rx.ui.checkbox_group.root` | `list[str]` | "
+        "Fired when the set of checked checkboxes changes. |"
+    )
+
+
+def test_every_name_an_rx_ui_page_lists_has_a_reference():
+    """The API reference of each rx.ui page is rendered from the reference."""
+    from reflex_components_ui._reference import part_references
+
+    from reflex_docs.pages.docs import ui_library_pages
+
+    parts = part_references()
+    assert [
+        name
+        for _, _, components in ui_library_pages.values()
+        for _, name in components
+        if name not in parts
+    ] == []
 
 
 def test_ui_api_reference_lists_each_component_in_the_toc():

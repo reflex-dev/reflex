@@ -23,7 +23,7 @@ from reflex_components_ui.typography.base import (
 
 
 class Heading(UIComponent, elements.H1, MarkdownComponentMap):
-    """A foundational text primitive based on the <span> element."""
+    """A heading: an ``h1``, or the level ``as_`` names."""
 
     tag = "h1"
 

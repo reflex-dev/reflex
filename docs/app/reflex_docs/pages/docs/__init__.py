@@ -255,6 +255,7 @@ manual_titles = {
 nav_titles = {
     FAN_OUT_DOC: "Fan-Out",
     "docs/rx_ui/theming.md": "Theming and Tokens",
+    "docs/rx_ui/agent_docs.md": "Built for Agents",
 }
 
 

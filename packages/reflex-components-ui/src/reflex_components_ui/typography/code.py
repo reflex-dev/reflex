@@ -19,7 +19,7 @@ from reflex_components_ui.typography.base import LiteralTextSize, LiteralTextWei
 
 
 class Code(UIComponent, elements.Code, MarkdownComponentMap):
-    """A block level extended quotation."""
+    """Marks inline code, such as a name or a short command."""
 
     tag = "code"
 
