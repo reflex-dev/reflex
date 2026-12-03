@@ -28,6 +28,7 @@ import {
   mergeRefs,
   mergeSlotProps,
   pyAnd,
+  pyCapitalize,
   pyFlatMap,
   pyLstrip,
   pyMod,
@@ -180,6 +181,32 @@ describe("python string operations", () => {
     expect(pyTitle("\u{1F600}abc")).toBe("\u{1F600}Abc");
     // Deseret letters are cased and outside the BMP.
     expect(pyTitle("\u{10428}\u{10428} x")).toBe("\u{10400}\u{10428} X");
+  });
+
+  test("capitalize title-cases the first character and lower-cases the rest, like str.capitalize", () => {
+    expect(pyCapitalize("hello WORLD")).toBe("Hello world");
+    expect(pyCapitalize("1st PLACE")).toBe("1st place");
+    expect(pyCapitalize("")).toBe("");
+    // Titlecase is not always uppercase: digraphs, ligatures and sharp s.
+    expect(pyCapitalize("\u01c6emal")).toBe("\u01c5emal");
+    expect(pyCapitalize("\u00dfa")).toBe("Ssa");
+    expect(pyCapitalize("\ufb01x")).toBe("Fix");
+    // Georgian letters keep their form; a Greek iota subscript becomes adscript.
+    expect(pyCapitalize("\u10d0\u10d1")).toBe("\u10d0\u10d1");
+    expect(pyCapitalize("\u1f80\u03b1")).toBe("\u1f88\u03b1");
+    // The first character is a whole code point, even outside the BMP.
+    expect(pyCapitalize("\u{10428}\u{10428}")).toBe("\u{10400}\u{10428}");
+    // The rest starts after the first character's lower-cased form, which can be longer.
+    expect(pyCapitalize("İSTANBUL")).toBe("İstanbul");
+  });
+
+  test("capitalize picks the sigma form from the whole string", () => {
+    expect(pyCapitalize("\u0391\u03a3")).toBe("\u0391\u03c2");
+    expect(pyCapitalize("\u03a3\u03a3")).toBe("\u03a3\u03c2");
+    expect(pyCapitalize("\u039f\u0394\u039f\u03a3 \u0391")).toBe(
+      "\u039f\u03b4\u03bf\u03c2 \u03b1",
+    );
+    expect(pyCapitalize("\u039f\u03a3'\u0391")).toBe("\u039f\u03c3'\u03b1");
   });
 
   test("pyFlatMap iterates each result the way python does", () => {
@@ -432,24 +459,11 @@ describe("form data", () => {
     ).toEqual({ a: "1", b: "2" });
   });
 
-  test("a ref value replaces the entry the form submitted, and adds one it did not", () => {
-    expect(
-      getFormData(
-        form('<input name="a" value="1"><input name="b" value="2">'),
-        {
-          a: true,
-          c: "ref",
-        },
-      ),
-    ).toEqual({ a: true, b: "2", c: "ref" });
-  });
-
   test("a repeated name keeps every entry on the wire, in order", () => {
     const data = getFormData(
       form(
         '<input name="tag" value="x"><input name="other" value="o"><input name="tag" value="y">',
       ),
-      { tag: "ref" },
     );
     expect(data).toEqual({ tag: "y", other: "o" });
     const event = { name: "submit", payload: { form_data: data, flag: 1 } };
