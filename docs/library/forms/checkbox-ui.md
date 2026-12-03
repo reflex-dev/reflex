@@ -75,6 +75,7 @@ def ui_checkbox_group_example():
             rx.ui.checkbox_group.item("Rust", value="rust"),
             value=UICheckboxGroupState.selected,
             on_value_change=UICheckboxGroupState.set_selected,
+            aria_label="Languages",
         ),
         rx.ui.text("Selected: ", UICheckboxGroupState.selected.join(", ")),
         direction="column",
@@ -83,7 +84,9 @@ def ui_checkbox_group_example():
 ```
 
 Every checkbox of a group is a stop of the Tab key, as native checkboxes are;
-the arrow keys do not move between them.
+the arrow keys do not move between them. `aria_label`, or `aria_labelledby`
+with the id of a visible heading, names the group for assistive technology;
+so it does the checkbox cards.
 
 ## Checkbox Cards
 

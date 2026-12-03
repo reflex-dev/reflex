@@ -200,6 +200,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - a11y, *: The checkbox of a checked card of rx.checkbox_cards holds its check as an image without a name. The checkbox of a card of rx.ui.checkbox_cards is one native input: its check is drawn by its styles and is nothing to the accessibility tree.
 - style, `background-color`, `vertical-align`, `overflow-x`, `overflow-y`: The check of rx.checkbox_cards is an icon, an svg element drawn in its color. The check of rx.ui.checkbox_cards is drawn by the checkbox itself: a box of the size and the color of the icon, cut to its shape by a mask. It paints the same.
 
+### checkbox_cards.root
+
+- prop `aria_label`, `aria_labelledby`: rx.checkbox_cards.root renders aria_label and aria_labelledby as attributes without declaring them. rx.ui.checkbox_cards.root declares them, as the name of the group.
+
 ### checkbox_group
 
 - behaviour, `rx`, "checks its items with JavaScript disabled": The items of rx.checkbox_group are buttons that JavaScript turns into checkboxes: until it has run, a click does nothing. The items of rx.ui.checkbox_group are native checkboxes, which a click checks with or without JavaScript.
@@ -209,6 +213,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - behaviour, `rx.ui`, "hands over the checked values in the order they were checked in": `on_value_change` of rx.ui.checkbox_group hands over the values of the checked items in the order of the items, whatever the order they were checked in: the group keeps no state of its own and reads its checkboxes. rx.checkbox_group appends each value as it is checked.
 - a11y, *: A checked item of rx.checkbox_group holds its check as an image without a name. An item of rx.ui.checkbox_group is one native input: its check is drawn by its styles and is nothing to the accessibility tree.
 - style, `background-color`, `vertical-align`, `overflow-x`, `overflow-y`: The check of rx.checkbox_group is an icon, an svg element drawn in its color. The check of rx.ui.checkbox_group is drawn by the checkbox itself: a box of the size and the color of the icon, cut to its shape by a mask. It paints the same.
+
+### checkbox_group.root
+
+- prop `aria_label`, `aria_labelledby`: rx.checkbox_group.root renders aria_label and aria_labelledby as attributes without declaring them. rx.ui.checkbox_group.root declares them, as the name of the group.
 
 ### color_mode
 
@@ -316,12 +324,20 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - style, `position`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `max-height`, `max-width`: Radix places a popover with a wrapper element it moves by a transform, and the popover inside it is positioned relatively, with no margins and no bounds of its own. rx.ui.popover is placed itself, in the top layer: fixed, where UI SDK puts it beside its trigger, and no taller than the room UI SDK measures. It is drawn on the same pixels.
 - style, `height`: A popover taller than the page grows past the bottom of the page in rx.popover. rx.ui.popover is no taller than the room the viewport leaves, and scrolls what it holds.
 
+### radio.root
+
+- prop `aria_label`, `aria_labelledby`, `direction`, `spacing`: As for rx.ui.radio_group.root, which rx.ui.radio.root is.
+
 ### radio_cards
 
 - behaviour, `rx`, "checks one card of a group with JavaScript disabled": The cards of rx.radio_cards are buttons that JavaScript turns into radio buttons: until it has run, a click does nothing. A card of rx.ui.radio_cards is a label around a native radio button, which the browser checks with or without JavaScript.
 - behaviour, `rx.ui` in webkit, "the arrow keys go round at the ends of a group": The cards of rx.ui.radio_cards hold native radio buttons, which the arrow keys move through as the browser does it. Safari stops at the first and at the last card of a group, where the other browsers and rx.radio_cards go round to the other end. Every card is reached with the arrow keys in both.
 - behaviour, `rx.ui`, "Enter on a card does not submit its form": The cards of rx.ui.radio_cards hold native inputs, and the browser submits a form when Enter is pressed in one of its inputs, a radio button included. rx.radio_cards swallows the key. Space and the arrow keys check a card in both.
 - a11y, *: A card of rx.ui.radio_cards is a label around a native radio button: what the card holds names the radio button, as in rx.radio_cards, and is also text of the page, as the text of any label is. A card of rx.radio_cards is one button that holds its text.
+
+### radio_cards.root
+
+- prop `aria_label`, `aria_labelledby`: rx.radio_cards.root renders aria_label and aria_labelledby as attributes without declaring them. rx.ui.radio_cards.root declares them, as the name of the group.
 
 ### radio_group
 
@@ -331,6 +347,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - behaviour, `rx` in firefox, "Shift+Tab stops once in a group with nothing checked": In Firefox, Shift+Tab from the checked item of rx.radio_group does not leave the group: the focus comes back to that item. The items of rx.ui.radio_group are native radio buttons, which Shift+Tab leaves in every browser.
 - behaviour, `rx.ui` in webkit, "the arrow keys go round at the ends of a group": The items of rx.ui.radio_group are native radio buttons, which the arrow keys move through as the browser does it. Safari stops at the first and at the last button of a group, where the other browsers and rx.radio_group go round to the other end. Every item is reached with the arrow keys in both.
 - behaviour, `rx.ui`, "Enter on a radio button does not submit its form": The items of rx.ui.radio_group are native inputs, and the browser submits a form when Enter is pressed in one of its inputs, a radio button included. rx.radio_group swallows the key. Space and the arrow keys check an item in both.
+
+### radio_group.root
+
+- prop `aria_label`, `aria_labelledby`, `direction`, `spacing`: rx.radio_group.root renders aria_label and aria_labelledby as attributes without declaring them, and passes direction and spacing on as CSS keys, which the browser ignores. rx.ui.radio_group.root declares the names of the group, and lays its items out by direction and spacing, as rx.radio_group([...]) does.
 
 ### scroll_area
 

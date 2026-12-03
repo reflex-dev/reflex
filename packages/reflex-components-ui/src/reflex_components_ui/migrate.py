@@ -100,6 +100,28 @@ _PROP_NOTES: dict[tuple[str, str], str] = {
         )
         for prop in _TYPOGRAPHY_PROPS
     },
+    **{
+        (component, prop): (
+            f"rx.{component} renders {prop} as an attribute too; "
+            f"rx.ui.{component} declares it, as the name of the group."
+        )
+        for component in (
+            "radio_group",
+            "radio",
+            "checkbox_group",
+            "radio_cards",
+            "checkbox_cards",
+        )
+        for prop in ("aria_label", "aria_labelledby")
+    },
+    **{
+        (component, prop): (
+            f"rx.{component}.root passes {prop} on as a CSS key, which the "
+            f"browser ignores; rx.ui.{component}.root lays its items out by it."
+        )
+        for component in ("radio_group", "radio")
+        for prop in ("direction", "spacing")
+    },
     ("segmented_control", "name"): (
         "rx.segmented_control passes name on as a CSS key, which the browser "
         "ignores; rx.ui.segmented_control submits the value of the chosen item "

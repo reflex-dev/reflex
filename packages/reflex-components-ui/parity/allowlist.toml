@@ -1048,3 +1048,34 @@ component = "icon_button"
 step = "is a button around an icon in the server render"
 system = "rx.ui"
 reason = "UI SDK's button says it is disabled with the presence attribute data-disabled=\"\", where rx.icon_button writes data-disabled=\"true\". The styles of rx.ui.icon_button select the attribute, whatever its value."
+
+
+[[api]]
+component = "radio_group.root"
+kind = "prop"
+names = ["aria_label", "aria_labelledby", "direction", "spacing"]
+reason = "rx.radio_group.root renders aria_label and aria_labelledby as attributes without declaring them, and passes direction and spacing on as CSS keys, which the browser ignores. rx.ui.radio_group.root declares the names of the group, and lays its items out by direction and spacing, as rx.radio_group([...]) does."
+
+[[api]]
+component = "radio.root"
+kind = "prop"
+names = ["aria_label", "aria_labelledby", "direction", "spacing"]
+reason = "As for rx.ui.radio_group.root, which rx.ui.radio.root is."
+
+[[api]]
+component = "checkbox_group.root"
+kind = "prop"
+names = ["aria_label", "aria_labelledby"]
+reason = "rx.checkbox_group.root renders aria_label and aria_labelledby as attributes without declaring them. rx.ui.checkbox_group.root declares them, as the name of the group."
+
+[[api]]
+component = "radio_cards.root"
+kind = "prop"
+names = ["aria_label", "aria_labelledby"]
+reason = "rx.radio_cards.root renders aria_label and aria_labelledby as attributes without declaring them. rx.ui.radio_cards.root declares them, as the name of the group."
+
+[[api]]
+component = "checkbox_cards.root"
+kind = "prop"
+names = ["aria_label", "aria_labelledby"]
+reason = "rx.checkbox_cards.root renders aria_label and aria_labelledby as attributes without declaring them. rx.ui.checkbox_cards.root declares them, as the name of the group."

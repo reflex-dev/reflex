@@ -756,3 +756,18 @@ def test_checkbox_group_without_a_name_is_named_by_its_scope(ui_plugin: UIPlugin
             )
         ],
     )
+
+
+def test_checkbox_group_is_named_for_assistive_technology(ui_plugin: UIPlugin):
+    """``aria_label`` and ``aria_labelledby`` name the group, as ARIA spells them."""
+    rendered = rx.ui.checkbox_group.root(
+        aria_label="Notifications", aria_labelledby="notify-heading"
+    ).render()
+    assert rendered["props"] == [
+        '"aria-label":"Notifications"',
+        '"aria-labelledby":"notify-heading"',
+        "className:sx_a088d40a93_c",
+        'role:"group"',
+        'rxAs:"div"',
+        "rxScope:true",
+    ]

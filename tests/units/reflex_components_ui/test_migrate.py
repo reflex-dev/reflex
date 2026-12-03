@@ -720,12 +720,17 @@ def test_reports_follow_the_allowlist():
         if entry.kind == "prop"
         for name in entry.names
     }
-    # The other notes are of props rx.ui has as well, whose effect changes.
-    assert props == {
-        key
-        for key in migrate._PROP_NOTES
-        if key[0] not in ("scroll_area", "checkbox_group", "checkbox_cards")
+    # The other notes are of props rx.ui has as well, which have no effect.
+    no_effect = {
+        ("scroll_area", "type"),
+        ("scroll_area", "scroll_hide_delay"),
+        *(
+            (component, prop)
+            for component in ("checkbox_group", "checkbox_cards")
+            for prop in ("orientation", "loop")
+        ),
     }
+    assert props == set(migrate._PROP_NOTES) - no_effect
 
 
 def test_guide_lists_the_allowlist():
