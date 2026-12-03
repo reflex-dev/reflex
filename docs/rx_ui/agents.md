@@ -122,7 +122,8 @@ class State(rx.State):
 
 A handler that takes the value alone works as before. This applies to
 `on_change` of a select, a slider and tabs, `on_value_change` of an accordion,
-`on_change` of a menu's checkbox item, and `on_open_change` of the popups.
+`on_change` of a menu's checkbox item, `on_open_change` of the popups, and the
+handlers of the native controls below.
 
 ## Components Bound to State
 
@@ -136,8 +137,29 @@ after a second.
 ## What the Bridge Sees
 
 The bridge sees the components UI SDK gives their behaviour: select, slider,
-tabs, accordion, the menus, dialog, alert dialog, drawer, popover, hover card,
-and tooltip. The components that are native elements,
-so that they work before the page's javascript loads (a plain input, a text
-area, a checkbox, a radio group, a switch, a segmented control, the cards and
-buttons), are not in its snapshot.
+tabs, accordion, the menus, dialog, alert dialog, drawer, popover, hover card
+and tooltip. It also sees the native controls of `rx.ui`, which work before
+the page's javascript loads: a checkbox and a switch (`setChecked`), and a
+radio group, radio cards and a segmented control (`setValue`, with their
+choices as `items`). The bridge changes these as a person does, with a click,
+so their `on_change` (or `on_value_change`) handler runs as for any click and
+is told `"agent"` as the source.
+
+```python
+class State(rx.State):
+    view: str = "list"
+
+    @rx.event
+    def set_view(self, value: str, details: rx.ui.ChangeDetails):
+        self.view = value
+```
+
+Their handlers take the details as the handlers above do. For a person's
+change, `source` is `"keyboard"` for a key, and otherwise the pointer of the
+click: `"mouse"`, `"touch"` or `"pen"`.
+
+What the bridge needs of these controls is loaded only with the bridge: an
+app without `agent` renders them as plain inputs, as before.
+
+A plain text input, a text area and a group of checkboxes are not in its
+snapshot yet.

@@ -44,6 +44,10 @@ const Scope = createContext(/** @type {string | undefined} */ (undefined));
  *   element is shown as it last reported it until the state changes it.
  * @property {string} [rxChange] The prop of the callback that reports a
  *   change of that value, with the value first.
+ * @property {string} [rxAgent] The kind of native control the element is to
+ *   UI SDK's agent bridge, whose module registers how each kind is rendered:
+ *   see `agent-controls.js`. Without the bridge, the element is rendered as
+ *   it is.
  */
 
 /**
@@ -83,6 +87,7 @@ export function ReflexUIScoped({
   rxScope,
   rxValue,
   rxChange,
+  rxAgent,
   ...props
 }) {
   const own = useId();
@@ -130,7 +135,14 @@ export function ReflexUIScoped({
       return change?.(value, ...rest);
     };
   }
-  const element = createElement(rxAs, props);
+  const control =
+    rxAgent === undefined
+      ? undefined
+      : /** @type {any} */ (globalThis).reflexUIAgentControls?.[rxAgent];
+  const element =
+    control === undefined
+      ? createElement(rxAs, props)
+      : createElement(control, { ...props, rxTag: rxAs });
   return rxScope
     ? createElement(Scope.Provider, { value: own }, element)
     : element;

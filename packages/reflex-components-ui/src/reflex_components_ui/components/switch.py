@@ -12,6 +12,7 @@ from reflex_base.vars.base import Var
 from reflex_components_core.core.breakpoints import Responsive
 
 from reflex_components_ui.components.checkbox import CheckedInput
+from reflex_components_ui.event import with_native_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.switch import SWITCH
 from reflex_components_ui.themes import LiteralAccentColor
@@ -25,6 +26,8 @@ class Switch(CheckedInput):
     styles: ClassVar[ComponentStyles] = SWITCH
 
     _kind: ClassVar[str] = "switch"
+
+    _agent_control: ClassVar[str | None] = "switch"
 
     as_child: Var[bool] = field(
         doc="Change the default rendered element for the one passed as a child, merging their props and behavior."
@@ -62,7 +65,7 @@ class Switch(CheckedInput):
         doc='Override theme radius for switch: "none" | "small" | "full"'
     )
 
-    on_change: EventHandler[checked_input_event] = field(
+    on_change: EventHandler[with_native_details(checked_input_event)] = field(
         doc="Fired when the value of the switch changes"
     )
 
