@@ -152,7 +152,7 @@
   "packages/reflex-components-ui/src/reflex_components_ui/components/radio_group.pyi": "e7f9c6ffd5f3d882ebe2fa4c06c0bcd0",
   "packages/reflex-components-ui/src/reflex_components_ui/components/scroll_area.pyi": "0b9bb867b1ef68c0fd9b10d52867d2b8",
   "packages/reflex-components-ui/src/reflex_components_ui/components/segmented_control.pyi": "d428289d995625453464c7b3e5dd24b1",
-  "packages/reflex-components-ui/src/reflex_components_ui/components/select.pyi": "eaab855301c61446950f54f84cf25e39",
+  "packages/reflex-components-ui/src/reflex_components_ui/components/select.pyi": "7a818dd13a11638d0ad2483d309ed626",
   "packages/reflex-components-ui/src/reflex_components_ui/components/separator.pyi": "bd32f08f7c0ff2cb6733f964ea843440",
   "packages/reflex-components-ui/src/reflex_components_ui/components/skeleton.pyi": "4bedd989efb5b095b943a04830bbd140",
   "packages/reflex-components-ui/src/reflex_components_ui/components/slider.pyi": "c7d786bf58459d00b765496176a5bae0",
