@@ -564,33 +564,15 @@ class UIComponent(Component):
         # the element's slot.
         self._theme = _app_theme()
         look = self._app_look = "radix" if self._theme is None else self._theme.look
-        name = self._display_name()
         # Before the props are checked against their types: the error of an
         # unknown color lists the accent colors and suggests the closest. The
         # same for a radius of its own.
         color_scheme = self._given_or_default("color_scheme", kwargs)
         radius = self._given_or_default("radius", kwargs) if self._own_radius else None
         self._accent = self._radius = None
-        if look == "radix":
-            if color_scheme is not None:
-                self._accent = color_scheme_styles(name, color_scheme)
-            if radius is not None:
-                self._radius = radius_styles(name, radius)
-        else:
-            # No theme of Radix Themes, whose scales another look does not
-            # load: under UI SDK's look the element sets UI SDK's tokens of
-            # its accent and its radius, under its own styles.
-            if color_scheme is not None:
-                check_option(name, "color_scheme", color_scheme, "accent_color")
-            if radius is not None:
-                check_option(name, "radius", radius)
-            if look == "ui-sdk":
-                if color_scheme is not None or radius is not None:
-                    self._styles.insert(
-                        0, theme_tokens(accent_color=color_scheme, radius=radius)
-                    )
-                if (tokens := self._ui_sdk_tokens(kwargs)) is not None:
-                    self._styles.insert(0, tokens)
+        self._take_look(color_scheme, radius)
+        if look == "ui-sdk" and (tokens := self._ui_sdk_tokens(kwargs)) is not None:
+            self._styles.insert(0, tokens)
         # Whether a parent with `as_child` renders as this element, and
         # whether this element renders as its only child.
         self._slotted = False
@@ -712,6 +694,35 @@ class UIComponent(Component):
         self._merged_for = self.style
         if merged.parts:
             _bind_parts(self.children, merged.parts, name, self._slot_key)
+
+    def _take_look(self, color_scheme: Any, radius: Any) -> None:
+        """Give the element an accent color and a radius, as the look of the app draws them.
+
+        Under Radix's look they are themes of Radix Themes. Another look loads
+        no scale of Radix Themes: under UI SDK's look the element sets UI
+        SDK's tokens of them, under its own styles, and under none nothing.
+
+        Args:
+            color_scheme: The accent color, or None to leave it.
+            radius: The radius, or None to leave it.
+        """
+        name = self._display_name()
+        if self._app_look == "radix":
+            if color_scheme is not None:
+                self._accent = color_scheme_styles(name, color_scheme)
+            if radius is not None:
+                self._radius = radius_styles(name, radius)
+            return
+        if color_scheme is not None:
+            check_option(name, "color_scheme", color_scheme, "accent_color")
+        if radius is not None:
+            check_option(name, "radius", radius)
+        if self._app_look == "ui-sdk" and (
+            color_scheme is not None or radius is not None
+        ):
+            self._styles.insert(
+                0, theme_tokens(accent_color=color_scheme, radius=radius)
+            )
 
     def _ui_sdk_tokens(self, props: Mapping[str, Any]) -> Mapping[str, Any] | None:
         """Get the tokens of UI SDK an element sets of its options, under UI SDK's look.
