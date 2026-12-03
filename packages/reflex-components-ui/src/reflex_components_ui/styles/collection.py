@@ -640,7 +640,9 @@ ITEM_ICON: ComponentStyles = {
         "width": "1.15em",
         "height": "1.15em",
         "color": {"default": gray.a[11], ":is([data-highlighted] > *)": "inherit"},
-        "transform": {"default": "none", "[data-mirror]:dir(rtl)": "scaleX(-1)"},
+        # An icon that points a way flips in right-to-left text.
+        "--rx-mirror": {"default": "1", ":dir(rtl)": "-1"},
+        "transform": {"default": "none", "[data-mirror]": "scaleX(var(--rx-mirror))"},
     }),
 }
 

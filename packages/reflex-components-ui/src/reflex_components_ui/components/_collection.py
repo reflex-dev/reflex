@@ -15,11 +15,12 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from typing import Any, ClassVar, Literal, TypeVar
+from typing import Any, ClassVar, Literal, TypeVar, get_args, get_origin
 
 from reflex_base.components.component import BaseComponent, Component, field
 from reflex_base.components.tags import CommonTag
-from reflex_base.vars.base import Var, VarData, get_unique_variable_name
+from reflex_base.utils import format
+from reflex_base.vars.base import Var, VarData
 from reflex_base.vars.function import ArgsFunctionOperation
 from reflex_base.vars.number import ternary_operation
 from reflex_base.vars.object import ObjectVar
@@ -362,17 +363,18 @@ def is_render_function(children: Sequence[Any]) -> bool:
     )
 
 
-def render_state(function: Callable[..., Any]) -> tuple[Component, str]:
+def render_state(function: Callable[..., Any], name: str) -> tuple[Component, str]:
     """Call a function of a part's state with a Var that stands for it in the browser.
 
     Args:
         function: The function, which takes the state, or nothing.
+        name: The name of the argument of the function the browser runs:
+            one for each part, so that a function inside another reads the
+            state of either.
 
     Returns:
-        What the function renders, as one component, and the name of the
-        argument of the function the browser runs.
+        What the function renders, as one component, and the name.
     """
-    name = get_unique_variable_name()
     takes = len(inspect.signature(function).parameters)
     rendered = function(Var(name).to(ObjectVar)) if takes else function()
     if not isinstance(rendered, Component):
@@ -416,7 +418,9 @@ class StatePart(CollectionPart):
         )
         if function is None:
             return super().create(*children, **props)
-        rendered, name = render_state(function)
+        rendered, name = render_state(
+            function, f"{format.to_snake_case(cls.tag or 'part')}_state"
+        )
         part = super().create(**props)
         part._rendered = (rendered, name)  # pyright: ignore[reportAttributeAccessIssue]
         return part
@@ -771,7 +775,7 @@ def _marked(state: ObjectVar) -> Var:
     Returns:
         The pieces of the text, each matched one in a mark keyed by its place.
     """
-    segment, index = get_unique_variable_name(), get_unique_variable_name()
+    segment, index = "segment", "segment_index"
     piece = Var(segment).to(ObjectVar)
     text = piece["text"].to(str)
     return map_array_operation(
@@ -919,16 +923,14 @@ def render_loaded(create: Callable[..., Component]) -> Callable[[ObjectVar], Var
     """
 
     def render(state: ObjectVar) -> Var:
-        return (
-            state["items"]
-            .to(list[Any])
-            .map(
-                lambda item: create(
-                    value=_item_value(item),
-                    label=_item_label(item),
-                    key=_item_value(item),
-                )
-            )
+        item = Var("item")
+        value = _item_value(item)
+        return map_array_operation(
+            state["items"].to(list[Any])._or_empty(),
+            ArgsFunctionOperation.create(
+                ("item",),
+                element(create(value=value, label=_item_label(item), key=value)),
+            ),
         )
 
     return render
@@ -949,8 +951,9 @@ def render_items(
     """
     if not isinstance(items, Var):
         return [create(**item_props(item)) for item in items]
-    args = getattr(items._var_type, "__args__", ())
-    if args and isinstance(args[0], type) and issubclass(args[0], Mapping):
+    args = get_args(items._var_type)
+    inner = (get_origin(args[0]) or args[0]) if args else None
+    if isinstance(inner, type) and issubclass(inner, Mapping):
         return [
             foreach(
                 items,

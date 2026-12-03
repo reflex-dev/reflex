@@ -372,10 +372,11 @@ def _var_branch(item: ObjectVar, checkable: bool, depth: int) -> Component:
         The item.
     """
     children = item["children"].to(list[dict[str, Any]])
+    data = item._get_all_var_data()
+    # A branch has children, maybe none yet: those load when it first opens.
+    is_branch = Var(f"({item!s}?.children != null)", _var_type=bool, _var_data=data)
     has_children = Var(
-        f"({item!s}?.children != null)",
-        _var_type=bool,
-        _var_data=item._get_all_var_data(),
+        f"(({item!s}?.children?.length ?? 0) > 0)", _var_type=bool, _var_data=data
     )
     return TreeItem.create(
         TreeItemLabel.create(
@@ -385,7 +386,7 @@ def _var_branch(item: ObjectVar, checkable: bool, depth: int) -> Component:
         *(
             [
                 cond(
-                    children.length() > 0,
+                    has_children,
                     TreeGroup.create(
                         foreach(
                             children,
@@ -400,7 +401,7 @@ def _var_branch(item: ObjectVar, checkable: bool, depth: int) -> Component:
             else []
         ),
         value=item["value"].to(str),
-        branch=has_children,
+        branch=is_branch,
     )
 
 

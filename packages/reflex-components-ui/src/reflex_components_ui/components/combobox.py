@@ -14,8 +14,11 @@ from typing import Any, ClassVar, Literal
 from reflex_base.components.component import Component, ComponentNamespace, field
 from reflex_base.event import EventHandler, no_args_event_spec, passthrough_event_spec
 from reflex_base.vars.base import Var
+from reflex_base.vars.function import ArgsFunctionOperation
+from reflex_base.vars.sequence import map_array_operation
 from reflex_components_core.core.breakpoints import Responsive
 
+from reflex_components_ui.base import UIComponent
 from reflex_components_ui.components._collection import (
     CHECK,
     CROSS,
@@ -53,7 +56,7 @@ from reflex_components_ui.components._collection import (
     icon,
     list_contents,
 )
-from reflex_components_ui.components._sdk import entry
+from reflex_components_ui.components._sdk import element, entry
 from reflex_components_ui.components.async_options import AsyncOptions
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.collection import (
@@ -513,8 +516,10 @@ class ComboboxSeparator(ListSeparator):
     tag = "ComboboxSeparator"
 
 
-class _SelectAllIndicator(CollectionPart):
+class _SelectAllIndicator(UIComponent):
     """The check of the option that selects all, and its dash while only some are."""
+
+    tag = "span"
 
     styles: ClassVar[ComponentStyles] = ComboboxItemIndicator.styles
 
@@ -596,10 +601,12 @@ def _chips(state: Any) -> Var:
     Returns:
         The chips, each keyed by its value.
     """
-    return (
-        state["value"]
-        .to(list[str])
-        .map(lambda value: ComboboxChip.create(value=value, key=value))
+    value = Var("chip_value")
+    return map_array_operation(
+        state["value"].to(list[str])._or_empty(),
+        ArgsFunctionOperation.create(
+            ("chip_value",), element(ComboboxChip.create(value=value, key=value))
+        ),
     )
 
 

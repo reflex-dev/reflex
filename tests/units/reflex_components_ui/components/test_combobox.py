@@ -1,0 +1,715 @@
+"""Tests for reflex_components_ui.components.combobox."""
+
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+from reflex_base.utils.imports import ImportVar
+from reflex_base.vars.base import Var
+from reflex_components_ui.components._sdk import element
+from reflex_components_ui.plugin import UIPlugin
+from reflex_components_ui.style import StyleError
+
+import reflex as rx
+from tests.units.reflex_components_ui.render import tree
+
+STATE = "tests___units___reflex_components_ui___components___test_combobox____combobox_state"
+
+
+class ComboboxState(rx.State):
+    """What a combobox is bound to."""
+
+    fruit: str | None = None
+    fruits: list[str] = []
+    options: list[str] = ["a", "b"]
+    labelled: list[dict[str, str]] = [{"value": "a", "label": "Apple"}]
+    reason: str = ""
+
+    @rx.event
+    def pick(self, value: str | None, reason: str):
+        """Follow the combobox, and why it changed.
+
+        Args:
+            value: The chosen value.
+            reason: Why it changed.
+        """
+        self.fruit = value
+        self.reason = reason
+
+    @rx.event
+    def pick_many(self, value: list[str]):
+        """Follow a combobox of several values.
+
+        Args:
+            value: The chosen values.
+        """
+        self.fruits = value
+
+    @rx.event
+    def search(self, query: str):
+        """Load the options for a text.
+
+        Args:
+            query: The text.
+        """
+
+    @rx.event
+    def toggle(self, open: bool):
+        """Follow the list opening and closing.
+
+        Args:
+            open: Whether it is open.
+        """
+
+    @rx.event
+    def highlight(self, value: str | None, index: int):
+        """Follow the highlight.
+
+        Args:
+            value: The highlighted option.
+            index: Its row.
+        """
+
+    @rx.event
+    def more(self):
+        """Load the next page."""
+
+    @rx.event
+    def refused(self, reason: str):
+        """Follow a refused dismissal.
+
+        Args:
+            reason: What was refused.
+        """
+
+    @rx.event
+    def create(self, query: str):
+        """Create an option.
+
+        Args:
+            query: Its text.
+        """
+
+
+# What an option shows by default: its label, with what the input matched
+# marked, keyed by the place of each piece.
+MARKED = (
+    "children:((combobox_item_text_state) => (jsx(Fragment, ({}), "
+    'combobox_item_text_state?.["segments"].map(((segment, segment_index) => '
+    '(segment?.["match"] ? (jsx("mark", ({className:sx_7ac9535936_c,key:segment_index}), '
+    'segment?.["text"])) : segment?.["text"]))))))'
+)
+
+CHECK = ("UISDKComboboxItemIndicator", ["className:sx_df2de0cf46_c"], [("svg",)])
+
+ITEM_TEXT = ("UISDKComboboxItemText", [MARKED, "className:sx_d506e70f4a_c"], [])
+
+CONTROL = (
+    '"div"',
+    ["className:sx_df34a06a8b_c", '"data-slot":"combobox-control"'],
+    [
+        ("UISDKComboboxInput", ["className:sx_668970aed1_c"], []),
+        (
+            "UISDKComboboxClear",
+            ['"aria-label":"Clear"', "className:sx_e9d6b49227_c"],
+            [("svg",)],
+        ),
+        (
+            "UISDKComboboxTrigger",
+            ['"aria-label":"Show options"', "className:sx_e9d6b49227_c"],
+            [("svg",)],
+        ),
+    ],
+)
+
+# Where Radix Themes places the list of a select, and the look of the list.
+CONTENT_PROPS = [
+    'align:"start"',
+    "className:sx_301780da50_c",
+    "collisionPadding:10",
+    'side:"bottom"',
+    "sideOffset:4",
+]
+
+EMPTY = ("UISDKComboboxEmpty", ["className:sx_eef3603cb4_c"], ['"No results found."'])
+
+
+def _handler(name: str, payload: str, args: str, actions: str = "({  })") -> str:
+    """The callback that calls a handler of the state.
+
+    Args:
+        name: The name of the handler.
+        payload: Its arguments, as rendered.
+        args: The arguments of the callback.
+        actions: The actions of the event, as rendered.
+
+    Returns:
+        The callback, as rendered.
+    """
+    return (
+        f'(({args}) => (addEvents([(ReflexEvent("reflex___state____state.{STATE}.{name}", '
+        f"({payload}), {actions}))], [{args}], ({{  }}))))"
+    )
+
+
+def test_combobox_parts(ui_plugin: UIPlugin):
+    """Each part of UI SDK's combobox renders, with its props under UI SDK's names.
+
+    The field is a box of rx.ui around the input and its buttons, which show
+    an icon and a name when given no children. An option holds a check
+    before what it shows unless it is given one, and the option that
+    selects all a check and a dash.
+    """
+    c = rx.ui.combobox
+    component = c.root(
+        c.label("Fruit"),
+        c.control(c.value_icon(), c.input(placeholder="Pick"), c.clear(), c.trigger()),
+        c.content(
+            c.arrow(),
+            c.status("2 results"),
+            c.empty("Nothing"),
+            c.list(
+                c.group(
+                    c.group_label("Fruit"),
+                    c.item(
+                        c.item_icon("A", mirror=True),
+                        c.item_text(),
+                        value="a",
+                        label="Apple",
+                        keywords=["red"],
+                    ),
+                    c.item(
+                        "Banana",
+                        c.item_indicator("x", keep_mounted=True),
+                        value="b",
+                        disabled=True,
+                        index=1,
+                    ),
+                ),
+                c.separator(),
+                c.select_all("All"),
+                c.create_option("Create", min_length=2),
+            ),
+            side="top",
+            align="end",
+            side_offset=8,
+            align_offset=2,
+            collision_padding=4,
+            arrow_padding=6,
+            anchor="#field",
+            keep_mounted=True,
+            variant="soft",
+        ),
+        name="fruit",
+        required=True,
+        default_value="a",
+        default_query="Ap",
+        default_open=True,
+    )
+    assert tree(component.render()) == (
+        "UISDKCombobox",
+        [
+            "defaultOpen:true",
+            'defaultQuery:"Ap"',
+            'defaultValue:"a"',
+            'name:"fruit"',
+            "required:true",
+        ],
+        [
+            ("UISDKComboboxLabel", ["className:sx_b3e4b4ff1d_c"], ['"Fruit"']),
+            (
+                '"div"',
+                ["className:sx_df34a06a8b_c", '"data-slot":"combobox-control"'],
+                [
+                    ("UISDKComboboxValueIcon", ["className:sx_002f53fcda_c"], []),
+                    (
+                        "UISDKComboboxInput",
+                        ["className:sx_668970aed1_c", 'placeholder:"Pick"'],
+                        [],
+                    ),
+                    *CONTROL[2][1:],
+                ],
+            ),
+            (
+                "UISDKComboboxContent",
+                [
+                    'align:"end"',
+                    "alignOffset:2",
+                    'anchor:"#field"',
+                    "arrowPadding:6",
+                    "className:sx_99d8b324b0_c",
+                    "collisionPadding:4",
+                    "keepMounted:true",
+                    'side:"top"',
+                    "sideOffset:8",
+                ],
+                [
+                    ("UISDKComboboxArrow", ["className:sx_743bf2791e_c"], []),
+                    (
+                        "UISDKComboboxStatus",
+                        ["className:sx_eef3603cb4_c"],
+                        ['"2 results"'],
+                    ),
+                    (
+                        "UISDKComboboxEmpty",
+                        ["className:sx_eef3603cb4_c"],
+                        ['"Nothing"'],
+                    ),
+                    (
+                        "UISDKComboboxList",
+                        ["className:sx_4e333c0926_c"],
+                        [
+                            (
+                                "UISDKComboboxGroup",
+                                ["className:sx_9cfc0d1672_c"],
+                                [
+                                    (
+                                        "UISDKComboboxGroupLabel",
+                                        ["className:sx_b3a771bb97_c"],
+                                        ['"Fruit"'],
+                                    ),
+                                    (
+                                        "UISDKComboboxItem",
+                                        [
+                                            "className:sx_45a493f110_c",
+                                            'keywords:["red"]',
+                                            'label:"Apple"',
+                                            'value:"a"',
+                                        ],
+                                        [
+                                            CHECK,
+                                            (
+                                                "UISDKComboboxItemIcon",
+                                                [
+                                                    "className:sx_002f53fcda_c",
+                                                    "mirror:true",
+                                                ],
+                                                ['"A"'],
+                                            ),
+                                            ITEM_TEXT,
+                                        ],
+                                    ),
+                                    (
+                                        "UISDKComboboxItem",
+                                        [
+                                            "className:sx_45a493f110_c",
+                                            "disabled:true",
+                                            "index:1",
+                                            'value:"b"',
+                                        ],
+                                        [
+                                            '"Banana"',
+                                            (
+                                                "UISDKComboboxItemIndicator",
+                                                [
+                                                    "className:sx_df2de0cf46_c",
+                                                    "keepMounted:true",
+                                                ],
+                                                ['"x"'],
+                                            ),
+                                        ],
+                                    ),
+                                ],
+                            ),
+                            (
+                                "UISDKComboboxSeparator",
+                                ["className:sx_b1fc53caa1_c"],
+                                [],
+                            ),
+                            (
+                                "UISDKComboboxSelectAll",
+                                ["className:sx_45a493f110_c"],
+                                [
+                                    (
+                                        '"span"',
+                                        ["className:sx_df2de0cf46_c"],
+                                        [("svg",), ("svg",)],
+                                    ),
+                                    '"All"',
+                                ],
+                            ),
+                            (
+                                "UISDKComboboxCreate",
+                                ["className:sx_45a493f110_c", "minLength:2"],
+                                ['"Create"'],
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        ],
+    )
+
+
+def test_combobox_events(ui_plugin: UIPlugin):
+    """Each event passes what UI SDK calls back with: the value, then what a handler takes of the details.
+
+    A handler that takes the reason gets it; one that takes the value alone
+    gets the value alone.
+    """
+    S = ComboboxState
+    component = rx.ui.combobox.root(
+        value=S.fruit,
+        query="x",
+        open=True,
+        on_value_change=S.pick,
+        on_query_change=S.search,
+        on_open_change=S.toggle,
+        on_open_change_complete=S.toggle,
+        on_highlight=S.highlight,
+        on_load_more=S.more,
+        on_dismiss_attempt=S.refused,
+        items=["a", {"value": "b", "label": "B"}],
+        empty_items=["a"],
+        filter=False,
+        auto_highlight="always",
+        allow_custom_value=True,
+        status="loading",
+        pending_announcement="Working",
+        loop=False,
+        modal="pointer",
+        presentation="sheet",
+        dismissible=False,
+        disabled=True,
+        read_only=True,
+        form="f",
+        debug=True,
+    )
+    assert tree(component.render()) == (
+        "UISDKCombobox",
+        [
+            "allowCustomValue:true",
+            'autoHighlight:"always"',
+            "debug:true",
+            "disabled:true",
+            "dismissible:false",
+            'emptyItems:["a"]',
+            "filter:false",
+            'form:"f"',
+            'items:["a", ({ ["value"] : "b", ["label"] : "B" })]',
+            "loop:false",
+            'modal:"pointer"',
+            "onDismissAttempt:"
+            + _handler("refused", '{ ["reason"] : _details?.["reason"] }', "_details"),
+            "onHighlight:"
+            + _handler(
+                "highlight",
+                '{ ["value"] : _value, ["index"] : _details?.["index"] }',
+                "_value, _details",
+            ),
+            'onLoadMore:((...args) => (addEvents([(ReflexEvent("reflex___state____state.'
+            f'{STATE}.more", ({{  }}), ({{  }})))], args, ({{  }}))))',
+            "onOpenChange:"
+            + _handler("toggle", '{ ["open"] : _value }', "_value, _details"),
+            "onOpenChangeComplete:"
+            + _handler("toggle", '{ ["open"] : _ev_0 }', "_ev_0"),
+            "onQueryChange:"
+            + _handler("search", '{ ["query"] : _value }', "_value, _details"),
+            "onValueChange:"
+            + _handler(
+                "pick",
+                '{ ["value"] : _value, ["reason"] : _details?.["reason"] }',
+                "_value, _details",
+            ),
+            "open:true",
+            'pendingAnnouncement:"Working"',
+            'presentation:"sheet"',
+            'query:"x"',
+            "readOnly:true",
+            'status:"loading"',
+            f"value:reflex___state____state__{STATE}.fruit_rx_state_",
+        ],
+        [],
+    )
+    create = rx.ui.combobox.create_option("New", on_create=S.create)
+    assert tree(create.render()) == (
+        "UISDKComboboxCreate",
+        [
+            "className:sx_45a493f110_c",
+            "onCreate:" + _handler("create", '{ ["query"] : _ev_0 }', "_ev_0"),
+        ],
+        ['"New"'],
+    )
+
+
+def test_combobox_hands_its_look_to_its_parts(ui_plugin: UIPlugin):
+    """The root renders no element: its field, label and list take its look, as given to each of them."""
+    c = rx.ui.combobox
+    component = c.root(
+        c.control(c.input()),
+        c.chips(c.input()),
+        c.label("L"),
+        c.content(c.list()),
+        size="1",
+        variant="soft",
+        color_scheme="red",
+        radius="full",
+        high_contrast=True,
+    )
+    look = {"size": "1", "variant": "soft", "color_scheme": "red", "radius": "full"}
+    alone = [
+        c.control(c.input(), **look),
+        c.chips(c.input(), **look),
+        c.label("L", size="1"),
+        c.content(c.list(), size="1", color_scheme="red", high_contrast=True),
+    ]
+    rendered = tree(component.render())
+    assert rendered[1] == []
+    assert rendered[2] == [tree(part.render()) for part in alone]
+    assert rendered[2][0][1] == [
+        'className:sx_7b3777157d_c + " " + reflexUIClasses_01ac7ed29f + " " + '
+        "reflexUIClasses_4c7cd6a7ce",
+        '"data-slot":"combobox-control"',
+    ]
+
+
+def test_combobox_parts_render_from_their_state(ui_plugin: UIPlugin):
+    """A part given a function of its state renders it in the browser, under an argument of its own.
+
+    A chip given nothing shows its label and the button that removes it.
+    """
+    status = rx.ui.combobox.status(
+        lambda state: rx.cond(state["loading"], "Loading", state["count"])
+    )
+    assert tree(status.render()) == (
+        "UISDKComboboxStatus",
+        [
+            'children:((combobox_status_state) => (jsx(Fragment, ({}), (isTrue(combobox_status_state?.["loading"]) ? "Loading" : combobox_status_state?.["count"]))))',
+            "className:sx_eef3603cb4_c",
+        ],
+        [],
+    )
+    remove = rx.ui.combobox.chip_remove()
+    assert tree(rx.ui.combobox.chip(value="a").render()) == (
+        "UISDKComboboxChip",
+        [
+            'children:((combobox_chip_state) => (jsx(Fragment, ({}), combobox_chip_state?.["label"], '
+            f"{element(remove)!s})))",
+            "className:sx_9a760d2ab3_c",
+            'value:"a"',
+        ],
+        [],
+    )
+    assert tree(rx.ui.combobox.chip("Apple", remove, value="a").render()) == (
+        "UISDKComboboxChip",
+        ["className:sx_9a760d2ab3_c", 'value:"a"'],
+        [
+            '"Apple"',
+            (
+                "UISDKComboboxChipRemove",
+                ['"aria-label":"Remove"', "className:sx_7364b7e747_c"],
+                [("svg",)],
+            ),
+        ],
+    )
+    assert tree(rx.ui.combobox.value(max_labels=2).render()) == (
+        "UISDKComboboxValue",
+        ["maxLabels:2"],
+        [],
+    )
+
+
+def test_combobox_of_a_list(ui_plugin: UIPlugin):
+    """The combobox of a list is a label, the field and an option for each, marking what matched."""
+    component = rx.ui.combobox(
+        [
+            "Apple",
+            {"value": "b", "label": "Banana", "disabled": True, "keywords": ["yellow"]},
+        ],
+        label="Fruit",
+        placeholder="Pick",
+        value=ComboboxState.fruit,
+        on_value_change=ComboboxState.pick,
+    )
+    assert tree(component.render()) == (
+        "UISDKCombobox",
+        [
+            "onValueChange:"
+            + _handler(
+                "pick",
+                '{ ["value"] : _value, ["reason"] : _details?.["reason"] }',
+                "_value, _details",
+            ),
+            f"value:reflex___state____state__{STATE}.fruit_rx_state_",
+        ],
+        [
+            ("UISDKComboboxLabel", ["className:sx_b3e4b4ff1d_c"], ['"Fruit"']),
+            (
+                CONTROL[0],
+                CONTROL[1],
+                [
+                    (
+                        "UISDKComboboxInput",
+                        ["className:sx_668970aed1_c", 'placeholder:"Pick"'],
+                        [],
+                    ),
+                    *CONTROL[2][1:],
+                ],
+            ),
+            (
+                "UISDKComboboxContent",
+                CONTENT_PROPS,
+                [
+                    EMPTY,
+                    (
+                        "UISDKComboboxList",
+                        ["className:sx_4e333c0926_c"],
+                        [
+                            (
+                                "UISDKComboboxItem",
+                                [
+                                    "className:sx_45a493f110_c",
+                                    'label:"Apple"',
+                                    'value:"Apple"',
+                                ],
+                                [CHECK, ITEM_TEXT],
+                            ),
+                            (
+                                "UISDKComboboxItem",
+                                [
+                                    "className:sx_45a493f110_c",
+                                    "disabled:true",
+                                    'keywords:["yellow"]',
+                                    'label:"Banana"',
+                                    'value:"b"',
+                                ],
+                                [CHECK, ITEM_TEXT],
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        ],
+    )
+
+
+def test_combobox_of_several_values(ui_plugin: UIPlugin):
+    """A combobox of several values shows a chip for each in its field, keyed by its value."""
+    component = rx.ui.combobox(
+        ComboboxState.options,
+        multiple=True,
+        value=ComboboxState.fruits,
+        on_value_change=ComboboxState.pick_many,
+        clearable=False,
+        empty=None,
+    )
+    chip = rx.ui.combobox.chip(value=Var("chip_value"), key=Var("chip_value"))
+    rendered = tree(component.render())
+    assert rendered[1] == [
+        "multiple:true",
+        "onValueChange:"
+        + _handler("pick_many", '{ ["value"] : _value }', "_value, _details"),
+        f"value:reflex___state____state__{STATE}.fruits_rx_state_",
+    ]
+    assert rendered[2][0] == (
+        "UISDKComboboxChips",
+        ["className:sx_0c0361da6d_c"],
+        [
+            (
+                "UISDKComboboxValue",
+                [
+                    'children:((combobox_value_state) => (jsx(Fragment, ({}), combobox_value_state?.["value"]'
+                    f".map(((chip_value) => {element(chip)!s})))))"
+                ],
+                [],
+            ),
+            ("UISDKComboboxInput", ["className:sx_668970aed1_c"], []),
+            CONTROL[2][2],
+        ],
+    )
+    assert rendered[2][1] == (
+        "UISDKComboboxContent",
+        CONTENT_PROPS,
+        [
+            (
+                "UISDKComboboxList",
+                ["className:sx_4e333c0926_c"],
+                [
+                    (
+                        "",
+                        [],
+                        [
+                            (
+                                "UISDKComboboxItem",
+                                [
+                                    "className:sx_45a493f110_c",
+                                    "key:index_d2c72c9b715f1091050019027a2c3671",
+                                    "label:item_rx_state_",
+                                    "value:item_rx_state_",
+                                ],
+                                [CHECK, ITEM_TEXT],
+                            )
+                        ],
+                    )
+                ],
+            )
+        ],
+    )
+
+
+def test_combobox_of_a_list_of_dicts_in_state(ui_plugin: UIPlugin):
+    """The options of a list of dicts in state take their value and their label from each."""
+    component = rx.ui.combobox(ComboboxState.labelled)
+    (item,) = tree(component.render())[2][1][2][1][2][0][2]
+    assert item == (
+        "UISDKComboboxItem",
+        [
+            "className:sx_45a493f110_c",
+            "key:index_ba16aca6079323fe09140fcae94ebc83",
+            'label:item_rx_state_?.["label"]',
+            'value:item_rx_state_?.["value"]',
+        ],
+        [CHECK, ITEM_TEXT],
+    )
+
+
+def test_combobox_imports_ui_sdk(ui_plugin: UIPlugin):
+    """A page with a combobox imports its parts from UI SDK's combobox entry, pinned."""
+    imports = rx.ui.combobox(["a"])._get_all_imports()
+    assert {
+        module: names for module, names in imports.items() if "ui-sdk" in module
+    } == {
+        "@ui-sdk/core@0.1.0-beta.17": [ImportVar(tag=None, render=False)],
+        "@ui-sdk/react@0.1.0-beta.17/combobox": [
+            ImportVar(tag="Combobox", alias="UISDKCombobox"),
+            ImportVar(tag="ComboboxInput", alias="UISDKComboboxInput"),
+            ImportVar(tag="ComboboxClear", alias="UISDKComboboxClear"),
+            ImportVar(tag="ComboboxTrigger", alias="UISDKComboboxTrigger"),
+            ImportVar(tag="ComboboxContent", alias="UISDKComboboxContent"),
+            ImportVar(tag="ComboboxEmpty", alias="UISDKComboboxEmpty"),
+            ImportVar(tag="ComboboxList", alias="UISDKComboboxList"),
+            ImportVar(tag="ComboboxItem", alias="UISDKComboboxItem"),
+            ImportVar(tag="ComboboxItemIndicator", alias="UISDKComboboxItemIndicator"),
+            ImportVar(tag="ComboboxItemText", alias="UISDKComboboxItemText"),
+        ],
+    }
+
+
+def test_combobox_styles_by_ui_sdk(
+    ui_plugin: UIPlugin, declared_styles: Callable[[Any], list[dict[str, Any]]]
+):
+    """An option is marked where UI SDK says it is highlighted, selected or disabled."""
+    item, _, _ = declared_styles(rx.ui.combobox.item("A", value="a"))
+    assert {key: item[key] for key in ("color", "backgroundColor", "cursor")} == {
+        "color": {
+            "default": "inherit",
+            "[data-selected]": "var(--rx-list-selected-color, inherit)",
+            "[data-highlighted]": "var(--rx-list-highlight-color, inherit)",
+            "[data-disabled]": "var(--gray-a8)",
+        },
+        "backgroundColor": {
+            "[data-selected]": "var(--rx-list-selected, transparent)",
+            "[data-highlighted]": "var(--rx-list-highlight)",
+        },
+        "cursor": {"default": "var(--cursor-menu-item)", "[data-disabled]": "default"},
+    }
+
+
+def test_combobox_refuses_a_size_it_does_not_have(ui_plugin: UIPlugin):
+    """A size the field does not have is an error that lists the ones it has."""
+    with pytest.raises(StyleError) as error:
+        rx.ui.combobox.control(size="4")  # pyright: ignore[reportArgumentType]
+    assert (
+        str(error.value)
+        == 'rx.ui.combobox.control: unknown size "4". The values are "1", "2", "3".'
+    )

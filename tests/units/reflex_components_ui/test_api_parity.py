@@ -69,8 +69,17 @@ def var_members(namespace: Var) -> list[str]:
     )
 
 
-def component_names() -> list[str]:
+# The namespaces of components of UI SDK that Radix Themes has none of: rx
+# has no counterpart for them to be compared with.
+UI_SDK_ONLY = frozenset(("autocomplete", "combobox", "command", "listbox", "tree"))
+
+
+def component_names(namespaces: frozenset[str] | None = None) -> list[str]:
     """List the names of rx.ui that create a component.
+
+    Args:
+        namespaces: The names of rx.ui to list the components of, or None
+            for every one that has a counterpart in rx.
 
     A theme of the plugin and the design tokens are no components. A
     namespace is its own name when it is called, then each of its members:
@@ -82,6 +91,9 @@ def component_names() -> list[str]:
     """
     names = []
     for name in reflex_components_ui.__all__:
+        listed = name not in UI_SDK_ONLY if namespaces is None else name in namespaces
+        if not listed:
+            continue
         value = getattr(reflex_components_ui, name)
         if isinstance(value, types.MethodType):
             names.append(name)
@@ -301,6 +313,56 @@ def test_every_wave_is_in_the_namespace():
         "unordered_list",
         "vstack",
     ]
+
+
+def test_ui_sdk_components_are_in_the_namespace():
+    assert component_names(UI_SDK_ONLY) == [
+        "autocomplete",
+        *(
+            f"autocomplete.{part}"
+            for part in (
+                "arrow", "clear", "content", "control", "empty", "group",
+                "group_label", "input", "item", "item_icon", "item_text",
+                "label", "list", "root", "separator", "status", "trigger",
+            )
+        ),
+        "combobox",
+        *(
+            f"combobox.{part}"
+            for part in (
+                "arrow", "chip", "chip_remove", "chips", "chips_overflow", "clear",
+                "content", "control", "create_option", "empty", "group",
+                "group_label", "input", "item", "item_icon", "item_indicator",
+                "item_text", "label", "list", "root", "select_all", "separator",
+                "status", "trigger", "value", "value_icon",
+            )
+        ),
+        "command",
+        *(
+            f"command.{part}"
+            for part in (
+                "empty", "group", "group_label", "input", "item", "item_icon",
+                "item_text", "list", "page", "root", "separator", "shortcut",
+                "status",
+            )
+        ),
+        "listbox",
+        *(
+            f"listbox.{part}"
+            for part in (
+                "group", "group_label", "item", "item_icon", "item_indicator",
+                "root", "separator",
+            )
+        ),
+        "tree",
+        *(
+            f"tree.{part}"
+            for part in (
+                "group", "item", "item_checkbox", "item_indicator", "item_label",
+                "root",
+            )
+        ),
+    ]  # fmt: skip
 
 
 @pytest.mark.parametrize(
