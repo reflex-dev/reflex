@@ -56,7 +56,7 @@ from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionToken, SessionTokenManager, authorize
 from reflex_base.telemetry_context import CompileTrigger, TelemetryContext
-from reflex_base.utils import console, memo_paths
+from reflex_base.utils import memo_paths
 from reflex_base.utils.compat import MISSING_TYPE
 from reflex_base.utils.imports import ImportVar
 from reflex_base.utils.types import (
@@ -2703,33 +2703,6 @@ def _decode_asgi_headers(headers: Iterable[tuple[bytes, bytes]]) -> dict[str, st
     return decoded
 
 
-def _legacy_query_token(environ: Mapping[str, Any]) -> str:
-    """Read a client token sent in the socket URL, the pre-auth-payload way.
-
-    A frontend cached from before an upgrade, or a custom Socket.IO client, may
-    still put the token in the query string instead of the CONNECT auth payload.
-
-    Args:
-        environ: The request information of the socket's handshake.
-
-    Returns:
-        The token from the ``token`` query parameter, or an empty string.
-    """
-    tokens = urllib.parse.parse_qs(environ.get("QUERY_STRING", "")).get("token")
-    if not tokens:
-        return ""
-    console.deprecate(
-        feature_name="Sending the client token in the socket URL",
-        reason=(
-            "Send it as `token` in the Socket.IO CONNECT auth payload instead, "
-            "so request logs do not record it."
-        ),
-        deprecation_version="0.11.1",
-        removal_version="1.0",
-    )
-    return tokens[0]
-
-
 @dataclasses.dataclass(slots=True)
 class _SocketSession:
     """The browser session of one socket connection.
@@ -2829,13 +2802,15 @@ class EventNamespace(AsyncNamespace):
         if isinstance(self._token_manager, RedisTokenManager):
             # Make sure this instance is watching for updates from other instances.
             await self._token_manager.ensure_lost_and_found_subscribed(self.emit_update)
-        boot_event = frontend_schema = token = None
+        boot_event = frontend_schema = None
+        token = ""
         if isinstance(auth, dict):
             boot_event = auth.get(constants.CompileVars.CONNECT_AUTH_EVENT)
             frontend_schema = auth.get(constants.CompileVars.CONNECT_AUTH_STATE_SCHEMA)
-            token = auth.get(constants.CompileVars.CONNECT_AUTH_TOKEN)
-        if not isinstance(token, str):
-            token = _legacy_query_token(environ)
+            if isinstance(
+                client_token := auth.get(constants.CompileVars.CONNECT_AUTH_TOKEN), str
+            ):
+                token = client_token
         # A frontend compiled for another state tree is told so before it
         # hydrates; an older frontend sends no hash and is left alone. The
         # backend hash is cached on the state class, so this is one lookup.

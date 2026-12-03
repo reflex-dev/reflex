@@ -179,7 +179,8 @@ Send that cookie and client token on later requests. To keep an existing
 client token, send it in the `Reflex-Client-Token` header.
 
 A Socket.IO client sends the client token as `token` in the auth payload of
-its connection, not in the URL, so request logs do not record it:
+its connection. The backend does not read a token from the URL, where request
+logs would record it:
 
 ```python
 await sio.connect(
