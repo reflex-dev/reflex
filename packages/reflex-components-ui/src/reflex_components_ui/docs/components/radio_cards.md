@@ -29,7 +29,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_value_change` | `rx.ui.radio_cards.root` | `str` | Event handler called when the value changes. |
+| `on_value_change` | `rx.ui.radio_cards.root` | `str`, `ChangeDetails` | Event handler called when the value changes. |
 
 ## API Reference
 
@@ -59,7 +59,7 @@ Root element for RadioCards component.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_value_change` | `str` | Event handler called when the value changes. |
+| `on_value_change` | `str`, `ChangeDetails` | Event handler called when the value changes. |
 
 ### rx.ui.radio_cards.item
 

@@ -193,6 +193,17 @@ UI_VARIANT = "-ui"
 # key: its route, the doc's display title and the components it documents.
 ui_library_pages: dict[str, tuple[str, str, list]] = {}
 
+# A component of rx.ui alone has no rx page to sit beside: its rx.ui page is
+# the library page of its name.
+for _virtual in [
+    doc
+    for doc in all_docs
+    if doc.startswith("docs/library/") and doc.endswith(f"{UI_VARIANT}.md")
+]:
+    _main = _virtual.removesuffix(f"{UI_VARIANT}.md") + ".md"
+    if _main not in all_docs:
+        all_docs[_main] = all_docs.pop(_virtual)
+
 doc_markdown_sources: dict[str, str] = {}
 
 
@@ -514,6 +525,9 @@ def handle_library_doc(
             display_title,
             variant_component_lists[UI_VARIANT][1:],
         )
+    elif actual_path.endswith(f"{UI_VARIANT}.md"):
+        # The page of a component of rx.ui alone.
+        ui_library_pages[clist[0]] = (resolved.route, display_title, clist[1:])
     return multi_docs(
         path=resolved.route,
         virtual_path=doc,

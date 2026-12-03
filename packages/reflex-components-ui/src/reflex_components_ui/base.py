@@ -315,10 +315,18 @@ class UIComponent(Component):
     _own_radius: ClassVar[bool] = True
 
     # A value the element is controlled by, which a change it reports asks
-    # to change: the field, and the props of the value and of the callback
-    # as rendered. Bound to state, the element is shown the value it last
-    # reported until the state sends one back: see `scoped-id.js`.
-    _controlled: ClassVar[tuple[str, str, str] | None] = None
+    # to change: the field, the props of the value and of the callback as
+    # rendered, and the event trigger of the change. Bound to state and given
+    # a handler of its change, the element is shown the value it last
+    # reported until the state sends one back: see `scoped-id.js`. Without a
+    # handler, it shows the state's value alone.
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = None
+
+    # The kind of native control the element is to UI SDK's agent bridge,
+    # which sees only the components UI SDK gives a behaviour: with the
+    # bridge on, the element is rendered as a part of a primitive of that
+    # kind, which an agent reads and changes. See `agent-controls.js`.
+    _agent_control: ClassVar[str | None] = None
 
     # How the stubs type the style: the properties and keywords of CSS.
     _pyi_overwrite_types: ClassVar[dict[str, str]] = {
@@ -328,6 +336,7 @@ class UIComponent(Component):
         ),
     }
     _pyi_imports: ClassVar[dict[str, list[str]]] = {
+        "reflex_components_ui.event": ["ChangeDetails"],
         "reflex_components_ui.style": ["StyleProps"],
     }
 
@@ -520,6 +529,9 @@ class UIComponent(Component):
         # The merged styles the emitted source was made from.
         self._emitted_for: Merged | None = None
         super()._post_init(*args, **kwargs)
+        # The events the app gave handlers of, before a subclass takes one
+        # to call from a callback of its own.
+        self._given_triggers = frozenset(self.event_triggers)
         self._as: Var | None = None
         if "as_" in fields:
             self._set_tag()
@@ -734,7 +746,12 @@ class UIComponent(Component):
             return {}
         emitted = self._emit()
         imports: ImportDict = {}
-        if self._scoped_ids or self._owns_scope or self._bound() is not None:
+        if (
+            self._scoped_ids
+            or self._owns_scope
+            or self._bound() is not None
+            or self._agent() is not None
+        ):
             imports[SCOPED_ID] = ImportVar(tag=SCOPED)
         if emitted.declaration is not None:
             # The plugin installs it as a development dependency.
@@ -809,8 +826,12 @@ class UIComponent(Component):
         """
         tag = self._render_styled(props)
         bound = self._bound()
+        control = self._agent()
         if (
-            not self._scoped_ids and not self._owns_scope and bound is None
+            not self._scoped_ids
+            and not self._owns_scope
+            and bound is None
+            and control is None
         ) or is_rendering_dynamic_component():
             # Code evaluated in the browser imports no module: an element
             # rendered from state is rendered as it is.
@@ -822,17 +843,32 @@ class UIComponent(Component):
             scoped["rxScope"] = LiteralVar.create(True)
         if bound is not None:
             scoped["rxValue"], scoped["rxChange"] = map(LiteralVar.create, bound)
+        if control is not None:
+            scoped["rxAgent"] = LiteralVar.create(control)
         return tag.set(name=SCOPED).add_props(**scoped)
+
+    def _agent(self) -> str | None:
+        """Get the kind of native control the element is to the agent bridge.
+
+        Returns:
+            The kind, or None when the element is no such control or the
+            bridge is off.
+        """
+        if self._agent_control is None:
+            return None
+        plugin = get_plugin(UIPlugin)
+        return None if plugin is None or plugin._agent is None else self._agent_control
 
     def _bound(self) -> tuple[str, str] | None:
         """Get the props of a value the element is controlled by from state.
 
         Returns:
             The props of the value and of the callback that reports a change
-            of it, or None when the element is given no value of the state.
+            of it, or None when the element is given no value of the state,
+            or no handler of its change.
         """
         controlled = self._controlled
-        if controlled is None:
+        if controlled is None or controlled[3] not in self._given_triggers:
             return None
         value = getattr(self, controlled[0], None)
         if not isinstance(value, Var) or value._get_all_var_data() is None:

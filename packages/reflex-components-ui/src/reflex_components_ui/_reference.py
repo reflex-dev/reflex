@@ -448,6 +448,22 @@ def _create(factory: Callable[..., Component], **props: Any) -> Component | None
     return None
 
 
+def _rendered(component: Component) -> list[dict[str, Any]] | None:
+    """Render a component a probe created, as the nodes of the page.
+
+    Args:
+        component: The component.
+
+    Returns:
+        Its nodes, or None when it renders only inside the component it is a
+        part of.
+    """
+    try:
+        return list(_nodes(component.render()))
+    except Exception:
+        return None
+
+
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class _Probed:
     """What a factory creates, found by calling it.
@@ -480,16 +496,19 @@ def _probe(factory: Callable[..., Component]) -> _Probed | None:
     """
     with _configured():
         base = _create(factory)
-        if base is None:
+        baseline = None if base is None else _rendered(base)
+        if base is None or baseline is None:
             return None
-        baseline = list(_nodes(base.render()))
         by_elements: dict[tuple[tuple[str, ...], LandingOutcome], list[str]] = {}
         for attribute, value in _PROBES.items():
             probed = _create(factory, **{attribute: value()})
             if probed is None:
                 by_elements.setdefault(((), "refused"), []).append(attribute)
                 continue
-            nodes = list(_nodes(probed.render()))
+            nodes = _rendered(probed)
+            if nodes is None:
+                # A prop that only fails to render says nothing of where it goes.
+                continue
             changed: dict[str, bool] = {}
             if len(nodes) == len(baseline):
                 for before, after in zip(baseline, nodes, strict=True):

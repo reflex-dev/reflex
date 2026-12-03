@@ -41,6 +41,8 @@ rx.ui.dropdown_menu.root(
 | `rx.ui.dropdown_menu.sub_content` | UI SDK's `MenuSubContent` |   |
 | `rx.ui.dropdown_menu.item` | UI SDK's `MenuItem` `[data-slot="menu-item"]` |   |
 | `rx.ui.dropdown_menu.separator` | UI SDK's `MenuSeparator` |   |
+| `rx.ui.dropdown_menu.label` | `<div>` |   |
+| `rx.ui.dropdown_menu.group` | UI SDK's `MenuGroup` |   |
 
 ## Events
 
@@ -234,3 +236,19 @@ Dropdown Menu Separator Component. Used to visually separate items in the dropdo
 - Renders: UI SDK's `MenuSeparator`.
 - Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → UI SDK's `MenuSeparator`.
 - Also takes the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
+
+### rx.ui.dropdown_menu.label
+
+A label in a dropdown menu, which cannot be chosen.
+
+- Renders: `<div>`.
+- Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → `<div>`.
+- Also takes `as_child`, the DOM events (`on_click`, `on_focus`, `on_blur`, ...).
+
+### rx.ui.dropdown_menu.group
+
+A group of items in a dropdown menu.
+
+- Renders: UI SDK's `MenuGroup`.
+- Attributes: `aria_label`, `id`, `class_name`, `style`, `custom_attrs`, `on_click` → UI SDK's `MenuGroup`.
+- Also takes `as_child`, the DOM events (`on_click`, `on_focus`, `on_blur`, ...).

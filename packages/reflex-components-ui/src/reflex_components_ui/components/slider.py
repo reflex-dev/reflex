@@ -120,10 +120,11 @@ class _SliderPart(SDKPart, Part):
 class Slider(SDKPart):
     """Provides user selection from a range of values."""
 
-    _controlled: ClassVar[tuple[str, str, str] | None] = (
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
         "value",
         "value",
         "onValueChange",
+        "on_change",
     )
 
     # A form finds the name this submits under, for a handler that types it.

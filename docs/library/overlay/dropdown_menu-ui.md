@@ -5,6 +5,8 @@ components:
   - rx.ui.dropdown_menu.content
   - rx.ui.dropdown_menu.item
   - rx.ui.dropdown_menu.separator
+  - rx.ui.dropdown_menu.label
+  - rx.ui.dropdown_menu.group
   - rx.ui.dropdown_menu.sub
   - rx.ui.dropdown_menu.sub_trigger
   - rx.ui.dropdown_menu.sub_content
@@ -36,6 +38,25 @@ rx.ui.dropdown_menu.root(
         ),
         rx.ui.dropdown_menu.separator(),
         rx.ui.dropdown_menu.item("Delete", shortcut="⌘ ⌫", color_scheme="red"),
+    ),
+)
+```
+
+## Labels and Groups
+
+`rx.ui.dropdown_menu.label` names the items after it and can't be chosen, and `rx.ui.dropdown_menu.group` groups items. `rx.dropdown_menu` has neither. They take the props of `rx.context_menu.label` and `rx.context_menu.group`.
+
+```python demo
+rx.ui.dropdown_menu.root(
+    rx.ui.dropdown_menu.trigger(rx.ui.button("Account", variant="soft")),
+    rx.ui.dropdown_menu.content(
+        rx.ui.dropdown_menu.label("Signed in as ada@example.com"),
+        rx.ui.dropdown_menu.group(
+            rx.ui.dropdown_menu.item("Profile"),
+            rx.ui.dropdown_menu.item("Settings"),
+        ),
+        rx.ui.dropdown_menu.separator(),
+        rx.ui.dropdown_menu.item("Sign out"),
     ),
 )
 ```

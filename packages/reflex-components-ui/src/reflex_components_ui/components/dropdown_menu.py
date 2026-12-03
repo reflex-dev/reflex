@@ -17,7 +17,9 @@ from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_ui.components._menu import (
     LIBRARY,
     MenuContent,
+    MenuGroup,
     MenuItem,
+    MenuLabel,
     MenuRoot,
     MenuSeparator,
     MenuSubContent,
@@ -299,6 +301,22 @@ class DropdownMenuSeparator(MenuSeparator):
     """Dropdown Menu Separator Component. Used to visually separate items in the dropdown menu."""
 
 
+class DropdownMenuLabel(MenuLabel):
+    """A label in a dropdown menu, which cannot be chosen."""
+
+    as_child: Var[bool] = field(
+        doc="Change the default rendered element for the one passed as a child, merging their props and behavior. Defaults to False."
+    )
+
+
+class DropdownMenuGroup(MenuGroup):
+    """A group of items in a dropdown menu."""
+
+    as_child: Var[bool] = field(
+        doc="Change the default rendered element for the one passed as a child, merging their props and behavior. Defaults to False."
+    )
+
+
 class DropdownMenu(ComponentNamespace):
     """DropdownMenu components namespace."""
 
@@ -310,6 +328,8 @@ class DropdownMenu(ComponentNamespace):
     sub_content = staticmethod(DropdownMenuSubContent.create)
     item = staticmethod(DropdownMenuItem.create)
     separator = staticmethod(DropdownMenuSeparator.create)
+    label = staticmethod(DropdownMenuLabel.create)
+    group = staticmethod(DropdownMenuGroup.create)
 
 
 menu = dropdown_menu = DropdownMenu()

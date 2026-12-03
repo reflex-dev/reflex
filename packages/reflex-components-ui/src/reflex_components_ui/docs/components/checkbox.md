@@ -40,7 +40,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_change` | `rx.ui.checkbox` | `bool` | Fired when the checkbox is checked or unchecked. |
+| `on_change` | `rx.ui.checkbox` | `bool`, `ChangeDetails` | Fired when the checkbox is checked or unchecked. |
 
 ## API Reference
 
@@ -69,7 +69,7 @@ A checkbox component with a label.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_change` | `bool` | Fired when the checkbox is checked or unchecked. |
+| `on_change` | `bool`, `ChangeDetails` | Fired when the checkbox is checked or unchecked. |
 
 Styling hooks:
 

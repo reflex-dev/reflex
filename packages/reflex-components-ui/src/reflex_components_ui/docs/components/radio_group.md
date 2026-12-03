@@ -45,7 +45,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_change` | `rx.ui.radio_group`, `rx.ui.radio_group.root` | `str` | Fired when the value of the radio group changes. |
+| `on_change` | `rx.ui.radio_group`, `rx.ui.radio_group.root` | `str`, `ChangeDetails` | Fired when the value of the radio group changes. |
 
 ## API Reference
 
@@ -74,7 +74,7 @@ High level wrapper for the RadioGroup component.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_change` | `str` | Fired when the value of the radio group changes. |
+| `on_change` | `str`, `ChangeDetails` | Fired when the value of the radio group changes. |
 
 ### rx.ui.radio_group.root
 
@@ -98,7 +98,7 @@ A set of interactive radio buttons where only one can be selected at a time.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_change` | `str` | Fired when the value of the radio group changes. |
+| `on_change` | `str`, `ChangeDetails` | Fired when the value of the radio group changes. |
 
 ### rx.ui.radio_group.item
 

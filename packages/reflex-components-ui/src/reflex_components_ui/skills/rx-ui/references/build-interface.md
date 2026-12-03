@@ -16,6 +16,9 @@ the full list, then pick from this table. Read each picked component's page,
 | Choose one from a popup list                        | `rx.ui.select`                                                         |
 | Enter text                                          | `rx.ui.input` (`rx.ui.text_field`), or `rx.ui.text_area` for lines    |
 | Pick a number or range by dragging                  | `rx.ui.slider`                                                         |
+| Enter a date                                        | `rx.ui.date_input`, or `rx.ui.date_picker` with a calendar             |
+| Pick dates from a month grid                        | `rx.ui.calendar`                                                       |
+| Enter a time                                        | `rx.ui.time_input`                                                     |
 | Submit values together                              | `rx.ui.form`, with `rx.ui.form.field` for a label and messages         |
 | Confirm before an action                            | `rx.ui.alert_dialog`                                                   |
 | Do a focused task over the page                     | `rx.ui.dialog`, or `rx.ui.drawer` from an edge                         |

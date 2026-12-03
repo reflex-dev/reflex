@@ -68,8 +68,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 | `on_interact_outside` | `rx.ui.context_menu.sub_content` | nothing | Fired when interacting outside the context menu. |
 | `on_select` | `rx.ui.context_menu.item` | nothing | Fired when the item is selected. |
 | `on_change` | `rx.ui.context_menu.checkbox` | `bool`, `ChangeDetails` | Fired when the checkbox is checked or unchecked. |
-| `on_change` | `rx.ui.context_menu.radio_group` | `str`, `ChangeDetails` | Fired when the value of the radio group changes. |
-| `on_change` | `rx.ui.context_menu.radio` | `str` | Fired when the value of the radio group changes. |
+| `on_change` | `rx.ui.context_menu.radio_group`, `rx.ui.context_menu.radio` | `str`, `ChangeDetails` | Fired when the value of the radio group changes. |
 
 ## API Reference
 
@@ -344,4 +343,4 @@ The component that contains context menu radio items.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_change` | `str` | Fired when the value of the radio group changes. |
+| `on_change` | `str`, `ChangeDetails` | Fired when the value of the radio group changes. |

@@ -36,7 +36,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_change` | `rx.ui.switch` | `bool` | Fired when the value of the switch changes |
+| `on_change` | `rx.ui.switch` | `bool`, `ChangeDetails` | Fired when the value of the switch changes |
 
 ## API Reference
 
@@ -64,7 +64,7 @@ A toggle switch alternative to the checkbox.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_change` | `bool` | Fired when the value of the switch changes |
+| `on_change` | `bool`, `ChangeDetails` | Fired when the value of the switch changes |
 
 Styling hooks:
 

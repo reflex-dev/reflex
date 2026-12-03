@@ -44,7 +44,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_change` | `rx.ui.segmented_control.root` | `str` | Handles the `onChange` event for the SegmentedControl component. |
+| `on_change` | `rx.ui.segmented_control.root` | `str`, `ChangeDetails` | Handles the `onChange` event for the SegmentedControl component. |
 
 ## API Reference
 
@@ -69,7 +69,7 @@ Root element for a SegmentedControl component.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_change` | `str` | Handles the `onChange` event for the SegmentedControl component. |
+| `on_change` | `str`, `ChangeDetails` | Handles the `onChange` event for the SegmentedControl component. |
 
 Styling hooks:
 

@@ -340,6 +340,158 @@ SWEEP_HARNESS = JS_SRC.parent / "tests" / "harness"
 SWEEP_SCRIPTS = "/__reflex_ui_sweep__/"
 
 
+# What the page of the dates and times declares for its components bound to
+# state.
+DATES_MEMO_DECLARATIONS = [
+    (
+        'const sx_acdfdbaa84 = stylex.create({ s: {"display": "inline-flex", "fle'
+        'xDirection": "column", "gap": "var(--rx-calendar-gap)", "boxSizing": "bo'
+        'rder-box", "fontFamily": "var(--default-font-family)", "fontWeight": "va'
+        'r(--font-weight-regular)", "fontStyle": "normal", "color": "var(--gray-1'
+        '2)", "userSelect": "none", "WebkitTapHighlightColor": "transparent", "--'
+        'rx-calendar-cell-size": "var(--space-6)", "--rx-calendar-day-radius": "m'
+        'ax(var(--radius-2), var(--radius-full))", "--rx-calendar-gap": "var(--sp'
+        'ace-3)", "--rx-calendar-weekday-font-size": "var(--font-size-1)", "fontS'
+        'ize": "var(--font-size-2)", "lineHeight": "var(--line-height-2)", "lette'
+        'rSpacing": "var(--letter-spacing-2)", "--rx-calendar-selected-background'
+        '": "var(--accent-9)", "--rx-calendar-selected-hover-background": "var(--'
+        'accent-10)", "--rx-calendar-selected-color": "var(--accent-contrast)", "'
+        '--rx-calendar-range-background": "var(--accent-a3)", "--rx-calendar-rang'
+        'e-color": "var(--accent-a11)"} });'
+    ),
+    "const sx_acdfdbaa84_c = stylex.props(sx_acdfdbaa84.s).className;",
+    (
+        'const sx_4b4ba4aacb = stylex.create({ s: {"display": "inline-flex", "fle'
+        'xDirection": "column", "gap": "var(--rx-calendar-gap)", "boxSizing": "bo'
+        'rder-box", "fontFamily": "var(--default-font-family)", "fontWeight": "va'
+        'r(--font-weight-regular)", "fontStyle": "normal", "color": "var(--gray-1'
+        '2)", "userSelect": "none", "WebkitTapHighlightColor": "transparent", "--'
+        'rx-calendar-cell-size": "var(--space-5)", "--rx-calendar-day-radius": "m'
+        'ax(var(--radius-1), var(--radius-full))", "--rx-calendar-gap": "var(--sp'
+        'ace-2)", "--rx-calendar-weekday-font-size": "var(--font-size-1)", "fontS'
+        'ize": "var(--font-size-1)", "lineHeight": "var(--line-height-1)", "lette'
+        'rSpacing": "var(--letter-spacing-1)", "--rx-calendar-selected-background'
+        '": "var(--accent-9)", "--rx-calendar-selected-hover-background": "var(--'
+        'accent-10)", "--rx-calendar-selected-color": "var(--accent-contrast)", "'
+        '--rx-calendar-range-background": "var(--accent-a3)", "--rx-calendar-rang'
+        'e-color": "var(--accent-a11)"} });'
+    ),
+    "const sx_4b4ba4aacb_c = stylex.props(sx_4b4ba4aacb.s).className;",
+    (
+        'const sx_c81cadab59 = stylex.create({ s: {"display": "inline-flex", "fle'
+        'xDirection": "column", "gap": "var(--rx-calendar-gap)", "boxSizing": "bo'
+        'rder-box", "fontFamily": "var(--default-font-family)", "fontWeight": "va'
+        'r(--font-weight-regular)", "fontStyle": "normal", "color": "var(--gray-1'
+        '2)", "userSelect": "none", "WebkitTapHighlightColor": "transparent", "--'
+        'rx-calendar-cell-size": "var(--space-6)", "--rx-calendar-day-radius": "m'
+        'ax(var(--radius-2), var(--radius-full))", "--rx-calendar-gap": "var(--sp'
+        'ace-3)", "--rx-calendar-weekday-font-size": "var(--font-size-1)", "fontS'
+        'ize": "var(--font-size-2)", "lineHeight": "var(--line-height-2)", "lette'
+        'rSpacing": "var(--letter-spacing-2)", "--rx-calendar-selected-background'
+        '": "var(--accent-a5)", "--rx-calendar-selected-hover-background": "var(-'
+        '-accent-a6)", "--rx-calendar-selected-color": "var(--accent-a12)", "--rx'
+        '-calendar-range-background": "var(--accent-a3)", "--rx-calendar-range-co'
+        'lor": "var(--accent-a11)"} });'
+    ),
+    "const sx_c81cadab59_c = stylex.props(sx_c81cadab59.s).className;",
+    (
+        'const sx_4c3a00b2af = stylex.create({ s: {"display": "inline-flex", "fle'
+        'xDirection": "column", "rowGap": "var(--space-1)", "columnGap": "var(--s'
+        'pace-1)", "boxSizing": "border-box", "fontFamily": "var(--default-font-f'
+        'amily)", "fontWeight": "var(--font-weight-regular)", "fontStyle": "norma'
+        'l", "color": "var(--gray-12)", "userSelect": "auto", "WebkitTapHighlight'
+        'Color": "transparent", "--rx-calendar-selected-background": "var(--accen'
+        't-9)", "--rx-calendar-selected-hover-background": "var(--accent-10)", "-'
+        '-rx-calendar-selected-color": "var(--accent-contrast)", "--rx-calendar-r'
+        'ange-background": "var(--accent-a3)", "--rx-calendar-range-color": "var('
+        '--accent-a11)", "--rx-calendar-cell-size": "var(--space-6)", "--rx-calen'
+        'dar-day-radius": "max(var(--radius-2), var(--radius-full))", "--rx-calen'
+        'dar-gap": "var(--space-3)", "--rx-calendar-weekday-font-size": "var(--fo'
+        'nt-size-1)", "fontSize": "var(--font-size-2)", "lineHeight": "var(--line'
+        '-height-2)", "letterSpacing": "var(--letter-spacing-2)"} });'
+    ),
+    "const sx_4c3a00b2af_c = stylex.props(sx_4c3a00b2af.s).className;",
+    (
+        'const sx_7396ce3201 = stylex.create({ s: {"appearance": "none", "marginT'
+        'op": "0", "marginRight": "0", "marginBottom": "0", "marginLeft": "0", "b'
+        'orderTopWidth": "0", "borderRightWidth": "0", "borderBottomWidth": "0", '
+        '"borderLeftWidth": "0", "borderTopStyle": "none", "borderRightStyle": "n'
+        'one", "borderBottomStyle": "none", "borderLeftStyle": "none", "backgroun'
+        'dColor": {"default": "transparent", ":focus:not([data-type=\'literal\'])":'
+        ' "var(--text-field-selection-color)", "::selection": "transparent"}, "ba'
+        'ckgroundImage": "none", "boxSizing": "content-box", "color": {"default":'
+        ' "inherit", "[data-type=\'literal\']": "var(--gray-a10)", ":is([data-empty'
+        ']:not([data-type=\'literal\']))": "var(--gray-a10)", ":is([data-disabled],'
+        ' [data-readonly])": "var(--gray-a11)", "::placeholder": "var(--gray-a10)'
+        '"}, "fontFamily": "inherit", "fontSize": "inherit", "fontWeight": "norma'
+        'l", "fontStyle": "normal", "lineHeight": "inherit", "letterSpacing": "in'
+        'herit", "textTransform": "inherit", "wordSpacing": "inherit", "outlineSt'
+        'yle": "none", "outlineWidth": "medium", "outlineColor": "currentcolor", '
+        '"outlineOffset": "0", "whiteSpace": "pre", "WebkitTapHighlightColor": "t'
+        'ransparent", "width": {"default": "2ch", "[data-type=\'year\']": "4ch", "['
+        'data-type=\'dayPeriod\']": "3ch", "[data-type=\'literal\']": "auto"}, "paddi'
+        'ngTop": "0", "paddingBottom": "0", "paddingLeft": {"default": "1px", "[d'
+        'ata-type=\'literal\']": "0"}, "paddingRight": {"default": "1px", "[data-ty'
+        'pe=\'literal\']": "0"}, "textAlign": "center", "fontVariantNumeric": "tabu'
+        'lar-nums", "borderTopLeftRadius": "var(--radius-1)", "borderTopRightRadi'
+        'us": "var(--radius-1)", "borderBottomRightRadius": "var(--radius-1)", "b'
+        'orderBottomLeftRadius": "var(--radius-1)", "caretColor": "transparent", '
+        '"cursor": {"default": "text", "[data-type=\'literal\']": "default", "[data'
+        '-disabled]": "var(--cursor-disabled)"}, "opacity": {"::placeholder": 1}}'
+        " });"
+    ),
+    "const sx_7396ce3201_c = stylex.props(sx_7396ce3201.s).className;",
+    (
+        'const sx_2e3c5156cc = stylex.create({ s: {"display": "inline-flex", "ali'
+        'gnItems": "center", "fontFamily": "var(--default-font-family)", "fontWei'
+        'ght": "var(--font-weight-regular)", "fontStyle": "normal", "textAlign": '
+        '"start", "boxSizing": "border-box", "height": "var(--text-field-height)"'
+        ', "padding": "var(--text-field-border-width)", "borderRadius": "var(--te'
+        'xt-field-border-radius)", "outlineWidth": {":has(> :is(input, textarea):'
+        'focus)": "2px"}, "outlineStyle": {":has(> :is(input, textarea):focus)": '
+        '"solid"}, "outlineColor": {":has(> :is(input, textarea):focus)": "var(--'
+        'text-field-focus-color)"}, "outlineOffset": {":has(> :is(input, textarea'
+        '):focus)": "-1px"}, "backgroundColor": {"default": "var(--color-surface)'
+        '", "::selection": "var(--text-field-selection-color)"}, "--rx-text-field'
+        '-indent": {"default": "var(--text-field-padding)", ":has(> [data-side=\'l'
+        'eft\'])": "0"}, "--rx-text-field-padding-left": {"default": "var(--text-f'
+        'ield-padding)", ":has(> [data-side=\'left\'])": "0"}, "--rx-text-field-pad'
+        'ding-right": {"default": "var(--text-field-padding)", ":has(> [data-side'
+        '=\'right\'])": "0"}, "--rx-text-field-radius-left": {"default": "calc(var('
+        '--text-field-border-radius) - var(--text-field-border-width))", ":has(> '
+        '[data-side=\'left\'])": "0"}, "--rx-text-field-radius-right": {"default": '
+        '"calc(var(--text-field-border-radius) - var(--text-field-border-width))"'
+        ', ":has(> [data-side=\'right\'])": "0"}, "--rx-text-field-slot-cursor": {"'
+        'default": "text", ":has(> :is(input, textarea):is(:disabled, :read-only)'
+        ':placeholder-shown)": "var(--cursor-disabled)"}, "paddingTop": "0", "pad'
+        'dingBottom": "0", "paddingLeft": "var(--text-field-padding)", "paddingRi'
+        'ght": "var(--text-field-padding)", "cursor": "text", "fontVariantNumeric'
+        '": "tabular-nums", "whiteSpace": "nowrap", "boxShadow": {"default": "ins'
+        'et 0 0 0 var(--text-field-border-width) var(--gray-a7)", ":has(> :is(inp'
+        'ut, textarea):is(:disabled, :read-only))": "inset 0 0 0 var(--text-field'
+        '-border-width) var(--gray-a6)", ":has(> :is(input, textarea):autofill:no'
+        't(:is(:disabled, :read-only)))": "inset 0 0 0 1px var(--focus-a5), inset'
+        ' 0 0 0 1px var(--gray-a5)"}, "--text-field-focus-color": {"default": "va'
+        'r(--focus-8)", ":has(> :is(input, textarea):is(:disabled, :read-only))":'
+        ' "var(--gray-8)"}, "--text-field-height": "var(--space-6)", "--text-fiel'
+        'd-padding": "calc(var(--space-2) - var(--text-field-border-width))", "--'
+        'text-field-border-radius": "max(var(--radius-2), var(--radius-full))", "'
+        '--text-field-native-icon-size": "var(--space-4)", "fontSize": "var(--fon'
+        't-size-2)", "letterSpacing": "var(--letter-spacing-2)", "--rx-text-field'
+        '-slot-gap": "var(--space-2)", "--rx-text-field-slot-padding": "var(--spa'
+        'ce-2)", "--text-field-selection-color": {"default": "var(--focus-a5)", "'
+        ':has(> :is(input, textarea):is(:disabled, :read-only))": "var(--gray-a5)'
+        '"}, "--text-field-border-width": "1px", "color": "var(--gray-12)", "--rx'
+        '-text-field-slot-color": "var(--gray-a11)", "backgroundImage": {":has(> '
+        ':is(input, textarea):is(:disabled, :read-only))": "linear-gradient(var(-'
+        '-gray-a2), var(--gray-a2))", ":has(> :is(input, textarea):autofill:not(:'
+        'is(:disabled, :read-only)))": "linear-gradient(var(--focus-a2), var(--fo'
+        'cus-a2))"}, "backgroundClip": "content-box"} });'
+    ),
+    "const sx_2e3c5156cc_c = stylex.props(sx_2e3c5156cc.s).className;",
+]
+
+
 # What the page of the form controls declares for the components bound to
 # state: a text field, and the parts of a select.
 CONTROLS_MEMO_DECLARATIONS = [
@@ -465,12 +617,15 @@ def UIComponentsApp(radix: bool = False):
     Args:
         radix: Whether the app also has Radix Themes and its components.
     """
+    import asyncio
+    import datetime
     import json
     from pathlib import Path
     from typing import Any, ClassVar, Literal
 
     from reflex_components_ui import _radix_tokens
     from reflex_components_ui.base import UIComponent
+    from reflex_components_ui.event import ChangeDetails
     from reflex_components_ui.style import ComponentStyles
 
     import reflex as rx
@@ -786,6 +941,7 @@ def UIComponentsApp(radix: bool = False):
 
         name: rx.Field[str] = rx.field("Ada")
         plan: rx.Field[str] = rx.field("Free")
+        billing: rx.Field[str] = rx.field("")
         submitted: rx.Field[dict[str, Any]] = rx.field(default_factory=dict)
 
         @rx.event
@@ -805,6 +961,15 @@ def UIComponentsApp(radix: bool = False):
                 plan: The chosen option.
             """
             self.plan = plan
+
+        @rx.event
+        def set_billing(self, billing: str):
+            """Follow the select that starts with nothing chosen.
+
+            Args:
+                billing: The chosen option.
+            """
+            self.billing = billing
 
         @rx.event
         def submit(self, data: dict[str, Any]):
@@ -833,6 +998,15 @@ def UIComponentsApp(radix: bool = False):
                     on_change=ControlState.set_plan,
                     id="plan",
                 ),
+                # A select whose state chooses nothing shows its placeholder.
+                rx.ui.select(
+                    ["Monthly", "Yearly"],
+                    placeholder="Billing",
+                    value=ControlState.billing,
+                    on_change=ControlState.set_billing,
+                    id="billing",
+                ),
+                rx.el.span(ControlState.billing, id="billing-value"),
                 rx.ui.text_area(name="notes", default_value="None", id="notes"),
                 rx.ui.checkbox("Agree", name="agree", default_checked=True, id="agree"),
                 # The label that the error of a switch given text names.
@@ -1043,6 +1217,202 @@ def UIComponentsApp(radix: bool = False):
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
+    class DateState(rx.State):
+        """What the dates page is bound to: dates and times, typed as such."""
+
+        day: datetime.date | None = datetime.date(2026, 10, 16)
+        month: str = "2026-10"
+        shown: str = "2026-10"
+        stay: rx.Field[list[str]] = rx.field([])
+        due: datetime.date | None = None
+        born: datetime.date | None = None
+        alarm: datetime.time | None = datetime.time(9, 30)
+        reason: str = ""
+
+        @rx.var
+        def day_text(self) -> str:
+            """The day the calendar chose, as Python holds it.
+
+            Returns:
+                Its type and its value.
+            """
+            return f"{type(self.day).__name__} {self.day}"
+
+        @rx.var
+        def due_text(self) -> str:
+            """The date the date picker chose, as Python holds it.
+
+            Returns:
+                Its type and its value.
+            """
+            return f"{type(self.due).__name__} {self.due}"
+
+        @rx.var
+        def born_text(self) -> str:
+            """The date the date input holds, as Python holds it.
+
+            Returns:
+                Its type and its value.
+            """
+            return f"{type(self.born).__name__} {self.born}"
+
+        @rx.var
+        def alarm_text(self) -> str:
+            """The time the time input holds, as Python holds it.
+
+            Returns:
+                Its type and its value.
+            """
+            return f"{type(self.alarm).__name__} {self.alarm}"
+
+        @rx.event
+        def set_day(self, day: datetime.date | None, details: ChangeDetails):
+            """Follow the calendar, and say why it changed.
+
+            Args:
+                day: The selected date.
+                details: Why it changed, and from what.
+            """
+            self.day = day
+            self.reason = details["reason"]
+
+        @rx.event
+        def set_month(self, month: str):
+            """Follow the month the calendar shows.
+
+            Args:
+                month: The first month shown, like "2026-11".
+            """
+            self.month = month
+
+        @rx.event
+        def show_december(self):
+            """Turn the calendar bound to state to December."""
+            self.shown = "2026-12"
+
+        @rx.event
+        def set_stay(self, stay: list[str] | None):
+            """Follow the range calendar.
+
+            Args:
+                stay: The start and the end, or None.
+            """
+            self.stay = stay or []
+
+        @rx.event
+        def set_due(self, due: datetime.date | None):
+            """Follow the date picker.
+
+            Args:
+                due: The chosen date.
+            """
+            self.due = due
+
+        @rx.event
+        def set_born(self, born: datetime.date | None):
+            """Follow the date input.
+
+            Args:
+                born: The date, or None until every part holds something.
+            """
+            self.born = born
+
+        @rx.event
+        async def set_alarm(self, alarm: datetime.time | None):
+            """Follow the time input.
+
+            Args:
+                alarm: The time, or None until every part holds something.
+            """
+            # Slow, as a server far away is: a second key arrives before
+            # state sends the first value back.
+            await asyncio.sleep(0.3)
+            self.alarm = alarm
+
+    def dates():
+        """The calendar, the date picker and the date and time inputs, bound to state.
+
+        Returns:
+            The page.
+        """
+        return rx.el.main(
+            rx.ui.calendar(
+                value=DateState.day,
+                on_value_change=DateState.set_day,
+                on_month_change=DateState.set_month,
+                today="2026-10-20",
+                id="calendar",
+            ),
+            rx.el.span(DateState.day_text, id="day"),
+            rx.el.span(DateState.month, id="month"),
+            rx.el.span(DateState.reason, id="reason"),
+            rx.ui.calendar(month=DateState.shown, size="1", id="shown"),
+            rx.el.button("December", id="december", on_click=DateState.show_december),
+            rx.ui.calendar.root(
+                rx.ui.calendar.grid(
+                    rx.ui.calendar.weekdays(),
+                    rx.ui.calendar.weeks(
+                        lambda cell: rx.ui.calendar.day(
+                            value=cell.date, data_testid="stay-day"
+                        )
+                    ),
+                ),
+                mode="range",
+                default_month="2026-10",
+                week_starts_on=1,
+                on_value_change=DateState.set_stay,
+                variant="soft",
+                color_scheme="grass",
+                id="stay",
+            ),
+            rx.el.span(DateState.stay.join(","), id="stay-value"),
+            rx.ui.calendar(
+                locale="de-DE",
+                default_value="2026-10-16",
+                months=2,
+                weekday_format="short",
+                id="german",
+            ),
+            rx.ui.date_picker.root(
+                rx.ui.date_picker.field(
+                    rx.ui.date_picker.input(aria_label="Due date"),
+                    rx.ui.date_picker.clear(aria_label="Clear date"),
+                    rx.ui.date_picker.trigger(),
+                ),
+                rx.ui.date_picker.hint(id="due-hint"),
+                rx.ui.date_picker.content(),
+                value=DateState.due,
+                on_value_change=DateState.set_due,
+                locale="en-US",
+                today="2026-10-20",
+                id="due",
+            ),
+            rx.el.span(DateState.due_text, id="due-value"),
+            rx.ui.date_picker(mode="range", default_month="2026-10", id="trip"),
+            rx.ui.date_input(
+                value=DateState.born,
+                on_value_change=DateState.set_born,
+                locale="en-US",
+                aria_label="Birthday",
+                id="born",
+            ),
+            rx.el.span(DateState.born_text, id="born-value"),
+            rx.ui.time_input(
+                value=DateState.alarm,
+                on_value_change=DateState.set_alarm,
+                hour_cycle=24,
+                aria_label="Alarm",
+                id="alarm",
+            ),
+            rx.el.span(DateState.alarm_text, id="alarm-value"),
+            rx.ui.theme(
+                rx.ui.calendar(default_value="2026-10-16", id="dark-calendar"),
+                rx.ui.date_input(default_value="2026-11-02", id="dark-input"),
+                appearance="dark",
+            ),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
     def panel():
         return rx.el.main(
             rx.ui.theme_panel(),
@@ -1070,6 +1440,7 @@ def UIComponentsApp(radix: bool = False):
     app.add_page(controls, route="/controls")
     app.add_page(overlays, route="/overlays")
     app.add_page(panel, route="/panel")
+    app.add_page(dates, route="/dates")
     app.add_page(literal, route="/literal")
     app.add_page(styled, route="/styled")
     app.add_page(theme, route="/theme")
@@ -1312,6 +1683,7 @@ def test_equal_styles_share_one_declaration(ui_app: AppHarness, page: Page):
         *ACTIONS_MEMO_DECLARATIONS,
         *CONTROLS_MEMO_DECLARATIONS,
         *PANEL_MEMO_DECLARATIONS,
+        *DATES_MEMO_DECLARATIONS,
         *STYLED_MEMO_DECLARATIONS,
     ]
 
@@ -2059,6 +2431,14 @@ def test_form_controls_work_in_an_app(ui_app: AppHarness, page: Page):
     expect(plan).to_have_text("Pro")
     expect(page.get_by_role("listbox")).to_be_hidden()
 
+    # An empty value from state chooses nothing, and the choice reaches state.
+    billing = page.locator("#billing")
+    expect(billing).to_have_text("Billing")
+    billing.click()
+    page.get_by_role("option", name="Yearly").click()
+    expect(page.locator("#billing-value")).to_have_text("Yearly")
+    expect(billing).to_have_text("Yearly")
+
     # Native inputs: a click, and the keys of the browser.
     page.get_by_text("Alerts", exact=True).click()
     expect(page.locator("#alerts")).to_be_checked()
@@ -2412,6 +2792,7 @@ def _console_problems(harness: AppHarness, page: Page, route: str) -> list[str]:
         "/controls",
         "/overlays",
         "/panel",
+        "/dates",
         "/literal",
         "/styled",
         "/theme",
@@ -2456,3 +2837,228 @@ def test_pages_beside_radix_themes_report_no_problem(
         route: The route of the page.
     """
     assert _console_problems(mixed_app, page, route) == []
+
+
+def test_dates_and_times_work_in_an_app(ui_app: AppHarness, page: Page):
+    """The calendar, the date picker and the date and time inputs work in a real app.
+
+    UI SDK moves the focus with the keys and picks the dates; each value
+    reaches state as the ``datetime.date`` or ``datetime.time`` its handler
+    takes, and state's dates come back to the components as ISO strings.
+    """
+    assert ui_app.frontend_url is not None
+    page.goto(ui_app.frontend_url.rstrip("/") + "/dates")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+    # The selected date of state holds the tab stop; the arrow keys move the
+    # focus, Enter picks the day, and the handler gets a date and the reason.
+    calendar = page.locator("#calendar")
+    selected = calendar.get_by_role("gridcell", name="Friday, October 16, 2026")
+    expect(selected).to_have_attribute("aria-selected", "true")
+    expect(selected).to_have_attribute("tabindex", "0")
+    selected.focus()
+    page.keyboard.press("ArrowRight")
+    saturday = calendar.get_by_role("gridcell", name="Saturday, October 17, 2026")
+    expect(saturday).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#day")).to_have_text("date 2026-10-17")
+    expect(page.locator("#reason")).to_have_text("item-press")
+    expect(saturday).to_have_attribute("aria-selected", "true")
+    # Today is the one the calendar is given.
+    expect(calendar.locator("[aria-current=date]")).to_have_attribute(
+        "data-value", "2026-10-20"
+    )
+    # Next turns the month, which the handler hears; Page Down turns it
+    # again and keeps the focus on the same day of the month.
+    calendar.get_by_role("button", name="Next month").click()
+    expect(page.locator("#month")).to_have_text("2026-11")
+    expect(calendar.get_by_role("heading")).to_have_text("November 2026")
+    calendar.get_by_role("gridcell", name="Sunday, November 1, 2026").click()
+    expect(page.locator("#day")).to_have_text("date 2026-11-01")
+    page.keyboard.press("PageDown")
+    expect(page.locator("#month")).to_have_text("2026-12")
+    expect(
+        calendar.get_by_role("gridcell", name="Tuesday, December 1, 2026")
+    ).to_be_focused()
+
+    # A month bound to state turns when state does.
+    page.locator("#december").click()
+    expect(page.locator("#shown").get_by_role("heading")).to_have_text("December 2026")
+
+    # A range from two presses, in a calendar whose weeks start on Monday and
+    # whose days a function renders.
+    stay = page.locator("#stay")
+    expect(stay.get_by_role("columnheader").first).to_have_accessible_name("Monday")
+    stay.get_by_role("gridcell", name="Monday, October 12, 2026").click()
+    stay.get_by_role("gridcell", name="Thursday, October 15, 2026").click()
+    expect(page.locator("#stay-value")).to_have_text("2026-10-12,2026-10-15")
+    expect(stay.locator("[data-range-middle]")).to_have_count(2)
+    expect(stay.get_by_test_id("stay-day")).to_have_count(35)
+
+    # Two months side by side, named in German.
+    expect(page.locator("#german").get_by_role("heading")).to_have_text(
+        "Oktober\u2013November 2026"  # codespell:ignore
+    )
+    expect(page.locator("#german").get_by_role("grid")).to_have_count(2)
+
+    # A typed date is committed on Enter, in the format the hint describes.
+    due = page.locator("#due")
+    expect(page.locator("#due-hint")).to_have_text("MM/DD/YYYY")
+    field = due.get_by_role("textbox", name="Due date")
+    field.fill("10/18/2026")
+    field.press("Enter")
+    expect(page.locator("#due-value")).to_have_text("date 2026-10-18")
+    # The trigger opens the calendar on the chosen day; a picked day closes
+    # it, fills the input, and gives the focus back to the trigger.
+    trigger = due.locator("[data-slot=date-picker-trigger]")
+    trigger.click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    expect(
+        dialog.get_by_role("gridcell", name="Sunday, October 18, 2026")
+    ).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("Enter")
+    expect(dialog).to_be_hidden()
+    expect(page.locator("#due-value")).to_have_text("date 2026-10-19")
+    expect(field).to_have_value("10/19/2026")
+    expect(trigger).to_be_focused()
+    # Escape closes it as it opened, and Clear empties the value.
+    trigger.click()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    due.get_by_role("button", name="Clear date").click()
+    expect(page.locator("#due-value")).to_have_text("NoneType None")
+    expect(field).to_be_focused()
+
+    # A range picker given no parts has an input for each end.
+    expect(page.locator("#trip").get_by_role("textbox")).to_have_count(2)
+
+    # A date typed a part at a time, then stepped with the arrow keys.
+    born = page.get_by_role("group", name="Birthday")
+    born.get_by_role("spinbutton", name="month").click()
+    page.keyboard.type("11022026")
+    expect(page.locator("#born-value")).to_have_text("date 2026-11-02")
+    born.get_by_role("spinbutton", name="day").press("ArrowUp")
+    expect(page.locator("#born-value")).to_have_text("date 2026-11-03")
+
+    # A time of state shows on a 24-hour clock, and comes back as a time.
+    alarm = page.get_by_role("group", name="Alarm")
+    hour = alarm.get_by_role("spinbutton", name="hour")
+    expect(hour).to_have_value("09")
+    # Two steps in quick succession, while state is slow to answer: the value
+    # state sends back is recognized as one the input reported.
+    hour.press("ArrowUp")
+    hour.press("ArrowUp")
+    expect(page.locator("#alarm-value")).to_have_text("time 11:30:00")
+    expect(hour).to_have_value("11")
+    hour.press("Tab")
+    expect(alarm.get_by_role("spinbutton", name="minute")).to_be_focused()
+
+
+def test_dates_and_times_follow_the_theme(ui_app: AppHarness, page: Page):
+    """The days are the theme's colors, in light and in dark, and the inputs are text fields."""
+    assert ui_app.frontend_url is not None
+    page.goto(ui_app.frontend_url.rstrip("/") + "/dates")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+    def day(calendar: str, date: str) -> dict[str, str]:
+        """Read the colors and the size of a day.
+
+        Args:
+            calendar: The id of its calendar.
+            date: Its ISO date.
+
+        Returns:
+            Its computed color, background, width and height.
+        """
+        return page.locator(f"#{calendar} [data-value='{date}']").evaluate(
+            "(day) => { const style = getComputedStyle(day);"
+            " return { color: style.color, background: style.backgroundColor,"
+            " width: style.width, height: style.height }; }"
+        )
+
+    def box(selector: str) -> dict[str, str]:
+        """Read the colors, the height and the border of an input's box.
+
+        Args:
+            selector: Where the box is.
+
+        Returns:
+            Its computed color, background, height and box shadow.
+        """
+        return page.locator(selector).evaluate(
+            "(box) => { const style = getComputedStyle(box);"
+            " return { color: style.color, background: style.backgroundColor,"
+            " height: style.height, shadow: style.boxShadow }; }"
+        )
+
+    # The selected day is solid in the accent, the others gray text, both
+    # 32px squares, in light and in dark.
+    assert [
+        day("calendar", "2026-10-16"),
+        day("calendar", "2026-10-15"),
+        day("dark-calendar", "2026-10-16"),
+        day("dark-calendar", "2026-10-15"),
+    ] == [
+        {
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(62, 99, 221)",
+            "width": "32px",
+            "height": "32px",
+        },
+        {
+            "color": "rgb(28, 32, 36)",
+            "background": "rgba(0, 0, 0, 0)",
+            "width": "32px",
+            "height": "32px",
+        },
+        {
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(62, 99, 221)",
+            "width": "32px",
+            "height": "32px",
+        },
+        {
+            "color": "rgb(237, 238, 240)",
+            "background": "rgba(0, 0, 0, 0)",
+            "width": "32px",
+            "height": "32px",
+        },
+    ]
+    # Today, once selected, is the selected day's colors.
+    page.locator("#calendar [data-value='2026-10-20']").click()
+    expect(page.locator("#day")).to_have_text("date 2026-10-20")
+    page.mouse.move(0, 0)
+    assert day("calendar", "2026-10-20") == {
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(62, 99, 221)",
+        "width": "32px",
+        "height": "32px",
+    }
+    # The date input is the box of a text field, in light and in dark.
+    assert [
+        box("#born"),
+        box("#dark-input"),
+        box("#due [data-slot=date-picker-input]"),
+    ] == [
+        {
+            "color": "rgb(28, 32, 36)",
+            "background": "rgba(255, 255, 255, 0.85)",
+            "height": "32px",
+            "shadow": "rgba(0, 0, 47, 0.15) 0px 0px 0px 1px inset",
+        },
+        {
+            "color": "rgb(237, 238, 240)",
+            "background": "rgba(0, 0, 0, 0.25)",
+            "height": "32px",
+            "shadow": "rgba(214, 235, 253, 0.19) 0px 0px 0px 1px inset",
+        },
+        # The input of a date picker fills its field, inside the border.
+        {
+            "color": "rgb(28, 32, 36)",
+            "background": "rgba(0, 0, 0, 0)",
+            "height": "30px",
+            "shadow": "none",
+        },
+    ]

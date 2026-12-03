@@ -24,10 +24,13 @@ import {
   useState,
 } from "react";
 
-// How long a part shows the value it asked for when the state sends nothing
-// back, because its handler kept the value it had: then the part shows that
-// value again.
-export const KEPT_FOR = 1000;
+// How long a part keeps showing the values it asked for while the state
+// sends nothing back for it: the time from the last report, or from the last
+// value the state sent, whichever is later. Past it, the handler is taken to
+// have kept the value it had, and the part shows the state's value again. A
+// round trip that takes longer only shows the state's value until its echo
+// arrives, which is still taken as the answer to its report.
+export const KEPT_FOR = 5000;
 
 const Scope = createContext(/** @type {string | undefined} */ (undefined));
 
@@ -44,6 +47,10 @@ const Scope = createContext(/** @type {string | undefined} */ (undefined));
  *   element is shown as it last reported it until the state changes it.
  * @property {string} [rxChange] The prop of the callback that reports a
  *   change of that value, with the value first.
+ * @property {string} [rxAgent] The kind of native control the element is to
+ *   UI SDK's agent bridge, whose module registers how each kind is rendered:
+ *   see `agent-controls.js`. Without the bridge, the element is rendered as
+ *   it is.
  */
 
 /**
@@ -83,6 +90,7 @@ export function ReflexUIScoped({
   rxScope,
   rxValue,
   rxChange,
+  rxAgent,
   ...props
 }) {
   const own = useId();
@@ -91,10 +99,13 @@ export function ReflexUIScoped({
   if (rxIds && id !== undefined) {
     for (const prop in rxIds) props[prop] = id + rxIds[prop];
   }
-  // The values reported that the state has not sent back yet, oldest first,
-  // and the value of the state the last render was given.
+  // The values reported that the state has not sent back yet, oldest first;
+  // those given up on, whose echo is still an answer; the value of the state
+  // the last render was given; and when the last report or state value came.
   const reported = useRef(/** @type {unknown[]} */ ([]));
+  const dropped = useRef(/** @type {unknown[]} */ ([]));
   const given = useRef(/** @type {unknown} */ (undefined));
+  const heard = useRef(0);
   const [, rerender] = useState(0);
   const timer = useRef(
     /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined),
@@ -104,11 +115,17 @@ export function ReflexUIScoped({
     const value = props[rxValue];
     if (!same(given.current, value)) {
       given.current = value;
-      // The state answers the reports up to the one it sends back; a value
-      // none of them asked for comes from elsewhere, and is the one shown.
+      heard.current = Date.now();
+      // The state answers the reports up to the one it sends back. A value
+      // none of them asked for, nor any given up on, comes from elsewhere,
+      // and is the one shown.
       const answered = reported.current.findIndex((one) => same(one, value));
-      reported.current =
-        answered === -1 ? [] : reported.current.slice(answered + 1);
+      if (answered !== -1) {
+        reported.current = reported.current.slice(answered + 1);
+      } else if (!dropped.current.some((one) => same(one, value))) {
+        reported.current = [];
+        dropped.current = [];
+      }
     }
     const waiting = reported.current;
     if (waiting.length > 0) props[rxValue] = waiting[waiting.length - 1];
@@ -116,21 +133,37 @@ export function ReflexUIScoped({
       /** @type {((value: unknown, ...rest: unknown[]) => unknown) | undefined} */ (
         props[rxChange]
       );
+    /** Give up on the reports the state has said nothing of for a while. */
+    const expire = () => {
+      const left = heard.current + KEPT_FOR - Date.now();
+      if (left > 0) {
+        timer.current = setTimeout(expire, left);
+        return;
+      }
+      dropped.current = [...dropped.current, ...reported.current];
+      reported.current = [];
+      rerender((count) => count + 1);
+    };
     props[rxChange] = (
       /** @type {unknown} */ value,
       /** @type {unknown[]} */ ...rest
     ) => {
       reported.current = [...reported.current, value];
+      heard.current = Date.now();
       clearTimeout(timer.current);
-      timer.current = setTimeout(() => {
-        reported.current = [];
-        rerender((count) => count + 1);
-      }, KEPT_FOR);
+      timer.current = setTimeout(expire, KEPT_FOR);
       rerender((count) => count + 1);
       return change?.(value, ...rest);
     };
   }
-  const element = createElement(rxAs, props);
+  const control =
+    rxAgent === undefined
+      ? undefined
+      : /** @type {any} */ (globalThis).reflexUIAgentControls?.[rxAgent];
+  const element =
+    control === undefined
+      ? createElement(rxAs, props)
+      : createElement(control, { ...props, rxTag: rxAs });
   return rxScope
     ? createElement(Scope.Provider, { value: own }, element)
     : element;
