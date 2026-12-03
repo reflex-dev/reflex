@@ -99,6 +99,11 @@ def _prop_type(kind: str) -> Any:
     """
     if kind == "callback":
         return EventHandler[_CALLBACK]
+    # An action runs, rather than reports a change: its details are no
+    # change's, such as the DOM event of a menu's `onAction(value, details)`,
+    # so the handler takes the first argument alone, as rx.ui's command does.
+    if kind == "action":
+        return EventHandler[_value_event]
     return _KIND_TYPES.get(kind, Var[Any])
 
 
@@ -383,7 +388,10 @@ def _part_class(
     Returns:
         The component class.
     """
-    kinds = dict(primitive.slots[slot])
+    # The root takes the options, and the props of the root slot where the
+    # primitive has one: createParts gives a primitive without one a root
+    # that only shares the instance.
+    kinds = dict(primitive.slots.get(slot, {}))
     if slot == "root":
         kinds = {**primitive.options, **kinds}
     annotations = {
@@ -391,7 +399,14 @@ def _part_class(
         for name, kind in ((to_snake_case(name), kind) for name, kind in kinds.items())
         if name not in _RESERVED
     }
-    data_slot = primitive.name if slot == "root" else f"{primitive.name}-{slot}"
+    # A part that takes a name submits a value under it, as a form sees it.
+    submits = "name" in kinds
+    if tag is None:
+        data_slot = None
+    elif slot == "root":
+        data_slot = primitive.name
+    else:
+        data_slot = f"{primitive.name}-{slot}"
     namespace: dict[str, Any] = {
         "__annotations__": annotations,
         "__module__": primitive.module,
@@ -402,6 +417,7 @@ def _part_class(
         "_named_as": f"{to_snake_case(primitive.name.replace('-', '_'))}.{to_snake_case(slot.replace('-', '_'))}",
         "_alias_prefix": "UIPrimitive" if primitive.defined else "UISDKPrimitive",
         "_controlled": _controlled(primitive.options) if slot == "root" else (),
+        "_is_form_control": submits,
     }
     return type(export, (PrimitivePart, *_element(tag)), namespace)  # pyright: ignore[reportReturnType]
 

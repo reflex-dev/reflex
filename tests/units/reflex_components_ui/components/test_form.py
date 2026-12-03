@@ -679,6 +679,22 @@ def test_form_imports_ui_sdk(ui_plugin: UIPlugin):
         pytest.param(lambda: rx.ui.time_input(name="choice"), id="time_input"),
         pytest.param(lambda: rx.ui.file_input(name="choice"), id="file_input"),
         pytest.param(
+            lambda: (
+                knob := rx.ui.primitives.slider.create_parts(
+                    root="div", thumb="div", thumb_input="input"
+                )
+            ).root(knob.thumb(knob.thumb_input()), name="choice"),
+            id="a primitive of UI SDK",
+        ),
+        pytest.param(
+            lambda: (
+                box := rx.ui.primitives.checkbox.create_parts(
+                    root="button", input="input"
+                )
+            ).root(box.input(), name="choice"),
+            id="a checkbox primitive",
+        ),
+        pytest.param(
             lambda: rx.ui.form.field(rx.ui.form.control(), name="choice"),
             id="field with a control of its own",
         ),
@@ -689,12 +705,15 @@ def test_form_imports_ui_sdk(ui_plugin: UIPlugin):
     ],
 )
 def test_form_with_a_typed_submit_sees_the_name_of_each_control(
-    ui_plugin: UIPlugin, control: Callable[[], Component]
+    ui_plugin: UIPlugin,
+    primitive_files: dict[str, Any],
+    control: Callable[[], Component],
 ):
     """A control that submits under its name fills the field a typed handler needs.
 
     Args:
         ui_plugin: The plugin that compiles rx.ui styles.
+        primitive_files: The modules of the primitives a control makes, the test's own.
         control: Builds the control, named "choice".
     """
     form = rx.ui.form(control(), on_submit=TypedFormState.submit)

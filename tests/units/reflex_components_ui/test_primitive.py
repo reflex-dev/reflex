@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 import pytest
 from reflex_base.config import get_config
+from reflex_base.utils.format import to_snake_case
 from reflex_base.utils.imports import ImportVar
 from reflex_components_ui import js
 from reflex_components_ui._ui_sdk_primitives import SDK_PRIMITIVES
@@ -421,3 +422,117 @@ def test_parts_keep_their_styles_under_every_look(
     ) == [
         {"width": "100%", "backgroundColor": {"[data-dragging]": "red"}},
     ]
+
+
+ROOTLESS = sorted(
+    name for name, (_, _, _, _, slots) in SDK_PRIMITIVES.items() if "root" not in slots
+)
+
+
+def test_rootless_primitives_are_the_ones_ui_sdk_has():
+    """The primitives of UI SDK without a root slot, whose parts a root shares without an element."""
+    assert ROOTLESS == [
+        "alert_dialog",
+        "autocomplete",
+        "checkbox_group",
+        "dialog",
+        "drawer",
+        "field_group",
+        "field_set",
+        "hover_card",
+        "input_group",
+        "menu",
+        "popover",
+        "toggle_group",
+        "tooltip",
+        "trigger_menu",
+    ]
+
+
+@pytest.mark.parametrize("name", ROOTLESS)
+def test_a_rootless_primitive_has_a_root_without_an_element(
+    ui_plugin: UIPlugin, primitive_files: dict[str, Any], name: str
+):
+    """As createParts gives it, the root of a primitive without a root slot only shares the instance.
+
+    It takes the primitive's options, and maps no element.
+    """
+    primitive = getattr(rx.ui.primitives, name)
+    slot = next(iter(primitive.slots))
+    parts = primitive.create_parts(**{slot.replace("-", "_"): "div"})
+    root = parts.root(getattr(parts, slot.replace("-", "_"))())
+    prefix = primitive._prefix
+    part = "".join(word.capitalize() for word in slot.split("-"))
+    assert tree(root.render()) == (
+        f"UISDKPrimitive{prefix}Root",
+        [],
+        [(f"UISDKPrimitive{prefix}{part}", [], [])],
+    )
+    assert set(type(root).get_fields()) >= {
+        to_snake_case(option)
+        for option, kind in primitive.options.items()
+        if kind != "callback" and to_snake_case(option) not in {"id", "key"}
+    }
+    assert primitive_files[primitive.path]().splitlines()[-3:] == [
+        f'const parts = /* @__PURE__ */ createParts({primitive.identifier}, {{ "{slot}": "div" }});'
+        if "-" in slot
+        else f'const parts = /* @__PURE__ */ createParts({primitive.identifier}, {{ {slot}: "div" }});',
+        f"export const {prefix}Root = parts.Root;",
+        f"export const {prefix}{part} = parts.{part};",
+    ]
+
+
+def test_dialog_parts_render(ui_plugin: UIPlugin, primitive_files: dict[str, Any]):
+    """UI SDK's dialog, its root only the options it shares with its trigger and content."""
+    dialog = rx.ui.primitives.dialog.create_parts(trigger="button", content="div")
+    root = dialog.root(
+        dialog.trigger("Open"), dialog.content("Hello"), default_open=False
+    )
+    assert tree(root.render()) == (
+        "UISDKPrimitiveDialogRoot",
+        ["defaultOpen:false"],
+        [
+            ("UISDKPrimitiveDialogTrigger", [], ['"Open"']),
+            ("UISDKPrimitiveDialogContent", [], ['"Hello"']),
+        ],
+    )
+
+
+class ActionState(rx.State):
+    """What a menu's action reaches."""
+
+    ran: str = ""
+
+    @rx.event
+    def run(self, value: str):
+        """Keep the action that ran.
+
+        Args:
+            value: The value of the item.
+        """
+        self.ran = value
+
+
+def test_action_options_are_event_handlers(
+    ui_plugin: UIPlugin, primitive_files: dict[str, Any]
+):
+    """An option of the action kind, such as a menu's on_action, sends an event with its first argument.
+
+    UI SDK's details of an action are no change's: the DOM event of a menu's,
+    and nothing a handler could be sent.
+    """
+    menu = rx.ui.primitives.menu.create_parts(trigger="button", content="div")
+    root = menu.root(menu.trigger("Open"), on_action=ActionState.run)
+    assert tree(root.render())[1] == [
+        (
+            "onAction:((_value) => (addEvents([(ReflexEvent("
+            f'"{ActionState.get_full_name()}.run", ({{ ["value"] : _value }}), ({{  }})))], '
+            "[_value], ({  }))))"
+        ),
+    ]
+    assert {
+        name
+        for name, (_, _, _, options, _) in SDK_PRIMITIVES.items()
+        for kind in options.values()
+        if kind == "action"
+    } == {"button", "command", "menu", "tree", "trigger_menu"}

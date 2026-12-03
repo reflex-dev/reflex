@@ -3771,6 +3771,14 @@ def UIComponentsApp(radix: bool = False):
         root="div", list="div", tab="button", panel="div"
     )
 
+    # Primitives without a root slot: their root only shares the instance.
+    sdk_dialog = rx.ui.primitives.dialog.create_parts(
+        trigger="button", content="div", title="h2", close="button"
+    )
+    sdk_menu = rx.ui.primitives.menu.create_parts(
+        trigger="button", content="div", item="div"
+    )
+
     def sdk_primitives():
         """Render a few of UI SDK's primitives with bare parts.
 
@@ -3806,6 +3814,23 @@ def UIComponentsApp(radix: bool = False):
                 sdk_tabs.panel("Second", value="two", id="sdk-panel-two"),
                 default_value="one",
             ),
+            sdk_dialog.root(
+                sdk_dialog.trigger("Open dialog"),
+                sdk_dialog.content(
+                    sdk_dialog.title("Settings"),
+                    sdk_dialog.close("Done"),
+                    id="sdk-dialog",
+                ),
+            ),
+            sdk_menu.root(
+                sdk_menu.trigger("Actions"),
+                sdk_menu.content(
+                    sdk_menu.item("Copy", value="copy"),
+                    sdk_menu.item("Paste", value="paste"),
+                ),
+                on_action=PrimitiveState.run_action,
+            ),
+            rx.el.span(PrimitiveState.action, id="sdk-action"),
             id="sdk-primitives",
         )
 
@@ -3817,6 +3842,16 @@ def UIComponentsApp(radix: bool = False):
         gain: rx.Field[float] = rx.field(40)
         committed: rx.Field[float] = rx.field(40)
         gain_reason: rx.Field[str] = rx.field("")
+        action: rx.Field[str] = rx.field("")
+
+        @rx.event
+        def run_action(self, value: str):
+            """Keep the action a menu ran.
+
+            Args:
+                value: The value of its item.
+            """
+            self.action = value
 
         @rx.event
         def set_stars(self, value: int, details: ChangeDetails):
@@ -5233,6 +5268,25 @@ def test_ui_sdks_primitives_render_with_parts_of_the_apps_own(
     page.keyboard.press("ArrowLeft")
     expect(one).to_be_focused()
     expect(page.get_by_role("tabpanel")).to_have_text("First")
+
+    # A primitive without a root slot: its root renders no element.
+    open_dialog = page.get_by_role("button", name="Open dialog")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    open_dialog.click()
+    dialog = page.get_by_role("dialog", name="Settings")
+    expect(dialog).to_be_visible()
+    # UI SDK says it on the trigger as data-open; a dialog's trigger has no
+    # aria-expanded, and the page behind the modal is inert.
+    expect(open_dialog).to_have_attribute("data-open", "")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(open_dialog).to_be_focused()
+
+    # An action reaches state as an event, with the value of its item.
+    page.get_by_role("button", name="Actions").click()
+    page.get_by_role("menuitem", name="Paste").click()
+    expect(page.locator("#sdk-action")).to_have_text("paste")
+    expect(page.get_by_role("menu")).to_have_count(0)
 
 
 def _goto_controls(harness: AppHarness, page: Page) -> None:
