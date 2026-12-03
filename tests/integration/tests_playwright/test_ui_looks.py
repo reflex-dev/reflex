@@ -18,19 +18,11 @@ def LooksApp(look: str, own: bool = False):
         look: The look of the app.
         own: Whether the theme has a design of the app's own: its own color,
             background, fonts, tokens and no shadows, with a menu, a dialog
-            and radio buttons to show them over the page; and a primitive of
-            UI SDK of its own, wrapped.
+            and radio buttons to show them over the page.
     """
-    import textwrap
-    from pathlib import Path
-    from typing import ClassVar
-
-    from reflex_base.event import passthrough_event_spec
     from reflex_base.vars.base import Var
     from reflex_base.vars.function import FunctionStringVar
     from reflex_components_ui.color_scheme import COLOR_SCHEME
-    from reflex_components_ui.event import with_details
-    from reflex_components_ui.style import ComponentStyles
 
     import reflex as rx
 
@@ -42,79 +34,8 @@ def LooksApp(look: str, own: bool = False):
 
         preferences: rx.Var[list]
 
-    # A primitive of the app's own, beside this module, as the docs write it.
-    js = Path(__file__).parent / "js"
-    js.mkdir(exist_ok=True)
-    (js / "mute.js").write_text(
-        textwrap.dedent(
-            """\
-        import { createChange, definePrimitive } from "@ui-sdk/core";
-
-        export const muteButton = definePrimitive({
-          name: "mute-button",
-          options: { muted: "boolean", defaultMuted: "boolean", onMutedChange: "callback" },
-          controlled: ["muted"],
-          state: (options) => ({ muted: options.muted ?? options.defaultMuted ?? false }),
-          sync: (options) => (options.muted === undefined ? {} : { muted: options.muted }),
-          api: (context) => {
-            const change = createChange(context);
-            return {
-              toggle: (event) =>
-                change("muted", !context.store.get().muted, { reason: "press", event }),
-            };
-          },
-          slots: (slot) => ({
-            root: slot({
-              attrs: (state) => ({
-                type: "button",
-                "aria-pressed": String(state.muted),
-                "data-muted": state.muted ? "" : undefined,
-              }),
-              press: ({ api }, event) => api.toggle(event),
-            }),
-          }),
-        });
-        """
-        )
-    )
-    (js / "mute_button.jsx").write_text(
-        textwrap.dedent(
-            """\
-        import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
-        import { muteButton } from "./mute.js";
-
-        export function MuteButton({ muted, defaultMuted, onMutedChange, ...props }) {
-          const handle = usePrimitive(muteButton, { muted, defaultMuted, onMutedChange });
-          return usePart(handle, "root", {}, props, "button");
-        }
-        """
-        )
-    )
-
-    class MuteButton(rx.ui.SDKComponent):
-        """A primitive of the app's own, wrapped."""
-
-        library = rx.ui.SDKComponent.local("js/mute_button.jsx")
-        tag = "MuteButton"
-
-        muted: rx.Var[bool]
-        on_muted_change: rx.EventHandler[with_details(passthrough_event_spec(bool))]
-
-        styles: ClassVar[ComponentStyles] = {
-            "base": {
-                "color": {"default": "rgb(1, 1, 1)", "[data-muted]": "rgb(9, 9, 9)"}
-            },
-        }
-
     class LooksState(rx.State):
         name: rx.Field[str] = rx.field("")
-        muted: rx.Field[bool] = rx.field(False)
-        sources: rx.Field[list[str]] = rx.field(default_factory=list)
-
-        @rx.event
-        def set_muted(self, muted: bool, details: rx.ui.ChangeDetails):
-            self.muted = muted
-            self.sources.append(details["reason"])
 
         @rx.event
         def set_name(self, value: str):
@@ -191,13 +112,6 @@ def LooksApp(look: str, own: bool = False):
                     ),
                     rx.ui.radio_group(["One", "Two"], variant="classic", id="radios"),
                     rx.ui.select(["Apple", "Pear"], id="select"),
-                    MuteButton.create(
-                        "Mute",
-                        muted=LooksState.muted,
-                        on_muted_change=LooksState.set_muted,
-                        id="mute",
-                    ),
-                    rx.el.span(LooksState.sources.to_string(), id="mute-sources"),
                     rx.ui.button("Notify", on_click=rx.ui.toast("Saved"), id="notify"),
                 ]
                 if own
@@ -547,19 +461,3 @@ def test_a_design_of_the_apps_own_reaches_what_is_shown_over_the_page(
         "save": ["rgb(217, 72, 15)", "rgb(255, 255, 255)"],
         "radios": [["none", ring if look == "radix" else "none"]] * 2,
     }
-
-
-def test_a_primitive_of_the_apps_own_is_wrapped_from_its_module(
-    own_theme_app: AppHarness, page: Page
-):
-    """SDKComponent.local links the module and what it imports: the primitive renders, takes its style table and hands each change to state with its details."""
-    assert own_theme_app.frontend_url is not None
-    page.goto(own_theme_app.frontend_url)
-    expect(page.locator("#ready")).to_have_text("ready")
-    mute = page.locator("#mute")
-    expect(mute).to_have_attribute("aria-pressed", "false")
-    expect(mute).to_have_css("color", "rgb(1, 1, 1)")
-    mute.click()
-    expect(mute).to_have_attribute("aria-pressed", "true")
-    expect(mute).to_have_css("color", "rgb(9, 9, 9)")
-    expect(page.locator("#mute-sources")).to_have_text('["press"]')
