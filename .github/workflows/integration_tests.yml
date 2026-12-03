@@ -452,7 +452,9 @@ jobs:
   ui-contracts:
     needs: changes
     if: needs.changes.outputs.run == 'true'
-    timeout-minutes: 30
+    # WebKit's system packages take about 13 minutes to install and its 913
+    # contracts about 23 to run; Chromium and Firefox finish in 15 to 25.
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
