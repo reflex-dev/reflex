@@ -340,6 +340,8 @@ The component that contains context menu radio items.
 | `disabled` | `bool` | When true, prevents the user from interacting with the item. |
 | `name` | `str` | The name of the group. Submitted with its owning form as part of a name/value pair. |
 | `required` | `bool` | Whether the radio group is required |
+| `aria_label` | `str` | The name of the group for assistive technology, where no visible label names it. |
+| `aria_labelledby` | `str` | The id of the element whose text names the group, such as its heading. |
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |

@@ -363,7 +363,11 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 
 - behaviour, `rx`, "chooses an item with JavaScript disabled": The items of rx.segmented_control are buttons that JavaScript makes radio buttons: until the page has hydrated, a click does nothing. The items of rx.ui.segmented_control are labels around native radio buttons, which a click chooses before.
 - behaviour, `rx.ui`, "the arrow keys, Home and End move the focus without choosing": The items of rx.ui.segmented_control are labels around native radio buttons, which the arrow keys move through and check as the browser does it; Home and End do nothing there. rx.segmented_control, a group of toggle buttons, moves the focus with the arrow keys without choosing, and goes to the first and the last item with Home and End. Space and a click choose an item in both.
+- behaviour, `rx.ui`, "its items are in the server render": rx.segmented_control writes the text of each item twice, the second copy hidden from assistive technology; rx.ui.segmented_control writes it once, so it is found and read once.
 - a11y, *: An item of rx.ui.segmented_control is a label around a native radio button: what the item holds names the radio button, as in rx.segmented_control, and is also text of the page, as the text of any label is. An item of rx.segmented_control is one button that holds its text.
+- style, `position`, `min-width`, `display`, `width`, `white-space`, `overflow-x`, `overflow-y`, `margin-left`, `margin-right`, `opacity`, `letter-spacing`, `font-weight`, `(element)`: An item of rx.ui.segmented_control shrinks with its control, and writes its text once: a copy that is not seen nor read out, from data-text, gives the item the width of the medium text, as the medium copy of the item of rx.segmented_control does. Its radio button covers the item, to be pressed itself. It paints the same.
+- pixels, *holds-many*: rx.segmented_control keeps the width of its items' text and overflows a narrow container; rx.ui.segmented_control fits it, its items sharing its width and ellipsizing their text.
+- style, `transform`: rx.segmented_control keeps the width of its items' text and overflows a narrow container; rx.ui.segmented_control fits it, its items sharing its width and ellipsizing their text.
 
 ### segmented_control.root
 

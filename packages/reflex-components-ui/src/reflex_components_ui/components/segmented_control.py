@@ -9,6 +9,8 @@ among its items.
 
 from __future__ import annotations
 
+import functools
+import operator
 from collections.abc import Sequence
 from typing import Any, ClassVar, Literal, cast
 
@@ -16,6 +18,7 @@ from reflex_base.components.component import Component, ComponentNamespace, fiel
 from reflex_base.components.tags import CommonTag
 from reflex_base.components.tags.iter_tag import _render_fn_params
 from reflex_base.event import EventHandler, input_event
+from reflex_base.utils.types import safe_issubclass
 from reflex_base.vars.base import Var, VarData, get_unique_variable_name
 from reflex_base.vars.function import ArgsFunctionOperation
 from reflex_base.vars.sequence import ArrayVar
@@ -35,13 +38,13 @@ from reflex_components_ui.event import with_native_details
 from reflex_components_ui.props import style_before
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles import ui_sdk
-from reflex_components_ui.styles.cards import CARD_INPUT
 from reflex_components_ui.styles.segmented_control import (
     COUNT,
     INDEX,
     INDEX_OF_VALUE,
     PLACED,
     SEGMENTED_CONTROL,
+    SEGMENTED_CONTROL_INPUT,
     SEGMENTED_CONTROL_ITEM,
     chosen,
 )
@@ -184,12 +187,12 @@ class SegmentedControlRoot(GroupRoot):
 
 
 class SegmentedControlInput(GroupInput):
-    """The radio button of an item, which is not seen."""
+    """The radio button of an item, which is not seen and covers the item."""
 
     # Hidden, which is what it is, not a look.
     _look_free: ClassVar[bool] = True
 
-    styles: ClassVar[ComponentStyles] = CARD_INPUT
+    styles: ClassVar[ComponentStyles] = SEGMENTED_CONTROL_INPUT
 
     _type: ClassVar[str] = "radio"
 
@@ -240,10 +243,17 @@ class SegmentedControlItem(UIComponent):
             The item.
         """
         own = input_props(SegmentedControlInput, props)
-        return super().create(
-            SegmentedControlInput.create(**own),
-            Part.create(part="separator", tag="span"),
-            Part.create(
+        text = _text_of(children)
+        if text is not None:
+            # Written once, so it is found and read out once.
+            label = Part.create(
+                Part.create(*children, part="text", tag="span"),
+                part="text_label",
+                tag="span",
+                custom_attrs={"data-text": text},
+            )
+        else:
+            label = Part.create(
                 Part.create(*children, part="active", tag="span"),
                 Part.create(
                     *children,
@@ -253,7 +263,11 @@ class SegmentedControlItem(UIComponent):
                 ),
                 part="label",
                 tag="span",
-            ),
+            )
+        return super().create(
+            SegmentedControlInput.create(**own),
+            Part.create(part="separator", tag="span"),
+            label,
             value=own.get("value"),
             **props,
         )
@@ -277,6 +291,29 @@ class SegmentedControlItem(UIComponent):
             chosen item.
         """
         return super()._render(props).add_props(**{"data-rx-segmented-item": ""})
+
+
+def _text_of(children: tuple[Any, ...]) -> str | Var[str] | None:
+    """Read what an item shows as one text, when it shows text alone.
+
+    Args:
+        children: The children of the item.
+
+    Returns:
+        The text, joined from the children, a Var when one is bound to
+        state; or None when the item shows anything else, such as an icon.
+    """
+    if not children or not all(
+        isinstance(child, str)
+        or (isinstance(child, Var) and safe_issubclass(child._var_type, str))
+        for child in children
+    ):
+        return None
+    if all(isinstance(child, str) for child in children):
+        return "".join(children)
+    return functools.reduce(
+        operator.add, (Var.create(child).to(str) for child in children)
+    )
 
 
 class SegmentedControl(ComponentNamespace):

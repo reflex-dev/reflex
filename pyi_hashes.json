@@ -179,7 +179,7 @@
   "packages/reflex-components-ui/src/reflex_components_ui/components/rating.pyi": "dce9e2638d97d57576ba5c78f4e9eed1",
   "packages/reflex-components-ui/src/reflex_components_ui/components/resizable.pyi": "962a0e0d0366ae7546d85767048ba446",
   "packages/reflex-components-ui/src/reflex_components_ui/components/scroll_area.pyi": "e705d319b2440180c7c00a030223831b",
-  "packages/reflex-components-ui/src/reflex_components_ui/components/segmented_control.pyi": "55e7cf056aa812fea7a19d53b9c47330",
+  "packages/reflex-components-ui/src/reflex_components_ui/components/segmented_control.pyi": "301503227b38a1a5bec743946366968a",
   "packages/reflex-components-ui/src/reflex_components_ui/components/select.pyi": "16b3b9014d0efa56bf0f092b598812cf",
   "packages/reflex-components-ui/src/reflex_components_ui/components/separator.pyi": "5aeafecd1f3d72196d6712c10dbbd9e5",
   "packages/reflex-components-ui/src/reflex_components_ui/components/shortcuts.pyi": "f46015fffd9d6347546ba9c0dc729271",

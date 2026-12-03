@@ -1542,6 +1542,35 @@ def UIComponentsApp(radix: bool = False):
                 rx.ui.select.trigger(aria_invalid=True, id="invalid-plan"),
                 rx.ui.select.content(rx.ui.select.item("Free", value="free")),
             ),
+            # A segmented control of five items in a box as wide as the screen.
+            rx.el.div(
+                rx.ui.segmented_control.root(
+                    rx.ui.segmented_control.item("Today", value="1"),
+                    rx.ui.segmented_control.item("7 days", value="7"),
+                    rx.ui.segmented_control.item("30 days", value="30"),
+                    rx.ui.segmented_control.item("90 days", value="90"),
+                    rx.ui.segmented_control.item("All time", value="all"),
+                    default_value="7",
+                    size="1",
+                    id="periods",
+                ),
+                id="periods-box",
+            ),
+            # A group named for assistive technology, whose items are labels.
+            rx.ui.radio_group.root(
+                rx.ui.radio_group.item("Standard", value="standard"),
+                rx.ui.radio_group.item("Express", value="express"),
+                default_value="standard",
+                direction="row",
+                spacing="4",
+                aria_label="Shipping speed",
+                id="shipping",
+            ),
+            rx.ui.checkbox_group.root(
+                rx.ui.checkbox_group.item("SMS", value="sms"),
+                aria_label="Notifications",
+                id="notify",
+            ),
             rx.ui.form.root(
                 # A text field and a select bound to state.
                 rx.ui.input(
@@ -4606,8 +4635,7 @@ def test_form_controls_work_in_an_app(ui_app: AppHarness, page: Page):
     expect(page.locator("#alerts")).to_be_checked()
     page.get_by_text("S", exact=True).click()
     page.get_by_text("Gift").click()
-    # An item draws its text twice, one over the other.
-    page.locator("#view").get_by_text("List").first.click(force=True)
+    page.locator("#view").get_by_role("radio", name="List").click()
     page.locator("#volume").get_by_role("slider").press("ArrowRight")
 
     # The form hands over the value of every control that has a name.
@@ -6464,3 +6492,48 @@ def test_text_area_grows_and_submits_on_its_shortcut(ui_app: AppHarness, page: P
     chat.press("Enter")
     expect(page.locator("#text_area-sent")).to_have_text("one\ntwo\nthree")
     expect(chat).to_have_value("one\ntwo\nthree")
+
+
+def test_segmented_control_fits_a_narrow_screen(ui_app: AppHarness, page: Page):
+    """Five items fit a 375px screen: the control is no wider than its container."""
+    page.set_viewport_size({"width": 375, "height": 800})
+    _goto_controls(ui_app, page)
+    control, box = page.locator("#periods"), page.locator("#periods-box")
+    assert control.evaluate("e => e.getBoundingClientRect().right") <= box.evaluate(
+        "e => e.getBoundingClientRect().right"
+    )
+
+
+def test_segmented_control_radio_is_the_target_and_text_is_written_once(
+    ui_app: AppHarness, page: Page
+):
+    """A radio button found by its role and name is checked by a real click, and an item's text is one element."""
+    _goto_controls(ui_app, page)
+    view = page.locator("#view")
+    expect(view.get_by_text("List", exact=True)).to_have_count(1)
+    expect(page.locator("#periods").get_by_text("7 days", exact=True)).to_have_count(1)
+    view.get_by_role("radio", name="List").check()
+    expect(view.get_by_role("radio", name="List")).to_be_checked()
+    expect(view.get_by_role("radio", name="Grid")).not_to_be_checked()
+    periods = page.locator("#periods")
+    periods.get_by_role("radio", name="30 days").click()
+    expect(periods.get_by_role("radio", name="30 days")).to_be_checked()
+
+
+def test_group_roots_are_named_and_their_items_are_labels(
+    ui_app: AppHarness, page: Page
+):
+    """``aria_label`` names a group, an item's text checks it, and the root lays the items in a row."""
+    _goto_controls(ui_app, page)
+    shipping = page.get_by_role("radiogroup", name="Shipping speed")
+    expect(shipping).to_have_attribute("id", "shipping")
+    expect(page.get_by_role("group", name="Notifications")).to_have_attribute(
+        "id", "notify"
+    )
+    express = shipping.get_by_role("radio", name="Express")
+    expect(express).not_to_be_checked()
+    shipping.get_by_text("Express", exact=True).click()
+    expect(express).to_be_checked()
+    expect(shipping.get_by_role("radio", name="Standard")).not_to_be_checked()
+    expect(shipping).to_have_css("flex-direction", "row")
+    expect(shipping).to_have_css("column-gap", "16px")

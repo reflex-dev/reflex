@@ -115,7 +115,11 @@ def test_differences_do_not_match_a_longer_name(allowlist):
 
 
 def test_every_allowlisted_component_has_an_rx_ui_page():
-    """A difference the harness records reaches a page that documents it."""
+    """A difference the harness records reaches a page that documents it.
+
+    A difference of another name of a component, such as ``radio.root``, is
+    on the page of the name the page uses, ``radio_group.root``.
+    """
     from reflex_docs.pages.docs import ui_library_pages
 
     documented = {
@@ -124,11 +128,25 @@ def test_every_allowlisted_component_has_an_rx_ui_page():
         for _, name in components
     }
     components = set(differences_by_component()) - {EVERY_COMPONENT}
+
+    def page_name(component: str) -> str:
+        """Name a component as its page does.
+
+        Args:
+            component: The name of the component in the allowlist.
+
+        Returns:
+            The name, with the first part another name stands for.
+        """
+        first, dot, rest = component.partition(".")
+        return UI_ALIASES.get(first, first) + dot + rest
+
     assert {
         component
         for component in components
         if not any(
-            name == component or name.startswith(component + ".") for name in documented
+            name == page_name(component) or name.startswith(page_name(component) + ".")
+            for name in documented
         )
     } == set()
 

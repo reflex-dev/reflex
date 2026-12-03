@@ -162,6 +162,8 @@ SEGMENTED_CONTROL: ComponentStyles = {
 
 SEGMENTED_CONTROL_ITEM: ComponentStyles = {
     "base": {
+        # Its radio button covers it, to be pressed itself.
+        "position": "relative",
         "background_color": {
             "default": "transparent",
             ":has(> :checked)": _BACKGROUND,
