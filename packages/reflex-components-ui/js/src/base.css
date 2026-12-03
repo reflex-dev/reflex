@@ -147,6 +147,18 @@ html.dark {
     transition: transform var(--animation-duration) var(--animation-easing);
   }
 
+  /*
+   * The keys UI SDK shows after the text of a menu item given a shortcut,
+   * which it renders itself: as the shortcut of a menu of Radix Themes.
+   */
+  [data-rx-menu-item] > [data-slot="menu-shortcut"] {
+    display: flex;
+    align-items: center;
+    margin-left: auto;
+    padding-left: var(--space-4);
+    color: var(--rx-menu-shortcut-color);
+  }
+
   /* The thumb of the scrollbar of a text area, under the pointer. */
   @media (hover: hover) {
     [data-rx-text-area-input]:not(:disabled)::-webkit-scrollbar-thumb:hover {
