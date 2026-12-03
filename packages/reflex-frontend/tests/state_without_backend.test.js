@@ -82,6 +82,7 @@ test("loading utils/socket.js registers the connection with utils/state.js", asy
     "getToken",
     "hydrateClientStorage",
     "sendEvent",
+    "sendScriptResult",
     "useEventLoop",
     "waitForSession",
   ]);
