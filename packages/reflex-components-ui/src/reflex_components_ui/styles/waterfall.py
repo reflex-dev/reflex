@@ -218,6 +218,12 @@ WATERFALL_ROW_HEADER: ComponentStyles = {
     }),
 }
 
+# What an indicator keeps under every look: the chevron of a span without
+# children keeps its room unseen.
+INDICATOR_STRUCTURE: ComponentStyles = {
+    "base": {"visibility": {"default": "hidden", "[data-branch]": "visible"}},
+}
+
 WATERFALL_INDICATOR: ComponentStyles = {
     "base": unchecked({
         "box_sizing": "border-box",
@@ -230,8 +236,7 @@ WATERFALL_INDICATOR: ComponentStyles = {
         "border_radius": tokens.radius[1],
         "color": gray.a[11],
         "cursor": tokens.cursor.button,
-        # The chevron of a span without children keeps its room unseen.
-        "visibility": {"default": "hidden", "[data-branch]": "visible"},
+        "visibility": INDICATOR_STRUCTURE["base"]["visibility"],
         "background_color": {
             "default": "transparent",
             _POINTER: {":hover": gray.a[4]},

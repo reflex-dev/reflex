@@ -1,0 +1,1 @@
+Under `rx.ui.Theme(look="none")`, a tab's label shows once, a trigger menu's status stays hidden but to screen readers, a menu's check shows only on a checked item, and a waterfall's chevron only on a span with children.
