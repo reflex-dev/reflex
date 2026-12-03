@@ -144,10 +144,11 @@ class SegmentedRoot(TemplatePart):
 
     # Bound to state, it shows the value it last reported until state sends
     # one back, so keys pressed in quick succession are not lost.
-    _controlled: ClassVar[tuple[str, str, str] | None] = (
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
         "value",
         "value",
         "onValueChange",
+        "on_value_change",
     )
 
     # The granularity it has without one, and how long a value is at each.

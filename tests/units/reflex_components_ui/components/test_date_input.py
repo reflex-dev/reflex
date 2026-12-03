@@ -83,15 +83,13 @@ def test_date_input_writes_dates_and_times_as_ui_sdk_reports_them(ui_plugin: UIP
         [p for p in by_day.render()["props"] if p.startswith(("value", "default"))],
         [p for p in by_second.render()["props"] if p.startswith(("value", "min"))],
     ) == (
-        "ReflexUIScoped",
+        # Without a handler of its change, it shows the state's value alone.
+        "UISDKDateInput",
         [
             "className:sx_2e3c5156cc_c",
             'granularity:"minute"',
             'max:"2026-12-31T18:00"',
             'min:"2026-01-01T09:00"',
-            "rxAs:UISDKDateInput",
-            'rxChange:"onValueChange"',
-            'rxValue:"value"',
             f'value:({state})?.slice(0, 16).replace(" ", "T")',
         ],
         [
