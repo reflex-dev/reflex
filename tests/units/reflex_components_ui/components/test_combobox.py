@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 import pytest
+from reflex_base.config import get_config
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.object import ObjectVar
@@ -11,6 +12,8 @@ from reflex_components_ui.components._sdk import element
 from reflex_components_ui.event import ChangeDetails
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import StyleError
+from reflex_components_ui.themes import color_scheme_styles, radius_styles
+from reflex_components_ui.ui_sdk_theme import theme_tokens
 
 import reflex as rx
 from tests.units.reflex_components_ui.render import tree
@@ -849,3 +852,31 @@ def test_combobox_chip_names_the_value_it_removes(ui_plugin: UIPlugin):
         "children:((rx_tpl_combobox_chip_state) => (jsx(Fragment, ({}), "
         f'rx_tpl_combobox_chip_state?.["label"], {element(remove)!s})))'
     )
+
+
+@pytest.mark.parametrize("look", ["radix", "ui-sdk", "none"])
+def test_a_field_takes_the_roots_color_and_radius_as_the_look_draws_them(
+    monkeypatch: pytest.MonkeyPatch,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+    look: Literal["radix", "ui-sdk", "none"],
+):
+    """A field given its color and radius by the root has them as one given them itself has: Radix's themes, UI SDK's tokens, or nothing under no look."""
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(look=look))]
+    )
+    root = rx.ui.combobox.root(
+        rx.ui.combobox.control(), color_scheme="red", radius="full"
+    )
+    taken = root.children[0]
+    given = rx.ui.combobox.control(color_scheme="red", radius="full")
+    name = "rx.ui.combobox.control"
+    assert taken._themes == (  # pyright: ignore[reportAttributeAccessIssue]
+        (color_scheme_styles(name, "red"), radius_styles(name, "full"))
+        if look == "radix"
+        else ()
+    )
+    assert taken._styles[:1] == (  # pyright: ignore[reportAttributeAccessIssue]
+        [theme_tokens(accent_color="red", radius="full")] if look == "ui-sdk" else []
+    )
+    assert declared_styles(taken) == declared_styles(given)
+    assert taken.render() == given.render()
