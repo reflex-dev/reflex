@@ -177,6 +177,50 @@ Why each piece is there:
   `data-slot` is `<primitive>-<slot>`: style it from outside with
   `slots={"slider-thumb": {...}}`.
 
+### Primitives without a root
+
+A dialog, a menu, a popover, a tooltip, a drawer, a hover card, an alert
+dialog, a checkbox group, a toggle group, an autocomplete and a few others have
+no root slot: their trigger and content are separate elements. Give
+`create_parts` no `root=`. `parts.root(...)` still exists, renders no element,
+shares the instance with the parts inside, and takes the primitive's options:
+
+```python
+menu = rx.ui.primitives.menu.create_parts(trigger="button", content="div", item="div")
+
+
+class Editor(rx.State):
+    last_action: str = ""
+
+    @rx.event
+    def run(self, value: str):
+        self.last_action = value
+
+
+def actions_menu():
+    return menu.root(
+        menu.trigger("Actions"),
+        menu.content(
+            menu.item("Duplicate", value="duplicate"),
+            menu.item("Delete", value="delete", destructive=True),
+            padding="4px",
+            border_radius=rx.ui.tokens.radius[3],
+            background_color=rx.ui.tokens.color.panel_solid,
+            box_shadow=rx.ui.tokens.shadow[5],
+        ),
+        on_action=Editor.run,
+    )
+```
+
+- `on_action`, and the other options of the "action" kind (a command's, a
+  tree's, a button's, a trigger menu's `on_select`), are events whose handler
+  gets the value alone: no `rx.ui.ChangeDetails`. A change of a value, such as
+  `on_open_change`, still takes the details.
+- A part that has no look of its own gets none: style the content yourself,
+  and the items by their state, such as `[data-highlighted]`.
+- A part whose props include `name`, such as a field's control, is a form
+  control: `rx.ui.form`'s `on_submit` gets its value under that name.
+
 ## 2. Define a primitive
 
 ```python
@@ -240,6 +284,20 @@ JavaScript:
   returns it early. A Python `if` runs at compile time: it is never a branch
   in the browser.
 - A state var can't be read in a function: pass it to the root as an option.
+
+### Two kinds of expression
+
+The functions you write get one of two kinds of value, which read names
+differently:
+
+| Function | Gets | `x.default_value` reads | Annotate with |
+| --- | --- | --- | --- |
+| A part's child, `knob.track(lambda state: ...)` | a Reflex var of the slot's state, read while the page renders | the key `default_value` as written: read a camel-case key as `state["defaultValue"]` | `rx.Var` |
+| A primitive's `state`, `api`, `sync`, a slot's `attrs`, `press`, `on`, `bind`; `js.function`, `js.once`, a function given to them | `rx.ui.js.Expr`, compiled to JavaScript once | `defaultValue`: snake case is camel case | `rx.ui.js.Expr` |
+
+An `Expr` is a var too, so it goes wherever a var does. A var of the render
+function is not an `Expr`: build styles and children from it, as from any
+state var, not JavaScript calls.
 
 ## 3. JavaScript of your own
 
