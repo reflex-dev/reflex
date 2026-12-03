@@ -708,7 +708,9 @@ export const applyEvent = async (event, socket, navigate, params) => {
 
   if (event.name === "_call_script" || event.name === "_call_function") {
     if (event.payload.rid) {
-      // The backend awaits the result: an error is its to handle.
+      // The backend awaits the result: an error is its to handle. Sending it
+      // is utils/socket.js's, reached through the registry; only the backend
+      // sends a rid, so an app without state never gets here.
       void backend.sendScriptResult(socket, event.payload.rid, () =>
         runEventScript(event, socket, navigate, params),
       );
