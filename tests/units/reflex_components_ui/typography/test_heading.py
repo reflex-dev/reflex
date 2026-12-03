@@ -125,3 +125,22 @@ def test_heading_fallback_tag(
             },
         }
     ]
+
+
+def test_heading_truncate_and_wrap(
+    ui_plugin: UIPlugin, declared_styles: Callable[[Any], list[dict[str, Any]]]
+):
+    """A heading truncates and wraps as text does."""
+    [plain] = declared_styles(rx.ui.heading("a"))
+    assert declared_styles(rx.ui.heading("a", truncate=True)) == [
+        {
+            **plain,
+            "overflowX": "hidden",
+            "overflowY": "hidden",
+            "textOverflow": "ellipsis",
+            "whiteSpace": "nowrap",
+        }
+    ]
+    assert declared_styles(rx.ui.heading("a", wrap="balance")) == [
+        {**plain, "whiteSpace": "normal", "textWrap": "balance"}
+    ]

@@ -38,6 +38,60 @@ names = ["length without a unit"]
 reason = "rx passes a length written as a number without a unit, such as gap=\"3\", on to CSS, where the browser drops it: rx.flex(gap=\"3\") has no gap. rx.ui refuses it and names the spellings that work, gap=\"3px\" or the step of the spacing scale gap=\"var(--space-3)\". Zero, the properties that take a plain number (line_height, opacity, z_index, flex) and the props Radix declares, such as spacing, take one as before."
 
 [[api]]
+component = "blockquote"
+kind = "prop"
+names = ["truncate", "wrap"]
+reason = "Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.blockquote passes them on as CSS keys, which the browser ignores; rx.ui.blockquote takes them as Radix does."
+
+[[api]]
+component = "code"
+kind = "prop"
+names = ["truncate", "wrap"]
+reason = "Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.code passes them on as CSS keys, which the browser ignores; rx.ui.code takes them as Radix does."
+
+[[api]]
+component = "heading"
+kind = "prop"
+names = ["truncate", "wrap"]
+reason = "Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.heading passes them on as CSS keys, which the browser ignores; rx.ui.heading takes them as Radix does."
+
+[[api]]
+component = "link"
+kind = "prop"
+names = ["truncate", "wrap"]
+reason = "Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.link passes them on as CSS keys, which the browser ignores; rx.ui.link takes them as Radix does."
+
+[[api]]
+component = "text"
+kind = "prop"
+names = ["truncate", "wrap"]
+reason = "Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.text passes them on as CSS keys, which the browser ignores; rx.ui.text takes them as Radix does."
+
+[[api]]
+component = "text.em"
+kind = "prop"
+names = ["truncate", "wrap"]
+reason = "Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.text.em passes them on as CSS keys, which the browser ignores; rx.ui.text.em takes them as Radix does."
+
+[[api]]
+component = "text.quote"
+kind = "prop"
+names = ["truncate", "wrap"]
+reason = "Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.text.quote passes them on as CSS keys, which the browser ignores; rx.ui.text.quote takes them as Radix does."
+
+[[api]]
+component = "text.span"
+kind = "prop"
+names = ["truncate", "wrap"]
+reason = "Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.text.span passes them on as CSS keys, which the browser ignores; rx.ui.text.span takes them as Radix does."
+
+[[api]]
+component = "text.strong"
+kind = "prop"
+names = ["truncate", "wrap"]
+reason = "Radix Themes takes them: truncate cuts the text off at the end of one line with an ellipsis, and wrap sets how it wraps, per breakpoint. rx.text.strong passes them on as CSS keys, which the browser ignores; rx.ui.text.strong takes them as Radix does."
+
+[[api]]
 component = "button"
 kind = "prop"
 names = ["focusable_when_disabled", "pending_announcement"]
@@ -94,25 +148,25 @@ reason = "rx.switch(\"Sync settings\") renders a switch without its text: the bu
 [[api]]
 component = "dialog.title"
 kind = "prop"
-names = ["size", "weight", "align", "trim", "color_scheme", "high_contrast"]
+names = ["size", "weight", "align", "trim", "truncate", "wrap", "color_scheme", "high_contrast"]
 reason = "rx.dialog.title declares none of the props of a heading, so it passes them on as CSS keys, which the browser ignores. rx.ui.dialog.title is a heading as in Radix Themes and takes them."
 
 [[api]]
 component = "dialog.description"
 kind = "prop"
-names = ["size", "weight", "align", "trim", "color_scheme", "high_contrast"]
+names = ["size", "weight", "align", "trim", "truncate", "wrap", "color_scheme", "high_contrast"]
 reason = "rx.dialog.description declares none of the props of text, so it passes them on as CSS keys, which the browser ignores. rx.ui.dialog.description is text as in Radix Themes and takes them."
 
 [[api]]
 component = "alert_dialog.title"
 kind = "prop"
-names = ["size", "weight", "align", "trim", "color_scheme", "high_contrast"]
+names = ["size", "weight", "align", "trim", "truncate", "wrap", "color_scheme", "high_contrast"]
 reason = "rx.alert_dialog.title declares none of the props of a heading, so it passes them on as CSS keys, which the browser ignores. rx.ui.alert_dialog.title is a heading as in Radix Themes and takes them."
 
 [[api]]
 component = "alert_dialog.description"
 kind = "prop"
-names = ["size", "weight", "align", "trim", "color_scheme", "high_contrast"]
+names = ["size", "weight", "align", "trim", "truncate", "wrap", "color_scheme", "high_contrast"]
 reason = "rx.alert_dialog.description declares none of the props of text, so it passes them on as CSS keys, which the browser ignores. rx.ui.alert_dialog.description is text as in Radix Themes and takes them."
 
 [[api]]

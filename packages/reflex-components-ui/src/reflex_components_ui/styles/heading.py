@@ -6,6 +6,7 @@ from reflex_components_ui.styles.typography import (
     ALIGN,
     COLOR,
     COLOR_HIGH_CONTRAST,
+    TEXT_FLOW,
     TRIM,
     WEIGHT,
 )
@@ -40,6 +41,7 @@ HEADING: ComponentStyles = {
         "weight": WEIGHT,
         "align": ALIGN,
         "trim": TRIM,
+        **TEXT_FLOW,
         **COLOR,
     },
     "defaults": {"size": "6"},

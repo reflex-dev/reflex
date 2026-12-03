@@ -40,6 +40,8 @@ A semantic element for navigation between pages.
 | `referrer_policy` | `"" \| "no-referrer" \| "no-referrer-when-downgrade" \| "origin" \| "origin-when-cross-origin" \| "same-origin" \| "strict-origin" \| "strict-origin-when-cross-origin" \| "unsafe-url"` | Specifies the relationship between the current document and the linked document |
 | `rel` | `str` | Specifies the relationship between the linked document and the current document |
 | `target` | `"_blank" \| "_parent" \| "_self" \| "_top" \| str` | Specifies where to open the linked document |
+| `truncate` | `bool` | Whether to cut the text off at the end of one line, with an ellipsis |
+| `wrap` | `Responsive["balance" \| "nowrap" \| "pretty" \| "wrap"]` | How the text wraps: "wrap" \| "nowrap" \| "pretty" \| "balance" |
 | `size` | `Responsive["1" \| "2" \| "3" \| "4" \| "5" \| "6" \| "7" \| "8" \| "9"]` | Text size: "1" - "9" |
 | `weight` | `Responsive["bold" \| "light" \| "medium" \| "regular"]` | Thickness of text: "light" \| "regular" \| "medium" \| "bold" |
 | `trim` | `Responsive["both" \| "end" \| "normal" \| "start"]` | Removes the leading trim space: "normal" \| "start" \| "end" \| "both" |
