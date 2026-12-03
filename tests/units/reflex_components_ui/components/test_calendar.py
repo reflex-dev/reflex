@@ -38,10 +38,10 @@ RIGHT = (
     "5.95694 3.32394 6.1584 3.13508Z"
 )
 WEEKDAYS = (
-    "((index) => ((jsx(UISDKCalendarWeekday, "
-    "({className:sx_93799c6de3_c,index:index})))))"
+    "((rx_tpl_index) => ((jsx(UISDKCalendarWeekday, "
+    "({className:sx_93799c6de3_c,index:rx_tpl_index})))))"
 )
-WEEKS = "((cell) => ((jsx(UISDKCalendarDay, ({className:sx_73550efafc_c,value:cell.date})))))"
+WEEKS = "((rx_tpl_cell) => ((jsx(UISDKCalendarDay, ({className:sx_73550efafc_c,value:rx_tpl_cell.date})))))"
 
 
 def step(name: str, path: str) -> dict[str, Any]:
@@ -221,25 +221,29 @@ def test_weeks_render_a_template_or_a_function(ui_plugin: UIPlugin):
         [
             {
                 "contents": (
-                    "((cell) => ((jsx(UISDKCalendarDay, ({className:sx_73550efafc_c,"
-                    'id:"d",ref:ref_d,value:cell.date})))))'
+                    "((rx_tpl_cell) => ((jsx(UISDKCalendarDay, ({className:sx_73550efafc_c,"
+                    'id:"d",ref:ref_d,value:rx_tpl_cell.date})))))'
                 )
             }
         ],
         [
             {
                 "contents": (
-                    "((cell) => ((jsx(UISDKCalendarDay, ({className:sx_73550efafc_c,"
-                    '"data-testid":"day",value:cell?.["date"]}), (jsx("p", '
-                    '({className:sx_af8fa2456e_c}), cell?.["date"]))))))'
+                    "((rx_tpl_cell) => ((jsx(UISDKCalendarDay, ({className:sx_73550efafc_c,"
+                    '"data-testid":"day",value:rx_tpl_cell?.["date"]}), (jsx("p", '
+                    '({className:sx_af8fa2456e_c}), rx_tpl_cell?.["date"]))))))'
                 )
             }
         ],
         {
             "name": "UISDKCalendarDay",
-            "props": ["className:sx_73550efafc_c", "value:cell.date"],
+            "props": ["className:sx_73550efafc_c", "value:rx_tpl_cell.date"],
             "children": [
-                {"contents": ('((state) => ((jsx("span", ({}), state?.["label"]))))')}
+                {
+                    "contents": (
+                        '((rx_tpl_state) => ((jsx("span", ({}), rx_tpl_state?.["label"]))))'
+                    )
+                }
             ],
         },
     )
@@ -412,9 +416,9 @@ def test_weeks_call_a_function_with_the_whole_cell(ui_plugin: UIPlugin):
     assert weeks.render()["children"] == [
         {
             "contents": (
-                "((cell) => ((jsx(UISDKCalendarDay, ({className:sx_73550efafc_c,"
-                '"data-hidden":cell?.["hidden"],"data-outside":cell?.["outside"],'
-                'value:cell?.["date"]})))))'
+                "((rx_tpl_cell) => ((jsx(UISDKCalendarDay, ({className:sx_73550efafc_c,"
+                '"data-hidden":rx_tpl_cell?.["hidden"],"data-outside":rx_tpl_cell?.["outside"],'
+                'value:rx_tpl_cell?.["date"]})))))'
             )
         }
     ]
@@ -458,3 +462,36 @@ def test_weeks_refuse_a_hook_that_reads_the_cell(ui_plugin: UIPlugin):
         "the element inside a function, where a hook cannot run: handle an event "
         "of the component instead, such as on_value_change."
     )
+
+
+class _Counter(rx.Component):
+    """An element whose own hook names a thing ``state``."""
+
+    tag = "span"
+
+    def add_hooks(self) -> list[str]:
+        """Count, in a variable of its own named as a template's argument.
+
+        Returns:
+            The hook.
+        """
+        return ["const [state, setState] = useState(0);"]
+
+
+def test_a_template_may_hold_a_hook_that_names_a_thing_as_its_argument(
+    ui_plugin: UIPlugin,
+):
+    """A hook of a child that names a variable ``state`` does not read the day's state.
+
+    The argument is named in JavaScript by a name of its own, so only a hook
+    that reads it is refused.
+    """
+    day = rx.ui.calendar.day(lambda state: rx.el.span(state.label, _Counter.create()))
+    assert day.render()["children"] == [
+        {
+            "contents": (
+                '((rx_tpl_state) => ((jsx("span", ({}), rx_tpl_state?.["label"], '
+                "(jsx(span, ({})))))))"
+            )
+        }
+    ]

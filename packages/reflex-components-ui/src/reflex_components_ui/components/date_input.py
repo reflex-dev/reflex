@@ -139,7 +139,9 @@ class SegmentedRoot(TemplatePart):
 
     styles: ClassVar[ComponentStyles] = DATE_INPUT
 
-    _signature: ClassVar[str] = "((state) => state.segments.map((segment) => ({body})))"
+    _signature: ClassVar[str] = (
+        "((rx_tpl_state) => rx_tpl_state.segments.map((rx_tpl_segment) => ({body})))"
+    )
 
     _arguments: ClassVar[tuple[tuple[str, Any], ...]] = (("segment", SegmentState),)
 
@@ -269,9 +271,9 @@ class Segment(SDKPart):
         tag = super()._render(props)
         bound = {}
         if "segment" not in tag.props:
-            bound["segment"] = Var("segment")
+            bound["segment"] = Var("rx_tpl_segment")
         if "key" not in tag.props:
-            bound["key"] = Var("segment.key")
+            bound["key"] = Var("rx_tpl_segment.key")
         return tag.add_props(**bound) if bound else tag
 
 

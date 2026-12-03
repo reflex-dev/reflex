@@ -61,9 +61,9 @@ def test_time_input_renders_a_segment_for_each_part(ui_plugin: UIPlugin):
         "children": [
             {
                 "contents": (
-                    "((state) => state.segments.map((segment) => ((jsx("
+                    "((rx_tpl_state) => rx_tpl_state.segments.map((rx_tpl_segment) => ((jsx("
                     "UISDKTimeInputSegment, ({className:sx_7396ce3201_c,"
-                    "key:segment.key,segment:segment}))))))"
+                    "key:rx_tpl_segment.key,segment:rx_tpl_segment}))))))"
                 )
             }
         ],

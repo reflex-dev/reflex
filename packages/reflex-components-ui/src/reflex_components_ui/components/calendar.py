@@ -253,7 +253,7 @@ class CalendarPart(SDKPart):
 class CalendarStateful(TemplatePart, CalendarPart):
     """A part whose content can be a function of its state."""
 
-    _signature: ClassVar[str] = "((state) => ({body}))"
+    _signature: ClassVar[str] = "((rx_tpl_state) => ({body}))"
 
 
 class CalendarOptions(CalendarPart):
@@ -627,7 +627,7 @@ class CalendarWeekday(CalendarStateful):
         ("state", CalendarWeekdayState),
     )
 
-    _from_call: ClassVar[dict[str, str]] = {"index": "index"}
+    _from_call: ClassVar[dict[str, str]] = {"index": "rx_tpl_index"}
 
     index: Var[int] = field(
         doc="The column, from 0. Inside `rx.ui.calendar.weekdays` it is the column the weekday is rendered for."
@@ -639,7 +639,7 @@ class CalendarWeekdays(TemplatePart, CalendarPart):
 
     tag = "CalendarWeekdays"
 
-    _signature: ClassVar[str] = "((index) => ({body}))"
+    _signature: ClassVar[str] = "((rx_tpl_index) => ({body}))"
 
     _arguments: ClassVar[tuple[tuple[str, Any], ...]] = (("index", int),)
 
@@ -679,7 +679,7 @@ class CalendarDay(CalendarStateful):
 
     _arguments: ClassVar[tuple[tuple[str, Any], ...]] = (("state", CalendarDayState),)
 
-    _from_call: ClassVar[dict[str, str]] = {"value": "cell.date"}
+    _from_call: ClassVar[dict[str, str]] = {"value": "rx_tpl_cell.date"}
 
     value: Var[ISODate] = field(
         doc="Its ISO date. Inside `rx.ui.calendar.weeks` it is the date of the cell it is rendered for."
@@ -695,7 +695,7 @@ class CalendarWeeks(TemplatePart, CalendarPart):
 
     tag = "CalendarWeeks"
 
-    _signature: ClassVar[str] = "((cell) => ({body}))"
+    _signature: ClassVar[str] = "((rx_tpl_cell) => ({body}))"
 
     _arguments: ClassVar[tuple[tuple[str, Any], ...]] = (("cell", CalendarCell),)
 
