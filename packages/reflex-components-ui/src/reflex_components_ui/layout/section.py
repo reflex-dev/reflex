@@ -19,6 +19,9 @@ LiteralSectionSize = Literal["1", "2", "3"]
 class Section(UIComponent, elements.Section):
     """Denotes a section of page content."""
 
+    # Layout and type, which every look has.
+    _look_free: ClassVar[bool] = True
+
     tag = "section"
 
     styles: ClassVar[ComponentStyles] = SECTION

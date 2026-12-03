@@ -16,6 +16,7 @@ from reflex_base.event import EventHandler, no_args_event_spec, passthrough_even
 from reflex_base.vars.base import Var
 from reflex_components_core.base.fragment import Fragment
 
+from reflex_components_ui._ui_sdk_parts import DrawerVars
 from reflex_components_ui.base import Part
 from reflex_components_ui.components._dialog import (
     DialogBackdropBase,
@@ -375,6 +376,9 @@ class DrawerHandle(DrawerTitle):
 
 class Drawer(ComponentNamespace):
     """A namespace for Drawer components."""
+
+    # The CSS variables UI SDK sets on the parts, as values of a style.
+    vars = DrawerVars
 
     root = __call__ = staticmethod(DrawerRoot.create)
     trigger = staticmethod(DrawerTrigger.create)

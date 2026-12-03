@@ -19,6 +19,7 @@ from reflex_components_ui.constants import (
     JS_SRC,
     LIGHTNINGCSS_VERSION,
     STYLEX_VERSION,
+    UI_SDK_CORE,
     WEB_DIR,
 )
 from reflex_components_ui.style import StyleError
@@ -27,6 +28,12 @@ from reflex_components_ui.themes import Theme, ThemeError
 
 # Declares the cascade layers, so it comes before any stylesheet that names one.
 BASE_STYLESHEET_IMPORT = f"@import url('../{WEB_DIR}/base.css');"
+
+# UI SDK's own look, which the app imports under that look alone, in a layer
+# of its own that the base stylesheet orders after the resets: the `ui-sdk`
+# layer it declares is first in the page once UI SDK adds its own styles to
+# the head, which would put the look under the resets.
+UI_SDK_STYLESHEET_IMPORT = '@import "@ui-sdk/core/web.css" layer(ui-sdk-look);'
 
 # Where the element that carries the theme of the app goes among the elements
 # around every page: inside the theme of Radix Themes, which is at 20, so that
@@ -57,16 +64,24 @@ _VITE_PLUGIN = VitePluginEntry(
 )
 
 
-def add_base_stylesheet(content: str) -> str:
+def add_base_stylesheet(content: str, look: str = "radix") -> str:
     """Import the base stylesheet ahead of every other one in the root stylesheet.
+
+    Under UI SDK's look, UI SDK's stylesheet is imported after it.
 
     Args:
         content: The root stylesheet.
+        look: The look of the app.
 
     Returns:
-        The root stylesheet with the import, unchanged when it has it already.
+        The root stylesheet with the imports, unchanged when it has them
+        already.
     """
-    if BASE_STYLESHEET_IMPORT in content:
+    imports = [BASE_STYLESHEET_IMPORT]
+    if look == "ui-sdk":
+        imports.append(UI_SDK_STYLESHEET_IMPORT)
+    imports = [line for line in imports if line not in content]
+    if not imports:
         return content
     lines = content.splitlines()
     # After the leading `@layer` statement: one placed between two imports
@@ -75,7 +90,7 @@ def add_base_stylesheet(content: str) -> str:
         (index for index, line in enumerate(lines) if line.startswith("@import")),
         len(lines),
     )
-    lines.insert(first_import, BASE_STYLESHEET_IMPORT)
+    lines[first_import:first_import] = imports
     return "\n".join(lines)
 
 
@@ -141,6 +156,18 @@ class UIPlugin(Plugin):
             f"lightningcss@{LIGHTNINGCSS_VERSION}",
         ]
 
+    def get_frontend_dependencies(self, **context) -> list[str]:
+        """Get the packages the pages of the app import.
+
+        Args:
+            **context: The context for the plugin.
+
+        Returns:
+            UI SDK's core, whose stylesheet is the look of the components
+            under UI SDK's look; nothing under another.
+        """
+        return [UI_SDK_CORE] if self.theme.look == "ui-sdk" else []
+
     def get_static_assets(self, **context) -> Sequence[tuple[Path, str | bytes]]:
         """Get the javascript package, as files of the web directory.
 
@@ -180,7 +207,7 @@ class UIPlugin(Plugin):
         """
         context["add_modify_task"](
             str(Path(Dirs.STYLES) / (PageNames.STYLESHEET_ROOT + Ext.CSS)),
-            add_base_stylesheet,
+            functools.partial(add_base_stylesheet, look=self.theme.look),
         )
 
     def compile_page(self, page_ctx: PageContext, /, **kwargs: Any) -> None:

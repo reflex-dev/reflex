@@ -43,7 +43,7 @@ A handler takes the arguments listed, or fewer: `def set_value(self, value: str)
 
 | Event | On | Handler receives | Fires |
 | --- | --- | --- | --- |
-| `on_value_change` | `rx.ui.checkbox_group.root` | `list[str]` | Fired when the set of checked checkboxes changes. |
+| `on_value_change` | `rx.ui.checkbox_group.root` | `list[str]`, `ChangeDetails` | Fired when the set of checked checkboxes changes. |
 
 ## API Reference
 
@@ -71,7 +71,7 @@ Root element for a CheckboxGroup component.
 
 | Event | Handler receives | Fires |
 | --- | --- | --- |
-| `on_value_change` | `list[str]` | Fired when the set of checked checkboxes changes. |
+| `on_value_change` | `list[str]`, `ChangeDetails` | Fired when the set of checked checkboxes changes. |
 
 ### rx.ui.checkbox_group.item
 

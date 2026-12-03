@@ -66,21 +66,48 @@ def test_plugin_writes_every_file_of_the_javascript_package():
 
 
 def test_plugin_imports_the_base_stylesheet_before_compile():
-    modified = {}
+    """The root stylesheet imports the base one first, and UI SDK's under its look."""
 
     def add_save_task(task: Callable[..., Any], /, *args: Any, **kwargs: Any) -> None:
         pytest.fail("the plugin writes no file of its own before a compile")
 
-    UIPlugin().pre_compile(
-        add_save_task=add_save_task,
-        add_modify_task=modified.__setitem__,
-        radix_themes_plugin=None,
-        unevaluated_pages=[],
-    )
-    # Named as the system names a path, like the stylesheet a compile saves.
-    assert modified == {
-        str(Path("styles") / "__reflex_global_styles.css"): add_base_stylesheet
-    }
+    root = "@layer __reflex_base;\n@import url('./tailwind.css');"
+    for look, imports in (
+        ("radix", ["@import url('../reflex-ui/base.css');"]),
+        (
+            "ui-sdk",
+            [
+                "@import url('../reflex-ui/base.css');",
+                '@import "@ui-sdk/core/web.css" layer(ui-sdk-look);',
+            ],
+        ),
+        ("none", ["@import url('../reflex-ui/base.css');"]),
+    ):
+        modified = {}
+        UIPlugin(theme=Theme(look=look)).pre_compile(  # pyright: ignore[reportArgumentType]
+            add_save_task=add_save_task,
+            add_modify_task=modified.__setitem__,
+            radix_themes_plugin=None,
+            unevaluated_pages=[],
+        )
+        # Named as the system names a path, like the stylesheet a compile saves.
+        path = str(Path("styles") / "__reflex_global_styles.css")
+        assert list(modified) == [path]
+        assert modified[path](root) == "\n".join([
+            "@layer __reflex_base;",
+            *imports,
+            "@import url('./tailwind.css');",
+        ])
+        # A second compile adds nothing.
+        assert modified[path](modified[path](root)) == modified[path](root)
+
+
+def test_plugin_installs_ui_sdk_for_its_look_alone():
+    """UI SDK's core, whose stylesheet is that look, is installed under it alone."""
+    assert [
+        UIPlugin(theme=Theme(look=look)).get_frontend_dependencies()  # pyright: ignore[reportArgumentType]
+        for look in ("radix", "ui-sdk", "none")
+    ] == [[], ["@ui-sdk/core@0.1.0-beta.17"], []]
 
 
 def test_base_stylesheet_is_imported_ahead_of_every_other_stylesheet():
@@ -106,7 +133,7 @@ def test_plugin_has_a_theme():
     assert repr(UIPlugin()) == (
         "UIPlugin(theme=Theme(accent_color='blue', gray_color='auto', "
         "radius='medium', scaling='100%', appearance='inherit', "
-        "panel_background='translucent', has_background=True), agent=False)"
+        "panel_background='translucent', has_background=True, look='radix', slots={}), agent=False)"
     )
 
 

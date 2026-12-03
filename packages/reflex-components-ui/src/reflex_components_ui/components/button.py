@@ -44,6 +44,8 @@ def _either(first: Var | None, second: Var | None) -> Var | None:
 class BaseButton(UIComponent, elements.Button):
     """What a button and an icon button share."""
 
+    _ui_slot: ClassVar[str | None] = "button"
+
     tag = "button"
 
     as_child: Var[bool] = field(

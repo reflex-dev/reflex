@@ -81,11 +81,13 @@ _CROP_IMAGE = Var(
 class ImageCropperRoot(SDKPart):
     """The cropper: holds the crop and the image's ``src``, and groups its parts."""
 
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "crop",
-        "crop",
-        "onCropChange",
-        "on_crop_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "crop",
+            "crop",
+            "onCropChange",
+            "on_crop_change",
+        ),
     )
 
     library = _LIBRARY

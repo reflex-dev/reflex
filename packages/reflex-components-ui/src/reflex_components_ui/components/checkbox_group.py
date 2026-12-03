@@ -18,6 +18,7 @@ from reflex_components_ui.components._group import (
     group_name,
     has_value,
 )
+from reflex_components_ui.event import with_native_details
 from reflex_components_ui.style import ComponentStyles
 from reflex_components_ui.styles.checkbox import CHECKBOX_GROUP_ITEM
 from reflex_components_ui.styles.control import GROUP
@@ -49,6 +50,8 @@ def checked_values_event(
 
 class CheckboxGroupRoot(GroupRoot):
     """Root element for a CheckboxGroup component."""
+
+    _agent_control: ClassVar[str | None] = "checkbox-group"
 
     tag = "div"
 
@@ -98,7 +101,7 @@ class CheckboxGroupRoot(GroupRoot):
         doc="When true, keyboard navigation will loop from last item to first, and vice versa."
     )
 
-    on_value_change: EventHandler[checked_values_event] = field(
+    on_value_change: EventHandler[with_native_details(checked_values_event)] = field(
         doc="Fired when the set of checked checkboxes changes."
     )
 

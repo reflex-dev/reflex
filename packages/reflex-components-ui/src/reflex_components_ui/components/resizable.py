@@ -46,11 +46,13 @@ def layout_event(layout: Var[list[float]]) -> tuple[Var[list[float]]]:
 class ResizableRoot(SDKPart):
     """The group: lays its panels out along its orientation."""
 
-    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
-        "layout",
-        "layout",
-        "onLayoutChange",
-        "on_layout_change",
+    _controlled: ClassVar[tuple[tuple[str, str, str, str], ...]] = (
+        (
+            "layout",
+            "layout",
+            "onLayoutChange",
+            "on_layout_change",
+        ),
     )
 
     library = _LIBRARY

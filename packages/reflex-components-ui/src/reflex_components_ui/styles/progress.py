@@ -202,3 +202,26 @@ PROGRESS: ComponentStyles = {
     "defaults": {"size": "2", "variant": "surface"},
     "parts": {"indicator": _INDICATOR},
 }
+
+
+# What a progress bar does under every look, which a look's table draws: a
+# track that clips an indicator as wide as the value.
+STRUCTURE: ComponentStyles = {
+    "base": unchecked({
+        VALUE: "0",
+        MAX: "100",
+        "position": "relative",
+        "overflow": "hidden",
+    }),
+    "parts": {
+        "indicator": {
+            "base": unchecked({
+                "display": "block",
+                "width": "100%",
+                "height": "100%",
+                "transform": f"scaleX(calc(var({VALUE}) / var({MAX})))",
+                "transform_origin": "left center",
+            }),
+        },
+    },
+}
