@@ -111,20 +111,79 @@ browser, which renders and styles what the function returns. Read the state
 of each slot, and its `data-*` attributes, on the component's page of UI
 SDK's docs.
 
-What a primitive allows is UI SDK's to say:
+### The Knob's Recipe
 
-- **A slider drags along its track.** The knob turns by dragging up and down,
-  as far as the track is tall. A slider has no wheel input: UI SDK gives the
-  wheel to its number input.
-- **A slot places its element itself.** A slider's thumb is placed along the
-  track by an inline style, which your styles can't move. Draw with the
-  render function, as the knob does.
+Three things make a slider a knob, and each matters:
+
+- **The track is the knob**, as tall as it: the slider drags along its track,
+  so a drag up the knob's height turns it from its minimum to its maximum,
+  with `orientation="vertical"`.
+- **The thumb is twice as tall as the track.** UI SDK places the thumb along
+  the track with an inline style your styles can't move. Twice the track's
+  height, the thumb covers the whole knob wherever the value puts it, so a
+  press anywhere on the knob is a press on the thumb: UI SDK then drags from
+  where the press lands rather than jumping to it. `overflow="hidden"` on the
+  control keeps the thumb within the knob, and keeps the knob in its own box.
+- **The dial is drawn from the slider's state**, by the render function of
+  the track.
+
+The focus is on the range input inside the thumb, which UI SDK hides: show
+it on the knob, as `outline={":has(:focus-visible)": ...}` on the control.
+
+### The Wheel
+
+A slider has no wheel input: UI SDK gives the wheel to its number input. A
+knob that turns with the wheel steps the slider through its controller,
+UI SDK's way to change a component from outside its parts, with the steps of
+`@ui-sdk/core/number`:
+
+```python
+js = rx.ui.js
+controller = js.once(rx.ui.core.entry("slider").create_slider_controller())
+numbers = rx.ui.core.entry("number")
+
+
+def wheel(el):
+    def turn(event):
+        js.do(event.prevent_default())
+        js.do(
+            controller.set_value(
+                numbers.step_by(
+                    controller.get_value(),
+                    {"direction": js.cond(event.delta_y < 0, 1, -1), "size": "step"},
+                    {"min": 0, "max": 100, "step": 1},
+                ),
+                reason="wheel",
+                event=event,
+            )
+        )
+
+    listener = js.const("listener", turn)
+    js.do(el.add_event_listener("wheel", listener, passive=False))
+    return lambda: js.do(el.remove_event_listener("wheel", listener))
+
+
+knob.root(..., controller=controller, custom_attrs={"ref": js.once(wheel)})
+```
+
+`js.once(value)` makes a value once for each element that reads it, as
+`useState(() => value)` does: here the controller, and the function React
+calls with the root's element, which listens to the wheel without letting the
+page scroll. Give both to the same element, the root: a value made once
+belongs to the element whose props read it. The change goes through the
+slider's `setValue`, so a disabled or read-only knob ignores the wheel, and
+`on_value_change` gets the reason `"wheel"`. `setValue` commits nothing: a
+handler that saves on `on_value_commit` saves a wheel step on its change.
+
+### What UI SDK Allows
+
 - **A primitive can't be extended.** Its parts are its slots, and its options
-  are its own. For something it doesn't do, define a primitive of your own
-  from UI SDK's behaviours.
+  are its own. For something it doesn't do, add it through its api, as the
+  wheel does, or define a primitive of your own from UI SDK's behaviours.
 - **UI SDK's look styles a part by its `data-slot`.** Under the `ui-sdk` look,
-  the knob's thumb has the look of a slider's thumb until you style its
-  background, border and radius. Your styles win; what you leave unset is
+  a knob's parts carry the slider's `data-slot`s, so its thumb and track have
+  the look of a slider's until you style their background, border and radius,
+  and its root the slider's width. Your styles win; what you leave unset is
   UI SDK's.
 
 ## A Primitive of Your Own

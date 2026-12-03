@@ -18,13 +18,13 @@ from __future__ import annotations
 
 import dataclasses
 import inspect
+import itertools
 import json
-import operator
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
-from reflex_base.utils.format import to_camel_case
+from reflex_base.utils.format import format_library_name, to_camel_case
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import Var, VarData
 
@@ -593,6 +593,46 @@ def if_(
     body.add(statement, condition, *values)
 
 
+# Numbers the values `once` makes, so each has a name of its own.
+_ONCE = itertools.count(1)
+
+
+def once(value: Any) -> Expr:
+    """Make a value once for each element that renders it, as ``useState(() => value)``.
+
+    For what a page holds on to between renders, such as a controller of
+    UI SDK, or a function an element is given as its ``ref``:
+
+        controller = js.once(rx.ui.core.entry("slider").create_slider_controller())
+
+    Each call names a value of its own: two knobs make two controllers. The
+    value belongs to the element whose props read it, made by the component
+    Reflex renders that element in: read it in the props of one element,
+    with the values made from it, as a root given both a controller and the
+    ``ref`` that uses it. Two elements apart may each make their own.
+
+    Args:
+        value: What makes the value, evaluated the first time the element
+            renders.
+
+    Returns:
+        The value, which a prop of the element, or a value that `once` makes
+        after it, reads.
+    """
+    value = to_expr(value)
+    name = f"rx_once_{next(_ONCE)}"
+    return Expr(
+        _js_expr=name,
+        _var_data=VarData.merge(
+            value._get_all_var_data(),
+            VarData(
+                hooks={f"const [{name}] = useState(() => {value!s});": None},
+                imports={"react": [ImportVar(tag="useState")]},
+            ),
+        ),
+    )
+
+
 def cond(condition: Any, then: Any, otherwise: Any = undefined) -> Expr:
     """Choose between two values.
 
@@ -714,15 +754,18 @@ def imports_of(expr: Var) -> dict[str, list[str]]:
         expr: The expression.
 
     Returns:
-        The names of each module, sorted, the modules sorted too.
+        The names of each module, sorted, the modules sorted too, each by
+        what a module imports it by: without the version a page installs.
     """
     data = expr._get_all_var_data()
     if data is None:
         return {}
-    return {
-        specifier: sorted({tag.tag for tag in tags if tag.tag})
-        for specifier, tags in sorted(data.imports, key=operator.itemgetter(0))
-    }
+    names: dict[str, set[str]] = {}
+    for specifier, tags in data.imports:
+        names.setdefault(format_library_name(specifier), set()).update(
+            tag.tag for tag in tags if tag.tag
+        )
+    return {specifier: sorted(names[specifier]) for specifier in sorted(names)}
 
 
 # What the plugin writes into the web directory for the primitives: a function
@@ -761,6 +804,7 @@ __all__ = [
     "if_",
     "module",
     "number",
+    "once",
     "raw",
     "string",
     "to_expr",

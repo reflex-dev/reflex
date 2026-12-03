@@ -26,11 +26,11 @@ from reflex_components_core.el import elements
 
 from reflex_components_ui import js
 from reflex_components_ui.components._primitive import PrimitivePart
-from reflex_components_ui.constants import WEB_DIR
+from reflex_components_ui.constants import UI_SDK_CORE, WEB_DIR
 from reflex_components_ui.event import with_details
 
 # The exports of the module of UI SDK that primitives are defined with.
-core = js.Module("@ui-sdk/core")
+core = js.Module(UI_SDK_CORE)
 
 # Where the module of each primitive is written, in the web directory.
 PRIMITIVES_DIR = f"{WEB_DIR}/primitives"
@@ -591,7 +591,7 @@ class _Registry:
             name=sdk_name,
             options=options,
             slots=slots,
-            source=js.Module(f"@ui-sdk/core/{entry}").__getattr__(export),
+            source=js.Module(f"{UI_SDK_CORE}/{entry}").__getattr__(export),
             defined=False,
             module="reflex_components_ui.primitives",
         )

@@ -3703,6 +3703,43 @@ def UIComponentsApp(radix: bool = False):
     knob = rx.ui.primitives.slider.create_parts(
         root="div", control="div", track="div", thumb="div", thumb_input="input"
     )
+    # The slider has no wheel, so the knob adds one on its api: a controller
+    # of its own, stepped by UI SDK's numbers.
+    knob_controller = js.once(rx.ui.core.entry("slider").create_slider_controller())
+    numbers = rx.ui.core.entry("number")
+
+    def knob_wheel(el):
+        """Step the knob with the wheel, without scrolling the page.
+
+        Args:
+            el: The element the wheel turns the knob over.
+
+        Returns:
+            What removes the listener.
+        """
+
+        def turn(event):
+            js.do(event.prevent_default())
+            js.do(
+                knob_controller.set_value(
+                    numbers.step_by(
+                        knob_controller.get_value(),
+                        {
+                            "direction": js.cond(event.delta_y < 0, 1, -1),
+                            "size": js.cond(event.shift_key, "large", "step"),
+                        },
+                        {"min": 0, "max": 100, "step": 1},
+                    ),
+                    reason="wheel",
+                    event=event,
+                )
+            )
+
+        listener = js.const("listener", turn)
+        js.do(el.add_event_listener("wheel", listener, passive=False))
+        return lambda: js.do(el.remove_event_listener("wheel", listener))
+
+    knob_wheel_ref = js.once(knob_wheel)
 
     class PrimitiveState(rx.State):
         """What the rating and the knob are bound to."""
@@ -3734,6 +3771,10 @@ def UIComponentsApp(radix: bool = False):
             """
             self.gain = value
             self.gain_reason = f"{details['reason']} {details['source']}"
+            # A wheel step changes the value through the api, which commits
+            # nothing: each step is final.
+            if details["reason"] == "wheel":
+                self.committed = value
 
         @rx.event
         def commit_gain(self, value: float):
@@ -3815,13 +3856,24 @@ def UIComponentsApp(radix: bool = False):
                     width="64px",
                     height="64px",
                     overflow="hidden",
+                    border_radius="50%",
+                    # The range input inside the thumb takes the focus, and is
+                    # hidden: the knob shows it.
+                    outline={
+                        "default": "none",
+                        ":has(:focus-visible)": f"2px solid {tokens.focus[8]}",
+                    },
+                    outline_offset="2px",
                 ),
-                id="knob",
+                # The values made once belong to the element that reads them:
+                # the root reads both, so the wheel steps its own controller.
+                custom_attrs={"ref": knob_wheel_ref},
                 width="64px",
                 min_width="0",
                 orientation="vertical",
                 min=0,
                 max=100,
+                controller=knob_controller,
                 format=knob_js.gain_text,
                 value=PrimitiveState.gain,
                 on_value_change=PrimitiveState.set_gain,
@@ -5034,6 +5086,29 @@ def test_knob_is_ui_sdks_slider(ui_app: AppHarness, page: Page):
     page.mouse.up()
     expect(page.locator("#committed")).to_have_text("67")
     expect(page.locator("#dial")).to_have_css("rotate", "45.9deg")
+    # The wheel steps it through the slider's api, and the page stays put.
+    scroll = page.evaluate("window.scrollY")
+    page.mouse.wheel(0, -100)
+    expect(page.locator("#gain")).to_have_text("68")
+    expect(page.locator("#gain-reason")).to_have_text("wheel mouse")
+    expect(page.locator("#committed")).to_have_text("68")
+    page.keyboard.down("Shift")
+    page.mouse.wheel(0, 100)
+    page.keyboard.up("Shift")
+    expect(page.locator("#gain")).to_have_text("58")
+    assert page.evaluate("window.scrollY") == scroll
+    # The knob takes its own room, and shows where the focus is.
+    assert page.locator('[data-slot="slider"]').bounding_box() == {
+        "x": box["x"],
+        "y": box["y"],
+        "width": 64,
+        "height": 64,
+    }
+    page.locator("#before").focus()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    expect(gain).to_be_focused()
+    expect(page.locator("#knob-control")).to_have_css("outline-style", "solid")
 
 
 def _goto_controls(harness: AppHarness, page: Page) -> None:

@@ -1,11 +1,14 @@
 """Tests for reflex_components_ui.js."""
 
 import importlib.util
+import itertools
 from pathlib import Path
 
 import pytest
 from reflex_base.vars.base import Var
 from reflex_components_ui import js
+
+import reflex as rx
 
 
 def test_expressions():
@@ -230,3 +233,49 @@ def test_app_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         for path in linked.rglob("*")
         if path.is_file()
     ) == ["js/knob.js", "js/lib/format.js"]
+
+
+def test_once(monkeypatch: pytest.MonkeyPatch):
+    """A value made once per element is a state of React, each with a name of its own.
+
+    A value made from another declares it first, and a page that reads either
+    imports what they are made of at the version rx.ui pins.
+    """
+    monkeypatch.setattr(js, "_ONCE", itertools.count(1))
+    slider = rx.ui.core.entry("slider")
+    controller = js.once(slider.create_slider_controller())
+
+    def wheel(el):
+        listener = js.const(
+            "listener",
+            lambda event: js.do(controller.set_value(3, reason="wheel")),
+        )
+        js.do(el.add_event_listener("wheel", listener, passive=False))
+        return lambda: js.do(el.remove_event_listener("wheel", listener))
+
+    ref = js.once(wheel)
+    assert str(controller) == "rx_once_1"
+    assert str(ref) == "rx_once_2"
+    data = ref._get_all_var_data()
+    assert data is not None
+    assert list(data.hooks) == [
+        "const [rx_once_1] = useState(() => createSliderController());",
+        (
+            "const [rx_once_2] = useState(() => (el) => { "
+            'const listener = (event) => { rx_once_1.setValue(3, { reason: "wheel" }); }; '
+            'el.addEventListener("wheel", listener, { passive: false }); '
+            'return () => { el.removeEventListener("wheel", listener); }; });'
+        ),
+    ]
+    assert {
+        specifier: sorted(str(tag.tag) for tag in tags)
+        for specifier, tags in data.imports
+    } == {
+        "@ui-sdk/core@0.1.0-beta.17/slider": ["createSliderController"],
+        "react": ["useState"],
+    }
+    # A module of a primitive imports it as installed.
+    assert js.imports_of(ref) == {
+        "@ui-sdk/core/slider": ["createSliderController"],
+        "react": ["useState"],
+    }

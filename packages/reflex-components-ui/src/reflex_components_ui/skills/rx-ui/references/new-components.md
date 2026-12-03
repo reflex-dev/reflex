@@ -68,10 +68,17 @@ def gain_knob():
 - Each part takes the props of its slot (`index` of a thumb, `value` of an
   item), styles, `class_name`, and is styled from outside by
   `slots={"slider-thumb": {...}}`: its `data-slot` is `<name>-<slot>`.
-- What a primitive can't do, it can't: a slider drags along its track and
-  has no wheel; a slot that places its element by an inline style keeps it
-  there. Don't patch around it in JavaScript: draw with the render function,
-  or define a primitive of your own.
+- A slot that places its element by an inline style keeps it there, as a
+  slider's thumb: draw with the render function. For the knob above, the
+  thumb twice the track's height covers the knob, so a press anywhere drags
+  from where it lands; `overflow="hidden"` keeps it inside.
+- What a primitive lacks, add through its api, never by copying its logic: a
+  slider has no wheel, so a knob steps it with a controller,
+  `controller = rx.ui.js.once(rx.ui.core.entry("slider").create_slider_controller())`
+  given to the root as `controller=controller`, and a wheel listener on the
+  same root calling `controller.set_value(...)` (the Primitives guide has the
+  recipe). `rx.ui.js.once(value)` is `useState(() => value)`: give it to
+  props of one element.
 
 ## 2. Define a primitive
 
