@@ -39,7 +39,7 @@ class ListboxState(rx.State):
 
 
 # The key of an option of a Var, from the bytecode of its render function.
-KEY = "index_6a91aeed974cc17d3f98f3bc5fb61b73"
+KEY = "index_rx_state_"
 
 CHECK = ("UISDKListboxItemIndicator", ["className:sx_df2de0cf46_c"], [("svg",)])
 

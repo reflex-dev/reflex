@@ -1093,9 +1093,11 @@ def render_items(
         return [create(**item_props(item, fields)) for item in items]
     args = get_args(items._var_type)
     inner = (get_origin(args[0]) or args[0]) if args else None
+    # The index is named, so its key does not hash the bytecode of the lambda,
+    # which changes from one Python to the next.
     if isinstance(inner, type) and issubclass(inner, Mapping):
-        return [foreach(items, lambda item: create(**_var_props(item, fields)))]
-    return [foreach(items, lambda item: create(value=item, label=item))]
+        return [foreach(items, lambda item, index: create(**_var_props(item, fields)))]
+    return [foreach(items, lambda item, index: create(value=item, label=item))]
 
 
 def list_contents(

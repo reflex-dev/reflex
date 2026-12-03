@@ -672,7 +672,7 @@ def test_combobox_of_several_values(ui_plugin: UIPlugin):
                                 "UISDKComboboxItem",
                                 [
                                     "className:sx_df424457f1_c",
-                                    "key:index_d2c72c9b715f1091050019027a2c3671",
+                                    "key:index_rx_state_",
                                     "label:item_rx_state_",
                                     "value:item_rx_state_",
                                 ],
@@ -695,7 +695,7 @@ def test_combobox_of_a_list_of_dicts_in_state(ui_plugin: UIPlugin):
         [
             "className:sx_df424457f1_c",
             'disabled:item_rx_state_?.["disabled"]',
-            "key:index_6a91aeed974cc17d3f98f3bc5fb61b73",
+            "key:index_rx_state_",
             'keywords:item_rx_state_?.["keywords"]',
             'label:(item_rx_state_?.["label"] ?? item_rx_state_?.["value"])',
             'value:item_rx_state_?.["value"]',
@@ -784,7 +784,7 @@ def test_combobox_of_a_list_of_dicts_in_state_keeps_their_props(ui_plugin: UIPlu
     assert item[1] == [
         "className:sx_df424457f1_c",
         'disabled:item_rx_state_?.["disabled"]',
-        "key:index_6a91aeed974cc17d3f98f3bc5fb61b73",
+        "key:index_rx_state_",
         'keywords:item_rx_state_?.["keywords"]',
         'label:(item_rx_state_?.["label"] ?? item_rx_state_?.["value"])',
         'value:item_rx_state_?.["value"]',

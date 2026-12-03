@@ -56,7 +56,7 @@ MARKED = (
 ITEM_TEXT = ("UISDKCommandItemText", [MARKED, "className:sx_d506e70f4a_c"], [])
 
 # The key of a command of a Var, from the bytecode of its render function.
-KEY = "index_6a91aeed974cc17d3f98f3bc5fb61b73"
+KEY = "index_rx_state_"
 
 SHORTCUT = ("UISDKCommandShortcut", ["className:sx_3ec1f57ab6_c"], [])
 

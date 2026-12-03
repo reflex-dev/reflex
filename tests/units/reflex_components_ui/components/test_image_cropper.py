@@ -17,6 +17,11 @@ STATE = (
     "reflex___state____state.tests___units___reflex_components_ui___"
     "components___test_image_cropper____image_cropper_state"
 )
+# The same state, as a value bound to it reads it.
+BOUND = (
+    "reflex___state____state__tests___units___reflex_components_ui___"
+    "components___test_image_cropper____image_cropper_state"
+)
 
 
 class ImageCropperState(rx.State):
@@ -24,6 +29,7 @@ class ImageCropperState(rx.State):
 
     crop: dict[str, float] = {"x": 0, "y": 0, "width": 10, "height": 10}
     avatar: str = ""
+    direction: str = "vertical"
 
     @rx.event
     def set_crop(self, crop: dict[str, Any]):
@@ -288,3 +294,26 @@ def test_image_cropper_refuses_a_shape_it_does_not_have(ui_plugin: UIPlugin):
         'rx.ui.image_cropper.flip: unknown direction "diagonal". The values are '
         '"horizontal", "vertical".'
     )
+
+
+def test_image_cropper_flip_bound_to_state_says_which_way(ui_plugin: UIPlugin):
+    """A flip button whose direction is bound to state builds, and its label follows the direction."""
+    flip = rx.ui.image_cropper.flip(
+        direction=ImageCropperState.direction  # pyright: ignore[reportArgumentType]
+    )
+    direction = f"{BOUND}.direction_rx_state_"
+    assert flip.render() == {
+        "name": "UISDKImageCropperFlip",
+        "props": [
+            "className:sx_fe2149b2a6_c",
+            f"direction:{direction}",
+        ],
+        "children": [
+            {
+                "contents": (
+                    f'(({direction}?.valueOf?.() === "vertical"?.valueOf?.()) '
+                    '? "Flip vertically" : "Flip")'
+                )
+            }
+        ],
+    }
