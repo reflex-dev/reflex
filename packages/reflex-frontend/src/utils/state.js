@@ -449,6 +449,34 @@ const applyResultCallback = async (
 };
 
 /**
+ * Run the script of a _call_script or _call_function event.
+ * @param event The event whose script to run.
+ * @param socket The socket object to send events on.
+ * @param navigate The navigate function from useNavigate.
+ * @param params The params object from useParams.
+ * @returns The script's completion value, or the function's return value.
+ */
+const runEventScript = (event, socket, navigate, params) => {
+  // User code dispatches through addEvents like compiled event triggers do;
+  // late-bound so a remounted EventLoopProvider is picked up.
+  const addEvents = (...args) => eventLoop.addEvents(...args);
+  if (event.name === "_call_script") {
+    return runScript(
+      event.payload.javascript_code,
+      addEvents,
+      socket,
+      navigate,
+      params,
+    );
+  }
+  const fn =
+    typeof event.payload.function === "string"
+      ? runScript(event.payload.function, addEvents, socket, navigate, params)
+      : event.payload.function;
+  return fn();
+};
+
+/**
  * Decode a data: url into a Blob, as fetch does.
  *
  * The data is decoded here because a connect-src policy can block fetching a
@@ -678,49 +706,24 @@ export const applyEvent = async (event, socket, navigate, params) => {
     return;
   }
 
-  if (
-    event.name === "_call_function" &&
-    typeof event.payload.function !== "string"
-  ) {
+  if (event.name === "_call_script" || event.name === "_call_function") {
+    if (event.payload.rid) {
+      // The backend awaits the result: an error is its to handle.
+      void backend.sendScriptResult(socket, event.payload.rid, () =>
+        runEventScript(event, socket, navigate, params),
+      );
+      return;
+    }
     try {
       await applyResultCallback(
         event,
-        event.payload.function(),
+        runEventScript(event, socket, navigate, params),
         socket,
         navigate,
         params,
       );
     } catch (e) {
-      console.log("_call_function", e);
-      if (window?.onerror) {
-        window.onerror(e.message, null, null, null, e);
-      }
-    }
-    return;
-  }
-
-  if (event.name === "_call_script" || event.name === "_call_function") {
-    try {
-      const eval_result =
-        event.name === "_call_script"
-          ? runScript(
-              event.payload.javascript_code,
-              addEvents,
-              socket,
-              navigate,
-              params,
-            )
-          : runScript(
-              event.payload.function,
-              addEvents,
-              socket,
-              navigate,
-              params,
-            )();
-
-      await applyResultCallback(event, eval_result, socket, navigate, params);
-    } catch (e) {
-      console.log("_call_script", e);
+      console.log(event.name, e);
       if (window?.onerror) {
         window.onerror(e.message, null, null, null, e);
       }
