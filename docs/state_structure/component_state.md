@@ -153,7 +153,7 @@ editable_text = EditableText.create
 def editable_text_example():
     return rx.vstack(
         editable_text(),
-        editable_text(initial_value="Edit me!", color="blue"),
+        editable_text(initial_value="Edit me!", color="var(--blue-11)"),
         editable_text(
             initial_value="Reflex is fun", font_family="monospace", width="100%"
         ),

@@ -149,7 +149,9 @@ def navigation_menu(active_tab: rx.Var[str] | str = "") -> rx.Component:
                 active_tab == sections.FRAMEWORK,
             ),
             menu_item("Cloud", cloud.overview.path, active_tab == sections.CLOUD),
-            menu_item("XY", "/docs/xy/", active_tab == sections.XY, external=True),
+            menu_item(
+                "XY", sections.XY_DOCS_URL, active_tab == sections.XY, external=True
+            ),
             class_name="docs-navbar-sections hidden xl:flex m-0 h-full list-none flex-row items-center gap-1",
             custom_attrs={"role": "menubar"},
         ),

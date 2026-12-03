@@ -67,6 +67,9 @@ class CompileVars(SimpleNamespace):
     # The key of the CONNECT auth packet that carries the tab's client token,
     # kept out of the socket URL so request logs never record it.
     CONNECT_AUTH_TOKEN = "token"
+    # The key of the CONNECT auth packet that carries the id of the page load,
+    # which tells a reconnect of the page from a reload.
+    CONNECT_AUTH_PAGE = "page"
     # Payload keys of hydrate_and_load / update_vars_internal; they are passed
     # through as handler kwargs, so they must match those parameter names.
     PAYLOAD_VARS = "vars"

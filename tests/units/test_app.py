@@ -17,7 +17,7 @@ import threading
 import traceback
 import unittest.mock
 import uuid
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext as does_not_raise
 from pathlib import Path
@@ -38,11 +38,13 @@ from reflex_base.constants import Templates
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.event import Event, EventSpec
 from reflex_base.event.context import EventContext
-from reflex_base.event.processor import BaseStateEventProcessor
+from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
+from reflex_base.event.processor.browser_calls import ClientToken, PageId, RequestId
 from reflex_base.event.processor.event_processor import QueueShutDown
 from reflex_base.plugins import CompileContext, CompilerHooks, PageContext, Plugin
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionToken, SessionTokenManager
+from reflex_base.state.token import BaseStateToken
 from reflex_base.style import Style
 from reflex_base.utils import exceptions, format, memo_paths
 from reflex_base.utils.imports import ImportVar
@@ -94,7 +96,6 @@ from reflex.istate.data import HeaderData, RouterData, URLData
 from reflex.istate.manager.disk import StateManagerDisk
 from reflex.istate.manager.memory import StateManagerMemory
 from reflex.istate.manager.redis import StateManagerRedis
-from reflex.istate.manager.token import BaseStateToken
 from reflex.istate.shared import UPDATE_OTHER_CLIENT_TASKS
 from reflex.istate.storage import Cookie, LocalStorage, SessionStorage
 from reflex.model import Model
@@ -115,6 +116,7 @@ from reflex.utils.token_manager import (
 )
 from tests.units.exception_handler_helpers import logged
 from tests.units.field_errors import backend_var_error
+from tests.units.reflex_base.event.processor.test_browser_calls import PAGE_REPLACED
 
 from .conftest import active_tracer, chdir, metric_points
 from .mock_redis import mock_redis
@@ -3951,30 +3953,207 @@ def upload_enabled(monkeypatch):
     monkeypatch.setattr(Upload, "is_used", False)
 
 
-@pytest.mark.usefixtures("upload_enabled")
-def test_app_with_optional_endpoints(tmp_path: Path):
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_frontend_compile_runs_post_frontend_compile_unless_dry(
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    clean_registration_context: RegistrationContext,
+    dry_run: bool,
+):
+    """A frontend compile tells plugins it evaluated every page, unless a dry run.
+
+    Args:
+        compilable_app: compilable_app fixture.
+        mocker: pytest mocker object.
+        clean_registration_context: Fresh registration context, entered after the
+            app's, so the `_get_config` mock below is not masked by a cached config.
+        dry_run: Whether the compile is a dry run.
+    """
+    plugin = rx.plugins.Plugin()
+    post_frontend_compile = mocker.patch.object(plugin, "post_frontend_compile")
+    conf = rx.Config(app_name="testing", plugins=[plugin])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+
+    app._compile(dry_run=dry_run)
+
+    assert post_frontend_compile.call_args_list == (
+        [] if dry_run else [mocker.call(app=app)]
+    )
+
+
+@pytest.mark.usefixtures("clean_registration_context")
+def test_the_implicit_upload_plugin_runs_before_configured_plugins(
+    mocker: MockerFixture,
+):
+    """The upload route precedes any route a configured plugin adds.
+
+    Args:
+        mocker: pytest mocker object.
+    """
+    from reflex_components_core.plugin import _ImplicitUploadPlugin
+
+    sitemap = rx.plugins.SitemapPlugin()
+    conf = rx.Config(app_name="testing", plugins=[sitemap])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+
+    assert App._lifecycle_plugins() == [_ImplicitUploadPlugin(), sitemap]
+
+
+@pytest.mark.parametrize(
+    ("used_in", "dry_run", "stale_marker", "marked"),
+    [
+        (None, False, True, False),
+        ("app_wrap", False, False, True),
+        ("initial_state", False, False, True),
+        (None, True, True, True),
+    ],
+    ids=[
+        "no-uploads-drops-the-stale-marker",
+        "upload-in-an-app-wrap",
+        "upload-in-the-initial-state",
+        "dry-run",
+    ],
+)
+def test_frontend_compile_records_uploads_for_a_backend_start(
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context: RegistrationContext,
+    used_in: str | None,
+    dry_run: bool,
+    stale_marker: bool,
+    marked: bool,
+):
+    """The upload marker follows what the last frontend compile built.
+
+    That includes the app wraps and the initial state, which a backend start
+    that builds no frontend never sees.
+
+    Args:
+        compilable_app: compilable_app fixture.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        clean_registration_context: Fresh registration context, entered after the
+            app's, so the `_get_config` mock below is not masked by a cached config.
+        used_in: The part of the frontend that uses uploads, if any.
+        dry_run: Whether the compile is a dry run.
+        stale_marker: Whether an earlier compile left the upload marker.
+        marked: Whether the upload marker exists after the compile.
+    """
+    from reflex_components_core.core.upload import Upload
+
+    from reflex.compiler import utils as compiler_utils
+
+    conf = rx.Config(app_name="testing")
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+    monkeypatch.setenv("REFLEX_WEB_WORKDIR", str(web_dir))
+    monkeypatch.setattr(Upload, "is_used", False)
+    marker = web_dir / constants.Dirs.BACKEND / constants.Dirs.UPLOAD_IS_USED
+    if stale_marker:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
+    if used_in == "app_wrap":
+        app.extra_app_wraps[10, "Uploader"] = lambda _: rx.upload(id="upload")
+    serialized = []
+    if used_in == "initial_state":
+        compile_initial_state = compiler_utils._compile_initial_state
+
+        def initial_state_using_uploads(*args, **kwargs):
+            """Serialize the initial state as one whose computed var builds an upload URL.
+
+            Args:
+                *args: The serializer's arguments.
+                **kwargs: The serializer's keyword arguments.
+
+            Returns:
+                The serialized initial state.
+            """
+            rx.get_upload_url("avatar.png")
+            serialized.append(True)
+            return compile_initial_state(*args, **kwargs)
+
+        mocker.patch.object(
+            compiler_utils,
+            "_compile_initial_state",
+            side_effect=initial_state_using_uploads,
+        )
+
+    app._compile(dry_run=dry_run)
+
+    assert serialized == ([True] if used_in == "initial_state" else [])
+    assert marker.exists() is marked
+
+
+def test_frontend_compile_refuses_an_upload_in_an_app_wrap_with_uploads_disabled(
+    compilable_app: tuple[App, Path],
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context: RegistrationContext,
+):
+    """An ``rx.upload`` built only by an app wrap still meets a disabled UploadPlugin.
+
+    Args:
+        compilable_app: compilable_app fixture.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        clean_registration_context: Fresh registration context, entered after the
+            app's, so the `_get_config` mock below is not masked by a cached config.
+    """
+    from reflex_components_core.core.upload import Upload
+
+    conf = rx.Config(app_name="testing", disable_plugins=[rx.plugins.UploadPlugin])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    app, web_dir = compilable_app
+    mocker.patch("reflex.utils.prerequisites.get_web_dir", return_value=web_dir)
+    monkeypatch.setattr(Upload, "is_used", False)
+    app.extra_app_wraps[10, "Uploader"] = lambda _: rx.upload(id="upload")
+
+    with pytest.raises(exceptions.ConfigError) as error:
+        app._compile()
+
+    assert str(error.value) == (
+        "rx.upload needs the upload endpoint, /_upload, but UploadPlugin is in "
+        "disable_plugins. Remove the rx.upload call, or remove UploadPlugin from "
+        "disable_plugins."
+    )
+
+
+@pytest.mark.parametrize(
+    "plugins",
+    [[], [rx.plugins.UploadPlugin()]],
+    ids=["implicit-upload-plugin", "configured-upload-plugin"],
+)
+@pytest.mark.usefixtures("upload_enabled", "clean_registration_context")
+def test_calling_the_app_serves_upload_once_through_the_upload_plugin(
+    tmp_path: Path, mocker: MockerFixture, plugins: list[Plugin]
+):
+    """An app that uses uploads serves the endpoint once, configured plugin or not.
+
+    Args:
+        tmp_path: The directory the app runs in.
+        mocker: pytest mocker object.
+        plugins: The configured plugins.
+    """
     from starlette.routing import Mount, Route
 
+    conf = rx.Config(app_name="testing", plugins=plugins)
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
     with chdir(tmp_path):
         app = App()
-        app._add_optional_endpoints()
+        app._compile = unittest.mock.Mock()
+        app()
 
-        assert app._api is not None
-        upload_path = str(constants.Endpoint.UPLOAD)
-        routes = list(app._api.routes)
-
-        assert any(
-            isinstance(r, Route)
-            and r.path == upload_path
-            and "POST" in getattr(r, "methods", set())
-            for r in routes
-        )
-        assert any(
-            isinstance(r, Mount)
-            and r.path == upload_path
-            and r.name == "uploaded_files"
-            for r in routes
-        )
+    assert app._api is not None
+    upload_path = str(constants.Endpoint.UPLOAD)
+    assert [
+        (type(route).__name__, route.name)
+        for route in app._api.routes
+        if isinstance(route, (Mount, Route)) and route.path == upload_path
+    ] == [("Route", "upload_file"), ("Mount", "uploaded_files")]
 
 
 def test_app_state_manager():
@@ -4723,6 +4902,8 @@ async def test_modify_state_session_authorization(
     root = dataclasses.replace(
         root,
         session_token=session if authorization == "inherited" else SessionToken.SYSTEM,
+        # The lock is taken through the event context, with its state manager.
+        state_manager=app_with_processor.state_manager,
     )
     kwargs = (
         {}
@@ -5665,7 +5846,15 @@ async def event_namespace_with_processor_mock(
         The EventNamespace instance.
     """
     app = App()
-    app._event_processor = Mock(enqueue=AsyncMock())
+    # State locks are taken through the event context, so the app shares its
+    # state manager, as it does when the event processor creates the context.
+    app._state_manager = attached_mock_event_context.state_manager
+    app._event_processor = Mock(
+        enqueue=AsyncMock(),
+        _root_context=EventContext(
+            token="", state_manager=app.state_manager, enqueue_impl=AsyncMock()
+        ),
+    )
     app._session_token_manager = SessionTokenManager("test", secrets=(b"s" * 32,))
     event_namespace = EventNamespace("/event", app)
     event_namespace.emit = AsyncMock()
@@ -5777,6 +5966,324 @@ async def test_on_event_uses_connect_time_router_data(
     assert "sid1" not in event_namespace._static_router_data
 
 
+def test_result_event_matches_handler_and_frontend():
+    """The result socket event reaches on_result, under the name state.js emits."""
+    assert f"on_{constants.SocketEvent.RESULT}" == EventNamespace.on_result.__name__
+    state_js = (Templates.Dirs.WEB_TEMPLATE / "utils/state.js").read_text()
+    (frontend_name,) = re.findall(
+        r'^const RESULT_EVENT = "(.*)";$', state_js, re.MULTILINE
+    )
+    assert frontend_name == constants.SocketEvent.RESULT
+
+
+def test_connect_page_key_matches_frontend():
+    """The page id rides in the CONNECT auth packet under the key on_connect reads."""
+    state_js = (Templates.Dirs.WEB_TEMPLATE / "utils/state.js").read_text()
+    assert re.findall(r"^ {6}(\w+): PAGE_ID,$", state_js, re.MULTILINE) == [
+        constants.CompileVars.CONNECT_AUTH_PAGE
+    ]
+
+
+@pytest.mark.asyncio
+async def test_on_result_settles_a_call_by_its_request_id(
+    event_namespace_with_processor_mock: EventNamespace,
+):
+    """A result goes to the call with its rid from any socket; a malformed one is dropped.
+
+    Args:
+        event_namespace_with_processor_mock: Namespace with a mocked processor.
+    """
+    namespace = event_namespace_with_processor_mock
+    resolve = cast(Mock, namespace.app.event_processor._browser_calls.resolve)
+    outcome = {"rid": "r1", "json": "1"}
+    # The tab may have been given a new token since, so the sid is not consulted.
+    await namespace.on_result("unknown-sid", outcome)
+    resolve.assert_called_once_with("r1", outcome)
+
+    resolve.reset_mock()
+    await namespace.on_result("sid1")
+    await namespace.on_result("sid1", ["r1"])
+    await namespace.on_result("sid1", {"rid": 1, "json": "1"})
+    resolve.assert_not_called()
+
+
+def test_page_of_only_for_a_live_socket_on_this_instance(
+    event_namespace_with_processor_mock: EventNamespace,
+):
+    """Browser calls go only to a tab whose socket is live on this instance.
+
+    Args:
+        event_namespace_with_processor_mock: Namespace with a mocked processor.
+    """
+    namespace = event_namespace_with_processor_mock
+    manager = namespace._token_manager
+    manager.token_to_socket["local"] = SocketRecord(
+        instance_id=manager.instance_id, sid="sid1"
+    )
+    manager.token_to_socket["remote"] = SocketRecord(instance_id="other", sid="sid2")
+    namespace._sid_pages["sid1"] = PageId("p1")
+    tokens = [ClientToken(token) for token in ("local", "remote", "missing")]
+    assert [namespace._page_of(token) for token in tokens] == ["p1", None, None]
+    # A socket that disconnected has no page, before its token is unlinked.
+    namespace.on_disconnect("sid1")
+    assert namespace._page_of(tokens[0]) is None
+
+
+async def _start_browser_call(
+    namespace: EventNamespace, processor: EventProcessor
+) -> tuple[asyncio.Task[Any], RequestId]:
+    """Start an awaited browser call to token ``tok`` and wait for its event to reach the socket.
+
+    Args:
+        namespace: The namespace the event is emitted on.
+        processor: The event processor that makes the call.
+
+    Returns:
+        The task awaiting the call, and its request id.
+    """
+    sent = asyncio.Event()
+    emit = cast(AsyncMock, namespace.emit)
+    emit.reset_mock(side_effect=True)
+    emit.side_effect = lambda *_args, **_kwargs: sent.set()
+    assert processor._root_context is not None
+    call_frontend = processor._root_context.call_frontend_impl
+    assert call_frontend is not None
+    task = asyncio.create_task(
+        call_frontend(ClientToken("tok"), Event(name="_call_script", payload={}), None)
+    )
+    await sent.wait()
+    (update,) = [call.args[1] for call in emit.await_args_list]
+    return task, update.events[0].payload["rid"]
+
+
+def _namespace_with_browser_calls() -> tuple[EventNamespace, EventProcessor]:
+    """Make an event namespace whose app awaits browser calls with a real event processor.
+
+    Returns:
+        The namespace, with a recording emit, and the processor.
+    """
+    app = App()
+    namespace = EventNamespace("/event", app)
+    namespace._token_manager = LocalTokenManager()
+    namespace.emit = AsyncMock()
+    processor = app._event_processor = EventProcessor(browser_call_grace_period=5)
+    processor.configure(event_namespace=namespace)
+    return namespace, processor
+
+
+async def _disconnect(namespace: EventNamespace, sid: str) -> None:
+    """Disconnect a socket and wait for its token to be unlinked.
+
+    Args:
+        namespace: The event namespace.
+        sid: The Socket.IO session id.
+    """
+    cleanup = namespace.on_disconnect(sid)
+    assert cleanup is not None
+    await cleanup
+
+
+async def _refused_connect(
+    namespace: EventNamespace,
+    sid: str,
+    page: str,
+    during_boot: Callable[[], Awaitable[Any]] | None = None,
+) -> None:
+    """Connect token ``tok`` from a page with a boot event that fails, refusing the connect.
+
+    Args:
+        namespace: The event namespace.
+        sid: The Socket.IO session id.
+        page: The page load the socket connects from.
+        during_boot: Run while the boot event is processed, before it fails.
+    """
+
+    async def refuse(sid: str, data: Any) -> None:
+        if during_boot is not None:
+            await during_boot()
+        msg = "bad boot event"
+        raise ValueError(msg)
+
+    namespace.on_event = AsyncMock(side_effect=refuse)
+    boot = {"name": "state.hydrate_and_load", "payload": {}, "router_data": {}}
+    with pytest.raises(ValueError, match=r"^bad boot event$"):
+        await namespace.on_connect(
+            sid, {}, {"token": "tok", "page": page, "event": boot}
+        )
+
+
+@pytest.mark.asyncio
+async def test_browser_calls_follow_their_page_across_socket_connects():
+    """An awaited call survives its page reconnecting, and fails at once when the page is gone.
+
+    The socket's connect and disconnect handlers tell the event processor
+    which page load each token's socket belongs to.
+    """
+    namespace, processor = _namespace_with_browser_calls()
+
+    async with processor:
+        await namespace.on_connect("sid1", {}, {"token": "tok", "page": "p1"})
+        reconnected, rid = await _start_browser_call(namespace, processor)
+        # Another tab connecting with the token while its socket is live is a
+        # duplicate, given a new token: it does not fail the first tab's call.
+        await namespace.on_connect("dup", {}, {"token": "tok", "page": "p9"})
+        assert namespace.sid_to_token["dup"] != "tok"
+        await _disconnect(namespace, "sid1")
+        await namespace.on_connect("sid2", {}, {"token": "tok", "page": "p1"})
+        await namespace.on_result("sid2", {"rid": rid, "json": "1"})
+        assert await reconnected == 1
+
+        reloaded, _ = await _start_browser_call(namespace, processor)
+        await _disconnect(namespace, "sid2")
+        await namespace.on_connect("sid3", {}, {"token": "tok", "page": "p2"})
+        with pytest.raises(exceptions.BrowserDisconnectedError) as exc_info:
+            await reloaded
+        assert str(exc_info.value) == PAGE_REPLACED
+
+        # A reload connecting before its dropped socket is unlinked from the
+        # token is given a new token, but its page is gone all the same.
+        reloaded_early, _ = await _start_browser_call(namespace, processor)
+        cleanup = namespace.on_disconnect("sid3")
+        await namespace.on_connect("sid4", {}, {"token": "tok", "page": "p3"})
+        assert namespace.sid_to_token["sid4"] != "tok"
+        assert await _disconnected(reloaded_early) == (
+            exceptions.BrowserDisconnectedError,
+            PAGE_REPLACED,
+        )
+        assert cleanup is not None
+        await cleanup
+    assert processor._browser_calls._tabs == {}
+
+
+async def _disconnected(task: asyncio.Task[Any]) -> tuple[type[BaseException], str]:
+    """Wait for a browser call to fail, without hanging on one that never does.
+
+    Args:
+        task: The task awaiting the call.
+
+    Returns:
+        The type and message of the exception the call raised.
+    """
+    done, _ = await asyncio.wait([task], timeout=1)
+    assert done == {task}
+    exc = task.exception()
+    assert exc is not None
+    return type(exc), str(exc)
+
+
+@pytest.mark.asyncio
+async def test_a_frontend_without_a_page_id_fails_browser_calls_at_once():
+    """A tab whose frontend predates awaited calls sends no page id, and a call to it fails at once.
+
+    That frontend runs the script but never sends its result back, so the call
+    would otherwise wait out its whole timeout.
+    """
+    namespace, processor = _namespace_with_browser_calls()
+    assert processor._root_context is not None
+    call_frontend = processor._root_context.call_frontend_impl
+    assert call_frontend is not None
+    async with processor:
+        await namespace.on_connect("sid1", {}, {"token": "tok"})
+        emit = cast(AsyncMock, namespace.emit)
+        emit.reset_mock()
+        call = call_frontend(
+            ClientToken("tok"), Event(name="_call_script", payload={}), None
+        )
+        with pytest.raises(exceptions.BrowserDisconnectedError) as exc_info:
+            await asyncio.wait_for(call, 1)
+    assert str(exc_info.value) == (
+        "`_call_script` cannot run in the browser tab: the page runs a frontend "
+        "built by an older version of Reflex, which cannot return a result. "
+        "Rebuild the frontend (restart `reflex run`, or export the app again) "
+        "and reload the page."
+    )
+    emit.assert_not_awaited()
+    assert processor._browser_calls._futures == {}
+
+
+@pytest.mark.asyncio
+async def test_a_refused_reconnect_keeps_browser_calls_waiting_for_their_page():
+    """A connect whose boot event fails counts as a disconnect for the tab's calls.
+
+    A call can start while the boot event runs, but a refused connect never
+    reaches on_disconnect: the calls must still fail once another page
+    connects with the token.
+    """
+    namespace, processor = _namespace_with_browser_calls()
+    during_boot: list[asyncio.Task[Any]] = []
+
+    async def start_call() -> None:
+        during_boot.append((await _start_browser_call(namespace, processor))[0])
+
+    replaced = (exceptions.BrowserDisconnectedError, PAGE_REPLACED)
+    async with processor:
+        await namespace.on_connect("sid1", {}, {"token": "tok", "page": "p1"})
+        before_drop, _ = await _start_browser_call(namespace, processor)
+        await _disconnect(namespace, "sid1")
+        await _refused_connect(namespace, "sid2", "p1")
+        await namespace.on_connect("sid3", {}, {"token": "tok", "page": "p2"})
+        assert await _disconnected(before_drop) == replaced
+
+        await _disconnect(namespace, "sid3")
+        await _refused_connect(namespace, "sid4", "p2", during_boot=start_call)
+        await namespace.on_connect("sid5", {}, {"token": "tok", "page": "p3"})
+        assert await _disconnected(during_boot[0]) == replaced
+    assert processor._browser_calls._tabs == {}
+
+
+@pytest.mark.asyncio
+async def test_refused_reconnects_do_not_extend_the_grace_period():
+    """The grace period runs from the disconnect until a connect is accepted.
+
+    A tab whose connects keep being refused retries faster than the grace
+    period: restarting it on each would keep its calls waiting forever.
+    """
+    namespace, processor = _namespace_with_browser_calls()
+    tabs = processor._browser_calls._tabs
+    async with processor:
+        await namespace.on_connect("sid1", {}, {"token": "tok", "page": "p1"})
+        call, rid = await _start_browser_call(namespace, processor)
+        await _disconnect(namespace, "sid1")
+        timer = tabs[ClientToken("tok")].grace_timer
+        assert timer is not None
+        for sid in ("sid2", "sid3"):
+            await _refused_connect(namespace, sid, "p1")
+            assert tabs[ClientToken("tok")].grace_timer is timer
+            assert not timer.cancelled()
+        # A socket without a token is no tab coming back.
+        await namespace.on_connect("no-token", {}, {"page": "p1"})
+        assert not timer.cancelled()
+        await namespace.on_connect("sid4", {}, {"token": "tok", "page": "p1"})
+        assert timer.cancelled()
+        assert tabs[ClientToken("tok")].grace_timer is None
+        await namespace.on_result("sid4", {"rid": rid, "json": "1"})
+        assert await call == 1
+    assert tabs == {}
+
+
+@pytest.mark.asyncio
+async def test_a_tab_reconnecting_under_a_new_token_keeps_its_browser_calls():
+    """A tab whose old socket lingers half-open reconnects under a new token; reaping the old socket does not fail its calls.
+
+    The server still links the token to the old socket, so the reconnect of
+    the same page load is given a new token, and the old socket disconnects
+    only when its pings time out.
+    """
+    namespace, processor = _namespace_with_browser_calls()
+    processor.browser_call_grace_period = 0
+    async with processor:
+        await namespace.on_connect("sid1", {}, {"token": "tok", "page": "p1"})
+        call, rid = await _start_browser_call(namespace, processor)
+        await namespace.on_connect("sid2", {}, {"token": "tok", "page": "p1"})
+        assert namespace.sid_to_token["sid2"] != "tok"
+        await _disconnect(namespace, "sid1")
+        await asyncio.sleep(0)
+        assert not call.done()
+        await namespace.on_result("sid2", {"rid": rid, "json": b"1"})
+        assert await call == 1
+    assert processor._browser_calls._tabs == {}
+
+
 @pytest.mark.asyncio
 async def test_link_token_to_sid_records_the_connecting_identity(
     token: str,
@@ -5824,6 +6331,38 @@ async def test_link_token_to_sid_records_the_connecting_identity(
     assert state.router_data[constants.RouteVar.CLIENT_TOKEN] == new_token
     assert state.rx_router_session.client_token == new_token
     assert state.rx_router_session.session_id == "sid2"
+
+
+@pytest.mark.asyncio
+async def test_link_token_to_sid_updates_a_state_an_earlier_event_held(
+    token: str,
+    event_namespace_with_processor_mock: EventNamespace,
+):
+    """Reconnecting updates the session of a state an earlier event had locked.
+
+    The in-memory state manager hands back the same instance, still bound to
+    the event context that last held its lock.
+
+    Args:
+        token: A token.
+        event_namespace_with_processor_mock: The event namespace fixture.
+    """
+    event_namespace = event_namespace_with_processor_mock
+    app = event_namespace.app
+    assert app._state is not None
+    state_token = BaseStateToken(ident=token, cls=app._state)
+    async with app._event_processor._root_context.fork(token=token).modify_state(  # pyright: ignore[reportOptionalMemberAccess]
+        state_token
+    ):
+        pass
+
+    await event_namespace.link_token_to_sid("sid1", token)
+
+    # Read as the next event does: with oplock, a lease holder writes back
+    # lazily, so `get_state` could still read the stored copy.
+    async with app.state_manager.modify_state(state_token) as state:
+        assert state.rx_router_session.session_id == "sid1"
+        assert state.rx_router_session.client_token == token
 
 
 @pytest.mark.asyncio
@@ -6776,9 +7315,9 @@ async def test_on_connect_reports_state_schema_mismatch(
         pytest.param(None, id="no-auth"),
     ],
 )
-@pytest.mark.usefixtures("attached_mock_event_context")
 async def test_on_connect_sends_no_mismatch_without_one(
     event_namespace: EventNamespace,
+    attached_mock_event_context: EventContext,
     auth: dict[str, Any] | None,
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -6786,14 +7325,18 @@ async def test_on_connect_sends_no_mismatch_without_one(
 
     Args:
         event_namespace: The event namespace.
+        attached_mock_event_context: The active event context, which takes the state lock.
         auth: The CONNECT auth payload.
         monkeypatch: Environment fixture.
     """
     monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "off")
     on_event, emit = _schema_checking_namespace(event_namespace, "same")
     state = Mock(router_data={})
-    event_namespace.app.state_manager.modify_state = Mock(
-        return_value=AsyncMock(__aenter__=AsyncMock(return_value=state))
+    cast(Any, event_namespace.app).set_contexts = contextlib.nullcontext
+    monkeypatch.setattr(
+        attached_mock_event_context.state_manager,
+        "modify_state",
+        Mock(return_value=AsyncMock(__aenter__=AsyncMock(return_value=state))),
     )
 
     await event_namespace.on_connect("new_sid", {}, auth)
@@ -6806,28 +7349,46 @@ async def test_on_connect_sends_no_mismatch_without_one(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("linked_token", "has_processor"), [("abc", True), ("abc", False), (None, True)]
+)
 async def test_on_connect_unlinks_token_when_boot_event_fails(
     event_namespace_with_processor_mock: EventNamespace,
+    linked_token: str | None,
+    has_processor: bool,
 ):
     """A boot event that fails to process drops the sid/token link before refusing the connect.
 
+    The linked token's browser calls wait for its tab again, as after a disconnect.
+
     Args:
         event_namespace_with_processor_mock: The event namespace with session support.
+        linked_token: The token the sid is linked to, if any.
+        has_processor: Whether the app has an event processor.
     """
     event_namespace = event_namespace_with_processor_mock
     event_namespace._token_manager = Mock()
     event_namespace._token_manager.link_token_to_sid = AsyncMock(return_value=None)
     event_namespace._token_manager.disconnect_token = AsyncMock()
-    event_namespace._token_manager.sid_to_token = {"new_sid": "abc"}
+    event_namespace._token_manager.sid_to_token = (
+        {} if linked_token is None else {"new_sid": linked_token}
+    )
     event_namespace.on_event = AsyncMock(side_effect=ValueError("bad boot event"))
+    processor = Mock(browser_call_grace_period=5) if has_processor else None
+    event_namespace.app._event_processor = processor
 
-    with pytest.raises(ValueError, match="bad boot event"):
+    with pytest.raises(ValueError, match=r"^bad boot event$"):
         await event_namespace.on_connect(
             "new_sid", {}, {"event": {"name": "x"}, "token": "abc"}
         )
-    event_namespace._token_manager.disconnect_token.assert_awaited_once_with(
-        "abc", "new_sid"
-    )
+    tokens = [] if linked_token is None else [linked_token]
+    assert event_namespace._token_manager.disconnect_token.await_args_list == [
+        unittest.mock.call(token, "new_sid") for token in tokens
+    ]
+    if processor is not None:
+        assert processor._browser_calls.disconnect.call_args_list == [
+            unittest.mock.call(token, 5) for token in tokens
+        ]
     # The connection-scoped router data cached for the refused sid goes too.
     assert "new_sid" not in event_namespace._static_router_data
     assert "new_sid" not in event_namespace._sessions
