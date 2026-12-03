@@ -43,12 +43,6 @@ class SDKPart(UIComponent):
     # The props of rx.ui named otherwise by UI SDK, as they are rendered.
     _sdk_names: ClassVar[dict[str, str]] = {}
 
-    # The details of a change, which the stubs name in its handlers.
-    _pyi_imports: ClassVar[dict[str, list[str]]] = {
-        "reflex_components_ui.event": ["ChangeDetails"],
-        "reflex_components_ui.style": ["StyleProps"],
-    }
-
     # Whether the part renders as its only child, as a trigger does.
     _renders_child: ClassVar[bool] = False
 
@@ -280,10 +274,11 @@ class PopupRootPart(SDKPart):
     and calls them by the reason.
     """
 
-    _controlled: ClassVar[tuple[str, str, str] | None] = (
+    _controlled: ClassVar[tuple[str, str, str, str] | None] = (
         "open",
         "open",
         "onOpenChange",
+        "on_open_change",
     )
 
     # What UI SDK is given where neither the root nor its content says, by the

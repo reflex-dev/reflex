@@ -30,6 +30,8 @@
     "@types/node": "22.20.5",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "@ui-sdk/core": "0.1.0-beta.17",
+    "@ui-sdk/react": "0.1.0-beta.17",
     "eslint": "10.15.0",
     "globals": "17.14.0",
     "jsdom": "^26.1.0",
