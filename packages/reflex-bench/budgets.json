@@ -89,6 +89,23 @@
         "note": "PR #8037, step 16."
       }
     },
+    "size.export[app=kitchen_sink_ui_sdk]": {
+      "css_gzip": {
+        "max": 18900,
+        "measured": 18003,
+        "note": "rx.ui under UI SDK's look: the measured value + 5 %. UI SDK's stylesheet and the tokens of the theme, with no scale of Radix Themes."
+      },
+      "js_gzip": {
+        "max": 276600,
+        "measured": 263421,
+        "note": "rx.ui under UI SDK's look: the measured value + 5 %."
+      },
+      "emotion_files": {
+        "max": 0,
+        "measured": 0,
+        "note": "rx.ui under UI SDK's look."
+      }
+    },
     "size.export[app=kitchen_sink_rx]": {
       "js_gzip": {
         "max": 252800,

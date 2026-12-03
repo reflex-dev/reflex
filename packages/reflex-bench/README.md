@@ -872,6 +872,7 @@ judged on, one directory whose app `PAGES_APP` selects:
 | `ui_button` | One `rx.ui.button`, with `UIPlugin` alone. |
 | `kitchen_sink_rx` | Every component `rx` and `rx.ui` both have (54), on one page, on Radix Themes in one accent. |
 | `kitchen_sink_ui` | The same page on `rx.ui`, with `UIPlugin` in the same accent. |
+| `kitchen_sink_ui_sdk` | The same page on `rx.ui` under UI SDK's look, `rx.ui.Theme(look="ui-sdk")`: no scale of Radix Themes, UI SDK's stylesheet. |
 
 The kitchen sinks render one function, `kitchen_sink.page(ns)`, with `rx` and
 with `rx.ui`: the props are the same, so the two apps differ by namespace only.

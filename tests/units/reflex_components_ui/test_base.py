@@ -1478,3 +1478,39 @@ def test_each_value_bound_to_state_with_a_handler_is_kept_on_its_own(
         'rxValue:"month"',
         f"value:{PagedState.value!s}",
     ]
+
+
+class LookFormState(rx.State):
+    """What an input is bound to under another look."""
+
+    name: str = ""
+
+    @rx.event
+    def set_name(self, value: str):
+        """Take the text.
+
+        Args:
+            value: The text of the input.
+        """
+        self.name = value
+
+
+def test_under_no_look_an_input_bound_to_state_has_no_class(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The wrapper that keeps what is typed takes the class of its control, which has none under no look."""
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(look="none"))]
+    )
+    wrapper = rx.ui.input(
+        value=LookFormState.name, on_change=LookFormState.set_name
+    ).children[0]
+    assert [prop.split(":")[0] for prop in wrapper.render()["props"]] == [
+        '"data-rx-text-field-input"',
+        '"data-slot"',
+        "debounceTimeout",
+        "element",
+        "onChange",
+        "spellCheck",
+        "value",
+    ]

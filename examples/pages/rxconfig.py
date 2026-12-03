@@ -18,8 +18,9 @@ def _plugins(app: str) -> list[rx.plugins.Plugin]:
     Returns:
         What `reflex init` writes for the blank app. The others keep the
         sitemap, which is on by default and ships no script, and add Radix
-        Themes for the Radix kitchen sink, `UIPlugin` for the rx.ui apps and
-        nothing for the apps of plain elements.
+        Themes for the Radix kitchen sink, `UIPlugin` for the rx.ui apps, with
+        UI SDK's look for `kitchen_sink_ui_sdk`, and nothing for the apps of
+        plain elements.
 
     Raises:
         ValueError: When no app has that name.
@@ -38,6 +39,13 @@ def _plugins(app: str) -> list[rx.plugins.Plugin]:
         ]
     if app in {"ui_button", "kitchen_sink_ui"}:
         return [sitemap, rx.plugins.UIPlugin(theme=rx.ui.Theme(accent_color=ACCENT))]
+    if app == "kitchen_sink_ui_sdk":
+        return [
+            sitemap,
+            rx.plugins.UIPlugin(
+                theme=rx.ui.Theme(accent_color=ACCENT, look="ui-sdk"),
+            ),
+        ]
     if app in {"el_stateless", "el_stateful"}:
         return [sitemap]
     msg = f"PAGES_APP={app!r} names no app of examples/pages"

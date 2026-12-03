@@ -1080,6 +1080,9 @@ _LOOK_ATTRIBUTES = {
     "color_scheme": "data-accent-color",
 }
 
+# The attributes an element says them in, with its slot.
+LOOK_ATTRIBUTES = frozenset(("data-slot", *_LOOK_ATTRIBUTES.values()))
+
 
 def current_look() -> str:
     """Get the look of the app's components.
