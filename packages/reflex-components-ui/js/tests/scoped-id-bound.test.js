@@ -57,8 +57,10 @@ function render(state) {
         rxValue: "value",
         rxChange: "onValueChange",
         value: state,
-        onValueChange: (/** @type {number} */ value, /** @type {object} */ details) =>
-          reported.push([value, details]),
+        onValueChange: (
+          /** @type {number} */ value,
+          /** @type {object} */ details,
+        ) => reported.push([value, details]),
       }),
     ),
   );
@@ -127,7 +129,8 @@ test("a part bound to no state is shown as it is given", () => {
       createElement(ReflexUIScoped, {
         rxAs: Counter,
         value: 5,
-        onValueChange: (/** @type {number} */ value) => reported.push([value, {}]),
+        onValueChange: (/** @type {number} */ value) =>
+          reported.push([value, {}]),
       }),
     ),
   );

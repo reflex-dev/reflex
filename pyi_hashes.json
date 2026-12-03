@@ -119,7 +119,6 @@
   "packages/reflex-components-recharts/src/reflex_components_recharts/recharts.pyi": "f2a9cf6db58d169289fbc76de6813300",
   "packages/reflex-components-sonner/src/reflex_components_sonner/toast.pyi": "f753e71635ca82297fadda6574b9760e",
   "packages/reflex-components-ui/src/reflex_components_ui/__init__.pyi": "0e63b9be2d9481c861eda48f02654f82",
-  "packages/reflex-components-ui/src/reflex_components_ui/agent.pyi": "7044d135ecb55e13947cb6baae7adfcc",
   "packages/reflex-components-ui/src/reflex_components_ui/base.pyi": "1090bf95a0850231b06546ac0e38c823",
   "packages/reflex-components-ui/src/reflex_components_ui/components/_agent.pyi": "2ced025b3f2fd65861810147531aff83",
   "packages/reflex-components-ui/src/reflex_components_ui/components/_cards.pyi": "2e639571eea0f8788a8186355444332a",
