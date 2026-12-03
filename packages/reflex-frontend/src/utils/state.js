@@ -2330,6 +2330,85 @@ const casedBeside = (chars, index, step) => {
   return false;
 };
 
+// Python's capitalize() starts the string with the titlecase form of its
+// first character. For these characters that differs from toUpperCase()
+// (the same in CPython 3.12 and 3.14, Unicode 15.0 and 16.0). Two ranges
+// follow a rule instead: Georgian letters keep their own form, and Greek
+// letters with a iota subscript (U+1F80-U+1FAF) take the form with the iota
+// written beside them.
+const TITLECASE = new Map(
+  Object.entries({
+    "\u00df": "Ss",
+    "\u01c4": "\u01c5",
+    "\u01c5": "\u01c5",
+    "\u01c6": "\u01c5",
+    "\u01c7": "\u01c8",
+    "\u01c8": "\u01c8",
+    "\u01c9": "\u01c8",
+    "\u01ca": "\u01cb",
+    "\u01cb": "\u01cb",
+    "\u01cc": "\u01cb",
+    "\u01f1": "\u01f2",
+    "\u01f2": "\u01f2",
+    "\u01f3": "\u01f2",
+    "\u0587": "\u0535\u0582",
+    "\u1fb2": "\u1fba\u0345",
+    "\u1fb3": "\u1fbc",
+    "\u1fb4": "\u0386\u0345",
+    "\u1fb7": "\u0391\u0342\u0345",
+    "\u1fbc": "\u1fbc",
+    "\u1fc2": "\u1fca\u0345",
+    "\u1fc3": "\u1fcc",
+    "\u1fc4": "\u0389\u0345",
+    "\u1fc7": "\u0397\u0342\u0345",
+    "\u1fcc": "\u1fcc",
+    "\u1ff2": "\u1ffa\u0345",
+    "\u1ff3": "\u1ffc",
+    "\u1ff4": "\u038f\u0345",
+    "\u1ff7": "\u03a9\u0342\u0345",
+    "\u1ffc": "\u1ffc",
+    "\ufb00": "Ff",
+    "\ufb01": "Fi",
+    "\ufb02": "Fl",
+    "\ufb03": "Ffi",
+    "\ufb04": "Ffl",
+    "\ufb05": "St",
+    "\ufb06": "St",
+    "\ufb13": "\u0544\u0576",
+    "\ufb14": "\u0544\u0565",
+    "\ufb15": "\u0544\u056b",
+    "\ufb16": "\u054e\u0576",
+    "\ufb17": "\u0544\u056d",
+  }),
+);
+
+/***
+ * Python-semantics titlecase of a single character.
+ * @param {string} char One code point.
+ * @returns {string} Its titlecase form, which may be longer than one character.
+ */
+const toTitlecase = (char) => {
+  const mapped = TITLECASE.get(char);
+  if (mapped !== undefined) return mapped;
+  const cp = char.codePointAt(0);
+  if (cp >= 0x10d0 && cp <= 0x10ff) return char;
+  if (cp >= 0x1f80 && cp <= 0x1faf) return String.fromCodePoint(cp | 8);
+  return char.toUpperCase();
+};
+
+/***
+ * Python-semantics str.capitalize(): the first code point in titlecase and
+ * the rest lower-cased. The rest is cut from the whole string lower-cased,
+ * so a capital sigma takes its final form with the first character as
+ * context, as in Python.
+ * @param {string} s The string.
+ * @returns {string} The capitalized string.
+ */
+export const pyCapitalize = (s) => {
+  const [first = ""] = s;
+  return toTitlecase(first) + s.toLowerCase().slice(first.toLowerCase().length);
+};
+
 /***
  * Python-semantics str.title(): a character is upper-cased after a character
  * that is not cased and lower-cased after one that is, so a word starts after
