@@ -99,6 +99,18 @@ VAR_GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
     ),
 }
 
+STEP_MODULES: dict[str, str] = {
+    "--black-a9": "colors/black/a9.stylex.js",
+    "--red-9": "colors/red/9.stylex.js",
+    "--red-a9": "colors/red/a9.stylex.js",
+    "--red-contrast": "colors/red/contrast.stylex.js",
+    "--red-track": "colors/red/track.stylex.js",
+    "--red-surface": "colors/red/surface.stylex.js",
+    "--slate-9": "colors/slate/9.stylex.js",
+    "--slate-a9": "colors/slate/a9.stylex.js",
+    "--slate-contrast": "colors/slate/contrast.stylex.js",
+}
+
 ACCENT_THEMES: dict[str, tuple[str, str]] = {
     "gray": ("themes/accent/gray.js", "accentGray"),
     "red": ("themes/accent/red.js", "accentRed"),

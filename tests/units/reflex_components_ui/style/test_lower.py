@@ -7,7 +7,7 @@ from reflex_base.breakpoints import breakpoints_values, set_breakpoints
 from reflex_base.constants.colors import Color
 from reflex_base.vars.base import LiteralVar, Var
 from reflex_components_ui import tokens
-from reflex_components_ui._radix_tokens import VAR_GROUPS
+from reflex_components_ui._radix_tokens import STEP_MODULES, VAR_GROUPS
 from reflex_components_ui.style import _css_props
 from reflex_components_ui.style.lower import (
     _BORDERS,
@@ -29,7 +29,7 @@ from reflex_components_ui.style.lower import (
 
 import reflex as rx
 
-RUBY = "$/reflex-ui/colors/ruby.stylex.js"
+RUBY = "$/reflex-ui/colors/ruby/{}.stylex.js".format
 GRAY = "$/reflex-ui/tokens/gray.stylex.js"
 ACCENT = "$/reflex-ui/tokens/accent.stylex.js"
 SPACE = "$/reflex-ui/tokens/space.stylex.js"
@@ -407,8 +407,12 @@ def test_responsive_values_follow_the_configured_breakpoints():
 @pytest.mark.parametrize(
     ("style", "expected", "imports"),
     [
-        ({"color": rx.color("ruby", 9)}, {"color": "var(--ruby-9)"}, (RUBY,)),
-        ({"color": rx.color("ruby", 3, True)}, {"color": "var(--ruby-a3)"}, (RUBY,)),
+        ({"color": rx.color("ruby", 9)}, {"color": "var(--ruby-9)"}, (RUBY(9),)),
+        (
+            {"color": rx.color("ruby", 3, True)},
+            {"color": "var(--ruby-a3)"},
+            (RUBY("a3"),),
+        ),
         (
             {"color": LiteralVar.create(rx.color("gray", 11))},
             {"color": "var(--gray-11)"},
@@ -418,7 +422,7 @@ def test_responsive_values_follow_the_configured_breakpoints():
         (
             {"outline": f"1px solid {rx.color('ruby', 6)}", "color": "var(--gray-a11)"},
             {"outline": "1px solid var(--ruby-6)", "color": "var(--gray-a11)"},
-            (RUBY, GRAY),
+            (RUBY(6), GRAY),
         ),
         (
             {
@@ -433,7 +437,7 @@ def test_responsive_values_follow_the_configured_breakpoints():
                     ":hover": {"default": "var(--ruby-9)", XS: "var(--ruby-10)"},
                 }
             },
-            (RUBY, GRAY),
+            (RUBY(10), RUBY(9), GRAY),
         ),
         (
             {"border_color": rx.color("ruby", 6)},
@@ -443,7 +447,7 @@ def test_responsive_values_follow_the_configured_breakpoints():
                 "borderBottomColor": "var(--ruby-6)",
                 "borderLeftColor": "var(--ruby-6)",
             },
-            (RUBY,),
+            (RUBY(6),),
         ),
         (
             {"color": "var(--my-color)", "width": "var(--space-4)"},
@@ -473,11 +477,11 @@ def test_colors_and_tokens(
 
 
 def test_var_modules_name_the_module_of_every_custom_property():
-    """Each custom property Radix defines is found by its whole name."""
-    assert VAR_MODULES["--ruby-9"] == RUBY
+    """Each custom property Radix defines is found by its whole name: a step of a color scale in a module of its own."""
+    assert VAR_MODULES["--ruby-9"] == RUBY(9)
     assert VAR_MODULES["--gray-9"] == GRAY
     assert {
-        name: f"$/reflex-ui/{module}"
+        name: f"$/reflex-ui/{STEP_MODULES.get(name, module)}"
         for module, names in VAR_GROUPS.values()
         for name in names
     } == VAR_MODULES
@@ -672,7 +676,7 @@ ALL_SIDES = ("borderTop", "borderRight", "borderBottom", "borderLeft")
         (
             {"border": rx.color("ruby", 6)},
             _border(ALL_SIDES, "medium", "none", "var(--ruby-6)"),
-            (RUBY,),
+            (RUBY(6),),
         ),
         (
             {"border_top": "2px dotted", "borderLeft": ".5em solid blue"},
@@ -750,7 +754,7 @@ ALL_SIDES = ("borderTop", "borderRight", "borderBottom", "borderLeft")
                 },
                 "backgroundImage": {"default": "none", ":hover": "none"},
             },
-            (RUBY,),
+            (RUBY(3),),
         ),
         (
             {"background": "var(--surface)"},
@@ -1636,7 +1640,7 @@ def test_lowered_styles_compare_and_hash_by_what_they_compile_to():
         lower("rx.ui.card", {"color": "red", "width": SCALE, "_hover": {"top": 0}}),
         lower("rx.ui.card", {"color": "red", "width": WIDTH, "_focus": {"top": 0}}),
         lower("rx.ui.card", {"color": "red", "width": WIDTH}),
-        Lowered(dict(first.style), (RUBY,)),
+        Lowered(dict(first.style), (RUBY(9),)),
         Lowered(dict(first.style), (), StyleState.style),
     ]
     assert [style == first for style in different] == [False] * 6
@@ -1644,7 +1648,7 @@ def test_lowered_styles_compare_and_hash_by_what_they_compile_to():
     assert lower("rx.ui.card", {}) is lower("rx.ui.card", None)
     assert repr(lower("rx.ui.card", {"color": rx.color("ruby", 9)})) == (
         "Lowered({'color': 'var(--ruby-9)'}, "
-        "('$/reflex-ui/colors/ruby.stylex.js',), None)"
+        "('$/reflex-ui/colors/ruby/9.stylex.js',), None)"
     )
 
 

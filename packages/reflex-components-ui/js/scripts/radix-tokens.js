@@ -498,6 +498,29 @@ class Modules {
   }
 
   /**
+   * Write a module of variables that no other module reads them from.
+   *
+   * @param {string} module The module, relative to `src`.
+   * @param {string} name The name the group is exported under.
+   * @param {[string, Value][]} vars The custom properties and their values.
+   * @param {Map<string, { module: string, name: string }>} owners Where the
+   *   variables its values read are defined, before the defined groups.
+   */
+  writeVars(module, name, vars, owners) {
+    /** @type {Map<string, Set<string>>} */
+    const imports = new Map();
+    const defined = this.owners;
+    this.owners = new Map([...defined, ...owners]);
+    try {
+      this.write(module, imports, [
+        `export const ${name} = stylex.defineVars({\n${this.properties(vars, module, imports)}});\n`,
+      ]);
+    } finally {
+      this.owners = defined;
+    }
+  }
+
+  /**
    * Write a module of themes.
    *
    * @param {string} module The module, relative to `src`.
@@ -648,8 +671,34 @@ export function radixTokens(css, { version, defaults, matchingGray }) {
     if (!target.has(group ?? scale)) target.set(group ?? scale, []);
     /** @type {[string, Value][]} */ (target.get(group ?? scale)).push(entry);
   }
+  // A theme maps every step of a scale, which one module defines. A style
+  // that reads a step reads it from a module of its own, so that a page
+  // declares the steps it reads and not the whole scale.
+  /** @type {Record<string, string>} */
+  const stepModules = {};
+  /** @type {Map<string, { module: string, name: string }>} */
+  const stepOwners = new Map();
   for (const [scale, vars] of [...scales].sort(byName)) {
     modules.define(`colors/${scale}.stylex.js`, scale, vars);
+    for (const [variable] of vars) {
+      const step = variable.slice(scale.length + 3);
+      const module = `colors/${scale}/${step}.stylex.js`;
+      stepModules[variable] = module;
+      stepOwners.set(variable, {
+        module,
+        name: `${scale}${step[0].toUpperCase()}${step.slice(1)}`,
+      });
+    }
+  }
+  // A step that reads another reads it from that step's module, not the
+  // scale's.
+  for (const vars of scales.values()) {
+    for (const entry of vars) {
+      const { module, name } = /** @type {{ module: string, name: string }} */ (
+        stepOwners.get(entry[0])
+      );
+      modules.writeVars(module, name, [entry], stepOwners);
+    }
   }
   for (const [name, module] of GROUPS) {
     modules.define(module, name, grouped.get(name) ?? []);
@@ -760,6 +809,7 @@ export function radixTokens(css, { version, defaults, matchingGray }) {
   const data = [
     ["RADIX_THEMES_VERSION", "str", version],
     ["VAR_GROUPS", "dict[str, tuple[str, tuple[str, ...]]]", varGroups],
+    ["STEP_MODULES", "dict[str, str]", stepModules],
     ["ACCENT_THEMES", "dict[str, tuple[str, str]]", accentThemes],
     ["GRAY_THEMES", "dict[str, tuple[str, str]]", grayThemes],
     ["RADIUS_THEMES", "dict[str, tuple[str, str]]", radiusThemes],

@@ -18,12 +18,12 @@ from reflex_components_ui.style.merge import (
 
 import reflex as rx
 
-RUBY = "$/reflex-ui/colors/ruby.stylex.js"
+RUBY = "$/reflex-ui/colors/ruby/{}.stylex.js".format
 SPACE = "$/reflex-ui/tokens/space.stylex.js"
 ACCENT = "$/reflex-ui/tokens/accent.stylex.js"
 GRAY = "$/reflex-ui/tokens/gray.stylex.js"
 # The module of each token the expected styles of these tests name.
-TOKEN_MODULES = {"ruby": RUBY, "space": SPACE, "accent": ACCENT, "gray": GRAY}
+TOKEN_MODULES = {"space": SPACE, "accent": ACCENT, "gray": GRAY}
 XS = "@media screen and (min-width: 30em)"
 
 
@@ -97,10 +97,12 @@ def _lowered(style: dict[str, Any], inline: Any = None) -> Lowered:
     Returns:
         The lowered style, importing the module of every token it names.
     """
-    found = set(re.findall(r"var\(--([a-z]+)-", repr(style)))
-    return Lowered(
-        style, tuple(sorted([TOKEN_MODULES[word] for word in found])), inline
-    )
+    # A step of a color scale is a module of its own; a group of tokens is one.
+    modules = {
+        RUBY(step) if word == "ruby" else TOKEN_MODULES[word]
+        for word, step in re.findall(r"var\(--([a-z]+)-([\w-]+)", repr(style))
+    }
+    return Lowered(style, tuple(sorted(modules)), inline)
 
 
 SOLID_BACKGROUND = {"default": "var(--accent-9)", ":hover": "var(--accent-10)"}

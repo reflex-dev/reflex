@@ -33,8 +33,8 @@ from reflex.compiler.plugins.builtin import ApplyStylePlugin
 
 # A page whose elements use the tokens of two modules, two of them equally.
 PAGE = """import * as stylex from "@stylexjs/stylex"
-import "$/reflex-ui/colors/jade.stylex.js"
-import "$/reflex-ui/colors/ruby.stylex.js"
+import "$/reflex-ui/colors/jade/3.stylex.js"
+import "$/reflex-ui/colors/ruby/9.stylex.js"
 import {Fragment,createElement as jsx,useEffect} from "react"
 
 
@@ -57,7 +57,7 @@ export default Component;
 """
 
 # A page whose only element was moved into a module of its own.
-MEMO_PAGE = """import {Button_button_f1bbe1600e526de2c75f843fcd30a1d1} from "$/utils/components/Button_button_f1bbe1600e526de2c75f843fcd30a1d1"
+MEMO_PAGE = """import {Button_button_16aebb6dc2507b2d9dbd113f4fe86da0} from "$/utils/components/Button_button_16aebb6dc2507b2d9dbd113f4fe86da0"
 import {Fragment,createElement as jsx,useEffect} from "react"
 
 
@@ -68,7 +68,7 @@ function Component() {
 
 
   return (
-    jsx(Fragment,{},jsx(Button_button_f1bbe1600e526de2c75f843fcd30a1d1,{},"hello"),jsx("title",{}," | Index"))
+    jsx(Fragment,{},jsx(Button_button_16aebb6dc2507b2d9dbd113f4fe86da0,{},"hello"),jsx("title",{}," | Index"))
   )
 }
 Component.displayName = "Component(/)";
@@ -81,7 +81,7 @@ export default Component;
 MEMO_MODULE = """
 import {useStateContext} from "$/utils/context-registry"
 import * as stylex from "@stylexjs/stylex"
-import "$/reflex-ui/colors/ruby.stylex.js"
+import "$/reflex-ui/colors/ruby/9.stylex.js"
 import {Fragment,createElement as jsx,memo,useEffect} from "react"
 import {mergeSlotProps} from "$/utils/state"
 
@@ -93,22 +93,22 @@ const sx_a860bb1ca1_0 = { __proto__: null, "solid": stylex.props(sx_a860bb1ca1.a
 const sx_a860bb1ca1_0d = stylex.props(sx_a860bb1ca1.a0).className;
 
 
-export const Button_button_f1bbe1600e526de2c75f843fcd30a1d1 = /*#__PURE__*/ (() => {
-const Button_button_f1bbe1600e526de2c75f843fcd30a1d1 = memo(({children, ...rest}) => {
+export const Button_button_16aebb6dc2507b2d9dbd113f4fe86da0 = /*#__PURE__*/ (() => {
+const Button_button_16aebb6dc2507b2d9dbd113f4fe86da0 = memo(({children, ...rest}) => {
     const reflex___state____state__tests___units___reflex_components_ui___test_base____base_test_state = useStateContext("reflex___state____state.tests___units___reflex_components_ui___test_base____base_test_state", ["kind_rx_state_", "color_rx_state_"])
     return(
         jsx("button",{...mergeSlotProps(rest, ({ className:sx_a860bb1ca1_c + " " + (sx_a860bb1ca1_0[reflex___state____state__tests___units___reflex_components_ui___test_base____base_test_state.kind_rx_state_] ?? sx_a860bb1ca1_0d), style:({ "--v0": (reflex___state____state__tests___units___reflex_components_ui___test_base____base_test_state.color_rx_state_) ?? "initial" }) }))},children)
     )
 });
-Button_button_f1bbe1600e526de2c75f843fcd30a1d1.displayName = "Button";
-return Button_button_f1bbe1600e526de2c75f843fcd30a1d1;
+Button_button_16aebb6dc2507b2d9dbd113f4fe86da0.displayName = "Button";
+return Button_button_16aebb6dc2507b2d9dbd113f4fe86da0;
 })();
 """
 
 # The module of an rx.memo component, which is named after where it is defined.
 RX_MEMO_MODULE = """
 import * as stylex from "@stylexjs/stylex"
-import "$/reflex-ui/colors/ruby.stylex.js"
+import "$/reflex-ui/colors/ruby/9.stylex.js"
 import {Fragment,createElement as jsx,memo,useEffect} from "react"
 
 
