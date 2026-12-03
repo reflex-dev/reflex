@@ -15,7 +15,12 @@ from reflex_base.plugins.embed import get_embed_plugin
 from reflex.compiler import templates
 from reflex.utils import net, path_ops
 from reflex.utils.path_ops import write_file
-from reflex.utils.prerequisites import get_project_hash, get_web_dir
+from reflex.utils.prerequisites import (
+    WEB_TEMPLATE_HASH_KEY,
+    get_project_hash,
+    get_web_dir,
+    get_web_template_hash,
+)
 from reflex.utils.registry import get_npm_registry
 
 logger = logging.getLogger(__name__)
@@ -609,6 +614,14 @@ def update_package_json_overrides() -> bool:
         return False
 
     overrides = package_json.get("overrides") or {}
+    if not isinstance(overrides, dict):
+        # A hand-edited value; leave it for the package manager to report.
+        logger.warning(
+            f"Expected overrides in {package_json_path} to be a JSON object, "
+            f"got {type(overrides).__name__}; not applying framework overrides "
+            f"{sorted(constants.PackageJson.OVERRIDES)}."
+        )
+        return False
     if all(
         overrides.get(name) == version
         for name, version in constants.PackageJson.OVERRIDES.items()
@@ -708,6 +721,7 @@ def init_reflex_json(project_hash: int | None):
     # Write the hash and version to the reflex json file.
     reflex_json = {
         "version": constants.Reflex.VERSION,
+        WEB_TEMPLATE_HASH_KEY: get_web_template_hash(),
         "project_hash": project_hash,
     }
     path_ops.update_json_file(get_web_dir() / constants.Reflex.JSON, reflex_json)
