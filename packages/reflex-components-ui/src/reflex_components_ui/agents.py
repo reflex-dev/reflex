@@ -83,11 +83,13 @@ def _files(directory: Path) -> dict[str, bytes]:
     """
     if not directory.is_dir():
         return {}
-    return {
-        path.relative_to(directory).as_posix(): path.read_bytes()
-        for path in sorted(directory.rglob("*"))
+    # Sorted by the posix path, which Windows does not compare case-sensitively.
+    files = {
+        path.relative_to(directory).as_posix(): path
+        for path in directory.rglob("*")
         if path.is_file()
     }
+    return {name: files[name].read_bytes() for name in sorted(files)}
 
 
 def _holds_skill(dest: Path) -> bool:
