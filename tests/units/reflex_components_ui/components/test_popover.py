@@ -166,7 +166,7 @@ def test_popover_has_four_sides():
             lambda: rx.ui.popover.trigger("Open"),
             (
                 "rx.ui.popover.trigger: it is rendered as its child, so it needs exactly "
-                "one child that is an element, such as a button."
+                "one child that is an element."
             ),
         ),
         (

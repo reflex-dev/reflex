@@ -102,20 +102,18 @@ class ContextMenuContent(MenuContent):
     }
 
     size: Var[Responsive[LiteralSizeType]] = field(
-        doc='Dropdown Menu Content size "1" - "2"'
+        doc='The size of the menu: "1" - "2"'
     )
 
     variant: Var[LiteralVariantType] = field(
-        doc='Variant of Dropdown Menu Content: "solid" | "soft"'
+        doc='The variant of the menu: "solid" | "soft"'
     )
 
     color_scheme: Var[LiteralAccentColor] = field(
-        doc="Override theme color for Dropdown Menu Content"
+        doc="Override theme color for the menu"
     )
 
-    high_contrast: Var[bool] = field(
-        doc="Renders the Dropdown Menu Content in higher contrast"
-    )
+    high_contrast: Var[bool] = field(doc="Renders the menu in higher contrast")
 
     as_child: Var[bool] = field(
         doc="Change the default rendered element for the one passed as a child, merging their props and behavior. Defaults to False."
@@ -392,7 +390,7 @@ class ContextMenuRadioItem(HighLevelRadioGroup):
     """The component that contains context menu radio items."""
 
     color_scheme: Var[LiteralAccentColor] = field(
-        doc="Override theme color for Dropdown Menu Content"
+        doc="Override theme color for the menu"
     )
 
     as_child: Var[bool] = field(
@@ -406,7 +404,7 @@ class ContextMenuRadioItem(HighLevelRadioGroup):
     )
 
     on_select: EventHandler[no_args_event_spec] = field(
-        doc="Event handler called when the user selects an item (via mouse or keyboard). Calling event.preventDefault in this handler will prevent the context menu from closing when selecting that item."
+        doc="Fired when the user selects the item, with the mouse or the keyboard."
     )
 
     text_value: Var[str] = field(

@@ -12,7 +12,7 @@ import { themePropDefs } from "@radix-ui/themes/props";
 
 import { render as renderCssProps } from "./css-props.js";
 import { radixTokens } from "./radix-tokens.js";
-import { render as renderUISDKParts } from "./ui-sdk-parts.js";
+import { sdkParts } from "./ui-sdk-parts.js";
 
 const require = createRequire(import.meta.url);
 
@@ -67,7 +67,7 @@ export const GENERATED = [
   },
   {
     path: "src/reflex_components_ui/_ui_sdk_parts.py",
-    render: renderUISDKParts,
+    render: sdkParts,
   },
   ...radixThemes(),
 ];

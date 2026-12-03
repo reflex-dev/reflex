@@ -44,7 +44,7 @@ LiteralType = Literal[
 
 
 class Text(UIComponent, elements.Span, MarkdownComponentMap):
-    """A foundational text primitive based on the <span> element."""
+    """A foundational text primitive: a ``p``, or the element ``as_`` names."""
 
     # Layout and type, which every look has.
     _look_free: ClassVar[bool] = True
@@ -96,7 +96,7 @@ class Text(UIComponent, elements.Span, MarkdownComponentMap):
 
 
 class Span(Text):
-    """A variant of text rendering as <span> element."""
+    """A variant of text rendering as a ``span`` element."""
 
     as_: Var[LiteralType] = Var.create("span")
 

@@ -798,6 +798,10 @@ class Component(BaseComponent, ABC):
     # props to change the name of
     _rename_props: ClassVar[dict[str, str]] = {}
 
+    # As an app wrap, the (priority, tag) of another wrap it stands in for:
+    # where the app has that one, this one is left out.
+    _app_wrap_yields_to: ClassVar[tuple[int, str] | None] = None
+
     # The prop that carries a ref to the rendered DOM element for components
     # whose root does not accept ``ref`` directly (e.g. ``DebounceInput``, a
     # class component that exposes the real ``<input>`` through ``input_ref``).

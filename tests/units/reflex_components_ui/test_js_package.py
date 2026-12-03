@@ -5,7 +5,8 @@ from pathlib import Path
 
 from reflex_base import constants
 from reflex_components_radix.plugin import RADIX_THEMES_PACKAGE
-from reflex_components_ui.constants import STYLEX_VERSION
+from reflex_components_ui._ui_sdk_parts import UI_SDK_DOCS_VERSION
+from reflex_components_ui.constants import STYLEX_VERSION, UI_SDK_VERSION
 
 JS_PACKAGE = Path(__file__).parents[3] / "packages/reflex-components-ui/js"
 
@@ -69,3 +70,17 @@ def test_vite_is_the_version_reflex_installs():
     lock = json.loads((JS_PACKAGE / "package-lock.json").read_text())
     assert manifest["devDependencies"]["vite"] == version
     assert lock["packages"]["node_modules/vite"]["version"] == version
+
+
+def test_ui_sdk_is_the_version_the_components_render():
+    """The data attributes of the agent docs come from the UI SDK an app gets."""
+    manifest = json.loads((JS_PACKAGE / "package.json").read_text())
+    lock = json.loads((JS_PACKAGE / "package-lock.json").read_text())
+    names = ("@ui-sdk/core", "@ui-sdk/react")
+    assert {name: manifest["devDependencies"][name] for name in names} == dict.fromkeys(
+        names, UI_SDK_VERSION
+    )
+    assert {
+        name: lock["packages"][f"node_modules/{name}"]["version"] for name in names
+    } == dict.fromkeys(names, UI_SDK_VERSION)
+    assert UI_SDK_DOCS_VERSION == UI_SDK_VERSION

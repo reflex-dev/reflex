@@ -11,7 +11,7 @@ import reflex as rx
 
 # Data List
 
-`rx.ui.data_list` takes the props of `rx.data_list` and renders a description list of labels and values whose styles are compiled at build time. The **rx** tab documents the props in depth; [rx.ui](/rx-ui/overview/) covers installing the package.
+`rx.ui.data_list` takes the props of `rx.data_list` and renders a description list of labels and values whose styles are compiled at build time. The [API reference](#api-reference) below lists the props of each part, its events with what their handlers receive, and the element it renders; [rx.ui](/rx-ui/overview/) covers installing the package.
 
 ## Basic Example
 

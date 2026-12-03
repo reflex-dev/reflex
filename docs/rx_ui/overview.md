@@ -140,3 +140,7 @@ rx.el.ul(
   what each kind of dynamic value costs.
 - [Theming and Tokens](/rx-ui/theming/): the theme of the app, nested themes
   and the design tokens.
+- [Agents](/rx-ui/agents/): let an agent in the browser read and drive the
+  components through UI SDK's agent bridge.
+- [Built for Agents](/rx-ui/agent-docs/): the docs and the skill that rx.ui ships
+  for coding agents, and the command that installs the skill.

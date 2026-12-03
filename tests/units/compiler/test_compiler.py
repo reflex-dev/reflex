@@ -3597,3 +3597,47 @@ def test_refs_imported_from_state_and_refs_compile_as_one_import(
         REACT_JSX_MEMO,
         'import {refs,useRegisteredRef} from "$/utils/refs"',
     ]
+
+
+class _StandIn(rx.Fragment):
+    """An app wrap that stands in for the wrap at (7, "Fragment")."""
+
+    _app_wrap_yields_to = (7, "Fragment")
+
+
+@pytest.mark.usefixtures("clean_registration_context")
+def test_app_wrap_gives_way_to_the_wrap_it_stands_in_for(mocker: MockerFixture):
+    """A wrap is left out where the app has the wrap it stands in for, and kept otherwise."""
+    mocker.patch(
+        "reflex_base.config._get_config", return_value=rx.Config(app_name="testing")
+    )
+    app = rx.App(enable_state=False)
+    stand_in = _StandIn.create()
+    page = rx.el.div(
+        Var("", _var_data=VarData(app_wraps=[(6, stand_in)])),
+    )
+
+    def chain(page: Component) -> list[type]:
+        """Compile the root of the app and list the wraps that matter here.
+
+        Args:
+            page: The page whose wraps the app takes.
+
+        Returns:
+            The class of the stand-in and of each plain fragment the root
+            chains, outermost first.
+        """
+        node: Component | None = app._app_root(
+            compiler._resolve_app_wrap_components(app, collect_subtree_app_wraps(page))
+        )
+        found = []
+        while node is not None:
+            found.append(type(node))
+            node = node.children[-1] if node.children else None  # pyright: ignore[reportAssignmentType]
+        return [kind for kind in found if kind in (_StandIn, rx.Fragment)]
+
+    assert chain(page) == [_StandIn]
+    placed = rx.el.div(
+        page, Var("", _var_data=VarData(app_wraps=[(7, rx.Fragment.create())]))
+    )
+    assert chain(placed) == [rx.Fragment]

@@ -33,7 +33,7 @@ from reflex_components_core.base.fragment import Fragment
 from reflex_components_core.core.cond import Cond
 from reflex_components_core.core.foreach import Foreach
 
-from reflex_components_ui._ui_sdk_parts import SLOTS
+from reflex_components_ui._ui_sdk_parts import SDK_PARTS
 from reflex_components_ui.constants import UI_SDK_REACT, WEB_DIR
 from reflex_components_ui.event import value_only
 from reflex_components_ui.plugin import UIPlugin
@@ -741,9 +741,9 @@ class UIComponent(Component):
         fields = cls.get_fields()
         library = fields["library"].default_value()
         if library is not None and library.startswith(UI_SDK_REACT):
-            slot = SLOTS.get(fields["tag"].default_value())
-            if slot is not None:
-                return slot
+            part = SDK_PARTS.get(fields["tag"].default_value())
+            if part is not None and part[0] is not None:
+                return part[0]
         name = _public_names().get(cls)
         if name is None:
             return None

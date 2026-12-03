@@ -255,7 +255,7 @@ class DatePickerRoot(CalendarOptions):
             else ``name``.
         """
         mode = literal(self.mode)
-        if mode is None or mode == "single":
+        if not isinstance(mode, Var) and mode != "range":
             return [self.name]
         return [
             self.name if end is None else end
@@ -374,7 +374,7 @@ class DatePickerHint(TemplatePart, DatePickerPart):
 
     styles: ClassVar[ComponentStyles] = DATE_PICKER_HINT
 
-    _signature: ClassVar[str] = "((state) => ({body}))"
+    _signature: ClassVar[str] = "((rx_tpl_state) => ({body}))"
 
     _arguments: ClassVar[tuple[tuple[str, Any], ...]] = (
         ("state", DatePickerHintState),
