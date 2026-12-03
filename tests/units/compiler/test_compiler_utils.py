@@ -889,11 +889,11 @@ def test_memo_root_declares_the_custom_code_of_components_in_its_props() -> None
             return ["const coded = 1;"]
 
     class Holder(Div):
-        slot: rx.Var[rx.Component]
+        inner: rx.Var[rx.Component]
 
     with RegistrationContext.ensure_context().fork():
         _, definition = create_passthrough_component_memo(
-            Holder.create(Div.create("child"), slot=Coded.create())
+            Holder.create(Div.create("child"), inner=Coded.create())
         )
         compiled, _ = utils.compile_experimental_component_memo(definition)
     assert compiled["custom_code"] == {"const coded = 1;": None}

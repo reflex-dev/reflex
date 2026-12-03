@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from reflex_base.utils.imports import ImportVar
+from reflex_components_ui import tokens
 from reflex_components_ui.plugin import UIPlugin
 from reflex_components_ui.style import StyleError
 
@@ -197,3 +198,48 @@ def test_dialog_refuses_what_it_cannot_render(
     with pytest.raises(StyleError) as error:
         create()
     assert str(error.value) == message
+
+
+@pytest.mark.parametrize("namespace", ["dialog", "alert_dialog"])
+def test_dialog_description_takes_the_props_of_text(
+    ui_plugin: UIPlugin,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+    namespace: str,
+):
+    """A description is text, as in Radix Themes: it takes the props of rx.ui.text.
+
+    Args:
+        ui_plugin: The plugin that compiles rx.ui styles.
+        declared_styles: Collects the style each rx.ui element declares.
+        namespace: The dialog the description is part of.
+    """
+    props: dict[str, Any] = {
+        "size": "2",
+        "weight": "medium",
+        "color_scheme": "gray",
+        "high_contrast": True,
+    }
+    description = getattr(rx.ui, namespace).description("Text", **props)
+    assert declared_styles(description) == declared_styles(rx.ui.text("Text", **props))
+
+
+@pytest.mark.parametrize("namespace", ["dialog", "alert_dialog"])
+def test_dialog_title_takes_the_props_of_a_heading(
+    ui_plugin: UIPlugin,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+    namespace: str,
+):
+    """A title is a heading, as in Radix Themes, with the room below it a title has.
+
+    Args:
+        ui_plugin: The plugin that compiles rx.ui styles.
+        declared_styles: Collects the style each rx.ui element declares.
+        namespace: The dialog the title is part of.
+    """
+    props: dict[str, Any] = {"size": "3", "weight": "medium", "align": "center"}
+    title = getattr(rx.ui, namespace).title("Title", **props)
+    [heading] = declared_styles(rx.ui.heading("Title", trim="start", **props))
+    margin_bottom = heading["marginBottom"]
+    assert declared_styles(title) == [
+        {**heading, "marginBottom": {**margin_bottom, "default": tokens.space[3]}}
+    ]

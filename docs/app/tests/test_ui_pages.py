@@ -160,9 +160,11 @@ def test_every_rx_ui_component_has_a_page():
     }
     assert set(UI_ALIASES.values()) <= documented
     # Not components: the theme of the plugin and the design tokens, which the
-    # theming guide documents.
+    # theming guide documents, and the color helpers, which the color picker's
+    # page documents.
     assert set(reflex_components_ui.__all__) - documented - set(UI_ALIASES) == {
         "Theme",
+        "color",
         "tokens",
     }
 

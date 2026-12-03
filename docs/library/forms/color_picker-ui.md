@@ -46,7 +46,16 @@ def ui_color_picker_example():
             value=UIColorPickerState.color,
             on_value_change=UIColorPickerState.set_color,
             on_value_commit=UIColorPickerState.save,
-            presets=["#ef4444", "#f97316", "#eab308", "#22c55e", "#0ea5e9", "#6366f1", "#a855f7", "#ec4899"],
+            presets=[
+                "#ef4444",
+                "#f97316",
+                "#eab308",
+                "#22c55e",
+                "#0ea5e9",
+                "#6366f1",
+                "#a855f7",
+                "#ec4899",
+            ],
             aria_label="Brand color",
         ),
         rx.ui.text("Saved: ", UIColorPickerState.saved),
@@ -136,7 +145,12 @@ rx.ui.color_picker.root(
 rx.ui.flex(
     rx.ui.color_picker(default_value="#22c55e", size="1", aria_label="Small"),
     rx.ui.color_picker(
-        default_value="#a855f7", size="3", variant="soft", color_scheme="purple", radius="full", aria_label="Large"
+        default_value="#a855f7",
+        size="3",
+        variant="soft",
+        color_scheme="purple",
+        radius="full",
+        aria_label="Large",
     ),
     spacing="5",
     wrap="wrap",
@@ -178,7 +192,9 @@ class UIColorPickerFormState(rx.State):
 def ui_color_picker_form_example():
     return rx.ui.form.root(
         rx.ui.flex(
-            rx.ui.color_picker(name="brand", default_value="#f97316", aria_label="Brand color"),
+            rx.ui.color_picker(
+                name="brand", default_value="#f97316", aria_label="Brand color"
+            ),
             rx.ui.button("Submit", type="submit"),
             rx.ui.text(UIColorPickerFormState.data.to_string()),
             direction="column",
@@ -219,15 +235,23 @@ def ui_color_data_example():
         rx.ui.data_list.root(
             rx.ui.data_list.item(
                 rx.ui.data_list.label("OKLCH"),
-                rx.ui.data_list.value(rx.ui.color.format(UIColorDataState.color, "oklch", precision=3)),
+                rx.ui.data_list.value(
+                    rx.ui.color.format(UIColorDataState.color, "oklch", precision=3)
+                ),
             ),
             rx.ui.data_list.item(
                 rx.ui.data_list.label("Contrast on white"),
-                rx.ui.data_list.value(rx.ui.color.contrast_ratio(UIColorDataState.color, "white").to_string()),
+                rx.ui.data_list.value(
+                    rx.ui.color.contrast_ratio(
+                        UIColorDataState.color, "white"
+                    ).to_string()
+                ),
             ),
             rx.ui.data_list.item(
                 rx.ui.data_list.label("Tint"),
-                rx.ui.data_list.value(rx.ui.color.mix(UIColorDataState.color, "white", 0.5, to="hex")),
+                rx.ui.data_list.value(
+                    rx.ui.color.mix(UIColorDataState.color, "white", 0.5, to="hex")
+                ),
             ),
         ),
         spacing="5",

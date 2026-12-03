@@ -116,8 +116,12 @@ rx.ui.toggle_group.root(
 rx.ui.flex(
     rx.ui.toggle("Soft", default_pressed=True, size="1"),
     rx.ui.toggle("Surface", default_pressed=True, variant="surface"),
-    rx.ui.toggle("Outline", default_pressed=True, variant="outline", color_scheme="green"),
-    rx.ui.toggle("Ghost", default_pressed=True, variant="ghost", size="3", radius="full"),
+    rx.ui.toggle(
+        "Outline", default_pressed=True, variant="outline", color_scheme="green"
+    ),
+    rx.ui.toggle(
+        "Ghost", default_pressed=True, variant="ghost", size="3", radius="full"
+    ),
     spacing="3",
     align="center",
 )

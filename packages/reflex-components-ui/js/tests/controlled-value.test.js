@@ -37,7 +37,8 @@ function bind(value) {
       createElement(ReflexUIControlled, {
         rxAs: Field,
         value,
-        onValueChange: (/** @type {unknown[]} */ ...args) => reported.push(args),
+        onValueChange: (/** @type {unknown[]} */ ...args) =>
+          reported.push(args),
         name: "code",
       }),
     );

@@ -69,7 +69,9 @@ rx.ui.flex(
 rx.ui.flex(
     rx.ui.rating(default_value=2, size="1", aria_label="Small"),
     rx.ui.rating(default_value=3, color_scheme="amber", aria_label="Amber"),
-    rx.ui.rating(default_value=7, max=10, size="3", high_contrast=True, aria_label="Ten"),
+    rx.ui.rating(
+        default_value=7, max=10, size="3", high_contrast=True, aria_label="Ten"
+    ),
     direction="column",
     spacing="3",
 )

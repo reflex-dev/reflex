@@ -69,7 +69,10 @@ A trigger menu inside the root suggests tokens as people type a character such a
 ```python demo
 rx.ui.token_input.root(
     rx.ui.token_input.editor(
-        placeholder="Describe the change", size="3", variant="soft", color_scheme="violet"
+        placeholder="Describe the change",
+        size="3",
+        variant="soft",
+        color_scheme="violet",
     ),
     rx.ui.token_input.token(
         rx.ui.token_input.token_type(),

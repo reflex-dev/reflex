@@ -161,6 +161,14 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - style, `position`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `max-height`: The panel of rx.ui.alert_dialog is the dialog itself, in the top layer: fixed, centred by its margins in the room the overlay of Radix Themes leaves around it, and no taller than that room, so a tall panel scrolls inside itself. The panel of rx.alert_dialog sits in an overlay that scrolls. The panel is drawn on the same pixels.
 - style, `height`: A panel of rx.ui.alert_dialog taller than the room the overlay of Radix Themes leaves around it is no taller than that room, and scrolls what it holds. rx.alert_dialog grows the panel and scrolls the overlay around it.
 
+### alert_dialog.description
+
+- prop `size`, `weight`, `align`, `trim`, `color_scheme`, `high_contrast`: rx.alert_dialog.description declares none of the props of text, so it passes them on as CSS keys, which the browser ignores. rx.ui.alert_dialog.description is text as in Radix Themes and takes them.
+
+### alert_dialog.title
+
+- prop `size`, `weight`, `align`, `trim`, `color_scheme`, `high_contrast`: rx.alert_dialog.title declares none of the props of a heading, so it passes them on as CSS keys, which the browser ignores. rx.ui.alert_dialog.title is a heading as in Radix Themes and takes them.
+
 ### avatar
 
 - behaviour, `rx`, "the fallback is in the server render": rx.avatar renders its fallback and its image once JavaScript has run: the server sends an empty placeholder. rx.ui.avatar sends its fallback, so the page shows the avatar before it is hydrated.
@@ -202,6 +210,10 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - a11y, *: A checked item of rx.checkbox_group holds its check as an image without a name. An item of rx.ui.checkbox_group is one native input: its check is drawn by its styles and is nothing to the accessibility tree.
 - style, `background-color`, `vertical-align`, `overflow-x`, `overflow-y`: The check of rx.checkbox_group is an icon, an svg element drawn in its color. The check of rx.ui.checkbox_group is drawn by the checkbox itself: a box of the size and the color of the icon, cut to its shape by a mask. It paints the same.
 
+### color_mode
+
+- a11y, *: rx.color_mode.button is an icon button without a name, which a screen reader announces as "button". rx.ui.color_mode.button names itself "Toggle color mode", or "Choose color mode" when it opens the menu of modes, and takes aria_label to name it otherwise.
+
 ### color_mode.button
 
 - prop `focusable_when_disabled`, `pending_announcement`: UI SDK's button adds them: focusable_when_disabled keeps a disabled button in the order of Tab with aria-disabled, so it can hold the focus and host a tooltip that says why, and pending_announcement is what a screen reader hears while a handler that returns a Promise runs. rx.button has neither.
@@ -233,6 +245,14 @@ counterpart, kept in sync with the parity checks of `rx.ui`:
 - style, `pointer-events`: While it is open rx.dialog takes the pointer off the rest of the page with a style on the body. rx.ui.dialog makes the page behind it inert instead, which takes the pointer, the keyboard and assistive technology off it without a style.
 - style, `position`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `max-height`: The panel of rx.ui.dialog is the dialog itself, in the top layer: fixed, centred by its margins in the room the overlay of Radix Themes leaves around it, and no taller than that room, so a tall panel scrolls inside itself. The panel of rx.dialog sits in an overlay that scrolls. The panel is drawn on the same pixels.
 - style, `height`: A panel of rx.ui.dialog taller than the room the overlay of Radix Themes leaves around it is no taller than that room, and scrolls what it holds. rx.dialog grows the panel and scrolls the overlay around it.
+
+### dialog.description
+
+- prop `size`, `weight`, `align`, `trim`, `color_scheme`, `high_contrast`: rx.dialog.description declares none of the props of text, so it passes them on as CSS keys, which the browser ignores. rx.ui.dialog.description is text as in Radix Themes and takes them.
+
+### dialog.title
+
+- prop `size`, `weight`, `align`, `trim`, `color_scheme`, `high_contrast`: rx.dialog.title declares none of the props of a heading, so it passes them on as CSS keys, which the browser ignores. rx.ui.dialog.title is a heading as in Radix Themes and takes them.
 
 ### drawer
 

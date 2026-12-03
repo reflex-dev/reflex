@@ -46,7 +46,9 @@ def ui_file_input_example():
             on_reject=UIFileInputState.set_rejected,
         ),
         rx.foreach(UIFileInputState.files, rx.ui.text),
-        rx.foreach(UIFileInputState.rejected, lambda text: rx.ui.text(text, color_scheme="red")),
+        rx.foreach(
+            UIFileInputState.rejected, lambda text: rx.ui.text(text, color_scheme="red")
+        ),
         direction="column",
         spacing="3",
         style={"width": "100%"},
@@ -65,7 +67,9 @@ class UIFileUploadState(rx.State):
 
     @rx.event
     async def upload(self, files: list[rx.UploadFile]):
-        self.uploaded = [f"{file.name}: {len(await file.read())} bytes" for file in files]
+        self.uploaded = [
+            f"{file.name}: {len(await file.read())} bytes" for file in files
+        ]
 
 
 def ui_file_upload_example():
@@ -73,7 +77,9 @@ def ui_file_upload_example():
         rx.ui.file_input(multiple=True, upload_id="ui_file_input"),
         rx.ui.button(
             "Upload",
-            on_click=UIFileUploadState.upload(rx.upload_files(upload_id="ui_file_input")),
+            on_click=UIFileUploadState.upload(
+                rx.upload_files(upload_id="ui_file_input")
+            ),
         ),
         rx.foreach(UIFileUploadState.uploaded, rx.ui.text),
         direction="column",
