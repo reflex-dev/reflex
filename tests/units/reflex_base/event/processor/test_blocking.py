@@ -525,11 +525,21 @@ async def test_awaiting_event_is_not_reported(
     assert "the event loop" not in caplog_blocking.text
 
 
-async def test_garbage_collection_is_not_reported(
-    caplog_blocking: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+async def test_garbage_collection_on_the_loop_thread_stops_the_clock(  # noqa: RUF029
+    monkeypatch: pytest.MonkeyPatch,
 ):
-    """Do not blame the task that a slow garbage collection interrupts."""
-    probe_pending = _track_pending_probe(asyncio.get_running_loop(), monkeypatch)
+    """Leave a slow collection out of the blocking of the task it interrupts.
+
+    The clock is driven by hand rather than raced against the monitor thread: a
+    runner that is slow to wake the loop thread after a probe would otherwise
+    count that delay as blocking.
+    """
+    now = 10.0
+    monkeypatch.setattr(blocking, "time", SimpleNamespace(perf_counter=lambda: now))
+    monitor = EventLoopBlockingMonitor(
+        asyncio.get_running_loop(), threshold=0.04, event_handlers={}
+    )
+    readings = []
 
     class _SlowGarbage:
         """A reference cycle whose finalizer holds up the collection."""
@@ -538,19 +548,28 @@ async def test_garbage_collection_is_not_reported(
             self.cycle = self
 
         def __del__(self) -> None:
-            time.sleep(_BLOCK_SECONDS)
+            nonlocal now
+            readings.append(monitor._clock())
+            now += 5.0
+            readings.append(monitor._clock())
 
-    async def collecting_handler():  # noqa: RUF029
-        """Hold the loop in a garbage collection once a probe waits for it."""
+    collecting = gc.isenabled()
+    gc.disable()
+    gc.callbacks.append(monitor._time_collection)
+    try:
+        readings.append(monitor._clock())
         _SlowGarbage()
-        assert probe_pending.wait(timeout=1)
+        now += 1.0
         gc.collect()
+        readings.append(monitor._clock())
+        now += 1.0
+        readings.append(monitor._clock())
+    finally:
+        gc.callbacks.remove(monitor._time_collection)
+        if collecting:
+            gc.enable()
 
-    await _run_monitored(
-        collecting_handler, f"{EVENT_TASK_PREFIX}state.collecting|token|txid"
-    )
-
-    assert caplog_blocking.messages == []
+    assert readings == [10.0, 11.0, 11.0, 11.0, 12.0]
 
 
 async def test_blocking_during_another_threads_collection_is_reported(
