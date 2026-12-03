@@ -1,14 +1,17 @@
 import copy
 import hashlib
+import importlib
 import io
 import itertools
 import logging
 import os
 import pickle
 import shutil
+import sys
 import threading
 from collections.abc import Callable, Generator
 from pathlib import Path
+from types import ModuleType
 from typing import cast
 
 import pytest
@@ -86,6 +89,87 @@ def test_shared_asset(mock_asset_path: Path) -> None:
 
     # Nothing is done to assets when file does not exist.
     assert not Path(mock_asset_path / "assets" / "external").exists()
+
+
+@pytest.fixture
+def asset_caller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Generator[ModuleType, None, None]:
+    """Import a module of another package that calls `rx.asset` itself.
+
+    Args:
+        tmp_path: A temporary directory provided by pytest.
+        monkeypatch: A pytest fixture for patching.
+
+    Yields:
+        The module `asset_pkg.caller`, next to which `nested/script.js` lies.
+    """
+    package = tmp_path / "asset_pkg"
+    (package / "nested").mkdir(parents=True)
+    (package / "__init__.py").touch()
+    (package / "nested" / "script.js").write_text("nested")
+    (package / "caller.py").write_text(
+        "import reflex as rx\n"
+        "\n"
+        "def own_asset(path):\n"
+        "    return rx.asset(path, shared=True)\n"
+        "\n"
+        "def helper_asset(path):\n"
+        "    return rx.asset(path, shared=True, _stack_level=2)\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    yield importlib.import_module("asset_pkg.caller")
+    sys.modules.pop("asset_pkg.caller", None)
+    sys.modules.pop("asset_pkg", None)
+
+
+def test_shared_asset_in_subdirectory(
+    tmp_path: Path, mock_asset_path: Path, asset_caller: ModuleType
+) -> None:
+    """A shared asset in a subdirectory of its module keeps that directory.
+
+    Args:
+        tmp_path: A temporary directory provided by pytest.
+        mock_asset_path: The mock current working directory.
+        asset_caller: The module that calls `rx.asset`.
+    """
+    source_file = tmp_path / "asset_pkg" / "nested" / "script.js"
+
+    asset = asset_caller.own_asset("nested/script.js")
+
+    assert asset == (
+        f"/external/asset_pkg/caller/nested/script.js?v={_asset_hash(source_file)}"
+    )
+    dst_file = (
+        mock_asset_path
+        / constants.Dirs.APP_ASSETS
+        / constants.Dirs.EXTERNAL_APP_ASSETS
+        / "asset_pkg"
+        / "caller"
+        / "nested"
+        / "script.js"
+    )
+    assert dst_file.is_symlink()
+    assert dst_file.resolve() == source_file.resolve()
+
+
+def test_shared_asset_stack_level_names_the_helpers_caller(
+    mock_asset_path: Path, asset_caller: ModuleType
+) -> None:
+    """With `_stack_level=2` the asset belongs to the module calling the helper.
+
+    Args:
+        mock_asset_path: The mock current working directory.
+        asset_caller: The module whose helper calls `rx.asset`.
+    """
+    source_file = Path(__file__).parent / "custom_script.js"
+
+    asset = asset_caller.helper_asset("custom_script.js")
+
+    assert (
+        asset == f"/external/test_assets/custom_script.js?v={_asset_hash(source_file)}"
+    )
+    assert _shared_dst_file(mock_asset_path).resolve() == source_file.resolve()
 
 
 # Captured before any patching so the simulated competitor below can write
