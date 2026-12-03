@@ -194,10 +194,7 @@ def test_module():
 
 
 def test_app_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """A module of the app is linked as SDKComponent.local links one, and read by its exports.
-
-    The two name the same module the same way: one mechanism.
-    """
+    """A module of the app is linked with the modules beside it, and read by its exports."""
     package = tmp_path / "dj"
     (package / "js" / "lib").mkdir(parents=True)
     (package / "js" / "knob.js").write_text(
@@ -208,9 +205,7 @@ def test_app_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         "export const decibels = (value) => `${value} dB`;\n"
     )
     (package / "components.py").write_text(
-        "import reflex as rx\n\n"
-        "KNOB = rx.ui.js.module('js/knob.js')\n"
-        "LOCAL = rx.ui.SDKComponent.local('js/knob.js')\n"
+        "import reflex as rx\n\nKNOB = rx.ui.js.module('js/knob.js')\n"
     )
     app = tmp_path / "app"
     app.mkdir()
@@ -225,7 +220,6 @@ def test_app_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     specifier = "$/public/external/dj/components/js/knob.js"
     assert js.Module(specifier) == loaded.KNOB
-    assert specifier == loaded.LOCAL
     assert js.imports_of(loaded.KNOB.gain_text) == {specifier: ["gainText"]}
     linked = app / "assets" / "external" / "dj" / "components"
     assert sorted(

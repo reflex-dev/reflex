@@ -94,7 +94,7 @@ def LooksApp(look: str, own: bool = False):
     class MuteButton(rx.ui.SDKComponent):
         """A primitive of the app's own, wrapped."""
 
-        library = rx.ui.SDKComponent.local("js/mute_button.jsx")
+        library = rx.ui.js.module("js/mute_button.jsx").specifier
         tag = "MuteButton"
 
         muted: rx.Var[bool]
@@ -552,7 +552,7 @@ def test_a_design_of_the_apps_own_reaches_what_is_shown_over_the_page(
 def test_a_primitive_of_the_apps_own_is_wrapped_from_its_module(
     own_theme_app: AppHarness, page: Page
 ):
-    """SDKComponent.local links the module and what it imports: the primitive renders, takes its style table and hands each change to state with its details."""
+    """rx.ui.js.module links the module and what it imports: the primitive renders, takes its style table and hands each change to state with its details."""
     assert own_theme_app.frontend_url is not None
     page.goto(own_theme_app.frontend_url)
     expect(page.locator("#ready")).to_have_text("ready")

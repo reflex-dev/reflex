@@ -1,9 +1,11 @@
 """Tests for reflex_components_ui.primitive and reflex_components_ui.primitives."""
 
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
+from reflex_base.config import get_config
 from reflex_base.utils.imports import ImportVar
 from reflex_components_ui import js
 from reflex_components_ui._ui_sdk_primitives import SDK_PRIMITIVES
@@ -400,3 +402,22 @@ def test_plugin_writes_the_modules(primitive_files: dict[str, Any]):
         'const parts = /* @__PURE__ */ createParts(toggle, { root: "button" });\n'
         "export const ToggleRoot = parts.Root;\n"
     )
+
+
+@pytest.mark.parametrize("look", ["radix", "ui-sdk", "none"])
+def test_parts_keep_their_styles_under_every_look(
+    monkeypatch: pytest.MonkeyPatch,
+    declared_styles: Callable[[Any], list[dict[str, Any]]],
+    primitive_files: dict[str, Any],
+    look: Literal["radix", "ui-sdk", "none"],
+):
+    """A part has no look of Radix's to lose: the styles it is given are the app's, under any look."""
+    monkeypatch.setattr(
+        get_config(), "plugins", [UIPlugin(theme=rx.ui.Theme(look=look))]
+    )
+    knob = rx.ui.primitives.slider.create_parts(root="div", thumb="div")
+    assert declared_styles(
+        knob.thumb(width="100%", background_color={"[data-dragging]": "red"})
+    ) == [
+        {"width": "100%", "backgroundColor": {"[data-dragging]": "red"}},
+    ]

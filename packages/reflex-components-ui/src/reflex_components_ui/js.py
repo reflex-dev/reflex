@@ -20,15 +20,15 @@ import dataclasses
 import inspect
 import itertools
 import json
+import sys
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 from reflex_base.utils.format import format_library_name, to_camel_case
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import Var, VarData
-
-from reflex_components_ui._local import link
 
 
 class JSError(TypeError):
@@ -773,13 +773,66 @@ def imports_of(expr: Var) -> dict[str, list[str]]:
 FILES: dict[str, Callable[[], str]] = {}
 
 
+# What a module of an app's own may import beside it.
+MODULE_FILES = frozenset((
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".cjs",
+    ".ts",
+    ".tsx",
+    ".mts",
+    ".css",
+    ".json",
+))
+
+
+def _link(path: str, stack_level: int) -> str:
+    """Link a module of the app's own, and every file it may import, into the app.
+
+    The module, and every script, style and JSON file in its directory and
+    the directories under it (but ``node_modules`` and hidden ones), are
+    linked as shared assets, at the same places relative to each other: the
+    module's relative imports resolve.
+
+    Args:
+        path: The module, relative to the python file that names it, such as
+            ``js/knob.jsx``.
+        stack_level: How many frames above this function's caller that file is:
+            1 when the caller is the function the app calls.
+
+    Returns:
+        The path a page or a module imports the module by.
+    """
+    # Reflex runs every app that renders rx.ui, but is no dependency of
+    # this package.
+    from reflex.assets import asset
+
+    caller = Path(sys._getframe(stack_level + 1).f_code.co_filename).parent
+    module = caller / path
+    for file in sorted(module.parent.rglob("*")):
+        parts = file.relative_to(module.parent).parts
+        if (
+            file.suffix in MODULE_FILES
+            and file != module
+            and not any(p == "node_modules" or p.startswith(".") for p in parts)
+        ):
+            asset(
+                file.relative_to(caller).as_posix(),
+                shared=True,
+                _stack_level=stack_level + 2,
+            )
+    return asset(path, shared=True, _stack_level=stack_level + 2).importable_path
+
+
 def module(path: str) -> Module:
     """Use functions of a JavaScript module of the app's own in a primitive.
 
-    The module is linked into the app as `rx.ui.SDKComponent.local` links
-    one: with every script, style and JSON file of its directory, so its
-    relative imports resolve. It imports packages, such as ``@ui-sdk/core``,
-    as any page does.
+    The module is linked into the app with every script, style and JSON file
+    of its directory, so its relative imports resolve. It imports packages,
+    such as ``@ui-sdk/core``, as any page does. A React component it exports
+    is wrapped with its ``specifier`` as the ``library`` of an
+    `rx.ui.SDKComponent`.
 
     Args:
         path: The module, relative to the Python file that calls this, such
@@ -787,9 +840,10 @@ def module(path: str) -> Module:
 
     Returns:
         The module, whose exports a primitive reads:
-        ``rx.ui.js.module("js/knob.js").knob_api``.
+        ``rx.ui.js.module("js/knob.js").knob_api``, and whose ``specifier``
+        a component it exports is imported by.
     """
-    return Module(link(path, stack_level=1))
+    return Module(_link(path, stack_level=1))
 
 
 __all__ = [

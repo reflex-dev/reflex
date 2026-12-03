@@ -177,8 +177,8 @@ events joined to the props it is given: the `className` of the styles of
 new value and the details of the change, and waits for the value to come back
 through `muted` when it is given.
 
-In Python, `rx.ui.SDKComponent.local` names the module, relative to the Python
-file:
+In Python, `rx.ui.js.module` names the module, relative to the Python file,
+and its `specifier` is the wrapper's `library`:
 
 ```python
 # components.py
@@ -194,7 +194,7 @@ import reflex as rx
 class MuteButton(rx.ui.SDKComponent):
     """A button that says whether the sound is muted."""
 
-    library = rx.ui.SDKComponent.local("js/mute_button.jsx")
+    library = rx.ui.js.module("js/mute_button.jsx").specifier
     tag = "MuteButton"
 
     muted: rx.Var[bool]
@@ -215,7 +215,7 @@ class MuteButton(rx.ui.SDKComponent):
 mute_button = MuteButton.create
 ```
 
-`local` links the module into the app, with every script, style and JSON file
+`rx.ui.js.module` links the module into the app, with every script, style and JSON file
 in its directory and the directories under it (`.js`, `.jsx`, `.mjs`, `.cjs`,
 `.ts`, `.tsx`, `.mts`, `.css`, `.json`; not `node_modules` or hidden
 directories), at the same places relative to each other: the module's relative imports, such as `./mute.js`, resolve. Keep what
@@ -228,9 +228,8 @@ is the primitive's name, `mute-button`, and a handler of `on_muted_change`
 takes the details of the change. The [agent bridge](/docs/rx-ui/agents/) acts on
 the methods the primitive lists in its own `agent: { actions: [...] }`.
 
-`rx.ui.js.module` links a module the same way, with the same rules for which
-files ship, for the other use: functions a primitive defined in Python reads,
-such as its `api` (see
-[Functions in JavaScript](/docs/rx-ui/primitives/#functions-in-javascript)).
-`local` names a React component a module exports; `js.module` names its
-functions.
+The same `rx.ui.js.module` names the functions of a module, such as the `api`
+of a primitive defined in Python (see
+[Functions in JavaScript](/docs/rx-ui/primitives/#functions-in-javascript)):
+one way to bring JavaScript of your own into the app, whether it exports a
+component or functions.

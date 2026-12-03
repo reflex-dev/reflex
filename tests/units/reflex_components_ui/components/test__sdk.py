@@ -97,10 +97,10 @@ def test_a_part_an_app_wraps_renders_as_rx_uis_own(ui_plugin: UIPlugin):
     ]
 
 
-def test_a_primitive_of_the_apps_own_is_linked_with_what_it_imports(
+def test_a_component_of_the_apps_own_is_linked_with_what_it_imports(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """local() links the module and every script, style and JSON file beside it, so its relative imports resolve, and names it as a library."""
+    """js.module links the module and every script, style and JSON file beside it, so its relative imports resolve; its specifier is a library."""
     package = tmp_path / "dj"
     for directory in ("lib", "node_modules/left-pad", ".cache"):
         (package / "js" / directory).mkdir(parents=True)
@@ -115,7 +115,7 @@ def test_a_primitive_of_the_apps_own_is_linked_with_what_it_imports(
     ):
         (package / "js" / name).write_text("// a module\n")
     (package / "components.py").write_text(
-        "import reflex as rx\n\nKNOB = rx.ui.SDKComponent.local('js/knob.jsx')\n"
+        "import reflex as rx\n\nKNOB = rx.ui.js.module('js/knob.jsx').specifier\n"
     )
     app = tmp_path / "app"
     app.mkdir()

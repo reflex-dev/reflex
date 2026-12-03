@@ -349,9 +349,9 @@ as an option of a root, or as a field of a definition, such as
 `api=knob_js.knob_api`. Keep Python for a few lines of glue, and put anything
 longer in the module.
 
-It is the same linking as
-[`rx.ui.SDKComponent.local`](/docs/rx-ui/wrapping-ui-sdk/#a-component-of-your-own-in-javascript),
-which names a React component of the module instead of its functions.
+A React component of your own, in such a module, is wrapped the same way,
+with the module's `specifier` as the `library` of an `rx.ui.SDKComponent`: see
+[A Component of Your Own in JavaScript](/docs/rx-ui/wrapping-ui-sdk/#a-component-of-your-own-in-javascript).
 
 ## Everything rx.ui Gives a Part
 

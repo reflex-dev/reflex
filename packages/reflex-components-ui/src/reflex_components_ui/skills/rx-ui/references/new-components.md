@@ -157,8 +157,8 @@ Python file that calls it. Use its exports as values:
 It is linked with every script, style and JSON file of its directory, so its
 relative imports resolve. Import UI SDK from `@ui-sdk/core` in it. No
 `rx.asset`, no `lib_dependencies`. A React component of your own, in such a
-module, is wrapped with `rx.ui.SDKComponent.local("js/knob.jsx")` as its
-`library`: the same linking.
+module, is wrapped by a subclass of `rx.ui.SDKComponent` whose `library` is
+`rx.ui.js.module("js/knob.jsx").specifier`.
 
 ## Test it
 
