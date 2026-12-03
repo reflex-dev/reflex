@@ -166,6 +166,7 @@ class State(rx.State):
         )
 
 
+@rx.page()
 def index():
     return rx.button("Start background task", on_click=State.loop_function)
 ```
