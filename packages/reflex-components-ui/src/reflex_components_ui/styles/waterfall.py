@@ -29,9 +29,7 @@ _BAR_FILL = "--rx-waterfall-bar-fill"
 _LINE = f"inset 0 -1px {gray.a[5]}"
 
 
-def _size(
-    step: Step9, padding_x: str, padding_y: str, height: str, inset: str
-) -> Any:
+def _size(step: Step9, padding_x: str, padding_y: str, height: str, inset: str) -> Any:
     """Make the styles of a waterfall of one size.
 
     Args:

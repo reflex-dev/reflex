@@ -1446,6 +1446,106 @@ def UIComponentsApp(radix: bool = False):
             rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
         )
 
+    class BarsState(rx.State):
+        """What the navigation menu, the toolbar and the pagination are bound to."""
+
+        section: str = ""
+        page: int = 3
+        query: str = ""
+        pressed: rx.Field[list[str]] = rx.field(default_factory=list)
+
+        @rx.event
+        def set_section(self, section: str | None):
+            """Follow the navigation menu.
+
+            Args:
+                section: The value of the open item, or None.
+            """
+            self.section = section or "none"
+
+        @rx.event
+        def set_page(self, page: int):
+            """Follow the pagination.
+
+            Args:
+                page: The new page.
+            """
+            self.page = page
+
+        @rx.event
+        def set_query(self, query: str):
+            """Follow the field of the toolbar.
+
+            Args:
+                query: What it holds.
+            """
+            self.query = query
+
+        @rx.event
+        def press(self, name: str):
+            """Note a button of the toolbar that was pressed.
+
+            Args:
+                name: Its name.
+            """
+            self.pressed.append(name)
+
+    def navigation_bars():
+        nm, tb = rx.ui.navigation_menu, rx.ui.toolbar
+        return rx.el.main(
+            rx.el.button("toggle", id="bars-toggle", on_click=rx.toggle_color_mode),
+            nm.root(
+                nm.list(
+                    nm.item(
+                        nm.trigger("Products", id="products"),
+                        nm.content(
+                            nm.link("Analytics", href="#analytics", id="analytics"),
+                            nm.link("Storage", href="#storage"),
+                        ),
+                        value="products",
+                    ),
+                    nm.item(
+                        nm.trigger("Learn", id="learn"),
+                        nm.content(nm.link("Guides", href="#guides")),
+                        value="learn",
+                    ),
+                    nm.item(nm.link("Blog", href="#blog", current=True, id="blog")),
+                ),
+                nm.viewport(id="nav-viewport"),
+                nm.indicator(),
+                on_value_change=BarsState.set_section,
+                aria_label="Main",
+                id="site-nav",
+            ),
+            rx.el.span(BarsState.section, id="nav-section"),
+            tb.root(
+                tb.group(
+                    tb.button("Bold", on_click=BarsState.press("bold"), id="bold"),
+                    tb.button("Italic", on_click=BarsState.press("italic")),
+                    aria_label="Format",
+                ),
+                tb.separator(id="bars-separator"),
+                tb.input(
+                    placeholder="Find",
+                    on_change=BarsState.set_query,
+                    id="find",
+                ),
+                tb.button("Share", disabled=True, id="share"),
+                aria_label="Editor",
+                id="editor",
+            ),
+            rx.el.span(BarsState.pressed.join(","), id="pressed"),
+            rx.el.span(BarsState.query, id="query"),
+            rx.ui.pagination(
+                page=BarsState.page,
+                page_count=20,
+                on_page_change=BarsState.set_page,
+                id="pages",
+            ),
+            rx.el.span(BarsState.page, id="page"),
+            rx.el.span(rx.cond(rx.State.is_hydrated, "ready", "loading"), id="ready"),
+        )
+
     def panel():
         return rx.el.main(
             rx.ui.theme_panel(),
@@ -1474,6 +1574,7 @@ def UIComponentsApp(radix: bool = False):
     app.add_page(overlays, route="/overlays")
     app.add_page(panel, route="/panel")
     app.add_page(navigation, route="/navigation")
+    app.add_page(navigation_bars, route="/navigation-bars")
     app.add_page(navigation_menus, route="/navigation-menus")
     app.add_page(navigation_layout, route="/navigation-layout")
     app.add_page(navigation_timelines, route="/navigation-timelines")
@@ -2820,6 +2921,7 @@ def _console_problems(harness: AppHarness, page: Page, route: str) -> list[str]:
         "/overlays",
         "/panel",
         "/navigation",
+        "/navigation-bars",
         "/navigation-menus",
         "/navigation-layout",
         "/navigation-timelines",
@@ -3165,3 +3267,98 @@ def test_trigger_menu_works_in_an_app(ui_app: AppHarness, page: Page):
     expect(page.locator("[data-slot=trigger-menu-empty]")).to_have_text("No one found")
     page.keyboard.press("Escape")
     expect(page.locator("#menus-message")).to_have_text("Hi @Ines Moreau @zz")
+
+
+def _goto_bars(harness: AppHarness, page: Page) -> None:
+    """Open the page of the navigation menu, the toolbar and the pagination.
+
+    Args:
+        harness: The running harness.
+        page: The page to navigate.
+    """
+    assert harness.frontend_url is not None
+    page.goto(harness.frontend_url.rstrip("/") + "/navigation-bars")
+    expect(page.locator("#ready")).to_have_text("ready")
+
+
+def test_navigation_menu_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK opens a panel in the viewport from the keyboard, and the state follows it."""
+    _goto_bars(ui_app, page)
+    products, viewport = page.locator("#products"), page.locator("#nav-viewport")
+    expect(products).to_have_attribute("aria-expanded", "false")
+    products.focus()
+    page.keyboard.press("Enter")
+    expect(products).to_have_attribute("aria-expanded", "true")
+    expect(page.locator("#nav-section")).to_have_text("products")
+    expect(viewport.get_by_role("link", name="Analytics")).to_be_visible()
+    # The arrow keys move between the triggers, and Escape closes the panel.
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#learn")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.locator("#nav-section")).to_have_text("none")
+    expect(products).to_have_attribute("aria-expanded", "false")
+    # The current page's link says so, in the accent color.
+    blog = page.locator("#blog")
+    expect(blog).to_have_attribute("aria-current", "page")
+    expect(blog).to_have_css("color", "rgba(0, 43, 183, 0.773)")
+
+
+def test_toolbar_works_in_an_app(ui_app: AppHarness, page: Page):
+    """The toolbar is one tab stop, its arrow keys reach every item, and its items reach state."""
+    _goto_bars(ui_app, page)
+    editor = page.get_by_role("toolbar", name="Editor")
+    expect(editor).to_have_attribute("aria-orientation", "horizontal")
+    page.locator("#blog").focus()
+    page.keyboard.press("Tab")
+    expect(page.locator("#bold")).to_be_focused()
+    page.keyboard.press("Enter")
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("Space")
+    expect(page.locator("#pressed")).to_have_text("bold,italic")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#find")).to_be_focused()
+    page.keyboard.type("ui")
+    expect(page.locator("#query")).to_have_text("ui")
+    # The disabled button stays reachable, and says so.
+    page.keyboard.press("ArrowRight")
+    share = page.locator("#share")
+    expect(share).to_be_focused()
+    expect(share).to_have_attribute("aria-disabled", "true")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#bold")).to_be_focused()
+    expect(page.locator("#bars-separator")).to_have_attribute(
+        "aria-orientation", "vertical"
+    )
+
+
+def test_pagination_works_in_an_app(ui_app: AppHarness, page: Page):
+    """UI SDK works out the range of pages, and the page reaches state, in both modes."""
+    _goto_bars(ui_app, page)
+    pages = page.locator("#pages")
+    expect(pages.get_by_role("listitem")).to_have_text([
+        "",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "…",
+        "20",
+        "",
+    ])
+    current = pages.locator("[aria-current=page]")
+    expect(current).to_have_text("3")
+    pages.get_by_role("button", name="Next page").click()
+    expect(page.locator("#page")).to_have_text("4")
+    expect(current).to_have_text("4")
+    pages.get_by_role("button", name="20").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#page")).to_have_text("20")
+    expect(pages.get_by_role("button", name="Next page")).to_have_attribute(
+        "aria-disabled", "true"
+    )
+    # The current page is the accent's soft fill, in each appearance.
+    expect(current).to_have_css("background-color", "rgba(0, 71, 241, 0.07)")
+    page.locator("#bars-toggle").click()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(current).to_have_css("background-color", "rgba(47, 98, 255, 0.235)")

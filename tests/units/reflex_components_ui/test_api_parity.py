@@ -76,8 +76,11 @@ UI_SDK_ONLY = frozenset({
     "collapsible",
     "image_cropper",
     "menubar",
+    "navigation_menu",
+    "pagination",
     "resizable",
     "timeline",
+    "toolbar",
     "trigger_menu",
     "waterfall",
 })
