@@ -617,6 +617,14 @@ def update_package_json_overrides() -> bool:
         return False
 
     overrides = package_json.get("overrides") or {}
+    if not isinstance(overrides, dict):
+        # A hand-edited value; leave it for the package manager to report.
+        logger.warning(
+            f"Expected overrides in {package_json_path} to be a JSON object, "
+            f"got {type(overrides).__name__}; not applying framework overrides "
+            f"{sorted(constants.PackageJson.OVERRIDES)}."
+        )
+        return False
     if all(
         overrides.get(name) == version
         for name, version in constants.PackageJson.OVERRIDES.items()

@@ -24,6 +24,7 @@ from reflex_base.plugins import (
     tailwind_v3,
     tailwind_v4,
 )
+from reflex_components_core.plugin import UploadPlugin
 from reflex_components_radix.plugin import RadixThemesPlugin
 
 # `UIPlugin` comes from the `ui` extra, which may not be installed: it is
@@ -47,6 +48,7 @@ __all__ = [
     "SitemapPlugin",
     "TailwindV3Plugin",
     "TailwindV4Plugin",
+    "UploadPlugin",
     "VitePluginEntry",
     "_ScreenshotPlugin",
     "embed",

@@ -13,6 +13,7 @@ export async function createQueueRuntime(
   {
     uploadFiles,
     throttle,
+    dispatch,
     dependencies: dependencyOverrides,
     io,
     env,
@@ -75,7 +76,7 @@ export async function createQueueRuntime(
     },
     "$/utils/context-registry": {
       app,
-      eventLoop: { addEvents: unused },
+      eventLoop: { addEvents: unused, dispatch },
     },
     "$/utils/helpers/debounce": { default: unused },
     "$/utils/helpers/json": { parseJson: unused },
