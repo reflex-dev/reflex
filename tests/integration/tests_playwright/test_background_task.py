@@ -19,6 +19,7 @@ def BackgroundTask():
 
     class State(rx.State):
         counter: int = 0
+        event_order: str = ""
         _task_id: int = 0
         iterations: rx.Field[int] = rx.field(10)
 
@@ -63,6 +64,28 @@ def BackgroundTask():
         @rx.event
         def increment(self):
             self.counter += 1
+
+        @rx.event
+        def record_chain_step(self, step: str):
+            """Record a step in the event chain.
+
+            Args:
+                step: The step to record.
+            """
+            self.event_order += step
+
+        @rx.event(background=True)
+        async def chain_using_type(self):
+            """Chain events from a background task using type(self).
+
+            Yields:
+                Events that record each step of the chain.
+            """
+            async with self:
+                self.event_order = "start"
+
+            yield type(self).record_chain_step(",first")
+            yield type(self).record_chain_step(",second")
 
         @rx.event(background=True)
         async def increment_arbitrary(self, amount: int):
@@ -254,6 +277,12 @@ def BackgroundTask():
                 "Await Failing Handler",
                 on_click=State.await_failing_handler,
                 id="await-failing-handler",
+            ),
+            rx.text(State.event_order, id="event-order"),
+            rx.button(
+                "Chain Using Type",
+                on_click=State.chain_using_type,
+                id="chain-using-type",
             ),
             rx.button("Reset", on_click=State.reset_counter, id="reset"),
         )
@@ -562,3 +591,19 @@ def test_fast_yielding(
 
     fast_yielding_button.click()
     expect(counter).to_have_text("1000", timeout=50_000)
+
+
+def test_background_event_chain_using_type(
+    background_page: Page,
+) -> None:
+    """Test that background tasks can chain events using type(self).
+
+    Args:
+        background_page: The connected Playwright page.
+    """
+    event_order = background_page.locator("#event-order")
+    expect(event_order).to_have_text("")
+
+    background_page.locator("#chain-using-type").click()
+
+    expect(event_order).to_have_text("start,first,second", timeout=5_000)
