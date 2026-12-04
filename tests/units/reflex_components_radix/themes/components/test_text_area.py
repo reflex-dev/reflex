@@ -25,3 +25,16 @@ def test_text_area_padding_merges_with_an_inner_textarea_style():
     assert text_area._add_style_recursive({}).render()["props"] == [
         'css:({ ["& textarea"] : ({ ["padding"] : "20px", ["color"] : "red" }) })'
     ]
+
+
+class _TextAreaState(rx.State):
+    inner: dict[str, str] = {"color": "red"}
+
+
+def test_text_area_padding_yields_to_a_dynamic_inner_textarea_style():
+    """A var styling the inner textarea is kept as is, like an app style would be."""
+    text_area = rx.text_area(padding="20px", style={"& textarea": _TextAreaState.inner})
+
+    assert text_area._add_style_recursive({}).render()["props"] == [
+        f'css:({{ ["& textarea"] : {_TextAreaState.inner!s} }})'
+    ]

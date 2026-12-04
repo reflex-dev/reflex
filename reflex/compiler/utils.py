@@ -23,7 +23,11 @@ from reflex_base.components.client_state_context import (
     local_client_state_names,
     scoped_memo_wrapper,
 )
-from reflex_base.components.component import Component, ComponentStyle
+from reflex_base.components.component import (
+    Component,
+    ComponentStyle,
+    LiteralComponentVar,
+)
 from reflex_base.components.dynamic import _bundle_imports
 from reflex_base.components.memo import (
     DEFAULT_MEMO_WRAPPER,
@@ -834,6 +838,14 @@ def _literalize_static_ids(component: Component) -> Component:
             updated = _literalize_static_ids(value)
             if updated is not value:
                 updates[prop] = updated
+        elif isinstance(value, LiteralComponentVar) and isinstance(
+            value._var_value, Component
+        ):
+            # The var bakes its JSX and var data from the component, so build
+            # a new one from the literalized component.
+            updated = _literalize_static_ids(value._var_value)
+            if updated is not value._var_value:
+                updates[prop] = LiteralComponentVar.create(updated)
     return component.copy_with(**updates) if updates else component
 
 

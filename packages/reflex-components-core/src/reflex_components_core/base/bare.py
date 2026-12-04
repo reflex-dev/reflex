@@ -8,7 +8,12 @@ import logging
 from collections.abc import Iterator, Sequence
 from typing import Any
 
-from reflex_base.components.component import BaseComponent, Component, ComponentStyle
+from reflex_base.components.component import (
+    BaseComponent,
+    Component,
+    ComponentStyle,
+    LiteralComponentVar,
+)
 from reflex_base.components.tags import CommonTag
 from reflex_base.components.tags.tagless import Tagless
 from reflex_base.environment import PerformanceMode, environment
@@ -205,9 +210,19 @@ class Bare(Component):
         """
         new_self = super()._add_style_recursive(style, theme)
 
-        if not isinstance(self.contents, Var):
+        contents = self.contents
+        if isinstance(contents, LiteralComponentVar) and isinstance(
+            contents._var_value, Component
+        ):
+            # The var bakes its JSX from the component, so build a new one
+            # from the styled component.
+            styled = contents._var_value._add_style_recursive(style, theme)
+            if styled is contents._var_value:
+                return new_self
+            return new_self.copy_with(contents=LiteralComponentVar.create(styled))
+        if not isinstance(contents, Var):
             return new_self
-        var_data = self.contents._var_data
+        var_data = contents._var_data
         if not var_data or not var_data.components:
             return new_self
 
@@ -233,10 +248,7 @@ class Bare(Component):
             app_wraps=var_data.app_wraps,
             field_dependencies=var_data.field_dependencies,
         )
-        new_contents = dataclasses.replace(
-            self.contents,
-            _var_data=new_var_data,
-        )
+        new_contents = dataclasses.replace(contents, _var_data=new_var_data)
         return new_self.copy_with(contents=new_contents)
 
     def _get_vars(

@@ -155,3 +155,17 @@ def test_rendered_string_form_brings_its_components():
         "$/utils/state": [ImportVar(tag="useRegisteredRef")],
         "hooked-box": [ImportVar(tag="HookedBox")],
     }
+
+
+def test_style_reaches_the_jsx_of_a_component_var():
+    """App style reaches a component carried in a var, rendered JSX included."""
+    from reflex_components_radix.themes.typography.text import Text
+
+    comp = Bare.create(Var.create(Text.create("a")))
+
+    styled = comp._add_style_recursive({Text: {"color": "red"}})
+
+    assert styled.render() == {
+        "contents": '(jsx(RadixThemesText, ({as:"p",css:({ ["color"] : "red" })}), "a"))'
+    }
+    assert comp.render() == {"contents": '(jsx(RadixThemesText, ({as:"p"}), "a"))'}

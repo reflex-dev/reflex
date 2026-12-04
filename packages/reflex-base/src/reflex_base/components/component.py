@@ -394,6 +394,8 @@ class BaseComponent(metaclass=BaseComponentMeta):
                 removal_version="1.0",
             )
             self._drop_caches(cast("dict[str, Any]", vars(self)))
+        if key == "children":
+            value = tuple(value)
         super().__setattr__(key, value)
 
     @classmethod

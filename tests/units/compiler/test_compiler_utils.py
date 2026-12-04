@@ -16,6 +16,7 @@ from reflex_base.components.memo import (
     create_passthrough_component_memo,
 )
 from reflex_base.registry import RegistrationContext
+from reflex_base.vars.base import Var
 from reflex_components_core.base.fragment import Fragment
 from reflex_components_core.base.script import Script
 from reflex_components_core.el.elements.metadata import Link
@@ -884,18 +885,30 @@ def test_document_root_controls_preserve_no_id_and_page_refs():
     assert page_script._get_all_hooks()
 
 
-def test_document_root_literalizes_component_prop_ids():
-    """Head components passed through props lose refs only on the compiled copy."""
+class _ComponentPropHead(Component):
+    tag = "HeadContainer"
+    content: Component
 
-    class HeadContainer(Component):
-        tag = "HeadContainer"
-        content: Component
 
+class _VarPropHead(Component):
+    tag = "HeadContainer"
+    content: Var[Component]
+
+
+@pytest.mark.parametrize("head_cls", [_ComponentPropHead, _VarPropHead])
+def test_document_root_literalizes_component_prop_ids(head_cls: type[Component]):
+    """Head components passed through props lose refs only on the compiled copy.
+
+    Args:
+        head_cls: A head container taking the script as a component or a Var prop.
+    """
     script = Script.create(src="/probe.js", id="prop-probe")
-    head = HeadContainer.create(content=script)
+    head = head_cls.create(content=script)
     result = utils._without_static_id_refs(head)
 
-    assert not result._get_all_hooks()
+    assert result._get_all_refs() == {}
+    assert result._get_all_hooks() == {}
+    assert head._get_all_refs() == {"ref_prop_probe": None}
     assert result.render() == {
         "name": "HeadContainer",
         "props": [

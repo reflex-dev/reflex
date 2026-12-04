@@ -2604,6 +2604,17 @@ def test_copy_with_coerces_children_list_to_tuple():
     assert len(b.children) == 1
 
 
+def test_set_coerces_children_list_to_tuple():
+    """Setting children, through ``set`` or an attribute, stores a tuple."""
+    child = rx.text("x")
+    c = rx.box()
+    with patch("reflex_base.utils.console.deprecate"):
+        c.set(children=[child])
+        assert c.children == (child,)
+        c.children = [child, child]  # pyright: ignore[reportAttributeAccessIssue]
+    assert c.children == (child, child)
+
+
 def test_cache_writes_allowed_on_frozen():
     """Cache attribute writes should bypass the freeze guard."""
     c = rx.box(rx.text("a"))

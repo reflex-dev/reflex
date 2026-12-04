@@ -28,7 +28,7 @@ class SimpleIcon(rx.Component):
         Returns:
             The component instance.
         """
-        return super().create(**props).copy_with(tag=icon_name)
+        return super().create(tag=icon_name, **props)
 
     def add_imports(self):
         """Add the specific icon import.
