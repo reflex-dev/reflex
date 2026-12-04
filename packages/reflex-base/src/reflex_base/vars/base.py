@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import builtins
 import contextlib
+import contextvars
 import copy
 import dataclasses
 import datetime
@@ -2687,6 +2689,15 @@ def is_computed_var(obj: Any) -> TypeGuard[ComputedVar]:
     return isinstance(obj, FakeComputedVarBaseClass)
 
 
+# Set while the initial state dict is built, where a computed var read by another
+# one yields its initial value instead of running its getter. Holds the values
+# computed from initial values (tasks for async computed vars), keyed by state
+# instance id and cache attribute, which are kept out of the instance caches.
+_initial_dict_cache: contextvars.ContextVar[dict[tuple[int, str], Any] | None] = (
+    contextvars.ContextVar("_initial_dict_cache", default=None)
+)
+
+
 @dataclasses.dataclass(
     eq=False,
     frozen=True,
@@ -3104,6 +3115,8 @@ class ComputedVar(Var[RETURN_TYPE]):
         if owner_cls is not None and type(instance) is not owner_cls:
             instance = _owner_state(instance, owner_cls)
         if not self._cache:
+            if (initial_cache := _initial_dict_cache.get()) is not None:
+                return self._initial_dict_value(instance, initial_cache)
             value = self.fget(instance)
             self._check_deprecated_return_type(instance, value)
             return value
@@ -3115,6 +3128,9 @@ class ComputedVar(Var[RETURN_TYPE]):
         if value is _NOT_CACHED or (
             self._update_interval is not None and self.needs_update(instance)
         ):
+            if (initial_cache := _initial_dict_cache.get()) is not None:
+                # A value derived from initial values must not reach the cache.
+                return self._initial_dict_value(instance, initial_cache)
             # Set cache attr on state instance.
             value = cache[cache_attr] = self.fget(instance)
             # Ensure the computed var gets serialized to redis.
@@ -3123,6 +3139,31 @@ class ComputedVar(Var[RETURN_TYPE]):
                 # Only needs_update reads the last updated timestamp.
                 cache[self._last_updated_attr] = datetime.datetime.now()
             self._check_deprecated_return_type(instance, value)
+        return value
+
+    def _initial_dict_value(
+        self, instance: BaseState, initial_cache: dict[tuple[int, str], Any]
+    ) -> RETURN_TYPE:
+        """Get the value of a computed var while the initial state dict is built.
+
+        Args:
+            instance: The instance of the owning state.
+            initial_cache: The values already computed for the initial dict.
+
+        Returns:
+            A copy of the initial value if one was given, otherwise the value
+            computed from initial values; either is made once per build.
+        """
+        key = (id(instance), self._cache_attr)
+        value = initial_cache.get(key, _NOT_CACHED)
+        if value is _NOT_CACHED:
+            if not isinstance(initial_value := self._initial_value, types.Unset):
+                # A copy, so a getter that mutates it leaves the default intact.
+                value = copy.deepcopy(cast("RETURN_TYPE", initial_value))
+            else:
+                value = self.fget(instance)
+                self._check_deprecated_return_type(instance, value)
+            initial_cache[key] = value
         return value
 
     def __set_name__(self, owner: type[BaseState], name: str) -> None:
@@ -3427,6 +3468,8 @@ class AsyncComputedVar(ComputedVar[RETURN_TYPE]):
             return super(AsyncComputedVar, self).__get__(instance, owner)
 
         instance = self._owner_instance(instance)
+        if (initial_cache := _initial_dict_cache.get()) is not None:
+            return self._initial_dict_result(instance, initial_cache)
         if not self._cache:
 
             async def _awaitable_result(instance: Any = instance) -> RETURN_TYPE:
@@ -3455,6 +3498,54 @@ class AsyncComputedVar(ComputedVar[RETURN_TYPE]):
             return value
 
         return _awaitable_result()
+
+    async def _initial_dict_result(
+        self, instance: BaseState, initial_cache: dict[tuple[int, str], Any]
+    ) -> RETURN_TYPE:
+        """Get the value of an async computed var while the initial state dict is built.
+
+        Args:
+            instance: The instance of the owning state.
+            initial_cache: The values already computed for the initial dict.
+
+        Returns:
+            A copy of the initial value if one was given, otherwise the value
+            computed from initial values; either is made once per build.
+        """
+        key = (id(instance), self._cache_attr)
+        # A task, so concurrent readers of the same var share one computation.
+        task = initial_cache.get(key)
+        if task is None:
+            task = initial_cache[key] = asyncio.ensure_future(
+                self._initial_dict_compute(instance, initial_cache)
+            )
+        return await task
+
+    async def _initial_dict_compute(
+        self, instance: BaseState, initial_cache: dict[tuple[int, str], Any]
+    ) -> RETURN_TYPE:
+        """Compute the value of an async computed var for the initial state dict.
+
+        Args:
+            instance: The instance of the owning state.
+            initial_cache: The values already computed for the initial dict.
+
+        Returns:
+            A copy of the initial value if one was given, otherwise the getter's
+            value, computed with the computed vars it reads yielding theirs.
+        """
+        if not isinstance(initial_value := self._initial_value, types.Unset):
+            # A copy, so a getter that mutates it leaves the default intact.
+            return copy.deepcopy(cast("RETURN_TYPE", initial_value))
+        # The getter is awaited after the initial dict is built, so restore the
+        # build's cache for the computed vars it reads.
+        token = _initial_dict_cache.set(initial_cache)
+        try:
+            value = await self.fget(instance)
+        finally:
+            _initial_dict_cache.reset(token)
+        self._check_deprecated_return_type(instance, value)
+        return value
 
     @property
     def fget(self) -> Callable[[BaseState], Coroutine[None, None, RETURN_TYPE]]:
