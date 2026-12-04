@@ -168,12 +168,16 @@ def test_json_mode_merges_fields(monkeypatch, capsys):
     line = sys._getframe().f_lineno + 1
     logger.info(
         "wf.step attempt 1: ok",
-        extra={"fields": {"reflex.workflow.attempt": 1, "level": "shadowed"}},
+        extra={
+            "fields": {"reflex.workflow.attempt": 1, "level": "shadowed"},
+            "otel.event.name": "reflex.workflow.attempt",
+        },
     )
     out, _ = capsys.readouterr()
     record = json.loads(out)
     assert record == {
         "reflex.workflow.attempt": 1,
+        "otel.event.name": "reflex.workflow.attempt",
         "timestamp": record["timestamp"],
         "level": "info",
         "logger": logger.name,

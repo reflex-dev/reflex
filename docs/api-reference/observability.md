@@ -146,7 +146,7 @@ the `reflex_workflow.attempts` logger at `INFO`, with the event name
 `reflex.workflow.attempt` and the attempt span's attributes
 (`reflex.workflow.table`, `.step`, `.attempt`, `.lane`, `.outcome` and, on a
 failure, `error.type`) as its own attributes, so a log pipeline can follow a workflow
-without sampling. The same attributes are keys of the line in `--json` mode.
+without sampling. The same attributes, and `otel.event.name`, are keys of the line in `--json` mode.
 
 Your application's own loggers go through the root logger, where the SDK
 installs no handler by default: set

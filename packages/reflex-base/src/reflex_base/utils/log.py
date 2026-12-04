@@ -278,6 +278,7 @@ class JsonHandler(logging.Handler):
         "deprecation_version",
         "removal_version",
         "kind",
+        "otel.event.name",
     )
 
     def emit(self, record: logging.LogRecord):

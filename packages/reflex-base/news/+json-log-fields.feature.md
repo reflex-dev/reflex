@@ -1,1 +1,1 @@
-`--json` log lines include the entries of a record's `fields` extra (a dict) as keys of their own; the standard keys win over a field of the same name.
+`--json` log lines include the entries of a record's `fields` extra (a dict) as keys of their own; the standard keys win over a field of the same name. A record's `otel.event.name` extra is a key of the line too.
