@@ -1477,8 +1477,6 @@ def test_rx_asset_after_config_in_rxconfig_uses_it(
         monkeypatch: The pytest monkeypatch fixture.
         clean_config_modules: Cleanup for modules left behind by the load.
     """
-    from reflex_base.registry import RegistrationContext
-
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets" / "favicon.ico").write_bytes(b"")
     (tmp_path / "rxconfig.py").write_text(
@@ -1510,8 +1508,6 @@ def test_rxconfig_failing_after_a_read_is_not_cached(
         monkeypatch: The pytest monkeypatch fixture.
         clean_config_modules: Cleanup for modules left behind by the load.
     """
-    from reflex_base.registry import RegistrationContext
-
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets" / "favicon.ico").write_bytes(b"")
     (tmp_path / "rxconfig.py").write_text(
@@ -1543,8 +1539,6 @@ def test_rx_asset_before_config_in_rxconfig_raises(
         monkeypatch: The pytest monkeypatch fixture.
         clean_config_modules: Cleanup for modules left behind by the load.
     """
-    from reflex_base.registry import RegistrationContext
-
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets" / "favicon.ico").write_bytes(b"")
     (tmp_path / "rxconfig.py").write_text(
@@ -1581,8 +1575,6 @@ def test_module_imported_by_rxconfig_reads_its_config(
         monkeypatch: The pytest monkeypatch fixture.
         clean_config_modules: Cleanup for modules left behind by the load.
     """
-    from reflex_base.registry import RegistrationContext
-
     readers = ("config_reading_module", "second_config_reading_module")
     for name in readers:
         (tmp_path / f"{name}.py").write_text(
