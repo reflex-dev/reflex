@@ -136,9 +136,9 @@ exported. To export another level, set `OTEL_PYTHON_REFLEX_LOG_LEVEL` to a
 level name (`DEBUG`, `WARNING`, ...) or number, or pass `log_level=` to
 `instrument()`. The handler cannot see records below the `reflex` logger's own
 level, which is the CLI log level, or `DEBUG` with full logging on, so a
-`DEBUG` export needs `--loglevel debug` or full logging. Outside the CLI the `reflex` logger propagates
-and the handler stays silent: whatever handles the root logger handles
-Reflex's records.
+`DEBUG` export needs `--loglevel debug` or full logging. Outside the CLI the handler stays silent:
+whatever handles the root logger handles Reflex's records, and with no
+handler there they still print to stderr as Python's last-resort output.
 
 Your application's own loggers go through the root logger, where the SDK
 installs no handler by default: set

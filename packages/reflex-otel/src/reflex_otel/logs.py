@@ -16,7 +16,12 @@ from typing import TYPE_CHECKING, Any
 
 from opentelemetry._logs import LogRecord, SeverityNumber, get_logger
 from opentelemetry.context import get_current
-from reflex_base.utils.log import DedupeFilter, get_log_level, strip_markup
+from reflex_base.utils.log import (
+    DedupeFilter,
+    get_log_level,
+    is_managed_mode,
+    strip_markup,
+)
 
 if TYPE_CHECKING:
     from opentelemetry._logs import Logger, LoggerProvider
@@ -123,9 +128,12 @@ class ReflexLogHandler(logging.Handler):
     Each record is emitted on an OTel logger named after the record's stdlib
     logger, in the current context, so a record written inside a span carries
     that span's trace and span ids. Nothing is emitted while the logger the
-    handler is attached to propagates: the root logger's handlers see those
-    records already. That is checked per record, because the reflex CLI turns
+    handler is attached to propagates, or outside the reflex CLI: the root
+    logger's handlers see those records already, or the application routes
+    them itself. That is checked per record, because the reflex CLI turns
     propagation off after ``opentelemetry-instrument`` may have instrumented.
+    While silent, a record no other handler sees goes to
+    ``logging.lastResort``, as it would without this handler.
 
     Without a level of its own the handler follows the CLI log level, as the
     terminal does, rather than the ``reflex`` logger's: that logger drops to
@@ -150,29 +158,33 @@ class ReflexLogHandler(logging.Handler):
             level: The lowest level exported. Defaults to the CLI log level,
                 read per record so that a later change follows.
         """
-        super().__init__(logging.NOTSET if level is None else level)
+        # The handler's own level stays NOTSET: Logger.callHandlers skips a
+        # handler below its level, and a silent bridge has to see every record
+        # to hand it to lastResort.
+        super().__init__()
         self._source = source
         self._logger_provider = logger_provider
         self._loggers: dict[str, Logger] = {}
-        self._follows_cli_level = level is None
+        self._export_level = level
         # Ahead of the dedupe filter, so a record dropped for its level never
         # marks its key as seen.
-        self.addFilter(self._at_cli_level)
+        self.addFilter(self._at_export_level)
         self.addFilter(DedupeFilter())
 
-    def _at_cli_level(self, record: logging.LogRecord) -> bool:
-        """Check a record against the CLI log level, when the handler follows it.
+    def _at_export_level(self, record: logging.LogRecord) -> bool:
+        """Check a record against the level the handler exports.
 
         Args:
             record: The log record.
 
         Returns:
-            Whether the record is at or above the level the terminal shows.
+            Whether the record is at or above the handler's level, or the CLI
+            log level when it has none.
         """
-        return (
-            not self._follows_cli_level
-            or record.levelno >= get_log_level().to_logging_level()
-        )
+        level = self._export_level
+        if level is None:
+            level = get_log_level().to_logging_level()
+        return record.levelno >= level
 
     def _logger(self, name: str) -> Logger:
         """Get the OTel logger for a stdlib logger name, created once.
@@ -190,14 +202,45 @@ class ReflexLogHandler(logging.Handler):
             )
         return logger
 
+    def _fall_back_to_last_resort(self, record: logging.LogRecord):
+        """Print a record the way Python would if this handler were not attached.
+
+        A logger hierarchy with any handler skips ``logging.lastResort``, so a
+        silent bridge would swallow the warnings an app without logging set up
+        sees on stderr.
+
+        Args:
+            record: The log record.
+        """
+        logger: logging.Logger | None = logging.getLogger(record.name)
+        while logger is not None:
+            if any(handler is not self for handler in logger.handlers):
+                return
+            logger = logger.parent if logger.propagate else None
+        last_resort = logging.lastResort
+        if last_resort is not None and record.levelno >= last_resort.level:
+            last_resort.handle(record)
+
+    def handle(self, record: logging.LogRecord) -> bool:
+        """Export a record, or stand aside while the bridge is silent.
+
+        Args:
+            record: The log record.
+
+        Returns:
+            Whether the record was exported.
+        """
+        if self._source.propagate or not is_managed_mode():
+            self._fall_back_to_last_resort(record)
+            return False
+        return bool(super().handle(record))
+
     def emit(self, record: logging.LogRecord):
         """Translate a record and emit it to the logs pipeline.
 
         Args:
             record: The log record.
         """
-        if self._source.propagate:
-            return
         try:
             message = record.getMessage()
             if getattr(record, "rich", False):

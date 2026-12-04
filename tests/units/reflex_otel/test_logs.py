@@ -324,3 +324,69 @@ def test_bridge_level_can_be_set(
     state_logger.debug("debug")
     state_logger.info("info")
     assert [r.log_record.body for r in exporter.get_finished_logs()] == expected
+
+
+class _Capture(logging.Handler):
+    """Keep the messages of the records handed to it."""
+
+    def __init__(self):
+        """Create the handler with nothing captured."""
+        super().__init__()
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord):
+        """Capture a record's message.
+
+        Args:
+            record: The log record.
+        """
+        self.messages.append(record.getMessage())
+
+
+@pytest.mark.parametrize("level", [None, logging.ERROR])
+def test_silent_bridge_leaves_last_resort_output(
+    instrumentor: ReflexInstrumentor,
+    logger_provider: LoggerProvider,
+    exporter: InMemoryLogRecordExporter,
+    monkeypatch: pytest.MonkeyPatch,
+    level: int | None,
+):
+    """Outside the CLI, with no root handler, a warning still reaches stderr as it would unbridged."""
+    last_resort = _Capture()
+    last_resort.setLevel(logging.WARNING)
+    monkeypatch.setattr(logging, "lastResort", last_resort)
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])
+    instrumentor.instrument(
+        tracer_provider=TracerProvider(),
+        logger_provider=logger_provider,
+        log_level=level,
+    )
+    logging.getLogger("reflex.state").warning("to stderr")
+    logging.getLogger("reflex.state").info("below last resort")
+    assert last_resort.messages == ["to stderr"]
+
+    root = _Capture()
+    monkeypatch.setattr(logging.getLogger(), "handlers", [root])
+    logging.getLogger("reflex.state").warning("to the root handler")
+    assert last_resort.messages == ["to stderr"]
+    assert root.messages == ["to the root handler"]
+    assert exporter.get_finished_logs() == ()
+
+
+def test_bridge_stays_silent_outside_the_cli_when_the_app_cuts_propagation(
+    instrumentor: ReflexInstrumentor,
+    logger_provider: LoggerProvider,
+    exporter: InMemoryLogRecordExporter,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """An app that routes the reflex logger itself keeps its records off the pipeline."""
+    assert not log.is_managed_mode()
+    own = _Capture()
+    monkeypatch.setattr(REFLEX_LOGGER, "propagate", False)
+    monkeypatch.setattr(REFLEX_LOGGER, "handlers", [own])
+    instrumentor.instrument(
+        tracer_provider=TracerProvider(), logger_provider=logger_provider
+    )
+    logging.getLogger("reflex.state").warning("routed by the app")
+    assert own.messages == ["routed by the app"]
+    assert exporter.get_finished_logs() == ()
