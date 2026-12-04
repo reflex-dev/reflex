@@ -94,24 +94,33 @@ Override the store explicitly with `MCPPlugin(auth_store=...)` (or
 
 ## Signing key
 
+This applies to the [Event Handler API](/docs/enterprise/event-handler-api/)
+as well as MCP.
+
 ```md alert warning
-# Changed in reflex-enterprise v0.9.14.
-Tokens and MCP grants issued by earlier versions stop verifying after the upgrade. Clients request a new token or re-run the authorization flow once.
+# Set one `REFLEX_SECRET_KEY` on every backend.
+With Reflex 0.12.0 or later and reflex-enterprise v0.9.14 or later, each API token and MCP grant is bound to a [signed Reflex session](/docs/api-routes/sessions/), signed with this key. A backend with a different key rejects them with `401 Unauthorized`.
 ```
 
-Since reflex-enterprise v0.9.14, each API token and MCP grant is bound to a
-[signed Reflex session](/docs/api-routes/sessions/), signed with
-`REFLEX_SECRET_KEY`. Set the same key on every backend process. Without it,
-`reflex run` generates a temporary key that its workers share, so every restart
-invalidates every stored token and grant (even with Redis). A backend started
-another way, such as by an ASGI server with several workers, generates a key in
-each worker, so a token fails on every worker but the one that issued it.
-Backends started separately, such as several pods, reject each other's tokens.
-Clients then request a new token or re-run the authorization flow.
+If the key is not set, every restart invalidates every stored token and grant,
+even with Redis. Backends with different keys reject each other's tokens.
+Clients then request a new token or re-run the authorization flow. See
+[Signing keys](/docs/api-routes/sessions/#signing-keys) for generating a key.
 
-Replacing the key has the same effect. To rotate it without that, follow
-[Changing the key](/docs/api-routes/sessions/#changing-the-key), and remove the
-old key only once the longest of these has passed since you added the new one:
+**When you upgrade to Reflex 0.12.0**, use reflex-enterprise 0.9.14 or later.
+Tokens and grants issued before the upgrade stop working once: clients request
+a new token or re-run the authorization flow.
+
+**Before rolling back** to an earlier reflex-enterprise, delete the
+`rxe:mcpauth:at:*`, `rxe:mcpauth:rt:*`, `rxe:mcpauth:upl:*` and
+`rxe:mcpauth:grant:*` keys from Redis. Earlier releases cannot read the records
+this one stores, and requests that present them fail with a server error until
+they expire. Clients then request a new token or re-run the authorization flow.
+
+Replacing the key also invalidates every token and grant. To rotate it without
+that, follow [Changing the key](/docs/api-routes/sessions/#changing-the-key),
+and remove the old key only once the longest of these has passed since you
+added the new one:
 
 - `session_token_max_age`, for browser sessions.
 - `refresh_token_ttl` (30 days by default), for MCP grants. A refresh re-signs
@@ -121,8 +130,7 @@ old key only once the longest of these has passed since you added the new one:
 
 With `refresh_token_ttl=None`, refresh tokens never expire, so a grant that has
 not been refreshed since the rotation stops working when you remove the old
-key. See [Signing keys](/docs/api-routes/sessions/#signing-keys) for generating
-a key.
+key.
 
 ## Rate limits
 

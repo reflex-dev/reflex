@@ -1,1 +1,1 @@
-Document that reflex-enterprise 0.9.14 binds REST API tokens and MCP grants to signed Reflex sessions, so every backend process needs the same `REFLEX_SECRET_KEY`.
+Document that, from Reflex 0.12.0, reflex-enterprise 0.9.14 signs REST API tokens and MCP grants with `REFLEX_SECRET_KEY`, so every backend needs the same key.
