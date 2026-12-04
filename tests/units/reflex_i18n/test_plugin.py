@@ -1116,6 +1116,7 @@ def test_post_build_gives_pages_a_right_to_left_default_locale_direction(
         "index.html": '<html lang="ar">',
         "pricing/index.html": '<html lang="ar">',
         "en/index.html": '<html lang="ar">',
+        "regional.html": '<html lang="ar-EG">',
         "own-dir.html": '<html lang="ar" dir="ltr">',
         "own-lang.html": '<html lang="en">',
     }
@@ -1136,6 +1137,7 @@ def test_post_build_gives_pages_a_right_to_left_default_locale_direction(
         "index.html": right_to_left,
         "pricing/index.html": right_to_left,
         "en/index.html": '<html lang="en" dir="ltr">' if url_routing else right_to_left,
+        "regional.html": '<html lang="ar-EG" dir="rtl">',
         "own-dir.html": '<html lang="ar" dir="ltr">',
         "own-lang.html": '<html lang="en">',
     }

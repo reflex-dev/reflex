@@ -278,6 +278,18 @@ def _page_in_locale(page: PageDefinition, locale: str) -> Iterator[Any]:
         )
 
 
+def _language(locale: str) -> str:
+    """Return the language subtag of a locale tag.
+
+    Args:
+        locale: A locale tag (case-insensitive).
+
+    Returns:
+        The lowercase language subtag, e.g. ``ar`` for ``ar-EG``.
+    """
+    return locale.partition("-")[0].lower()
+
+
 def _text_direction(locale: str) -> str:
     """Return the writing direction of a locale's language.
 
@@ -287,8 +299,7 @@ def _text_direction(locale: str) -> str:
     Returns:
         ``rtl`` or ``ltr``.
     """
-    language = locale.partition("-")[0].lower()
-    return "rtl" if language in _RTL_LANGUAGES else "ltr"
+    return "rtl" if _language(locale) in _RTL_LANGUAGES else "ltr"
 
 
 def _set_document_locale(document: str, locale: str) -> str:
@@ -325,14 +336,18 @@ def _set_default_direction(document: str, locale: str) -> str:
 
     Returns:
         The HTML, with the locale's ``dir`` on its root if the root is in the
-        locale's language and sets no direction.
+        locale's language (in any region) and sets no direction.
     """
     match = _HTML_TAG.search(document)
     if match is None:
         return document
     tag = match.group()
     lang = re.search(r'\slang="([^"]*)"', tag)
-    if lang is None or lang[1].lower() != locale.lower() or re.search(r"\sdir=", tag):
+    if (
+        lang is None
+        or _language(lang[1]) != _language(locale)
+        or re.search(r"\sdir=", tag)
+    ):
         return document
     tag = f'{tag[:-1]} dir="{_text_direction(locale)}">'
     return document[: match.start()] + tag + document[match.end() :]
