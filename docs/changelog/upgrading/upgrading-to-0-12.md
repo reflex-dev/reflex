@@ -1,6 +1,6 @@
 ---
 title: "Upgrading to Reflex 0.12"
-meta_description: "Changes to review when upgrading an app from Reflex 0.11 to 0.12, with the fix for each: browser sessions, state locks in background tasks, HTTPX2, form data by name, mixin vars, computed var initial values, event results and Plotly.js 4."
+meta_description: "Changes to review when upgrading an app from Reflex 0.11 to 0.12, with the fix for each: browser sessions, state locks in background tasks, HTTPX2, form data by name, mixin vars, computed var initial values, event results, Plotly.js 4 and reflex-enterprise 0.9.14."
 ---
 
 # Upgrading to Reflex 0.12
@@ -148,6 +148,14 @@ JavaScript that awaited a trigger's callback is affected: on 0.11 the promise re
 ## Plotly.js 4
 
 `rx.plotly` renders with Plotly.js 4.3 ([#7408](https://github.com/reflex-dev/reflex/pull/7408)). MathJax 2, the Chart Studio options and the source-reference attributes are removed. `rx.plotly.mapbox` and Mapbox figures are deprecated in favor of `rx.plotly.map` with MapLibre traces and `layout.map`: existing Mapbox figures keep rendering until 1.0 through a rename of their trace types and layout keys, with a browser warning, but Mapbox paths in buttons, sliders and templates no longer act, `on_relayout` data uses `map.*` keys, and `mapbox://` styles no longer load. See [Migrating Mapbox figures](/docs/library/graphing/other-charts/plotly/#migrating-mapbox-figures) and [Plotly.js 4 compatibility](/docs/library/graphing/other-charts/plotly/#plotly-js-4-compatibility).
+
+## Upgrading reflex-enterprise
+
+Upgrade reflex-enterprise to 0.9.14 together with Reflex 0.12. Its requirement on `reflex` does not move it forward on its own, so name both:
+
+```bash
+pip install -U "reflex==0.12.0" "reflex-enterprise==0.9.14"
+```
 
 ## Deprecations
 
