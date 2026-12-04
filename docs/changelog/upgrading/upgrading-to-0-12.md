@@ -5,7 +5,7 @@ meta_description: "Changes to review when upgrading an app from Reflex 0.11 to 0
 
 # Upgrading to Reflex 0.12
 
-This page covers the 0.12 changes most likely to break an existing app, or to be missed in the [changelog](/docs/changelog/), with the fix for each. Two of them need attention before the first deploy rather than after: the session settings under [Browser sessions](#browser-sessions), and the `async with self` blocks under [State locks in background tasks](#state-locks-in-background-tasks).
+This page covers the 0.12 changes most likely to break an existing app, or to be missed in the [changelog](/docs/changelog/), with the fix for each. Three of them need attention before the first deploy rather than after: the session settings under [Browser sessions](#browser-sessions), [environment variables set by the app module](#environment-variables-set-by-the-app-module), and the `async with self` blocks under [State locks in background tasks](#state-locks-in-background-tasks).
 
 ## Browser sessions
 
@@ -15,6 +15,9 @@ Before you deploy:
 
 - Set `REFLEX_SECRET_KEY` on every backend worker and replica, to a random value of at least 32 bytes. Without it, each `reflex run` signs cookies with a temporary key, so every restart resets the state of all tabs, and replicas reject each other's sessions. Generate one with `python -c "import secrets; print(secrets.token_hex(32))"`. A key shorter than 32 bytes fails at startup.
 - Route `/_reflex/session` to the backend in your reverse proxy, as you route `/_event` and `/_upload`. Without it, the browser never stores the cookie, and each reload starts with fresh state.
+- Serve the app over HTTPS. Browsers store the session cookie only over HTTPS or on `localhost`, so a production app reached over plain HTTP on another host, such as an intranet tool, a docker-compose stack on a LAN or a test VM, starts with fresh state on every reload, and every `rx.upload` returns 403. Neither the server log nor the browser console says that the cookie was refused. In development, an app opened from another machine by its LAN address has the same problem unless `api_url` is set to that address.
+- Give each app on a host its own `app_name`. Cookies ignore ports, so two copies of one app on one host, such as staging and production or two development checkouts, share a session cookie and reset each other's state on every reload. Two different apps are not affected.
+- Raise `session_token_max_age` in `rx.Config` for tabs that stay open for more than a week, such as kiosks and wall dashboards. A session ends at that age, seven days after it was first issued by default, however often the tab renews its cookie, and the open tab then loses its state without a notice.
 
 After you deploy:
 
@@ -22,6 +25,7 @@ After you deploy:
 - Server code that changes the state of another client, such as a broadcast or a webhook that calls `app.modify_state`, or that enqueues an event for it, raises `SessionAuthorizationError`. Pass `session_token=SessionToken.SYSTEM` from code you trust; never for a token a request supplies:
 
 ```python
+import reflex as rx
 from reflex_base.session import SessionToken
 
 async with app.modify_state(
@@ -32,9 +36,26 @@ async with app.modify_state(
     state.message = "Server maintenance starts soon"
 ```
 
+Lifespan tasks already run with `SessionToken.SYSTEM`, so they need no change.
+
 - A client that is not a browser creates a session with a JSON `POST` to `/_reflex/session` and sends the cookie it receives on later requests. A custom Socket.IO client sends the client token as `auth={"token": client_token}` together with that cookie ([#8089](https://github.com/reflex-dev/reflex/pull/8089)). The backend no longer reads `?token=` from the socket URL, where proxies and access logs recorded it: a client that only sends it there gets a new token and fresh state on every connect.
 
 `REFLEX_SESSION_TOKEN_MODE=warn` keeps a deployment running while you fix the code that fails under `enforce`, and logs each call site; `off` disables the checks. Both turn the protection off, so return to the default `enforce` as soon as you can. The [browser sessions guide](/docs/api-routes/sessions/) covers key rotation, session lifetimes and troubleshooting.
+
+## Environment variables set by the app module
+
+Creating an `rx.App` no longer reloads `rxconfig.py` or re-reads the environment ([#7144](https://github.com/reflex-dev/reflex/pull/7144)). A `REFLEX_*` variable that the app module sets, for example by calling `load_dotenv()`, reaches `os.environ` but no longer reaches the config under `reflex run`, and nothing warns. With `REFLEX_DB_URL` set that way, `rx.session()` raises `ValueError: No database url configured`. With `REFLEX_REDIS_URL`, the app keeps its state on disk instead of in Redis, so the workers and replicas of a deployment stop sharing state.
+
+Load the file from `rxconfig.py` instead, with `python-dotenv` installed, and remove the `load_dotenv()` call from the app module:
+
+```python
+config = rx.Config(
+    app_name="my_app",
+    env_file=".env",
+)
+```
+
+See [Loading a .env File](/docs/advanced-onboarding/configuration/#loading-a-.env-file).
 
 ## State locks in background tasks
 
@@ -43,6 +64,7 @@ A background task now receives the state itself, and a state is writable only wh
 - `StateProxy`, `ReadOnlyStateProxy` and `ImmutableMutableProxy` are removed from `reflex.istate.proxy`. Code that imported them, or that checked `isinstance(self, StateProxy)` to tell a background task from a handler, fails to import or is always false.
 - `rx.get_state` returns the state, read-only until it is entered with `async with`.
 - Reading `self.other_var` outside `async with self` still works, as it did on the proxy.
+- Changing a var in place outside `async with self` raises `ImmutableStateError` and leaves the var unchanged ([#7713](https://github.com/reflex-dev/reflex/pull/7713)). On 0.11, `items = self.items` followed by `items += ["b"]` changed the backend value silently without sending it, and `self.items += ["b"]` raised only after changing it.
 - A background handler that overrides one from a mixin or a parent state can call it with `await super().handler()` again, where 0.11 raised `ImmutableStateError`.
 
 An `ImmutableStateError` raised outside the lock names the state class and reads:
@@ -80,7 +102,9 @@ class State(rx.State):
 
 Reflex makes its own HTTP requests with [HTTPX2](https://pydantic.dev/docs/httpx2/) and verifies HTTPS certificates against the operating system's certificate store ([#7970](https://github.com/reflex-dev/reflex/pull/7970)). It no longer depends on the original `httpx` package, so an app that imports `httpx` without declaring it fails with `ModuleNotFoundError` after a fresh install.
 
-Either declare `httpx` yourself (`uv add httpx sniffio`), or migrate to HTTPX2 and change the imports:
+A fresh install also lacks `certifi` and `httpcore`, which came with `httpx`: an app that imports `certifi`, for example for `ssl.create_default_context(cafile=certifi.where())`, fails the same way unless it declares `certifi`.
+
+Either declare `httpx` yourself (`uv add httpx`), or migrate to HTTPX2 and change the imports:
 
 ```python
 import httpx2 as httpx
@@ -139,6 +163,27 @@ class ProfileState(rx.State):
 
 Give the initial value the getter's type, such as `initial_value=""` or `initial_value="Loading..."`, or handle `None` in the reading getter. This holds for async computed vars too. See [Initial Values](/docs/vars/computed-vars/#initial-values).
 
+## Backend vars in the UI
+
+A backend var, such as `State._secret`, has no value in the browser, and every use of one in a page now raises `BackendVarFormatError` when the page is built ([#7908](https://github.com/reflex-dev/reflex/pull/7908)). That includes comparing it with a value or truth-testing it, which on 0.11 gave a plain `False` or `True`, so `rx.cond` always took the same branch:
+
+```python
+# 0.11: always "No match". 0.12: raises BackendVarFormatError.
+rx.cond(State._secret == "x", rx.text("Match"), rx.text("No match"))
+```
+
+A backend var used as a component child, a typed prop such as `rx.link(href=State._secret)`, an event handler argument, or the `on_load` of `app.add_page` raises the same error, and so does a var read from a mixin state instead of a state that includes the mixin. The error names the var and the fix: a regular state var for a value the page shows and updates, `State._secret.default_value()` for its default value, or `ClassVar[...]` for a constant that every session shares.
+
+## Var operations follow Python
+
+Several Var operations now give in the browser what the same Python expression gives, which can change what a page shows:
+
+- `%` takes the sign of the divisor: `-7 % 3` is `2`, where it was `-1` ([#7638](https://github.com/reflex-dev/reflex/pull/7638)).
+- `<`, `<=`, `>` and `>=` on list Vars compare item by item, where they compared comma-joined strings: `[1, 10, 0] >= [1, 9, 0]` is now true ([#7656](https://github.com/reflex-dev/reflex/pull/7656)).
+- `title()` starts a word after any character without case, such as a hyphen or an apostrophe, so `"jean-luc"` renders as `Jean-Luc` ([#8041](https://github.com/reflex-dev/reflex/pull/8041)), and `capitalize()` follows `str.capitalize()` ([#8071](https://github.com/reflex-dev/reflex/pull/8071)).
+- String methods such as `lower`, `strip`, `split` and `contains` on an optional string Var that holds `None` act on `""`, where they crashed the page ([#7902](https://github.com/reflex-dev/reflex/pull/7902)). `+` and f-strings still render `None` as `null`.
+- `data-*` and `aria-*` attributes keep an underscore in their name: `custom_attrs={"data-url_code": "en"}` renders `data-url_code`, where it rendered `data-urlCode`. Update CSS selectors and scripts that use the camel-cased name ([#8056](https://github.com/reflex-dev/reflex/pull/8056)).
+
 ## Event results in the browser
 
 An event handler's non-event `yield` and `return` values now reach the frontend code that dispatched the event ([#7761](https://github.com/reflex-dev/reflex/pull/7761)). `addEvents(...)` returns a result stream, to iterate with `for await` or `await` for the last value, and a trigger made of a single handler returns that stream too. Python code is unaffected, with one exception: yielding a value that is not an event no longer raises `TypeError`, so a handler that relied on that error to catch a mistake does not get it.
@@ -147,7 +192,7 @@ JavaScript that awaited a trigger's callback is affected: on 0.11 the promise re
 
 ## Plotly.js 4
 
-`rx.plotly` renders with Plotly.js 4.3 ([#7408](https://github.com/reflex-dev/reflex/pull/7408)). MathJax 2, the Chart Studio options and the source-reference attributes are removed. `rx.plotly.mapbox` and Mapbox figures are deprecated in favor of `rx.plotly.map` with MapLibre traces and `layout.map`: existing Mapbox figures keep rendering until 1.0 through a rename of their trace types and layout keys, with a browser warning, but Mapbox paths in buttons, sliders and templates no longer act, `on_relayout` data uses `map.*` keys, and `mapbox://` styles no longer load. See [Migrating Mapbox figures](/docs/library/graphing/other-charts/plotly/#migrating-mapbox-figures) and [Plotly.js 4 compatibility](/docs/library/graphing/other-charts/plotly/#plotly-js-4-compatibility).
+`rx.plotly` renders with Plotly.js 4.3 ([#7408](https://github.com/reflex-dev/reflex/pull/7408)). MathJax 2, the Chart Studio options and the source-reference attributes are removed. `rx.plotly.mapbox` and Mapbox figures are deprecated in favor of `rx.plotly.map` with MapLibre traces and `layout.map`: existing Mapbox figures keep rendering until 1.0 through a rename of their trace types and layout keys, with a browser warning, but Mapbox paths in buttons, sliders and templates no longer act, `on_relayout` data uses `map.*` keys, and `mapbox://` styles no longer load. See [Migrating Mapbox figures](/docs/library/graphing/other-charts/plotly/#migrating-mapbox-figures) and [Plotly.js 4 compatibility](/docs/library/graphing/other-charts/plotly/#plotly.js-4-compatibility).
 
 ## Upgrading reflex-enterprise
 
@@ -161,14 +206,15 @@ pip install -U "reflex==0.12.0" "reflex-enterprise==0.9.14"
 
 ## Deprecations
 
-- `@rx.dynamic` is deprecated and logs a warning at the decorated definition ([#8079](https://github.com/reflex-dev/reflex/pull/8079)). It will be removed in 1.0.
+- `@rx.dynamic` is deprecated and logs a warning at the decorated definition ([#8079](https://github.com/reflex-dev/reflex/pull/8079)). It has no replacement, and it keeps working until its removal in 1.0.
 
 ## Other changes
 
 - The upload endpoint, `/_upload`, is served by `rx.plugins.UploadPlugin` ([#8090](https://github.com/reflex-dev/reflex/pull/8090)). An app that uses `rx.upload` serves it as before. An app that only sends `rx.upload_files` from a component of its own adds the plugin to `plugins`; one that adds it to `disable_plugins` never serves the endpoint, and `rx.upload` and `rx.get_upload_url` raise `ConfigError`.
 - A callable passed to an event trigger gets the trigger's arguments only through its positional parameters ([#7961](https://github.com/reflex-dev/reflex/pull/7961)). `lambda *args: ...` gets all of them, `lambda key, **kwargs: ...` no longer raises `TypeError`, and a keyword-only parameter without a default fails when the page is built, with an error that says how to fix it.
 - An event handler argument annotated `set[...]`, `frozenset[...]` or `tuple[...]` arrives as that type instead of a `list` ([#7890](https://github.com/reflex-dev/reflex/pull/7890)), and `rx.match` compares set cases by their elements.
-- With `frontend_lazy_bundled_libraries` on, scripts passed to `rx.call_script` and `rx.call_function` see every export of `utils/state.js`, such as `ReflexEvent`, `refs` and `queueEvents`, plus `addEvents`, `socket`, `navigate`, `params`, `token` and the globals ([#7870](https://github.com/reflex-dev/reflex/pull/7870)). Names the module does not export, such as its own imports, are no longer in scope.
+- Scripts passed to `rx.call_script` and `rx.call_function`, and their callbacks, see every export of `utils/state.js`, such as `ReflexEvent`, `refs`, `queueEvents` and `getBackendURL`, plus `addEvents`, `socket`, `navigate`, `params`, `token` and the globals ([#7870](https://github.com/reflex-dev/reflex/pull/7870)). On 0.11 they also saw the module's imports and internal names, which now throw `ReferenceError`: among them `env` (as in `getBackendURL(env.EVENT)`), `Cookies`, `io`, `uploadFiles`, `eventLoop`, `event_queue` and React hooks such as `useEffect`. `event` now names the browser's `window.event` instead of the Reflex event being applied, so `event.name` is `undefined`, without an error. Read such values from `window`, or pass them into the script from Python.
 - Reflex applies its CORS middleware once, as an outer layer over the whole app, instead of also adding it to the Starlette or FastAPI app passed as `api_transformer` ([#8060](https://github.com/reflex-dev/reflex/pull/8060)). Routes the transformer adds are still covered, and a response no longer repeats `Origin` in `Vary`. CORS middleware the transformer adds itself keeps running in addition.
-- A page added without `image=` no longer gets an `og:image` meta tag pointing at the relative `favicon.ico`. Pass an absolute URL as `image=` to set a page's preview image.
-- `app.add_page(...)` raises `BackendVarFormatError` when `on_load` is a backend var such as `State._handler`.
+- `rx.data_table` takes its colors from the app's theme, so it turns dark with `appearance="dark"` ([#8098](https://github.com/reflex-dev/reflex/pull/8098)). `style`, a string `class_name` and sizing props such as `height` now apply to a div around the table, and a stylesheet rule for a Grid.js class such as `td.gridjs-td` needs one more class to override the theme. See [Styling](/docs/library/tables-and-data-grids/data-table/#styling).
+- Type checkers see a call that gives an event handler all of its arguments, such as `State.increment(1)`, as `EventSpec`, the type it has at runtime, instead of `EventCallback[()]` ([#7992](https://github.com/reflex-dev/reflex/pull/7992)). Annotate such calls as `EventSpec`.
+- A page added without `image=` no longer gets an `og:image` meta tag pointing at the relative `favicon.ico` ([#8006](https://github.com/reflex-dev/reflex/pull/8006)). Pass an absolute URL as `image=` to set a page's preview image. `constants.DefaultPage.IMAGE` is now empty, and `constants.Page404.IMAGE` is removed.
