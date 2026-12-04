@@ -29,10 +29,12 @@ from sqlalchemy import (
     insert,
     literal,
     select,
+    text,
     update,
 )
 from sqlalchemy import event as sa_event
 from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_scoped_session,
@@ -72,6 +74,7 @@ from reflex_workflow import (  # noqa: E402
     wake_in,
 )
 from reflex_workflow.engine import (  # noqa: E402
+    backlog,
     claim,
     execute,
     notify,
@@ -187,6 +190,19 @@ class Measured(Base, Workflow):
             msg = "provider timed out"
             raise ConnectionError(msg)
         self.status = "done"
+
+
+class Counted(Base, Workflow):
+    """Rows written straight into the table for the rows gauge; no worker runs it."""
+
+    __tablename__ = "wf_test_counted"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String, unique=True)
+
+    @step
+    async def go(self):
+        """Never run."""
 
 
 class Doomed(Base, Workflow):
@@ -5293,3 +5309,116 @@ async def test_next_due_reports_what_the_worker_last_learned(
     monkeypatch.setattr(otel, "set_next_due", told.append)
     await worker.drain(datetime.timedelta(seconds=1))
     assert None in told
+
+
+def plan_nodes(plan: dict) -> list[str]:
+    """List every node of an EXPLAIN plan with the relation it reads, if any.
+
+    Args:
+        plan: One node of an EXPLAIN (FORMAT JSON) plan.
+
+    Returns:
+        Each node's type, with its relation when it reads one.
+    """
+    nodes = [" on ".join(filter(None, (plan["Node Type"], plan.get("Relation Name"))))]
+    for node in plan.get("Plans", ()):
+        nodes += plan_nodes(node)
+    return nodes
+
+
+async def test_the_rows_gauge_counts_unfinished_runs_by_state_without_reading_finished_ones(
+    session_factory, workflow_metrics: InMemoryMetricReader
+):
+    now = datetime.datetime.now(datetime.UTC)
+    hour = datetime.timedelta(hours=1)
+    held = {"step": "go", "args": {}, "key": None}
+    unfinished = [
+        # Due on time.
+        {"next_step": "go", "wake_at": now - MINUTE},
+        # Due later.
+        {"next_step": "go", "wake_at": now + hour},
+        # Waiting, with its answer held: due too.
+        {"waiting_for": "go", "pending_event": held},
+        # Waiting with no answer yet, until a deadline: scheduled too.
+        {"waiting_for": "go", "wake_at": now + hour},
+        # Running: leased, so not due although its time has come.
+        {"next_step": "go", "wake_at": now - MINUTE, "claimed_until": now + hour},
+    ]
+    # Finished runs, which count as nothing whatever else they say.
+    finished = [
+        {"wake_at": now + hour, "claimed_until": now + hour, "pending_event": held},
+        {},
+    ]
+    async with sessions()() as session, session.begin():
+        await session.execute(
+            insert(Counted),
+            [
+                {"key": f"row-{i}", "attempts": 0, "wf_version": 0} | columns
+                for i, columns in enumerate(unfinished + finished)
+            ],
+        )
+        # Enough finished runs that reading them would be the slow way to count.
+        await session.execute(
+            insert(Counted).from_select(
+                ["key", "attempts", "wf_version"],
+                select(
+                    literal("done-").op("||")(func.generate_series(1, 5000)),
+                    literal(0),
+                    literal(0),
+                ),
+            )
+        )
+        await session.execute(text(f"ANALYZE {Counted.__tablename__}"))
+    expected = {"due": 2, "scheduled": 2, "waiting": 2, "held": 1, "running": 1}
+    assert await backlog.count_rows(runtime.current(), Counted) == expected
+
+    query = str(
+        backlog.counting(Counted).compile(
+            dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+        )
+    )
+    async with sessions()() as session:
+        ((plan,),) = (
+            await session.execute(text(f"EXPLAIN (FORMAT JSON) {query}"))
+        ).all()
+    nodes = plan_nodes(plan[0]["Plan"])
+    assert f"Seq Scan on {Counted.__tablename__}" not in nodes, nodes
+
+    worker = runner.Runner(
+        runtime.current(),
+        [Counted],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+    )
+    await worker.until_something_is_due()
+    sampled = {
+        point.attributes[otel.ATTR_ROW_STATE]: point.value
+        for point in metric_points(workflow_metrics, otel.METRIC_ROWS)
+        if point.attributes[otel.ATTR_TABLE] == Counted.__tablename__
+    }
+    assert sampled == expected
+
+
+async def test_a_worker_that_never_idles_samples_the_rows_once_per_idle_interval(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    counted: list[list[type[Workflow]]] = []
+
+    async def sample_rows(runtime, workflows) -> None:
+        await asyncio.sleep(0)
+        counted.append(list(workflows))
+
+    monkeypatch.setattr(runner, "sample_rows", sample_rows)
+    worker = runner.Runner(
+        runtime.current(),
+        [Counted],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+        max_idle_interval=MINUTE,
+    )
+    await worker.sample_if_stale()
+    assert counted == []
+    worker.sampled -= MINUTE.total_seconds()
+    await worker.sample_if_stale()
+    await worker.sample_if_stale()
+    assert counted == [[Counted]]

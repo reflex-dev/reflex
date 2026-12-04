@@ -452,12 +452,20 @@ The same switch turns on metrics, on the `reflex_workflow` meter:
 | `reflex.workflow.step.duration` | histogram, buckets up to 3600 s | `s` | `reflex.workflow.table`, `reflex.workflow.step`, `reflex.workflow.lane`, `reflex.workflow.outcome`, `error.type` |
 | `reflex.workflow.running` | up-down counter | `{step}` | `reflex.workflow.table`, `reflex.workflow.lane` |
 | `reflex.workflow.next_due` | gauge | `s` | none |
+| `reflex.workflow.rows` | gauge | `{run}` | `reflex.workflow.table`, `reflex.workflow.state` |
 
 `step.duration` has one point per attempt, from the step starting to its commit, under the
 outcome it ended with (`ok`, `retry`, `failed` or `fenced`). `running` counts the steps
 this process is running. `next_due` is how long until the next run this worker could take
 comes due, as of the last time it asked the database, and is absent while nothing is
 scheduled.
+
+`rows` counts each table's unfinished runs by state: `due` (claimable now), `scheduled`
+(waking later), `waiting` (on an event), `held` (an event is pending) and `running`
+(leased). The states overlap. Finished runs are never counted, so the count reads only the
+indexes on the runs still going. It is taken as the worker goes to sleep, right after it
+asked the database when work is next due, and at most once per `max_idle_interval` by a
+worker that never runs out of work; reading the gauge returns the last count.
 
 A worker exporting through the batch span processor keeps at most
 `OTEL_BSP_MAX_QUEUE_SIZE` spans (2048 by default) between exports, every

@@ -140,6 +140,8 @@ def test_disabled_metrics_change_nothing():
         pass
     otel.set_next_due(datetime.datetime.now(datetime.UTC))
     assert otel._next_due_at is None
+    otel.set_row_counts("t", {"due": 1})
+    assert otel._row_counts == {}
     otel.flush()
 
 
@@ -327,3 +329,24 @@ def test_flush_exports_from_both_providers():
     finally:
         otel.disable()
     assert flushed == [("trace", 250), ("metrics", 250)]
+
+
+def test_rows_reports_the_last_count_of_each_table(reader: InMemoryMetricReader):
+    assert points(reader, otel.METRIC_ROWS) == []
+    otel.set_row_counts("expense", {"due": 3, "running": 1})
+    otel.set_row_counts("invoice", {"due": 0, "running": 0})
+    otel.set_row_counts("expense", {"due": 2, "running": 2})
+    observed = {
+        (point.attributes[otel.ATTR_TABLE], point.attributes[otel.ATTR_ROW_STATE]): (
+            point.value
+        )
+        for point in points(reader, otel.METRIC_ROWS)
+    }
+    assert observed == {
+        ("expense", "due"): 2,
+        ("expense", "running"): 2,
+        ("invoice", "due"): 0,
+        ("invoice", "running"): 0,
+    }
+    otel.disable()
+    assert otel._row_counts == {}

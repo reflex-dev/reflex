@@ -7,6 +7,7 @@ import contextlib
 import datetime
 import enum
 import logging
+import time
 from collections.abc import (
     AsyncIterator,
     Awaitable,
@@ -20,6 +21,7 @@ from typing import Any, TypeAlias, overload
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from reflex_workflow import otel
+from reflex_workflow.engine.backlog import sample_rows
 from reflex_workflow.engine.claim import claim, next_due
 from reflex_workflow.engine.database import Database
 from reflex_workflow.engine.execute import Lease, execute, release
@@ -118,6 +120,10 @@ class Runner:
         self.stopping = False
         # Where the next pass starts, so a busy table cannot always go first.
         self.turn = 0
+        # When the rows gauge was last sampled, on the monotonic clock. Counted
+        # from now, so a worker that never idles first samples after one
+        # max_idle_interval rather than on top of its first pass.
+        self.sampled = time.monotonic()
 
     async def _claim_from(self, cls: type[Workflow], limit: int) -> int:
         """Claim and start due steps of one workflow table.
@@ -178,6 +184,7 @@ class Runner:
             # while the pass is claiming may be for work the pass already looked
             # past, and waiting out the poll would lose it.
             wake.clear()
+            await self.sample_if_stale()
             started = 0
             order = self._order()
             # A share each, so the first table cannot spend the whole pass; a
@@ -271,10 +278,35 @@ class Runner:
         self.unanswered = None
         at = due.at if due is not None else None
         otel.set_next_due(at)
+        await self.sample()
         await self.report(at)
         if due is None:
             return cap.total_seconds()
         return min(max(due.away, floor), cap).total_seconds()
+
+    async def sample(self) -> None:
+        """Count each table's runs by state for the rows gauge, when it is on.
+
+        Taken as the worker is about to sleep, having just asked the database
+        when work is next due, so an idle database is not woken for it.
+        """
+        if not otel.enabled:
+            return
+        self.sampled = time.monotonic()
+        await sample_rows(self.runtime, self.workflows)
+
+    async def sample_if_stale(self) -> None:
+        """Sample the rows gauge if it has gone ``max_idle_interval`` without.
+
+        For a worker that always has work, and so never reaches the sample
+        taken as it goes to sleep.
+        """
+        if (
+            otel.enabled
+            and time.monotonic() - self.sampled
+            >= self.max_idle_interval.total_seconds()
+        ):
+            await self.sample()
 
     async def report(self, at: datetime.datetime | None) -> None:
         """Tell ``on_idle`` when the instant this worker waits for has changed.
