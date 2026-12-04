@@ -1268,14 +1268,12 @@ def test_forked_context_isolates_imported_rxconfig(
             """
         ),
     )
-    mock_os_env = os.environ.copy()
-    for var in (
-        "REFLEX_API_URL",
-        "REFLEX_BACKEND_PORT",
-        "CODESPACE_NAME",
-        "REPLIT_DEV_DOMAIN",
-    ):
-        mock_os_env.pop(var, None)
+    mock_os_env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("REFLEX_")
+        and key not in {"CODESPACE_NAME", "REPLIT_DEV_DOMAIN"}
+    }
     monkeypatch.setattr(os, "environ", mock_os_env)
     monkeypatch.chdir(project)
     monkeypatch.syspath_prepend(str(project))
@@ -1351,6 +1349,15 @@ def test_sibling_contexts_isolate_imported_rxconfig(
         clean_config_modules: Cleanup for the rxconfig module the import leaves behind.
     """
     project = _write_project(tmp_path / "project", _config_source("sibling"))
+    monkeypatch.setattr(
+        os,
+        "environ",
+        {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("REFLEX_")
+        },
+    )
     monkeypatch.chdir(project)
     monkeypatch.syspath_prepend(str(project))
     monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
