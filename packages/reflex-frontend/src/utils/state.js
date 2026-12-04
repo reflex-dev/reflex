@@ -34,7 +34,16 @@ const EVENTURL = env.EVENT;
 // Socket event names (must match reflex_base/constants/event.py SocketEvent)
 const CLIENT_ERROR_EVENT = "client_error";
 const STATE_MISMATCH_EVENT = "state_mismatch";
+const RESULT_EVENT = "result";
 const SESSION_REFRESH_EVENT = "session_refresh";
+
+// The error kind of a script result JSON cannot carry (must match
+// SERIALIZATION_ERROR_KIND in reflex_base/event/processor/browser_calls.py).
+const SERIALIZATION_ERROR_KIND = "serialization";
+
+// What the backend is told when even reading what a script threw throws.
+const UNDESCRIBABLE_ERROR =
+  "The script threw a value whose name, message or stack cannot be read.";
 
 // sessionStorage key with the time of the last automatic reload (must match
 // LAST_RELOADED_KEY in reflex/state.py: the reload on a frontend error and the
@@ -84,6 +93,23 @@ export const useRegisteredRef = (name) => {
   const ref = useRef(null);
   refs[name] = ref;
   return ref;
+};
+
+/**
+ * Find the ref an event names. A component with a literal id registers its ref
+ * in `refs`, and the event carries the name it is registered under as `ref`.
+ * An id built from state or a loop variable is only known when the event runs,
+ * so the event carries it as `id` and the element is looked up by it: such an
+ * id never names a registered ref, even one spelled the same.
+ * @param {{ref?: any, id?: string | null}} payload The payload of the event.
+ * @returns The registered ref, a ref to the element with that id, or `ref`
+ *     itself when no ref is registered under it.
+ */
+const resolveRef = ({ ref, id }) => {
+  if (id != null) {
+    return { current: document.getElementById(id) };
+  }
+  return ref in refs ? refs[ref] : ref;
 };
 
 // The client state store, for code evaluated outside this module's scope: a
@@ -162,12 +188,9 @@ export const getToken = () => {
   return token || "";
 };
 
-/** Get the saved client token to warm the transport before the app mounts. */
-const peekToken = () =>
-  token ||
-  window.sessionStorage.getItem(clientTokenStorageKey()) ||
-  window.sessionStorage.getItem(LEGACY_TOKEN_STORAGE_KEY) ||
-  "";
+// Sent on every connect, so the backend tells a reconnect of this page from a
+// reload: the scripts it awaits stop with the page that runs them.
+const PAGE_ID = generateUUID();
 
 /**
  * Get the URL for the backend server
@@ -275,12 +298,14 @@ export const isBackendDisabled = () => {
 
 /**
  * Create a socket without starting its namespace or hydration events.
+ *
+ * The URL carries no token: the token rides in the CONNECT packet's auth
+ * payload, so proxies and access logs never record it.
  * @param endpoint The backend URL.
  * @param transports The configured transports.
- * @param token The session token the backend links the connection to.
  * @returns The disconnected socket.
  */
-const createSocket = (endpoint, transports, token) =>
+const createSocket = (endpoint, transports) =>
   io(endpoint.href, {
     path: endpoint.pathname,
     transports,
@@ -288,7 +313,6 @@ const createSocket = (endpoint, transports, token) =>
     autoUnref: false,
     autoConnect: false,
     withCredentials: true,
-    query: { token },
     reconnection: false,
   });
 
@@ -342,11 +366,7 @@ if (typeof window !== "undefined") {
       ) {
         return;
       }
-      warmSocket = createSocket(
-        getBackendURL(EVENTURL),
-        [env.TRANSPORT],
-        peekToken(),
-      );
+      warmSocket = createSocket(getBackendURL(EVENTURL), [env.TRANSPORT]);
     } catch {
       // Speculative setup may fail (for example, blocked session storage).
       // The normal connection path will report failures when the app mounts.
@@ -380,12 +400,7 @@ export const isStateful = () => {
   if (event_queue.length === 0) {
     return false;
   }
-  return event_queue.some(
-    (event) =>
-      typeof event?.name === "string" &&
-      (event.name.startsWith("reflex___state") ||
-        event.name === SYNC_LOCAL_STORAGE),
-  );
+  return event_queue.some(isStatefulEvent);
 };
 
 /** Append nested events to an output array in depth-first order. */
@@ -409,6 +424,16 @@ const normalizeEvents = (events) => {
   appendEvents(events, normalized);
   return normalized;
 };
+
+/**
+ * Whether an event is handled by the backend.
+ * @param event The event.
+ * @returns True if the event is for a backend event handler.
+ */
+const isStatefulEvent = (event) =>
+  typeof event?.name === "string" &&
+  (event.name.startsWith("reflex___state") ||
+    event.name === SYNC_LOCAL_STORAGE);
 
 /**
  * Whether a value is a plain object (not an array, Date or class instance).
@@ -660,6 +685,201 @@ const applyResultCallback = async (
 };
 
 /**
+ * Run the script of a _call_script or _call_function event.
+ * @param event The event whose script to run.
+ * @param socket The socket object to send events on.
+ * @param navigate The navigate function from useNavigate.
+ * @param params The params object from useParams.
+ * @returns The script's completion value, or the function's return value.
+ */
+const runEventScript = (event, socket, navigate, params) => {
+  // User code dispatches through addEvents like compiled event triggers do;
+  // late-bound so a remounted EventLoopProvider is picked up.
+  const addEvents = (...args) => eventLoop.addEvents(...args);
+  if (event.name === "_call_script") {
+    return runScript(
+      event.payload.javascript_code,
+      addEvents,
+      socket,
+      navigate,
+      params,
+    );
+  }
+  const fn =
+    typeof event.payload.function === "string"
+      ? runScript(event.payload.function, addEvents, socket, navigate, params)
+      : event.payload.function;
+  return fn();
+};
+
+// The most characters of an error's name, message or stack sent to the
+// backend: a longer error would not fit in one message, and the server would
+// drop the connection instead of raising it.
+const MAX_ERROR_TEXT = 4000;
+
+/**
+ * Cut a text about an error a script threw to at most MAX_ERROR_TEXT characters.
+ * @param {string} text The text.
+ * @returns {string} The text, cut and ended with an ellipsis when too long.
+ */
+const clipErrorText = (text) =>
+  text.length > MAX_ERROR_TEXT ? `${text.slice(0, MAX_ERROR_TEXT - 1)}…` : text;
+
+/**
+ * Describe an error a script threw, for the backend that awaits its result.
+ *
+ * Reading the thrown value can throw as well (a getter that throws, a revoked
+ * Proxy, an object without a prototype that String() rejects). The backend
+ * still gets an error then, or it would wait for its timeout.
+ * @param error The thrown value, which need not be an Error.
+ * @returns The error's name, message and stack, each cut to MAX_ERROR_TEXT
+ *   characters.
+ */
+const describeScriptError = (error) => {
+  try {
+    return {
+      name: clipErrorText(String(error?.name ?? "Error")),
+      message: clipErrorText(
+        String(error instanceof Error ? error.message : error),
+      ),
+      stack: clipErrorText(String(error?.stack ?? "")),
+    };
+  } catch {
+    return { name: "Error", message: UNDESCRIBABLE_ERROR, stack: "" };
+  }
+};
+
+/**
+ * Whether a value is a DOM node or a window, of this page or of an iframe.
+ *
+ * An iframe's nodes are instances of the iframe's own Node, not this page's,
+ * so ``instanceof`` misses them. The nodeType getter of Node accepts a node of
+ * any frame and throws for anything else, so data that merely has a nodeType
+ * field is not taken for a node. A window is this page's or one of its
+ * frames', compared by identity; any other refers to itself, so serializing
+ * it fails anyway. None of this runs the value's own code (getters, a
+ * ``Symbol.toStringTag``): that belongs to the script and runs once, when the
+ * result is serialized.
+ * @param item A value inside the script's result.
+ * @returns True for a DOM node or a window.
+ */
+const isNodeOrWindow = (item) => {
+  if (typeof item !== "object" || item === null) return false;
+  if (item === globalThis || Array.prototype.includes.call(frames, item)) {
+    return true;
+  }
+  if (!("nodeType" in item)) return false;
+  const { get } = /** @type {{ get: () => number }} */ (
+    Object.getOwnPropertyDescriptor(Node.prototype, "nodeType")
+  );
+  try {
+    get.call(item);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Serialize a script's result as UTF-8 JSON for the backend that awaits it.
+ *
+ * ``undefined`` is sent as ``null``. A DOM node or a window would arrive as
+ * an empty object, so it is rejected instead, like a value JSON cannot carry.
+ * The bytes travel as a binary attachment of the message, so the JSON is not
+ * escaped again inside it.
+ * @param value The script's result.
+ * @returns The result as UTF-8 JSON.
+ */
+const serializeScriptResult = (value) => {
+  const json = JSON.stringify(value ?? null, (_key, item) => {
+    if (isNodeOrWindow(item)) {
+      throw new TypeError(
+        "The script returned a DOM node or window, which JSON cannot carry; return the data you need from it instead.",
+      );
+    }
+    return item;
+  });
+  if (json === undefined) {
+    throw new TypeError(
+      `The script returned a ${typeof value}, which JSON cannot carry; return plain data (objects, arrays, strings, numbers, booleans or null) instead.`,
+    );
+  }
+  return new TextEncoder().encode(json);
+};
+
+/**
+ * Check that a result's JSON fits in one message to the backend.
+ *
+ * The server drops a transport whose frame exceeds the limit its handshake
+ * announced, and the result would be lost. A websocket carries the bytes in
+ * one binary frame. Polling carries them base64-encoded behind a
+ * one-character marker, in a request body that also holds the message
+ * referring to them when the two are queued together.
+ * @param outcome The request id and the result as UTF-8 JSON.
+ * @param socket The connected socket that sends it.
+ */
+const checkResultSize = (outcome, socket) => {
+  // Reads socket.io-client internals: engine._maxPayload, the packet encoder
+  // and engine.transport.name. A wrong budget drops the connection and the
+  // backend raises TimeoutError; the real-socket cases in run_script.test.js
+  // fail when a socket.io-client upgrade moves them.
+  const { encoder, engine } = socket.io;
+  let maxBytes = engine._maxPayload;
+  if (engine.transport.name !== "websocket") {
+    // The message as socket.emit encodes it: an EVENT packet (type 2) with a
+    // placeholder for the bytes.
+    const [message] = encoder.encode({
+      type: 2,
+      nsp: socket.nsp,
+      data: [RESULT_EVENT, outcome],
+    });
+    // Its Engine.IO message type, the separator and the marker take 3 bytes.
+    maxBytes =
+      3 * Math.floor((maxBytes - 3 - frameSize(message, "polling")) / 4);
+  }
+  const { json } = outcome;
+  if (json.byteLength > maxBytes) {
+    throw new RangeError(
+      `The script returned ${json.byteLength} bytes of JSON, more than the ${maxBytes} a message to the backend can carry; return less data, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.`,
+    );
+  }
+};
+
+/**
+ * Run a script the backend awaits and send its result, or its error, back.
+ *
+ * The script runs before this returns; its result is awaited and sent after,
+ * so a script waiting on the user does not hold up the event queue.
+ * @param socket The socket object to send the result on.
+ * @param rid The request id the backend awaits the result under.
+ * @param run Runs the script and returns its result.
+ */
+const sendScriptResult = async (socket, rid, run) => {
+  let outcome;
+  try {
+    const value = await run();
+    try {
+      const json = serializeScriptResult(value);
+      if (!socket.connected) {
+        // The limit is the next connection's, known once it connects.
+        await new Promise((resolve) => socket.once("connect", resolve));
+      }
+      outcome = { rid, json };
+      checkResultSize(outcome, socket);
+    } catch (e) {
+      outcome = {
+        rid,
+        error: { ...describeScriptError(e), kind: SERIALIZATION_ERROR_KIND },
+      };
+    }
+  } catch (e) {
+    outcome = { rid, error: describeScriptError(e) };
+  }
+  // Buffered by socket.io while disconnected, and sent once it reconnects.
+  socket?.emit(RESULT_EVENT, outcome);
+};
+
+/**
  * Build the update_vars_internal event for a synced localStorage var.
  *
  * The value is read when the event is sent, so it and the write count recorded
@@ -847,12 +1067,11 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_set_focus") {
-    const ref =
-      event.payload.ref in refs ? refs[event.payload.ref] : event.payload.ref;
+    const ref = resolveRef(event.payload);
     const current = ref?.current;
     if (current === undefined || current?.focus === undefined) {
       console.error(
-        `No element found for ref ${event.payload.ref} in _set_focus`,
+        `No element found for ${event.payload.id ?? event.payload.ref} in _set_focus`,
       );
     } else {
       current.focus();
@@ -861,12 +1080,11 @@ export const applyEvent = async (event, socket, navigate, params) => {
   }
 
   if (event.name === "_blur_focus") {
-    const ref =
-      event.payload.ref in refs ? refs[event.payload.ref] : event.payload.ref;
+    const ref = resolveRef(event.payload);
     const current = ref?.current;
     if (current === undefined || current?.blur === undefined) {
       console.error(
-        `No element found for ref ${event.payload.ref} in _blur_focus`,
+        `No element found for ${event.payload.id ?? event.payload.ref} in _blur_focus`,
       );
     } else {
       current.blur();
@@ -874,11 +1092,23 @@ export const applyEvent = async (event, socket, navigate, params) => {
     return;
   }
 
+  if (event.name === "_dispatch_value") {
+    // A speculative update, shown until the backend sends the var.
+    const dispatchSubstate = eventLoop.dispatch[event.payload.state];
+    if (dispatchSubstate === undefined) {
+      console.warn(
+        `No state ${event.payload.state} is mounted to dispatch a value to.`,
+      );
+    } else {
+      dispatchSubstate(event.payload.delta);
+    }
+    return;
+  }
+
   if (event.name === "_set_value") {
-    const ref =
-      event.payload.ref in refs ? refs[event.payload.ref] : event.payload.ref;
-    if (ref.current) {
-      ref.current.value = event.payload.value;
+    const current = resolveRef(event.payload)?.current;
+    if (current) {
+      current.value = event.payload.value;
     }
     return;
   }
@@ -908,49 +1138,24 @@ export const applyEvent = async (event, socket, navigate, params) => {
     return;
   }
 
-  if (
-    event.name === "_call_function" &&
-    typeof event.payload.function !== "string"
-  ) {
+  if (event.name === "_call_script" || event.name === "_call_function") {
+    if (event.payload.rid) {
+      // The backend awaits the result: an error is its to handle.
+      void sendScriptResult(socket, event.payload.rid, () =>
+        runEventScript(event, socket, navigate, params),
+      );
+      return;
+    }
     try {
       await applyResultCallback(
         event,
-        event.payload.function(),
+        runEventScript(event, socket, navigate, params),
         socket,
         navigate,
         params,
       );
     } catch (e) {
-      console.log("_call_function", e);
-      if (window?.onerror) {
-        window.onerror(e.message, null, null, null, e);
-      }
-    }
-    return;
-  }
-
-  if (event.name === "_call_script" || event.name === "_call_function") {
-    try {
-      const eval_result =
-        event.name === "_call_script"
-          ? runScript(
-              event.payload.javascript_code,
-              addEvents,
-              socket,
-              navigate,
-              params,
-            )
-          : runScript(
-              event.payload.function,
-              addEvents,
-              socket,
-              navigate,
-              params,
-            )();
-
-      await applyResultCallback(event, eval_result, socket, navigate, params);
-    } catch (e) {
-      console.log("_call_script", e);
+      console.log(event.name, e);
       if (window?.onerror) {
         window.onerror(e.message, null, null, null, e);
       }
@@ -1079,7 +1284,18 @@ export const queueEvents = async (
   if (prepend) {
     event_queue.unshift(...normalized);
   } else {
-    event_queue.push(...normalized);
+    for (const event of normalized) {
+      if (
+        event.name === "_dispatch_value" &&
+        event_queue.every(isStatefulEvent)
+      ) {
+        // A speculative update is shown right away, even before the socket
+        // connects, unless frontend events queued before it must run first.
+        await applyEvent(event, socket, navigate, params);
+      } else {
+        event_queue.push(event);
+      }
+    }
   }
   await processEvent(resolveSocket(socket), navigate, params);
 };
@@ -1230,34 +1446,41 @@ export const connect = async (
   // The hydrate event rides in the socket.io CONNECT packet, so the backend
   // starts loading state as soon as the namespace connects instead of after
   // an extra round trip for the connect acknowledgement. The keys are read by
-  // the backend as CompileVars.CONNECT_AUTH_EVENT and CONNECT_AUTH_STATE_SCHEMA;
-  // the state schema goes along on every (re)connect, since a reconnect can
-  // land on another backend version.
+  // the backend as CompileVars.CONNECT_AUTH_EVENT, CONNECT_AUTH_STATE_SCHEMA,
+  // CONNECT_AUTH_TOKEN and CONNECT_AUTH_PAGE; all go along on every
+  // (re)connect, since a reconnect can land on another backend version or
+  // follow a token change. The token rides here rather than in the URL to stay
+  // out of request logs.
   const bootAuth = (first) => (callback) => {
     const boot_event = withRouterData(app.initialEvents(first)[0], params);
     bootRoute = currentRouteKey();
     recordSentStorageValues(boot_event);
     // Instrumentation hook (installed by reflex-otel): may add a traceparent.
     window.__reflex_otel?.onEventSend?.(boot_event);
-    callback({ event: boot_event, state_schema: app.stateSchema });
+    callback({
+      event: boot_event,
+      state_schema: app.stateSchema,
+      token: getToken(),
+      page: PAGE_ID,
+    });
   };
 
-  // Create the socket. A new session's token is saved here, once the app has
-  // mounted, even when a transport warmed up with it earlier.
+  // Create the socket, claiming the warmed transport when it uses the same
+  // transports. The transport carries no token, so a token change keeps it.
   socketStarted = true;
-  const session_token = getToken();
+  // Load the tab's token now: blocked storage then rejects this call instead
+  // of throwing from Socket.IO's auth callback when the transport opens.
+  getToken();
   if (
     warmSocket &&
-    (warmSocket.io.opts.query.token !== session_token ||
-      warmSocket.io.opts.transports.length !== transports.length ||
+    (warmSocket.io.opts.transports.length !== transports.length ||
       transports.some(
         (transport, i) => transport !== warmSocket.io.opts.transports[i],
       ))
   ) {
     discardWarmSocket();
   }
-  socket.current =
-    warmSocket ?? createSocket(endpoint, transports, session_token);
+  socket.current = warmSocket ?? createSocket(endpoint, transports);
   warmSocket = null;
   cancelWarmup();
   socket.current.wait_connect = false;
@@ -1377,7 +1600,6 @@ export const connect = async (
           releaseBootstrap();
           return;
         }
-        current.io.opts.query = { token: getToken() };
         current.auth = bootAuth(firstConnect);
         current.connect();
       };
@@ -2328,6 +2550,85 @@ const casedBeside = (chars, index, step) => {
     }
   }
   return false;
+};
+
+// Python's capitalize() starts the string with the titlecase form of its
+// first character. For these characters that differs from toUpperCase()
+// (the same in CPython 3.12 and 3.14, Unicode 15.0 and 16.0). Two ranges
+// follow a rule instead: Georgian letters keep their own form, and Greek
+// letters with a iota subscript (U+1F80-U+1FAF) take the form with the iota
+// written beside them.
+const TITLECASE = new Map(
+  Object.entries({
+    "\u00df": "Ss",
+    "\u01c4": "\u01c5",
+    "\u01c5": "\u01c5",
+    "\u01c6": "\u01c5",
+    "\u01c7": "\u01c8",
+    "\u01c8": "\u01c8",
+    "\u01c9": "\u01c8",
+    "\u01ca": "\u01cb",
+    "\u01cb": "\u01cb",
+    "\u01cc": "\u01cb",
+    "\u01f1": "\u01f2",
+    "\u01f2": "\u01f2",
+    "\u01f3": "\u01f2",
+    "\u0587": "\u0535\u0582",
+    "\u1fb2": "\u1fba\u0345",
+    "\u1fb3": "\u1fbc",
+    "\u1fb4": "\u0386\u0345",
+    "\u1fb7": "\u0391\u0342\u0345",
+    "\u1fbc": "\u1fbc",
+    "\u1fc2": "\u1fca\u0345",
+    "\u1fc3": "\u1fcc",
+    "\u1fc4": "\u0389\u0345",
+    "\u1fc7": "\u0397\u0342\u0345",
+    "\u1fcc": "\u1fcc",
+    "\u1ff2": "\u1ffa\u0345",
+    "\u1ff3": "\u1ffc",
+    "\u1ff4": "\u038f\u0345",
+    "\u1ff7": "\u03a9\u0342\u0345",
+    "\u1ffc": "\u1ffc",
+    "\ufb00": "Ff",
+    "\ufb01": "Fi",
+    "\ufb02": "Fl",
+    "\ufb03": "Ffi",
+    "\ufb04": "Ffl",
+    "\ufb05": "St",
+    "\ufb06": "St",
+    "\ufb13": "\u0544\u0576",
+    "\ufb14": "\u0544\u0565",
+    "\ufb15": "\u0544\u056b",
+    "\ufb16": "\u054e\u0576",
+    "\ufb17": "\u0544\u056d",
+  }),
+);
+
+/***
+ * Python-semantics titlecase of a single character.
+ * @param {string} char One code point.
+ * @returns {string} Its titlecase form, which may be longer than one character.
+ */
+const toTitlecase = (char) => {
+  const mapped = TITLECASE.get(char);
+  if (mapped !== undefined) return mapped;
+  const cp = char.codePointAt(0);
+  if (cp >= 0x10d0 && cp <= 0x10ff) return char;
+  if (cp >= 0x1f80 && cp <= 0x1faf) return String.fromCodePoint(cp | 8);
+  return char.toUpperCase();
+};
+
+/***
+ * Python-semantics str.capitalize(): the first code point in titlecase and
+ * the rest lower-cased. The rest is cut from the whole string lower-cased,
+ * so a capital sigma takes its final form with the first character as
+ * context, as in Python.
+ * @param {string} s The string.
+ * @returns {string} The capitalized string.
+ */
+export const pyCapitalize = (s) => {
+  const [first = ""] = s;
+  return toTitlecase(first) + s.toLowerCase().slice(first.toLowerCase().length);
 };
 
 /***

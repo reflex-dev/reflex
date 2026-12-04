@@ -126,6 +126,7 @@ def get_component_list(component_type: str = "core"):
 
 CHARTS_GUIDE = """## Choosing a charting library
 
+- **[XY](/docs/xy/)**: a fast charting library built for large datasets. Plot millions of points with responsive pan, zoom, and hover. Use XY when you need to visualize large data, real-time streams, or interactive navigation that stays smooth as your data grows.
 - **[Recharts](/docs/library/graphing/charts/)** (built in): declarative charts with a simple API for standard business charts like bar, line, area, and pie. Good for dashboards and reports.
 - **[Plotly](/docs/library/graphing/other-charts/plotly/)** (`rx.plotly`): interactive scientific charts with zoom, pan, and hover, including 3D plots, contours, and statistical charts.
 - **[Matplotlib](/docs/library/graphing/other-charts/pyplot/)** (`pyplot`): render any `matplotlib.pyplot` figure as a static image. Best when you already have Matplotlib code from notebooks or scripts.

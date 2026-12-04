@@ -11,7 +11,6 @@ import time
 import urllib.request
 from collections.abc import Callable, Mapping
 from typing import Any
-from urllib.parse import quote
 
 import socketio
 from socketio.exceptions import TimeoutError as SocketTimeoutError
@@ -96,6 +95,8 @@ def _connect(
 ) -> None:
     """Connect a client the way the Reflex frontend does.
 
+    The token rides in the CONNECT auth payload, never in the URL.
+
     Args:
         client: Blocking Socket.IO client.
         url: Backend Socket.IO URL.
@@ -103,13 +104,15 @@ def _connect(
         namespace: Reflex Socket.IO namespace.
         timeout: Maximum connection wait.
     """
-    separator = "&" if "?" in url else "?"
-    headers = {"Origin": url}
+    # websocket-client sends the backend's own origin; a second Origin header
+    # makes the server reject the handshake.
+    headers = {}
     if isinstance(token, ClientSession):
         headers["Cookie"] = token.cookie
         token = token.token
     client.connect(
-        f"{url}{separator}token={quote(token)}",
+        url,
+        auth={"token": token},
         transports=["websocket"],
         socketio_path="_event",
         headers=headers,

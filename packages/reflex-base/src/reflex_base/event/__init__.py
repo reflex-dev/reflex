@@ -9,7 +9,7 @@ import types
 import warnings
 from base64 import b64encode
 from collections.abc import Callable, Generator, Mapping, Sequence
-from functools import cached_property, lru_cache, partial
+from functools import cache, cached_property, lru_cache, partial, wraps
 from typing import (
     TYPE_CHECKING,
     Annotated,
@@ -39,6 +39,7 @@ from typing_extensions import (
 
 from reflex_base import constants
 from reflex_base.components.field import BaseField
+from reflex_base.config import _check_browser_call_timeout
 from reflex_base.constants.compiler import CompileVars, Imports
 from reflex_base.registry import RegistrationContext
 from reflex_base.utils import console, format
@@ -46,6 +47,7 @@ from reflex_base.utils.decorator import once
 from reflex_base.utils.exceptions import (
     EventFnArgMismatchError,
     EventHandlerArgTypeMismatchError,
+    EventHandlerValueError,
     MissingAnnotationError,
 )
 from reflex_base.utils.types import (
@@ -476,6 +478,50 @@ class EventActionsMixin:
         )
 
 
+@cache
+def _on_owner(fn: Callable, state: type) -> Callable:
+    """Wrap an inherited event handler function to run on the ancestor declaring it.
+
+    The ancestor is found when called, as entering the state may have reloaded
+    its tree since the handler was accessed. The wrapper is the same kind of
+    function as the handler, with its name.
+
+    Args:
+        fn: The handler function.
+        state: The state class declaring the handler.
+
+    Returns:
+        A function taking the state the handler was accessed on as ``self``.
+    """
+    if inspect.iscoroutinefunction(fn):
+
+        async def on_owner_co(self: Any, *args: Any, **kwargs: Any) -> Any:
+            return await fn(_owner_state(self, state), *args, **kwargs)
+
+        on_owner = on_owner_co
+    elif inspect.isasyncgenfunction(fn):
+
+        async def on_owner_gen(self: Any, *args: Any, **kwargs: Any) -> Any:
+            async for value in fn(_owner_state(self, state), *args, **kwargs):
+                yield value
+
+        on_owner = on_owner_gen
+    elif inspect.isgeneratorfunction(fn):
+
+        def on_owner_sync_gen(self: Any, *args: Any, **kwargs: Any) -> Any:
+            # The value a generator handler returns is an event to run, too.
+            return (yield from fn(_owner_state(self, state), *args, **kwargs))  # noqa: B901
+
+        on_owner = on_owner_sync_gen
+    else:
+
+        def on_owner_fn(self: Any, *args: Any, **kwargs: Any) -> Any:
+            return fn(_owner_state(self, state), *args, **kwargs)
+
+        on_owner = on_owner_fn
+    return wraps(fn)(on_owner)
+
+
 # Set on the stand-in a background handler binds to on a state instance, so a
 # returned or yielded `self.background_handler` is recognized as a mistake.
 _BOUND_BACKGROUND_TASK_MARKER = "_reflex_bound_background_task"
@@ -525,24 +571,22 @@ def _is_bound_event_handler(value: Any) -> bool:
 
     That is what ``self.handler`` evaluates to (see ``EventHandler.__get__``):
     returned or yielded as an event, it is a mistake for ``type(self).handler``.
-    An inherited handler accessed through a background task's state proxy is a
-    ``functools.partial`` and is not recognized.
 
     Args:
         value: The value to check.
 
     Returns:
-        True for a handler's function bound to its state, or to a proxy of it,
-        and for the stand-in a background handler binds to.
+        True for a handler's function bound to its state, or to a substate
+        inheriting it, and for the stand-in a background handler binds to.
     """
     if type(value) is not types.MethodType:
         return getattr(value, _BOUND_BACKGROUND_TASK_MARKER, None) is True
     func = value.__func__
-    handlers = getattr(value.__self__, "event_handlers", None)
-    return (
-        isinstance(handlers, dict)
-        and (handler := handlers.get(func.__name__)) is not None
-        and handler.fn is func
+    # Looked up on the class, so a handler a substate inherits is found too;
+    # that one is bound through the wrapper `_on_owner` makes.
+    handler = getattr(type(value.__self__), func.__name__, None)
+    return isinstance(handler, EventHandler) and handler.fn is getattr(
+        func, "__wrapped__", func
     )
 
 
@@ -573,11 +617,6 @@ class EventHandler(EventActionsMixin):
     fn: Any = dataclasses.field(default=None)
 
     state: "type[BaseState] | None" = dataclasses.field(default=None, repr=False)
-
-    # The StateProxy type, installed by reflex.istate.proxy, which binds the
-    # handlers `super()` reaches from a background task. Until then nothing is one:
-    # isinstance against () is always false.
-    _state_proxy: ClassVar[Any] = ()
 
     _type_hints: dict[str, Any] | None = dataclasses.field(
         default=None, repr=False, compare=False
@@ -793,8 +832,8 @@ class EventHandler(EventActionsMixin):
 
         Returns:
             This handler for class access, else its function bound to the
-            instance of the handler's state (an ancestor of ``instance`` for
-            an inherited handler).
+            instance of the handler's state (for an inherited handler, the
+            ancestor of ``instance`` declaring it, found when called).
         """
         if instance is None:
             return self
@@ -806,24 +845,19 @@ class EventHandler(EventActionsMixin):
             # Held by a class that is not its state, nor a substate of it.
             return self
         instance_type = type(instance)
-        if instance_type is self.state:
-            state = instance
-        elif instance_type is not owner and issubclass(
-            instance_type, EventHandler._state_proxy
+        # A handler the instance's class overrides is only reached through
+        # `super()`, which runs the overridden background handler in the
+        # overriding one's task.
+        if (
+            self.is_background
+            and getattr(instance_type, self.fn.__name__, None) is self
         ):
-            # Only `super()` hands a background task's proxy to the descriptor
-            # (the proxy binds its own attributes), to run the overridden
-            # handler in the same task. Attribute access passes the instance's
-            # own type as `owner`, so the check stays off that path; `super()`
-            # passes the wrapped state's class.
-            return EventHandler._state_proxy._bind_overridden_handler(
-                instance, self.fn, self.state
+            return _no_chain_background_task(
+                _owner_state(instance, self.state), self.fn
             )
-        else:
-            state = _owner_state(instance, self.state)
-        if self.is_background:
-            return _no_chain_background_task(state, self.fn)
-        return types.MethodType(self.fn, state)
+        if instance_type is self.state:
+            return types.MethodType(self.fn, instance)
+        return types.MethodType(_on_owner(self.fn, self.state), instance)
 
     def __call__(self, *args: Any, **kwargs: Any) -> "EventSpec":
         """Pass arguments to the handler to get an event spec.
@@ -1041,9 +1075,8 @@ class EventSpec(EventActionsMixin):
         """
         return Event(
             name=format.format_event_handler(self.handler),
-            # Detach mutable values from any state-bound proxies (e.g.
-            # ImmutableMutableProxy from a background task's StateProxy),
-            # copying only subtrees that are actually proxied.
+            # Detach mutable values from any state-bound proxies, copying
+            # only subtrees that are actually proxied.
             payload={
                 k._js_expr: _detach_state_proxies(v._decode()) for k, v in self.args
             },
@@ -1894,11 +1927,32 @@ def window_alert(message: str | Var[str]) -> EventSpec:
     return run_script(Var("window").to(dict).alert.to(FunctionVar).call(message))
 
 
-def set_focus(ref: str) -> EventSpec:
+def _element_lookup_arguments(ref: str | Var[str]) -> dict[str, Var]:
+    """Get the event argument that names the component with an id.
+
+    A component registers its ref under a name derived from a literal id,
+    which is sent as ``ref``. An id built from Vars is only known when the
+    event runs, and inside ``rx.foreach`` it differs for each item, so it is
+    sent as it evaluates, as ``id``, and the frontend looks the element up in
+    the document: it never names a registered ref, even one spelled the same.
+
+    Args:
+        ref: The id of the component.
+
+    Returns:
+        The name of the registered ref as ``ref``, or the id itself as ``id``
+        if built from Vars.
+    """
+    if isinstance(ref, Var) or constants.REFLEX_VAR_OPENING_TAG in ref:
+        return {"id": LiteralVar.create(ref)}
+    return {"ref": LiteralVar.create(format.format_ref(ref))}
+
+
+def set_focus(ref: str | Var[str]) -> EventSpec:
     """Set focus to specified ref.
 
     Args:
-        ref: The ref.
+        ref: The id of the component to focus.
 
     Returns:
         An event to set focus on the ref
@@ -1906,15 +1960,15 @@ def set_focus(ref: str) -> EventSpec:
     return server_side(
         "_set_focus",
         inspect.signature(set_focus),
-        ref=LiteralVar.create(format.format_ref(ref)),
+        **_element_lookup_arguments(ref),
     )
 
 
-def blur_focus(ref: str) -> EventSpec:
+def blur_focus(ref: str | Var[str]) -> EventSpec:
     """Blur focus of specified ref.
 
     Args:
-        ref: The ref.
+        ref: The id of the component to blur.
 
     Returns:
         An event to blur focus on the ref
@@ -1922,7 +1976,7 @@ def blur_focus(ref: str) -> EventSpec:
     return server_side(
         "_blur_focus",
         inspect.signature(blur_focus),
-        ref=LiteralVar.create(format.format_ref(ref)),
+        **_element_lookup_arguments(ref),
     )
 
 
@@ -1947,11 +2001,11 @@ def scroll_to(elem_id: str, align_to_top: bool | Var[bool] = True) -> EventSpec:
     )
 
 
-def set_value(ref: str, value: Any) -> EventSpec:
+def set_value(ref: str | Var[str], value: Any) -> EventSpec:
     """Set the value of a ref.
 
     Args:
-        ref: The ref.
+        ref: The id of the component to set the value of.
         value: The value to set.
 
     Returns:
@@ -1960,8 +2014,26 @@ def set_value(ref: str, value: Any) -> EventSpec:
     return server_side(
         "_set_value",
         inspect.signature(set_value),
-        ref=LiteralVar.create(format.format_ref(ref)),
+        **_element_lookup_arguments(ref),
         value=value,
+    )
+
+
+def _dispatch_value(state: str, delta: dict[str, Any]) -> EventSpec:
+    """Apply a delta to a state on the frontend only.
+
+    Args:
+        state: The full name of the state.
+        delta: The values of its vars to show, by delta key.
+
+    Returns:
+        An event applying the delta on the frontend.
+    """
+    return server_side(
+        "_dispatch_value",
+        inspect.signature(_dispatch_value),
+        state=state,
+        delta=delta,
     )
 
 
@@ -2142,29 +2214,119 @@ def download(
     )
 
 
+@dataclasses.dataclass(init=True, frozen=True, kw_only=True, eq=False)
+class _BrowserCallSpec(EventSpec):
+    """The spec of a script run in the browser, whose result a background handler can await.
+
+    Attributes:
+        timeout: Seconds an awaited call waits for the result, None for no
+            limit, or Unset for ``rx.Config.browser_call_timeout``. It is not
+            one of the args, which go to the browser, since only the backend
+            uses it.
+    """
+
+    timeout: float | Unset | None = Unset()
+
+    def with_args(self, args: tuple[tuple[Var, Var], ...]) -> "_BrowserCallSpec":
+        """Copy the spec with updated args, keeping its timeout.
+
+        Args:
+            args: The new args to pass to the function.
+
+        Returns:
+            A copy of the spec, with the new args.
+        """
+        return dataclasses.replace(
+            self, args=args, event_actions=self.event_actions.copy()
+        )
+
+    def __await__(self) -> Generator[Any, None, Any]:
+        """Run the script in the client's browser and wait for its result.
+
+        Returns:
+            The awaitable's iterator; awaiting it yields the script's result.
+        """
+        from reflex_base.event.processor.base_state_processor import _await_browser_call
+
+        return _await_browser_call(self).__await__()
+
+
+@lru_cache
+def _script_signature(fn: Callable) -> inspect.Signature:
+    """Get the signature of a script event, without the timeout of an awaited call.
+
+    The timeout is not an argument of the event: ``add_args`` must not bind to it.
+
+    Args:
+        fn: The function creating the script event.
+
+    Returns:
+        The function's signature without its ``timeout`` parameter.
+    """
+    sig = inspect.signature(fn)
+    return sig.replace(
+        parameters=[p for name, p in sig.parameters.items() if name != "timeout"]
+    )
+
+
+def _browser_call_spec(
+    name: str,
+    fn: Callable,
+    callback: "EventType[Any] | None",
+    timeout: float | Unset | None,
+    **kwargs: Any,
+) -> EventSpec:
+    """Build the spec of a script event, which a background handler can await.
+
+    Args:
+        name: The name of the event.
+        fn: The function creating the script event.
+        callback: EventHandler that will receive the result of the script.
+        timeout: Seconds an awaited call waits for the result.
+        **kwargs: The script, under the name the frontend reads it from.
+
+    Returns:
+        The spec of the script event.
+
+    Raises:
+        EventHandlerValueError: If the timeout is not None or a positive,
+            finite number of seconds.
+    """
+    if not isinstance(timeout, Unset):
+        _check_browser_call_timeout(timeout, "timeout", "", EventHandlerValueError)
+    spec = server_side(
+        name,
+        _script_signature(fn),
+        **kwargs,
+        callback=None
+        if callback is None
+        else str(
+            format.format_queue_events(callback, args_spec=lambda result: [result])
+        ),
+    )
+    return _BrowserCallSpec(handler=spec.handler, args=spec.args, timeout=timeout)
+
+
 def call_script(
     javascript_code: str | Var[str],
     callback: "EventType[Any] | None" = None,
+    *,
+    timeout: float | Unset | None = Unset(),
 ) -> EventSpec:
     """Create an event handler that executes arbitrary javascript code.
+
+    Awaited in a background event handler, outside ``async with self``, it
+    returns the script's result: ``value = await rx.call_script(...)``.
 
     Args:
         javascript_code: The code to execute.
         callback: EventHandler that will receive the result of evaluating the javascript code.
+        timeout: Seconds to wait for the result when it is awaited, or None to
+            wait until it arrives. Defaults to ``rx.Config.browser_call_timeout``.
 
     Returns:
         EventSpec: An event that will execute the client side javascript.
     """
-    callback_kwargs = {"callback": None}
-    if callback is not None:
-        callback_kwargs = {
-            "callback": str(
-                format.format_queue_events(
-                    callback,
-                    args_spec=lambda result: [result],
-                )
-            ),
-        }
     if isinstance(javascript_code, str):
         # When there is VarData, include it and eval the JS code inline on the client.
         javascript_code, original_code = (
@@ -2175,59 +2337,56 @@ def call_script(
             # Without VarData, cast to string and eval the code in the event loop.
             javascript_code = str(Var(_js_expr=original_code))
 
-    return server_side(
-        "_call_script",
-        inspect.signature(call_script),
-        javascript_code=javascript_code,
-        **callback_kwargs,
+    return _browser_call_spec(
+        "_call_script", call_script, callback, timeout, javascript_code=javascript_code
     )
 
 
 def call_function(
     javascript_code: str | Var,
     callback: "EventType[Any] | None" = None,
+    *,
+    timeout: float | Unset | None = Unset(),
 ) -> EventSpec:
     """Create an event handler that executes arbitrary javascript code.
+
+    Awaited in a background event handler, outside ``async with self``, it
+    returns the script's result: ``value = await rx.call_function(...)``.
 
     Args:
         javascript_code: The code to execute.
         callback: EventHandler that will receive the result of evaluating the javascript code.
+        timeout: Seconds to wait for the result when it is awaited, or None to
+            wait until it arrives. Defaults to ``rx.Config.browser_call_timeout``.
 
     Returns:
         EventSpec: An event that will execute the client side javascript.
     """
-    callback_kwargs = {"callback": None}
-    if callback is not None:
-        callback_kwargs = {
-            "callback": str(
-                format.format_queue_events(
-                    callback,
-                    args_spec=lambda result: [result],
-                ),
-            )
-        }
-
     javascript_code = (
         Var(javascript_code) if isinstance(javascript_code, str) else javascript_code
     )
 
-    return server_side(
-        "_call_function",
-        inspect.signature(call_function),
-        function=javascript_code,
-        **callback_kwargs,
+    return _browser_call_spec(
+        "_call_function", call_function, callback, timeout, function=javascript_code
     )
 
 
 def run_script(
     javascript_code: str | Var,
     callback: "EventType[Any] | None" = None,
+    *,
+    timeout: float | Unset | None = Unset(),
 ) -> EventSpec:
     """Create an event handler that executes arbitrary javascript code.
+
+    Awaited in a background event handler, outside ``async with self``, it
+    returns the script's result: ``value = await rx.run_script(...)``.
 
     Args:
         javascript_code: The code to execute.
         callback: EventHandler that will receive the result of evaluating the javascript code.
+        timeout: Seconds to wait for the result when it is awaited, or None to
+            wait until it arrives. Defaults to ``rx.Config.browser_call_timeout``.
 
     Returns:
         EventSpec: An event that will execute the client side javascript.
@@ -2236,7 +2395,9 @@ def run_script(
         Var(javascript_code) if isinstance(javascript_code, str) else javascript_code
     )
 
-    return call_function(ArgsFunctionOperation.create((), javascript_code), callback)
+    return call_function(
+        ArgsFunctionOperation.create((), javascript_code), callback, timeout=timeout
+    )
 
 
 def get_event(state: "BaseState", event: str):
@@ -3714,6 +3875,7 @@ class EventNamespace:
     EventHandler: TypeAlias = EventHandler
     EventSpec: TypeAlias = EventSpec
     CallableEventSpec: TypeAlias = CallableEventSpec
+    _BrowserCallSpec: TypeAlias = _BrowserCallSpec
     EventChain: TypeAlias = EventChain
     EventVar: TypeAlias = EventVar
     LiteralEventVar: TypeAlias = LiteralEventVar
@@ -4030,6 +4192,8 @@ class EventNamespace:
     call_script = staticmethod(call_script)
     call_function = staticmethod(call_function)
     run_script = staticmethod(run_script)
+    # For Var.dispatch_value, which imports it lazily.
+    _dispatch_value = staticmethod(_dispatch_value)
     __file__ = __file__
 
     @property
