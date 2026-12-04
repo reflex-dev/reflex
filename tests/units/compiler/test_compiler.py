@@ -399,8 +399,7 @@ def test_page_stylesheets(tmp_path: Path, mocker: MockerFixture):
         "function Component() {\n"
         "\n\n"
         "  return (\n"
-        '    jsx(Fragment,{},jsx("div",{},"plain"),jsx("title",{},"Plain"),'
-        'jsx("meta",{content:"favicon.ico",property:"og:image"},))\n'
+        '    jsx(Fragment,{},jsx("div",{},"plain"),jsx("title",{},"Plain"))\n'
         "  )\n"
         "}\n"
         'Component.displayName = "Component(plain)";\n'

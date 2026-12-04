@@ -591,7 +591,8 @@ def test_method_signatures_are_readable():
         "image: str = '', "
         "on_load: Optional[EventType[()]] = None, "
         "meta: Sequence[Mapping[str, Any] | Component] = [], "
-        "context: Optional[dict[str, Any]] = None)"
+        "context: Optional[dict[str, Any]] = None, "
+        "stylesheets: Sequence[str] = ())"
     )
 
 
