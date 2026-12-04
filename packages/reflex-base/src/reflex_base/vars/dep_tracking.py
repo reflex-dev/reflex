@@ -333,13 +333,18 @@ class DependencyTracker:
         if instruction.opname in ("LOAD_ATTR", "LOAD_METHOD"):
             if attr_base is not None:
                 self._track_ref(getattr(attr_base, instruction.argval, None))
-        elif self.scan_status == ScanStatus.SCANNING:
-            names = (
-                self._get_globals()
-                if instruction.opname == "LOAD_GLOBAL"
-                else self._get_closure()
-            )
-            self._track_ref(names.get(instruction.argval))
+            return
+        if self.scan_status == ScanStatus.GETTING_ATTR:
+            # A name loaded right after a tracked local means the local was
+            # used as a value (e.g. passed to a function), not for an attribute.
+            self.scan_status = ScanStatus.SCANNING
+            self.top_of_stack = None
+        names = (
+            self._get_globals()
+            if instruction.opname == "LOAD_GLOBAL"
+            else self._get_closure()
+        )
+        self._track_ref(names.get(instruction.argval))
 
     def _track_ref(self, obj: object) -> None:
         """Track what a load resolved to: a helper implying a dependency, or a module.

@@ -606,3 +606,67 @@ def test_module_level_helper_function_gains_locale_dependency():
         "via_unscannable_helper": {state_name: {"raw"}},
         "via_closures_of_one_factory": translated,
     }
+
+
+def _render_label(state: object, text: str) -> str:
+    """A helper that takes the state as a value and does not translate.
+
+    Args:
+        state: The state.
+        text: The text.
+
+    Returns:
+        The text.
+    """
+    return text
+
+
+def test_helper_after_the_state_as_a_value_gains_locale_dependency():
+    from reflex_i18n import gettext
+    from reflex_i18n.state import I18nState
+
+    import reflex as rx
+
+    register_implicit_dependency((gettext,), lambda: I18nState.locale)
+
+    class StateArgumentState(rx.State):
+        raw: str = "Welcome"
+
+        @rx.var
+        def via_closure(self) -> str:
+            """A translation passed on next to the state.
+
+            Returns:
+                The translated text.
+            """
+            return _render_label(self, gettext("Hello"))
+
+        @rx.var
+        def via_module(self) -> str:
+            """A translation through a module, passed on next to the state.
+
+            Returns:
+                The translated text.
+            """
+            return _render_label(self, reflex_i18n.gettext("Hello"))
+
+        @rx.var
+        def via_module_then_attribute(self) -> str:
+            """A translation passed on next to the state, then one of its vars.
+
+            Returns:
+                The translated text and the var.
+            """
+            return _render_label(self, reflex_i18n.gettext("Hello")) + self.raw
+
+    i18n_name = I18nState.get_full_name()
+    for name in ("via_closure", "via_module"):
+        deps = StateArgumentState.computed_vars[name]._deps(objclass=StateArgumentState)
+        assert deps.get(i18n_name) == {"locale"}, name
+    deps = StateArgumentState.computed_vars["via_module_then_attribute"]._deps(
+        objclass=StateArgumentState
+    )
+    assert deps == {
+        i18n_name: {"locale"},
+        StateArgumentState.get_full_name(): {"raw"},
+    }
