@@ -5668,6 +5668,21 @@ async def test_a_count_blocked_on_the_only_connection_holds_up_no_claim_for_long
     assert all(seconds < budget.total_seconds() + 1 for seconds in held), held
     assert otel._run_counts.get(Counted.__tablename__) is None
 
+    # Never more than a third of the lease either: a lease is renewed every third
+    # of it, so a renewal that waits out a count still lands before it lapses.
+    monkeypatch.setattr(runner, "SAMPLE_BUDGET", datetime.timedelta(hours=1))
+    short = runner.Runner(
+        runtime.Runtime(
+            async_sessionmaker(narrow, expire_on_commit=False),
+            asyncio.Event(),
+            datetime.timedelta(seconds=3),
+        ),
+        [Counted],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+    )
+    assert short._sample_budget() == datetime.timedelta(seconds=1)
+
 
 async def test_a_table_that_cannot_be_counted_drops_out_of_the_run_count_gauge(
     session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch

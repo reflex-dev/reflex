@@ -478,9 +478,10 @@ each). That is paid per table, per worker, per count, and the count is rare: onc
 `max_idle_interval`, or ten seconds after the last count when a step started or finished
 since, and only in a pass that queries the database anyway, so an idle database is never
 woken for it. It runs beside the worker loop rather than in it, and stops after five
-seconds, waiting for a connection included, starting from a different table each time.
-It shares the worker's connection pool, so on a pool with no connection to spare a slow
-count holds up a claim by at most those five seconds; a
+seconds, or a third of the `lease` if that is shorter, waiting for a connection included,
+starting from a different table each time. It shares the worker's connection pool, so on
+a pool with no connection to spare a slow count holds up a claim or a lease renewal by at
+most that long, which still renews a lease before it lapses; a
 table it did not reach, or could not count, drops out of the gauge until it is counted
 again. Reading the gauge returns the last count. A stopped worker reports no counts for
 its tables.
