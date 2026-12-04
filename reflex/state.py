@@ -70,6 +70,7 @@ from reflex_base.vars.base import (
     Var,
     _declared_value,
     _inherited_value,
+    _initial_dict_cache,
     _is_descriptor,
     _validate_state_name,
     computed_var,
@@ -1711,6 +1712,14 @@ class BaseState(StateNode, state_root=True):
         Returns:
             The object as a dictionary.
         """
+        if initial and include_computed and _initial_dict_cache.get() is None:
+            # Computed vars read by the getters of this state and its substates
+            # yield their initial value too, and the others run once per build.
+            token = _initial_dict_cache.set({})
+            try:
+                return self.dict(include_computed, initial, **kwargs)
+            finally:
+                _initial_dict_cache.reset(token)
         if include_computed:
             self._mark_dirty_computed_vars()
         # Read stored fields straight from the instance dict; defaults not
