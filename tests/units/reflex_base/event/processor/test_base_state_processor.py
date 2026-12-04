@@ -19,7 +19,7 @@ import weakref
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
-from typing import Any, TypedDict, cast
+from typing import Any, TypedDict
 
 import pytest
 import pytest_asyncio
@@ -2038,7 +2038,7 @@ async def test_backend_exception_handler_events_parent_under_failed_span(
             pass
 
     def recover_from(_ex: Exception) -> EventSpec:
-        return cast("EventSpec", RecoverState.recover())
+        return RecoverState.recover()
 
     real_base_state_processor.backend_exception_handler = recover_from
     async with real_base_state_processor as processor:
@@ -6822,7 +6822,7 @@ async def test_await_browser_call_under_the_lock_or_with_a_callback_raises(
                 except EventHandlerTypeError as ex:
                     errors["async with self"] = str(ex)
             try:
-                await rx.call_function("() => 1", callback=rx.console_log)
+                await rx.call_function("() => 1", callback=rx.console_log)  # ty:ignore[invalid-argument-type] https://github.com/astral-sh/ty/issues/4098
             except EventHandlerTypeError as ex:
                 errors["callback"] = str(ex)
 

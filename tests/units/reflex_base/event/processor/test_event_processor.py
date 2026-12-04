@@ -2332,7 +2332,7 @@ async def test_call_frontend_sends_the_event_and_awaits_its_result(
     event = Event(name="_call_script", payload={"javascript_code": "1"})
     namespace = _FakeEventNamespace(tok="p1")
     processor.browser_call_grace_period = 0.01
-    processor.configure(event_namespace=namespace)  # pyright: ignore[reportArgumentType]
+    processor.configure(event_namespace=namespace)  # ty:ignore[invalid-argument-type]
     assert processor._root_context is not None
     call_frontend = processor._root_context.call_frontend_impl
     assert call_frontend is not None

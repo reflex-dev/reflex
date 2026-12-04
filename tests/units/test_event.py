@@ -292,7 +292,7 @@ async def test_inherited_handler_binds_like_its_function():
     class BindChild(BindParent):
         pass
 
-    parent = BindParent()  # pyright: ignore[reportCallIssue]
+    parent = BindParent()
     child = cast("BindParent", parent.substates[BindChild.get_name()])
     for name in ("sync_handler", "async_handler", "gen_handler", "async_gen_handler"):
         bound = getattr(child, name)
@@ -316,7 +316,7 @@ async def test_inherited_handler_binds_like_its_function():
     assert parent.value == 5
 
     with pytest.raises(ValueError, match="non-async"):
-        await rx.run_in_thread(child.async_handler)  # pyright: ignore[reportArgumentType]
+        await rx.run_in_thread(child.async_handler)
 
 
 def test_inherited_handler_on_a_substate_is_a_bound_event_handler():
@@ -332,7 +332,7 @@ def test_inherited_handler_on_a_substate_is_a_bound_event_handler():
     class BoundChild(BoundParent):
         pass
 
-    parent = BoundParent()  # pyright: ignore[reportCallIssue]
+    parent = BoundParent()
     child = cast("BoundParent", parent.substates[BoundChild.get_name()])
     assert _is_bound_event_handler(parent.handler) is True
     assert _is_bound_event_handler(child.handler) is True

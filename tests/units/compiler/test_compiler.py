@@ -1116,7 +1116,7 @@ def test_page_og_image(image: str | None, expected: list[str]):
     page = compiler.compile_unevaluated_page("page", app._unevaluated_pages["page"])
 
     assert [
-        str(child.content)  # pyright: ignore[reportAttributeAccessIssue]
+        str(child.content)  # ty:ignore[missing-attribute]
         for child in page.children
         if isinstance(child, Image)
     ] == expected
@@ -1132,14 +1132,14 @@ def test_page_og_image_accepts_var():
     app.add_page(
         rx.el.div("page"),
         route="/page",
-        image=OgImageState.preview_url,  # pyright: ignore[reportArgumentType]
+        image=OgImageState.preview_url,
     )
 
     page = compiler.compile_unevaluated_page("page", app._unevaluated_pages["page"])
 
     images = [child for child in page.children if isinstance(child, Image)]
     assert len(images) == 1
-    assert images[0].content is OgImageState.preview_url  # pyright: ignore[reportAttributeAccessIssue]
+    assert images[0].content is OgImageState.preview_url  # ty:ignore[missing-attribute]
 
 
 @pytest.mark.usefixtures("dev_mode")

@@ -2579,7 +2579,7 @@ def test_form_memo_collects_form_data_by_name(form_factory) -> None:
         for definition in ctx.auto_memo_components.values()
         if isinstance(definition.component, Form)
     ]
-    submit_name = form.handle_submit_unique_name  # pyright: ignore [reportAttributeAccessIssue]
+    submit_name = form.handle_submit_unique_name
     prevent_default = (
         'addEvents([(ReflexEvent("_call_function", ({ ["function"] : (() => null), '
         '["callback"] : null }), ({ ["preventDefault"] : true })))], args, ({  }))'

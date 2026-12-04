@@ -182,7 +182,7 @@ def test_copies_of_a_script_event_keep_its_timeout():
         spec.stop_propagation,
         spec.debounce(10),
     ]
-    assert [(type(copy), copy.timeout) for copy in copies] == [
+    assert [(type(copy), copy.timeout) for copy in copies] == [  # ty:ignore[missing-attribute]
         (_BrowserCallSpec, 5)
     ] * 4
 

@@ -1669,7 +1669,7 @@ def test_dispatch_value_needs_state_var(var: Var, message: str):
 def test_dispatch_value_backend_field():
     """A backend field has no var on its class, so nothing to dispatch."""
     with pytest.raises(AttributeError) as err:
-        DispatchValueState._secret.dispatch_value(1)  # pyright: ignore[reportAttributeAccessIssue]
+        DispatchValueState._secret.dispatch_value(1)
     assert str(err.value) == "'Field' object has no attribute 'dispatch_value'"
 
 
@@ -2869,7 +2869,7 @@ def test_assign_specialized_generic_typed_dict_var(
         assert {"text", "number"} <= state.dirty_vars
         assert caplog.messages == []
 
-        state.number = ["c"]  # pyright: ignore[reportAttributeAccessIssue]
+        state.number = ["c"]  # ty:ignore[invalid-assignment]
     expected = (
         f"Expected field '{GenericTypedDictState.__name__}.number' to receive type"
         f" '{_GenericValue[int]}', but got ['c'] of type '{list}'."

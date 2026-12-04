@@ -6456,7 +6456,7 @@ async def test_link_token_to_sid_updates_a_state_an_earlier_event_held(
     app = event_namespace.app
     assert app._state is not None
     state_token = BaseStateToken(ident=token, cls=app._state)
-    async with app._event_processor._root_context.fork(token=token).modify_state(  # pyright: ignore[reportOptionalMemberAccess]
+    async with app._event_processor._root_context.fork(token=token).modify_state(  # ty:ignore[missing-union-attribute]
         state_token
     ):
         pass
@@ -7609,7 +7609,7 @@ async def test_on_event_with_request_id_does_not_watch_for_a_dropped_result():
         futures.append(unittest.mock.Mock())
         return futures[-1]
 
-    ns.app.event_processor.enqueue = enqueue  # pyright: ignore[reportAttributeAccessIssue]
+    ns.app.event_processor.enqueue = enqueue  # ty:ignore[missing-slot]
     await ns.on_event("sid", {"name": "state.h", "id": "ab12:7"})
     await ns.on_event("sid", {"name": "state.h"})
     with_id, without_id = futures

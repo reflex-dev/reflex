@@ -131,9 +131,9 @@ async def test_get_state_keeps_a_state_attached_while_it_was_reading():
     redis = mock_redis()
     manager = StateManagerRedis(redis=redis)
     token = BaseStateToken(ident="racing-read", cls=TreeFirst)
-    root = TreeRoot(init_substates=False, _reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
-    stale = TreeFirst(init_substates=False, _reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
-    attached = TreeFirst(init_substates=False, _reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+    root = TreeRoot(init_substates=False, _reflex_internal_init=True)  # ty:ignore[unknown-argument]
+    stale = TreeFirst(init_substates=False, _reflex_internal_init=True)  # ty:ignore[unknown-argument]
+    attached = TreeFirst(init_substates=False, _reflex_internal_init=True)  # ty:ignore[unknown-argument]
 
     def read_while_another_task_attaches(keys: list[str]) -> list[bytes]:
         attached.parent_state = root

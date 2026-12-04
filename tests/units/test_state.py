@@ -3309,7 +3309,7 @@ async def test_state_read_only_until_entered(
     parent_state._event_context = attached_mock_event_context
 
     # cannot use normal contextmanager protocol: Python 3.10 raises AttributeError.
-    with pytest.raises((TypeError, AttributeError)), grandchild_state:  # pyright: ignore [reportGeneralTypeIssues]
+    with pytest.raises((TypeError, AttributeError)), grandchild_state:  # ty:ignore[invalid-context-manager]
         pass
 
     with pytest.raises(ImmutableStateError):
@@ -5980,13 +5980,13 @@ def test_substate_takes_place_of_twin_built_in_its_tree():
         value: int = 0
 
     name = TwinChild.get_name()
-    tree = TwinRoot()  # pyright: ignore [reportCallIssue]
-    twin_tree = TwinRoot()  # pyright: ignore [reportCallIssue]
+    tree = TwinRoot()
+    twin_tree = TwinRoot()
     kept, live = tree.substates[name], twin_tree.substates[name]
-    live.value = 3  # pyright: ignore [reportAttributeAccessIssue]
+    live.value = 3
 
     kept._take_place_of(live)
-    assert kept.value == 3  # pyright: ignore [reportAttributeAccessIssue]
+    assert kept.value == 3  # ty:ignore[missing-attribute]
     assert kept.parent_state is twin_tree
     assert twin_tree.substates[name] is kept
 
@@ -8639,7 +8639,7 @@ def test_static_and_class_methods_above_rx_event_are_deprecated_and_ignored() ->
     with patch.object(console, "deprecate", wraps=console.deprecate) as mock_deprecate:
 
         class StaticAboveState(BaseState):
-            @staticmethod  # ty:ignore[invalid-argument-type]
+            @staticmethod
             @rx.event
             def helper(value: int) -> int:
                 return value * 2
@@ -8650,7 +8650,7 @@ def test_static_and_class_methods_above_rx_event_are_deprecated_and_ignored() ->
                 return f"{cls.__name__}:{value}"
 
         class StaticAboveMixin(BaseState, mixin=True):
-            @staticmethod  # ty:ignore[invalid-argument-type]
+            @staticmethod
             @rx.event
             def mixin_helper(value: int) -> int:
                 return value * 2
@@ -8664,8 +8664,8 @@ def test_static_and_class_methods_above_rx_event_are_deprecated_and_ignored() ->
     ] * 3
     assert isinstance(StaticAboveState.__dict__["helper"], staticmethod)
     assert isinstance(StaticAboveState.__dict__["cls_helper"], classmethod)
-    assert StaticAboveState.helper(3) == 6
-    assert StaticAboveState().helper(3) == 6
+    assert StaticAboveState.helper(3) == 6  # ty:ignore[no-matching-overload]
+    assert StaticAboveState().helper(3) == 6  # ty:ignore[no-matching-overload]
     assert StaticAboveState.cls_helper(3) == "StaticAboveState:3"  # ty:ignore[invalid-argument-type, too-many-positional-arguments]
     assert "helper" not in StaticAboveState.event_handlers
     assert "cls_helper" not in StaticAboveState.event_handlers
@@ -8851,7 +8851,7 @@ def test_dynamic_is_deprecated(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level("WARNING", logger="reflex.deprecation"):
         decorator_line = frame.f_lineno + 2
 
-        @rx.dynamic
+        @rx.dynamic  # ty:ignore[deprecated]
         def dynamic_label(state: State) -> rx.Component:
             return rx.text(state.router.page.path)
 
@@ -8862,7 +8862,7 @@ def test_dynamic_is_deprecated(caplog: pytest.LogCaptureFixture) -> None:
         )
     ]
     (record,) = caplog.records
-    assert record.location == (  # pyright: ignore[reportAttributeAccessIssue]
+    assert record.location == (  # ty:ignore[missing-attribute]
         f"{Path(__file__).relative_to(Path.cwd())}:{decorator_line}"
     )
 

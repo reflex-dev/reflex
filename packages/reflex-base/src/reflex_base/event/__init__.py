@@ -3507,7 +3507,7 @@ class EventCallback(Generic[*P], EventActionsMixin):
         self.func = func  # ty:ignore[invalid-assignment]
 
     @overload
-    def __call__(  # pyright: ignore [reportOverlappingOverload]
+    def __call__(
         self: "EventCallback[()]",
     ) -> "EventSpec": ...
 

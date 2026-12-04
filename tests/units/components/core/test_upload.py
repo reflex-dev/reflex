@@ -499,12 +499,9 @@ UPLOAD_EVENT_ARG_NAMES_KEY = "__reflex_event_arg_names"
 
 def test_upload_files_preserves_bound_event_args():
     field = Var(_js_expr="field", _var_type=str)
-    spec = cast(
-        EventSpec,
-        UploadStateTest.upload_with_field(
-            cast(Any, rx.upload_files(upload_id="foo_id")),
-            cast(Any, field),
-        ),
+    spec = UploadStateTest.upload_with_field(
+        cast(Any, rx.upload_files(upload_id="foo_id")),
+        cast(Any, field),
     )
     arg_values = {arg[0]._js_expr: arg[1]._js_expr for arg in spec.args}
 

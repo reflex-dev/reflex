@@ -116,7 +116,7 @@ class RegisterRouteContext(CommonContext):
 class PostFrontendCompileContext(CommonContext):
     """Context for post-frontend-compile hooks."""
 
-    app: "App"
+    app: App
 
 
 class PostCompileContext(CommonContext):

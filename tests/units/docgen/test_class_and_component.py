@@ -657,7 +657,7 @@ def test_signature_strips_module_qualifiers_from_forward_refs():
 def test_signature_renders_missing_sentinel_default_by_name():
     """A dataclasses.MISSING default renders as MISSING, not its address-bearing repr."""
 
-    def fn(*, token: int | None = dataclasses.MISSING): ...  # pyright: ignore[reportArgumentType]
+    def fn(*, token: int | None = dataclasses.MISSING): ...  # ty:ignore[invalid-parameter-default]
 
     assert _format_signature(fn) == "(*, token: Optional[int] = MISSING)"
 

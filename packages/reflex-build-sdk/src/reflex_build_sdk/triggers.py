@@ -639,9 +639,8 @@ def _location(event: Any, loc: Iterable[Any]) -> str:
             shape = _shape(args[0]) if len(args) >= 1 else None
             continue
         parts.append("*")
-        is_mapping = isinstance(typing.get_origin(shape), type) and issubclass(
-            typing.get_origin(shape), Mapping
-        )
+        origin = typing.get_origin(shape)
+        is_mapping = isinstance(origin, type) and issubclass(origin, Mapping)
         shape = _shape(args[1]) if is_mapping and len(args) == 2 else None
     return ".".join(parts)
 

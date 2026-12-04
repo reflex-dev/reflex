@@ -548,7 +548,7 @@ async def test_instance_that_left_its_tree_is_read_only(
         BaseStateToken(ident=token, cls=ProxyTestState)
     ) as root:
         left = await root.get_state(ProxyTestState)
-        taking = ProxyTestState(_reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+        taking = ProxyTestState(_reflex_internal_init=True)  # ty:ignore[unknown-argument]
         taking._take_place_of(left)
         assert left.parent_state is root
         assert root.substates[ProxyTestState.get_name()] is taking
@@ -766,9 +766,9 @@ async def test_inherited_mutable_var_marks_its_owner(
         )
 
     with pytest.raises(ImmutableStateError):
-        state.items.append(0)  # pyright: ignore [reportAttributeAccessIssue]
+        state.items.append(0)  # ty:ignore[missing-attribute]
     async with state:
-        state.items.append(1)  # pyright: ignore [reportAttributeAccessIssue]
+        state.items.append(1)  # ty:ignore[missing-attribute]
 
     assert emitted_deltas == [
         (token, {InheritedListState.get_full_name(): {"items" + FIELD_MARKER: [1]}}),
@@ -870,9 +870,9 @@ async def test_inherited_handler_runs_on_its_state(
         )
 
     async with state:
-        state.bump()  # pyright: ignore [reportAttributeAccessIssue]
+        state.bump()  # ty:ignore[missing-attribute]
     # A handler taken before entering runs on the state reloaded by entering.
-    bump = state.bump  # pyright: ignore [reportAttributeAccessIssue]
+    bump = state.bump  # ty:ignore[missing-attribute]
     async with state:
         bump()
     async with state_manager.modify_state(state_token) as root:
@@ -988,11 +988,11 @@ async def test_inherited_handler_is_guarded(
         )
 
     with pytest.raises(ImmutableStateError):
-        state.add_item(0)  # pyright: ignore [reportAttributeAccessIssue]
+        state.add_item(0)  # ty:ignore[missing-attribute]
     async with state:
-        state.add_item(1)  # pyright: ignore [reportAttributeAccessIssue]
+        state.add_item(1)  # ty:ignore[missing-attribute]
     async with state_manager.modify_state(state_token) as root:
-        assert root.items == [1]  # pyright: ignore [reportAttributeAccessIssue]
+        assert root.items == [1]  # ty:ignore[missing-attribute]
 
 
 @pytest.mark.asyncio
@@ -1026,7 +1026,7 @@ async def test_router_proxy_nested_context(
     with pytest.raises(ImmutableStateError):
         params["x"] = "unlocked write"
 
-    async with params:  # pyright: ignore [reportGeneralTypeIssues]
+    async with params:  # ty:ignore[invalid-context-manager]
         assert params["x"] == "refreshed"
         params["x"] = "after"
 
@@ -1057,11 +1057,8 @@ async def test_rebind_mutable_proxy(
         state.data["a"] = state.data["b"]
         assert isinstance(state.data["a"], MutableProxy)
         assert state.data["a"] is not state.data["b"]
-        assert (
-            state.data["a"].__wrapped__  # pyright: ignore [reportAttributeAccessIssue]
-            is state.data["b"].__wrapped__  # pyright: ignore [reportAttributeAccessIssue]
-        )
-        assert state.data["a"]._self_state is state  # pyright: ignore [reportAttributeAccessIssue]
+        assert state.data["a"].__wrapped__ is state.data["b"].__wrapped__
+        assert state.data["a"]._self_state is state
 
     state = _detached_state(state, attached_mock_event_context)
     with pytest.raises(ImmutableStateError):
@@ -1238,7 +1235,7 @@ async def test_immutable_mutable_proxy_async_context_rejects_list_derived_proxie
 
     for proxy in (items_proxy, sliced_items_proxy):
         with pytest.raises(RuntimeError, match="Unable to refresh mutable proxy"):
-            async with proxy:  # pyright: ignore [reportGeneralTypeIssues]
+            async with proxy:  # ty:ignore[invalid-context-manager]
                 pass
 
     async with state_manager.modify_state(state_token) as final_state:
@@ -1271,10 +1268,10 @@ async def test_immutable_mutable_proxy_async_context_missing_key(
         del concurrent_state.data["a"]
 
     with pytest.raises(RuntimeError, match="Unable to refresh mutable proxy"):
-        async with items_proxy:  # pyright: ignore [reportGeneralTypeIssues]
+        async with items_proxy:  # ty:ignore[invalid-context-manager]
             pass
 
-    assert items_proxy._self_actx_state is None  # pyright: ignore [reportAttributeAccessIssue]
+    assert items_proxy._self_actx_state is None  # ty:ignore[missing-attribute]
 
 
 @pytest.mark.asyncio
@@ -1967,7 +1964,7 @@ async def test_mutable_proxy_async_context_dict_view_paths(
             "token": token,
             "sid": "test_sid",
         })
-        data: Any = _detached_state(state, attached_mock_event_context).data  # pyright: ignore[reportAttributeAccessIssue]
+        data: Any = _detached_state(state, attached_mock_event_context).data  # ty:ignore[missing-attribute]
         [a_proxy, b_proxy] = data.values()
         [(_, a_item_proxy), (_, b_item_proxy)] = data.items()
 

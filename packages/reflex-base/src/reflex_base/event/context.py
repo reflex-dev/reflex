@@ -9,7 +9,7 @@ import functools
 import logging
 import os
 import weakref
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 from reflex_base import otel
@@ -298,7 +298,7 @@ class EventContext(BaseContext):
     @contextlib.asynccontextmanager
     async def modify_state(
         self, token: StateToken, *, with_links: bool = True, **context: Any
-    ) -> AsyncIterator[Any]:
+    ) -> AsyncGenerator[Any, None]:
         """Hold the lock on a state tree; its states are writable in this context meanwhile.
 
         Binds the tree to this context, so its states are read-only once the lock
