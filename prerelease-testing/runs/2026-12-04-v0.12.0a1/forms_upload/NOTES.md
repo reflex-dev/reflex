@@ -46,3 +46,40 @@ Full diff: `formzoo_results/fz_diff_dev.txt`; raw payloads `fz_new_dev.json`, `f
 Compile warnings: 0.12 warns exactly the same 34 controls 0.11 deprecation-warned (11 per zoo form + `td_num`). Exact 0.12 text:
 `Warning: The form control with id 'a_id_only_input' has no `name`, so its value is not included in the form data. Set `name='a_id_only_input'` to submit it; a checkbox or switch then submits 'on' or nothing rather than True or False, so read it as a `bool` field of a TypedDict to get a bool.`
 No runtime warning (browser console or server log) when an id-only field is dropped at submit; the compile warning is the only signal.
+
+### TypedDict with a required field filled only by an id-only control (`scripts/td_required_idonly.py`)
+`cd $SB && $SB/envs/new/bin/python -I $SB/apps/forms_upload/scripts/td_required_idonly.py new` (and `prev`).
+- 0.11: deprecation warning, form created.
+- 0.12: `EventHandlerValueError: Form field mismatch for on_submit handler `S.submit`` ... `Fields missing from the form: - "email"` ...
+  `Hint: Add controls with matching static `name` values, or make the TypedDict fields optional.` -> a 0.11 app in that
+  shape now fails at compile (expected from #7540; the hint is generic: it does not say the control has `id="email"` but no name).
+
+## 2. Upload app (`upapp/`, drivers `drive_upload.py` / `up.sh`, `sec_upload.py`)
+Pages: `/` (no upload), `/up` (rx.upload id=u1, buffered handler, chunked background handler `rx.UploadChunkIterator`,
+cancel button), `/custom` (no rx.upload: a plain `<input type=file>` whose onChange fills `filesById["custom"]`,
+button sends `rx.upload_files("custom")`). `upapp/flags.py: HAS_RX_UPLOAD` toggles the `/up` page.
+`rxconfig.py` reads `UPMODE` = implicit (default) | explicit (`plugins=[UploadPlugin()]`) | disabled (`disable_plugins=[UploadPlugin]`).
+Helper `cpapp.sh <src> <dst>` copies app source without .web/uploads/caches.
+
+Rerun (dev):
+```
+cd $SB/apps/forms_upload
+$SB/bin/srv_start.sh $SB/envs/new $PWD/upapp $PWD/upapp_new_dev.log http://localhost:3222/ -- run --frontend-port 3222 --backend-port 8222
+./up.sh http://localhost:3222 /up btn_buf new_dev_btn_buf files/a.bin "files/üñí cødé.txt"
+./up.sh http://localhost:3222 /up btn_chunk new_dev_btn_chunk files/a.bin "files/üñí cødé.txt"
+./up.sh http://localhost:3222 /custom btn_custom new_dev_custom files/a.bin
+NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1 $SB/envs/driver/bin/python sec_upload.py http://localhost:3222 http://localhost:8222 out/sec_new_dev.json
+```
+### Results (dev, implicit)
+- PASS 0.12 and 0.11: buffered + chunked upload from /up (FE 3222, BE 8222 cross-origin), unicode filename, progress=1.
+  0.12 sends the `__Host-reflex_session_<hash>` cookie (HttpOnly, SameSite=None) on the cross-origin `/_upload` POST.
+- 0.12 `/custom` (implicit mode, no rx.upload on /custom but rx.upload exists on /up) works: endpoint served app-wide.
+- PASS session check (0.12): raw httpx POST /_upload with A's token + A's cookie -> 200; A's token + B's cookie -> 403
+  `The session does not authorize this client token.`; no cookie -> 403; unknown token -> 403. 0.11: all 200
+  (no session concept; unknown token even creates fresh state and streams its full initial delta). Expected (#7364).
+- CMP-01 re-verify: FIXED (still). `../evil.txt`->`evil.txt`, `/etc/abs.txt`->`abs.txt`, `..`,`...`,`....`,`.`,`/`->`upload`,
+  `ünï/../../x.txt`->`x.txt`, `..\..\win.txt`->`win.txt`, `C:\Windows\win.ini`->`win.ini`, NUL->`%00nul.txt`, spaces kept;
+  every file lands inside `uploaded_files/buf`. Identical on 0.11.
+- ANOMALY (pre-existing, same on 0.11): a multipart part with `filename=""` -> HTTP 500 + full traceback in the server log,
+  `UploadValueError: Uploaded file is not an UploadFile.hello` (message runs the part's content into the text). 0.12 needs a
+  valid session for this; 0.11 allowed it with any token.
