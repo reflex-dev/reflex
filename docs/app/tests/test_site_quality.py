@@ -1,10 +1,14 @@
 """Regression checks for shared documentation presentation."""
 
+import re
+from pathlib import Path
 from typing import Literal, get_args
 
 import pytest
 import reflex as rx
+from reflex_components_core.core.clipboard import Clipboard
 from reflex_components_core.el.elements.tables import Td, Tr
+from reflex_components_dataeditor.dataeditor import DataEditor
 from reflex_components_radix.themes.typography.code import Code
 from reflex_components_radix.themes.typography.heading import Heading
 from reflex_docgen import generate_documentation
@@ -14,7 +18,6 @@ from reflex_docs.pages.docs.component import (
     component_docs,
     split_props,
 )
-from reflex_docs.pages.docs.source import stacked_description_rows
 from reflex_docs.pages.docs_landing.views.ai_builder import card
 from reflex_docs.pages.docs_landing.views.link_item import link_item
 from reflex_docs.templates.docpage import h3_comp
@@ -40,20 +43,6 @@ def test_ai_card_focus_outline_is_inside_the_clipped_card():
     )
     assert "focus-visible:-outline-offset-4" in rendered
     assert "focus-visible:outline-offset-4" not in rendered
-
-
-def test_responsive_description_is_rendered_once():
-    """Mobile and desktop layouts share one description and its element IDs."""
-    calls = []
-
-    def description():
-        """Return content with a document-wide unique anchor."""
-        calls.append(True)
-        return rx.el.p("Field description", id="unique-description")
-
-    rows = stacked_description_rows([(rx.text("Field"), "")], description, "2xl")
-    assert len(calls) == 1
-    assert sum(str(row).count('id:"unique-description"') for row in rows) == 1
 
 
 def test_deferred_demo_preserves_code_and_defers_only_the_preview():
@@ -128,6 +117,66 @@ def test_multi_component_reference_shares_only_identical_html_props():
     override = str(component_docs((OverrideTitle, "OverrideTitle"), {}, shared))
     assert '"title"' in override
     assert '"access_key"' not in override
+
+
+def test_html_layout_page_lists_plain_elements_in_one_table():
+    """Elements with nothing of their own share a table, not a heading apiece."""
+    from reflex_docs.pages.docs import get_components_from_frontmatter
+    from reflex_docs.pages.docs.component import api_reference, api_reference_toc
+
+    components = get_components_from_frontmatter(
+        str(Path(__file__).parents[2] / "library" / "html" / "layout.md")
+    )
+    toc, section = api_reference(components, {})
+    assert toc == [
+        (2, "API Reference"),
+        (3, "rx.el.blockquote"),
+        (3, "rx.el.del"),
+        (3, "rx.el.details"),
+        (3, "rx.el.dialog"),
+        (3, "rx.el.html"),
+        (3, "rx.el.link"),
+        (3, "rx.el.ol"),
+        (3, "rx.el.script"),
+        (3, "rx.el.title"),
+        (3, "Shared HTML props"),
+        (3, "Other elements"),
+    ]
+    # Each plain element keeps its anchor, now on its table row.
+    assert re.findall(r'id:"([^"]+)"', str(rx.fragment(*section))) == [
+        "rx.el.address",
+        "rx.el.article",
+        "rx.el.aside",
+        "rx.el.body",
+        "rx.el.dd",
+        "rx.el.dl",
+        "rx.el.dt",
+        "rx.el.figcaption",
+        "rx.el.footer",
+        "rx.el.h1",
+        "rx.el.h2",
+        "rx.el.h3",
+        "rx.el.h4",
+        "rx.el.h5",
+        "rx.el.h6",
+        "rx.el.head",
+        "rx.el.header",
+        "rx.el.hr",
+        "rx.el.li",
+        "rx.el.main",
+        "rx.el.nav",
+        "rx.el.noscript",
+        "rx.el.portal",
+        "rx.el.pre",
+        "rx.el.section",
+        "rx.el.template",
+        "rx.el.ul",
+    ]
+    assert api_reference_toc([], has_shared=True, has_other_elements=True) == [
+        (2, "API Reference"),
+        (3, "Shared HTML props"),
+        (3, "Other elements"),
+    ]
 
 
 def test_state_catalog_offers_real_guides_instead_of_an_empty_grid():
@@ -270,8 +319,67 @@ def test_button_props_list_its_own_props_before_global_html_attributes():
     disclosure = rendered.children[3]
     assert disclosure.tag == "details"
     summary, table = disclosure.children
-    assert str(summary.children[0].contents) == '"Inherited HTML attributes (16)"'
+    assert str(summary.children[0].contents) == '"Global HTML attributes (16)"'
     assert _prop_names(table) == GLOBAL_HTML_ATTRIBUTES
+
+
+DATA_EDITOR_OWN_PROPS = [
+    "rows",
+    "columns",
+    "data",
+    "get_cell_content",
+    "get_cells_for_selection",
+    "on_paste",
+    "draw_focus_ring",
+    "fixed_shadow_x",
+    "fixed_shadow_y",
+    "fill_handle",
+    "freeze_columns",
+    "group_header_height",
+    "header_height",
+    "max_column_auto_width",
+    "max_column_width",
+    "min_column_width",
+    "row_height",
+    "row_markers",
+    "row_marker_start_index",
+    "row_marker_width",
+    "smooth_scroll_x",
+    "smooth_scroll_y",
+    "vertical_border",
+    "column_select",
+    "range_select",
+    "row_select",
+    "prevent_diagonal_scrolling",
+    "overscroll_x",
+    "overscroll_y",
+    "scroll_offset_x",
+    "scroll_offset_y",
+    "range_selection_blending",
+    "column_selection_blending",
+    "row_selection_blending",
+    "row_selection_mode",
+    "span_range_behavior",
+    "theme",
+    "grid_selection",
+    "show_search",
+    "custom_renderers",
+]
+
+
+@pytest.mark.parametrize(
+    ("component", "name", "expected"),
+    [
+        (DataEditor, "rx.data_editor", DATA_EDITOR_OWN_PROPS),
+        (Clipboard, "rx.clipboard", ["targets", "on_paste_event_actions"]),
+    ],
+)
+def test_props_table_lists_props_named_like_event_triggers(
+    component: type[rx.Component], name: str, expected: list[str]
+):
+    """Props whose names start with ``on_`` are real props and get a table row."""
+    rendered = component_docs((component, name), {})
+    assert _prop_names(rendered.children[2].children[-1]) == expected
 
 
 def test_component_reference_headings_nest_under_api_reference():
