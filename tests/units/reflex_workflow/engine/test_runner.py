@@ -5631,7 +5631,7 @@ async def test_a_count_blocked_on_the_only_connection_holds_up_no_claim_for_long
     budget = datetime.timedelta(milliseconds=300)
     held: list[float] = []
 
-    async def count_runs(runtime_, cls) -> dict[str, int]:
+    async def count_runs(runtime_, cls, deadline=None) -> dict[str, int]:
         # Takes the pool's only connection, as the real count does, then never
         # answers: whatever the claims need is held until the budget runs out.
         async with runtime_.store.reading() as tx:
@@ -5696,7 +5696,7 @@ async def test_a_table_that_cannot_be_counted_drops_out_of_the_run_count_gauge(
     # Tables the shared worker does not run, so only this test counts them.
     failing, stuck, last = Counted, Resting, Lingering
 
-    async def count_runs(runtime, cls) -> dict[str, int]:
+    async def count_runs(runtime, cls, deadline=None) -> dict[str, int]:
         if cls is failing:
             msg = "table gone"
             raise ConnectionError(msg)
@@ -5726,6 +5726,65 @@ async def test_a_table_that_cannot_be_counted_drops_out_of_the_run_count_gauge(
     )
     assert tables() == {last.__tablename__}
     otel.forget_run_counts(last.__tablename__)
+
+
+async def test_the_database_stops_a_count_before_its_budget_and_keeps_the_connection(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    slow = select(func.pg_sleep(30), *(literal(0) for _ in otel.RUN_STATES[1:]))
+    monkeypatch.setattr(backlog, "counting", lambda cls: slow)
+    narrow = create_async_engine(ASYNC_URL, pool_size=1, max_overflow=0)
+    connects: list[object] = []
+    sa_event.listen(narrow.sync_engine, "connect", lambda *_: connects.append(1))
+    alone = runtime.Runtime(
+        async_sessionmaker(narrow, expire_on_commit=False), asyncio.Event(), LEASE
+    )
+    try:
+        loop = asyncio.get_running_loop()
+        began = time.monotonic()
+        # No asyncio timeout here: only the server's can end it.
+        with pytest.raises(Exception, match="statement timeout"):
+            await backlog.count_runs(alone, Counted, loop.time() + 0.5)
+        assert time.monotonic() - began < 5
+        async with alone.store.reading() as tx:
+            assert (await tx.execute(select(literal(1)))).scalar_one() == 1
+        # The same connection, given back whole rather than thrown away.
+        assert len(connects) == 1
+    finally:
+        await narrow.dispose()
+
+
+async def test_a_draining_worker_leaves_the_counts_of_a_table_a_sibling_still_runs(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    async def sample_runs(runtime_, workflows, budget) -> None:
+        for cls in workflows:
+            otel.set_run_counts(cls.__tablename__, dict.fromkeys(otel.RUN_STATES, 0))
+
+    def counted() -> set[str]:
+        return set(otel._run_counts) & {Resting.__tablename__, Lingering.__tablename__}
+
+    monkeypatch.setattr(runner, "sample_runs", sample_runs)
+    first, second = (
+        runner.Runner(
+            runtime.current(),
+            tables,
+            max_concurrency=1,
+            poll_interval=datetime.timedelta(milliseconds=100),
+            max_idle_interval=MINUTE,
+        )
+        for tables in ([Resting, Lingering], [Resting])
+    )
+    loops = [asyncio.create_task(worker.loop()) for worker in (first, second)]
+    try:
+        await wait_until(
+            lambda: counted() == {Resting.__tablename__, Lingering.__tablename__}
+        )
+        await stop_workers([first], loops[:1])
+        assert counted() == {Resting.__tablename__}
+    finally:
+        await stop_workers([first, second], loops)
+    assert counted() == set()
 
 
 async def test_next_due_is_absent_while_the_database_cannot_say(

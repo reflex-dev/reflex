@@ -9,6 +9,7 @@ import enum
 import logging
 import math
 import time
+import weakref
 from collections.abc import (
     AsyncIterator,
     Awaitable,
@@ -61,6 +62,10 @@ SAMPLE_BUDGET = datetime.timedelta(seconds=5)
 # The soonest a worker counts again after a step started or finished; otherwise
 # it counts once per max_idle_interval.
 RESAMPLE_AFTER = datetime.timedelta(seconds=10)
+
+# The workers in this process whose loop has started and that have not drained,
+# so a draining one leaves the run counts of a table another still serves.
+_RUNNING: weakref.WeakSet[Runner] = weakref.WeakSet()
 
 
 class Runner:
@@ -195,6 +200,7 @@ class Runner:
 
     async def loop(self) -> None:
         """Claim and run steps until stopped."""
+        _RUNNING.add(self)
         wake = self.runtime.wake
         while not self.stopping:
             # Cleared before the pass rather than after it: a wake that lands
@@ -451,6 +457,7 @@ class Runner:
         Args:
             timeout: How long to wait for running steps.
         """
+        _RUNNING.discard(self)
         if (sampling := self.sampling) is not None:
             sampling.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -472,9 +479,12 @@ class Runner:
             # So the last attempts' spans and points leave before the process
             # does, rather than with the next export interval it will not see.
             otel.set_next_due(self, None)
-            # Only its own tables: another worker in the process keeps its counts.
+            # Only the tables no other worker in the process still serves: that
+            # one keeps reporting its own count of them.
+            served = {cls.__tablename__ for other in _RUNNING for cls in other.workflows}
             for cls in self.workflows:
-                otel.forget_run_counts(cls.__tablename__)
+                if cls.__tablename__ not in served:
+                    otel.forget_run_counts(cls.__tablename__)
             await asyncio.to_thread(otel.flush)
 
     async def _give_back(

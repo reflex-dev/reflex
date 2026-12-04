@@ -498,12 +498,13 @@ each). That is paid per table, per worker, per count, and the count is rare: onc
 since, and only in a pass that queries the database anyway, so an idle database is never
 woken for it. It runs beside the worker loop rather than in it, and stops after five
 seconds, or a third of the `lease` if that is shorter, waiting for a connection included,
-starting from a different table each time. It shares the worker's connection pool, so on
-a pool with no connection to spare a slow count holds up a claim or a lease renewal by at
-most that long, which still renews a lease before it lapses; a
-table it did not reach, or could not count, drops out of the gauge until it is counted
-again. Reading the gauge returns the last count. A stopped worker reports no counts for
-its tables.
+starting from a different table each time; the database stops a count that runs too long
+itself, so the connection goes back to the pool rather than being dropped. It shares the
+worker's connection pool, so on a pool with no connection to spare a slow count holds up a
+claim or a lease renewal by at most that long, which still renews a lease before it
+lapses; a table it did not reach, or could not count, drops out of the gauge until it is
+counted again. Reading the gauge returns the last count. A stopped worker reports no
+counts for the tables no other worker in the same process still runs.
 
 A worker exporting through the batch span processor keeps at most
 `OTEL_BSP_MAX_QUEUE_SIZE` spans (2048 by default) between exports, every

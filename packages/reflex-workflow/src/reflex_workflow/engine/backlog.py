@@ -6,15 +6,23 @@ import asyncio
 import datetime
 import logging
 from collections.abc import Iterable
+from typing import TYPE_CHECKING
 
-from sqlalchemy import Select, and_, false, func, not_, or_, select
+from sqlalchemy import and_, false, func, not_, or_, select
 
 from reflex_workflow import otel
 from reflex_workflow.engine.claim import claimable
 from reflex_workflow.engine.runtime import Runtime
 from reflex_workflow.model import Workflow
 
+if TYPE_CHECKING:
+    from sqlalchemy import Select
+
 logger = logging.getLogger(__name__)
+
+# The share of what is left of the budget the server may spend on the count, so
+# its own timeout ends the statement before the asyncio one cancels it.
+_SERVER_SHARE = 0.8
 
 
 def counting(cls: type[Workflow]) -> Select:
@@ -45,17 +53,29 @@ def counting(cls: type[Workflow]) -> Select:
     ).where(or_(cls.next_step.is_not(None), cls.waiting_for.is_not(None)))
 
 
-async def count_runs(runtime: Runtime, cls: type[Workflow]) -> dict[str, int]:
+async def count_runs(
+    runtime: Runtime, cls: type[Workflow], deadline: float | None = None
+) -> dict[str, int]:
     """Count a table's unfinished runs by state.
 
     Args:
         runtime: The running engine.
         cls: The workflow class.
+        deadline: When the count must be over, on the event loop's clock. The
+            server stops the statement a little before it, so the connection
+            goes back to the pool whole rather than being thrown away by a
+            cancellation in the middle of the statement.
 
     Returns:
         The count of each state.
     """
     async with runtime.store.reading() as tx:
+        if deadline is not None:
+            left = deadline - asyncio.get_running_loop().time()
+            millis = max(1, int(left * 1000 * _SERVER_SHARE))
+            await tx.execute(
+                select(func.set_config("statement_timeout", f"{millis}ms", True))
+            )
         # An aggregate without a GROUP BY: always exactly one row.
         (counts,) = (await tx.execute(counting(cls))).all()
     return dict(zip(otel.RUN_STATES, counts, strict=True))
@@ -85,7 +105,7 @@ async def sample_runs(
             continue
         try:
             async with asyncio.timeout_at(deadline):
-                counts = await count_runs(runtime, cls)
+                counts = await count_runs(runtime, cls, deadline)
         except Exception:
             # The claim says so on every pass already, louder.
             logger.debug(
