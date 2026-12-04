@@ -5883,11 +5883,11 @@ def test_client_error_event_name_matches_handler():
 
 
 def test_client_error_constants_match_frontend():
-    """The socket event and error types are duplicated as literals in state.js.
+    """The socket event and error types are duplicated as literals in transport.js.
 
     Nothing at runtime keeps the two definitions in sync, so pin them here.
     """
-    state_js = (Templates.Dirs.WEB_TEMPLATE / "utils/state.js").read_text()
+    state_js = (Templates.Dirs.WEB_TEMPLATE / "utils/transport.js").read_text()
     assert (
         f'const CLIENT_ERROR_EVENT = "{constants.SocketEvent.CLIENT_ERROR}"' in state_js
     )
@@ -6035,19 +6035,19 @@ async def test_on_event_uses_connect_time_router_data(
 
 
 def test_result_event_matches_handler_and_frontend():
-    """The result socket event reaches on_result, under the name state.js emits."""
+    """The result socket event reaches on_result, under the name transport.js emits."""
     assert f"on_{constants.SocketEvent.RESULT}" == EventNamespace.on_result.__name__
-    state_js = (Templates.Dirs.WEB_TEMPLATE / "utils/state.js").read_text()
+    transport_js = (Templates.Dirs.WEB_TEMPLATE / "utils/transport.js").read_text()
     (frontend_name,) = re.findall(
-        r'^const RESULT_EVENT = "(.*)";$', state_js, re.MULTILINE
+        r'^const RESULT_EVENT = "(.*)";$', transport_js, re.MULTILINE
     )
     assert frontend_name == constants.SocketEvent.RESULT
 
 
 def test_connect_page_key_matches_frontend():
     """The page id rides in the CONNECT auth packet under the key on_connect reads."""
-    state_js = (Templates.Dirs.WEB_TEMPLATE / "utils/state.js").read_text()
-    assert re.findall(r"^ {6}(\w+): PAGE_ID,$", state_js, re.MULTILINE) == [
+    transport_js = (Templates.Dirs.WEB_TEMPLATE / "utils/transport.js").read_text()
+    assert re.findall(r"^ {6}(\w+): getPageId\(\),$", transport_js, re.MULTILINE) == [
         constants.CompileVars.CONNECT_AUTH_PAGE
     ]
 
