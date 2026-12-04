@@ -3279,20 +3279,6 @@ async def test_hydrate_snapshot_uses_the_scope_of_the_browser_storage(
     assert sent == ["de", "de"]
 
 
-async def _suppress_runtime_error(  # noqa: RUF029 - providers are awaited
-    root_state: BaseState,
-) -> contextlib.AbstractContextManager[None]:
-    """An event-scope provider suppressing RuntimeError.
-
-    Args:
-        root_state: The client's root state (unused).
-
-    Returns:
-        A context manager suppressing RuntimeError.
-    """
-    return contextlib.suppress(RuntimeError)
-
-
 @pytest.mark.parametrize(
     "processor_state_manager", ["in_process", "redis"], indirect=True
 )

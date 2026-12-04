@@ -99,7 +99,7 @@ const writeCookie = (name, value) => {
 // requested tag in turn, the supported locale with the same tag, else the first
 // one with the same primary language ("de-AT" -> "de"). Tags compare
 // case-insensitively (RFC 5646). Mirrors reflex_i18n.runtime.match_locale.
-export const matchLocale = (requested, supported) => {
+const matchLocale = (requested, supported) => {
   const byTag = new Map();
   const byLanguage = new Map();
   for (const locale of supported) {
