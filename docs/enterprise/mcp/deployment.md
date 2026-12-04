@@ -102,16 +102,27 @@ Tokens and MCP grants issued by earlier versions stop verifying after the upgrad
 Since reflex-enterprise v0.9.14, each API token and MCP grant is bound to a
 [signed Reflex session](/docs/api-routes/sessions/), signed with
 `REFLEX_SECRET_KEY`. Set the same key on every backend process. Without it,
-Reflex generates a temporary key, so a restart invalidates every stored token
-and grant (even with Redis), and backends started separately, such as several
-pods, reject each other's tokens. Clients then request a new token or re-run
-the authorization flow.
+`reflex run` generates a temporary key that its workers share, so every restart
+invalidates every stored token and grant (even with Redis). A backend started
+another way, such as by an ASGI server with several workers, generates a key in
+each worker, so a token fails on every worker but the one that issued it.
+Backends started separately, such as several pods, reject each other's tokens.
+Clients then request a new token or re-run the authorization flow.
 
-Replacing the key has the same effect. To rotate it without that, keep the old
-key after the new one, as described in
-[Changing the key](/docs/api-routes/sessions/#changing-the-key), until clients
-have refreshed or replaced the tokens it signed. See
-[Signing keys](/docs/api-routes/sessions/#signing-keys) for generating a key.
+Replacing the key has the same effect. To rotate it without that, follow
+[Changing the key](/docs/api-routes/sessions/#changing-the-key), and remove the
+old key only once the longest of these has passed since you added the new one:
+
+- `session_token_max_age`, for browser sessions.
+- `refresh_token_ttl` (30 days by default), for MCP grants. A refresh re-signs
+  the grant with the new key, and a grant not refreshed in that time has
+  expired.
+- `anonymous_session_ttl` (one hour by default), for anonymous tokens.
+
+With `refresh_token_ttl=None`, refresh tokens never expire, so a grant that has
+not been refreshed since the rotation stops working when you remove the old
+key. See [Signing keys](/docs/api-routes/sessions/#signing-keys) for generating
+a key.
 
 ## Rate limits
 
