@@ -3905,12 +3905,13 @@ async def test_a_lease_running_out_is_what_an_idle_worker_waits_for(session_fact
     await Resting.by().cancel()
     assert await claim.next_due(rt, [Resting], only) is None
 
+    key = uuid.uuid4().hex
     async with session_factory() as session, session.begin():
         # Claimed by a worker that may be gone, and long overdue by its own
         # wake_at: the lease is when to find out, not the wake_at underneath it.
         await session.execute(
             insert(Resting).values(
-                key=uuid.uuid4().hex,
+                key=key,
                 next_step="rest",
                 wake_at=func.now() - datetime.timedelta(hours=1),
                 claimed_until=func.now() + datetime.timedelta(hours=3),
@@ -3924,6 +3925,11 @@ async def test_a_lease_running_out_is_what_an_idle_worker_waits_for(session_fact
         assert away is not None
         # Waiting for the lease rather than asking after a row it cannot take.
         assert datetime.timedelta(hours=2) < away.away < datetime.timedelta(hours=4)
+        # Unless the lease is this worker's own: it renews that itself, so the
+        # row never comes due for it.
+        row = await Resting.by(Resting.key == key).get()
+        assert row is not None
+        assert await claim.next_due(rt, [Resting], only, {Resting: [[row.id]]}) is None
     finally:
         await Resting.by().cancel()
 
@@ -5426,6 +5432,89 @@ async def test_a_worker_samples_the_rows_at_most_once_per_idle_interval(
     await worker.sample_rows()
     await worker.sample_rows()
     assert counted == [[Counted], [Counted]]
+
+
+async def test_next_due_is_absent_while_the_database_cannot_say(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    answer: list[claim.Due | None] = [None]
+
+    async def next_due(*args) -> claim.Due | None:
+        await asyncio.sleep(0)
+        if answer[0] is None:
+            msg = "database away"
+            raise ConnectionError(msg)
+        return answer[0]
+
+    monkeypatch.setattr(runner, "next_due", next_due)
+    worker = runner.Runner(
+        runtime.current(),
+        [Measured],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+    )
+    answer[0] = claim.Due(datetime.datetime.now(datetime.UTC) + MINUTE, MINUTE)
+    await worker.until_something_is_due()
+    assert len(metric_points(workflow_metrics, otel.METRIC_NEXT_DUE)) == 1
+    # Not the last answer counting down to zero, which reads as work due now.
+    answer[0] = None
+    await worker.until_something_is_due()
+    assert metric_points(workflow_metrics, otel.METRIC_NEXT_DUE) == []
+
+
+async def test_a_step_cancelled_on_the_way_out_is_still_measured(
+    session_factory, workflow_metrics: InMemoryMetricReader
+):
+    worker = await stopped_mid_step(uuid.uuid4().hex)
+    await worker.drain(datetime.timedelta(milliseconds=100))
+    (point,) = [
+        point
+        for point in metric_points(workflow_metrics, otel.METRIC_STEP_DURATION)
+        if point.attributes[otel.ATTR_TABLE] == Lingering.__tablename__
+    ]
+    assert point.count == 1
+    assert dict(point.attributes) == {
+        otel.ATTR_TABLE: Lingering.__tablename__,
+        otel.ATTR_STEP: "work",
+        otel.ATTR_LANE: "default",
+        otel.ATTR_OUTCOME: "cancelled",
+        otel.ATTR_ERROR_TYPE: "CancelledError",
+    }
+
+
+async def test_an_attempt_whose_giving_up_raises_is_still_measured(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    key = uuid.uuid4().hex
+
+    async def abandon(*args, **kwargs) -> str:
+        await asyncio.sleep(0)
+        msg = "database away"
+        raise ConnectionError(msg)
+
+    monkeypatch.setattr(execute, "abandon", abandon)
+    await Cramped(key=key).start(Cramped.work)
+    try:
+
+        def measured() -> list:
+            return [
+                point
+                for point in metric_points(workflow_metrics, otel.METRIC_STEP_DURATION)
+                if point.attributes[otel.ATTR_TABLE] == Cramped.__tablename__
+            ]
+
+        await wait_until(lambda: bool(measured()))
+        (point, *_) = measured()
+        assert point.attributes[otel.ATTR_OUTCOME] == "failed"
+        # Under what stopped the commit, which is what failed the attempt,
+        # rather than what went wrong giving it up afterwards.
+        assert point.attributes[otel.ATTR_ERROR_TYPE] in {
+            "DataError",
+            "StringDataRightTruncation",
+        }
+    finally:
+        monkeypatch.undo()
+        await Cramped.by(Cramped.key == key).cancel()
 
 
 async def test_an_attempt_failed_by_its_schedule_is_measured_with_its_error(

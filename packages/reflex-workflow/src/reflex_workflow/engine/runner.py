@@ -260,7 +260,9 @@ class Runner:
         floor = self.poll_interval
         cap = self.max_idle_interval
         try:
-            due = await next_due(self.runtime, self.workflows, self.runnable)
+            due = await next_due(
+                self.runtime, self.workflows, self.runnable, self._mine()
+            )
         except Exception:
             # Asking failed, which is not the same answer as nothing being due,
             # so the first of these looks again at once: a database coming back
@@ -270,6 +272,9 @@ class Runner:
             # would otherwise be asked after every second for as long as the
             # process lives, and logged each time.
             logger.exception("reflex_workflow could not ask when work is next due")
+            # Unknown rather than the last answer counting down to zero, which
+            # would read as work due now for as long as the database is away.
+            otel.set_next_due(None)
             self.unanswered = (
                 min(floor, cap)
                 if self.unanswered is None
@@ -302,6 +307,17 @@ class Runner:
             return
         self.sampled = now
         await sample_rows(self.runtime, self.workflows)
+
+    def _mine(self) -> dict[type[Workflow], list[list[Any]]]:
+        """Return the rows this worker is running, by class.
+
+        Returns:
+            Each running step's primary key, under its workflow class.
+        """
+        mine: dict[type[Workflow], list[list[Any]]] = {}
+        for cls, pk, _ in self.holding.values():
+            mine.setdefault(cls, []).append(pk)
+        return mine
 
     async def report(self, at: datetime.datetime | None) -> None:
         """Tell ``on_idle`` when the instant this worker waits for has changed.

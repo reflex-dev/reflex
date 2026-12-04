@@ -812,117 +812,102 @@ async def run_attempt(
     error_type: str | None = None
     began = time.monotonic()
 
-    def measured(result: str) -> str:
-        """Record the attempt's duration under how it ended.
-
-        Args:
-            result: The attempt's outcome.
-
-        Returns:
-            The outcome, passed through.
-        """
-        otel.record_attempt(
-            cls.__tablename__,
-            current,
-            spec.lane if spec is not None else None,
-            result,
-            error_type,
-            time.monotonic() - began,
-        )
-        return result
-
-    lease = asyncio.create_task(keep_lease(runtime, cls, pk, version, held))
+    # Every attempt that ran gets a point, including one cancelled on the way
+    # out and one whose giving up raised.
+    ended = "failed"
     try:
-        scheduled = await invoke(row, current, stored)
-        # Inside the try with the step itself: what a step asks for can be as
-        # wrong as what it did -- an argument json cannot hold, a step of
-        # another class -- and either way it is this attempt that failed.
-        repeat = scheduled.repeat
-        after = rows.snapshot(row, columns)
-        values: dict[str, Any] = {
-            key: after[key] for key in columns if after[key] != before[key]
-        }
-        values |= schedule(cls, scheduled)
-        values |= {"attempts": 0, "last_error": None}
-        recorded = None
-        outcome = "ok"
-        attempt = attempts + 1
-    except Exception as err:
-        otel.record_failure(err)
-        error_type = type(err).__qualname__
-        # Nothing the step asked for stands, so nothing it asked for is done.
-        repeat, scheduled = None, None
-        attempts += 1
-        recorded = f"{type(err).__name__}: {err}"[:2000]
-        values, outcome = after_failure(spec, current, stored, attempts)
-        values |= {"attempts": attempts, "last_error": recorded}
-        attempt = attempts
-    finally:
-        lease.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await lease
-
-    settle_event(cls, values, taken, repeating=repeat is not None)
-    parent = row.parent
-    joining = parent is not None and parent.get(PARENT_FAN_OUT) is not None
-    try:
+        lease = asyncio.create_task(keep_lease(runtime, cls, pk, version, held))
         try:
-            async with runtime.store.writing() as tx:
-                # A schedule the database cannot express is worked out here,
-                # against the database clock, so every time the engine writes
-                # comes from one.
-                if callable(repeat):
-                    refused = await wake_on_schedule(tx, repeat, values)
-                    if refused is not None:
-                        outcome, recorded = "failed", values["last_error"]
-                        error_type = type(refused).__qualname__
-                # The children go in first so the row can record how many of them
-                # it is waiting for; a fenced parent rolls all of it back together.
-                if scheduled is not None and scheduled.children is not None:
-                    started = await start_children(
-                        tx, row, scheduled.children, version + 1
+            scheduled = await invoke(row, current, stored)
+            # Inside the try with the step itself: what a step asks for can be as
+            # wrong as what it did -- an argument json cannot hold, a step of
+            # another class -- and either way it is this attempt that failed.
+            repeat = scheduled.repeat
+            after = rows.snapshot(row, columns)
+            values: dict[str, Any] = {
+                key: after[key] for key in columns if after[key] != before[key]
+            }
+            values |= schedule(cls, scheduled)
+            values |= {"attempts": 0, "last_error": None}
+            recorded = None
+            outcome = "ok"
+            attempt = attempts + 1
+        except Exception as err:
+            otel.record_failure(err)
+            error_type = type(err).__qualname__
+            # Nothing the step asked for stands, so nothing it asked for is done.
+            repeat, scheduled = None, None
+            attempts += 1
+            recorded = f"{type(err).__name__}: {err}"[:2000]
+            values, outcome = after_failure(spec, current, stored, attempts)
+            values |= {"attempts": attempts, "last_error": recorded}
+            attempt = attempts
+        finally:
+            lease.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await lease
+
+        settle_event(cls, values, taken, repeating=repeat is not None)
+        parent = row.parent
+        joining = parent is not None and parent.get(PARENT_FAN_OUT) is not None
+        try:
+            try:
+                async with runtime.store.writing() as tx:
+                    # A schedule the database cannot express is worked out here,
+                    # against the database clock, so every time the engine writes
+                    # comes from one.
+                    if callable(repeat):
+                        refused = await wake_on_schedule(tx, repeat, values)
+                        if refused is not None:
+                            outcome, recorded = "failed", values["last_error"]
+                            error_type = type(refused).__qualname__
+                    # The children go in first so the row can record how many of them
+                    # it is waiting for; a fenced parent rolls all of it back together.
+                    if scheduled is not None and scheduled.children is not None:
+                        started = await start_children(
+                            tx, row, scheduled.children, version + 1
+                        )
+                        values["children_left"] = started
+                        if not started:
+                            values["wake_at"] = func.now()
+                    done = is_finished(values)
+                    if joining and done:
+                        # Counted once: the pointer stops naming the fan-out as this
+                        # commit lands, so a child that is run again cannot release
+                        # its parent a second time while its siblings are still going.
+                        values["parent"] = unjoin(cls)
+                    landed = await commit_attempt(
+                        tx,
+                        cls,
+                        pk,
+                        version,
+                        values,
+                        {
+                            "step": current,
+                            "attempt": attempt,
+                            "outcome": outcome,
+                            "error": recorded,
+                            "took_ms": int((time.monotonic() - began) * 1000),
+                        },
+                        parent if joining and done else None,
                     )
-                    values["children_left"] = started
-                    if not started:
-                        values["wake_at"] = func.now()
-                done = is_finished(values)
-                if joining and done:
-                    # Counted once: the pointer stops naming the fan-out as this
-                    # commit lands, so a child that is run again cannot release
-                    # its parent a second time while its siblings are still going.
-                    values["parent"] = unjoin(cls)
-                landed = await commit_attempt(
-                    tx,
-                    cls,
-                    pk,
-                    version,
-                    values,
-                    {
-                        "step": current,
-                        "attempt": attempt,
-                        "outcome": outcome,
-                        "error": recorded,
-                        "took_ms": int((time.monotonic() - began) * 1000),
-                    },
-                    parent if joining and done else None,
-                )
-                # A fenced commit rolls back the children started for it too.
-                _fence_unless(landed)
-                # A step that asked for the next one now leaves work another
-                # worker could take; one scheduled for later waits for a timer.
-                if scheduled is not None and scheduled.delay == NO_DELAY:
-                    await notify.announce(tx, cls.__tablename__)
-        except _Fenced:
-            await release(runtime, cls, pk, held)
-            return measured("fenced")
-    except Exception as err:
-        otel.record_failure(err)
-        error_type = type(err).__qualname__
-        logger.exception(
-            "reflex_workflow could not commit a step of %s", cls.__qualname__
-        )
-        return measured(
-            await abandon(
+                    # A fenced commit rolls back the children started for it too.
+                    _fence_unless(landed)
+                    # A step that asked for the next one now leaves work another
+                    # worker could take; one scheduled for later waits for a timer.
+                    if scheduled is not None and scheduled.delay == NO_DELAY:
+                        await notify.announce(tx, cls.__tablename__)
+            except _Fenced:
+                await release(runtime, cls, pk, held)
+                ended = "fenced"
+                return ended
+        except Exception as err:
+            otel.record_failure(err)
+            error_type = type(err).__qualname__
+            logger.exception(
+                "reflex_workflow could not commit a step of %s", cls.__qualname__
+            )
+            ended = await abandon(
                 runtime,
                 cls,
                 pk,
@@ -936,6 +921,21 @@ async def run_attempt(
                 began=began,
                 err=err,
             )
+            return ended
+    except BaseException as stopped:
+        ended = "cancelled" if isinstance(stopped, asyncio.CancelledError) else "failed"
+        error_type = error_type or type(stopped).__qualname__
+        raise
+    else:
+        runtime.wake.set()
+        ended = outcome
+        return ended
+    finally:
+        otel.record_attempt(
+            cls.__tablename__,
+            current,
+            spec.lane if spec is not None else None,
+            ended,
+            error_type,
+            time.monotonic() - began,
         )
-    runtime.wake.set()
-    return measured(outcome)

@@ -544,12 +544,18 @@ class Due(NamedTuple):
     away: datetime.timedelta
 
 
-def soonest(cls: type[Workflow], steps: Collection[str] | None):
+def soonest(
+    cls: type[Workflow],
+    steps: Collection[str] | None,
+    mine: Collection[list[Any]] = (),
+):
     """Select when this table's next run comes due, and how long until then.
 
     Args:
         cls: The workflow class.
         steps: The steps this worker may run, or None for all of them.
+        mine: The primary keys of the rows this worker is running, whose leases
+            it renews itself and so never comes to take over.
 
     Returns:
         A select of the instant and the wait, both null when the table has
@@ -577,10 +583,12 @@ def soonest(cls: type[Workflow], steps: Collection[str] | None):
         .scalar_subquery()
     )
     # A leased row comes due when the lease runs out, whatever its wake_at says:
-    # the worker holding it may be gone, and this is when to find out.
+    # the worker holding it may be gone, and this is when to find out. Not when
+    # that worker is this one.
+    others = (~rows.pk_among(cls, list(mine)),) if mine else ()
     expiring = (
         select(func.min(cls.claimed_until))
-        .where(cls.claimed_until > func.now(), runnable)
+        .where(cls.claimed_until > func.now(), runnable, *others)
         .scalar_subquery()
     )
     # Holding the answer it was waiting for, which is claimable now however its
@@ -598,6 +606,7 @@ async def _ask_until_refused(
     tables: Iterator[type[Workflow]],
     runnable: dict[type[Workflow], list[str] | None],
     known: list[Due],
+    mine: dict[type[Workflow], list[list[Any]]],
 ) -> tuple[int, bool]:
     """Ask tables when their next run is due, in one transaction, until one refuses.
 
@@ -611,6 +620,7 @@ async def _ask_until_refused(
         tables: The tables to ask, taken from as each is asked.
         runnable: What the worker may run of each, by class.
         known: Where each answer goes.
+        mine: The rows this worker is running, by class.
 
     Returns:
         How many tables were asked, and whether the last of them refused.
@@ -622,7 +632,7 @@ async def _ask_until_refused(
                 asked += 1
                 try:
                     found = (
-                        await tx.execute(soonest(cls, runnable[cls]))
+                        await tx.execute(soonest(cls, runnable[cls], mine.get(cls, ())))
                     ).one_or_none()
                 except Exception as err:
                     logger.exception(
@@ -641,6 +651,7 @@ async def next_due(
     runtime: Runtime,
     workflows: Collection[type[Workflow]],
     runnable: dict[type[Workflow], list[str] | None],
+    mine: dict[type[Workflow], list[list[Any]]] | None = None,
 ) -> Due | None:
     """Return when the soonest run this worker could take comes due.
 
@@ -648,6 +659,8 @@ async def next_due(
         runtime: The running engine.
         workflows: The tables this worker runs.
         runnable: What it may run of each, by class.
+        mine: The rows this worker is running, by class: their leases are its
+            own to renew, so they say nothing about when it could take them.
 
     Returns:
         The soonest across the tables, or None when this worker has nothing
@@ -663,7 +676,9 @@ async def next_due(
     # One transaction for every table, and a fresh one after a table refuses,
     # since the statement that failed has aborted the one it ran in.
     while True:
-        more, stopped = await _ask_until_refused(runtime, tables, runnable, known)
+        more, stopped = await _ask_until_refused(
+            runtime, tables, runnable, known, mine or {}
+        )
         asked += more
         if not stopped:
             break
