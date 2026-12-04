@@ -5155,8 +5155,13 @@ async def test_steps_are_traced_as_linked_root_spans(session_factory):
     assert len(first) == len(second) == 1
     assert {span.kind for span in first + second} == {SpanKind.CONSUMER}
     assert {span.parent for span in first + second} == {None}
-    # Each step links to what scheduled it: the handler, then the step before.
-    assert linked_to(first[0]) == [span_ids(handler.get_span_context())]
+    # Each step links to what scheduled it: the start the handler made, then
+    # the step before.
+    (chain_start,) = spans[f"start {Chain.__tablename__}"]
+    (flaky_start,) = spans[f"start {Flaky.__tablename__}"]
+    assert chain_start.parent is not None
+    assert chain_start.parent.span_id == handler.get_span_context().span_id
+    assert linked_to(first[0]) == [span_ids(chain_start.get_span_context())]
     assert linked_to(second[0]) == [span_ids(first[0].get_span_context())]
     assert first[0].attributes[otel.ATTR_OUTCOME] == "ok"
     assert first[0].attributes[otel.ATTR_ATTEMPT] == 1
@@ -5178,7 +5183,8 @@ async def test_steps_are_traced_as_linked_root_spans(session_factory):
         StatusCode.UNSET,
     ]
     assert attempts[0].attributes[otel.ATTR_ERROR_TYPE] == "ConnectionError"
-    # A retry links to the attempt that failed, not back to the handler.
+    assert linked_to(attempts[0]) == [span_ids(flaky_start.get_span_context())]
+    # A retry links to the attempt that failed, not back to the start.
     assert linked_to(attempts[1]) == [span_ids(attempts[0].get_span_context())]
     assert linked_to(attempts[2]) == [span_ids(attempts[1].get_span_context())]
 
