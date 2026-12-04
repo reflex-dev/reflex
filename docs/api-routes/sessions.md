@@ -131,10 +131,13 @@ cookies signed with the leaked key stop working.
   `cors_allowed_origins`, and the local development origins.
   `cors_allowed_origins=["*"]` does not count. List the host origins of an
   EmbedPlugin explicitly.
-- Browsers store the cookie only over HTTPS or on `localhost`. A production
-  app served over plain HTTP on another host has no session cookie, so under
-  `enforce` every new connection starts with fresh state. In development on
-  another host, set `api_url` to the address that the browser uses.
+- Browsers keep a `Secure` cookie only over HTTPS or on `localhost`. A page
+  served over plain HTTP on another host, such as a LAN address, gets a
+  session cookie without `Secure` or the `__Host-` prefix, with
+  `SameSite=Lax`, and the backend logs a warning the first time. The backend
+  reads that cookie only on requests with an `http://` `Origin` header, such
+  as the event WebSocket, uploads, and cross-origin or non-`GET` fetches.
+  Serve production apps over HTTPS.
 - Cross-site iframes keep their session in browsers that support partitioned
   cookies. The session belongs to the top-level site.
 
@@ -198,8 +201,8 @@ await sio.connect(
 When the cookie exchange fails, the browser console logs the reason, such as
 `Session request failed: 405`, followed by `The browser has no session cookie
 until the exchange succeeds`.
-Check that your proxy forwards `/_reflex/session`, that the app is served over
-HTTPS, and that the frontend origin is trusted (see
+Check that your proxy forwards `/_reflex/session` and that the frontend origin
+is trusted (see
 [Origins, cookies, and embedding](#origins-cookies-and-embedding)).
 
 **All tabs lose their state after a restart or deploy.** `REFLEX_SECRET_KEY`
