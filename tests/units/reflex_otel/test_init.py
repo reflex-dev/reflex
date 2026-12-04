@@ -360,8 +360,13 @@ def test_instrument_toggles_the_workflow_trace_points(instrumentor: ReflexInstru
     workflow_otel = pytest.importorskip("reflex_workflow.otel")
 
     assert workflow_otel.enabled is False
-    instrumentor.instrument(tracer_provider=TracerProvider())
+    tracer_provider, meter_provider = TracerProvider(), MeterProvider()
+    instrumentor.instrument(
+        tracer_provider=tracer_provider, meter_provider=meter_provider
+    )
     assert workflow_otel.enabled is True
+    assert workflow_otel._tracer_provider is tracer_provider
+    assert workflow_otel._meter_provider is meter_provider
     instrumentor.uninstrument()
     assert workflow_otel.enabled is False
 
@@ -384,6 +389,32 @@ def test_instrument_records_workflow_metrics_through_its_meter_provider(
         workflow_otel.ATTR_RESULT: "executed",
     }
     assert point.value == 1
+
+
+def test_instrument_counts_workflow_operations_on_its_meter_provider(
+    instrumentor: ReflexInstrumentor,
+):
+    """The workflow operations counter records through the instrumentor's meter provider."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    reader = InMemoryMetricReader()
+    instrumentor.instrument(
+        tracer_provider=TracerProvider(),
+        meter_provider=MeterProvider(metric_readers=[reader]),
+    )
+    try:
+        with workflow_otel.operation("cancel", "orders", None) as op:
+            op.record("none", workflow_otel.ATTR_ROWS, 0)
+    finally:
+        instrumentor.uninstrument()
+    data = reader.get_metrics_data()
+    assert data is not None
+    names = [
+        metric.name
+        for resource in data.resource_metrics
+        for scope in resource.scope_metrics
+        for metric in scope.metrics
+    ]
+    assert workflow_otel.OPERATIONS_METRIC in names
 
 
 def test_instrument_enables_a_workflow_engine_without_metrics(
