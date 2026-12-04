@@ -182,3 +182,41 @@ NO_PROXY=... $SB/envs/driver/bin/python probe_bigfile_form.py http://localhost:3
   no console message, nothing in the server log even at `--loglevel debug`; the websocket is closed and reopened on the next
   send (engine.io maxPayload 1 MB), and the next small submit goes through. 0.11 with the same 3 MB file: handler runs
   (`count` 1, fakepath string).
+- Form zoo in prod (`--env prod`, single port 3221): payloads identical to dev, same 34 compile warnings, only console
+  entry is the favicon 404.
+- id-only controls hidden inside `@rx.memo` / `rx.ComponentState` / `rx.cond` (`formmemo/`, `drive_formmemo.py`): 0.11
+  submitted cs/cond/plain id-only controls (not the memo one) and deprecation-warned those three; 0.12 drops them and warns
+  the same three. The id-only control inside `@rx.memo` is neither warned nor submitted on either version (consistent).
+  Each warning is printed twice in the dev log on both versions.
+
+## 5. Upload handler errors (`err12/`, `err11/` = upapp with `btn_raise` / `btn_chunk_early`)
+- buffered handler raising `ValueError`: 500, toast `An error occurred.` / `ValueError: boom from upload handler` /
+  `See logs for details.`, traceback in log — same on 0.11.
+- chunked handler returning before consuming: 400 `{"detail":"Upload handler returned before consuming all upload
+  chunks."}`; 0.12 shows a toast `Upload failed.` / `The server rejected the upload (400): {"detail":...}`; 0.11 showed
+  nothing (improvement).
+- Cross-host api_url (page at http://localhost:3222, `REFLEX_API_URL=http://127.0.0.1:8222`, `xsite12/`): upload 200 with the
+  cookie set on 127.0.0.1, also with Chromium `--test-third-party-cookie-phaseout` (could not get Chromium to block it here;
+  real third-party-cookie blocking across sites is NOT covered).
+
+## 6. Prod + Redis + 3 granian workers, no REFLEX_SECRET_KEY (`redis12/`) — PASS
+```
+setsid redis-server --port 8239 --save '' --appendonly no &
+REFLEX_REDIS_URL=redis://localhost:8239 GRANIAN_WORKERS=3 REFLEX_API_URL=http://localhost:3227 $SB/bin/srv_start.sh $SB/envs/new $PWD/redis12 redis12.log http://localhost:3227/ -- run --env prod --frontend-port 3227 --backend-port 3227
+NO_PROXY=... $SB/envs/driver/bin/python many_uploads.py http://localhost:3227 12
+```
+3 worker processes; 12 alternating buffered/chunked uploads from ONE tab: all 200/202, no toast, nothing in the log. (The
+temporary key is shared by the forked workers.) Plus 3 buffered + 2 chunked uploads from fresh tabs: all OK.
+
+## 7. Plugin lifecycle hooks (`hookapp/` with `hookplug.py`, writes `hooks.log`) — PASS, matches docs/api-reference/plugins.md
+| command | pre_compile | post_frontend_compile | post_compile |
+|---|---|---|---|
+| `reflex compile --dry` | yes | no | no |
+| `reflex compile` | yes | yes | no |
+| `reflex export --frontend-only` | yes | yes | no |
+| `reflex export --backend-only` | no | no | no |
+| `reflex run` (dev) | yes | yes (main proc) | yes (backend proc) |
+| dev hot reload (touch app) | yes | yes | yes (same proc) |
+| `reflex run --env prod --backend-only` | no | no | yes |
+| `reflex run --env prod` | yes | yes | yes |
+`post_frontend_compile`/`post_compile` receive `app=`; `pre_compile` gets add_modify_task/add_save_task/radix_themes_plugin/unevaluated_pages.
