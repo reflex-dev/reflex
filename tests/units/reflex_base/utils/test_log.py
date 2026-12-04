@@ -175,16 +175,16 @@ def test_json_mode_merges_fields(monkeypatch, capsys):
     )
     out, _ = capsys.readouterr()
     record = json.loads(out)
-    assert record == {
-        "reflex.workflow.attempt": 1,
-        "otel.event.name": "reflex.workflow.attempt",
-        "timestamp": record["timestamp"],
-        "level": "info",
-        "logger": logger.name,
-        "message": "wf.step attempt 1: ok",
-        "location": f"{__file__}:{line}",
-        "pid": os.getpid(),
-    }
+    assert list(record.items()) == [
+        ("timestamp", record["timestamp"]),
+        ("level", "info"),
+        ("logger", logger.name),
+        ("message", "wf.step attempt 1: ok"),
+        ("location", f"{__file__}:{line}"),
+        ("pid", os.getpid()),
+        ("otel.event.name", "reflex.workflow.attempt"),
+        ("reflex.workflow.attempt", 1),
+    ]
 
 
 def test_json_mode_adds_trace_ids(monkeypatch, capsys, otel_sdk):

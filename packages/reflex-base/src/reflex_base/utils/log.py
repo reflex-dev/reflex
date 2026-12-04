@@ -309,7 +309,7 @@ class JsonHandler(logging.Handler):
                 if value is not None:
                     payload[field] = value
             if isinstance(fields := getattr(record, "fields", None), dict):
-                payload = {**fields, **payload}
+                payload |= {k: v for k, v in fields.items() if k not in payload}
             if record.exc_info and record.exc_info[0] is not None:
                 payload["exception"] = _EXC_FORMATTER.formatException(
                     record.exc_info  # pyright: ignore[reportArgumentType]

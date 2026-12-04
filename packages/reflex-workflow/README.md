@@ -458,8 +458,8 @@ The record carries the attempt span's attributes (`reflex.workflow.table`, `.ste
 and `otel.event.name` is `reflex.workflow.attempt`. With `--json` the fields and the event name are keys of
 the JSON line; through the `reflex-otel` log bridge they are attributes of the OTLP record
 and `reflex.workflow.attempt` is its event name. Under the reflex CLI the logger follows
-the CLI log level, so at `--loglevel info` a busy worker prints one line per attempt;
-silence it on its own with
+the CLI log level, and the default level passes `INFO`, so a plain `reflex run` prints
+one line per attempt; silence it on its own with
 `logging.getLogger("reflex_workflow.attempts").setLevel(logging.WARNING)`.
 
 Each `start`, `run`, `deliver` and `cancel` is a span of its own, inside the caller's
