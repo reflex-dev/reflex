@@ -1,0 +1,1 @@
+File uploads carry the browser session cookie, and an upload for a client token that the session does not own returns HTTP 403. Keep the default `enforce` mode: `REFLEX_SESSION_TOKEN_MODE=warn` or `off` turns the rejection off and is only an escape hatch. See the [browser session guide](https://reflex.dev/docs/api-routes/sessions/) for configuration and migration.
