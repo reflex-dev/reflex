@@ -5232,8 +5232,10 @@ async def test_each_attempt_is_measured_and_counted_while_it_runs(
         ]
 
     await Measured(key=key).start(Measured.call)
-    await wait_until(lambda: running() == [1])
-    MEASURED_GATE.set()
+    try:
+        await wait_until(lambda: running() == [1])
+    finally:
+        MEASURED_GATE.set()
     await wait_until(status_is(Measured, key, "done"))
     await wait_until(lambda: running() == [0])
     attempts = sorted(
@@ -5293,3 +5295,25 @@ async def test_next_due_reports_what_the_worker_last_learned(
     monkeypatch.setattr(otel, "set_next_due", told.append)
     await worker.drain(datetime.timedelta(seconds=1))
     assert None in told
+
+
+async def test_an_attempt_failed_by_its_schedule_is_measured_with_its_error(
+    session_factory, workflow_metrics: InMemoryMetricReader
+):
+    pk = await insert_repeating(
+        uuid.uuid4().hex, "broken", datetime.timedelta(seconds=1)
+    )
+    assert await step_row(Repeating, pk) == "failed"
+    (point,) = [
+        point
+        for point in metric_points(workflow_metrics, otel.METRIC_STEP_DURATION)
+        if point.attributes[otel.ATTR_TABLE] == Repeating.__tablename__
+    ]
+    assert point.count == 1
+    assert dict(point.attributes) == {
+        otel.ATTR_TABLE: Repeating.__tablename__,
+        otel.ATTR_STEP: "tick",
+        otel.ATTR_LANE: "default",
+        otel.ATTR_OUTCOME: "failed",
+        otel.ATTR_ERROR_TYPE: "RuntimeError",
+    }

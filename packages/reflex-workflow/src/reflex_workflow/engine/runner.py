@@ -269,9 +269,8 @@ class Runner:
             )
             return self.unanswered.total_seconds()
         self.unanswered = None
-        at = due.at if due is not None else None
-        otel.set_next_due(at)
-        await self.report(at)
+        otel.set_next_due(due.away if due is not None else None)
+        await self.report(due.at if due is not None else None)
         if due is None:
             return cap.total_seconds()
         return min(max(due.away, floor), cap).total_seconds()
