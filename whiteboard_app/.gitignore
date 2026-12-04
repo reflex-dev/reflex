@@ -1,0 +1,6 @@
+.web
+.states
+__pycache__/
+requirements.txt
+reflex.lock
+assets/external/

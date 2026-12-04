@@ -1,0 +1,75 @@
+/* What a style dict can't say: rules that reach from one element to another,
+   and the app's frame. Everything on a single element is a style prop. */
+html, body { margin: 0; height: 100%; }
+body { font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2328; }
+
+.app { display: grid; grid-template-columns: 300px 1fr; height: 100vh; background: #f4f3ef; }
+
+/* Sidebar */
+.sidebar { display: flex; flex-direction: column; min-height: 0; background: #fffefb; border-right: 1px solid #e7e5e0; box-shadow: 1px 0 0 rgba(0,0,0,.02); z-index: 2; }
+.side-head { padding: 18px 18px 14px; border-bottom: 1px solid #eeece7; display: flex; flex-direction: column; gap: 14px; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.logo { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: white;
+  background: linear-gradient(135deg, #6366f1, #8b5cf6); box-shadow: 0 4px 12px rgba(99,102,241,.35); }
+.title { font-weight: 650; font-size: 15px; letter-spacing: -0.01em; }
+.subtitle { font-size: 12px; color: #8a8f98; }
+.add.add { width: 100%; height: 36px; border-radius: 10px; gap: 6px; font-weight: 550; cursor: pointer;
+  background: #1f2328; color: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2), inset 0 1px 0 rgba(255,255,255,.08); }
+.add.add:hover { background: #2d333b; }
+.section { padding: 14px 18px; border-bottom: 1px solid #eeece7; }
+.section.grow { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.section-title { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 650;
+  text-transform: uppercase; letter-spacing: .06em; color: #8a8f98; margin-bottom: 10px; }
+.count { font-weight: 550; text-transform: none; letter-spacing: 0; color: #a1a6ae; }
+.rows { overflow: auto; display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; }
+.row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 8px; cursor: pointer; }
+.row:hover { background: #f4f3ef; }
+.row[data-selected="true"] { background: #eef0ff; box-shadow: inset 0 0 0 1px #c7cbfb; }
+.swatch { width: 14px; height: 14px; border-radius: 4px; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.row-text { display: flex; flex-direction: column; min-width: 0; }
+.row-title { font-size: 13px; font-weight: 520; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-meta { font-size: 11px; color: #9aa0a8; font-variant-numeric: tabular-nums; }
+.picker { width: 100%; }
+.stats { display: flex; flex-direction: column; gap: 6px; border-bottom: none; }
+.stat { display: flex; justify-content: space-between; font-size: 12px; }
+.stat-label { color: #8a8f98; }
+.stat-value { font-variant-numeric: tabular-nums; font-weight: 550; }
+.link { all: unset; font-size: 12px; color: #6366f1; cursor: pointer; margin-top: 4px; }
+
+/* Canvas */
+.board { position: relative; overflow: clip; touch-action: none; user-select: none; outline: none; cursor: default; }
+.board[data-tool="pan"] { cursor: grab; }
+.board[data-tool="pan"]:active { cursor: grabbing; }
+.grid { position: absolute; inset: 0; pointer-events: none;
+  background-image: radial-gradient(circle at 1px 1px, #cfccc4 1px, transparent 1.2px); background-size: 24px 24px; }
+.lasso { border: 1px solid #6366f1; background: rgba(99,102,241,.08); border-radius: 2px; }
+
+.note { box-sizing: border-box; padding: 16px 16px 14px; border-radius: 4px 4px 14px 4px; font-size: 15px; line-height: 1.4;
+  font-weight: 480; color: #2a2a28; cursor: grab;
+  box-shadow: 0 1px 1px rgba(0,0,0,.06), 0 6px 14px -4px rgba(0,0,0,.14), inset 0 -1px 0 rgba(0,0,0,.05);
+  transition: box-shadow .15s ease, scale .15s ease; outline: none; }
+.note:focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #6366f1, 0 6px 14px -4px rgba(0,0,0,.14); }
+.note[data-selected] { box-shadow: 0 0 0 2px #6366f1, 0 10px 24px -6px rgba(79,70,229,.35); }
+.note[data-lassoed] { box-shadow: 0 0 0 2px rgba(99,102,241,.6), 0 6px 14px -4px rgba(0,0,0,.14); }
+.note[data-dragging] { cursor: grabbing; z-index: 10; box-shadow: 0 0 0 2px #6366f1, 0 22px 40px -10px rgba(0,0,0,.35); transition: none; }
+.note[data-editing] { cursor: text; box-shadow: 0 0 0 2px #6366f1, 0 10px 24px -6px rgba(79,70,229,.35); }
+
+.handle { all: unset; position: absolute; box-sizing: border-box; opacity: 0; z-index: 2; }
+.note[data-selected] .handle { opacity: 1; }
+.handle-n, .handle-s { left: 12px; right: 12px; height: 10px; }
+.handle-e, .handle-w { top: 12px; bottom: 12px; width: 10px; }
+.handle-n { top: -5px; } .handle-s { bottom: -5px; } .handle-e { right: -5px; } .handle-w { left: -5px; }
+.handle-ne, .handle-nw, .handle-se, .handle-sw { width: 10px; height: 10px; background: #fff; border: 1.5px solid #6366f1; border-radius: 3px; }
+.handle-ne { top: -5px; right: -5px; } .handle-nw { top: -5px; left: -5px; }
+.handle-se { bottom: -5px; right: -5px; } .handle-sw { bottom: -5px; left: -5px; }
+
+.toolbar { position: absolute; left: 50%; bottom: 20px; translate: -50% 0; display: flex; align-items: center; gap: 2px; padding: 5px;
+  background: rgba(255,255,255,.92); backdrop-filter: blur(8px); border: 1px solid #e7e5e0; border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 10px 30px -8px rgba(0,0,0,.18); }
+.tb { all: unset; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: #3b3f45; cursor: pointer; }
+.tb:hover:not(:disabled) { background: #f1f0ec; }
+.tb:disabled { color: #c4c7cc; cursor: default; }
+.tb[aria-pressed="true"] { background: #eef0ff; color: #4f46e5; }
+.tb:focus-visible { box-shadow: 0 0 0 2px #6366f1; }
+.tb-sep { width: 1px; height: 20px; background: #e7e5e0; margin: 0 4px; }
+.tb-zoom { min-width: 48px; text-align: center; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: #3b3f45; }

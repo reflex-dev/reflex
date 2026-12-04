@@ -1,0 +1,201 @@
+{
+  "checks": [
+    {
+      "name": "four seed notes render",
+      "ok": true,
+      "detail": 4
+    },
+    {
+      "name": "click selects one note, sidebar row follows",
+      "ok": true,
+      "detail": [
+        "1000",
+        "1000"
+      ]
+    },
+    {
+      "name": "shift-click adds a note",
+      "ok": true,
+      "detail": "1100"
+    },
+    {
+      "name": "no backend event while dragging; sidebar unchanged mid-drag",
+      "ok": true,
+      "detail": {
+        "events": 0,
+        "dragging": "",
+        "row": "380, 120 · 220×150"
+      }
+    },
+    {
+      "name": "exactly one backend event per drag",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "sidebar list shows the dropped position",
+      "ok": true,
+      "detail": "480, 200 · 220×150"
+    },
+    {
+      "name": "both selected notes moved",
+      "ok": true,
+      "detail": "180, 160 · 240×168"
+    },
+    {
+      "name": "corner resize commits size once",
+      "ok": true,
+      "detail": [
+        [],
+        "480, 200 · 300×212"
+      ]
+    },
+    {
+      "name": "edge resize moves the west edge",
+      "ok": true,
+      "detail": "440, 200 · 340×212"
+    },
+    {
+      "name": "click on empty canvas clears the selection",
+      "ok": true,
+      "detail": "0000"
+    },
+    {
+      "name": "lasso selects the notes it touches",
+      "ok": false,
+      "detail": "1000"
+    },
+    {
+      "name": "Delete removes the selected notes everywhere",
+      "ok": false,
+      "detail": [
+        3,
+        []
+      ]
+    },
+    {
+      "name": "Ctrl+Z brings them back",
+      "ok": true,
+      "detail": 4
+    },
+    {
+      "name": "Ctrl+Z again undoes the edge resize",
+      "ok": true,
+      "detail": "480, 200 · 300×212"
+    },
+    {
+      "name": "Ctrl+Shift+Z redoes it",
+      "ok": true,
+      "detail": "440, 200 · 340×212"
+    },
+    {
+      "name": "double click opens the editor, focused",
+      "ok": true
+    },
+    {
+      "name": "Escape cancels the edit",
+      "ok": false,
+      "detail": "Edited in place"
+    },
+    {
+      "name": "Enter saves the text, the sidebar shows it",
+      "ok": true,
+      "detail": [
+        "Edited in place\nwith two lines",
+        []
+      ]
+    },
+    {
+      "name": "a sidebar row selects and focuses its note",
+      "ok": true
+    },
+    {
+      "name": "Alt+arrows nudge the note, one save each",
+      "ok": true,
+      "detail": [
+        "464, 300 · 240×160",
+        []
+      ]
+    },
+    {
+      "name": "arrow keys move focus to the nearest note",
+      "ok": true
+    },
+    {
+      "name": "Space toggles the focused note into the selection",
+      "ok": true,
+      "detail": "0011"
+    },
+    {
+      "name": "picker colours both selected notes with one save",
+      "ok": true,
+      "detail": [
+        [
+          "rgb(253, 230, 138)",
+          "rgb(191, 219, 254)",
+          "rgb(221, 214, 254)",
+          "rgb(221, 214, 254)"
+        ],
+        []
+      ]
+    },
+    {
+      "name": "Add note adds an editing note",
+      "ok": true
+    },
+    {
+      "name": "the new note's text is saved",
+      "ok": true
+    },
+    {
+      "name": "wheel pans",
+      "ok": false,
+      "detail": "transform: translate(-30px, -60px) scale(1); transform-origin: 0px 0px; --canvas-zoom: 1;"
+    },
+    {
+      "name": "Ctrl+wheel zooms at the pointer",
+      "ok": false,
+      "detail": "165%"
+    },
+    {
+      "name": "- zooms out from the keyboard",
+      "ok": false,
+      "detail": "106%"
+    },
+    {
+      "name": "the hand tool pans with a drag on empty space, no backend events",
+      "ok": true,
+      "detail": [
+        "transform: translate(-282.764px, -245.343px) scale(1.05518); transform-origin: 0px 0px; --canvas-zoom: 1.0551816132480822;",
+        []
+      ]
+    },
+    {
+      "name": "zoom and pan never reached the backend",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "no console errors or warnings",
+      "ok": true,
+      "detail": []
+    }
+  ],
+  "drags": [
+    {
+      "kind": "group move (2 notes)",
+      "eventsDuringDrag": 0,
+      "eventsAfterDrop": 1,
+      "saveCalls": 1
+    },
+    {
+      "kind": "single move",
+      "eventsAfterDrop": 1
+    },
+    {
+      "kind": "resize se",
+      "eventsAfterDrop": 1
+    }
+  ],
+  "console": []
+}
