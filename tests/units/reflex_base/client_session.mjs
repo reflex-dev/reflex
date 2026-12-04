@@ -106,8 +106,12 @@ async function browserSession({
       ? { test_state: {}, test_exception_state: {} }
       : undefined,
     io: (url, options) => {
-      // The token rides in the CONNECT auth payload, never in the socket URL.
-      assert.equal(options.query, undefined);
+      // The token rides in the CONNECT auth payload, never in the socket URL,
+      // which carries only the minification scheme.
+      assert.equal(
+        JSON.stringify(options.query),
+        JSON.stringify({ scheme: "" }),
+      );
       const current = {
         connected: false,
         io: {

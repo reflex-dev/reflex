@@ -44,6 +44,7 @@ const EVENTURL = env.EVENT;
 // Socket event names (must match reflex_base/constants/event.py SocketEvent)
 const CLIENT_ERROR_EVENT = "client_error";
 const STATE_MISMATCH_EVENT = "state_mismatch";
+const SCHEME_MISMATCH_EVENT = "scheme_mismatch";
 const RESULT_EVENT = "result";
 const SESSION_REFRESH_EVENT = "session_refresh";
 
@@ -71,6 +72,11 @@ const STATE_MISMATCH_WINDOW_EVENT = "reflex:state-mismatch";
 const ERROR_TYPE_DISPATCH_MISSING = "dispatch_function_missing";
 const ERROR_TYPE_STATE_UPDATE = "state_update_processing_error";
 const ERROR_TYPE_HYDRATION_PAYLOAD_TOO_LARGE = "hydration_payload_too_large";
+
+// Shown in the connection UI when the backend cannot understand this bundle:
+// the only action available to the viewer is a reload.
+const OUTDATED_PAGE_MESSAGE =
+  "This page is out of date and can no longer talk to the server. Reload the page to load the current version.";
 
 // These hostnames indicate that the backend and frontend are reachable via the same domain.
 // They are compared with URL.hostname, which gives an IPv6 address in brackets
@@ -133,14 +139,15 @@ if (typeof document !== "undefined") {
   refs[CLIENT_STATE_REF] = getClientStore();
 }
 
+// Set when the backend resolves wire names with another minification scheme
+// than this bundle was built against. Fatal: no further events are sent or
+// applied until the page is reloaded.
+let backend_scheme_mismatch = false;
 // Array holding pending events to be processed.
 const event_queue = [];
 
-// The event that sends browser storage values to the backend.
-const UPDATE_VARS_INTERNAL =
-  "reflex___state____update_vars_internal_state.update_vars_internal";
 // A frontend event naming one synced localStorage var, turned into an
-// UPDATE_VARS_INTERNAL event when it is sent: see syncLocalStorageEvent.
+// update_vars_internal event when it is sent: see syncLocalStorageEvent.
 const SYNC_LOCAL_STORAGE = "_sync_local_storage";
 
 // Synced localStorage values sent to the backend and not yet echoed back, by
@@ -327,6 +334,8 @@ const createSocket = (endpoint, transports) =>
     autoUnref: false,
     autoConnect: false,
     withCredentials: true,
+    // The minification scheme the backend checks this bundle's names against.
+    query: { scheme: app.schemeDigest ?? "" },
     reconnection: false,
   });
 
@@ -444,9 +453,11 @@ const normalizeEvents = (events) => {
  * @param event The event.
  * @returns True if the event is for a backend event handler.
  */
+// State events are `<full state name>.<handler>`; the trailing dot keeps a
+// frontend-only event from matching a short (minified) root state name.
 const isStatefulEvent = (event) =>
   typeof event?.name === "string" &&
-  (event.name.startsWith("reflex___state") ||
+  (event.name.startsWith(app.main_state_name + ".") ||
     event.name === SYNC_LOCAL_STORAGE);
 
 /**
@@ -903,7 +914,7 @@ const sendScriptResult = async (socket, rid, run) => {
  */
 const syncLocalStorageEvent = ({ key, state_keys }) => {
   const value = localStorage.getItem(key);
-  return ReflexEvent(`${app.state_name}.${UPDATE_VARS_INTERNAL}`, {
+  return ReflexEvent(app.update_vars_internal, {
     vars: Object.fromEntries(
       state_keys.map((state_key) => [
         state_key,
@@ -1359,6 +1370,14 @@ export const processEvent = async (socket, navigate, params) => {
     return;
   }
 
+  // A scheme mismatch is fatal; do not send further events. Drop pending
+  // events too: callers drain the queue in while-loops that would otherwise
+  // spin forever on an early return.
+  if (backend_scheme_mismatch) {
+    event_queue.length = 0;
+    return;
+  }
+
   // Only proceed if we're not already processing an event.
   if (event_queue.length === 0) {
     return;
@@ -1635,6 +1654,10 @@ export const connect = async (
   };
   // Set up a reconnect helper function
   socket.current.reconnect = async () => {
+    if (backend_scheme_mismatch) {
+      // Reconnecting cannot resolve a scheme mismatch.
+      return;
+    }
     if (
       socket.current &&
       !socket.current.connected &&
@@ -1740,7 +1763,15 @@ export const connect = async (
     failed_attempts = 0;
     window.clearTimeout(retry_timer);
     retry_timer = undefined;
-    setConnectErrors([]);
+    // A fatal mismatch is emitted from the server's connect handler, so it is
+    // buffered and replayed before this runs; clearing it here would discard
+    // the only notice the viewer gets. It also outlives a reconnect, since
+    // reconnecting cannot change what the names mean.
+    setConnectErrors((connectErrors) =>
+      connectErrors.length > 0 && connectErrors[connectErrors.length - 1].fatal
+        ? connectErrors
+        : [],
+    );
     window.__reflex_otel?.onSocketConnect?.();
     window.addEventListener("pagehide", pagehideHandler);
     window.addEventListener("beforeunload", disconnectTrigger);
@@ -1794,8 +1825,9 @@ export const connect = async (
     releaseBootstrap();
     firstConnect = false;
     // A transport closed before the namespace connected is a failed attempt,
-    // e.g. a CONNECT packet over the server or a proxy message size limit.
-    if (socket.current.wait_connect) {
+    // e.g. a CONNECT packet over the server or a proxy message size limit. A
+    // client disconnect is deliberate, like a fatal mismatch replayed early.
+    if (socket.current.wait_connect && reason !== "io client disconnect") {
       retryConnect(
         new Error(`connection closed before connecting (${reason})`),
       );
@@ -1825,6 +1857,31 @@ export const connect = async (
       error_type: ERROR_TYPE_STATE_UPDATE,
     });
   };
+
+  // A mismatch is terminal: no event will ever be answered again. Push it onto
+  // connectErrors as well, or the page sits dead with the reason only in the
+  // console, where no end user will look.
+  const fatalMismatch = (developerMessage) => {
+    backend_scheme_mismatch = true;
+    event_queue.length = 0;
+    console.error(developerMessage);
+    setConnectErrors((connectErrors) => [
+      ...connectErrors.slice(-9),
+      Object.assign(new Error(OUTDATED_PAGE_MESSAGE), { fatal: true }),
+    ]);
+    // A dead tab must not hold a live server connection; "io client
+    // disconnect" keeps the reconnect helpers out of it.
+    socket.current?.disconnect();
+  };
+
+  // The backend resolves wire names with its own copy of the minification
+  // scheme. If it disagrees with the one this bundle was built against, every
+  // name we send is meaningless to it, so stop before the first event.
+  socket.current.on(SCHEME_MISMATCH_EVENT, (detail) => {
+    fatalMismatch(
+      `Cannot talk to the backend: it resolves state and event names with a different minification scheme (frontend "${detail?.frontend ?? ""}", backend "${detail?.backend ?? ""}"). If you are the developer of this app, rebuild the frontend against the same minify.json the backend is running.`,
+    );
+  });
 
   // Warn about unknown substates and surface them in the backend terminal
   // logs, once per substate per connection.
@@ -1872,6 +1929,10 @@ export const connect = async (
 
   // On each received message, queue the updates and events.
   socket.current.on("event", (update) => {
+    if (backend_scheme_mismatch) {
+      // Its names mean something else in this bundle.
+      return;
+    }
     // Skip unknown substates in both reducer and client-storage updates.
     const delta = withoutUnknownSubstates(update.delta);
     try {
@@ -2131,8 +2192,8 @@ const recordSentStorageValues = (event) => {
   const vars = event.payload?.vars;
   if (
     vars === undefined ||
-    (event.name !== `${app.state_name}.hydrate_and_load` &&
-      event.name !== `${app.state_name}.${UPDATE_VARS_INTERNAL}`)
+    (event.name !== app.hydrate_and_load &&
+      event.name !== app.update_vars_internal)
   ) {
     return;
   }
@@ -2175,8 +2236,8 @@ const applyClientStorageDelta = (client_storage, delta) => {
   if (unqualified_states.length === 1) {
     const main_state = delta[unqualified_states[0]];
     if (
-      main_state.is_hydrated_rx_state_ !== undefined &&
-      !main_state.is_hydrated_rx_state_
+      main_state[app.is_hydrated_key] !== undefined &&
+      !main_state[app.is_hydrated_key]
     ) {
       // skip if the state is not hydrated yet, since all client storage
       // values are sent in the hydrate event
@@ -2355,33 +2416,39 @@ export const useEventLoop = (
       return;
     }
 
+    // A stateless app exports no handler name, and an event without one
+    // reaches nothing on the backend.
+    const reportException = (info) => {
+      if (app.handle_frontend_exception) {
+        addEvents([
+          ReflexEvent(app.handle_frontend_exception, {
+            info,
+            component_stack: "",
+          }),
+        ]);
+      }
+    };
+
     window.onerror = function (msg, url, lineNo, columnNo, error) {
-      addEvents([
-        ReflexEvent(`${app.exception_state_name}.handle_frontend_exception`, {
-          // Some error events (e.g. a ResizeObserver loop) have no Error object.
-          info: error
-            ? error.name + ": " + error.message + "\n" + error.stack
-            : msg + "\n    at " + url + ":" + lineNo + ":" + columnNo,
-          component_stack: "",
-        }),
-      ]);
+      // Some error events (e.g. a ResizeObserver loop) have no Error object.
+      reportException(
+        error
+          ? error.name + ": " + error.message + "\n" + error.stack
+          : msg + "\n    at " + url + ":" + lineNo + ":" + columnNo,
+      );
       return false;
     };
 
     //NOTE: Only works in Chrome v49+
     //https://github.com/mknichel/javascript-errors?tab=readme-ov-file#promise-rejection-events
     window.onunhandledrejection = function (event) {
-      addEvents([
-        ReflexEvent(`${app.exception_state_name}.handle_frontend_exception`, {
-          info:
-            event.reason?.name +
-            ": " +
-            event.reason?.message +
-            "\n" +
-            event.reason?.stack,
-          component_stack: "",
-        }),
-      ]);
+      reportException(
+        event.reason?.name +
+          ": " +
+          event.reason?.message +
+          "\n" +
+          event.reason?.stack,
+      );
       return false;
     };
   }, []);
@@ -2496,9 +2563,9 @@ export const useEventLoop = (
     }
 
     // Equivalent to routeChangeStart - runs when navigation begins
-    const main_state_dispatch = dispatch["reflex___state____state"];
+    const main_state_dispatch = dispatch[app.main_state_name];
     if (main_state_dispatch !== undefined) {
-      main_state_dispatch({ is_hydrated_rx_state_: false });
+      main_state_dispatch({ [app.is_hydrated_key]: false });
     }
 
     // Equivalent to routeChangeComplete - runs after navigation completes
@@ -2774,7 +2841,11 @@ export const pyStrLength = (s) => codePoints(s).length;
  * @param {number} i The index; negative counts from the end.
  * @returns {string | undefined} The code point, or undefined out of range.
  */
-export const pyStrAt = (s, i) => codePoints(s).at(i);
+export const pyStrAt = (s, i) => {
+  const chars = codePoints(s);
+  // Indexed rather than with `.at`, which older browsers lack.
+  return chars[i < 0 ? chars.length + i : i];
+};
 
 /***
  * Python-semantics s[start:stop]: slice by code point.

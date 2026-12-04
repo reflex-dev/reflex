@@ -34,7 +34,9 @@ async function pendingUpload() {
     const exports =
       specifier === "$/env.json"
         ? { default: { UPLOAD: "/upload" } }
-        : { parseJson: JSON.parse };
+        : specifier === "$/utils/context-registry"
+          ? { app: {} }
+          : { parseJson: JSON.parse };
     return new SyntheticModule(
       Object.keys(exports),
       function () {
