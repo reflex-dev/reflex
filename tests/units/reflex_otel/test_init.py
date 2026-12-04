@@ -371,10 +371,10 @@ def test_instrument_toggles_the_workflow_trace_points(instrumentor: ReflexInstru
 def test_instrument_enables_a_workflow_engine_without_metrics(
     instrumentor: ReflexInstrumentor, monkeypatch: pytest.MonkeyPatch
 ):
-    """A reflex-workflow from before its metrics is enabled without a meter provider."""
+    """A reflex-workflow whose enable() takes no meter provider is enabled without one."""
     workflow_otel = pytest.importorskip("reflex_workflow.otel")
     enabled_with = []
-    monkeypatch.delattr(workflow_otel, "METRIC_STEP_DURATION")
+    # Its constants say nothing about what enable() takes: only the call does.
     monkeypatch.setattr(
         workflow_otel,
         "enable",

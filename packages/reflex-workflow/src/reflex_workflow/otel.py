@@ -10,6 +10,7 @@ creates the metric instruments on the ``reflex_workflow`` meter.
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import logging
 import threading
@@ -38,7 +39,7 @@ ATTR_ERROR_TYPE = "error.type"
 ATTR_ROW_STATE = "reflex.workflow.state"
 
 METRIC_STEP_DURATION = "reflex.workflow.step.duration"
-METRIC_RUNNING = "reflex.workflow.running"
+METRIC_STEP_ACTIVE = "reflex.workflow.step.active"
 METRIC_NEXT_DUE = "reflex.workflow.next_due"
 METRIC_ROWS = "reflex.workflow.rows"
 
@@ -82,43 +83,21 @@ _ERROR_OUTCOMES = frozenset({"retry", "failed"})
 enabled: bool = False
 
 
-class _NoOpInstrument:
-    """Stand-in for the metric instruments while instrumentation is off."""
-
-    __slots__ = ()
-
-    def record(self, *args: Any, **kwargs: Any) -> None:
-        """Drop a measurement.
-
-        Args:
-            *args: Ignored.
-            **kwargs: Ignored.
-        """
-
-    def add(self, *args: Any, **kwargs: Any) -> None:
-        """Drop an increment.
-
-        Args:
-            *args: Ignored.
-            **kwargs: Ignored.
-        """
-
-
-_NOOP_INSTRUMENT = _NoOpInstrument()
-
 # Bound by enable().
 _tracer: trace.Tracer
 _propagator: TextMapPropagator
 _tracer_provider: trace.TracerProvider | None = None
 _meter_provider: metrics.MeterProvider | None = None
-_step_duration: metrics.Histogram | _NoOpInstrument = _NOOP_INSTRUMENT
-_running: metrics.UpDownCounter | _NoOpInstrument = _NOOP_INSTRUMENT
+_step_duration: metrics.Histogram
+_step_active: metrics.UpDownCounter
 
-# When the worker's next run comes due, on this process's monotonic clock, read
-# by the next_due gauge; None when nothing is scheduled. Placed by the wait the
-# database measured on its own clock, so skew between the two clocks cannot
-# show up in the gauge.
-_next_due_at: float | None = None
+# When each worker's next run comes due, on this process's monotonic clock, read
+# by the next_due gauge; a worker with nothing scheduled, or that could not
+# ask, has no entry. Placed by the wait the database measured on its own clock,
+# so skew between the two clocks cannot show up in the gauge. Replaced whole
+# rather than changed in place, since the gauge reads it on the exporter's
+# thread.
+_next_due_at: dict[object, float] = {}
 
 # The last count of each table's runs by state, read by the rows gauge. Replaced
 # whole rather than changed in place, since the gauge reads it on the exporter's
@@ -132,23 +111,25 @@ def _create_instruments(meter: metrics.Meter) -> None:
     Args:
         meter: The ``reflex_workflow`` meter.
     """
-    global _step_duration, _running
+    global _step_duration, _step_active
     _step_duration = meter.create_histogram(
         METRIC_STEP_DURATION,
         unit="s",
         description="Duration of step attempts, from the step starting to its commit.",
         explicit_bucket_boundaries_advisory=_DURATION_BUCKETS,
     )
-    _running = meter.create_up_down_counter(
-        METRIC_RUNNING,
+    _step_active = meter.create_up_down_counter(
+        METRIC_STEP_ACTIVE,
         unit="{step}",
-        description="Steps this process is running.",
+        description="Step attempts this process is running.",
     )
     meter.create_observable_gauge(
         METRIC_NEXT_DUE,
         callbacks=[_observe_next_due],
         unit="s",
-        description="Seconds until this worker's next run comes due.",
+        description=(
+            "Seconds until the soonest run a worker in this process could take comes due."
+        ),
     )
     meter.create_observable_gauge(
         METRIC_ROWS,
@@ -212,10 +193,9 @@ def enable(
 
 def disable() -> None:
     """Turn the trace points off and reset the metric instruments."""
-    global enabled, _step_duration, _running, _next_due_at, _row_counts
+    global enabled, _next_due_at, _row_counts
     enabled = False
-    _step_duration = _running = _NOOP_INSTRUMENT
-    _next_due_at = None
+    _next_due_at = {}
     _row_counts = {}
 
 
@@ -380,100 +360,132 @@ def record_outcome(outcome: str) -> None:
         span.set_status(trace.StatusCode.ERROR, outcome)
 
 
-def record_attempt(
+class Attempt:
+    """How one attempt of a step ended, filled in by the caller for its point."""
+
+    __slots__ = ("error_type", "outcome")
+
+    def __init__(self) -> None:
+        """Start as an attempt that has not ended."""
+        self.outcome: str | None = None
+        self.error_type: str | None = None
+
+
+# Handed out while instrumentation is off: what is written to it is never read.
+_UNMEASURED = Attempt()
+
+
+@contextmanager
+def _measuring(
+    duration: metrics.Histogram,
+    active: metrics.UpDownCounter,
     table: str,
     step: str,
     lane: str | None,
-    outcome: str,
-    error_type: str | None,
-    seconds: float,
-) -> None:
-    """Record how long one attempt of a step took.
+) -> Iterator[Attempt]:
+    """Count one active attempt while the block runs, and record its duration.
+
+    Args:
+        duration: The histogram current when the attempt started.
+        active: The counter current when it started, so a disable meanwhile
+            cannot leave the count unbalanced.
+        table: The workflow's table name.
+        step: The step's name.
+        lane: The lane the step runs in, when its class still declares it.
+
+    Yields:
+        The attempt, whose outcome and error type the block fills in.
+
+    Raises:
+        BaseException: Whatever the block raised, once it is recorded.
+    """
+    attempt = Attempt()
+    attributes = {ATTR_TABLE: table}
+    if lane is not None:
+        attributes[ATTR_LANE] = lane
+    began = time.monotonic()
+    active.add(1, attributes)
+    try:
+        yield attempt
+    except BaseException as err:
+        # An attempt cancelled on the way out, or whose giving up raised, ran
+        # all the same.
+        attempt.outcome = (
+            "cancelled" if isinstance(err, asyncio.CancelledError) else "failed"
+        )
+        # Under what failed it, if that came first: what went wrong giving it
+        # up afterwards is not what failed it.
+        attempt.error_type = attempt.error_type or type(err).__qualname__
+        raise
+    finally:
+        active.add(-1, attributes)
+        point = {
+            **attributes,
+            ATTR_STEP: step,
+            ATTR_OUTCOME: attempt.outcome or "failed",
+        }
+        if attempt.error_type is not None:
+            point[ATTR_ERROR_TYPE] = attempt.error_type
+        duration.record(time.monotonic() - began, point)
+
+
+def measuring(
+    table: str, step: str, lane: str | None
+) -> AbstractContextManager[Attempt]:
+    """Count a step attempt as active while the block runs, and record how long it took.
+
+    The block fills in the attempt's outcome, and the qualified name of the
+    exception that failed it if any; one that raises is recorded as
+    ``cancelled`` or ``failed``, under the exception's name unless the block
+    named one first.
 
     Args:
         table: The workflow's table name.
         step: The step's name.
         lane: The lane the step runs in, when its class still declares it.
-        outcome: How the attempt ended.
-        error_type: The qualified name of the exception that failed it, if any.
-        seconds: How long it took.
-    """
-    if not enabled:
-        return
-    attributes = {ATTR_TABLE: table, ATTR_STEP: step, ATTR_OUTCOME: outcome}
-    if lane is not None:
-        attributes[ATTR_LANE] = lane
-    if error_type is not None:
-        attributes[ATTR_ERROR_TYPE] = error_type
-    _step_duration.record(seconds, attributes)
-
-
-@contextmanager
-def _counting(
-    counter: metrics.UpDownCounter | _NoOpInstrument, attributes: dict[str, str]
-) -> Iterator[None]:
-    """Count one running step for as long as the block runs.
-
-    Args:
-        counter: The instrument current when the step started, so a disable
-            meanwhile cannot leave the count unbalanced.
-        attributes: The step's attributes.
-
-    Yields:
-        Nothing.
-    """
-    counter.add(1, attributes)
-    try:
-        yield
-    finally:
-        counter.add(-1, attributes)
-
-
-def running(table: str, lane: str | None) -> AbstractContextManager[None]:
-    """Count a step as running while the returned block runs.
-
-    Args:
-        table: The workflow's table name.
-        lane: The lane the step runs in, when its class still declares it.
 
     Returns:
-        A context manager that holds the count up while it is entered.
+        A context manager yielding the attempt to fill in.
     """
     if not enabled:
-        return nullcontext()
-    attributes = {ATTR_TABLE: table}
-    if lane is not None:
-        attributes[ATTR_LANE] = lane
-    return _counting(_running, attributes)
+        return nullcontext(_UNMEASURED)
+    return _measuring(_step_duration, _step_active, table, step, lane)
 
 
-def set_next_due(away: datetime.timedelta | None) -> None:
-    """Remember when this worker's next run comes due, for the next_due gauge.
+def set_next_due(worker: object, away: datetime.timedelta | None) -> None:
+    """Remember when a worker's next run comes due, for the next_due gauge.
 
     Args:
+        worker: The worker it is for; each worker in the process keeps its own.
         away: How long until then, as the database measured it just now, or
-            None when nothing is scheduled.
+            None when nothing is scheduled or the worker could not ask.
     """
     global _next_due_at
-    if enabled:
-        _next_due_at = None if away is None else time.monotonic() + away.total_seconds()
+    if away is None:
+        if worker in _next_due_at:
+            _next_due_at = {w: at for w, at in _next_due_at.items() if w is not worker}
+    elif enabled:
+        _next_due_at = {
+            **_next_due_at,
+            worker: time.monotonic() + away.total_seconds(),
+        }
 
 
 def _observe_next_due(
     options: metrics.CallbackOptions,
 ) -> Iterable[metrics.Observation]:
-    """Report the seconds until the next run, clamped at zero.
+    """Report the seconds until the soonest of the workers' next runs, clamped at zero.
 
     Args:
         options: The collection's options; unused.
 
     Returns:
-        One observation, or none when nothing is scheduled.
+        One observation, or none when no worker has anything scheduled.
     """
     at = _next_due_at
-    if at is None:
+    if not at:
         return []
-    return [metrics.Observation(max(0.0, at - time.monotonic()))]
+    return [metrics.Observation(max(0.0, min(at.values()) - time.monotonic()))]
 
 
 def set_row_counts(table: str, counts: dict[str, int]) -> None:
@@ -530,19 +542,19 @@ __all__ = [
     "INSTRUMENTATION_NAME",
     "METRIC_NEXT_DUE",
     "METRIC_ROWS",
-    "METRIC_RUNNING",
+    "METRIC_STEP_ACTIVE",
     "METRIC_STEP_DURATION",
     "ROW_STATES",
     "TRACE_KEY",
+    "Attempt",
     "disable",
     "enable",
     "enabled",
     "flush",
     "forget_row_counts",
-    "record_attempt",
+    "measuring",
     "record_failure",
     "record_outcome",
-    "running",
     "set_next_due",
     "set_row_counts",
     "stamp",
