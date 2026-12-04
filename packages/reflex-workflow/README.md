@@ -462,9 +462,10 @@ says what the run was left to do next:
 | `reflex.workflow.finished` | Whether the run has nothing left to do |
 | `reflex.workflow.retries` | How many retries the step allows |
 
-A `fenced` attempt has none of these, since what it asked for did not stand. They hold
-only what the code declares: step names, counts, durations and schedules, never
-arguments or row columns.
+A `fenced` attempt has none of these, since what it asked for did not stand. These
+attributes hold only what the code declares: step names, counts, durations and
+schedules, never arguments or row columns. A failed attempt's span also records its
+exception, whose message can quote the values that caused it.
 
 Attempt spans are trace roots, so there is no sampled parent for a ratio sampler
 (`traceidratio`, `parentbased_traceidratio`) to follow, and it drops a share of attempts
