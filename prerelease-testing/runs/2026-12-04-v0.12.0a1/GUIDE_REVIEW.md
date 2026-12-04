@@ -1,0 +1,104 @@
+# Review of the 0.12 upgrade guide (PR #8125 @ 045a5d74f) against 0.12.0a1
+
+Every claim below was checked against the published 0.12.0a1 packages, and against 0.11.0 where the guide contrasts the two.
+Probes, apps and rerun commands are in [`guide/NOTES.md`](guide/NOTES.md). Items marked *pending* wait on the
+pre-release test clusters still running. Their results will be folded in here.
+
+## Needs a fix (inaccurate)
+
+1. **Script scope is not limited to `frontend_lazy_bundled_libraries`** ("Other changes", #7870). The guide says that
+   *with `frontend_lazy_bundled_libraries` on*, scripts see only the `utils/state.js` exports plus
+   `addEvents`/`socket`/`navigate`/`params`/`token`. In 0.12.0a1 `runScript` always compiles scripts with
+   `new Function(...)`. On 0.11.0 they always ran through a direct `eval`. So every app's `rx.call_script` /
+   `rx.call_function` code and every callback loses the module's non-exported names, whatever the flag. The changelog line
+   has the same misleading qualifier ("Shrink the shared JavaScript chunk … when `frontend_lazy_bundled_libraries` is
+   on"). Suggested wording: "Scripts passed to `rx.call_script` and `rx.call_function`, and event callbacks, see …
+   Names the module does not export, such as its own imports, are no longer in scope." Keep the flag only for the
+   chunk-size note. The streams cluster measured what this costs (`streams/results/t4_scope_diff.txt`). 76 names that
+   0.11.0 scripts could reach now throw `ReferenceError`, including `env` (so `getBackendURL(env.EVENT)`), `Cookies`,
+   `io`, `uploadFiles`, `eventLoop`, `event_queue` and the React hooks (`useEffect` …). `event` now resolves to
+   `window.event` instead of the dispatching event, so `event.name` is `undefined` with no error. Listing the common
+   ones, with "use `window.…` or pass values in" as the fix, would save users a debugging session.
+2. **Broken link**: `#plotly-js-4-compatibility` does not resolve. The docs slugger keeps punctuation (lower-case, spaces
+   to `-`), so the heading "Plotly.js 4 compatibility" is `#plotly.js-4-compatibility`.
+3. **`uv add httpx sniffio`**: `sniffio` is unneeded. httpx 0.29.0 works without it, and neither the 0.11.0 nor the
+   0.12.0a1 install has it. What 0.11.0 did bring in through `httpx`, and 0.12.0a1 no longer installs, is **`certifi`**
+   and **`httpcore`**. An app that imports `certifi` (common for `ssl.create_default_context(cafile=certifi.where())`
+   with aiohttp/websockets) fails the same way. Suggest `uv add httpx` and a sentence on `certifi`/`httpcore`.
+4. **`BaseVarShadowsInheritedVarError` version**: the guide (and the reflex-base changelog) say it is deprecated in 0.12.
+   The runtime warning says "has been deprecated in version 0.11.0" (`reflex_base/utils/exceptions.py:390`, added after
+   0.11.0 by #7381; #8108 renamed the 0.12-cycle versions but missed this one). This is a code fix, not a guide fix.
+
+## Missing (should be added)
+
+Ordered by how likely each is to break a real deployment.
+
+1. **HTTPS is now required for state to survive a reload in production.** Verified: `reflex run --env prod` reached at
+   `http://<non-loopback IP>:<port>` gets a `200` from `/_reflex/session`, but the browser drops the `Secure` cookie.
+   A counter at 3 is **0 after reload**, and **every `rx.upload` returns 403** (only a console line
+   `Upload error: HTTP error! status: 403`). On 0.11.0 the same setup keeps the counter at 3 and the upload succeeds.
+   The sessions guide mentions it under "Origins, cookies, and embedding". The upgrade guide's "Before you deploy" list
+   should too, because intranet tools, docker-compose on a LAN and VM test boxes commonly run plain HTTP. Nothing at
+   startup or in the browser says the cookie was refused. That gap is a campaign finding of its own; a startup warning
+   when `api_url` is `http://` on a non-loopback host in prod would be a small fix.
+2. **Apps on one host need distinct `app_name`s.** Cookies ignore ports, so two apps (or a staging and a prod copy) with
+   the same `app_name` on one host share a cookie name. *pending: sessions cluster is testing the collision.*
+3. **The frontend origin must be trusted.** The cookie is only issued to the backend's own origin, `deploy_url`,
+   `api_url`, explicit `cors_allowed_origins` and the local dev origins. The default `cors_allowed_origins=["*"]` does
+   not count. A split deployment (static frontend on a CDN or another domain) that never set `deploy_url` loses state on
+   every reload.
+4. **Sessions end after `session_token_max_age` (7 days) regardless of activity.** Long-lived tabs (kiosks, wall
+   dashboards) reset weekly unless the config is raised.
+5. **`REFLEX_*` set by the app module no longer reach the config under `reflex run`** (#7144). An app that calls
+   `load_dotenv()` in its module to set `REFLEX_DB_URL` / `REFLEX_REDIS_URL` silently keeps the value from `rxconfig.py`
+   or the default (per the #7144 changelog line; not yet run here). The fix is `env_file` in `rxconfig.py`. This is silent, so it belongs in the guide rather
+   than only the changelog.
+6. **Backend vars in comparisons and truth tests now raise `BackendVarFormatError`** (#7908): `rx.cond(State._secret == "x", …)`
+   used to compile to a constant branch and now raises, as does a backend var used as a child, a typed prop or a handler
+   argument. The guide lists only the `on_load` case.
+7. **In-place operators outside the lock now raise** (#7713): `self.items += [...]` in a background task outside
+   `async with self` used to mutate silently and now raises `ImmutableStateError`. It fits the background-task section.
+8. **Frontend Var semantics now follow Python**, which can change what a page shows: `%` takes the divisor's sign
+   (#7638), list ordering compares item by item (#7656), `title()`/`capitalize()` (#8041, #8071), string methods on a
+   `None` optional string act on `""` (#7902), and `data-*`/`aria-*` names keep underscores instead of camel-casing
+   (#8056, which affects CSS selectors written against `data-urlCode`).
+9. **`rx.data_table` follows the theme** (gridjs #8098): `style`, `class_name` and sizing now land on a wrapper div,
+   and CSS overriding `td.gridjs-td` needs a more specific selector.
+10. **Typing**: a fully applied handler call is now `EventSpec`, not `EventCallback[()]` (#7992). Code annotated the old
+    way fails type-checking. One line is enough.
+11. **`@rx.dynamic` replacement**: the warning names none and neither does the guide. If there is a recommended pattern,
+    say it. If not, say "no replacement; the decorator still works until 1.0".
+12. Minor: `constants.Page404.IMAGE` was removed and `DefaultPage.IMAGE` is now empty (#8006). The `SessionToken.SYSTEM`
+    sample needs `import reflex as rx`. The sessions guide says lifespan tasks already run as `SYSTEM`; saying so here
+    saves readers from patching code that does not need it.
+
+## Verified accurate
+
+- `app.modify_state` from an `api_transformer` route, and a broadcast from another tab's handler, both raise
+  `SessionAuthorizationError: The session does not authorize this client token.`; with `SessionToken.SYSTEM` both work.
+  `from reflex_base.session import SessionToken` and `rx.BaseStateToken` are correct.
+- Every tab gets an HttpOnly signed cookie (`__Host-reflex_session_<hash>`, `SameSite=None; Secure; Partitioned` on
+  localhost/HTTPS). A key shorter than 32 bytes stops `reflex run` (with a traceback rather than a formatted error, a
+  minor finding). `REFLEX_SESSION_TOKEN_MODE=warn` logs once per call site.
+- `ImmutableStateError` outside the lock names the class and reads exactly as quoted. The removed proxies fail to import.
+  `MutableProxy`, `Delta` and `BaseStateToken` still import from the old paths. `rx.get_state` exists.
+- The mixin sample raises `MixinVarNameConflictError` with a message that names both mixins and the three fixes. A mixin
+  re-declaring the var without a default keeps the other's default.
+- The computed-var sample fails exactly as described on 0.12.0a1 (`'NoneType' object has no attribute 'upper'`), failed on
+  the getter's own error on 0.11.0, and compiles with `initial_value=""`.
+- `@rx.dynamic` warns at the decorated definition. `import httpx2 as httpx` covers the common API, and `SSL_CERT_FILE` is
+  honored. `rx.plugins.UploadPlugin` and `rx.form.FormData` exist.
+- Every other doc link resolves.
+- Result streams (streams cluster): the "Event results in the browser" section holds. A raising `on_click` / `on_change`
+  / `on_submit` shows the same toast and console as 0.11.0 with no unhandled rejection, `loadOptions` (react-select
+  `AsyncSelect`) now receives the handler's result where 0.11.0 got nothing, and throttle/debounce/temporal return
+  streams that settle. Python code is unaffected apart from non-event yields; mixed events and values and unawaited
+  coroutines still raise `TypeError`.
+
+## Pending (cluster results)
+
+- Forms: "A checkbox or switch submits "on" or nothing under its name, rather than True or False", plus the slider
+  `range[]` list and the compile warning text.
+- Sessions: tabs open during the upgrade lose state once and do not loop; custom Socket.IO clients with `?token=` only.
+- Enterprise: MCP / Event Handler API tokens issued before the upgrade stop working once.
+- UploadPlugin in backend-only and exported-frontend deployments.

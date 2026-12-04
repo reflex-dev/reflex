@@ -1,0 +1,25 @@
+# Upgrade guide check — PR #8125 (`docs/changelog/upgrading/upgrading-to-0-12.md` @ 045a5d74f)
+
+Requested by Masen mid-pass. Every behavioral claim was checked against the published 0.12.0a1 (`$SB/envs/new`)
+and, where the guide contrasts with 0.11, against 0.11.0 (`$SB/envs/prev`). `SB=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa`.
+Rerun from a neutral directory (never from a checkout). Client commands need
+`NO_PROXY=localhost,127.0.0.1,192.0.2.2 no_proxy=localhost,127.0.0.1,192.0.2.2`; 192.0.2.2 is this container's own
+non-loopback address (`hostname -I`), substitute yours.
+
+## Probes and how to rerun them
+
+| probe | command | 0.12.0a1 result |
+|---|---|---|
+| `py/probe_static.py` | `$SB/envs/new/bin/python -I py/probe_static.py` | mixin sample raises `MixinVarNameConflictError` with a message naming both mixins; a mixin re-declaring without a default keeps the other's default (0); `BaseVarShadowsInheritedVarError` import warns **"deprecated in version 0.11.0"** (should be 0.12.0; added after 0.11.0 by #7381); `from reflex.istate.proxy import StateProxy` fails naming `reflex_base.state.proxy`; `MutableProxy`, `Delta`, `BaseStateToken` old paths import; `reflex_base.session.SessionToken.SYSTEM`, `rx.BaseStateToken`, `rx.get_state`, `rx.plugins.UploadPlugin`, `rx.form.FormData` exist |
+| `apps/gapp` dev | `$SB/bin/srv_start.sh $SB/envs/new <copy of apps/gapp> log http://localhost:3052/ -- run --frontend-port 3052 --backend-port 8052`, then `$SB/envs/driver/bin/python drive_gapp.py 3052 8052` | API route (`api_transformer` Starlette) `app.modify_state` for a browser token without SYSTEM → `SessionAuthorizationError: The session does not authorize this client token.`; with `SessionToken.SYSTEM` → ok; broadcast from another tab's event handler without SYSTEM → `SessionAuthorizationError`, with SYSTEM → ok; cookie `__Host-reflex_session_<hash>` HttpOnly, SameSite=None, Path=/; sessionStorage `reflex:ws://localhost:8052/_event:token`; localStorage `reflex:ws://localhost:8052/_event:expires_at` written on first load |
+| background write outside lock | same run, button `#bg` | `ImmutableStateError: GuideState is read-only outside of the event that holds its lock. Use \`async with self\` to modify state.` (names the class; guide accurate). 0.11.0: `Background task StateProxy is immutable outside of a context manager. Use \`async with self\` to modify state.` |
+| **plain-HTTP prod on a non-loopback host** | `REFLEX_SECRET_KEY=qa-<64 chars> REFLEX_API_URL=http://192.0.2.2:3053 $SB/bin/srv_start.sh $SB/envs/new <copy of apps/gapp> log http://localhost:3053/ -- run --env prod --frontend-port 3053 --backend-port 3053`, then `$SB/envs/driver/bin/python drive_http.py http://192.0.2.2:3053/ <any small file>` | `POST /_reflex/session` 200 but **no cookie stored** (`Secure` cookie on an http origin); counter 3 → **0 after reload**; `rx.upload` → **`403 POST /_upload`**, only a console log `Upload error: HTTP error! status: 403`; no server or console message says the cookie was refused |
+| same on 0.11.0 | `apps/gapp011` with `$SB/envs/prev`, port 3054 | counter 3 → **3** after reload; upload **200** (`files: hello.txt`) |
+| computed var sample | `cd <copy of apps/cv>; reflex compile` with the guide's `initial_value=None` sample | 0.12.0a1: `AttributeError: 'NoneType' object has no attribute 'upper'` (raw traceback, no hint); 0.11.0: the DB getter's own error. With `initial_value=""`: compiles |
+| `@rx.dynamic` | same app, `@rx.dynamic def dyn(state: ProfileState)` | `DeprecationWarning: @rx.dynamic has been deprecated. It will be completely removed in 1.0. (cv/cv.py:26)` — at the definition, as the guide says; no replacement named |
+| short key | `REFLEX_SECRET_KEY=short reflex run --backend-only --backend-port 8055` | exits 1 with a Python traceback ending `ValueError: REFLEX_SECRET_KEY keys must each be at least 32 bytes` (not a formatted CLI error) |
+| warn mode | code read: `reflex_base/utils/log.py` `deprecate` dedupes on feature + user call site | "logs each call site": accurate |
+| httpx | `uv venv envs/guide-httpx; uv pip install httpx`; async request | httpx 0.29.0 works **without sniffio**; neither the 0.11.0 nor the 0.12.0a1 venv has sniffio. 0.11.0 also brought **certifi** and **httpcore** (via httpx); 0.12.0a1 has neither |
+| httpx2 | `py/httpx2_probe.py` | `import httpx2 as httpx` exposes every common httpx name checked; HTTPS through the sandbox proxy works; `SSL_CERT_FILE` is honored (a missing path fails, the proxy bundle works) |
+| script scope (#7870) | code read: 0.11.0 `state.js` uses direct `eval(...)` at lines 544/762/763; 0.12.0a1 `runScript` always compiles with `new Function(...exports, "addEvents", "socket", "navigate", "params", "token", "code", ...)` | the scope change applies to **every** app, not only with `frontend_lazy_bundled_libraries` on |
+| doc links | headings at the PR head vs `HeadingLink.slugify` (lower-case, spaces → `-`, punctuation kept) | all resolve except `#plotly-js-4-compatibility`: the heading "Plotly.js 4 compatibility" slugs to `#plotly.js-4-compatibility` |

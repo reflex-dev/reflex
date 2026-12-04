@@ -94,3 +94,36 @@ then `NO_PROXY=localhost,127.0.0.1 $SB/envs/sessions-sio/bin/python sio_steal.py
   SS `reflex:ws://localhost:3142/_event:token`; cookie `__Host-reflex_session_4327e90fea3a` HttpOnly Secure SameSite=None
   Partitioned Max-Age=604800. Token not in any URL, raw prerendered HTML, DOM; prod logs no access lines at all.
   Continuity identical to dev. Only console error: `/favicon.ico` 404 (benign).
+
+## 8. #8061 proxy that does not forward /_reflex/session — `drivers/proxy_nosession.py` + `d8_proxy.py`
+Setup: prod+Redis, 1 worker, `REFLEX_SECRET_KEY` set, `REFLEX_API_URL=http://localhost:3144`, app on 3142; proxy (own venv
+`$SB/envs/sessions-sio`): `python proxy_nosession.py 3144 http://localhost:3142 405` (answers 405 for `/_reflex/session`,
+forwards everything else incl. websockets and the Host header). Driver: `python d8_proxy.py http://localhost:3144/ 20`.
+- (Proxy gotcha, pre-existing in 0.11 too: if the proxy rewrites Host to the upstream, the socket origin check returns 403 on the
+  websocket handshake. Forwarding Host fixes it.)
+- No "Cannot connect to server" toast/banner; events work before and after reload. PASS for #8061.
+- Console: `Session request failed: 405. The browser has no session cookie until the exchange succeeds; it is retried in the
+  background. Check that requests to /_reflex/session reach the backend, for example through your reverse proxy.` exactly once per
+  page load. Background retries continue (1 s, 2 s, 4 s, 8 s, 16 s, then 30 s cap): 5 POSTs in ~22 s, each also producing the
+  browser's own `Failed to load resource: 405` console error (browser-generated, cannot be suppressed by JS).
+- Reload -> fresh state + new token (documented: no cookie => every reload is fresh). 0.11.0 behind the same proxy would keep
+  state on reload (token in sessionStorage), so this is the documented breaking change.
+- Control `python proxy_nosession.py 3144 http://localhost:3142 pass`: cookie set, one POST 200, reload keeps count + token.
+
+## 9. session_token_max_age tiny — prod+Redis, `QA_TTL=30 QA_REFRESH=10 QA_MAX_AGE=60`, `d9_maxage.py http://localhost:3142/ 105`
+- Renewal is visible: a `POST /_reflex/session` (200) roughly every 10 s (refresh interval), cookie Max-Age follows ttl.
+- At t~60 s (max age) the OPEN tab's state silently resets in place: count 4 -> 0, new client token, no console message,
+  no UI notice. Events keep working afterwards (0 -> 1 -> 2 -> 3). Documented ("at the next renewal the tab gets a new
+  session, a new client token, and fresh state"); worth knowing that it happens in an active tab with no notice
+  (evidence/d9_end.png). After the rollover, POSTs appeared twice per refresh period at times (posts 8->10, 11->13 within 5 s).
+
+## 10. Upgrade path — tab opened on 0.11.0 prod (3146, Redis db 1), server swapped to 0.12.0a1 without reload
+`d10_upgrade.py http://localhost:3146/ <ctrl>` + manual swap (evidence/d10_upgrade_driver.out). App copy in `$SB/apps/sessions/upg`.
+- During the outage the 0.11 JS retried the socket 8x (`?token=<uuid>` still in ITS socket URL, old JS), then connected to
+  0.12: got a new token, count 3 -> 0 (documented "lose their state once"), no error loop, no "Cannot connect" after
+  reconnect, events work (0 -> 1). Server log: `Warning: Frontend version 0.11.0 for session ... does not match the backend
+  version 0.12.0a1.` No `/_reflex/session` POST from the old JS (it ignores the `session_token` event), so the old tab has no
+  cookie: whatever it does between the swap and its reload is lost again at the reload.
+- `d10b_legacy_token.py`: a tab with only the legacy `sessionStorage.token` (uuid) loading the 0.12 frontend -> new
+  `reflex:ws://localhost:3146/_event:token`, cookie set, state persists across reload afterwards. The legacy `token` key is
+  left behind in sessionStorage (cosmetic).

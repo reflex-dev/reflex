@@ -1,0 +1,24 @@
+old server count: 3 SS: ['token']
+t=5s count=0 token_changed=True ws_opened=9 session_posts=0
+t=10s count=0 token_changed=True ws_opened=9 session_posts=0
+t=15s count=0 token_changed=True ws_opened=9 session_posts=0
+t=20s count=0 token_changed=True ws_opened=9 session_posts=0
+t=25s count=0 token_changed=True ws_opened=9 session_posts=0
+t=30s count=0 token_changed=True ws_opened=9 session_posts=0
+t=35s count=0 token_changed=True ws_opened=9 session_posts=0
+t=40s count=0 token_changed=True ws_opened=9 session_posts=0
+Cannot connect shown: False
+inc without reload: 0 -> 1
+console since swap:
+    [error] WebSocket connection to 'ws://localhost:3146/_event/?token=ce25f012-463f-42ef-c5e3-e03260e8b1f0&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+    [error] WebSocket connection to 'ws://localhost:3146/_event/?token=ce25f012-463f-42ef-c5e3-e03260e8b1f0&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+    [error] WebSocket connection to 'ws://localhost:3146/_event/?token=ce25f012-463f-42ef-c5e3-e03260e8b1f0&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+    [error] WebSocket connection to 'ws://localhost:3146/_event/?token=ce25f012-463f-42ef-c5e3-e03260e8b1f0&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+    [error] WebSocket connection to 'ws://localhost:3146/_event/?token=ce25f012-463f-42ef-c5e3-e03260e8b1f0&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+    [error] WebSocket connection to 'ws://localhost:3146/_event/?token=ce25f012-463f-42ef-c5e3-e03260e8b1f0&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+    [error] WebSocket connection to 'ws://localhost:3146/_event/?token=ce25f012-463f-42ef-c5e3-e03260e8b1f0&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+    [error] WebSocket connection to 'ws://localhost:3146/_event/?token=ce25f012-463f-42ef-c5e3-e03260e8b1f0&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+after reload count: 0 SS keys: ['token', 'react-router-scroll-positions']
+after reload inc: 0
+console after reload: ['[log] Disconnect websocket on page navigation']
+ws urls (last 3): ['ws://localhost:3146/_event/?token=ce25f012-463f-42ef-c5e3-e03260e8b1f0&EIO=4&transport=websocket', 'ws://localhost:3146/_event/?token=ce25f012-463f-42ef-c5e3-e03260e8b1f0&EIO=4&transport=websocket', 'ws://localhost:3146/_event/?EIO=4&transport=websocket']
