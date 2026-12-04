@@ -157,6 +157,8 @@ Upgrade reflex-enterprise to 0.9.14 together with Reflex 0.12. Its requirement o
 pip install -U "reflex==0.12.0" "reflex-enterprise==0.9.14"
 ```
 
+0.9.14 keeps the REST event-handler API and MCP, including MCP OAuth, working under enforced browser sessions: each app-issued bearer token is bound to its own signed Reflex session, and the stored tokens and MCP grants are signed with `REFLEX_SECRET_KEY`. Set the same key on every server process, or each restart invalidates every API token and MCP grant and separately started processes reject each other's tokens. Tokens minted by an earlier release no longer verify, so API clients request a new token and MCP clients re-run the authorization flow. Before rolling back to an earlier enterprise release on Redis, delete the `rxe:mcpauth:at:*`, `rxe:mcpauth:rt:*`, `rxe:mcpauth:upl:*` and `rxe:mcpauth:grant:*` keys, which that release cannot read. 0.9.14 also follows Reflex to `httpx2` for its OIDC HTTP client, and with the Redis state manager delivers values guarded by `auth=True` that a background event sets to the signed-in user.
+
 ## Deprecations
 
 - `@rx.dynamic` is deprecated and logs a warning at the decorated definition ([#8079](https://github.com/reflex-dev/reflex/pull/8079)). It will be removed in 1.0.
