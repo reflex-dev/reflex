@@ -1605,11 +1605,15 @@ class BaseState(StateNode, state_root=True):
         Allows for arbitrary access to sibling states from within an event handler.
 
         Args:
-            state_cls: The class of the state.
+            state_cls: The class of the state, or a state mixin to resolve.
 
         Returns:
             The instance of state_cls associated with this state's client_token.
         """
+        # A mixin has no place in the state tree of its own: resolve it.
+        if state_cls._mixin:
+            state_cls = RegistrationContext.get().resolve_implementation(state_cls)
+
         # Fast case - if this state instance is already cached, get_substate from root state.
         root = self._get_root_state()
         try:
