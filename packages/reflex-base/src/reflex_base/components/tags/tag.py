@@ -6,9 +6,27 @@ import dataclasses
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, Self
 
+from reflex_base.constants.compiler import ARIA_DASH, DATA_DASH
 from reflex_base.event import EventChain
 from reflex_base.utils import format
 from reflex_base.vars.base import LiteralVar, Var
+
+
+def _prop_name(name: str) -> str:
+    """The name a prop is rendered under.
+
+    React hands ``data-*`` and ``aria-*`` attributes to the DOM by the name it
+    gets them, so they keep theirs, underscores included.
+
+    Args:
+        name: The prop's name.
+
+    Returns:
+        The name in camel case, or a ``data-*`` or ``aria-*`` name as it is.
+    """
+    if name.startswith((DATA_DASH, ARIA_DASH)):
+        return name
+    return format.to_camel_case(name, treat_hyphens_as_underscores=False)
 
 
 def render_prop(value: Any) -> Any:
@@ -111,7 +129,7 @@ class CommonTag:
             props={
                 **self.props,
                 **{
-                    format.to_camel_case(name, treat_hyphens_as_underscores=False): (
+                    _prop_name(name): (
                         prop
                         if isinstance(prop, (EventChain, Mapping))
                         else LiteralVar.create(prop)
