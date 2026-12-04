@@ -276,13 +276,19 @@ async def test_a_claim_says_how_long_the_row_was_due(runtime):
                 wf_version=0,
             )
         )
+    async with runtime.session_factory() as session:
+        before = (await session.execute(select(func.clock_timestamp()))).scalar_one()
     [taken] = await claim(runtime, Late, 1)
     async with runtime.session_factory() as session:
-        wake_at = (
-            await session.execute(select(Late.wake_at).where(Late.id == taken.pk[0]))
-        ).scalar_one()
-    assert taken.at is not None
-    assert taken.late == taken.at - wake_at
+        wake_at, after = (
+            await session.execute(
+                select(Late.wake_at, func.clock_timestamp()).where(
+                    Late.id == taken.pk[0]
+                )
+            )
+        ).one()
+    assert taken.late is not None
+    assert before - wake_at <= taken.late <= after - wake_at
 
 
 async def test_a_claim_that_takes_a_held_event_reads_no_delay(runtime):
@@ -410,9 +416,13 @@ async def test_a_claim_after_an_expired_lease_counts_its_delay_from_the_lease(
             )
         )
         expired = (await session.execute(select(cls.claimed_until))).scalar_one()
+    async with runtime.session_factory() as session:
+        before = (await session.execute(select(func.clock_timestamp()))).scalar_one()
     [taken] = await claim(runtime, cls, 1)
+    async with runtime.session_factory() as session:
+        after = (await session.execute(select(func.clock_timestamp()))).scalar_one()
     assert taken.reclaimed is True
-    assert taken.at is not None
+    assert taken.late is not None
     # Unheld since the lease ran out, not due since wake_at: the dead worker's
     # run is not delay.
-    assert taken.late == taken.at - expired
+    assert before - expired <= taken.late <= after - expired

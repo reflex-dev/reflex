@@ -52,28 +52,26 @@ class Claimed(NamedTuple):
             later of its ``wake_at`` and the end of the lease this claim
             replaced. A row claimed for an event it held is made due by the
             claim, so it reads zero.
-        at: When the claim ran, by the database clock (its statement's
-            ``statement_timestamp()``), which ``late`` is counted to.
         reclaimed: Whether the claim took the row over from a lease whose
             step did not finish under it: one that expired, because the
             worker died or overran it, or one a worker ended when it cancelled
-            the step on its way out, on a row nothing had moved on. Usually the step runs again under the
-            same attempt number. It does not prove that a worker died or that
-            a step repeats: ``run``, ``deliver`` and ``cancel`` move a row on
-            without touching its lease, and a running step renews its lease
-            only while the row has not moved. A step that outlives its lease
-            after that marks the next claim as reclaimed while it is still
-            running (it is fenced when it commits), and a row moved on that
-            way whose worker then died keeps the old lease until a claim
-            replaces it, so the first claim after a later ``run`` is marked
-            too, and runs its step for the first time.
+            the step on its way out. Usually the step runs again under the
+            same attempt number. It does not prove that a step repeats:
+            ``run``, ``deliver`` and ``cancel`` move a row on without touching
+            its lease, and a running step renews its lease only while the row
+            has not moved. A step that outlives its lease after that marks the
+            next claim as reclaimed while it is still running (it is fenced
+            when it commits), and a lease ended on the way out or left by a
+            dead worker stays until a claim replaces it, so a ``run`` in
+            between (a drain with no worker left to claim the row, during a
+            deploy) marks the first claim after it too, which runs its step
+            for the first time.
     """
 
     pk: list[Any]
     version: int
     until: datetime.datetime
     late: datetime.timedelta | None = None
-    at: datetime.datetime | None = None
     reclaimed: bool = False
 
     @classmethod
@@ -95,7 +93,7 @@ class Claimed(NamedTuple):
             late = claimed_at - due
         # Only an ended lease is claimable, and a step that finishes clears
         # its lease, so one still there is a step that did not.
-        return cls(list(pk), version, until, late, claimed_at, before is not None)
+        return cls(list(pk), version, until, late, reclaimed=before is not None)
 
 
 def claimable(
@@ -555,8 +553,9 @@ async def claim(
         TypeError: If the workflow's limit names a column it does not have.
     """
     taken = await _claim(runtime, cls, limit, steps)
-    for claimed in taken:
-        otel.record_claim_delay(cls.__tablename__, claimed.late)
+    if otel.enabled:
+        for claimed in taken:
+            otel.record_claim_delay(cls.__tablename__, claimed.late)
     return taken
 
 

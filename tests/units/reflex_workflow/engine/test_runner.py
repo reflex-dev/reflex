@@ -3698,15 +3698,19 @@ async def test_the_claim_after_a_step_cancelled_on_the_way_out_is_reclaimed(
     assert row.claimed_until is not None
     ended = row.claimed_until
 
+    async with sessions()() as session:
+        before = (await session.execute(select(func.clock_timestamp()))).scalar_one()
     [taken] = await claim.claim(runtime.current(), Lingering, 1)
+    async with sessions()() as session:
+        after = (await session.execute(select(func.clock_timestamp()))).scalar_one()
     assert taken.pk == await pk_of(Lingering, key)
     # The cancelled attempt never committed, so this one has its number.
     assert taken.reclaimed is True
     # Counted from when the lease was given back, not from the row's wake_at:
     # the cancelled step's run is not time the row sat unheld.
     assert ended > row.wake_at
-    assert taken.at is not None
-    assert taken.late == taken.at - ended
+    assert taken.late is not None
+    assert before - ended <= taken.late <= after - ended
 
 
 @pytest.mark.parametrize("moved_by", ["cancel", "run"])

@@ -89,8 +89,10 @@ Traces:
   number. It is also set without either: `run`, `deliver` and `cancel` move a
   row on without touching its lease and stop its running step renewing it, so
   a step outliving its lease after that marks the next claim while it still
-  runs, and a dead worker's lease on a row moved on that way stays until a
-  claim replaces it, so the first claim after a later `run` is marked.
+  runs. And a lease ended at shutdown or left by a dead worker stays until a
+  claim replaces it, so a `run` in between (a drain with no worker left to
+  claim the row, as during a deploy) marks the first claim after it, which
+  runs its step for the first time.
 - The `reflex.workflow.claims` counter, by table and
   `reflex.workflow.result`: `executed` when the claim was still valid and its
   step started (counted before the step runs, so an attempt fenced at commit
