@@ -5,6 +5,8 @@ from __future__ import annotations
 import datetime
 import subprocess
 import sys
+import threading
+import time
 from collections.abc import Generator
 
 import pytest
@@ -324,7 +326,33 @@ def test_flush_exports_from_both_providers():
         otel.flush(timeout_millis=250)
     finally:
         otel.disable()
-    assert flushed == [("trace", 250), ("metrics", 250)]
+    # One budget for both, so each is handed what is left of it.
+    assert [name for name, _ in flushed] == ["trace", "metrics"]
+    assert all(0 < left <= 250 for _, left in flushed)
+
+
+def test_a_flush_that_ignores_its_timeout_is_given_up_on_at_the_deadline(
+    caplog: pytest.LogCaptureFixture,
+):
+    release = threading.Event()
+
+    class Tracing(TracerProvider):
+        def force_flush(self, timeout_millis: int = 30000) -> bool:
+            # As the SDK's batch span processor does with a collector that is
+            # not answering: the timeout is not passed on to the export.
+            release.wait(30)
+            return True
+
+    otel.enable(tracer_provider=Tracing(), meter_provider=MeterProvider())
+    try:
+        began = time.monotonic()
+        otel.flush(timeout_millis=200)
+        took = time.monotonic() - began
+    finally:
+        release.set()
+        otel.disable()
+    assert took < 2
+    assert "gave up waiting for its telemetry" in caplog.text
 
 
 def test_a_provider_that_cannot_flush_does_not_stop_the_other(
@@ -347,7 +375,8 @@ def test_a_provider_that_cannot_flush_does_not_stop_the_other(
         otel.flush(timeout_millis=250)
     finally:
         otel.disable()
-    assert flushed == [250]
+    assert len(flushed) == 1
+    assert 0 < flushed[0] <= 250
     assert [record.getMessage() for record in caplog.records] == [
         "reflex_workflow could not flush its telemetry"
     ]

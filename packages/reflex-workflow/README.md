@@ -454,16 +454,18 @@ The same switch turns on metrics, on the `reflex_workflow` meter:
 | `reflex.workflow.next_due` | gauge | `s` | none |
 
 `step.duration` has one point per attempt, from the step starting to its commit, under the
-outcome it ended with (`ok`, `retry`, `failed` or `fenced`). `running` counts the steps
-this process is running. `next_due` is how long until the next run this worker could take
-comes due, as of the last time it asked the database, and is absent while nothing is
-scheduled.
+outcome it ended with (`ok`, `retry`, `failed` or `fenced`, or `cancelled` for one stopped
+by the worker shutting down). `running` counts the steps this process is running.
+`next_due` is how long until the next run this worker could take comes due, as of the last
+time it asked the database, and is absent while nothing is scheduled or the database
+could not say. A run this worker is itself running is not one it could take.
 
 A worker exporting through the batch span processor keeps at most
 `OTEL_BSP_MAX_QUEUE_SIZE` spans (2048 by default) between exports, every
 `OTEL_BSP_SCHEDULE_DELAY` milliseconds (5000 by default), and drops what does not fit. A
 busy worker can run past that between two exports: raise the queue size, or lower the
-delay. On the way out the worker exports whatever it has before `run_workflows` returns.
+delay. On the way out the worker exports whatever it has before `run_workflows` returns,
+waiting at most five seconds for the exporters.
 
 ## Running
 
