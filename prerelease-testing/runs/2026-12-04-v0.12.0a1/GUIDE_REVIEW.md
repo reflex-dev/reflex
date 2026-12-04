@@ -29,6 +29,21 @@ pre-release test clusters still running. Their results will be folded in here.
    The runtime warning says "has been deprecated in version 0.11.0" (`reflex_base/utils/exceptions.py:390`, added after
    0.11.0 by #7381; #8108 renamed the 0.12-cycle versions but missed this one). This is a code fix, not a guide fix.
 
+5. **"Tabs that were open during the upgrade … lose their state once"** (Sessions, line 21). Such a tab loses it twice.
+   Its old JavaScript stores the new token under the old key and never makes the cookie exchange, so whatever the user
+   does in it after the upgrade is lost again at the next reload (sessions and upgrade clusters, both with Redis and
+   disk state). Suggested wording: "Tabs that were open during the upgrade get a new client token and lose their state.
+   Reload them: until then they have no session cookie, and anything done in them is lost at the next reload."
+6. **"a webhook that calls `app.modify_state` … raises `SessionAuthorizationError`"** (Sessions, line 22) is not true
+   for every webhook. The sessions verifier found that `app.modify_state` called from a plain `threading.Thread`,
+   `loop.run_in_executor`, or `loop.call_soon_threadsafe` from another thread runs as `SessionToken.SYSTEM` without a
+   word, because code with no request or event context falls back to the processor's root context, which is SYSTEM
+   (`reflex/app.py:1218-1242`, `event_processor.py:365`). `asyncio.create_task`, `asyncio.to_thread` and a
+   `copy_context()` thread keep the request's session and do raise. 0.11.0 had no enforcement, so this is not a safety
+   regression, but the guide's sentence is wrong for thread hops. **Maintainer decision first:** either document that
+   code outside any request or event (lifespan tasks, plain threads, executors) runs as SYSTEM, or give such code an
+   anonymous session and keep SYSTEM for lifespan tasks only. The guide wording follows from that choice.
+
 ## Missing (should be added)
 
 Ordered by how likely each is to break a real deployment.
@@ -76,9 +91,24 @@ Ordered by how likely each is to break a real deployment.
     way fails type-checking. One line is enough.
 10. **`@rx.dynamic` replacement**: the warning names none and neither does the guide. If there is a recommended pattern,
     say it. If not, say "no replacement; the decorator still works until 1.0".
-12. Minor: `constants.Page404.IMAGE` was removed and `DefaultPage.IMAGE` is now empty (#8006). The `SessionToken.SYSTEM`
+11. Minor: `constants.Page404.IMAGE` was removed and `DefaultPage.IMAGE` is now empty (#8006). The `SessionToken.SYSTEM`
     sample needs `import reflex as rx`. The sessions guide says lifespan tasks already run as `SYSTEM`; saying so here
-    saves readers from patching code that does not need it.
+    saves readers from patching code that does not need it. In the `initial_value` section, a second example helps:
+    a getter that indexes another var declared `initial_value=[]` (`self.posts[0]`) now fails the compile with
+    `IndexError`, although `[]` has the right type (upgrade cluster).
+12. **The client token moved in sessionStorage**: it is now under `reflex:<websocket URL>:token`, not `token`. Custom
+    JavaScript and end-to-end tests that read `sessionStorage.token` get `null` with no error (upgrade cluster; the
+    reflex-base changelog mentions the per-backend keys, the guide does not).
+13. **Apps initialized before 0.12 keep their old `alembic/env.py`**, so the #7958 `makemigrations` fix does not reach
+    them: an Enum default still fails with `CompileError: No literal value renderer is available for literal value
+    "<Status.B: 'b'>" with datatype NULL`, and `reflex db init` refuses to regenerate the file ("Database is already
+    initialized"). Copying the 0.12 template over `alembic/env.py` fixes it. The guide should say so, unless the stock
+    0.11 `env.py` is meant to be replaced automatically; then it is a code bug (upgrade cluster,
+    `upgrade/evidence/mig_prev_then_new.txt`).
+14. **UploadPlugin details** (forms_upload cluster): once an app no longer uses `rx.upload`, the next compile stops
+    serving `/_upload` (404, and the browser shows `Upload failed. The server rejected the upload (404)`). 0.11.0 kept
+    serving it. An `rx.upload` that appears only in `extra_app_wraps` is not detected by a backend-only start from a fresh
+    copy (same on 0.11.0); such an app adds `rx.plugins.UploadPlugin()` to `plugins`.
 
 ## Verified accurate
 
@@ -102,14 +132,22 @@ Ordered by how likely each is to break a real deployment.
   `AsyncSelect`) now receives the handler's result where 0.11.0 got nothing, and throttle/debounce/temporal return
   streams that settle. Python code is unaffected apart from non-event yields; mixed events and values and unawaited
   coroutines still raise `TypeError`.
-- Sessions (sessions cluster): a tab open during the server swap gets a new token and loses its state once, with no
-  error loop. A custom Socket.IO client that sends only `?token=` (or the token without the cookie) gets a new token
+- Sessions (sessions cluster): a tab open during the server swap gets a new token with no error loop (but see "Needs a
+  fix" 5 on losing state twice). A custom Socket.IO client that sends only `?token=` (or the token without the cookie) gets a new token
   and fresh state. `warn` logs per call site and `off` issues no cookie. With several prod workers and no key, the
   generated key is shared by all workers, as the guide implies.
 
-## Pending (cluster results)
+- Forms (forms_upload cluster, dev and prod, against 0.11.0): a named switch or checkbox submits `"on"` on both
+  versions, and an id-only one submitted `true` on 0.11.0 and nothing on 0.12.0a1. A two-thumb slider's `range[]`
+  reaches a dict or unannotated handler as `["20", "80"]` (0.11.0: `"80"`), and `FormData.getlist` is unchanged. The
+  compile warning names the same 34 controls 0.11.0 warned about, with the text the guide implies.
+- UploadPlugin (forms_upload cluster): `/_upload` is served in every deployment shape tried: `reflex export
+  --frontend-only` served statically plus `--backend-only` on a fresh copy, backend-only in the export directory, dev
+  hot reload removing and re-adding the upload, explicit plugin, and prod with Redis and 3 workers. Disabling it gives
+  the documented `ConfigError` from `rx.upload` and `rx.get_upload_url`.
 
-- Forms: "A checkbox or switch submits "on" or nothing under its name, rather than True or False", plus the slider
-  `range[]` list and the compile warning text.
-- Enterprise: MCP / Event Handler API tokens issued before the upgrade stop working once.
-- UploadPlugin in backend-only and exported-frontend deployments.
+## Not verified in this pass
+
+- Enterprise: "tokens and grants issued before the upgrade stop working once". The enterprise cluster drove the REST
+  Event Handler API on 0.12.0a1 but did not issue a token on 0.11.0 and carry it across the upgrade, and did not drive
+  MCP.
