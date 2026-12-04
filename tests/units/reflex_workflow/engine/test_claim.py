@@ -348,27 +348,22 @@ class Abandoned(Base, Workflow):
 
 async def test_a_claim_says_whether_it_took_over_an_expired_lease(runtime):
     async with runtime.session_factory() as session, session.begin():
-        await session.execute(
-            insert(Abandoned),
-            [
-                {
-                    "customer": customer,
-                    "next_step": "work",
-                    "wake_at": datetime.datetime.now(datetime.UTC),
-                    "claimed_until": claimed_until,
-                    "attempts": 0,
-                    "wf_version": 0,
-                }
-                for customer, claimed_until in (
-                    ("fresh", None),
-                    (
-                        "abandoned",
-                        datetime.datetime.now(datetime.UTC)
-                        - datetime.timedelta(seconds=1),
-                    ),
+        # On the database clock, so the rows are due and the lease past
+        # whatever the test's clock says.
+        for customer, claimed_until in (
+            ("fresh", None),
+            ("abandoned", func.now() - datetime.timedelta(seconds=1)),
+        ):
+            await session.execute(
+                insert(Abandoned).values(
+                    customer=customer,
+                    next_step="work",
+                    wake_at=func.now(),
+                    claimed_until=claimed_until,
+                    attempts=0,
+                    wf_version=0,
                 )
-            ],
-        )
+            )
         ids = dict(
             (await session.execute(select(Abandoned.customer, Abandoned.id))).all()
         )
@@ -376,4 +371,4 @@ async def test_a_claim_says_whether_it_took_over_an_expired_lease(runtime):
     assert claimed[ids["abandoned"]].reclaimed is True
     assert claimed[ids["fresh"]].reclaimed is False
     # The lease returned is still the one the claim wrote, not the one it replaced.
-    assert claimed[ids["abandoned"]].until > datetime.datetime.now(datetime.UTC)
+    assert claimed[ids["abandoned"]].until == claimed[ids["fresh"]].until

@@ -55,8 +55,10 @@ class Claimed(NamedTuple):
             worker died reads the time since it first came due, the earlier
             attempt's run included.
         reclaimed: Whether the claim took the row over from a lease that had
-            run out, which means the worker that held it never finished: its
-            step runs again with the same attempt number.
+            run out, which means the worker that held it never finished. That
+            is usually its step running again under the same attempt number,
+            but ``run`` may have replaced the step meanwhile, which then runs
+            for the first time.
     """
 
     pk: list[Any]
@@ -79,7 +81,7 @@ class Claimed(NamedTuple):
         """
         *pk, version, until, wake_at, claimed_at, before = row
         late = claimed_at - wake_at if wake_at is not None else None
-        # Only an expired lease is claimable, and every step that ends gives its
+        # Only an expired lease is claimable, and a step that ends gives its
         # lease back, so one still there is a worker that never came back.
         return cls(list(pk), version, until, late, before is not None)
 

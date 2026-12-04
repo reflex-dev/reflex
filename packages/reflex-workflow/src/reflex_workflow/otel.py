@@ -186,7 +186,7 @@ def step_span(
         claim_delay: How long the row was due before it was claimed, when the
             claim said.
         reclaimed: Whether the claim took the row over from an expired lease,
-            so this attempt is running again after a worker that never finished.
+            left by a worker that never finished.
 
     Returns:
         A context manager yielding the span (or None when tracing is off).
