@@ -16,6 +16,7 @@ from unittest import mock
 
 import pytest
 import pytest_asyncio
+import reflex_base.config
 from opentelemetry import trace
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
@@ -45,19 +46,68 @@ from .states.upload import SubUploadState, UploadState
 
 @pytest.fixture(autouse=True)
 def _isolate_app_in_context() -> Generator[None, None, None]:
-    """Reset the App slot on the active RegistrationContext between tests.
+    """Reset the App and Config slots on the active context between tests.
 
-    A RegistrationContext can only host one App instance, but unit tests
-    repeatedly instantiate `rx.App`, so we clear `_app` around each test
-    while keeping other registrations shared (matching prior behavior).
+    Unit tests repeatedly instantiate `rx.App` with different mocked configs.
+    Keep class registrations shared, but do not let an earlier test's App or
+    Config leak into the next one.
 
     Yields:
         None.
     """
     ctx = RegistrationContext.ensure_context()
     object.__setattr__(ctx, "_app", None)
+    object.__setattr__(ctx, "_config", None)
     yield
     object.__setattr__(ctx, "_app", None)
+    object.__setattr__(ctx, "_config", None)
+
+
+@pytest.fixture
+def clean_config_modules() -> Generator[None, None, None]:
+    """Drop the modules and dep records a real rxconfig load leaves behind.
+
+    Yields:
+        None, once the module table is clean.
+    """
+    names = (
+        "rxconfig",
+        "side_module",
+        "chdir_dep_module",
+        "reload_dep_module",
+        "shared_helper",
+        "config_reload_state_module",
+        "failing_dep_module",
+        "kept_helper",
+        "failed_only_helper",
+        "initial_dep_module",
+        "later_dep_module",
+    )
+    try:
+        yield
+    finally:
+        for name in names:
+            sys.modules.pop(name, None)
+        reflex_base.config._config_module_deps.clear()
+        reflex_base.config._config_module_deps_root = None
+        reflex_base.config._loaded_config_module = None
+
+
+@pytest.fixture(autouse=True)
+def _session_token_compatibility_mode() -> Generator[None, None, None]:
+    """Run unit tests in the session mode that allows tokens without a session.
+
+    Most unit tests address state with a plain token and no browser session,
+    which the default enforce mode rejects. Tests of session ownership set the
+    mode that they cover. The patch is local to this fixture: the shared
+    ``monkeypatch`` fixture here would change the teardown order of every test.
+
+    Yields:
+        Control while the mode is set.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("REFLEX_SESSION_TOKEN_MODE", "warn")
+        yield
 
 
 @pytest.fixture(autouse=True)
