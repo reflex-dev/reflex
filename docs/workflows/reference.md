@@ -221,7 +221,7 @@ async def announce(
 ) -> None
 ```
 
-`insertion` builds the statement that starts a run, as `start` would, without running it. Its first step is a call, so pass a step that takes no arguments through `as_call`. `execute` runs it on a connection you hold, a SQLAlchemy session or connection or a `Database`'s connection, and returns its `Rows`: `first()` is the run's key when it was inserted and `None` when the run already exists, and `all()` is every row. `announce` tells listening workers the table has work, once your transaction commits. `as_call` turns a step that takes no arguments into a call. See [Run on your own database driver](/docs/workflows/workers/#run-on-your-own-database-driver).
+`insertion` builds the statement that starts a run, as `start` would, without running it. Its first step is a call, so pass a step that takes no arguments through `as_call`. `execute` runs it on a connection you hold, a SQLAlchemy session or connection or a `Database`'s connection, and returns its `Rows`: `first()` is the inserted row, holding the run's key (`(key,)` for a single-column key), and `None` when the run already exists, and `all()` is every row. `announce` tells listening workers the table has work, once your transaction commits. `as_call` turns a step that takes no arguments into a call. See [Run on your own database driver](/docs/workflows/workers/#run-on-your-own-database-driver).
 
 ## wake
 
