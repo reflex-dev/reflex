@@ -481,7 +481,9 @@ class Runner:
             otel.set_next_due(self, None)
             # Only the tables no other worker in the process still serves: that
             # one keeps reporting its own count of them.
-            served = {cls.__tablename__ for other in _RUNNING for cls in other.workflows}
+            served = {
+                cls.__tablename__ for other in _RUNNING for cls in other.workflows
+            }
             for cls in self.workflows:
                 if cls.__tablename__ not in served:
                     otel.forget_run_counts(cls.__tablename__)

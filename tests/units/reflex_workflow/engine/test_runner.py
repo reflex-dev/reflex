@@ -5758,6 +5758,7 @@ async def test_a_draining_worker_leaves_the_counts_of_a_table_a_sibling_still_ru
     session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
 ):
     async def sample_runs(runtime_, workflows, budget) -> None:
+        await asyncio.sleep(0)
         for cls in workflows:
             otel.set_run_counts(cls.__tablename__, dict.fromkeys(otel.RUN_STATES, 0))
 
