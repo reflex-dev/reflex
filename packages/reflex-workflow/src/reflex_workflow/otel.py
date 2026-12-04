@@ -130,7 +130,7 @@ def enable(
     _claims = meter.create_counter(
         METRIC_CLAIMS,
         unit="{claim}",
-        description="Claimed steps, by whether they started or the row had moved on.",
+        description="Claimed steps, by whether they started, the row had moved on, or the row was gone.",
     )
     enabled = True
 
