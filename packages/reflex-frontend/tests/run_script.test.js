@@ -11,8 +11,9 @@ import {
 import { encodePayload } from "engine.io-parser";
 import { io } from "socket.io-client";
 import { Encoder } from "socket.io-parser";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import env from "$/env.json";
 import { getClientState } from "$/utils/client_state";
 import { eventLoop } from "$/utils/context-registry";
 import { applyEvent, getToken } from "$/utils/state";
@@ -153,6 +154,14 @@ describe("_call_script", () => {
 });
 
 describe("awaited script results", () => {
+  // The Socket.IO transport, whose results carry the JSON as bytes.
+  beforeEach(() => {
+    env.SOCKETIO = true;
+  });
+  afterEach(() => {
+    env.SOCKETIO = false;
+  });
+
   // A connected socket whose server limits a frame to maxPayload, with the
   // namespace and packet encoder of the app's.
   const connectedSocket = (
@@ -591,5 +600,56 @@ describe("awaited script results", () => {
       ["boom", null, null, null, new Error("boom")],
     ]);
     expect(socket.emit).not.toHaveBeenCalled();
+  });
+});
+
+describe("awaited script results on the plain WebSocket", () => {
+  // A connected plain WebSocket transport; oversize() stands for the frame
+  // size check of ReflexWebSocket.
+  const plainSocket = (oversize = null) => ({
+    emit: vi.fn(),
+    connected: true,
+    oversize: vi.fn(() => oversize),
+  });
+  const awaitedOutcome = async (code, socket) => {
+    await applyEvent(
+      {
+        name: "_call_script",
+        payload: { javascript_code: code, callback: null, rid: "r1" },
+      },
+      socket,
+      null,
+      null,
+    );
+    await vi.waitFor(() => expect(socket.emit).toHaveBeenCalledTimes(1));
+    const [name, outcome] = socket.emit.mock.calls[0];
+    expect(name).toBe("result");
+    return outcome;
+  };
+
+  test("sends the result's JSON as text in the frame", async () => {
+    const socket = plainSocket();
+    expect(await awaitedOutcome("({a: [1, 'é']})", socket)).toEqual({
+      rid: "r1",
+      json: '{"a":[1,"é"]}',
+    });
+    expect(socket.oversize).toHaveBeenCalledWith("result", {
+      rid: "r1",
+      json: '{"a":[1,"é"]}',
+    });
+  });
+
+  test("reports a result over the message limit as a serialization error", async () => {
+    const outcome = await awaitedOutcome(
+      "'x'.repeat(10)",
+      plainSocket({ size: 120, limit: 100 }),
+    );
+    expect(outcome.rid).toBe("r1");
+    expect(outcome.error).toMatchObject({
+      name: "RangeError",
+      message:
+        "The script's result takes 120 bytes as a message, more than the 100 a message to the backend can carry; return less data, or raise REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE on the backend.",
+      kind: "serialization",
+    });
   });
 });

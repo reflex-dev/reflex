@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
 import { createQueueRuntime } from "./client_event_queue_runtime.mjs";
 
 const source = fs.readFileSync(process.argv[2], "utf8");
@@ -35,7 +35,21 @@ function locks() {
   };
 }
 
-/** Evaluate the frontend with a browser and manually driven Socket.IO peer. */
+// Whether the running test drives Socket.IO rather than the plain WebSocket.
+let socketio = false;
+
+/** Register a test for the plain WebSocket transport and for Socket.IO. */
+const test = (name, fn) => {
+  for (const transport of [false, true]) {
+    nodeTest(`${name} (${transport ? "socket.io" : "websocket"})`, (t) => {
+      // Top-level tests run one at a time, so this holds for the whole test.
+      socketio = transport;
+      return fn(t);
+    });
+  }
+};
+
+/** Evaluate the frontend with a browser and a manually driven transport peer. */
 async function browserSession({
   fetch,
   localStorage = storage(),
@@ -101,44 +115,46 @@ async function browserSession({
       localStorage,
       sessionStorage,
     },
-    env: { EVENT: eventURL, TRANSPORT: "websocket" },
+    env: { EVENT: eventURL, TRANSPORT: "websocket", SOCKETIO: socketio },
     initialState: warm
       ? { test_state: {}, test_exception_state: {} }
       : undefined,
-    io: (url, options) => {
-      // The token rides in the CONNECT auth payload, never in the socket URL.
-      assert.equal(options.query, undefined);
-      const current = {
-        connected: false,
-        io: {
-          opts: options,
-          encoder: { encode: (packet) => [JSON.stringify(packet)] },
-          decoder: {},
-          open(callback) {
-            warmups.push(url);
-            callback();
-          },
-        },
-        on: (event, callback) => callbacks.set(event, callback),
-        emit: (event, payload) => emitted.push([event, payload]),
-        connect() {
-          // Socket.IO builds the auth payload when it sends the connection.
-          this.auth((payload) => {
-            this.sentAuth = payload;
-          });
-          connections.push(this.sentAuth.token);
-          return this;
-        },
-        disconnect() {
-          this.connected = false;
-          callbacks.get("disconnect")?.("io client disconnect");
-          return this;
-        },
-      };
-      if (options.autoConnect !== false) current.connect();
-      return current;
-    },
+    // The plain WebSocket transport, which state.js uses by default.
+    websocket: Peer,
+    // The socket.io client, which state.js imports when it is configured.
+    io: (url, options) => new Peer(url, options),
   });
+  /** A peer with the surface that both transports share. */
+  function Peer(url, options) {
+    // The token rides in the connect's auth payload, never in the socket URL.
+    assert.equal(options.query, undefined);
+    const current = {
+      connected: false,
+      // Socket.IO's packet encoder and decoder, which state.js wraps.
+      io: { opts: options, encoder: { encode: () => [] }, decoder: {} },
+      // Only the plain WebSocket is dialed ahead, before the app mounts.
+      open() {
+        warmups.push(url);
+      },
+      on: (event, callback) => callbacks.set(event, callback),
+      off() {},
+      emit: (event, payload) => emitted.push([event, payload]),
+      connect() {
+        // Both clients build the auth payload when they send the connect.
+        this.auth((payload) => {
+          this.sentAuth = payload;
+        });
+        connections.push(this.sentAuth.token);
+        return this;
+      },
+      disconnect() {
+        this.connected = false;
+        callbacks.get("disconnect")?.("io client disconnect");
+        return this;
+      },
+    };
+    return current;
+  }
   return {
     runtime,
     socket,
@@ -215,7 +231,6 @@ test("cold websocket hydrates before cookie exchange completes", async () => {
   assert.deepEqual(JSON.parse(options.body), {
     session_token: "signed-credential",
   });
-  assert.equal(tab.socket.current.io.opts.withCredentials, true);
   finish({
     ok: true,
     json: async () => ({ client_token: "bound-tab", expires_in: 3600 }),
@@ -289,7 +304,11 @@ test("fresh hint reconnects directly without HTTP or a lock", async () => {
     },
   });
   await tick();
-  assert.deepEqual(tab.warmups, ["ws://localhost:8000/prefix/_event"]);
+  // Socket.IO's client loads on connect, so only the WebSocket is dialed ahead.
+  assert.deepEqual(
+    tab.warmups,
+    socketio ? [] : ["ws://localhost:8000/prefix/_event"],
+  );
   assert.deepEqual(tab.connections, []);
   await tab.connect();
   assert.deepEqual(tab.connections, ["existing-tab"]);

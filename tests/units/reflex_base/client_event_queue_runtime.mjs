@@ -18,6 +18,7 @@ export async function createQueueRuntime(
     dispatch,
     dependencies: dependencyOverrides,
     io,
+    websocket,
     env,
     browser,
     initialState = {},
@@ -81,22 +82,26 @@ export async function createQueueRuntime(
       eventLoop: { addEvents: unused, dispatch },
     },
     "$/utils/helpers/debounce": { default: unused },
-    "$/utils/helpers/json": { parseJson: unused },
+    "$/utils/helpers/json": {
+      parseJsonLenient: unused,
+      undefinedToNull: unused,
+    },
     "$/utils/helpers/throttle": { default: throttle ?? unused },
     "$/utils/helpers/upload": {
       uploadFiles: uploadFiles ?? unused,
     },
+    "$/utils/helpers/websocket": {
+      HYDRATION_PAYLOAD_TOO_LARGE: "hydration_payload_too_large",
+      ReflexWebSocket: websocket ?? unused,
+      // state.js turns channels off when it creates a socket.io client.
+      disableChannels: io ? () => {} : unused,
+      getChannel: unused,
+      hydrationTooLargeError: unused,
+    },
     ...dependencyOverrides,
   };
-  // Let Node parse the unchanged module; only expose private state to tests.
-  const module = new SourceTextModule(
-    `import { window, document, localStorage, sessionStorage } from "test:browser";
-${source}
-export { event_queue };
-`,
-  );
   const linked = new Map();
-  await module.link((specifier) => {
+  const link = (specifier) => {
     // state.js imports itself to hand its exports to server-provided scripts.
     if (specifier === "$/utils/state") return module;
     if (!linked.has(specifier) && specifier in REAL_MODULES) {
@@ -119,7 +124,29 @@ export { event_queue };
       );
     }
     return linked.get(specifier);
-  });
+  };
+  // Let Node parse the unchanged module; only expose private state to tests.
+  const module = new SourceTextModule(
+    `import { window, document, localStorage, sessionStorage } from "test:browser";
+${source}
+export { event_queue };
+`,
+    {
+      // The socket.io client is imported on demand.
+      async importModuleDynamically(specifier) {
+        const imported = link(specifier);
+        // Newer Node versions create synthetic modules already linked.
+        if (imported.status === "unlinked") {
+          await imported.link(link);
+        }
+        if (imported.status === "linked") {
+          await imported.evaluate();
+        }
+        return imported;
+      },
+    },
+  );
+  await module.link(link);
   await module.evaluate();
   return module.namespace;
 }
