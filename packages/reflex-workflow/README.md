@@ -440,8 +440,8 @@ class State(rx.State):
 ## Telemetry
 
 With [`reflex-otel`](../reflex-otel) instrumented, every step attempt is an OpenTelemetry
-span named `<table>.<step>`, linked to the span that scheduled it: the handler or request
-that called `start`, `run` or `deliver`, or the step that returned it. Nothing to configure
+span named `<table>.<step>`, linked to the span that scheduled it: the `start`, `run` or
+`deliver` call that scheduled it, or the step that returned it. Nothing to configure
 here; `ReflexInstrumentor().instrument()` turns it on, and without it the engine imports
 nothing from `opentelemetry`.
 
@@ -471,6 +471,25 @@ Attempt spans are trace roots, so there is no sampled parent for a ratio sampler
 (`traceidratio`, `parentbased_traceidratio`) to follow, and it drops a share of attempts
 outright. Workers whose spans feed anything that reconstructs runs from them should run
 with `OTEL_TRACES_SAMPLER=always_on`.
+
+Each `start`, `run`, `deliver` and `cancel` is a span of its own, inside the caller's
+span, named after the OpenTelemetry messaging conventions as `<operation> <table>`, such
+as `start invoice`. A step is the message: `start`, `run` and `deliver` schedule one and
+are `PRODUCER` spans with `messaging.operation.type` `send`; `cancel` schedules nothing
+and is a `CLIENT` span without one. Each carries `messaging.system` (`reflex_workflow`),
+`messaging.destination.name` and `reflex.workflow.table` (the table),
+`messaging.operation.name` (`start`, `run`, `deliver` or `cancel`), `reflex.workflow.step`
+for the step it schedules, and what the call returned: `reflex.workflow.started` for a
+start (false when the run already existed), and `reflex.workflow.rows` for the runs a
+`run` or `cancel` matched or that accepted a delivery. A delivery also carries its
+`restart` argument as `reflex.workflow.restart`. A call that raises ends its span as an
+error carrying `error.type` and the exception.
+
+The `reflex.workflow.operations` counter counts every call by `messaging.operation.name`,
+`reflex.workflow.table`, `reflex.workflow.step` (where there is one) and
+`reflex.workflow.result`: `started` or `exists`, `matched` or `none`, `accepted` or
+`refused`, or `error` for a call that raised, which also carries `error.type`. Divide the
+`error` count by the total for an error rate.
 
 ## Running
 

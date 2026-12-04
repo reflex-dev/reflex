@@ -116,6 +116,9 @@ def test_disabled_trace_points_change_nothing():
         otel.record_failure(ValueError("x"))
         otel.record_outcome("failed")
         otel.record_transition("failed", None, _columns(), None, False, None)
+    with otel.operation("deliver", "t", "s", restart=True) as operation:
+        operation.record("accepted", otel.ATTR_ROWS, 1)
+        assert trace.get_current_span().get_span_context().is_valid is False
     assert trace.get_current_span().get_span_context().is_valid is False
 
 

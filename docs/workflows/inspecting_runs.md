@@ -105,7 +105,7 @@ The engine never reads this table, so you can prune it on any schedule, for exam
 
 With [`reflex-otel`](/docs/api-reference/observability/) installed and instrumented, every attempt of a step is an OpenTelemetry span. There is nothing to configure in `reflex-workflow`: `ReflexInstrumentor().instrument()` turns the spans on, and without it the engine doesn't import `opentelemetry` at all.
 
-Each span is named `<table>.<step>`, such as `invoice.charge`, and starts a new trace, because a step runs on whichever worker claims it, possibly long after it was scheduled. Instead of nesting under the code that scheduled the step, the span links to it: the event handler or request that called `start`, `run`, or `deliver`, or the step that returned it. Your tracing backend can follow those links from a button click to every step it led to.
+Each span is named `<table>.<step>`, such as `invoice.charge`, and starts a new trace, because a step runs on whichever worker claims it, possibly long after it was scheduled. Instead of nesting under the code that scheduled the step, the span links to it: the `start`, `run`, or `deliver` call that scheduled it, or the step that returned it. That call is a span of its own inside your event handler's or request's span, so your tracing backend can follow the links from a button click to every step it led to.
 
 A span carries these attributes:
 
@@ -127,3 +127,21 @@ A span carries these attributes:
 | `reflex.workflow.children` | How many children a fan-out started. |
 
 The `next.*`, `wait.step`, `schedule.*` and `children` attributes are recorded once the attempt's result has been committed, so a `fenced` attempt has none of them. An attempt that raised also records the exception on its span, and a `retry` or `failed` outcome marks the span as an error. Unlike the attempt history, spans also cover attempts whose result was discarded. Step arguments and row columns are never recorded, beyond what an exception's message quotes.
+
+## Trace and count starts, deliveries and cancels
+
+Each call to `start`, `run`, `deliver`, or `cancel` is also a span, inside the span of the handler or request that made it. Following the OpenTelemetry messaging conventions, where a scheduled step is the message, it is named `<operation> <table>`, such as `deliver invoice`, and carries:
+
+| Attribute | Holds |
+| --- | --- |
+| `messaging.system` | `reflex_workflow`. |
+| `messaging.operation.name` | `start`, `run`, `deliver`, or `cancel`. |
+| `messaging.operation.type` | `send`, for the three that schedule a step. A `cancel` schedules nothing and has none. |
+| `messaging.destination.name`, `reflex.workflow.table` | The workflow's table name. |
+| `reflex.workflow.step` | The step the call schedules. A `cancel` has none. |
+| `reflex.workflow.started` | For `start`, whether a new run was started, or false if it already existed. |
+| `reflex.workflow.rows` | For `run`, `deliver`, and `cancel`, how many runs matched or accepted the event. |
+| `reflex.workflow.restart` | For `deliver`, its `restart` argument. |
+| `error.type` | The exception's type, for a call that raised. |
+
+The `reflex.workflow.operations` counter counts every call by `messaging.operation.name`, `reflex.workflow.table`, `reflex.workflow.step`, and `reflex.workflow.result`: `started` or `exists`, `matched` or `none`, `accepted` or `refused`, or `error` for a call that raised, which also carries `error.type`. It records through the `meter_provider` you pass to `ReflexInstrumentor().instrument()`.
