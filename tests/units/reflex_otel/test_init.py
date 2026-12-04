@@ -428,9 +428,15 @@ def test_instrument_does_not_retry_a_type_error_raised_inside_enable(
 
     monkeypatch.setattr(workflow_otel, "enable", enable)
     meter_provider = MeterProvider()
-    with pytest.raises(TypeError, match="broken"):
-        instrumentor.instrument(
-            tracer_provider=TracerProvider(), meter_provider=meter_provider
-        )
-    instrumentor.uninstrument()
+    try:
+        with pytest.raises(TypeError) as raised:
+            instrumentor.instrument(
+                tracer_provider=TracerProvider(), meter_provider=meter_provider
+            )
+    finally:
+        # A raising _instrument() leaves the instrumentor unmarked, so neither
+        # uninstrument() nor the fixture would turn off what it enabled.
+        instrumentor._uninstrument()
+    assert str(raised.value) == "broken"
     assert calls == [meter_provider]
+    assert otel.enabled is False
