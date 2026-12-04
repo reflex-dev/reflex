@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Any, ClassVar, Literal
 
 from reflex_base.components.component import Component, ComponentNamespace, field
+from reflex_base.components.tags.tag import CommonTag
 from reflex_base.constants.compiler import MemoizationMode
 from reflex_base.event import EventHandler
 from reflex_base.style import Style
@@ -61,12 +62,18 @@ class AccordionComponent(RadixPrimitiveComponent):
 
     variant: Var[LiteralAccordionVariant] = field(doc="The variant of the component.")
 
-    def add_style(self):
-        """Add style to the component."""
+    def _render(self) -> CommonTag:
+        """Expose the color scheme and variant as data attributes.
+
+        Returns:
+            The tag to render.
+        """
+        tag = super()._render()
         if self.color_scheme is not None:
-            self.custom_attrs["data-accent-color"] = self.color_scheme
+            tag = tag.add_props(**{"data-accent-color": self.color_scheme})
         if self.variant is not None:
-            self.custom_attrs["data-variant"] = self.variant
+            tag = tag.add_props(**{"data-variant": self.variant})
+        return tag
 
     def _exclude_props(self) -> list[str]:
         return ["color_scheme", "variant"]
@@ -142,18 +149,25 @@ class AccordionRoot(AccordionComponent):
             "show_dividers",
         ]
 
+    def _render(self) -> CommonTag:
+        """Expose the radius and the default classic variant as data attributes.
+
+        Returns:
+            The tag to render.
+        """
+        tag = super()._render()
+        if self.radius is not None:
+            tag = tag.add_props(**{"data-radius": self.radius})
+        if self.variant is None:
+            tag = tag.add_props(**{"data-variant": "classic"})
+        return tag
+
     def add_style(self):
         """Add style to the component.
 
         Returns:
             The style of the component.
         """
-        if self.radius is not None:
-            self.custom_attrs["data-radius"] = self.radius
-        if self.variant is None:
-            # The default variant is classic
-            self.custom_attrs["data-variant"] = "classic"
-
         style = {
             "border_radius": "var(--radius-4)",
             "box_shadow": f"0 2px 10px {color('black', 1, alpha=True)}",

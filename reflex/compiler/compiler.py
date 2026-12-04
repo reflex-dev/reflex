@@ -1057,7 +1057,7 @@ def compile_unevaluated_page(
         # Generate the component if it is a callable.
         component = into_component(page.component)
 
-        component._add_style_recursive(style or {}, theme)
+        component = component._add_style_recursive(style or {}, theme)
 
         from reflex_base.utils.format import make_default_page_title
 
@@ -1077,7 +1077,7 @@ def compile_unevaluated_page(
             meta_args["description"] = page.description
 
         # Add meta information to the component.
-        utils.add_meta(
+        component = utils.add_meta(
             component,
             **meta_args,
         )
@@ -1509,9 +1509,9 @@ def compile_app(
     hydrate_fallback = app._resolve_hydrate_fallback()
     hydrate_fallback_export = None
     if hydrate_fallback is not None:
-        hydrate_fallback._add_style_recursive(app.style)
         # Compile the fallback through the memo pipeline so it lands in its own
-        # JS module; root.jsx then re-exports it as HydrateFallback.
+        # JS module, styled at emission; root.jsx then re-exports it as
+        # HydrateFallback.
         hydrate_fallback_definition = create_component_memo(
             hydrate_fallback, "hydrate_fallback"
         )

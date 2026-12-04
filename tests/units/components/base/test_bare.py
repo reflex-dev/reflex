@@ -72,8 +72,8 @@ def test_rendered_string_form_brings_its_hooks_and_imports():
     }
 
 
-def test_string_form_is_built_once_until_compile_caches_clear():
-    """The string form is built once, shared by the vars and the render, and dropped with the compile caches."""
+def test_string_form_is_built_once_and_rebuilt_for_a_copy():
+    """The string form is built once, shared by the vars and the render, and not carried into a copy."""
     comp = Bare.create(Var(_js_expr="flag", _var_type=bool).guess_type())
     assert isinstance(comp, Bare)
     contents, rendered = comp._get_vars()
@@ -84,8 +84,7 @@ def test_string_form_is_built_once_until_compile_caches_clear():
     assert comp.render() == {"contents": "(JSON.stringify(flag))"}
     assert comp._render() == Tagless(contents="(JSON.stringify(flag))")
 
-    comp.contents = Var(_js_expr="items", _var_type=dict).guess_type()
-    comp._clear_compile_caches()
+    comp = comp.copy_with(contents=Var(_js_expr="items", _var_type=dict).guess_type())
 
     assert comp.render() == {"contents": "(JSON.stringify(items))"}
     assert [str(var) for var in comp._get_vars()] == [
@@ -156,3 +155,17 @@ def test_rendered_string_form_brings_its_components():
         "$/utils/state": [ImportVar(tag="useRegisteredRef")],
         "hooked-box": [ImportVar(tag="HookedBox")],
     }
+
+
+def test_style_reaches_the_jsx_of_a_component_var():
+    """App style reaches a component carried in a var, rendered JSX included."""
+    from reflex_components_radix.themes.typography.text import Text
+
+    comp = Bare.create(Var.create(Text.create("a")))
+
+    styled = comp._add_style_recursive({Text: {"color": "red"}})
+
+    assert styled.render() == {
+        "contents": '(jsx(RadixThemesText, ({as:"p",css:({ ["color"] : "red" })}), "a"))'
+    }
+    assert comp.render() == {"contents": '(jsx(RadixThemesText, ({as:"p"}), "a"))'}

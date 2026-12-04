@@ -32,11 +32,13 @@ class AutoScroll(Div):
         props.setdefault("overflow", "auto")
         props.setdefault("id", get_unique_variable_name())
         component = super().create(*children, **props)
-        if "key" in props:
-            component._memoization_mode = dataclasses.replace(
+        if "key" not in props:
+            return component
+        return component.copy_with(
+            _memoization_mode=dataclasses.replace(
                 component._memoization_mode, recursive=True
             )
-        return component
+        )
 
     def add_imports(self) -> ImportDict | list[ImportDict]:
         """Add imports required for the component.

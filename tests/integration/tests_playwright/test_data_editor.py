@@ -1,5 +1,6 @@
 """Playwright integration tests for the data editor component."""
 
+import re
 from collections.abc import Generator
 
 import pytest
@@ -55,6 +56,17 @@ def DataEditorApp():
             rx.text(DataEditorState.deleted, id="deleted"),
         )
 
+    columns = [{"title": "Name", "type": "str"}, {"title": "Age", "type": "int"}]
+    data = [["Alice", 30], ["Bob", 25]]
+
+    @app.add_page
+    def editors():
+        return rx.vstack(
+            rx.data_editor(columns=columns, data=data),
+            rx.data_editor(columns=columns, data=data),
+            rx.data_editor(columns=columns, data=[["Carol", 40]]),
+        )
+
 
 @pytest.fixture(scope="module")
 def data_editor_app(
@@ -103,4 +115,30 @@ def test_delete_with_on_delete_bound(data_editor_app: AppHarness, page: Page) ->
         "'rows': {'items': []}}"
     )
     expect(data).to_have_text('[["Alpha"],[""],["Gamma"]]')
+    assert errors == []
+
+
+def test_each_editor_declares_its_cell_callback(
+    data_editor_app: AppHarness, page: Page
+) -> None:
+    """Every editor's getCellContent names a callback its own prop Var declared.
+
+    The compiler copies frozen components instead of changing them; a copy that
+    dropped the prop Var's hook would leave a getCellContent with no function.
+    """
+    assert data_editor_app.frontend_url is not None
+    web_sources = "\n".join(
+        path.read_text() for path in (data_editor_app.app_path / ".web").rglob("*.jsx")
+    )
+    referenced = re.findall(r"getCellContent:(getData_[a-z]+)\b", web_sources)
+    declared = re.findall(r"const (getData_[a-z]+) = useCallback\(", web_sources)
+
+    # One editor on the index page and three on /editors, each with its own name.
+    assert len(set(referenced)) == len(referenced) == 4
+    assert sorted(declared) == sorted(referenced)
+
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(f"{data_editor_app.frontend_url.removesuffix('/')}/editors")
+    expect(page.get_by_test_id("data-grid-canvas")).to_have_count(3)
     assert errors == []

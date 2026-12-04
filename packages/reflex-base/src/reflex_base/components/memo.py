@@ -28,11 +28,7 @@ from reflex_components_core.base.fragment import Fragment
 
 from reflex_base import constants
 from reflex_base.components.app_wraps import collect_subtree_app_wraps
-from reflex_base.components.component import (
-    BaseComponent,
-    Component,
-    _field_values_equal,
-)
+from reflex_base.components.component import Component, _field_values_equal
 from reflex_base.components.memoize_helpers import (
     MemoizationStrategy,
     _var_data_key,
@@ -1290,17 +1286,16 @@ def _lift_rest_props(component: Component, rest_target_fields: set[str]) -> Comp
             tell forwarded props apart from CSS props.
 
     Returns:
-        The rewritten component tree.
+        The rewritten component tree; the same instance when nothing changed.
     """
     from reflex_components_core.base.bare import Bare
 
-    special_props = list(component.special_props)
+    lifted = []
     rewritten_children = []
 
     for child in component.children:
         if isinstance(child, Bare) and isinstance(child.contents, RestProp):
-            special_props.append(child.contents)
-            rest_target_fields.update(component.get_fields())
+            lifted.append(child.contents)
             continue
 
         if isinstance(child, Component):
@@ -1308,9 +1303,17 @@ def _lift_rest_props(component: Component, rest_target_fields: set[str]) -> Comp
 
         rewritten_children.append(child)
 
-    component.children = rewritten_children
-    component.special_props = special_props
-    return component
+    if lifted:
+        rest_target_fields.update(component.get_fields())
+    elif all(
+        new is old
+        for new, old in zip(rewritten_children, component.children, strict=True)
+    ):
+        return component
+    return component.copy_with(
+        children=tuple(rewritten_children),
+        special_props=[*component.special_props, *lifted],
+    )
 
 
 def _analyze_params(
@@ -1939,17 +1942,16 @@ class _MemoBodyAnalysis:
     app_wraps: dict[tuple[int, str], Component]
 
     def can_reuse(self, styled: Component) -> bool:
-        """Check whether root styling and copying preserved the analyzed inputs.
+        """Check whether root styling preserved the analyzed inputs.
 
         Args:
-            styled: Its copy after applying the current app's root style.
+            styled: The body after applying the current app's root style.
 
         Returns:
             Whether emission can use the recorded render and artifacts.
         """
         return (
             type(styled) is self.component_type
-            and type(styled).__copy__ is BaseComponent.__copy__
             and _var_data_key(styled.style._var_data) == self.style_data_key
             and _field_values_equal(styled.style, self.style)
         )
@@ -2169,9 +2171,8 @@ def create_passthrough_component_memo(
     captured_hole_child: list[Component] = []
 
     def passthrough(children: Var[Component]) -> Component:
-        new_component = copy(component)
         if render_snapshot:
-            return new_component
+            return copy(component)
         # Components with no original structural children own their own JSX
         # output (e.g. ``CodeBlock`` injects ``code`` as the ``children`` prop
         # in ``_render``). Substituting a ``{children}`` hole here would emit
@@ -2179,7 +2180,7 @@ def create_passthrough_component_memo(
         # call time clobbers the prop. Skip the substitution so the wrapper's
         # ``children`` parameter is present in the signature but unused.
         if not component.children:
-            return new_component
+            return copy(component)
         from reflex_components_core.base.bare import Bare
 
         hole_bare = Bare.create(children)
@@ -2187,8 +2188,7 @@ def create_passthrough_component_memo(
         # Substitute the ``{children}`` hole for the original descendants so
         # the memo body's hash and JSX both reflect the placeholder, not the
         # specific children at any given call site.
-        new_component.children = [hole_bare]
-        return new_component
+        return component.copy_with(children=(hole_bare,))
 
     # The compiler owns this fixed signature; no user annotations need resolving.
     params = _PASSTHROUGH_PARAMS

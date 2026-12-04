@@ -346,21 +346,19 @@ def _scope_instance_hooks(
                 child, page_context, compile_context, in_loop=True, reserved=reserved
             )
             if isinstance(wrapper, Component):
-                if get_memoization_strategy(child) is not MemoizationStrategy.SNAPSHOT:
-                    # A passthrough wrapper renders its children at the call site.
-                    wrapper.children = list(child.children)
-                wrapper.key = child.key
-                child = wrapper
+                # A passthrough wrapper renders its children at the call site.
+                child = (
+                    wrapper.copy_with(key=child.key)
+                    if get_memoization_strategy(child) is MemoizationStrategy.SNAPSHOT
+                    else wrapper.copy_with(key=child.key, children=child.children)
+                )
         children.append(child)
     if all(new is old for new, old in zip(children, component.children, strict=True)):
         return component
     if isinstance(component, Foreach):
         # Its item subtree has hooks of one rendered instance.
         _warn_index_keyed_item(component, where or f"on page `{page_context.route}`")
-    owned = page_context.own(component)
-    owned.children = children
-    owned._clear_compile_caches()
-    return owned
+    return component.copy_with(children=children)
 
 
 def _scope_branch_hooks(
@@ -394,10 +392,7 @@ def _scope_branch_hooks(
     ]
     if all(new is old for new, old in zip(children, component.children, strict=True)):
         return component
-    owned = page_context.own(component)
-    owned.children = children
-    owned._clear_compile_caches()
-    return owned
+    return component.copy_with(children=children)
 
 
 def scope_memo_body_hooks(
@@ -584,8 +579,7 @@ class MemoizeStatefulPlugin(Plugin):
                 children, comp.children, strict=True
             )
         ):
-            comp = page_context.own(comp)
-            comp.children = list(children)
+            comp = comp.copy_with(children=tuple(children))
 
         strategy = get_memoization_strategy(comp)
         if strategy is MemoizationStrategy.SNAPSHOT:
@@ -632,7 +626,7 @@ class MemoizeStatefulPlugin(Plugin):
             The wrapper instance, or ``None`` if the component's render is
             empty and has no meaningful tag, or it reads a reserved name.
         """
-        comp = fix_event_triggers_for_memo(comp, page_context)
+        comp = fix_event_triggers_for_memo(comp)
         if _is_structural_memoization_child(comp):
             # A loop seals its subtree, so give each descendant with hooks of
             # its own a wrapper that is called inside the loop body.
