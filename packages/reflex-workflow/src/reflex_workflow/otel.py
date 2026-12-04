@@ -490,7 +490,8 @@ def _scheduled_attributes(
         scheduled: What the step asked for.
         values: The scheduling columns the commit wrote.
         started: How many children the commit started, when the step fanned out.
-        holding: Whether the committed row holds an event.
+        holding: Whether the committed row holds an event. Consulted only for
+            a wait, where it means the event arrived first and the run is due.
 
     Returns:
         The transition's attributes.
@@ -537,7 +538,8 @@ def record_transition(
         scheduled: What the step asked for, or None when the attempt failed.
         values: The scheduling columns the commit wrote.
         started: How many children the commit started, when the step fanned out.
-        holding: Whether the committed row holds an event.
+        holding: Whether the committed row holds an event. Consulted only for
+            a wait, where it means the event arrived first and the run is due.
         spec: The step, when its class still declares it.
     """
     if not enabled:

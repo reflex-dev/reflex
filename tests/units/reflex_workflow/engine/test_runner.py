@@ -2006,7 +2006,6 @@ async def test_a_zoned_schedule_records_its_next_time_in_utc(session_factory):
     at = span.attributes["reflex.workflow.next.at"]
     assert at == row.wake_at.astimezone(datetime.UTC).isoformat()
     assert isinstance(at, str)
-    assert at.endswith("+00:00")
 
 
 @pytest.mark.parametrize("mode", ["text", "nothing"])
