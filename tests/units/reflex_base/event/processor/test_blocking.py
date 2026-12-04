@@ -526,10 +526,9 @@ async def test_awaiting_event_is_not_reported(
 
 
 async def test_garbage_collection_is_not_reported(
-    caplog_blocking: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+    caplog_blocking: pytest.LogCaptureFixture,
 ):
     """Do not blame the task that a slow garbage collection interrupts."""
-    probe_pending = _track_pending_probe(asyncio.get_running_loop(), monkeypatch)
 
     class _SlowGarbage:
         """A reference cycle whose finalizer holds up the collection."""
@@ -541,9 +540,13 @@ async def test_garbage_collection_is_not_reported(
             time.sleep(_BLOCK_SECONDS)
 
     async def collecting_handler():  # noqa: RUF029
-        """Hold the loop in a garbage collection once a probe waits for it."""
+        """Hold the loop in a garbage collection.
+
+        Waiting for a probe first would hold the loop too, for as long as the
+        loop takes to wake. The monitor still probes during the collection,
+        while the finalizer sleeps.
+        """
         _SlowGarbage()
-        assert probe_pending.wait(timeout=1)
         gc.collect()
 
     await _run_monitored(
