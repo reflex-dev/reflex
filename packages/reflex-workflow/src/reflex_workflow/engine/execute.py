@@ -47,7 +47,7 @@ logger = logging.getLogger(__name__)
 NO_DELAY = datetime.timedelta()
 
 # What a step's return value leaves the run to do.
-Kind = Literal["step", "wake", "wait", "repeat", "fan_out", "stop"]
+TransitionKind = Literal["step", "wake", "wait", "repeat", "fan_out", "stop"]
 
 
 class _Fenced(Exception):  # noqa: N818
@@ -80,7 +80,7 @@ class Scheduled:
         children: The runs to start, when the step fanned out to them.
     """
 
-    kind: Kind
+    kind: TransitionKind
     call: Call[Any] | None
     delay: datetime.timedelta | None
     waiting_for: str | None = None

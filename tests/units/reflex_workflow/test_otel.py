@@ -560,3 +560,22 @@ def test_failed_attempt_records_its_retry_or_stop(
         otel.ATTR_ATTEMPT: attempts,
         **expected,
     }
+
+
+def test_a_raising_trace_point_logs_instead_of_raising(
+    exporter: InMemorySpanExporter,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    class Broken:
+        def set_attributes(self, attributes: dict[str, Any]) -> None:
+            msg = "exporter is down"
+            raise RuntimeError(msg)
+
+    monkeypatch.setattr(otel.trace, "get_current_span", Broken)
+    with caplog.at_level("ERROR", logger=otel.logger.name):
+        otel.record_transition("failed", None, _columns(), None, False, None)
+    (record,) = caplog.records
+    assert record.getMessage() == "reflex_workflow could not record record_transition"
+    assert record.exc_info is not None
+    assert isinstance(record.exc_info[1], RuntimeError)
