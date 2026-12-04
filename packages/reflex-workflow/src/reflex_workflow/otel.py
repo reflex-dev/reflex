@@ -1,6 +1,7 @@
 """OpenTelemetry trace points for the workflow engine.
 
-The engine calls into this module where a step is scheduled and where one runs.
+The engine calls into this module where a step is scheduled and where one runs,
+and where application code starts, runs, delivers to or cancels runs.
 Every entry point checks the module-level ``enabled`` flag first, so with no
 instrumentation installed the cost is one attribute read and nothing from
 ``opentelemetry`` is imported. ``reflex-otel`` flips the flag through
@@ -25,9 +26,10 @@ from reflex_workflow.cron import Cron
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, MutableMapping, Sequence
     from contextlib import AbstractContextManager
+    from types import TracebackType
 
     from opentelemetry import context as context_api
-    from opentelemetry import trace
+    from opentelemetry import metrics, trace
     from opentelemetry.propagators.textmap import TextMapPropagator
 
     from reflex_workflow.engine.execute import Scheduled
@@ -53,6 +55,22 @@ ATTR_RUN = "reflex.workflow.run"
 ATTR_PARENT_TABLE = "reflex.workflow.parent.table"
 ATTR_PARENT_RUN = "reflex.workflow.parent.run"
 ATTR_EVENT_KEY = "reflex.workflow.event.key"
+ATTR_MESSAGING_SYSTEM = "messaging.system"
+ATTR_MESSAGING_DESTINATION = "messaging.destination.name"
+ATTR_MESSAGING_OPERATION_TYPE = "messaging.operation.type"
+ATTR_OPERATION = "messaging.operation.name"
+ATTR_RESULT = "reflex.workflow.result"
+ATTR_STARTED = "reflex.workflow.started"
+ATTR_ROWS = "reflex.workflow.rows"
+ATTR_RESTART = "reflex.workflow.restart"
+
+OPERATIONS_METRIC = "reflex.workflow.operations"
+
+# The messaging.system the producer spans name.
+MESSAGING_SYSTEM = "reflex_workflow"
+
+# The result counted for a call that raised.
+RESULT_ERROR = "error"
 
 # Where a scheduled step's producer context is kept, among the arguments stored
 # in ``next_args``. Written only while enabled; stripped before the step runs.
@@ -129,10 +147,28 @@ _identifiers: bool = False
 # Bound by enable().
 _tracer: trace.Tracer
 _propagator: TextMapPropagator
+_operations: metrics.Counter
+_tracer_provider: trace.TracerProvider | None = None
+_meter_provider: metrics.MeterProvider | None = None
+
+
+def _create_instruments(meter: metrics.Meter) -> None:
+    """Create the metric instruments on the given meter.
+
+    Args:
+        meter: The ``reflex_workflow`` meter.
+    """
+    global _operations
+    _operations = meter.create_counter(
+        OPERATIONS_METRIC,
+        unit="{operation}",  # noqa: RUF027
+        description="Runs started, run, delivered to or cancelled from application code.",
+    )
 
 
 def enable(
     tracer_provider: trace.TracerProvider | None = None,
+    meter_provider: metrics.MeterProvider | None = None,
     identifiers: bool | None = None,
 ) -> None:
     """Turn the trace points on.
@@ -140,11 +176,22 @@ def enable(
     Args:
         tracer_provider: The provider to obtain the tracer from. Defaults to
             the global provider.
+        meter_provider: The provider to obtain the meter from. Defaults to the
+            global provider.
         identifiers: Whether attempt spans record the run's primary key, its
             parent's, and the key of the event it runs. Left as it was when
             not given.
     """
-    global _tracer, _propagator, _identifiers, enabled, context_api, trace
+    global \
+        _tracer, \
+        _propagator, \
+        _tracer_provider, \
+        _meter_provider, \
+        _identifiers, \
+        enabled, \
+        context_api, \
+        trace, \
+        metrics
     if identifiers is not None:
         _identifiers = identifiers
     if enabled:
@@ -152,7 +199,7 @@ def enable(
     from importlib.metadata import PackageNotFoundError, version
 
     from opentelemetry import context as context_api
-    from opentelemetry import trace
+    from opentelemetry import metrics, trace
     from opentelemetry.trace.propagation.tracecontext import (
         TraceContextTextMapPropagator,
     )
@@ -162,8 +209,15 @@ def enable(
     except PackageNotFoundError:
         package_version = None
     _propagator = TraceContextTextMapPropagator()
+    _tracer_provider = tracer_provider
+    _meter_provider = meter_provider
     _tracer = trace.get_tracer(
         INSTRUMENTATION_NAME, package_version, tracer_provider=tracer_provider
+    )
+    _create_instruments(
+        metrics.get_meter(
+            INSTRUMENTATION_NAME, package_version or "", meter_provider=meter_provider
+        )
     )
     enabled = True
 
@@ -317,6 +371,205 @@ def _add_identifiers(
 
 
 @_harmless
+def _identify(span: trace.Span, row: Any, event_key: str | None) -> None:
+    """Set the run and event key identifiers on an operation's span.
+
+    Args:
+        span: The operation's span.
+        row: The run it started, if any.
+        event_key: The key of the event it delivered, if any.
+    """
+    # Imported here: the engine imports this module.
+    from reflex_workflow.engine.rows import pk_of
+
+    attributes: dict[str, Any] = {}
+    if row is not None:
+        _add_identifiers(attributes, pk_of(row), None, None)
+    if event_key is not None:
+        attributes[ATTR_EVENT_KEY] = event_key
+    span.set_attributes(attributes)
+
+
+class _Operation:
+    """The span and count of one call that starts, runs, delivers to or cancels runs.
+
+    Entered around everything the call does, so the arguments it stamps carry
+    this span, and the steps it schedules link to it.
+    """
+
+    __slots__ = (
+        "_attributes",
+        "_kind",
+        "_name",
+        "_result",
+        "_scope",
+        "_span",
+        "_span_attributes",
+    )
+
+    def __init__(
+        self, operation: str, table: str, step: str | None, restart: bool | None
+    ) -> None:
+        """Describe the call.
+
+        Args:
+            operation: start, run, deliver or cancel.
+            table: The workflow's table name.
+            step: The step the call schedules, or None for a cancel.
+            restart: Whether a delivery restarts finished runs, or None for
+                anything but a delivery.
+        """
+        self._name = f"{operation} {table}"
+        self._attributes: dict[str, Any] = {
+            ATTR_TABLE: table,
+            ATTR_OPERATION: operation,
+        }
+        if step is not None:
+            self._attributes[ATTR_STEP] = step
+        self._span_attributes: dict[str, Any] = {
+            **self._attributes,
+            ATTR_MESSAGING_SYSTEM: MESSAGING_SYSTEM,
+            ATTR_MESSAGING_DESTINATION: table,
+        }
+        # A cancel schedules nothing, so it sends no message.
+        self._kind = trace.SpanKind.CLIENT
+        if step is not None:
+            self._kind = trace.SpanKind.PRODUCER
+            self._span_attributes[ATTR_MESSAGING_OPERATION_TYPE] = "send"
+        if restart is not None:
+            self._span_attributes[ATTR_RESTART] = restart
+        self._result: str | None = None
+
+    def __enter__(self) -> _Operation:
+        """Open the call's span in the caller's context.
+
+        Returns:
+            This operation.
+        """
+        self._scope = _tracer.start_as_current_span(
+            self._name, kind=self._kind, attributes=self._span_attributes
+        )
+        self._span = self._scope.__enter__()
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        """End the call's span and count the call, recording what it raised.
+
+        Args:
+            exc_type: The type of what the call raised, if anything.
+            exc: What the call raised, if anything.
+            tb: Its traceback.
+        """
+        attributes = self._attributes
+        if exc_type is not None:
+            error_type = exc_type.__qualname__
+            self._span.set_attribute(ATTR_ERROR_TYPE, error_type)
+            attributes = {
+                **attributes,
+                ATTR_RESULT: RESULT_ERROR,
+                ATTR_ERROR_TYPE: error_type,
+            }
+        elif self._result is not None:
+            attributes = {**attributes, ATTR_RESULT: self._result}
+        # Counted while the span is still current, so exemplars carry it.
+        try:
+            _operations.add(1, attributes)
+        finally:
+            self._scope.__exit__(exc_type, exc, tb)
+
+    def record(self, result: str, attribute: str, value: bool | int) -> None:
+        """Record what the call did, on its span and for its count.
+
+        Args:
+            result: started or exists, matched or none, accepted or refused.
+            attribute: The span attribute carrying what the call returned.
+            value: What the call returned.
+        """
+        self._span.set_attribute(attribute, value)
+        self._result = result
+
+    def identify(self, row: Any = None, event_key: str | None = None) -> None:
+        """Name the run a start created, or the event a delivery carried, on the span.
+
+        Recorded only while identifiers are on, and never counted, since keys
+        are unbounded.
+
+        Args:
+            row: The run a start inserted, once its key is set.
+            event_key: The key of the event a delivery carried, if it has one.
+        """
+        if _identifiers:
+            _identify(self._span, row, event_key)
+
+
+class _NoOperation:
+    """What :func:`operation` returns while the trace points are off."""
+
+    __slots__ = ()
+
+    def __enter__(self) -> _NoOperation:
+        """Enter without opening a span.
+
+        Returns:
+            This operation.
+        """
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        """Exit without recording or suppressing what the call raised.
+
+        Args:
+            *exc: Ignored.
+        """
+
+    def record(self, result: str, attribute: str, value: bool | int) -> None:
+        """Record nothing.
+
+        Args:
+            result: Ignored.
+            attribute: Ignored.
+            value: Ignored.
+        """
+
+    def identify(self, row: Any = None, event_key: str | None = None) -> None:
+        """Record nothing.
+
+        Args:
+            row: Ignored.
+            event_key: Ignored.
+        """
+
+
+_NO_OPERATION = _NoOperation()
+
+
+def operation(
+    operation: str, table: str, step: str | None, *, restart: bool | None = None
+) -> _Operation | _NoOperation:
+    """Trace and count one call that starts, runs, delivers to or cancels runs.
+
+    Args:
+        operation: start, run, deliver or cancel.
+        table: The workflow's table name.
+        step: The step the call schedules, or None for a cancel.
+        restart: Whether a delivery restarts finished runs, or None for
+            anything but a delivery.
+
+    Returns:
+        A context manager to wrap the call in, whose ``record`` reports what it
+        did.
+    """
+    if not enabled:
+        return _NO_OPERATION
+    return _Operation(operation, table, step, restart)
+
+
+@_harmless
 def record_failure(err: BaseException) -> None:
     """Record the exception that failed the current attempt on its span.
 
@@ -453,25 +706,37 @@ __all__ = [
     "ATTR_ERROR_TYPE",
     "ATTR_EVENT_KEY",
     "ATTR_LANE",
+    "ATTR_MESSAGING_DESTINATION",
+    "ATTR_MESSAGING_OPERATION_TYPE",
+    "ATTR_MESSAGING_SYSTEM",
     "ATTR_NEXT_AT",
     "ATTR_NEXT_DELAY",
     "ATTR_NEXT_KIND",
     "ATTR_NEXT_STEP",
+    "ATTR_OPERATION",
     "ATTR_OUTCOME",
     "ATTR_PARENT_RUN",
     "ATTR_PARENT_TABLE",
+    "ATTR_RESTART",
+    "ATTR_RESULT",
+    "ATTR_ROWS",
     "ATTR_RUN",
     "ATTR_SCHEDULE_EXPRESSION",
     "ATTR_SCHEDULE_KIND",
+    "ATTR_STARTED",
     "ATTR_STEP",
     "ATTR_TABLE",
     "ATTR_WAIT_STEP",
     "EVENT_KEY",
     "INSTRUMENTATION_NAME",
+    "MESSAGING_SYSTEM",
+    "OPERATIONS_METRIC",
+    "RESULT_ERROR",
     "TRACE_KEY",
     "disable",
     "enable",
     "enabled",
+    "operation",
     "record_failure",
     "record_outcome",
     "record_transition",

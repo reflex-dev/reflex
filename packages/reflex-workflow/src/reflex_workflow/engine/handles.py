@@ -200,6 +200,30 @@ async def start(
     Raises:
         RunConflict: With ``key``, if the row clashes on another unique column.
     """
+    with otel.operation("start", type(row).__tablename__, first.step.name) as op:
+        started = await _start(row, first, key=key)
+        op.record("started" if started else "exists", otel.ATTR_STARTED, started)
+        if started:
+            op.identify(row=row)
+    return started
+
+
+async def _start(
+    row: W, first: Call[W], *, key: QueryableAttribute[Any] | None
+) -> bool:
+    """Insert a row and schedule its first step, inside :func:`start`'s span.
+
+    Args:
+        row: A transient instance of a workflow class.
+        first: The first step call.
+        key: The unique column whose clash alone means the run already exists.
+
+    Returns:
+        Whether a new run was started.
+
+    Raises:
+        RunConflict: With ``key``, if the row clashes on another unique column.
+    """
     runtime = current()
     stmt = insertion(row, first, key=key)
     # Postgres checks only the key's index before inserting, so a copy of this
@@ -273,6 +297,21 @@ class RunHandle(Generic[W]):
         Returns:
             How many runs were scheduled.
         """
+        call = as_call(call)
+        with otel.operation("run", self.cls.__tablename__, call.step.name) as op:
+            updated = await self._run(call)
+            op.record("matched" if updated else "none", otel.ATTR_ROWS, updated)
+        return updated
+
+    async def _run(self, call: Call[W]) -> int:
+        """Run a step now on every matching row, inside :meth:`run`'s span.
+
+        Args:
+            call: The step call.
+
+        Returns:
+            How many runs were scheduled.
+        """
         runtime = current()
         cls = self.cls
         call = as_call(call)
@@ -327,6 +366,25 @@ class RunHandle(Generic[W]):
                 starting again with this step: for a run that lives as long as
                 its events keep coming, such as a conversation that closed when
                 it went quiet.
+
+        Returns:
+            How many runs accepted the event.
+        """
+        with otel.operation(
+            "deliver", self.cls.__tablename__, call.step.name, restart=restart
+        ) as op:
+            accepted = await self._deliver(call, key=key, restart=restart)
+            op.record("accepted" if accepted else "refused", otel.ATTR_ROWS, accepted)
+            op.identify(event_key=key)
+        return accepted
+
+    async def _deliver(self, call: Call[W], *, key: str | None, restart: bool) -> int:
+        """Deliver an event to matching runs, inside :meth:`deliver`'s span.
+
+        Args:
+            call: The step call the event carries.
+            key: The event's idempotency key, if any.
+            restart: Whether to restart finished runs.
 
         Returns:
             How many runs accepted the event.
@@ -484,6 +542,17 @@ class RunHandle(Generic[W]):
         A cancelled run counts as finished to the run that fanned it out, as one
         that gave up does, so a parent waiting on it carries on rather than
         waiting for a child that will never report.
+
+        Returns:
+            How many runs were cancelled.
+        """
+        with otel.operation("cancel", self.cls.__tablename__, None) as op:
+            stopped = await self._cancel()
+            op.record("matched" if stopped else "none", otel.ATTR_ROWS, stopped)
+        return stopped
+
+    async def _cancel(self) -> int:
+        """Stop every matching run where it stands, inside :meth:`cancel`'s span.
 
         Returns:
             How many runs were cancelled.
