@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+import time
 from contextlib import contextmanager, nullcontext
 from typing import TYPE_CHECKING, Any
 
@@ -112,9 +113,11 @@ _meter_provider: metrics.MeterProvider | None = None
 _step_duration: metrics.Histogram | _NoOpInstrument = _NOOP_INSTRUMENT
 _running: metrics.UpDownCounter | _NoOpInstrument = _NOOP_INSTRUMENT
 
-# The instant the worker last learned its next run comes due, read by the
-# next_due gauge; None when nothing is scheduled.
-_next_due_at: datetime.datetime | None = None
+# When the worker's next run comes due, on this process's monotonic clock, read
+# by the next_due gauge; None when nothing is scheduled. Placed by the wait the
+# database measured on its own clock, so skew between the two clocks cannot
+# show up in the gauge.
+_next_due_at: float | None = None
 
 # The last count of each table's runs by state, read by the rows gauge. Replaced
 # whole rather than changed in place, since the gauge reads it on the exporter's
@@ -231,7 +234,16 @@ def flush(timeout_millis: int = 5000) -> None:
         _meter_provider or metrics.get_meter_provider(),
     ):
         force_flush = getattr(provider, "force_flush", None)
-        if force_flush is not None and not force_flush(timeout_millis=timeout_millis):
+        if force_flush is None:
+            continue
+        try:
+            flushed = force_flush(timeout_millis=timeout_millis)
+        except Exception:
+            # Telemetry that cannot leave is no reason to stop a worker's
+            # shutdown short of the cleanup that follows it.
+            logger.exception("reflex_workflow could not flush its telemetry")
+            continue
+        if not flushed:
             logger.debug(
                 "reflex_workflow telemetry flush timed out after %d ms", timeout_millis
             )
@@ -399,15 +411,16 @@ def running(table: str, lane: str | None) -> AbstractContextManager[None]:
     return _counting(_running, attributes)
 
 
-def set_next_due(at: datetime.datetime | None) -> None:
+def set_next_due(away: datetime.timedelta | None) -> None:
     """Remember when this worker's next run comes due, for the next_due gauge.
 
     Args:
-        at: The instant, or None when nothing is scheduled.
+        away: How long until then, as the database measured it just now, or
+            None when nothing is scheduled.
     """
     global _next_due_at
     if enabled:
-        _next_due_at = at
+        _next_due_at = None if away is None else time.monotonic() + away.total_seconds()
 
 
 def _observe_next_due(
@@ -424,8 +437,7 @@ def _observe_next_due(
     at = _next_due_at
     if at is None:
         return []
-    away = (at - datetime.datetime.now(datetime.UTC)).total_seconds()
-    return [metrics.Observation(max(0.0, away))]
+    return [metrics.Observation(max(0.0, at - time.monotonic()))]
 
 
 def set_row_counts(table: str, counts: dict[str, int]) -> None:

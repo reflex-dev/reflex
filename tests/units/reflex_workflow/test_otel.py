@@ -138,7 +138,7 @@ def test_disabled_metrics_change_nothing():
     otel.record_attempt("t", "s", "default", "ok", None, 1.0)
     with otel.running("t", "default"):
         pass
-    otel.set_next_due(datetime.datetime.now(datetime.UTC))
+    otel.set_next_due(datetime.timedelta())
     assert otel._next_due_at is None
     otel.set_row_counts("t", {"due": 1})
     assert otel._row_counts == {}
@@ -289,13 +289,11 @@ def test_next_due_reports_the_seconds_left_clamped_at_zero(
     reader: InMemoryMetricReader,
 ):
     assert points(reader, otel.METRIC_NEXT_DUE) == []
-    otel.set_next_due(
-        datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=1)
-    )
+    otel.set_next_due(datetime.timedelta(minutes=1))
     (point,) = points(reader, otel.METRIC_NEXT_DUE)
     assert 59 < point.value <= 60
     assert dict(point.attributes or {}) == {}
-    otel.set_next_due(datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=1))
+    otel.set_next_due(-datetime.timedelta(hours=1))
     (point,) = points(reader, otel.METRIC_NEXT_DUE)
     assert point.value == pytest.approx(0, abs=0)
     otel.set_next_due(None)
@@ -303,7 +301,7 @@ def test_next_due_reports_the_seconds_left_clamped_at_zero(
 
 
 def test_disable_forgets_the_next_due_instant(reader: InMemoryMetricReader):
-    otel.set_next_due(datetime.datetime.now(datetime.UTC))
+    otel.set_next_due(datetime.timedelta())
     otel.disable()
     assert otel._next_due_at is None
     assert otel._step_duration is otel._NOOP_INSTRUMENT
@@ -350,3 +348,29 @@ def test_rows_reports_the_last_count_of_each_table(reader: InMemoryMetricReader)
     }
     otel.disable()
     assert otel._row_counts == {}
+
+
+def test_a_provider_that_cannot_flush_does_not_stop_the_other(
+    caplog: pytest.LogCaptureFixture,
+):
+    flushed = []
+
+    class Tracing(TracerProvider):
+        def force_flush(self, timeout_millis: int = 30000) -> bool:
+            msg = "collector down"
+            raise ConnectionError(msg)
+
+    class Metering(MeterProvider):
+        def force_flush(self, timeout_millis: float = 10_000) -> bool:
+            flushed.append(timeout_millis)
+            return True
+
+    otel.enable(tracer_provider=Tracing(), meter_provider=Metering())
+    try:
+        otel.flush(timeout_millis=250)
+    finally:
+        otel.disable()
+    assert flushed == [250]
+    assert [record.getMessage() for record in caplog.records] == [
+        "reflex_workflow could not flush its telemetry"
+    ]

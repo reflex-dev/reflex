@@ -5248,8 +5248,10 @@ async def test_each_attempt_is_measured_and_counted_while_it_runs(
         ]
 
     await Measured(key=key).start(Measured.call)
-    await wait_until(lambda: running() == [1])
-    MEASURED_GATE.set()
+    try:
+        await wait_until(lambda: running() == [1])
+    finally:
+        MEASURED_GATE.set()
     await wait_until(status_is(Measured, key, "done"))
     await wait_until(lambda: running() == [0])
     attempts = sorted(
@@ -5390,7 +5392,7 @@ async def test_the_rows_gauge_counts_unfinished_runs_by_state_without_reading_fi
         max_concurrency=1,
         poll_interval=datetime.timedelta(milliseconds=100),
     )
-    await worker.until_something_is_due()
+    await worker.sample_rows()
     sampled = {
         point.attributes[otel.ATTR_ROW_STATE]: point.value
         for point in metric_points(workflow_metrics, otel.METRIC_ROWS)
@@ -5399,7 +5401,7 @@ async def test_the_rows_gauge_counts_unfinished_runs_by_state_without_reading_fi
     assert sampled == expected
 
 
-async def test_a_worker_that_never_idles_samples_the_rows_once_per_idle_interval(
+async def test_a_worker_samples_the_rows_at_most_once_per_idle_interval(
     session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
 ):
     counted: list[list[type[Workflow]]] = []
@@ -5416,9 +5418,33 @@ async def test_a_worker_that_never_idles_samples_the_rows_once_per_idle_interval
         poll_interval=datetime.timedelta(milliseconds=100),
         max_idle_interval=MINUTE,
     )
-    await worker.sample_if_stale()
-    assert counted == []
-    worker.sampled -= MINUTE.total_seconds()
-    await worker.sample_if_stale()
-    await worker.sample_if_stale()
+    await worker.sample_rows()
+    await worker.sample_rows()
     assert counted == [[Counted]]
+    assert worker.sampled is not None
+    worker.sampled -= MINUTE.total_seconds()
+    await worker.sample_rows()
+    await worker.sample_rows()
+    assert counted == [[Counted], [Counted]]
+
+
+async def test_an_attempt_failed_by_its_schedule_is_measured_with_its_error(
+    session_factory, workflow_metrics: InMemoryMetricReader
+):
+    pk = await insert_repeating(
+        uuid.uuid4().hex, "broken", datetime.timedelta(seconds=1)
+    )
+    assert await step_row(Repeating, pk) == "failed"
+    (point,) = [
+        point
+        for point in metric_points(workflow_metrics, otel.METRIC_STEP_DURATION)
+        if point.attributes[otel.ATTR_TABLE] == Repeating.__tablename__
+    ]
+    assert point.count == 1
+    assert dict(point.attributes) == {
+        otel.ATTR_TABLE: Repeating.__tablename__,
+        otel.ATTR_STEP: "tick",
+        otel.ATTR_LANE: "default",
+        otel.ATTR_OUTCOME: "failed",
+        otel.ATTR_ERROR_TYPE: "RuntimeError",
+    }

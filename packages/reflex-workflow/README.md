@@ -463,9 +463,9 @@ scheduled.
 `rows` counts each table's unfinished runs by state: `due` (claimable now), `scheduled`
 (waking later), `waiting` (on an event), `held` (an event is pending) and `running`
 (leased). The states overlap. Finished runs are never counted, so the count reads only the
-indexes on the runs still going. It is taken as the worker goes to sleep, right after it
-asked the database when work is next due, and at most once per `max_idle_interval` by a
-worker that never runs out of work; reading the gauge returns the last count.
+indexes on the runs still going. It is taken during a pass of the worker, which queries
+the database anyway, at most once per `max_idle_interval`; reading the gauge returns the
+last count.
 
 A worker exporting through the batch span processor keeps at most
 `OTEL_BSP_MAX_QUEUE_SIZE` spans (2048 by default) between exports, every
