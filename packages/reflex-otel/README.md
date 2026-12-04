@@ -76,13 +76,14 @@ Traces:
   an event it held reads zero.
 - `reflex.workflow.reclaimed=true` on an attempt whose claim took the row over
   from a lease whose step did not finish: it expired (the worker died or
-  overran it) or the worker cancelled the step while shutting down. The step
-  usually runs again under the same attempt number. It is also set without
-  either: `run`, `deliver` and `cancel` move a row on without touching its
-  lease and stop its running step renewing it, so a step outliving its lease
-  after that marks the next claim while it still runs, and the old lease stays
-  until a claim replaces it, so the first claim after a later `run` is marked.
-  And the `reflex.workflow.claims` counter, by table and
+  overran it) or the worker cancelled the step while shutting down on a row
+  nothing had moved on. The step usually runs again under the same attempt
+  number. It is also set without either: `run`, `deliver` and `cancel` move a
+  row on without touching its lease and stop its running step renewing it, so
+  a step outliving its lease after that marks the next claim while it still
+  runs, and a dead worker's lease on a row moved on that way stays until a
+  claim replaces it, so the first claim after a later `run` is marked.
+- The `reflex.workflow.claims` counter, by table and
   `reflex.workflow.result`: `executed` when the claim was still valid and its
   step started (counted before the step runs, so an attempt fenced at commit
   is `executed` too), `stale` when `run`, `deliver` or `cancel` moved the row on

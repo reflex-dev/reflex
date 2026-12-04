@@ -3699,16 +3699,39 @@ async def test_the_claim_after_a_step_cancelled_on_the_way_out_is_reclaimed(
     ended = row.claimed_until
 
     [taken] = await claim.claim(runtime.current(), Lingering, 1)
-    async with sessions()() as session:
-        now = (await session.execute(select(func.now()))).scalar_one()
     assert taken.pk == await pk_of(Lingering, key)
     # The cancelled attempt never committed, so this one has its number.
     assert taken.reclaimed is True
-    assert taken.late is not None
     # Counted from when the lease was given back, not from the row's wake_at:
     # the cancelled step's run is not time the row sat unheld.
     assert ended > row.wake_at
-    assert taken.late <= now - ended
+    assert taken.at is not None
+    assert taken.late == taken.at - ended
+
+
+@pytest.mark.parametrize("moved_by", ["cancel", "run"])
+async def test_a_row_moved_on_mid_step_is_not_reclaimed_after_a_drain(
+    session_factory, moved_by
+):
+    key = uuid.uuid4().hex
+    worker = await stopped_mid_step(key)
+    # Moved on while its step runs, which leaves the step's lease in place.
+    if moved_by == "cancel":
+        assert await Lingering.by(Lingering.key == key).cancel() == 1
+    else:
+        assert await Lingering.by(Lingering.key == key).run(Lingering.work) == 1
+    await worker.drain(datetime.timedelta(milliseconds=100))
+    row = await Lingering.by(Lingering.key == key).get()
+    assert row is not None
+    # Cleared rather than ended: the cancelled step is not this row's to repeat.
+    assert row.claimed_until is None
+    if moved_by == "cancel":
+        assert row.next_step is None
+        assert await Lingering.by(Lingering.key == key).run(Lingering.work) == 1
+
+    [taken] = await claim.claim(runtime.current(), Lingering, 1)
+    assert taken.pk == await pk_of(Lingering, key)
+    assert taken.reclaimed is False
 
 
 async def test_a_lease_taken_over_by_another_worker_is_not_given_back(session_factory):

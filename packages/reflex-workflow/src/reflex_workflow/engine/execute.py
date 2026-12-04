@@ -457,7 +457,7 @@ async def release(
     pk: list[Any],
     lease: Lease,
     *,
-    interrupted: bool = False,
+    interrupted: int | None = None,
 ) -> None:
     """Give back the lease of a step whose commit was fenced.
 
@@ -471,17 +471,24 @@ async def release(
         cls: The workflow class.
         pk: The row's primary key values.
         lease: The lease the step held.
-        interrupted: Whether the step was cancelled before it finished. Its
-            lease is then ended now rather than cleared: the row is claimable
-            either way, and the next claim reads the step as taken over and
-            counts its delay from here.
+        interrupted: The version the claim wrote, when the step was cancelled
+            before it finished. If the row is still at it, its lease is ended
+            now rather than cleared: the row is claimable either way, and the
+            next claim reads the step as taken over and counts its delay from
+            here. A row ``run``, ``deliver`` or ``cancel`` moved on meanwhile
+            is not that step's to repeat, so its lease is cleared as usual.
     """
+    ended = (
+        null()
+        if interrupted is None
+        else case((cls.wf_version == interrupted, func.now()), else_=null())
+    )
     async with runtime.store.writing() as tx:
         released = (
             await tx.execute(
                 update(cls)
                 .where(*rows.pk_filter(cls, pk), cls.claimed_until == lease.until)
-                .values(claimed_until=func.now() if interrupted else None)
+                .values(claimed_until=ended)
                 .returning(cls.wf_version)
                 .execution_options(synchronize_session=False)
             )

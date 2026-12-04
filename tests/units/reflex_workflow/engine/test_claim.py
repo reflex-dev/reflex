@@ -409,8 +409,10 @@ async def test_a_claim_after_an_expired_lease_counts_its_delay_from_the_lease(
                 wf_version=0,
             )
         )
+        expired = (await session.execute(select(cls.claimed_until))).scalar_one()
     [taken] = await claim(runtime, cls, 1)
     assert taken.reclaimed is True
-    assert taken.late is not None
-    # Unheld for a minute, not due for ten: the dead worker's run is not delay.
-    assert datetime.timedelta(minutes=1) <= taken.late < datetime.timedelta(minutes=2)
+    assert taken.at is not None
+    # Unheld since the lease ran out, not due since wake_at: the dead worker's
+    # run is not delay.
+    assert taken.late == taken.at - expired

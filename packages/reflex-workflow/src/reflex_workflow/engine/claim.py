@@ -57,16 +57,16 @@ class Claimed(NamedTuple):
         reclaimed: Whether the claim took the row over from a lease whose
             step did not finish under it: one that expired, because the
             worker died or overran it, or one a worker ended when it cancelled
-            the step on its way out. Usually the step runs again under the
+            the step on its way out, on a row nothing had moved on. Usually the step runs again under the
             same attempt number. It does not prove that a worker died or that
             a step repeats: ``run``, ``deliver`` and ``cancel`` move a row on
             without touching its lease, and a running step renews its lease
             only while the row has not moved. A step that outlives its lease
             after that marks the next claim as reclaimed while it is still
             running (it is fenced when it commits), and a row moved on that
-            way keeps the old lease until a claim replaces it, so the first
-            claim after a later ``run`` is marked too, and runs its step for
-            the first time.
+            way whose worker then died keeps the old lease until a claim
+            replaces it, so the first claim after a later ``run`` is marked
+            too, and runs its step for the first time.
     """
 
     pk: list[Any]
