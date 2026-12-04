@@ -13,6 +13,7 @@ from reflex_base.js.stubs import (
     JsonType,
     Parameter,
     Signature,
+    _annotation,
     _module_digest,
     _render_stub,
     _render_type,
@@ -305,6 +306,51 @@ def test_render_type(json_type: JsonType, rendered: str, used: set[str]):
     """
     names: set[str] = set()
     assert (_render_type(json_type, names), names) == (rendered, used)
+
+
+OBJECT: JsonType = {"kind": "mapping", "value": "any"}
+
+
+@pytest.mark.parametrize(
+    ("json_type", "rendered"),
+    [
+        (
+            OBJECT,
+            "_Mapping[_str, _Any] | _Var[_Mapping[_str, _Any]] | _EventSpec",
+        ),
+        # An object that may be null takes a bound event too.
+        (
+            {"kind": "union", "members": [OBJECT, "None"]},
+            (
+                "_Mapping[_str, _Any] | None | _Var[_Mapping[_str, _Any] | None] "
+                "| _EventSpec"
+            ),
+        ),
+        # A string or an object takes an event handler and a bound event.
+        (
+            {"kind": "union", "members": ["str", OBJECT]},
+            (
+                "_str | _Mapping[_str, _Any] | _Var[_str | _Mapping[_str, _Any]] "
+                f"| {HANDLER} | _EventSpec"
+            ),
+        ),
+        # A mapping of narrower values cannot hold `{name, payload}`.
+        (
+            {"kind": "mapping", "value": "float"},
+            "_Mapping[_str, _float | _Var[_float]] | _Var[_Mapping[_str, _float]]",
+        ),
+    ],
+)
+def test_annotation_takes_events_where_the_function_receives_them(
+    json_type: JsonType, rendered: str
+):
+    """A string takes an event handler, sent as its name, and an object of any values a bound event, sent as `{name, payload}`.
+
+    Args:
+        json_type: The parameter's JSON type.
+        rendered: Its annotation.
+    """
+    assert _annotation(json_type, set()) == rendered
 
 
 def _param(name: str, type_: JsonType, optional: bool = False) -> Parameter:

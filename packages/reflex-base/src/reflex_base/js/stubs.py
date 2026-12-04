@@ -86,6 +86,10 @@ class _JsonUnion(TypedDict):
 
 JsonType: TypeAlias = "_Leaf | _JsonLiteral | _JsonList | _JsonMapping | _JsonUnion"
 
+# An object of any values, which a bound event fits as the `{name, payload}`
+# the function receives.
+_ANY_MAPPING: _JsonMapping = {"kind": "mapping", "value": "any"}
+
 
 class Parameter(TypedDict):
     """A parameter of a signature, as ``script-signatures.js`` prints it."""
@@ -321,18 +325,15 @@ def _value_or_var(type_: JsonType, used: set[str]) -> str:
     """
     value = _render_type(type_, used, items_take_vars=True)
     rendered = f"{value} | {_use('Var', used)}[{_render_type(type_, used)}]"
-    if type_ == "str" or (
-        not isinstance(type_, str)
-        and type_["kind"] == "union"
-        and "str" in type_["members"]
-    ):
+    members = (
+        type_["members"]
+        if not isinstance(type_, str) and type_["kind"] == "union"
+        else [type_]
+    )
+    if "str" in members:
         handler = _use("EventCallback", used)
         rendered += f" | {handler}[*{_use('tuple', used)}[{_use('Any', used)}, ...]]"
-    elif (
-        not isinstance(type_, str)
-        and type_["kind"] == "mapping"
-        and type_["value"] == "any"
-    ):
+    if _ANY_MAPPING in members:
         rendered += f" | {_use('EventSpec', used)}"
     return rendered
 
