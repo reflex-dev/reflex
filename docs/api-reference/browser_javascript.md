@@ -149,7 +149,7 @@ whose members stay the same across Reflex versions:
 | Member | What it does |
 | --- | --- |
 | `reflex.ref(id)` | The ref of the component with that `id`. `undefined` until a component with that `id` renders, and always for a component whose `id` is a var, which registers no ref; its `current` is `null` until React attaches the element, then the element. |
-| `reflex.addEvents(events)` | Dispatch events, as an event trigger does. |
+| `reflex.addEvents(events)` | Dispatch events, as an event trigger does. Returns a stream of the values the handlers yield or return, as [Getting Values from Event Handlers](#getting-values-from-event-handlers) describes. |
 | `reflex.event(name, payload)` | Build an event for `reflex.addEvents`: `name` is the event handler's full name, `payload` its arguments by name. |
 
 An event handler's full name encodes the module and class of its state, and its
@@ -300,7 +300,7 @@ for JavaScript that sends a value it computed back to Python.
 ## Getting Values from Event Handlers
 
 The other direction works too: Javascript can dispatch an event to the backend
-and receive the values its handler yields or returns. `addEvents` returns a
+and receive the values its handler yields or returns. `reflex.addEvents` returns a
 result stream: `await` it for the handler's last value, or iterate it with
 `for await` for each value as it arrives. It rejects if the handler raises.
 Events the handler yields or returns are chained as usual rather than sent to
@@ -313,7 +313,7 @@ Event names include the state's module, so build the Javascript from Python:
 rx.button(
     "Load rows",
     on_click=rx.call_script(
-        f"addEvents([{rx.Var.create(TableState.load_rows(2))}])"
+        f"reflex.addEvents([{rx.Var.create(TableState.load_rows(2))}])"
         ".then((rows) => console.log(rows))"
     ),
 )

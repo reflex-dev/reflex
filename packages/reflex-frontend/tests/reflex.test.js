@@ -30,11 +30,12 @@ test("ref finds a component by id, named as format_ref names it", () => {
   expect(reflex.ref("never-mounted")).toBe(undefined);
 });
 
-test("addEvents dispatches through the event loop mounted at call time", () => {
-  const first = vi.fn();
+test("addEvents dispatches through the event loop mounted at call time, and returns its result stream", () => {
+  const stream = {};
+  const first = vi.fn(() => stream);
   const second = vi.fn();
   eventLoop.addEvents = first;
-  expect(reflex.addEvents(["a"])).toBe(undefined);
+  expect(reflex.addEvents(["a"])).toBe(stream);
   eventLoop.addEvents = second;
   reflex.addEvents(["b"]);
   expect(first.mock.calls).toEqual([[["a"]]]);
