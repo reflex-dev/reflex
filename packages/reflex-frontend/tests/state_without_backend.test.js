@@ -1,8 +1,8 @@
 /**
  * `utils/state.js` in an app without state, whose compiled context module
- * never imports `utils/socket.js`: the connection to the backend, socket.io
- * and the cookie library stay out of the bundle, and what the browser can do
- * by itself still works.
+ * never imports `utils/socket.js`: the connection to the backend, socket.io,
+ * the cookie library and the result streams stay out of the bundle, and what
+ * the browser can do by itself still works.
  *
  * The backend registry is module state, so every test loads fresh modules.
  */
@@ -20,6 +20,10 @@ vi.mock("socket.io-client", () => {
 vi.mock("universal-cookie", () => {
   loaded.push("universal-cookie");
   return { default: class {} };
+});
+vi.mock("$/utils/event_results", async (importOriginal) => {
+  loaded.push("event_results");
+  return importOriginal();
 });
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -76,11 +80,16 @@ test("loading utils/state.js loads neither socket.io nor the cookie library", as
 test("loading utils/socket.js registers the connection with utils/state.js", async () => {
   const socket = await import("$/utils/socket");
   const { backend } = await import("$/utils/event_loop");
-  expect(loaded.sort()).toEqual(["socket.io-client", "universal-cookie"]);
+  expect(loaded.sort()).toEqual([
+    "event_results",
+    "socket.io-client",
+    "universal-cookie",
+  ]);
   expect(Object.keys(backend).sort()).toEqual([
     "connect",
     "getToken",
     "hydrateClientStorage",
+    "results",
     "sendEvent",
     "sendScriptResult",
     "useEventLoop",
@@ -149,6 +158,31 @@ test("event actions apply, and a temporal event is dropped", async () => {
   expect(dom_event.preventDefault).toHaveBeenCalledTimes(1);
   expect(dom_event.stopPropagation).toHaveBeenCalledTimes(1);
   await loop.unmount();
+});
+
+test("event actions return no result stream: no handler reports one", () => {
+  vi.useFakeTimers();
+  try {
+    const target = vi.fn(() => "ran");
+    expect(state.applyEventActions(target, {}, [], "now")).toBe("ran");
+    expect(
+      state.applyEventActions(target, { debounce: 10 }, [], "debounced"),
+    ).toBe(undefined);
+    expect(
+      state.applyEventActions(target, { throttle: 10 }, [], "throttled"),
+    ).toBe("ran");
+    expect(
+      state.applyEventActions(target, { throttle: 10 }, [], "throttled"),
+    ).toBe(undefined);
+    expect(
+      state.applyEventActions(target, { temporal: true }, [], "t", () => false),
+    ).toBe(undefined);
+    vi.advanceTimersByTime(10);
+    expect(target).toHaveBeenCalledTimes(3);
+    expect(loaded).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("an event for the backend is dropped rather than sent", async () => {

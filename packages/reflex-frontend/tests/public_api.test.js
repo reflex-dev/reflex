@@ -75,6 +75,7 @@ const PUBLIC_API = {
   // Internal: what utils/state.js and utils/socket.js share, and the event loop
   // the context module of an app without state runs without utils/state.js.
   "$/utils/event_loop": [
+    "RESULT_STREAM",
     "SYNC_LOCAL_STORAGE",
     "backend",
     "event_queue",

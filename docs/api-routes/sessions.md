@@ -195,6 +195,9 @@ await sio.connect(
 ## Troubleshooting
 
 **Every reload starts with fresh state.** The browser has no session cookie.
+When the cookie exchange fails, the browser console logs the reason, such as
+`Session request failed: 405`, followed by `The browser has no session cookie
+until the exchange succeeds`.
 Check that your proxy forwards `/_reflex/session`, that the app is served over
 HTTPS, and that the frontend origin is trusted (see
 [Origins, cookies, and embedding](#origins-cookies-and-embedding)).

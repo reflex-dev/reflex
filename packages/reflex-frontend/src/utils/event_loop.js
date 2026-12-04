@@ -21,6 +21,12 @@ export const SYNC_LOCAL_STORAGE = "_sync_local_storage";
 // Array holding pending events to be processed.
 export const event_queue = [];
 
+// The ResultStream an event dispatched through addEvents reports to, until
+// the event is sent (then the request id routes results to it instead).
+// Only utils/socket.js makes streams: an app without state has no handler to
+// report a result.
+export const RESULT_STREAM = Symbol("reflex.result_stream");
+
 // Mirrors the data router's location so applyEvent can populate router_data
 // with the in-widget URL. In embed mode the host page's window.location is
 // unrelated to the Reflex route, so the backend's on_load and dynamic-route
