@@ -326,9 +326,7 @@ def test_flush_exports_from_both_providers():
         otel.flush(timeout_millis=250)
     finally:
         otel.disable()
-    # One budget for both, so each is handed what is left of it.
-    assert [name for name, _ in flushed] == ["trace", "metrics"]
-    assert all(0 < left <= 250 for _, left in flushed)
+    assert sorted(flushed) == [("metrics", 250), ("trace", 250)]
 
 
 def test_a_flush_that_ignores_its_timeout_is_given_up_on_at_the_deadline(
@@ -343,7 +341,13 @@ def test_a_flush_that_ignores_its_timeout_is_given_up_on_at_the_deadline(
             release.wait(30)
             return True
 
-    otel.enable(tracer_provider=Tracing(), meter_provider=MeterProvider())
+    class Metering(MeterProvider):
+        def force_flush(self, timeout_millis: float = 10_000) -> bool:
+            flushed.append("metrics")
+            return True
+
+    flushed: list[str] = []
+    otel.enable(tracer_provider=Tracing(), meter_provider=Metering())
     try:
         began = time.monotonic()
         otel.flush(timeout_millis=200)
@@ -352,7 +356,11 @@ def test_a_flush_that_ignores_its_timeout_is_given_up_on_at_the_deadline(
         release.set()
         otel.disable()
     assert took < 2
-    assert "gave up waiting for its telemetry" in caplog.text
+    # Side by side, so the stuck one did not keep the other from exporting.
+    assert flushed == ["metrics"]
+    assert caplog.messages == [
+        "reflex_workflow gave up waiting for its telemetry to export after 200 ms"
+    ]
 
 
 def test_a_provider_that_cannot_flush_does_not_stop_the_other(
@@ -375,8 +383,7 @@ def test_a_provider_that_cannot_flush_does_not_stop_the_other(
         otel.flush(timeout_millis=250)
     finally:
         otel.disable()
-    assert len(flushed) == 1
-    assert 0 < flushed[0] <= 250
+    assert flushed == [250]
     assert [record.getMessage() for record in caplog.records] == [
         "reflex_workflow could not flush its telemetry"
     ]
