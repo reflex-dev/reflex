@@ -262,3 +262,73 @@ definition; names no replacement and no deprecation version (guide cluster alrea
   port 8476; killed by process group at 23:21. It served nothing else (no job used 8476).
 - All ports 3460-3519 / 8460-8519 free afterwards; Redis 8519 stopped; queue runner stopped; every `.web` and
   `node_modules` under `$W` deleted.
+
+## VERIFICATION (independent)
+Independent adversarial verifier, 2026-12-04 ~23:25-23:40. Own work dir `$SB/apps/verify_upgrade/` (apps copied from `upgrade/q`,
+`Q=` in the mig scripts repointed there), own venvs `verify-upgrade-pip` (`uv venv --seed` + `pip install 'reflex==0.12.0a1' plotly`),
+`verify-upgrade-pipU` (`pip install 'reflex[db]==0.11.0' plotly`, then `pip install -U 'reflex[db]==0.12.0a1'`),
+`verify-upgrade-prevplotly` (uv, `reflex==0.11.0 plotly`, no `--prerelease`). Shared `prev`/`new` read-only; reporter's
+`upgrade-alphagraph` used read-only for one compile. Ports 4000/9000 only. Evidence: `upgrade/verify/`.
+
+### ISSUE 0 (sibling floors / pip graph) — RECLASSIFIED: release-policy gap, not a regression; severity low
+Commands:
+```
+cd $SB && uv --no-config venv -q --seed --python 3.12 $SB/envs/verify-upgrade-pip && $SB/envs/verify-upgrade-pip/bin/python -m pip install 'reflex==0.12.0a1' plotly
+cd $SB && uv --no-config venv -q --seed --python 3.12 $SB/envs/verify-upgrade-pipU && $SB/envs/verify-upgrade-pipU/bin/python -m pip install 'reflex[db]==0.11.0' plotly && $SB/envs/verify-upgrade-pipU/bin/python -m pip install -U 'reflex[db]==0.12.0a1'
+uv --no-config pip install --dry-run [-U] --python $SB/envs/verify-upgrade-prevplotly/bin/python --prerelease=allow 'reflex==0.12.0a1'
+cd $SB && bash $V/q/vtoast_job.sh          # verify/vtoast_job.sh: toastapp dev 4000/9000 on prev, verify-upgrade-pip, new
+for v in verify-upgrade-prevplotly verify-upgrade-pip upgrade-alphagraph; do (cp -r q/graphapp run/gc-$v && cd run/gc-$v && QA_GRAPH_TYPED=1 QA_EXPECT_VENV=$v $SB/envs/$v/bin/reflex compile); done
+```
+Results (`verify/pip_graphs.txt`, `verify/uv_dryrun.txt`, `verify/vtoast_job.log`, `verify/graph_formB_compile.txt`):
+- Reproduced the graph: fresh pip and pip -U from 0.11.0 both move only reflex/reflex-base/reflex-components-core; radix 0.11.0,
+  sonner 0.10.0, plotly 0.10.0, dataeditor 0.10.1 stay. uv `--prerelease=allow` without `-U` = same; with `-U` = whole alpha train (+ redis 8.2.1b2).
+- toast.dismiss injection: 0.11.0 `injected_script_ran=True`; pip graph `True`; all-alpha (`new`, sonner 0.10.1a1) `False`. Plain id dismisses on all three.
+  Source: sonner 0.10.0 `toast.py:378` `dismiss = f"{toast_ref}.dismiss('{id}')"`; 0.10.1a1 builds `dismiss.call(id)`.
+- Form B TypedDict compile: 0.11.0 rc 1 (same `EventHandlerValueError: Form field mismatch ... S.submit_b`), pip graph rc 1, all-alpha rc 0.
+- **Not a regression**: every symptom (injection, form B, toast styles, Plotly.js 3.7.0) is identical on 0.11.0; the pip graph
+  behaves exactly like 0.11.0. The 0.12 sibling fixes just do not arrive.
+- **"Fresh pip users" is alpha-only**: pip skips pre-release siblings unless a specifier names one (`core>=0.12.0a1` does, so
+  core moves). Once the finals ship, a fresh `pip install reflex` takes the newest final of every sibling. What stays true after
+  the final: `pip install -U reflex` (pip's only-if-needed strategy), and `uv pip install reflex==X` without `-U`, keep the
+  0.11-era siblings, because `pyproject.toml:38-47` at v0.12.0a1 keeps the same floors as 0.11.0 (radix>=0.11.0, sonner>=0.10.0,
+  plotly>=0.10.0, dataeditor>=0.10.1). That matches the repo's floor policy (floors move only when reflex NEEDS a sibling change),
+  and the pip graph works, so nothing is broken. The one actionable piece is the #8018 security fix: raising reflex's floor to
+  `reflex-components-sonner>=0.10.1` (the final) makes `pip install -U reflex` pick it up. Not getting Plotly.js 4 (a breaking
+  change in plotly 0.11) on pip -U is arguably desirable, not a defect.
+
+### ISSUE 1 (#7958 does not reach apps initialized on 0.11) — NARROWED; severity low-medium; regression no
+Commands: `bash $V/q/mig_upgrade.sh prev new`, `... new new`, `... prev prev`; then in `run/migup-prev-new`: `reflex db init`
+(env.py present), `mv alembic/env.py alembic/env.py.qa-moved && reflex db init`, `reflex db makemigrations --message v2`,
+`reflex db migrate`; legacy control: copy of `migup-prev-prev` with alembic's stock `templates/generic/env.py` as `alembic/env.py`,
+then 0.12 `reflex db makemigrations --message v2`.
+- Reproduced: prev->new rc 1 with the same `CompileError ... <Status.B: 'b'> with datatype NULL` + traceback, no hint; env.py sha
+  unchanged (`f501293b...`); new/new rc 0 (Enum server default, two NULL warnings, row `(1,'old','B',None,None)`); prev/prev rc 1.
+- Root cause: the fix lives only in the per-app template (`reflex/.templates/alembic/env.py:128` `add_column_with_server_default`,
+  typed literal at :164). `reflex/utils/migrations.py:261` `env_kind()` returns "template" for any env.py carrying the version-less
+  `TEMPLATE_MARKER` (:39), and `update_legacy_env()` (:287/:296) replaces only "legacy" (stock alembic) files. So a pre-0.11 stock
+  env.py IS auto-replaced by 0.12 and gets the fix (verified: `Info: Updated env.py ...`, makemigrations rc 0), while an env.py
+  written by the 0.11.x template (i.e. every DB app that ran any `reflex db` command on 0.11) is treated as current and never refreshed.
+- Corrections to the claim: (a) a command DOES refresh it: `mv alembic/env.py <aside> && reflex db init` -> `Created .../alembic/env.py
+  from the template. Existing revisions are kept.`, then makemigrations v2 rc 0 and migrate rc 0 (`verify/mig_workaround_and_legacy.txt`).
+  That path is documented in `docs/database/overview.md` ("To adopt the current template, move your env.py aside and run reflex db
+  init"), though only for hand-edited files, and the #7958 changelog line says nothing about it. (b) The 0.11 -> 0.12 template diff is
+  ONLY the #7958 add-column code (77 changed lines); the drop-table warning, empty-revision skip and `load_app(with_pages=...)` are
+  already in the 0.11 template, so nothing else is missing from upgraded apps.
+- Side note: `reflex db init` on an initialized app logs `Database is already initialized` as an error but exits rc 0.
+
+### ISSUE 2 (#7905 compile failure / IndexError) — RECLASSIFIED: intended, documented breaking change; changelog wording only; severity low; regression no
+Commands: `cd run/cv-<v> && $SB/envs/<v>/bin/reflex compile` for prev/new; then `initial_value=""` on new; then guarded getter
+`self.posts[0] if self.posts else ""` on new; baseline `run/cvraise-prev` (`verify/cvraise_baseline_app.py`: a getter that does
+`self.posts[0]` on an empty list, no initial_value) on prev.
+- Reproduced: prev rc 0; new rc 1 `AttributeError: 'NoneType' object has no attribute 'upper'` at `cvapp.py:16 in shout`;
+  with `initial_value=""` rc 1 `IndexError` at `first_post: return self.posts[0]`; guarded getter rc 0.
+- Not a code defect: the root CHANGELOG lists exactly this under Breaking Changes (#7905: "A getter that calls self.name.upper() on
+  @rx.var(initial_value=None) ... now fails to compile"), and `docs/vars/computed_vars.md` states the general rule: "Its getter must
+  accept the initial value". The IndexError case follows that rule; only the changelog's first remedy ("give the initial value the
+  getter's type") is incomplete wording for containers.
+- The raw traceback is pre-existing error shape: on 0.11.0 any computed-var getter that raises during compile gives the same raw
+  traceback ending in the getter (`verify/cv_prev_raising_getter_baseline.txt`). Code path: `reflex/compiler/utils.py:242`
+  `state(...).dict(initial=True)` -> `reflex_base/vars/base.py:3162` (deepcopy of initial_value) / reading getter via `:3164`.
+  A nicer error naming the var whose initial value was substituted would be an enhancement, already reported by the guide cluster.
+
+Cleanup: all servers stopped by process group; ports 4000-4019 / 9000-9019 free; `.web` dirs under `$SB/apps/verify_upgrade` deleted.

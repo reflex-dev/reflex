@@ -1,0 +1,31 @@
+{
+ "label": "vdev-new",
+ "checkbox_dom": {
+  "id": "owes_me",
+  "name": null,
+  "aria": "true",
+  "hidden_inputs": [
+   {
+    "name": "name",
+    "type": "text",
+    "checked": false,
+    "value": "QAV-vdev-new-def490"
+   },
+   {
+    "name": "age",
+    "type": "number",
+    "checked": false,
+    "value": "42"
+   },
+   {
+    "name": "",
+    "type": "checkbox",
+    "checked": true,
+    "value": "on"
+   }
+  ]
+ },
+ "on_add_frames": [
+  "42/_event,[\"event\",{\"name\":\"reflex___state____state.reflex___istate___dynamic____model_wrapper_n1.on_add\",\"payload\":{\"row_data\":{\"__reflex_form_data__\":[[\"name\",\"QAV-vdev-new-def490\"],[\"age\",\"42\"]]}},\"router_data\":{\"pathname\":\"/model\",\"asPath\":\"/model\"},\"id\":\"8og4c09p:3\"}]"
+ ]
+}

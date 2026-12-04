@@ -1,0 +1,17 @@
+prev rc=1
+Success: Initialized graphapp. Install dependencies from `requirements.txt` with
+ModuleNotFoundError: No module named 'plotly'
+verify-upgrade-pip rc=1
+    raise EventHandlerValueError(msg)
+reflex_base.utils.exceptions.EventHandlerValueError: Form field mismatch for on_submit handler `S.submit_b`.
+Fields missing from the form:
+new rc=1
+Success: Initialized graphapp. Install dependencies from `requirements.txt` with
+ModuleNotFoundError: No module named 'plotly'
+verify-upgrade-prevplotly rc=1
+    raise EventHandlerValueError(msg)
+reflex_base.utils.exceptions.EventHandlerValueError: Form field mismatch for on_submit handler `S.submit_b`.
+Fields missing from the form:
+upgrade-alphagraph rc=0
+Success: Initialized graphapp. Install dependencies from `requirements.txt` with
+Success: App compiled successfully in 2.748 seconds.

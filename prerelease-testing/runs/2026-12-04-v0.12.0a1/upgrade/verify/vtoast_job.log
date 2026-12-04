@@ -1,0 +1,9 @@
+PGID=20019
+UP after 4s
+== toast-prev: injected_script_ran=True plain_id_dismissed=True
+PGID=20405
+UP after 4s
+== toast-verify-upgrade-pip: injected_script_ran=True plain_id_dismissed=True
+PGID=20625
+UP after 4s
+== toast-new: injected_script_ran=False plain_id_dismissed=True

@@ -1,0 +1,14 @@
+[prev] db init rc=0
+[prev] makemigrations v1 rc=0
+[prev] migrate v1 rc=0
+  env.py sha: f501293b54cdc3d2
+[new] makemigrations v2 rc=1
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/new/lib/python3.12/site-packages/sqlalchemy/sql/compiler.py", line 4220, in render_literal_bindparam
+    return self.render_literal_value(value, bindparam.type)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/new/lib/python3.12/site-packages/sqlalchemy/sql/compiler.py", line 4255, in render_literal_value
+    raise exc.CompileError(
+sqlalchemy.exc.CompileError: No literal value renderer is available for literal value "<Status.B: 'b'>" with datatype NULL
+[new] migrate v2 rc=0
+  row: (1, 'old')
+  env.py sha after: f501293b54cdc3d2

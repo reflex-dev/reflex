@@ -127,3 +127,60 @@ $SB/bin/srv_stop.sh <PGID>; rm -f $SB/repro/entgrid/entgrid.db   # then the same
 ```
 (the drivers write `out/` and `shots/` next to `$DEST/drivers/`.) `drivers/drive_edit.py` (inline cell edit through the
 `queueEvents(...)` value_setter, #7870 scope) was written but not run (time).
+
+## VERIFICATION (independent)
+Verifier: separate agent, own copies of `entgrid` in `$SB/apps/verify_enterprise/entgrid-{new,prev}` (fresh `entgrid.db`, fresh `.web`),
+ports 3980-3982 / 8980-8982, account stub on 8998. Venvs `enterprise-demo-new|prev` reused read-only after checking they are
+`new-ent`/`prev-ent` + faker/pandas/numpy/dateutil/tzdata only (`uv pip freeze` diff). New evidence in `verify/`.
+
+Commands (`W=$SB/apps/verify_enterprise`, `NP="NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1"`):
+```
+cd $SB && CI=true $SB/bin/srv_start.sh $SB/envs/enterprise-demo-new $W/entgrid-new $W/logs/new-dev.log http://localhost:3980/ -- run --frontend-port 3980 --backend-port 8980 --loglevel debug
+env $NP $SB/envs/driver/bin/python -I $W/drivers/drive_entgrid.py http://localhost:3980 vdev-new
+env $NP $SB/envs/driver/bin/python -I $W/vdrivers/probe_credentials.py http://localhost:3980 vdev-new $W/out/probe-credentials-vdev-new.json
+env $NP $SB/envs/driver/bin/python -I $W/drivers/drive_add.py http://localhost:3980 vdev-new $W/entgrid-new/entgrid.db
+env $NP $SB/envs/driver/bin/python -I $W/vdrivers/probe_add_payload.py http://localhost:3980 vdev-new $W/out/probe-add-payload-vdev-new.json
+# same four (minus probe_credentials) with enterprise-demo-prev / entgrid-prev / label vdev-prev
+# prod: account stub QA_ACCOUNT_PORT=8998 QA_FIXTURE_TOKEN=qa-fixture-token QA_ACCOUNT_AUDIT=$W/logs/account-stub.jsonl setsid driver/bin/python -I <fixtures>/enterprise/account_stub.py &
+REFLEX_API_URL=http://localhost:3981 REFLEX_ACCESS_TOKEN=qa-fixture-token REFLEX_CLOUD_BACKEND_URL=http://127.0.0.1:8998 CI=true $SB/bin/srv_start.sh $SB/envs/enterprise-demo-new $W/entgrid-new $W/logs/new-prod.log http://localhost:3981/ -- run --env prod --frontend-port 3981 --backend-port 3981
+# split-port prod attempt: ... -- run --env prod --frontend-port 3982 --backend-port 8982  -> "In prod mode, frontend and backend must run on the same port." (0.11.0 has the same check)
+# workaround / scope: dev again with REFLEX_SESSION_TOKEN_MODE=warn (label vdev-new-warn) and with ENTGRID_SINGLE=1 (label vdev-new-single)
+```
+
+### E-1 (ISSUE 0) ModelWrapper/SSRM data route 403 in dev: CONFIRMED (rxe defect, regression on upgrade), scope = dev / cross-origin backend
+| run | /model | /ssrm | data route |
+|---|---|---|---|
+| 0.12 dev 3980/8980 | 0 rows | 0 rows (loading) | 3x `403 {"detail":"The session does not authorize this client token."}`, no Cookie header, X-Reflex-Client-Token present |
+| 0.11.0 dev (same rxe 0.9.14) | 20 rows | 20 rows | 200, no cookies exist on 0.11 |
+| 0.12 prod single port 3981 | 20 rows | 20 rows | 200 (same origin, cookie sent) |
+| 0.12 dev + `REFLEX_SESSION_TOKEN_MODE=warn` | 20 rows | 20 rows | 200; log `DeprecationWarning: State access without an authorized session ...` |
+| 0.12 dev + `use_single_port=True` (shipped demo config) | 0 rows | 0 rows | 403 (still goes to :8980; `Unable to find the base Starlette app. Proxying will not be enabled.`) |
+Root cause isolated (`verify/probe-credentials-vdev-new.json`): replaying the grid's own request from the page with the same
+`X-Reflex-Client-Token` -> `credentials:'same-origin'` 403, `credentials:'include'` 200 with rows; a fresh context whose
+`window.fetch` adds `credentials:'include'` to `abstract-wrapper-data` requests renders 20 rows on /model and /ssrm.
+Not an env quirk: page and backend both on `localhost`; the cookie (`__Host-reflex_session_*`, SameSite=None) is in the jar,
+the browser just does not send it on a cross-origin fetch without `credentials:'include'`. Reflex behaves as documented
+(`docs/api-routes/overview.md`: "Routes accessing Reflex state inherit the requesting browser's session"; sessions guide:
+"Never use SYSTEM for a client token that a request supplies"), and reflex's own fetches/XHRs were updated the same way
+(`packages/reflex-frontend/src/utils/state.js:273` `credentials: "include"`, `utils/helpers/upload.js:201` `withCredentials`).
+So the fix is in rxe: `reflex_enterprise/utils.py:183` `fetch(...)` must pass `credentials: "include"` (not SessionToken.SYSTEM).
+Scope: `reflex run` prod is single-port on both versions, so the `reflex run` impact is dev only; an exported frontend served
+from another origin than the backend should hit it too (inferred from the mechanism, not run). Severity: high kept (default dev
+loop of every infinite/SSRM ModelWrapper shows an empty grid, no hint in the UI; escape hatch `warn` exists).
+Docs gap (minor, reflex): neither the sessions guide nor api-routes overview says a browser `fetch` to a custom API route that
+touches state must send `credentials: "include"` when the backend is another origin (always the case in `reflex run` dev).
+
+### E-2 (ISSUE 1) Add dialog drops bool columns: CONFIRMED (rxe defect triggered by documented #7540), dev AND prod
+- 0.12 dev: `checkbox aria-checked after click: true`, DB row `('QA-vdev-new-…', 42, 0)` [FAIL]. 0.12 prod single port: `(…, 42, 0)` [FAIL].
+- 0.11.0 dev: `(…, 42, 1)` [PASS].
+- Websocket payload (`verify/probe-add-payload-vdev-{new,prev}.json`): 0.12 `on_add` row_data `__reflex_form_data__`
+  = `[["name",…],["age","42"]]` (no owes_me); 0.11 = `[["name",…],["age","42"],["owes_me",true]]`. Checkbox DOM: `id="owes_me"`,
+  no `name`; radix's bubble `<input type=checkbox>` has `name=""`, `checked=true`.
+- Compile warning on 0.12 (dev and prod log): `The form control with id 'owes_me' has no name ...`; none on 0.11.
+Reflex side is the documented #7540 breaking change and the compile warning is accurate, so not a reflex bug; rxe 0.9.14
+`components/ag_grid/wrapper.py:463` `rx.checkbox(id=field)` needs `name=field` AND a bool conversion ("on"/absent -> True/False),
+since `on_add(row_data: dict[str, Any])` passes values straight into `self._model_class(**row_data)` (wrapper.py:390).
+Severity medium kept (silent data loss on insert of a ticked bool; unticked is unaffected since the default is False).
+
+Cleanup: all verifier servers (PGIDs 17121, 18086, 19153, 19697, 20232; split-port attempt 19112 exited) and the account stub
+(pgid 19085) stopped; ports 3980-3982/8980-8982/8998 free; `.web` of both copies deleted.

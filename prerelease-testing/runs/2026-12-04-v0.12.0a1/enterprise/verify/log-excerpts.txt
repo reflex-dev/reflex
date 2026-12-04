@@ -1,0 +1,15 @@
+49:DeprecationWarning: State access without an authorized session has been 
+50-deprecated in version 0.12.0. Pass the requesting session when accessing client 
+51-state. Trusted server-side work may explicitly use SessionToken.SYSTEM. 
+52-REFLEX_SESSION_TOKEN_MODE=enforce rejects this access. It will be completely 
+53-removed in 1.0. 
+54-(/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/env
+---
+55:Unable to find the base Starlette app. Proxying will not be enabled.
+---
+14:Warning: The form control with id 'owes_me' has no `name`, so its value is not 
+15-included in the form data. Set `name='owes_me'` to submit it; a checkbox or 
+16-switch then submits 'on' or nothing rather than True or False, so read it as a 
+17-`bool` field of a TypedDict to get a bool.
+---
+In prod mode, frontend and backend must run on the same port.
