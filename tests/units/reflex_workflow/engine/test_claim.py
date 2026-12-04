@@ -278,7 +278,7 @@ async def test_a_claim_says_how_long_the_row_was_due(runtime):
         )
     [taken] = await claim(runtime, Late, 1)
     assert taken.late is not None
-    # Measured on the database clock, from the same now() the claim wrote with.
+    # Measured on the database clock: the statement_timestamp() the claim ran at.
     assert datetime.timedelta(minutes=5) <= taken.late < datetime.timedelta(minutes=6)
 
 

@@ -69,6 +69,14 @@ Traces:
   that called `start`, `run` or `deliver`, or the step that returned it — and
   a retry links to the attempt that failed. The `traceparent` travels in the
   row's `next_args` and is stripped before the step sees its arguments.
+- With `reflex-workflow` installed, the `reflex.workflow.claim.delay` histogram
+  (seconds, by `reflex.workflow.table`, also set on the attempt's span): how
+  long a claimed row had been due, counted from its `wake_at`. A row claimed
+  for an event it held reads zero. A lease given back at shutdown or left to
+  expire by a dead worker does not move `wake_at`, so the claim after it reads
+  the time since the row first came due, the earlier attempt's run included.
+  And the `reflex.workflow.claims` counter, by table and
+  `reflex.workflow.result` (`executed`, `stale`, `missing`).
 
 What leaves the process: event and handler names, a pseudonymous
 `session.id` (a truncated SHA-256 of the client token, never the token

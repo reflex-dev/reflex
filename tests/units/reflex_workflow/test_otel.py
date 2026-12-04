@@ -219,3 +219,14 @@ def test_claim_delay_is_recorded_in_seconds(metric_reader: InMemoryMetricReader)
     assert point.attributes == {otel.ATTR_TABLE: "expense"}
     assert point.count == 1
     assert point.sum == pytest.approx(1.5)
+
+
+def test_sub_second_claim_delays_land_in_distinct_buckets(
+    metric_reader: InMemoryMetricReader,
+):
+    for millis in (20, 200, 2000):
+        otel.record_claim_delay("expense", datetime.timedelta(milliseconds=millis))
+    (point,) = metric_points(metric_reader, otel.METRIC_CLAIM_DELAY)
+    assert point.explicit_bounds[0] < 0.02
+    filled = [index for index, count in enumerate(point.bucket_counts) if count]
+    assert len(filled) == 3

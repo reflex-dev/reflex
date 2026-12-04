@@ -36,6 +36,32 @@ ATTR_CLAIM_DELAY = "reflex.workflow.claim.delay"
 METRIC_CLAIM_DELAY = "reflex.workflow.claim.delay"
 METRIC_CLAIMS = "reflex.workflow.claims"
 
+# Seconds: the semconv HTTP duration buckets, extended to an hour since a row
+# can sit due that long behind a busy lane or a stopped fleet.
+_CLAIM_DELAY_BUCKETS = (
+    0.005,
+    0.01,
+    0.025,
+    0.05,
+    0.075,
+    0.1,
+    0.25,
+    0.5,
+    0.75,
+    1,
+    2.5,
+    5,
+    7.5,
+    10,
+    30,
+    60,
+    120,
+    300,
+    600,
+    1800,
+    3600,
+)
+
 # Where a scheduled step's producer context is kept, among the arguments stored
 # in ``next_args``. Written only while enabled; stripped before the step runs.
 TRACE_KEY = "traceparent"
@@ -99,6 +125,7 @@ def enable(
         METRIC_CLAIM_DELAY,
         unit="s",
         description="How long a claimed step was due before a worker took it.",
+        explicit_bucket_boundaries_advisory=_CLAIM_DELAY_BUCKETS,
     )
     _claims = meter.create_counter(
         METRIC_CLAIMS,
@@ -190,9 +217,12 @@ def step_span(
 def record_claim_delay(table: str, delay: datetime.timedelta | None) -> None:
     """Record how long a row was due before a worker claimed it.
 
-    The delay counts from when the row became due, which for a row claimed to
-    run an event it held is the claim itself: taking the event makes the row
-    due now, so its delay is zero however long the event waited.
+    The delay counts from the row's ``wake_at``, which for a row claimed to run
+    an event it held is the claim itself: taking the event makes the row due
+    now, so its delay is zero however long the event waited. Neither giving a
+    lease back nor letting one expire moves ``wake_at``, so a row claimed again
+    after a step that was cancelled at shutdown, or whose worker died, reads
+    the whole time since it first came due, the step's own run included.
 
     Args:
         table: The workflow's table name.

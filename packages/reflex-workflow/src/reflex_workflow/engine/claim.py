@@ -47,6 +47,10 @@ class Claimed(NamedTuple):
         late: How long the row had been due when it was claimed, by the
             database clock, or None when it had no ``wake_at``. A row claimed
             for an event it held is made due by the claim, so it reads zero.
+            Counted from ``wake_at``, which a lease given back or run out does
+            not move: a row claimed again after its step was cancelled or its
+            worker died reads the time since it first came due, the earlier
+            attempt's run included.
     """
 
     pk: list[Any]
