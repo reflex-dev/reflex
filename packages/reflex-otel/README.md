@@ -95,14 +95,17 @@ so request attributes use the same generation of names as Reflex's own.
 Logs:
 
 With a logs pipeline configured (`OTEL_LOGS_EXPORTER` naming an exporter, or
-`logger_provider=`), the records of the `reflex` logger and every package
-logger under it (`reflex_workflow` included) are sent to it, in addition to
-the terminal output. Under the reflex CLI that logger does not propagate to
+`logger_provider=`), a process run by the reflex CLI sends the records of the
+`reflex` logger and every package logger under it (`reflex_workflow`
+included) to it, in addition to the terminal output, at whatever level the
+`reflex` logger lets through (the CLI log level, or `DEBUG` with
+`REFLEX_ENABLE_FULL_LOGGING`). Under the CLI that logger does not propagate to
 the root logger, so the instrumentor attaches a handler to it directly; each
-record carries the current span's ids, its code location, `exception.*`
-attributes and Reflex's extras as `reflex.log.*` / `reflex.deprecation.*`,
-with terminal-only rendering hints dropped. Outside the CLI records propagate
-and the root logger's handlers apply.
+record carries the current span's ids, its code location, Reflex's extras as
+`reflex.log.*` / `reflex.deprecation.*` and, when logged with an exception,
+`exception.*` attributes, with terminal-only rendering hints dropped. Outside
+the CLI records propagate, the handler stays silent and the root logger's
+handlers apply.
 
 For the application's own loggers, enable a root handler
 (`OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED=true` or

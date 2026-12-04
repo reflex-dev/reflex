@@ -3,7 +3,8 @@
 Under the reflex CLI the ``reflex`` logger does not propagate to the root
 logger, so a handler the SDK or ``opentelemetry-instrumentation-logging``
 installs there never sees a Reflex record. The instrumentor attaches
-:class:`ReflexLogHandler` to the ``reflex`` logger itself in that case.
+:class:`ReflexLogHandler` to the ``reflex`` logger itself, which emits only
+while that logger does not propagate.
 """
 
 from __future__ import annotations
@@ -91,19 +92,21 @@ def attributes(record: logging.LogRecord) -> dict[str, Any]:
         record: The log record.
 
     Returns:
-        The code location, the exception when there is one, and the record's
-        extras: Reflex's renamed, rendering hints and values that are not
-        valid attribute values (a rich ``Progress``) dropped.
+        The record's extras (Reflex's renamed; rendering hints and values that
+        are not valid attribute values, such as a rich ``Progress``, dropped),
+        then its code location and the exception when there is one, which win
+        over an extra of the same name.
     """
     attrs: dict[str, Any] = {
-        "code.file.path": record.pathname,
-        "code.function.name": record.funcName,
-        "code.line.number": record.lineno,
+        _RENAMED_FIELDS.get(key, key): value
+        for key, value in vars(record).items()
+        if key not in _DROPPED_FIELDS
+        and value is not None
+        and _is_attribute_value(value)
     }
-    for key, value in vars(record).items():
-        if key in _DROPPED_FIELDS or value is None or not _is_attribute_value(value):
-            continue
-        attrs[_RENAMED_FIELDS.get(key, key)] = value
+    attrs["code.file.path"] = record.pathname
+    attrs["code.function.name"] = record.funcName
+    attrs["code.line.number"] = record.lineno
     if record.exc_info and (exc_type := record.exc_info[0]) is not None:
         attrs["exception.type"] = exc_type.__qualname__
         if (exc := record.exc_info[1]) is not None:
@@ -119,17 +122,24 @@ class ReflexLogHandler(logging.Handler):
 
     Each record is emitted on an OTel logger named after the record's stdlib
     logger, in the current context, so a record written inside a span carries
-    that span's trace and span ids.
+    that span's trace and span ids. Nothing is emitted while the logger the
+    handler is attached to propagates: the root logger's handlers see those
+    records already. That is checked per record, because the reflex CLI turns
+    propagation off after ``opentelemetry-instrument`` may have instrumented.
     """
 
-    def __init__(self, logger_provider: LoggerProvider | None = None):
+    def __init__(
+        self, source: logging.Logger, logger_provider: LoggerProvider | None = None
+    ):
         """Create the handler.
 
         Args:
+            source: The logger the handler is attached to.
             logger_provider: The provider to emit through. Defaults to the
                 global provider.
         """
         super().__init__()
+        self._source = source
         self._logger_provider = logger_provider
         self._loggers: dict[str, Logger] = {}
 
@@ -155,12 +165,15 @@ class ReflexLogHandler(logging.Handler):
         Args:
             record: The log record.
         """
+        if self._source.propagate:
+            return
         try:
             message = record.getMessage()
             if getattr(record, "rich", False):
                 message = strip_markup(message)
             self._logger(record.name).emit(
                 LogRecord(
+                    # Seconds since the epoch, as nanoseconds.
                     timestamp=int(record.created * 1e9),
                     observed_timestamp=time.time_ns(),
                     context=get_current(),

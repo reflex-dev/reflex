@@ -23,11 +23,24 @@ REFLEX_LOGGER = logging.getLogger("reflex")
 
 @pytest.fixture
 def exporter() -> InMemoryLogRecordExporter:
+    """An exporter that keeps what it is given.
+
+    Returns:
+        The exporter.
+    """
     return InMemoryLogRecordExporter()
 
 
 @pytest.fixture
 def logger_provider(exporter: InMemoryLogRecordExporter) -> LoggerProvider:
+    """A logger provider exporting each record to ``exporter`` as it is emitted.
+
+    Args:
+        exporter: The exporter.
+
+    Returns:
+        The provider.
+    """
     provider = LoggerProvider()
     provider.add_log_record_processor(SimpleLogRecordProcessor(exporter))
     return provider
@@ -35,6 +48,11 @@ def logger_provider(exporter: InMemoryLogRecordExporter) -> LoggerProvider:
 
 @pytest.fixture
 def instrumentor() -> Generator[ReflexInstrumentor, None, None]:
+    """The instrumentor, uninstrumented again afterwards.
+
+    Yields:
+        The instrumentor.
+    """
     inst = ReflexInstrumentor()
     yield inst
     if inst._is_instrumented_by_opentelemetry:
@@ -50,6 +68,11 @@ def managed(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _bridges() -> list[logging.Handler]:
+    """The log bridges attached to the reflex logger.
+
+    Returns:
+        The handlers.
+    """
     return [h for h in REFLEX_LOGGER.handlers if isinstance(h, ReflexLogHandler)]
 
 
@@ -83,6 +106,7 @@ def test_reflex_and_workflow_records_reach_the_logs_pipeline(
                 "custom": 3,
                 "tags": ["a", "b"],
                 "unset": None,
+                "code.line.number": 0,
             },
         )
         logging.getLogger("reflex_workflow.engine.execute").error("commit failed")
@@ -166,19 +190,28 @@ def test_no_bridge_without_a_logs_pipeline(
     assert _bridges() == []
 
 
-def test_no_bridge_outside_the_cli(
+def test_bridge_is_silent_until_the_cli_cuts_propagation(
     instrumentor: ReflexInstrumentor,
     logger_provider: LoggerProvider,
     exporter: InMemoryLogRecordExporter,
+    monkeypatch: pytest.MonkeyPatch,
 ):
-    """Outside the CLI the reflex logger propagates; a root handler already sees its records."""
+    """A propagating reflex logger reaches the root handlers, so the bridge stays out.
+
+    ``opentelemetry-instrument reflex run`` instruments before the CLI turns
+    managed logging on; the records logged after that still reach the pipeline.
+    """
     assert not log.is_managed_mode()
     instrumentor.instrument(
         tracer_provider=TracerProvider(), logger_provider=logger_provider
     )
-    assert _bridges() == []
     logging.getLogger("reflex.state").warning("propagates")
     assert exporter.get_finished_logs() == ()
+
+    monkeypatch.setattr(log, "_log_level", LogLevel.INFO)
+    log.enable_managed_logging()
+    logging.getLogger("reflex.state").warning("bridged")
+    assert [r.log_record.body for r in exporter.get_finished_logs()] == ["bridged"]
 
 
 @pytest.mark.parametrize(

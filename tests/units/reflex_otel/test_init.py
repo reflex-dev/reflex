@@ -129,7 +129,8 @@ def test_logs_exporter_alone_configures_sdk_and_bridges_reflex_logger():
     env = {
         k: v
         for k, v in os.environ.items()
-        if k not in ("OTEL_TRACES_EXPORTER", "OTEL_METRICS_EXPORTER")
+        if k
+        not in ("OTEL_TRACES_EXPORTER", "OTEL_METRICS_EXPORTER", "OTEL_SDK_DISABLED")
     }
     env["OTEL_LOGS_EXPORTER"] = "console"
     out = subprocess.run(

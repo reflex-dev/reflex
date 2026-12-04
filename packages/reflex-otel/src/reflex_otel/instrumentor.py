@@ -13,15 +13,16 @@ from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
 from reflex_base import otel
 from reflex_base.config import get_config
 from reflex_base.environment import environment
-from reflex_base.utils import log
+
+from reflex_otel.logs import ReflexLogHandler
 
 if TYPE_CHECKING:
     from opentelemetry._logs import LoggerProvider
     from opentelemetry.trace import Span, TracerProvider
 
-    from reflex_otel.logs import ReflexLogHandler
-
 logger = logging.getLogger(__name__)
+# Parent of every Reflex package logger; the log bridge attaches here.
+_REFLEX_LOGGER = logging.getLogger("reflex")
 
 # Reflex's own attributes follow the current semantic conventions; the contrib
 # ASGI middleware still defaults to the old HTTP names unless opted in, which
@@ -137,25 +138,21 @@ def _attach_log_bridge(
 ) -> ReflexLogHandler | None:
     """Send the ``reflex`` logger's records to the logs pipeline, when there is one.
 
-    Only under the reflex CLI: there the ``reflex`` logger stops propagating,
-    so a handler on the root logger never sees its records. Elsewhere they
-    propagate and a root handler would see each one twice.
+    The handler emits only while the ``reflex`` logger does not propagate,
+    i.e. under the reflex CLI, where a handler on the root logger never sees
+    its records. It is attached whether or not the CLI has cut propagation
+    yet: ``opentelemetry-instrument reflex run`` instruments before it does.
 
     Args:
         logger_provider: The provider passed to ``instrument()``, if any.
 
     Returns:
-        The attached handler, or None when no logs pipeline is configured or
-        the process is not CLI-managed.
+        The attached handler, or None when no logs pipeline is configured.
     """
     if logger_provider is None and not _exporter_requested(_LOGS_EXPORTER_ENV_VAR):
         return None
-    if not log.is_managed_mode():
-        return None
-    from reflex_otel.logs import ReflexLogHandler
-
-    handler = ReflexLogHandler(logger_provider)
-    logging.getLogger("reflex").addHandler(handler)
+    handler = ReflexLogHandler(_REFLEX_LOGGER, logger_provider)
+    _REFLEX_LOGGER.addHandler(handler)
     return handler
 
 
@@ -212,8 +209,9 @@ class ReflexInstrumentor(BaseInstrumentor):
     HTTP metrics as well.
 
     When a logs pipeline is configured (``logger_provider=`` or
-    ``OTEL_LOGS_EXPORTER``) in a process the reflex CLI manages, the records of
-    the ``reflex`` logger and every package logger under it are sent to it too.
+    ``OTEL_LOGS_EXPORTER``), the records of the ``reflex`` logger and every
+    package logger under it are sent to it too while that logger does not
+    propagate to the root logger, as under the reflex CLI.
     """
 
     _log_handler: ReflexLogHandler | None = None
@@ -327,5 +325,5 @@ class ReflexInstrumentor(BaseInstrumentor):
         otel.disable()
         _set_workflow_tracing(False)
         if self._log_handler is not None:
-            logging.getLogger("reflex").removeHandler(self._log_handler)
+            _REFLEX_LOGGER.removeHandler(self._log_handler)
             self._log_handler = None

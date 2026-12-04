@@ -123,14 +123,16 @@ logger, which keeps its terminal and `--json` output as they are, so a handler
 installed on the root logger never sees a Reflex record. `instrument()`
 therefore attaches its own handler to the `reflex` logger, which sends the
 records of every package logger beneath it (`reflex_workflow` included) to the
-logs pipeline. Each record carries the current span's ids, its code location,
-an exception as `exception.type`, `exception.message` and
-`exception.stacktrace`, and Reflex's extras as `reflex.log.*` and
-`reflex.deprecation.*` attributes; hints that only drive the terminal
-rendering are dropped. The handler is in addition to the terminal output, and
-records reach it only above the CLI log level (`--loglevel`). Outside the CLI
-the `reflex` logger propagates and no handler is attached: whatever handles
-the root logger handles Reflex's records.
+logs pipeline. Each record carries the current span's ids, its code location
+and Reflex's extras as `reflex.log.*` and `reflex.deprecation.*` attributes,
+and a record logged with an exception carries it as `exception.type`,
+`exception.message` and `exception.stacktrace`; hints that only drive the
+terminal rendering are dropped. The handler is in addition to the terminal
+output, and sees what the `reflex` logger lets through: records at the CLI log
+level (`--loglevel`) and above, or every record down to `DEBUG` with
+`REFLEX_ENABLE_FULL_LOGGING`. Outside the CLI the `reflex` logger propagates
+and the handler stays silent: whatever handles the root logger handles
+Reflex's records.
 
 Your application's own loggers go through the root logger, where the SDK
 installs no handler by default: set
