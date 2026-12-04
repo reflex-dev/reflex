@@ -10,13 +10,15 @@ instrumentation installed the cost is one attribute read and nothing from
 from __future__ import annotations
 
 import datetime
+import functools
+import logging
 from contextlib import nullcontext
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ParamSpec
 
 from reflex_workflow.cron import Cron
 
 if TYPE_CHECKING:
-    from collections.abc import MutableMapping
+    from collections.abc import Callable, MutableMapping
     from contextlib import AbstractContextManager
 
     from opentelemetry import context as context_api
@@ -51,6 +53,58 @@ TRACE_KEY = "traceparent"
 
 # Outcomes that mark the attempt's span as failed.
 _ERROR_OUTCOMES = frozenset({"retry", "failed"})
+
+logger = logging.getLogger(__name__)
+
+_P = ParamSpec("_P")
+
+
+def _harmless(record: Callable[_P, None]) -> Callable[_P, None]:
+    """Keep a recording trace point from raising into the engine.
+
+    These run after an attempt's commit has landed, so an exception escaping
+    one would turn a committed attempt into a failed ``execute()``.
+
+    Args:
+        record: The trace point to guard.
+
+    Returns:
+        The trace point, logging whatever it raises instead.
+    """
+
+    @functools.wraps(record)
+    def guarded(*args: _P.args, **kwargs: _P.kwargs) -> None:
+        try:
+            record(*args, **kwargs)
+        except Exception:
+            logger.exception("reflex_workflow could not record %s", record.__name__)
+
+    return guarded
+
+
+def _instant(wake_at: object) -> str | None:
+    """Render a schedule's wake time for ``reflex.workflow.next.at``.
+
+    An aware time is given in UTC, so two spans compare as strings. A naive one
+    is given as it is: the driver and the database's session timezone decide
+    what instant it is stored as, which Python cannot see. Anything else a
+    custom schedule returned is passed to the database as it is, so it is
+    recorded as its string, and None as nothing.
+
+    Args:
+        wake_at: What the schedule answered.
+
+    Returns:
+        The ISO 8601 string, or None when there is no time to record.
+    """
+    if wake_at is None:
+        return None
+    if isinstance(wake_at, datetime.datetime):
+        if wake_at.tzinfo is not None:
+            wake_at = wake_at.astimezone(datetime.UTC)
+        return wake_at.isoformat()
+    return str(wake_at)
+
 
 # Read at every trace point; True only after enable() ran.
 enabled: bool = False
@@ -163,6 +217,7 @@ def step_span(
     )
 
 
+@_harmless
 def record_failure(err: BaseException) -> None:
     """Record the exception that failed the current attempt on its span.
 
@@ -176,6 +231,7 @@ def record_failure(err: BaseException) -> None:
     span.set_attribute(ATTR_ERROR_TYPE, type(err).__qualname__)
 
 
+@_harmless
 def record_outcome(outcome: str) -> None:
     """Record how the current attempt ended on its span.
 
@@ -190,6 +246,7 @@ def record_outcome(outcome: str) -> None:
         span.set_status(trace.StatusCode.ERROR, outcome)
 
 
+@_harmless
 def record_transition(
     outcome: str,
     scheduled: Scheduled | None,
@@ -253,7 +310,8 @@ def record_transition(
                     attributes[ATTR_SCHEDULE_EXPRESSION] = repeat.expression
                 else:
                     attributes[ATTR_SCHEDULE_KIND] = "custom"
-                attributes[ATTR_NEXT_AT] = values["wake_at"].isoformat()
+                if (at := _instant(values["wake_at"])) is not None:
+                    attributes[ATTR_NEXT_AT] = at
         elif scheduled.delay == NO_DELAY:
             attributes[ATTR_NEXT_KIND] = "step"
         elif scheduled.delay is not None:

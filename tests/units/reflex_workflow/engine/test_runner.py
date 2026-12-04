@@ -15,6 +15,7 @@ import os
 import re
 import time
 import uuid
+import zoneinfo
 from collections.abc import AsyncIterator, Awaitable, Callable
 
 import pytest
@@ -382,6 +383,40 @@ def unschedulable(now: datetime.datetime) -> datetime.datetime:
     raise RuntimeError(msg)
 
 
+def in_los_angeles(now: datetime.datetime) -> datetime.datetime:
+    """Stand in for a schedule that answers in a timezone other than UTC.
+
+    Args:
+        now: The current time.
+
+    Returns:
+        An hour from now, on Los Angeles time.
+    """
+    return (now + datetime.timedelta(hours=1)).astimezone(
+        zoneinfo.ZoneInfo("America/Los_Angeles")
+    )
+
+
+def as_text(now: datetime.datetime) -> str:
+    """Stand in for a schedule that answers with a string the database casts.
+
+    Args:
+        now: The current time.
+
+    Returns:
+        An hour from now, in ISO 8601.
+    """
+    return (now + datetime.timedelta(hours=1)).isoformat()
+
+
+def as_nothing(now: datetime.datetime) -> None:
+    """Stand in for a schedule that answers with no time at all.
+
+    Args:
+        now: The current time.
+    """
+
+
 class Noted(Base, Workflow):
     """A workflow whose own column has a default a caller may want to override."""
 
@@ -419,6 +454,12 @@ class Repeating(Base, Workflow):
         self.ticks += 1
         if mode == "cron":
             return every(Repeating.tick("cron"), Cron("0 * * * *"))
+        if mode == "zoned":
+            return every(Repeating.tick("zoned"), in_los_angeles)
+        if mode == "text":
+            return every(Repeating.tick("text"), as_text)  # pyright: ignore[reportArgumentType]
+        if mode == "nothing":
+            return every(Repeating.tick("nothing"), as_nothing)  # pyright: ignore[reportArgumentType]
         if mode == "broken":
             return every(Repeating.tick("broken"), unschedulable)
         return every(Repeating.tick("interval"), datetime.timedelta(minutes=1))
@@ -1894,10 +1935,57 @@ async def test_a_cron_schedule_sets_the_next_time_it_names(session_factory):
     } == {
         "reflex.workflow.next.kind": "repeat",
         "reflex.workflow.next.step": "tick",
-        "reflex.workflow.next.at": row.wake_at.isoformat(),
+        "reflex.workflow.next.at": wake_at.isoformat(),
         "reflex.workflow.schedule.kind": "cron",
         "reflex.workflow.schedule.expression": "0 * * * *",
     }
+    at = span.attributes["reflex.workflow.next.at"]
+    assert isinstance(at, str)
+    assert datetime.datetime.fromisoformat(at) == row.wake_at
+
+
+async def test_a_zoned_schedule_records_its_next_time_in_utc(session_factory):
+    key = uuid.uuid4().hex
+    pk = await insert_repeating(key, "zoned", datetime.timedelta(seconds=1))
+    with tracing() as (exporter, _):
+        assert await step_row(Repeating, pk) == "ok"
+
+    row = await Repeating.by(Repeating.key == key).get()
+    assert row is not None
+    assert row.wake_at is not None
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes is not None
+    at = span.attributes["reflex.workflow.next.at"]
+    assert at == row.wake_at.astimezone(datetime.UTC).isoformat()
+    assert isinstance(at, str)
+    assert at.endswith("+00:00")
+
+
+@pytest.mark.parametrize("mode", ["text", "nothing"])
+async def test_a_schedule_answering_with_no_datetime_still_commits_under_tracing(
+    session_factory, mode
+):
+    key = uuid.uuid4().hex
+    pk = await insert_repeating(key, mode, datetime.timedelta(seconds=1))
+    with tracing() as (exporter, _):
+        assert await step_row(Repeating, pk) == "ok"
+
+    row = await Repeating.by(Repeating.key == key).get()
+    assert row is not None
+    assert row.ticks == 1
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes is not None
+    assert span.attributes["reflex.workflow.outcome"] == "ok"
+    assert span.attributes["reflex.workflow.next.kind"] == "repeat"
+    assert span.attributes["reflex.workflow.schedule.kind"] == "custom"
+    if mode == "text":
+        assert row.wake_at is not None
+        at = span.attributes["reflex.workflow.next.at"]
+        assert isinstance(at, str)
+        assert datetime.datetime.fromisoformat(at) == row.wake_at
+    else:
+        assert row.wake_at is None
+        assert "reflex.workflow.next.at" not in span.attributes
 
 
 async def test_a_schedule_that_cannot_say_when_stops_the_run(session_factory):
