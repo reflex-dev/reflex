@@ -95,6 +95,8 @@ async function setup({
   window.clearTimeout = context.clearTimeout;
 
   function io(url, opts) {
+    // The token rides in the CONNECT auth payload, never in the socket URL.
+    assert.equal(opts.query, undefined);
     const handlers = new Map();
     const socket = {
       handlers,
@@ -599,19 +601,20 @@ test("a cold session stores only the token assigned by the server", async () => 
     setItem(key, value);
   };
   await app.connect();
-  assert.equal(app.socket.current.io.opts.query.token, "");
+  assert.equal(app.socket.current.auth.token, "");
   assert.deepEqual(saved, ["assigned-token"]);
 });
 
-test("a warm transport carrying another session's token is replaced", async () => {
+test("a warm transport is kept when the tab's token changes", async () => {
   const app = await setup();
   app.flush();
   const warm = app.sockets[0];
   app.window.sessionStorage.setItem(tokenKey, "replaced-token");
   await app.connect();
-  assert.equal(warm.disconnects, 1);
-  assert.equal(app.sockets.length, 2);
-  assert.equal(app.socket.current.io.opts.query.token, "replaced-token");
+  assert.equal(warm.disconnects, 0);
+  assert.equal(app.sockets.length, 1);
+  assert.equal(app.socket.current, warm);
+  assert.equal(app.socket.current.auth.token, "replaced-token");
 });
 
 test("reconnect uses the assigned token and requests a full hydrate", async () => {
@@ -621,7 +624,7 @@ test("reconnect uses the assigned token and requests a full hydrate", async () =
   app.socket.current.connected = false;
   app.socket.current.reconnect();
   assert.equal(app.sockets.length, 1);
-  assert.equal(app.socket.current.io.opts.query.token, "assigned-token");
+  assert.equal(app.socket.current.auth.token, "assigned-token");
   assert.deepEqual(app.firstHydrates, [true, false]);
   assert.equal(app.socket.current.namespaceConnects, 2);
 });
@@ -728,14 +731,16 @@ test("hot reload before the microtask runs prevents speculative setup", async ()
   assert.equal(app.sockets.length, 0);
 });
 
-test("blocked session storage does not throw from speculative setup", async () => {
+test("blocked session storage rejects the connect, not speculative setup", async () => {
   const app = await setup();
   app.window.sessionStorage.getItem = () => {
     throw new Error("storage blocked");
   };
+  // The warmed transport carries no token, so it never reads session storage.
   app.flush();
-  assert.equal(app.sockets.length, 0);
-  await assert.rejects(app.connect(), /storage blocked/);
+  assert.equal(app.sockets.length, 1);
+  await assert.rejects(app.connect(), new Error("storage blocked"));
+  assert.equal(app.sockets[0].namespaceConnects, 0);
 });
 
 test("a caller selecting another transport gets its requested configuration", async () => {
