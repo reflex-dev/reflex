@@ -63,6 +63,7 @@ from reflex_workflow import (  # noqa: E402
     every,
     fan_out,
     model,
+    otel,
     run_workflows,
     step,
     wait_for,
@@ -1806,6 +1807,53 @@ async def test_one_delivery_reaches_waiting_and_unstarted_runs_alike(session_fac
     assert held.pending_event["step"] == "decide"
 
 
+async def test_a_wait_whose_event_is_already_held_is_traced_as_running_it(
+    session_factory,
+):
+    answered, unanswered = uuid.uuid4().hex, uuid.uuid4().hex
+    await RaceReview(key=answered).start(RaceReview.submit())
+    await RaceReview(key=unanswered).start(RaceReview.submit())
+    # Held: the event arrives before the step that arms its wait has run.
+    assert (
+        await RaceReview.by(RaceReview.key == answered).deliver(
+            RaceReview.decide("approve")
+        )
+        == 1
+    )
+
+    with tracing() as (exporter, _):
+        await arm_wait(answered)
+        await arm_wait(unanswered)
+
+    spans = {
+        span.attributes[otel.ATTR_NEXT_KIND]: span.attributes
+        for span in exporter.get_finished_spans()
+        if span.attributes is not None
+    }
+    transition = {
+        k: v
+        for k, v in spans["step"].items()
+        if ".next." in k or k.endswith(".wait.step")
+    }
+    # The row is due now, and its claim runs the step the event carries.
+    assert transition == {
+        otel.ATTR_NEXT_KIND: "step",
+        otel.ATTR_NEXT_STEP: "decide",
+        otel.ATTR_WAIT_STEP: "decide",
+    }
+    row = await RaceReview.by(RaceReview.key == answered).get()
+    assert row is not None
+    assert row.wake_at is not None
+    assert row.wake_at <= datetime.datetime.now(datetime.UTC)
+    assert await step_row(RaceReview, await pk_of(RaceReview, answered)) == "ok"
+    row = await RaceReview.by(RaceReview.key == answered).get()
+    assert row is not None
+    assert row.status == "decided:approve:manager"
+    # With nothing held, the wait is a wait, timing out into its timeout step.
+    assert spans["wait"][otel.ATTR_NEXT_STEP] == "expire"
+    assert spans["wait"][otel.ATTR_NEXT_DELAY] == pytest.approx(60)
+
+
 async def test_an_event_no_wait_takes_is_discarded_when_the_run_moves_on(
     session_factory,
 ):
@@ -2004,7 +2052,6 @@ async def test_a_schedule_that_cannot_say_when_stops_the_run(session_factory):
     assert span.attributes["reflex.workflow.outcome"] == "failed"
     assert span.attributes["error.type"] == "RuntimeError"
     assert span.attributes["reflex.workflow.next.kind"] == "stop"
-    assert span.attributes["reflex.workflow.finished"] is True
     assert [event.name for event in span.events] == ["exception"]
     # The attempt's history says why, as the row does.
     async with sessions()() as session:
@@ -2872,9 +2919,7 @@ async def test_an_attempt_whose_commit_was_refused_is_not_recorded(session_facto
     (span,) = exporter.get_finished_spans()
     assert span.attributes is not None
     assert span.attributes["reflex.workflow.outcome"] == "fenced"
-    assert [
-        k for k in span.attributes if ".next." in k or k.endswith(".finished")
-    ] == []
+    assert [k for k in span.attributes if ".next." in k] == []
 
 
 async def test_history_is_only_written_when_a_table_is_mapped(
@@ -3442,11 +3487,10 @@ async def test_a_commit_that_cannot_land_counts_as_the_attempt_failing(
             span.attributes["reflex.workflow.attempt"],
             span.attributes["reflex.workflow.next.kind"],
             span.attributes.get("reflex.workflow.next.delay"),
-            span.attributes["reflex.workflow.finished"],
         )
         for span in exporter.get_finished_spans()
         if span.name == "wf_test_cramped.work" and span.attributes is not None
-    ) == [(1, "retry", 0.05, False), (2, "stop", None, True)]
+    ) == [(1, "retry", 0.05), (2, "stop", None)]
     row = await Cramped.by(Cramped.key == key).get()
     assert row is not None
     # Counted, so the step's own retry limit applies to it: without that the row
@@ -5203,7 +5247,6 @@ def tracing():
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
         InMemorySpanExporter,
     )
-    from reflex_workflow import otel
 
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
@@ -5218,7 +5261,6 @@ def tracing():
 async def test_steps_are_traced_as_linked_root_spans(session_factory):
     from opentelemetry import trace
     from opentelemetry.trace import SpanKind, StatusCode
-    from reflex_workflow import otel
 
     def span_ids(context):
         return context.trace_id, context.span_id
@@ -5250,9 +5292,7 @@ async def test_steps_are_traced_as_linked_root_spans(session_factory):
     # Each span says what the attempt scheduled next.
     assert first[0].attributes[otel.ATTR_NEXT_KIND] == "step"
     assert first[0].attributes[otel.ATTR_NEXT_STEP] == "second"
-    assert first[0].attributes[otel.ATTR_FINISHED] is False
     assert second[0].attributes[otel.ATTR_NEXT_KIND] == "stop"
-    assert second[0].attributes[otel.ATTR_FINISHED] is True
     # The traceparent travels in next_args and never reaches the step.
     row = await Chain.by(Chain.key == chain_key).get()
     assert row is not None
@@ -5275,10 +5315,9 @@ async def test_steps_are_traced_as_linked_root_spans(session_factory):
         (
             s.attributes[otel.ATTR_NEXT_KIND],
             s.attributes.get(otel.ATTR_NEXT_DELAY),
-            s.attributes[otel.ATTR_RETRIES],
         )
         for s in attempts
-    ] == [("retry", 0.2, 2), ("retry", 0.4, 2), ("stop", None, 2)]
+    ] == [("retry", 0.2), ("retry", 0.4), ("stop", None)]
     # A retry links to the attempt that failed, not back to the handler.
     assert linked_to(attempts[1]) == [span_ids(attempts[0].get_span_context())]
     assert linked_to(attempts[2]) == [span_ids(attempts[1].get_span_context())]

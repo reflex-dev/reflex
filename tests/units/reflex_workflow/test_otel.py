@@ -115,7 +115,7 @@ def test_disabled_trace_points_change_nothing():
         assert span is None
         otel.record_failure(ValueError("x"))
         otel.record_outcome("failed")
-        otel.record_transition("failed", None, _columns(), None, None, "s")
+        otel.record_transition("failed", None, _columns(), None, False, None)
     assert trace.get_current_span().get_span_context().is_valid is False
 
 
@@ -199,129 +199,157 @@ def test_failed_attempt_records_the_error(exporter: InMemorySpanExporter, outcom
 
 
 @pytest.mark.parametrize(
-    ("outcome", "scheduled", "values", "started", "expected"),
+    ("outcome", "scheduled", "values", "started", "holding", "expected"),
     [
         pytest.param(
             "ok",
-            Scheduled(REVIEW, datetime.timedelta()),
+            Scheduled("step", REVIEW, datetime.timedelta()),
             _columns(next_step="review"),
             None,
+            False,
             {
                 otel.ATTR_NEXT_KIND: "step",
                 otel.ATTR_NEXT_STEP: "review",
-                otel.ATTR_FINISHED: False,
             },
             id="step",
         ),
         pytest.param(
             "ok",
-            Scheduled(REVIEW, datetime.timedelta(minutes=5)),
+            Scheduled("wake", REVIEW, datetime.timedelta(minutes=5)),
             _columns(next_step="review"),
             None,
+            False,
             {
                 otel.ATTR_NEXT_KIND: "wake",
                 otel.ATTR_NEXT_STEP: "review",
                 otel.ATTR_NEXT_DELAY: 300.0,
-                otel.ATTR_FINISHED: False,
             },
             id="wake",
         ),
         pytest.param(
             "ok",
-            Scheduled(None, None, "approve"),
+            Scheduled("wait", None, None, "approve"),
             _columns(waiting_for="approve"),
             None,
+            False,
             {
                 otel.ATTR_NEXT_KIND: "wait",
                 otel.ATTR_WAIT_STEP: "approve",
-                otel.ATTR_FINISHED: False,
             },
             id="wait",
         ),
         pytest.param(
             "ok",
-            Scheduled(REVIEW, datetime.timedelta(days=1), "approve"),
+            Scheduled("wait", REVIEW, datetime.timedelta(days=1), "approve"),
             _columns(next_step="review", waiting_for="approve"),
             None,
+            False,
             {
                 otel.ATTR_NEXT_KIND: "wait",
                 otel.ATTR_WAIT_STEP: "approve",
                 otel.ATTR_NEXT_STEP: "review",
                 otel.ATTR_NEXT_DELAY: 86400.0,
-                otel.ATTR_FINISHED: False,
             },
             id="wait-with-timeout",
         ),
         pytest.param(
             "ok",
-            Scheduled(REVIEW, None, None, datetime.timedelta(hours=1)),
+            Scheduled("repeat", REVIEW, None, None, datetime.timedelta(hours=1)),
             _columns(next_step="review"),
             None,
+            False,
             {
                 otel.ATTR_NEXT_KIND: "repeat",
                 otel.ATTR_NEXT_STEP: "review",
                 otel.ATTR_SCHEDULE_KIND: "interval",
                 otel.ATTR_NEXT_DELAY: 3600.0,
-                otel.ATTR_FINISHED: False,
             },
             id="repeat-interval",
         ),
         pytest.param(
             "ok",
-            Scheduled(REVIEW, None, None, Cron("0 9 * * MON-FRI")),
+            Scheduled("repeat", REVIEW, None, None, Cron("0 9 * * MON-FRI")),
             _columns(next_step="review", wake_at=WAKE_AT),
             None,
+            False,
             {
                 otel.ATTR_NEXT_KIND: "repeat",
                 otel.ATTR_NEXT_STEP: "review",
                 otel.ATTR_SCHEDULE_KIND: "cron",
                 otel.ATTR_SCHEDULE_EXPRESSION: "0 9 * * MON-FRI",
                 otel.ATTR_NEXT_AT: "2026-12-07T17:00:00+00:00",
-                otel.ATTR_FINISHED: False,
             },
             id="repeat-cron",
         ),
         pytest.param(
             "ok",
-            Scheduled(REVIEW, None, None, lambda now: WAKE_AT),
+            Scheduled("repeat", REVIEW, None, None, lambda now: WAKE_AT),
             _columns(next_step="review", wake_at=WAKE_AT),
             None,
+            False,
             {
                 otel.ATTR_NEXT_KIND: "repeat",
                 otel.ATTR_NEXT_STEP: "review",
                 otel.ATTR_SCHEDULE_KIND: "custom",
                 otel.ATTR_NEXT_AT: "2026-12-07T17:00:00+00:00",
-                otel.ATTR_FINISHED: False,
             },
             id="repeat-custom",
         ),
         pytest.param(
             "ok",
-            Scheduled(REVIEW, None, None, None, ()),
+            Scheduled("fan_out", REVIEW, None, None, None, ()),
             _columns(next_step="review"),
             0,
+            False,
             {
                 otel.ATTR_NEXT_KIND: "fan_out",
                 otel.ATTR_NEXT_STEP: "review",
                 otel.ATTR_CHILDREN: 0,
-                otel.ATTR_FINISHED: False,
             },
             id="fan-out",
         ),
         pytest.param(
             "ok",
-            Scheduled(None, None),
+            Scheduled("wait", None, None, "approve"),
+            _columns(waiting_for="approve"),
+            None,
+            True,
+            {
+                otel.ATTR_NEXT_KIND: "step",
+                otel.ATTR_NEXT_STEP: "approve",
+                otel.ATTR_WAIT_STEP: "approve",
+            },
+            id="wait-already-answered",
+        ),
+        pytest.param(
+            "ok",
+            Scheduled("wait", REVIEW, datetime.timedelta(days=1), "approve"),
+            _columns(next_step="review", waiting_for="approve"),
+            None,
+            True,
+            {
+                otel.ATTR_NEXT_KIND: "step",
+                otel.ATTR_NEXT_STEP: "approve",
+                otel.ATTR_WAIT_STEP: "approve",
+            },
+            id="wait-with-timeout-already-answered",
+        ),
+        pytest.param(
+            "ok",
+            Scheduled("stop", None, None),
             _columns(),
             None,
-            {otel.ATTR_NEXT_KIND: "stop", otel.ATTR_FINISHED: True},
+            False,
+            {otel.ATTR_NEXT_KIND: "stop"},
             id="stop",
         ),
         pytest.param(
             "failed",
-            Scheduled(REVIEW, None, None, Cron("0 9 * * MON-FRI")),
+            Scheduled("repeat", REVIEW, None, None, Cron("0 9 * * MON-FRI")),
             _columns(),
             None,
-            {otel.ATTR_NEXT_KIND: "stop", otel.ATTR_FINISHED: True},
+            False,
+            {otel.ATTR_NEXT_KIND: "stop"},
             id="schedule-refused",
         ),
     ],
@@ -332,10 +360,11 @@ def test_landed_attempt_records_its_transition(
     scheduled: Scheduled,
     values: dict[str, Any],
     started: int | None,
+    holding: bool,
     expected: dict[str, Any],
 ):
     with otel.step_span("expense", "submit", 1, None, None):
-        otel.record_transition(outcome, scheduled, values, started, None, "submit")
+        otel.record_transition(outcome, scheduled, values, started, holding, None)
     (span,) = exporter.get_finished_spans()
     assert span.attributes == {
         otel.ATTR_TABLE: "expense",
@@ -355,10 +384,9 @@ def test_landed_attempt_records_its_transition(
                 otel.ATTR_NEXT_KIND: "retry",
                 otel.ATTR_NEXT_STEP: "_noop",
                 otel.ATTR_NEXT_DELAY: 4.0,
-                otel.ATTR_FINISHED: False,
             },
         ),
-        ("failed", 4, {otel.ATTR_NEXT_KIND: "stop", otel.ATTR_FINISHED: True}),
+        ("failed", 4, {otel.ATTR_NEXT_KIND: "stop"}),
     ],
 )
 def test_failed_attempt_records_its_retry_or_stop(
@@ -374,14 +402,13 @@ def test_failed_attempt_records_its_retry_or_stop(
             None,
             _columns(next_step=next_step, attempts=attempts),
             None,
+            False,
             RETRYING,
-            "_noop",
         )
     (span,) = exporter.get_finished_spans()
     assert span.attributes == {
         otel.ATTR_TABLE: "expense",
         otel.ATTR_STEP: "_noop",
         otel.ATTR_ATTEMPT: attempts,
-        otel.ATTR_RETRIES: 3,
         **expected,
     }

@@ -451,16 +451,14 @@ says what the run was left to do next:
 
 | Attribute | Value |
 | --- | --- |
-| `reflex.workflow.next.kind` | `step` (runs now), `wake` (runs after a delay), `wait` (for an event), `repeat` (on a schedule), `fan_out` (waits for children), `retry` or `stop` |
-| `reflex.workflow.next.step` | The step that runs next: the one returned, the timeout step of a wait, the step that joins a fan-out, or the step being retried |
+| `reflex.workflow.next.kind` | `step` (runs now), `wake` (runs after a delay), `wait` (for an event), `repeat` (on a schedule), `fan_out` (waits for children), `retry` or `stop`; a wait whose event is already held is `step`, since the run is due at once and runs the event's step |
+| `reflex.workflow.next.step` | The step that runs next: the one returned, the event's step for a wait that already has its event, the timeout step of a wait, the step that joins a fan-out, or the step being retried |
 | `reflex.workflow.next.delay` | Seconds until it runs: the delay, the wait's timeout, the schedule's interval, or the retry's backoff |
 | `reflex.workflow.next.at` | When a cron or custom schedule runs next, in ISO 8601 and in UTC; a custom schedule's naive time is given as returned, and a value that is not a time as its string |
 | `reflex.workflow.wait.step` | The step a delivered event runs, for a wait |
 | `reflex.workflow.schedule.kind` | `interval`, `cron` or `custom`, for a repeat |
 | `reflex.workflow.schedule.expression` | The cron expression, for a cron schedule |
 | `reflex.workflow.children` | How many children a fan-out started |
-| `reflex.workflow.finished` | Whether the run has nothing left to do |
-| `reflex.workflow.retries` | How many retries the step allows |
 
 A `fenced` attempt has none of these, since what it asked for did not stand. These
 attributes hold only what the code declares: step names, counts, durations and
