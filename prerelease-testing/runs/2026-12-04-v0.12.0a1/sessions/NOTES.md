@@ -265,3 +265,96 @@ the `Network: http://<ip>:3140/` URL.
 - Upgrade: old 0.11 tab gets no cookie after the swap (old JS ignores `session_token`), so anything done in it before the reload
   is lost at the reload; legacy `sessionStorage.token` key is left behind by the 0.12 frontend.
 - Proxy rewriting Host -> socket handshake 403 (pre-existing origin check, 0.11 too).
+
+## VERIFICATION (independent)
+Independent verifier, 2026-12-04 ~23:10-23:25Z. Own work dir `$SB/apps/verify_sessions/` (fresh copies of `apps/sessapp`,
+`apps/sessapp_copy`; `prev/` copies for 0.11.0, none of the reporter's processes or `.web` dirs reused). Ports FE 3900-3910 /
+BE 8900-8908 only. Every server started with `$SB/bin/srv_start.sh` and stopped with `$SB/bin/srv_stop.sh <pgid>`; all ports
+free at the end; `.web/` deleted. Evidence in `verify/` (this directory). `verify/sessapp_verifier.py` = `apps/sessapp` plus a
+venv guard, `/api/variants?how=` (other ways of leaving the request) and an `rx.upload` widget (S-4 upload check).
+`W=$SB/apps/verify_sessions`.
+
+### S-1 — NARROWED (genuine, smaller scope, severity low; new-feature)
+```
+$SB/bin/srv_start.sh $SB/envs/new $W/sessapp $W/logs/s1-dev.log http://localhost:3900/ -- run --frontend-port 3900 --backend-port 8900
+B=http://localhost:8900; T=$(curl -s --noproxy '*' -X POST $B/_reflex/session -H 'Content-Type: application/json' -d '{}' | sed 's/.*"client_token":"\([^"]*\)".*/\1/')
+curl -s --noproxy '*' "$B/api/poke_raw?token=$T"                      # 403 {"detail":"The session does not authorize this client token."}
+curl -s --noproxy '*' -X POST "$B/api/webhook?token=$T"; sleep 2
+curl -s --noproxy '*' "$B/api/result?key=${T:0:8}-default"             # {"ok":true,"count":0}
+for how in create_task to_thread thread_ctxcopy executor thread call_soon_threadsafe_from_thread; do curl -s --noproxy '*' "$B/api/variants?token=$T&how=$how"; done
+```
+Reproduced exactly (`verify/s1-curl.txt`). Scope is narrower than "once the request context is lost": `asyncio.create_task`,
+`asyncio.to_thread` and a thread that runs under `contextvars.copy_context()` all keep the request's session and raise
+`SessionAuthorizationError`. Only code that runs in a FRESH contextvars scope runs as SYSTEM: a plain `threading.Thread`,
+`loop.run_in_executor`, or `loop.call_soon_threadsafe` called from another thread, each scheduling `app.modify_state` onto the
+loop. Cause confirmed: `App.modify_state` -> `set_contexts()` -> `_set_contexts_internal` (reflex/app.py:1218-1242) installs
+`EventProcessor._root_context`, built with `session_token=SessionToken.SYSTEM`
+(packages/reflex-base/src/reflex_base/event/processor/event_processor.py:365). The fork at app.py:2452 then inherits SYSTEM.
+The guide says only "Lifespan tasks run with SessionToken.SYSTEM". Its Upgrading bullet says a webhook/broadcast calling
+`app.modify_state` raises, and session.py:247 says trusted work "may explicitly use SessionToken.SYSTEM". So the implicit SYSTEM
+fallback for context-less code is undocumented and fails open. Baseline 0.11.0 (`$SB/envs/prev`, same app):
+`/_reflex/session` 404, and poke_raw/webhook/create_task/thread/executor all succeed (no enforcement), so this is no
+regression in safety. Severity is low, not medium. To exploit it, an attacker needs a victim's client token, which is no longer in
+any URL (#8089). The app also needs an endpoint that takes a token from the request and moves the work to a context-less
+thread. A webhook from a trusted sender that runs on a thread does what 0.11 did. Maintainers must decide which fix they want.
+Either document that code running outside any request or event (lifespan tasks, plain threads, executors) runs as SYSTEM, or
+give context-less callers an anonymous root session and set SYSTEM only in lifespan tasks. The guide's Upgrading bullet is wrong
+for thread hops in either case.
+
+### S-2 — CONFIRMED (low, new-feature)
+```
+cd $W/sessapp_copy && REFLEX_TELEMETRY_ENABLED=false REFLEX_SECRET_KEY=short-key-31-bytes-xxxxxxxxxxxx timeout -k 5 180 setsid \
+  $SB/envs/new/bin/reflex run --env prod --frontend-port 3910 --backend-port 3910; echo exit=$?
+```
+Exit 1 after a 26-line Python traceback (click -> reflex/reflex.py:911 run -> :713 `_run` -> reflex_base/session.py:109
+`ensure_secret_key` -> `ValueError: REFLEX_SECRET_KEY keys must each be at least 32 bytes`), `verify/s2-short.log`. The key is
+31 bytes (`printf ... | wc -c`). The same `_run` reports its other config errors (e.g. prod with different ports, reflex.py ~700)
+with a console error and `SystemExit(1)`, so the traceback breaks the CLI's own convention. Cosmetic: the run does stop, with the
+right message. 0.11.0 has no REFLEX_SECRET_KEY.
+
+### S-3 — NARROWED (genuine, needs differing signing keys; severity low; regression yes, documented)
+```
+# prod, different (generated) keys
+(cd $W/sessapp_orig && REFLEX_API_URL=http://localhost:3902 GRANIAN_WORKERS=1 $SB/bin/srv_start.sh $SB/envs/new $W/sessapp_orig $W/logs/s3a-new.log http://localhost:3902/ -- run --env prod --frontend-port 3902 --backend-port 3902 &)
+(cd $W/sessapp_copy && REFLEX_API_URL=http://localhost:3904 GRANIAN_WORKERS=1 $SB/bin/srv_start.sh $SB/envs/new $W/sessapp_copy $W/logs/s3b-new.log http://localhost:3904/ -- run --env prod --frontend-port 3904 --backend-port 3904 &)
+cd $W/drivers && $SB/envs/driver/bin/python d7_two_apps.py http://localhost:3902/ http://localhost:3904/
+# then the same two starts with REFLEX_SECRET_KEY=qa-<64 hex> (one shared key); then both with $SB/envs/prev (copies in $W/prev/);
+# then dev: FE 3906/BE 8906 and FE 3908/BE 8908, no key
+```
+- 0.12.0a1 prod, generated keys: rounds 0/1/2 `app1 count=0 (want 3)  app2 count=0 (want 5)`, one cookie
+  `__Host-reflex_session_4327e90fea3a`, 8 session POSTs. Each server logs `Unrecognized session signing key ...` once. The only
+  console errors are two 404s (favicon). Reproduced (`verify/s3-new-prod.txt`).
+- 0.12.0a1 dev, two copies, no key: same result (`verify/s3-new-dev.txt`). So dev is affected too.
+- 0.12.0a1 prod, ONE shared `REFLEX_SECRET_KEY` on both copies: 3/5 kept in every round, one POST per app
+  (`verify/s3-new-prod-sharedkey.txt`). The collision only breaks state when the copies sign with different keys. That is the
+  default without REFLEX_SECRET_KEY: each `reflex run` generates its own key.
+- 0.11.0 prod: 3/5 kept every round, no cookies (`verify/s3-prev-prod.txt`). Regression confirmed.
+The guide (Origins, cookies, and embedding) states "Apps on the same host must have different app_name values, because cookies
+are not scoped by port". So the behavior is documented. What can be fixed is the silence (no console hint) and the cookie name,
+which depends only on app_name (reflex_base/session.py:295). It could also mix in the api_url origin. This only affects local
+development or ad-hoc deployments without a shared key, so severity is low.
+
+### S-4 — CONFIRMED, and broader than reported (medium; regression yes, documented)
+```
+$SB/bin/srv_start.sh $SB/envs/new $W/sessapp $W/logs/s1-dev.log http://localhost:3900/ -- run --frontend-port 3900 --backend-port 8900
+IP=$(hostname -I | awk '{print $1}')   # 192.0.2.2
+cd $W/drivers && NO_PROXY=localhost,127.0.0.1,$IP no_proxy=localhost,127.0.0.1,$IP $SB/envs/driver/bin/python d11_lan.py http://$IP:3900/
+NO_PROXY=... $SB/envs/driver/bin/python v_lan_upload.py http://$IP:3900/ $W/out/up.txt $W/out/s4_lan_upload_new.png   # upload widget build
+# repeated with REFLEX_API_URL=http://$IP:8900 (workaround) and with $SB/envs/prev (0.11.0)
+```
+- 0.12.0a1 default api_url: `after reload: 0 token same: False`, POST `http://192.0.2.2:8900/_reflex/session` 200 with
+  `__Host-...; SameSite=None; Secure; Partitioned`, CDP `InvalidPrefix`, `cookies: []`. The console shows only the
+  "Disconnect websocket" log, and the server prints no warning (`verify/s4-new-dev-default.txt`).
+- NEW: every upload from that tab fails: `POST http://192.0.2.2:8900/_upload 403`, toast "Upload failed. The server rejected
+  the upload (403): The session does not authorize this client token." (`verify/s4_lan_upload_new.png`,
+  `verify/s4-new-dev-lan-upload.txt`). The same build on `http://localhost:3900/` uploads fine (200, `up.txt:13`).
+- Workaround `REFLEX_API_URL=http://192.0.2.2:8900`: `reflex_session_...; HttpOnly; SameSite=Lax`, state kept across reload, upload
+  200; server warns `Session cookies use insecure SameSite=Lax ...` (`verify/s4-new-dev-apiurl*.txt`).
+- 0.11.0: `after reload: 2 token same: True`, upload 200 (`verify/s4-prev-dev-*.txt`).
+Correction: `reflex run` prints the vite `Network: http://<ip>:<port>/` line only at `--loglevel debug` (as `Debug:`), not by
+default. The dev frontend still binds every interface. Root cause: the frontend replaces a loopback api_url host with the page
+host (packages/reflex-frontend/src/utils/state.js:78 `SAME_DOMAIN_HOSTNAMES`, :214 `getBackendURL`). `_trusted_origin`
+deliberately trusts that same-host dev page (reflex/session_middleware.py:235-262), but `_secure_cookie(api_url)`
+(session_middleware.py:68, used at :136) decides Secure/`__Host-` once, from the configured api_url, so the exchange returns 200
+with a cookie the browser must reject on `http://<LAN IP>`. The guide documents the workaround. In dev, the backend could choose
+the cookie attributes per request host. The frontend could warn when `!window.isSecureContext` and the cookie exchange succeeds.

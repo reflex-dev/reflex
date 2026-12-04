@@ -221,3 +221,44 @@ bash $W/up/bin/build_base_venvs.sh lorem-stream:lorem-stream && bash $W/up/bin/s
 # installs
 SPECS="uv311:uv:3.11:db uv314:uv:3.14:db pip311:pip:3.11:db pip314:pip:3.14:db" bash $W/inst/bin/n001.sh && bash $W/inst/bin/dbcli.sh uv311 uv314 pip311 pip314
 ```
+
+## #8018 on the pip-resolved graph (sonner 0.10.0): toast.dismiss id injection still live
+App `q/toastapp` (handler `dismiss_user` returns `rx.toast.dismiss(self.tid)`, `tid` typed by the user), driver
+`q/drive_toast.py`, job `q/toast_job.sh` (dev 3488/8488, venvs upgrade-prevgraph / upgrade-pipgraph / upgrade-alphagraph).
+Payload typed into the input: `x' + (window.__qa_pwned = 1) + '` (a statement-style payload `x');...;('` did not run on
+any version; the expression form does).
+| venv | sonner | injected script ran | plain id `qa-t1` dismisses |
+|---|---|---|---|
+| 0.11.0 | 0.10.0 | **yes** | yes |
+| 0.12.0a1 pip graph (`pip install reflex==0.12.0a1` / `pip install -U` from 0.11) | 0.10.0 | **yes** | yes |
+| 0.12.0a1 all-alpha | 0.10.1a1 | no | yes |
+So the security fix the train ships (#8018) does not reach a pip user of reflex 0.12, because reflex floors sonner at
+`>=0.10.0`. -> part of the PKG-05 ISSUE.
+
+## reflex-local-auth demo (third-party, dev) on 0.12.0a1
+`LA_MODES=dev ML_MODES= bash $W/tp/bin/seq_tp.sh upgrade-tp new`: 38 checks, 2 failed = the known `_validate_fields`
+pair; 0 differing checks vs `tp/expected/local_auth-dev.json` (a5), 0 console err/warn, 0 tracebacks; 1 failed request =
+the benign dev-only vite `/app/routes/_index.jsx?import` ERR_ABORTED on logout. PASS.
+
+## lorem-stream re-run (patched driver): base 18/0/0, up 18/0/0, cold 18/0/0, 0 unexpected console. No code change needed.
+
+## @rx.dynamic (#8079): `q/dynamic_probe.py`
+0.12.0a1: `@rx.dynamic has been deprecated. It will be completely removed in 1.0. (apps/upgrade/q/dynamic_probe.py:15)` at
+definition; names no replacement and no deprecation version (guide cluster already noted). 0.11.0: no warning.
+
+### github-stats (rx.LocalStorage, recharts, bg task, widget page) — pip -U path (23:18-23:19), `$W/master/gh.sh`
+- base 14/0/2, up(persist) 12/0/2, prod 13/0/1, cold 14/0/2 = the a5 record; anomalies pre-existing (widget dark
+  appearance, React "value prop without onChange"). LocalStorage users/stats restored across the in-place upgrade.
+  Works after the in-place upgrade only because pip -U leaves httpx 0.29.0 installed (see #7970 section: a fresh 0.12
+  venv dies with `ModuleNotFoundError: No module named 'httpx'`, reproduced again in `q/gh_writes_job.sh`).
+- server log: 0.11.0 base logged `Warning: Attempting to send delta to disconnected client` x70, 0.12.0a1 x1 (#7921).
+  ws frames per drive 681 (0.11.0) vs 412 (0.12.0a1).
+- First-load storage probe: `setItem ...user_stats_json_rx_state_` written 434 times with the same value in 8 s on
+  0.12.0a1; `q/gh_writes_job.sh` shows 441 on 0.11.0 too -> pre-existing (app/bg-task pattern), not a regression.
+
+## Cleanup (23:22)
+- Hygiene slip: the 0.12.0a1 backend-only server of the hotreload job (`reflex run --backend-only --backend-port 8476`,
+  pgid 27012) survived its job's kill (the pid file held setsid's pid, not the group) and stayed up 23:05-23:21 on my own
+  port 8476; killed by process group at 23:21. It served nothing else (no job used 8476).
+- All ports 3460-3519 / 8460-8519 free afterwards; Redis 8519 stopped; queue runner stopped; every `.web` and
+  `node_modules` under `$W` deleted.

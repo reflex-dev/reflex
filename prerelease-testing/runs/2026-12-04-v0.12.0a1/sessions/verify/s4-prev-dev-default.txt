@@ -1,0 +1,6 @@
+count: 2
+after reload: 2 token same: True
+ws: ['ws://192.0.2.2:8900/_event/?token=4827bea4-d33f-4f9d-f191-b945890e125d&EIO=4&transport=websocket', 'ws://192.0.2.2:8900/_event/?token=4827bea4-d33f-4f9d-f191-b945890e125d&EIO=4&transport=websocket']
+blocked cookies (CDP): []
+cookies: []
+console: ['[log] Disconnect websocket on page navigation']

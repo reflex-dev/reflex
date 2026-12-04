@@ -1,0 +1,13 @@
+### la dev 23:14:32
+migrate la_dev rc=0
+started pid=3465 (pgid) venv=upgrade-tp app=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/apps/upgrade/tp/run/new/la_dev fp=3463 bp=8463 log=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/apps/upgrade/tp/logs/la-new-dev.log
+UP after 4s (http://localhost:3463/)
+PASS new tab after session expiry -> /login :: http://localhost:3463/login
+SUMMARY checks=38 failed=2 console_err/warn=0 pageerrors=0 failedreq=1 badresp=0
+  ANOMALY failed_requests: {"where": "logout", "page": "main", "url": "http://localhost:3463/app/routes/_index.jsx?import", "failure": "net::ERR_ABORTED"}
+stopped 3465
+--- cmp expected vs new local_auth dev: checks A=38 B=38 failing A=2 B=2 differing=0 
+base /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/apps/upgrade/tp/expected/local_auth-dev.json: 0 distinct anomalies
+== /tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/apps/upgrade/tp/out/local_auth/new-dev-report.json: 0 distinct; only-in-base=0 only-in-this=0
+la-new-dev.log: tracebacks=0 TypeError=0
+### tp done 23:15:17
