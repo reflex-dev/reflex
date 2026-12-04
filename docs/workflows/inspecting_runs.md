@@ -120,7 +120,7 @@ A span carries these attributes:
 | `reflex.workflow.next.kind` | What the attempt left the run to do next: `step` (runs now), `wake` (runs after a delay), `wait` (for an event), `repeat` (on a schedule), `fan_out` (waits for children), `retry`, or `stop`. A wait whose event was already held is `step`, since the run is due at once and runs the event's step. |
 | `reflex.workflow.next.step` | The step that runs next: the one returned, the event's step for a wait that already has its event, the timeout step of a wait, the step that joins a fan-out, or the step being retried. |
 | `reflex.workflow.next.delay` | Seconds until it runs: the delay, the wait's timeout, the schedule's interval, or the retry's backoff. |
-| `reflex.workflow.next.at` | When a cron or custom schedule runs next, in ISO 8601 and in UTC. |
+| `reflex.workflow.next.at` | When a cron or custom schedule runs next, in ISO 8601 and in UTC. A naive time from a custom schedule is given as returned, without a timezone, and a value that is not a time as its string. |
 | `reflex.workflow.wait.step` | The step a delivered event runs, for a wait. |
 | `reflex.workflow.schedule.kind` | `interval`, `cron`, or `custom`, for a repeat. |
 | `reflex.workflow.schedule.expression` | The cron expression, for a cron schedule. |
