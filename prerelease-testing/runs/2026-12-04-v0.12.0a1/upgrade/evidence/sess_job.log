@@ -1,0 +1,73 @@
+### redis 23:05:49
+started reflex pid=27087 (23:05:49) log=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/apps/upgrade/q/logs/sess-redis-base.server.log
+UP after 6s (frontend 200, backend /ping 200)
+redis keys before upgrade: 0
+base: {'count': '3', 'items': 'i1,i2,i3', 'note': 'base-note', 'tok': '24b4d611-b168-4bab-b9c4-9af72e584f5c', 'ss': '{"token":"24b4d611-b168-4bab-b9c4-9af72e584f5c"}'}
+SHUTDOWN: main pid 27087 exited after SIGTERM in ~2s
+SHUTDOWN: all ports free after SIGTERM of main pid
+started reflex pid=27497 (23:06:06) log=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/apps/upgrade/q/logs/sess-redis-up.server.log
+UP after 6s (frontend 200, backend /ping 200)
+stale_tab_after_upgrade: {'count': '0', 'items': '', 'note': '', 'tok': '6a5f9e7c8f74863547063c47b62ab01f.6df80b3cdbb77c36f935220079d90a67', 'ss': '{"token":"6a5f9e7c8f74863547063c47b62ab01f.6df80b3cdbb77c36f935220079d90a67"}'}
+stale_tab_after_click: {'count': '1', 'items': 'i1', 'note': '', 'tok': '6a5f9e7c8f74863547063c47b62ab01f.6df80b3cdbb77c36f935220079d90a67', 'ss': '{"token":"6a5f9e7c8f74863547063c47b62ab01f.6df80b3cdbb77c36f935220079d90a67"}'}
+reload: {'count': '0', 'items': '', 'note': '', 'tok': 'fa6162da22ec8488295e3a2e78805943.248f05ec510084d2669f734bd431590f', 'ss': '{"token":"6a5f9e7c8f74863547063c47b62ab01f.6df80b3cdbb77c36f935220079d90a67","react-router-scroll-positions":"{\\"kdt31bm1g5s\\":0}","reflex:ws://localhost:3480/_event:token":"fa6162da22ec8488295e3a2e78805943.248f05ec510084d2669f734bd431590f"}'}
+reload_after_click: {'count': '1', 'items': 'i1', 'note': '', 'tok': 'fa6162da22ec8488295e3a2e78805943.248f05ec510084d2669f734bd431590f', 'ss': '{"token":"6a5f9e7c8f74863547063c47b62ab01f.6df80b3cdbb77c36f935220079d90a67","react-router-scroll-positions":"{\\"kdt31bm1g5s\\":0}","reflex:ws://localhost:3480/_event:token":"fa6162da22ec8488295e3a2e78805943.248f05ec510084d2669f734bd431590f"}'}
+new_tab: {'count': '0', 'items': '', 'note': '', 'tok': '86dced46a0cd1dd6ec0f2ba9bd027213.3a30ab43609d4586a13aec1f7b56157a', 'ss': '{"reflex:ws://localhost:3480/_event:token":"86dced46a0cd1dd6ec0f2ba9bd027213.3a30ab43609d4586a13aec1f7b56157a"}'}
+== sess-redis: console=12 pageerrors=0 failed=0
+   23:05:56 error: Failed to load resource: the server responded with a status of 404 (Not Found)
+   23:06:06 error: WebSocket connection to 'ws://localhost:3480/_event/?token=24b4d611-b168-4bab-b9c4-9af72e584f5c&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+   23:06:06 error: WebSocket connection to 'ws://localhost:3480/_event/?token=24b4d611-b168-4bab-b9c4-9af72e584f5c&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+   23:06:06 error: WebSocket connection to 'ws://localhost:3480/_event/?token=24b4d611-b168-4bab-b9c4-9af72e584f5c&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+   23:06:06 error: WebSocket connection to 'ws://localhost:3480/_event/?token=24b4d611-b168-4bab-b9c4-9af72e584f5c&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+   23:06:06 error: WebSocket connection to 'ws://localhost:3480/_event/?token=24b4d611-b168-4bab-b9c4-9af72e584f5c&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+   23:06:06 error: WebSocket connection to 'ws://localhost:3480/_event/?token=24b4d611-b168-4bab-b9c4-9af72e584f5c&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+   23:06:06 error: WebSocket connection to 'ws://localhost:3480/_event/?token=24b4d611-b168-4bab-b9c4-9af72e584f5c&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+   23:06:24 error: WebSocket connection to 'ws://localhost:3480/_event/?token=24b4d611-b168-4bab-b9c4-9af72e584f5c&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+   23:06:24 error: WebSocket connection to 'ws://localhost:3480/_event/?token=24b4d611-b168-4bab-b9c4-9af72e584f5c&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+   23:06:24 error: WebSocket connection to 'ws://localhost:3480/_event/?token=24b4d611-b168-4bab-b9c4-9af72e584f5c&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+redis keys after: 8
+SHUTDOWN: main pid 27497 exited after SIGTERM in ~2s
+SHUTDOWN: all ports free after SIGTERM of main pid
+--- redis-base log:
+      1 DeprecationWarning: Implicit Radix Themes enablement has been deprecated in 
+--- redis-up log:
+      1 Warning: REFLEX_SECRET_KEY is not set. Reflex generated a temporary key.
+      1 Warning: Frontend version 0.11.0 for session 1NrRfatSeggazNFwAAAB does not match
+      1 DeprecationWarning: Implicit Radix Themes enablement has been deprecated in 
+### disk 23:06:41
+started reflex pid=27941 (23:06:41) log=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/apps/upgrade/q/logs/sess-disk-base.server.log
+UP after 9s (frontend 200, backend /ping 200)
+base: {'count': '3', 'items': 'i1,i2,i3', 'note': 'base-note', 'tok': '95e78efb-05a1-400d-e22a-fda5df2987fd', 'ss': '{"token":"95e78efb-05a1-400d-e22a-fda5df2987fd"}'}
+SHUTDOWN: main pid 27941 exited after SIGTERM in ~2s
+SHUTDOWN: all ports free after SIGTERM of main pid
+started reflex pid=28524 (23:07:01) log=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/apps/upgrade/q/logs/sess-disk-up.server.log
+UP after 6s (frontend 200, backend /ping 200)
+stale_tab_after_upgrade: {'count': '0', 'items': '', 'note': '', 'tok': '9b57504c77010fb6d0e87562ff8652f7.1988ca808fb203a893d6f2b0f6c9c8b2', 'ss': '{"token":"9b57504c77010fb6d0e87562ff8652f7.1988ca808fb203a893d6f2b0f6c9c8b2"}'}
+stale_tab_after_click: {'count': '1', 'items': 'i1', 'note': '', 'tok': '9b57504c77010fb6d0e87562ff8652f7.1988ca808fb203a893d6f2b0f6c9c8b2', 'ss': '{"token":"9b57504c77010fb6d0e87562ff8652f7.1988ca808fb203a893d6f2b0f6c9c8b2"}'}
+reload: {'count': '0', 'items': '', 'note': '', 'tok': '519e1e53ce8425083d8b975a24af47c3.3d45b0e972bde4a46c6f2c9ca6a79a08', 'ss': '{"token":"9b57504c77010fb6d0e87562ff8652f7.1988ca808fb203a893d6f2b0f6c9c8b2","react-router-scroll-positions":"{\\"fi3j2u3h5as\\":0}","reflex:ws://localhost:3480/_event:token":"519e1e53ce8425083d8b975a24af47c3.3d45b0e972bde4a46c6f2c9ca6a79a08"}'}
+reload_after_click: {'count': '1', 'items': 'i1', 'note': '', 'tok': '519e1e53ce8425083d8b975a24af47c3.3d45b0e972bde4a46c6f2c9ca6a79a08', 'ss': '{"token":"9b57504c77010fb6d0e87562ff8652f7.1988ca808fb203a893d6f2b0f6c9c8b2","react-router-scroll-positions":"{\\"fi3j2u3h5as\\":0}","reflex:ws://localhost:3480/_event:token":"519e1e53ce8425083d8b975a24af47c3.3d45b0e972bde4a46c6f2c9ca6a79a08"}'}
+new_tab: {'count': '0', 'items': '', 'note': '', 'tok': 'e7c17127582cd4dc54702be46ca00dcf.3fa5387c19596bf003a9d67535c99472', 'ss': '{"reflex:ws://localhost:3480/_event:token":"e7c17127582cd4dc54702be46ca00dcf.3fa5387c19596bf003a9d67535c99472"}'}
+== sess-disk: console=12 pageerrors=0 failed=0
+   23:06:51 error: Failed to load resource: the server responded with a status of 404 (Not Found)
+   23:07:01 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+   23:07:01 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+   23:07:01 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+   23:07:01 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+   23:07:01 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+   23:07:01 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+   23:07:01 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+   23:07:01 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+   23:07:19 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+   23:07:19 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED
+total 28
+drwxr-xr-x 2 root root 4096 Dec  4 23:07 .
+drwxr-xr-x 7 root root 4096 Dec  4 23:06 ..
+-rw-r--r-- 1 root root 1609 Dec  4 23:07 0085f1706558da3fb02614b5a1cd6f63.pkl
+-rw-r--r-- 1 root root  101 Dec  4 23:07 256b423b253510198a0c22856f3444ce.pkl
+SHUTDOWN: main pid 28524 exited after SIGTERM in ~2s
+SHUTDOWN: all ports free after SIGTERM of main pid
+--- disk-base log:
+      1 DeprecationWarning: Implicit Radix Themes enablement has been deprecated in 
+--- disk-up log:
+      1 Warning: REFLEX_SECRET_KEY is not set. Reflex generated a temporary key.
+      1 Warning: Frontend version 0.11.0 for session Hu1kzhShKCdPo13VAAAB does not match
+      1 DeprecationWarning: Implicit Radix Themes enablement has been deprecated in 

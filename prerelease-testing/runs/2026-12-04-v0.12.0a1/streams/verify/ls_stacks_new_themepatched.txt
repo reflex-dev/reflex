@@ -1,0 +1,12 @@
+exposed: False connected: False
+[
+ "    at /:5:23",
+ "    at /utils/state.js:377:25",
+ "    at Object.getItem (/utils/react-theme.js:14:51) |     at /utils/react-theme.js:101:34",
+ "    at Object.getItem (/utils/react-theme.js:14:51) |     at /utils/react-theme.js:62:40",
+ "    at Object.setItem (/utils/react-theme.js:14:133) |     at /utils/react-theme.js:103:12",
+ "    at Object.setItem (/utils/react-theme.js:14:133) |     at /utils/react-theme.js:66:16",
+ "    at Object.setItem (/utils/react-theme.js:14:133) |     at /utils/react-theme.js:67:16",
+ "    at localstorage (/node_modules/.vite/deps/socket__io-client.js?v=b521b72a:2284:4) |     at /node_modules/.vite/deps/socket__io-client.js?v=b521b72a:2114:20",
+ "    at socket.current.reconnect (/utils/state.js:1657:25) |     at connect (/utils/state.js:1987:24)"
+]

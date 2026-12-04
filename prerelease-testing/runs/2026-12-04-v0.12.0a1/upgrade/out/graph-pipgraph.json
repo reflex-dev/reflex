@@ -1,0 +1,54 @@
+{
+ "tag": "graph-pipgraph",
+ "checks": {
+  "form_a": {
+   "ok": true,
+   "detail": "'{\"email\": \"a@x.io\", \"msg\": \"hello a\"}' dom(name,id)=['email', 'radix-_r_0_']"
+  },
+  "form_b": {
+   "ok": true,
+   "detail": "SKIPPED: form B disabled (QA_GRAPH_TYPED=0)"
+  },
+  "form_c": {
+   "ok": true,
+   "detail": "'{\"email\": \"c@x.io\", \"msg\": \"hello c\"}'"
+  },
+  "toast_show": {
+   "ok": true,
+   "detail": ""
+  },
+  "toast_dismiss": {
+   "ok": true,
+   "detail": "count=0"
+  },
+  "toast_action_style": {
+   "ok": false,
+   "detail": "bg=rgb(23, 23, 23)"
+  },
+  "plotly": {
+   "ok": true,
+   "detail": "title='QA plotly title' points=3"
+  },
+  "data_editor": {
+   "ok": true,
+   "detail": "canvas={'x': 0, 'y': 1016, 'width': 103, 'height': 104}"
+  },
+  "data_editor_edit": {
+   "ok": false,
+   "detail": "edits=0"
+  }
+ },
+ "console": [
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "debug: [vite] connecting...",
+  "debug: [vite] connected.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+ ],
+ "failed": [],
+ "pageerrors": [],
+ "dom_a": [
+  "email",
+  "radix-_r_0_"
+ ],
+ "plotly_version": "3.7.0"
+}

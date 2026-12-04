@@ -1,0 +1,57 @@
+{
+ "env": {
+  "callback_result": "NO CALLBACK RESULT",
+  "console": [
+   "[log] _call_script ReferenceError: env is not defined"
+  ]
+ },
+ "cookies": {
+  "callback_result": "NO CALLBACK RESULT",
+  "console": [
+   "[log] _call_script ReferenceError: Cookies is not defined"
+  ]
+ },
+ "io": {
+  "callback_result": "NO CALLBACK RESULT",
+  "console": [
+   "[log] _call_script ReferenceError: io is not defined"
+  ]
+ },
+ "useeffect": {
+  "callback_result": "NO CALLBACK RESULT",
+  "console": [
+   "[log] _call_script ReferenceError: useEffect is not defined"
+  ]
+ },
+ "event_name": {
+  "callback_result": [
+   "event_name=undefined"
+  ],
+  "console": []
+ },
+ "event_what": {
+  "callback_result": [
+   "event_what=[object PointerEvent]|PointerEvent"
+  ],
+  "console": []
+ },
+ "token": {
+  "callback_result": [
+   "token=string"
+  ],
+  "console": []
+ },
+ "env_nocb": {
+  "callback_result": "NO CALLBACK RESULT",
+  "console": [
+   "[log] _call_script ReferenceError: env is not defined"
+  ]
+ },
+ "cookies_nocb": {
+  "callback_result": "NO CALLBACK RESULT",
+  "console": [
+   "[log] _call_script ReferenceError: Cookies is not defined"
+  ]
+ }
+}
+unhandled: []

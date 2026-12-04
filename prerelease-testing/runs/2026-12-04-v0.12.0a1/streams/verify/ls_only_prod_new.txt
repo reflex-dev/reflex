@@ -1,0 +1,16 @@
+{
+ "body_text": "Application Error\nBuilt with Reflex",
+ "storage_hits": 110,
+ "unhandled": 0,
+ "errors": [
+  "[error] Failed to load resource: the server responded with a status of 404 (Not Found)",
+  "[error] SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.",
+  "[error] SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.",
+  "[error] React Router caught the following error during render SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.",
+  "[error] SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.",
+  "[error] SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.",
+  "[error] React Router caught the following error during render SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.",
+  "[error] SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document."
+ ],
+ "error_count": 160
+}

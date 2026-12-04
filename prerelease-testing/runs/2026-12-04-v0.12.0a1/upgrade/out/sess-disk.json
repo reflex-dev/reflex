@@ -1,0 +1,63 @@
+{
+ "tag": "sess-disk",
+ "obs": {
+  "base": {
+   "count": "3",
+   "items": "i1,i2,i3",
+   "note": "base-note",
+   "tok": "95e78efb-05a1-400d-e22a-fda5df2987fd",
+   "ss": "{\"token\":\"95e78efb-05a1-400d-e22a-fda5df2987fd\"}"
+  },
+  "stale_tab_after_upgrade": {
+   "count": "0",
+   "items": "",
+   "note": "",
+   "tok": "9b57504c77010fb6d0e87562ff8652f7.1988ca808fb203a893d6f2b0f6c9c8b2",
+   "ss": "{\"token\":\"9b57504c77010fb6d0e87562ff8652f7.1988ca808fb203a893d6f2b0f6c9c8b2\"}"
+  },
+  "stale_tab_after_click": {
+   "count": "1",
+   "items": "i1",
+   "note": "",
+   "tok": "9b57504c77010fb6d0e87562ff8652f7.1988ca808fb203a893d6f2b0f6c9c8b2",
+   "ss": "{\"token\":\"9b57504c77010fb6d0e87562ff8652f7.1988ca808fb203a893d6f2b0f6c9c8b2\"}"
+  },
+  "reload": {
+   "count": "0",
+   "items": "",
+   "note": "",
+   "tok": "519e1e53ce8425083d8b975a24af47c3.3d45b0e972bde4a46c6f2c9ca6a79a08",
+   "ss": "{\"token\":\"9b57504c77010fb6d0e87562ff8652f7.1988ca808fb203a893d6f2b0f6c9c8b2\",\"react-router-scroll-positions\":\"{\\\"fi3j2u3h5as\\\":0}\",\"reflex:ws://localhost:3480/_event:token\":\"519e1e53ce8425083d8b975a24af47c3.3d45b0e972bde4a46c6f2c9ca6a79a08\"}"
+  },
+  "reload_after_click": {
+   "count": "1",
+   "items": "i1",
+   "note": "",
+   "tok": "519e1e53ce8425083d8b975a24af47c3.3d45b0e972bde4a46c6f2c9ca6a79a08",
+   "ss": "{\"token\":\"9b57504c77010fb6d0e87562ff8652f7.1988ca808fb203a893d6f2b0f6c9c8b2\",\"react-router-scroll-positions\":\"{\\\"fi3j2u3h5as\\\":0}\",\"reflex:ws://localhost:3480/_event:token\":\"519e1e53ce8425083d8b975a24af47c3.3d45b0e972bde4a46c6f2c9ca6a79a08\"}"
+  },
+  "new_tab": {
+   "count": "0",
+   "items": "",
+   "note": "",
+   "tok": "e7c17127582cd4dc54702be46ca00dcf.3fa5387c19596bf003a9d67535c99472",
+   "ss": "{\"reflex:ws://localhost:3480/_event:token\":\"e7c17127582cd4dc54702be46ca00dcf.3fa5387c19596bf003a9d67535c99472\"}"
+  }
+ },
+ "console": [
+  "23:06:51 error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+  "23:07:01 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "23:07:01 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "23:07:01 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "23:07:01 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "23:07:01 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "23:07:01 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "23:07:01 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "23:07:01 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "23:07:19 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "23:07:19 error: WebSocket connection to 'ws://localhost:3480/_event/?token=95e78efb-05a1-400d-e22a-fda5df2987fd&EIO=4&transport=websocket' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+  "23:07:21 log: Disconnect websocket on page navigation"
+ ],
+ "failed": [],
+ "pageerrors": []
+}

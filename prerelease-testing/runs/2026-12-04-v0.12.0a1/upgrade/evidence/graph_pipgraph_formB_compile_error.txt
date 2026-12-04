@@ -1,0 +1,17 @@
+# cd <copy of q/graphapp> && QA_GRAPH_TYPED=1 reflex compile   (venv upgrade-pipgraph: reflex 0.12.0a1 + radix 0.11.0)
+    raise EventHandlerValueError(msg)
+reflex_base.utils.exceptions.EventHandlerValueError: Form field mismatch for on_submit handler `S.submit_b`.
+
+The handler expects form data matching `FD` with required fields:
+  - "email"
+  - "msg"
+
+Fields missing from the form:
+  - "email"
+  - "msg"
+
+Matching fields present in the form:
+  - "(none)"
+
+Hint: Add controls with matching static `name` values, or make the TypedDict fields optional.
+Happened while evaluating page 'index'
