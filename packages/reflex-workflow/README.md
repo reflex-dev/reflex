@@ -446,13 +446,14 @@ here; `ReflexInstrumentor().instrument()` turns it on, and without it the engine
 nothing from `opentelemetry`.
 
 Each `start`, `run`, `deliver` and `cancel` is a producer span of its own, inside the
-caller's span, named `reflex.workflow.start` and so on. It carries the table and step,
-and what the call returned: `reflex.workflow.started` for a start (false when the run
-already existed), `reflex.workflow.rows` for the runs matched or the events accepted,
-and `reflex.workflow.restart` for a delivery. The `reflex.workflow.operations` counter
-counts the calls by `reflex.workflow.operation`, table, step and `reflex.workflow.result`:
-`started` or `exists`, `matched` or `none`, `accepted` or `refused`. A call that raises
-ends its span with the error and is not counted.
+caller's span, named `reflex.workflow.start` and so on. It carries the table, the step
+it schedules (a cancel has none), and what the call returned: `reflex.workflow.started`
+for a start (false when the run already existed), and `reflex.workflow.rows` for the runs
+a `run` or `cancel` matched or that accepted a delivery. A delivery also carries its
+`restart` argument as `reflex.workflow.restart`. The `reflex.workflow.operations` counter
+counts the calls that complete by `reflex.workflow.operation`, table, step (where there is
+one) and `reflex.workflow.result`: `started` or `exists`, `matched` or `none`, `accepted`
+or `refused`. A call that raises ends its span with the error and is not counted.
 
 ## Running
 

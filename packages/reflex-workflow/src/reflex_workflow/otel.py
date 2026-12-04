@@ -252,10 +252,19 @@ class _NoOperation:
     __slots__ = ()
 
     def __enter__(self) -> _NoOperation:
+        """Enter without opening a span.
+
+        Returns:
+            This operation.
+        """
         return self
 
     def __exit__(self, *exc: object) -> None:
-        return None
+        """Exit without recording or suppressing what the call raised.
+
+        Args:
+            *exc: Ignored.
+        """
 
     def record(self, result: str, attribute: str, value: bool | int) -> None:
         """Record nothing.

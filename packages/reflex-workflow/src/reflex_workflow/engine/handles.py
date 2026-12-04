@@ -283,8 +283,8 @@ class RunHandle(Generic[W]):
         runtime = current()
         cls = self.cls
         call = as_call(call)
-        check_call(cls, call)
         with otel.operation("run", cls.__tablename__, call.step.name) as operation:
+            check_call(cls, call)
             stmt = (
                 update(cls)
                 .where(*self.where)
@@ -342,10 +342,10 @@ class RunHandle(Generic[W]):
         """
         runtime = current()
         cls = self.cls
-        check_call(cls, call)
         with otel.operation(
             "deliver", cls.__tablename__, call.step.name, restart=restart
         ) as operation:
+            check_call(cls, call)
             fresh = (
                 and_(
                     or_(

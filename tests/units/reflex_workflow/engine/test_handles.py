@@ -556,3 +556,20 @@ async def test_a_start_that_raises_is_an_error_span_and_counts_nothing(
     assert failed.status.status_code is StatusCode.ERROR
     assert [event.name for event in failed.events] == ["exception"]
     assert _counted(reader) == {("start", "welcome", "started"): 1}
+
+
+@needs_postgres
+@in_module_loop
+@pytest.mark.usefixtures("workflows")
+async def test_a_call_its_step_refuses_is_an_error_span_and_counts_nothing(
+    telemetry: tuple[InMemorySpanExporter, InMemoryMetricReader],
+):
+    exporter, reader = telemetry
+    with pytest.raises(TypeError):
+        await Onboarding.by(Onboarding.id == -1).deliver(Onboarding.answer())
+    (refused,) = _operation_spans(exporter)
+    assert refused.name == "reflex.workflow.deliver"
+    assert refused.status.status_code is StatusCode.ERROR
+    assert [event.name for event in refused.events] == ["exception"]
+    # Nothing was ever counted, so the reader has no metrics at all.
+    assert reader.get_metrics_data() is None
