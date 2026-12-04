@@ -456,7 +456,6 @@ def on_event_harness():
 
     sid = "benchmark-sid"
     environ = {
-        "QUERY_STRING": "token=benchmark-token",
         "asgi.scope": {
             "headers": [
                 (b"host", b"localhost:3000"),
@@ -491,7 +490,9 @@ def on_event_harness():
                 },
             )
 
-    loop.run_until_complete(namespace.on_connect(sid, environ))
+    loop.run_until_complete(
+        namespace.on_connect(sid, environ, {"token": "benchmark-token"})
+    )
     yield run_events, loop
     loop.close()
 
