@@ -132,14 +132,17 @@ cookies signed with the leaked key stop working.
   `cors_allowed_origins=["*"]` does not count. List the host origins of an
   EmbedPlugin explicitly.
 - Browsers keep a `Secure` cookie only over HTTPS or on `localhost`. A page
-  served over plain HTTP on another host, such as a LAN address, gets a
-  session cookie without `Secure` or the `__Host-` prefix, with
-  `SameSite=Lax`, and the backend logs a warning the first time. The backend
-  reads that cookie only on requests with an `http://` `Origin` header, such
-  as the event WebSocket, uploads, and cross-origin or non-`GET` fetches.
-  Serve production apps over HTTPS.
-- Cross-site iframes keep their session in browsers that support partitioned
-  cookies. The session belongs to the top-level site.
+  served over plain HTTP on another host, such as a LAN address, that also
+  reaches the backend over plain HTTP gets a session cookie without `Secure`
+  or the `__Host-` prefix, with `SameSite=Lax`. Each backend worker logs a
+  warning the first time. An https `api_url`, or a trusted
+  `X-Forwarded-Proto: https`, keeps the `Secure` cookie. The backend reads
+  the plain HTTP cookie only on requests with an `http://` `Origin` header,
+  such as the event WebSocket, uploads, and cross-origin or non-`GET`
+  fetches. Serve production apps over HTTPS.
+- Cross-site iframes served over HTTPS keep their session in browsers that
+  support partitioned cookies. The session belongs to the top-level site.
+  Browsers do not send the plain HTTP cookie to cross-site iframes.
 
 The session cookie is removed from request headers before they reach app code.
 Use `rx.Cookie` for cookies that browser JavaScript must read.
