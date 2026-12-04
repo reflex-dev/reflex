@@ -1,0 +1,30 @@
+{
+ "token0": "reflex:ws://localhost:8300/_event:token=cb1d1b7dc2f4b03a9bee6e49aaffce67.6ca97099221072902f9c208015f73b47",
+ "A_before_restart": {
+  "r": "2",
+  "note": "set 2",
+  "counter": "1"
+ },
+ "restart_A": "PGID=17042\nUP after 4s",
+ "A_load_s": 15.3,
+ "A_token": "reflex:ws://localhost:8300/_event:token=cb1d1b7dc2f4b03a9bee6e49aaffce67.6ca97099221072902f9c208015f73b47",
+ "A_after_restart": {
+  "r": "0",
+  "note": "",
+  "counter": "0"
+ },
+ "restart_B": "PGID=17327\nUP after 4s",
+ "B_load_s": 3.1,
+ "B_after_restart": {
+  "r": "0",
+  "note": "",
+  "counter": "0"
+ },
+ "C_return_s": 26.7,
+ "C_after_return": {
+  "r": "100",
+  "note": "",
+  "counter": "0"
+ },
+ "C_expected_r": "100"
+}

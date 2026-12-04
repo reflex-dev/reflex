@@ -1,0 +1,204 @@
+{
+ "steps": {
+  "progress_loop": {
+   "seen": [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5"
+   ],
+   "final": "5"
+  },
+  "probe_outside": {
+   "log": [
+    "read counter outside: 0",
+    "assign counter: ImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.",
+    "counter += 1: ImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.",
+    "items.append: ImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.",
+    "data[k]=1: ImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.",
+    "data.update: ImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.",
+    "obj.name=: ImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.",
+    "items += [y]: ImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.",
+    "alias += [z]: NO ERROR",
+    "self.fg_inc(): ImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.",
+    "get_state(Other) outside: ImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.",
+    "after: counter=0 items=['y', 'z'] data={} obj=Item(name='', n=0)"
+   ],
+   "snap": {
+    "counter": "0",
+    "items": "[]",
+    "other": "0"
+   }
+  },
+  "uncaught_write": {
+   "snap": {
+    "counter": "0"
+   },
+   "toasts": [
+    "An error occurred.\nImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.\nSee logs for details."
+   ],
+   "console": []
+  },
+  "uncaught_append": {
+   "snap": {
+    "items": "[]"
+   },
+   "toasts": [
+    "An error occurred.\nImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.\nSee logs for details."
+   ],
+   "console": []
+  },
+  "get_state_flow": {
+   "log": [],
+   "snap": {
+    "other": "0",
+    "counter": "0"
+   }
+  },
+  "await_fg": {
+   "log": [
+    "await BgState.fg_inc() outside: ok r=None",
+    "await BgState.fg_inc() inside: ok r=None counter=2",
+    "await fg_raise: caught ValueError(fg boom)",
+    "await bg handler inside async with: EventHandlerTypeError: Background event handler `reflex___state____state.bgapp___bgapp____bg_state.progress_loop` cannot be awaited while the state lock is held, as it would wait for that lock; yield it instead.",
+    "self.fg_inc() inside: ok counter=3",
+    "counter 0 -> 3"
+   ],
+   "snap": {
+    "counter": "3",
+    "progress": "5"
+   },
+   "toasts": [
+    "An error occurred.\nValueError: fg boom\nSee logs for details."
+   ],
+   "console": []
+  },
+  "yield_events": {
+   "counter_before": "3",
+   "counter_after": "4",
+   "toasts": [
+    "toast from bg",
+    "An error occurred.\nValueError: fg boom\nSee logs for details."
+   ]
+  },
+  "concurrency": {
+   "counter": "120",
+   "expected": "120"
+  },
+  "inplace": {
+   "ip-n": "15",
+   "ip-tags": "[\"b\",\"z\"]",
+   "ip-items": "[\"a\"]",
+   "ip-nested": "{\"l\":[1,2]}",
+   "ip-bits": "6",
+   "ip-text": "xxx",
+   "ip-bg": "[\"bg1\",\"bg2\",\"outside\",\"outside+=: ImmutableStateError: Background task StateProxy is immutable\"]"
+  },
+  "raise": {
+   "snap": {
+    "r": "1",
+    "note": "set 1"
+   },
+   "toasts": [
+    "An error occurred.\nRuntimeError: raised after change\nSee logs for details."
+   ],
+   "console": []
+  },
+  "override": {
+   "mix": "10",
+   "mix-err": "ImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.",
+   "p": "10",
+   "c-err": "ImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state."
+  },
+  "component_state": {
+   "cs-one": "3",
+   "cs-two": "0"
+  },
+  "shared": {
+   "base": 0,
+   "after_tab1_bg": [
+    "3",
+    "3"
+   ],
+   "after_tab2_bg": [
+    "6",
+    "6"
+   ]
+  },
+  "after_reload": {
+   "progress": "5",
+   "progress2": "0",
+   "counter": "120",
+   "other": "0",
+   "items": "[\"y\",\"z\"]",
+   "ip-n": "15",
+   "ip-tags": "[\"b\",\"z\"]",
+   "ip-items": "[\"a\",\"b\",\"alias\"]",
+   "ip-nested": "{\"l\":[1,2]}",
+   "ip-bits": "6",
+   "ip-text": "xxx",
+   "ip-bg": "[\"bg1\",\"bg2\",\"outside\",\"outside+=: ImmutableStateError: Background task StateProxy is immutable\"]",
+   "r": "1",
+   "note": "set 1",
+   "mix": "10",
+   "mix-err": "ImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.",
+   "p": "10",
+   "c-err": "ImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.",
+   "shared": "6",
+   "cs-one": "3",
+   "cs-two": "0"
+  },
+  "long_task_navaway": {
+   "before_leave": "5",
+   "after_return": "24",
+   "expected": "24"
+  },
+  "final": {
+   "progress": "5",
+   "progress2": "24",
+   "counter": "120",
+   "other": "0",
+   "items": "[\"y\",\"z\"]",
+   "ip-n": "15",
+   "ip-tags": "[\"b\",\"z\"]",
+   "ip-items": "[\"a\",\"b\",\"alias\"]",
+   "ip-nested": "{\"l\":[1,2]}",
+   "ip-bits": "6",
+   "ip-text": "xxx",
+   "ip-bg": "[\"bg1\",\"bg2\",\"outside\",\"outside+=: ImmutableStateError: Background task StateProxy is immutable\"]",
+   "r": "1",
+   "note": "set 1",
+   "mix": "10",
+   "mix-err": "ImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.",
+   "p": "10",
+   "c-err": "ImmutableStateError: Background task StateProxy is immutable outside of a context manager. Use `async with self` to modify state.",
+   "shared": "6",
+   "cs-one": "3",
+   "cs-two": "0"
+  }
+ },
+ "console": [
+  "[log] \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[debug] [vite] connecting...",
+  "[debug] [vite] connected.",
+  "[info] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[tab2 log] \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[tab2 debug] [vite] connecting...",
+  "[tab2 debug] [vite] connected.",
+  "[tab2 info] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[tab2 log] Disconnect websocket on pagehide",
+  "[log] Disconnect websocket on page navigation",
+  "[log] \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[debug] [vite] connecting...",
+  "[debug] [vite] connected.",
+  "[info] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[log] Disconnect websocket on page navigation",
+  "[log] \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[debug] [vite] connecting...",
+  "[debug] [vite] connected.",
+  "[info] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+ ],
+ "pageerrors": [],
+ "failed": []
+}

@@ -1,0 +1,30 @@
+{
+ "token0": "token=0c157702-a379-4ba7-acba-feb6540fb32d",
+ "A_before_restart": {
+  "r": "2",
+  "note": "set 2",
+  "counter": "1"
+ },
+ "restart_A": "reloaded",
+ "A_load_s": 2.2,
+ "A_token": "token=0c157702-a379-4ba7-acba-feb6540fb32d",
+ "A_after_restart": {
+  "r": "2",
+  "note": "set 2",
+  "counter": "1"
+ },
+ "restart_B": "reloaded",
+ "B_load_s": 2.2,
+ "B_after_restart": {
+  "r": "2",
+  "note": "set 2",
+  "counter": "1"
+ },
+ "C_return_s": 26.7,
+ "C_after_return": {
+  "r": "102",
+  "note": "set 2",
+  "counter": "1"
+ },
+ "C_expected_r": "102"
+}

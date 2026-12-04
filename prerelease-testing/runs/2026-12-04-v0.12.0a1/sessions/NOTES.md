@@ -10,7 +10,7 @@ Ports: FE 3140-3159, BE 8140-8159, Redis 8159.
   `POST /api/webhook` (plain thread -> `run_coroutine_threadsafe` onto the main loop), `/api/result?key=`,
   `/api/guide_example?client_token=` (the guide's SYSTEM snippet verbatim), `/api/headers` (echo cookie header)).
   `rxconfig.py` reads `QA_MAX_AGE`/`QA_TTL`/`QA_REFRESH` into `session_token_max_age/_ttl/_refresh_interval`.
-  NOTE: `fastapi` is not installed with `reflex[db]==0.12.0a1`, so the app uses Starlette (`fastapi` import -> ModuleNotFoundError at app import; same as 0.11? not checked).
+  `fastapi` is not installed with `reflex[db]` in either 0.11.0 or 0.12.0a1, so the app uses Starlette (not a regression).
 - Drivers (driver venv `$SB/envs/driver`): `drivers/qa.py` (recorder/helpers), `drivers/d1_fresh_continuity.py`.
 - Own venv `$SB/envs/sessions-sio` (python-socketio[asyncio_client], aiohttp, httpx) for the raw socket.io client / proxy.
 - Start dev: `$SB/bin/srv_start.sh $SB/envs/new $SB/apps/sessions/sessapp $SB/apps/sessions/logs/new-dev.log http://localhost:3140/ -- run --frontend-port 3140 --backend-port 8140 --loglevel debug`
@@ -127,3 +127,43 @@ forwards everything else incl. websockets and the Host header). Driver: `python 
 - `d10b_legacy_token.py`: a tab with only the legacy `sessionStorage.token` (uuid) loading the 0.12 frontend -> new
   `reflex:ws://localhost:3146/_event:token`, cookie set, state persists across reload afterwards. The legacy `token` key is
   left behind in sessionStorage (cosmetic).
+
+## 7. Cookie collisions — `d7_two_apps.py <url1> <url2>` (prod, 1 worker each, no Redis, no REFLEX_SECRET_KEY)
+- Two DIFFERENT apps (`sessapp` on 3142, `sessapp2` on 3148 — `sessapp2/` = same source, app_name changed): two cookies
+  `__Host-reflex_session_4327e90fea3a` and `__Host-reflex_session_009ba5cb9f73`; 3 alternating reload rounds keep 3 / 5. PASS.
+- Two COPIES of the same app (`sessapp` on 3142 and `sessapp_copy/` on 3148, both app_name `sessapp`, each with its own
+  generated key): ONE shared cookie name; every reload of either app gets a fresh token and count 0 (3 rounds: 0/0, 0/0, 0/0),
+  each round re-POSTs `/_reflex/session` on both. Each server logs `Unrecognized session signing key. Backend instances may be
+  using different REFLEX_SECRET_KEY values.` once; the browser console shows nothing. Baseline 0.11.0 (same two dirs, prev venv):
+  3/5 kept in all rounds, no cookies. The guide does say "Apps on the same host must have different app_name values, because
+  cookies are not scoped by port" — ISSUE S-3 (documented regression; common with worktrees / dev+prod of one app).
+- `127.0.0.1` vs `localhost` (dev, default api_url): loading `http://127.0.0.1:3140/` rewrites the backend to
+  `127.0.0.1:8140`, cookie domain 127.0.0.1 (Secure accepted on loopback), state survives reload, keys
+  `reflex:ws://127.0.0.1:8140/_event:*`. PASS. (Cookies/state are separate per host name, as expected.)
+
+## Baseline 0.11.0 dev D1 (`out/d1-prev-dev.json`)
+- Tab behaviour identical to 0.12.0a1: reload/nav/back/forward/direct keep state; new tab, window.open tab, reopened tab and a
+  fresh context all start fresh. So multi-tab semantics did not change.
+- 0.11.0 writes SS `token` (uuid) and NO cookie; the token IS in the socket URL
+  (`ws://localhost:8140/_event/?token=<uuid>&EIO=4...`) — #8089 removed it in 0.12 (verified absent above).
+
+## HYD-01 / ENT-16 / DOC-14 re-verification
+- HYD-01 (fixture `fixtures/hydration/src/f1combo` + `drivers/f1_check.py`, copied to `$SB/apps/sessions/hyd/`, new prod 3142,
+  `RVH_VENV=new`): fresh profile -> NO client-storage default written (none of pl/wu/cs/cu/ws/wt `*_ls`, `wu_sync`, `*_ss`,
+  `wu_ck`/`cu_ck`); boot delta root `is_hydrated` false then true. Written: LS `theme`, LS
+  `reflex:ws://localhost:3142/_event:expires_at`, SS `reflex:ws://localhost:3142/_event:token`, HttpOnly cookie
+  `__Host-reflex_session_37387612e1c8`. Still fixed; the new keys are the session machinery the changelog describes
+  ("routing-token and freshness keys scoped to each backend URL"). The sessions guide does not name these storage keys (it only
+  describes the HttpOnly cookie and the client token), so it neither matches nor contradicts them — doc gap (minor).
+  Note the LS key is called `expires_at` but stores the next *refresh* time (now + refresh_in), not the cookie expiry.
+- ENT-16 / DOC-14 (reflex part): client token not in any URL (socket URL included), not in raw prerendered HTML or DOM, not in
+  the server debug log (0.11.0 also had none in the log), session cookie stripped from app-visible headers (`/api/headers` ->
+  `cookie: null`). The token does appear in websocket frames to its own tab (router.session in the hydrate delta) as before.
+
+## /_reflex/session endpoint probes (curl against a running 0.12 dev backend, here the cvstore app on 8142)
+- `POST {}` JSON -> 200 + `Set-Cookie: __Host-reflex_session_<hash>=<jwt>; Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned`
+  and `{"token_type":"cookie","expires_in":604800,"refresh_in":302400.0,"client_token":"..."}` (guide's non-browser recipe works).
+- form body -> 403 `Use a JSON fetch request to establish a session.`; GET -> 405; `[1]` -> 400 `Expected a JSON object ...`;
+  `session_token` with untrusted or missing Origin -> 403 `Session exchange requires a trusted Origin.`; garbage
+  `session_token` from a trusted origin -> 401 `Invalid or expired session token.`; `Reflex-Client-Token` of a token the
+  (new) session does not own -> 200 with a NEW client token. All sane.

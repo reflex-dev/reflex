@@ -1,0 +1,54 @@
+{
+ "checks": [
+  {
+   "step": "00_initial",
+   "ok": true
+  },
+  {
+   "step": "01_inc_x",
+   "ok": true
+  },
+  {
+   "step": "02_inc_y (explicit_dep stays)",
+   "ok": true
+  },
+  {
+   "step": "03_bump_backend_secret",
+   "ok": true
+  },
+  {
+   "step": "04_lst_add",
+   "ok": true
+  },
+  {
+   "step": "05_lst0_inc",
+   "ok": true
+  },
+  {
+   "step": "06_lst_add_cond",
+   "ok": true
+  },
+  {
+   "step": "07_obj_inc",
+   "ok": true
+  },
+  {
+   "step": "08_inc_z_child",
+   "ok": true
+  },
+  {
+   "step": "09_inc_x_again",
+   "ok": true
+  },
+  {
+   "step": "10_inc_y_uncached",
+   "ok": true
+  },
+  {
+   "step": "11_after_reload",
+   "ok": true
+  }
+ ],
+ "mismatches": [],
+ "console": []
+}

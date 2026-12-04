@@ -1,0 +1,23 @@
+`reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by default, but not explicitly added to the config. If you want to use it, please add it to the `plugins` list in your config inside of `rxconfig.py`. To disable this plugin, add `SitemapPlugin` to the `disable_plugins` list.
+state_explicit_event_handlers = True
+OK   S.inc kind: EventHandler
+OK   S.helper kind: EventHandler
+OK   S.plain_inc kind: EventHandler
+OK   S.plain_async kind: EventHandler
+OK   S.bg kind: EventHandler
+OK   S.mix_ev kind: EventHandler
+OK   S.mix_plain kind: EventHandler
+OK   S.set_n_custom kind: EventHandler
+OK   S.set_n kind: NoneType
+OK   S.event_handlers keys: ['bg', 'helper', 'inc', 'mix_ev', 'mix_plain', 'plain_async', 'plain_inc', 'set_n_custom', 'setvar']
+OK   CS.event_handlers keys: ['hydrate', 'hydrate_and_load', 'set_is_hydrated', 'setvar']
+OK   button(on_click=S.plain_inc): {'name': 'RadixThemesButton', 'props': ['onClick:((_e) => (addEvents([(ReflexEvent("reflex___state____state.__main_____s.plain_inc", ({  }), ({  })))], [_e], ({  }))))'], 'children': [{'contents': '"x
+OK   button(on_click=S.plain_async): {'name': 'RadixThemesButton', 'props': ['onClick:((_e) => (addEvents([(ReflexEvent("reflex___state____state.__main_____s.plain_async", ({  }), ({  })))], [_e], ({  }))))'], 'children': [{'contents': '
+OK   button(on_click=S.mix_plain): {'name': 'RadixThemesButton', 'props': ['onClick:((_e) => (addEvents([(ReflexEvent("reflex___state____state.__main_____s.mix_plain", ({  }), ({  })))], [_e], ({  }))))'], 'children': [{'contents': '"x
+OK   button(on_click=S.inc) ok: rendered
+OK   button(on_click=lambda: S.plain_inc()): {'name': 'RadixThemesButton', 'props': ['onClick:((_e) => (addEvents([(ReflexEvent("reflex___state____state.__main_____s.plain_inc", ({  }), ({  })))], [_e], ({  }))))'], 'children': [{'contents': '"x
+OK   CS.create() with plain_up: jsx(RadixThemesButton,{onClick:((_e) => (addEvents([(ReflexEvent("reflex___state____state.reflex___istate___dynamic___cs_n1.up", ({  }), ({  })))], [_e], ({  }))))},reflex___state____state__reflex___istate___dynamic___cs_n1.v_rx_state_)
+`reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by default, but not explicitly added to the config. If you want to use it, please add it to the `plugins` list in your config inside of `rxconfig.py`. To disable this plugin, add `SitemapPlugin` to the `disable_plugins` list.
+Implicit Radix Themes enablement has been deprecated in version 0.9.0. a Radix Themes component was detected, which enables the full Radix CSS bundle. Configure `rx.plugins.RadixThemesPlugin()` in `rxconfig.py` to make this explicit, or remove Radix components to avoid loading the stylesheet. It will be completely removed in 1.0. (p_explicit.py:94)
+Compiling: ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100% 14/13 0:00:00
+OK   add_page(on_load=S.plain_inc): compiled

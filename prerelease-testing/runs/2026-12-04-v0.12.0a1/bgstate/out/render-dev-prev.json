@@ -1,0 +1,112 @@
+{
+ "checks": [
+  {
+   "step": "00_initial",
+   "ok": true
+  },
+  {
+   "step": "01_inc_a",
+   "ok": true
+  },
+  {
+   "step": "02_inc_b",
+   "ok": true
+  },
+  {
+   "step": "03_cycle_c",
+   "ok": true
+  },
+  {
+   "step": "04_bump_row0",
+   "ok": true
+  },
+  {
+   "step": "05_add_row",
+   "ok": true
+  },
+  {
+   "step": "06_nested_append",
+   "ok": true
+  },
+  {
+   "step": "07_obj_bump",
+   "ok": true
+  },
+  {
+   "step": "08_inc_d_substate",
+   "ok": true
+  },
+  {
+   "step": "09_inc_e_other_state",
+   "ok": true
+  },
+  {
+   "step": "10_inc_a_x2_cond",
+   "ok": true
+  },
+  {
+   "step": "11_cycle_c_to_z",
+   "ok": true
+  },
+  {
+   "step": "12_bg_bump_all",
+   "ok": true
+  },
+  {
+   "step": "13_client_state",
+   "ok": true
+  },
+  {
+   "step": "14_inc_a_after_cs",
+   "ok": true
+  },
+  {
+   "step": "15_rapid_mixed",
+   "ok": true
+  },
+  {
+   "step": "16_dispatch_a",
+   "ok": true
+  },
+  {
+   "step": "17_dispatch_loading_done",
+   "ok": true
+  },
+  {
+   "step": "18_after_reload",
+   "ok": true
+  }
+ ],
+ "mismatches": [],
+ "console": [
+  "[log] \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[debug] [vite] connecting...",
+  "[debug] [vite] connected.",
+  "[info] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "[log] Disconnect websocket on page navigation",
+  "[log] \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "[debug] [vite] connecting...",
+  "[debug] [vite] connected.",
+  "[info] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+ ],
+ "pageerrors": [],
+ "failed": [],
+ "dispatch": {
+  "a": [
+   [
+    0.002,
+    "10"
+   ],
+   [
+    0.014,
+    "5"
+   ]
+  ],
+  "loading": [
+   [
+    0.002,
+    "idle"
+   ]
+  ]
+ }
+}

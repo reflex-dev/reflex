@@ -1,0 +1,33 @@
+{
+ "tabs": [
+  {
+   "progress": "5",
+   "counter": "100"
+  },
+  {
+   "progress": "5",
+   "counter": "100"
+  },
+  {
+   "progress": "5",
+   "counter": "100"
+  },
+  {
+   "progress": "5",
+   "counter": "100"
+  },
+  {
+   "progress": "5",
+   "counter": "100"
+  },
+  {
+   "progress": "5",
+   "counter": "100"
+  }
+ ],
+ "console_errors": [
+  "tab0 [error] Failed to load resource: the server responded with a status of 404 (Not Found)"
+ ],
+ "delivered": 6,
+ "elapsed_s": 1.1
+}

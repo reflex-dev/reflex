@@ -1,0 +1,196 @@
+{
+ "steps": {
+  "progress_loop": {
+   "seen": [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5"
+   ],
+   "final": "5"
+  },
+  "probe_outside": {
+   "log": [
+    "read counter outside: 0",
+    "assign counter: ImmutableStateError: BgState is read-only outside of the event that holds its lock. Use `async with self` to modify state.",
+    "counter += 1: ImmutableStateError: BgState is read-only outside of the event that holds its lock. Use `async with self` to modify state.",
+    "items.append: ImmutableStateError: BgState is read-only outside of the event that holds its lock. Use `async with self` to modify state.",
+    "data[k]=1: ImmutableStateError: BgState is read-only outside of the event that holds its lock. Use `async with self` to modify state.",
+    "data.update: ImmutableStateError: BgState is read-only outside of the event that holds its lock. Use `async with self` to modify state.",
+    "obj.name=: ImmutableStateError: BgState is read-only outside of the event that holds its lock. Use `async with self` to modify state.",
+    "items += [y]: ImmutableStateError: BgState is read-only outside of the event that holds its lock. Use `async with self` to modify state.",
+    "alias += [z]: ImmutableStateError: BgState is read-only outside of the event that holds its lock. Use `async with self` to modify state.",
+    "self.fg_inc(): ImmutableStateError: BgState is read-only outside of the event that holds its lock. Use `async with self` to modify state.",
+    "get_state(Other) outside ok value=0 type=Other",
+    "other.value = 5 outside: ImmutableStateError: Other is read-only outside of the event that holds its lock. Use `async with self` to modify state.",
+    "after: counter=0 items=[] data={} obj=Item(name='', n=0)"
+   ],
+   "snap": {
+    "counter": "0",
+    "items": "[]",
+    "other": "0"
+   }
+  },
+  "uncaught_write": {
+   "snap": {
+    "counter": "0"
+   },
+   "toasts": [
+    "An error occurred.\nContact the website administrator."
+   ],
+   "console": []
+  },
+  "uncaught_append": {
+   "snap": {
+    "items": "[]"
+   },
+   "toasts": [
+    "An error occurred.\nContact the website administrator."
+   ],
+   "console": []
+  },
+  "get_state_flow": {
+   "log": [
+    "pre-fetched other += 10 inside self: ok -> 10",
+    "get_state inside + write: ok -> 110 same_obj=True",
+    "async with other (no self): ok -> 1110",
+    "rx.get_state(token, Other) type=Other value=1110",
+    "rx.get_state result write outside: ImmutableStateError: Other is read-only outside of the event that holds its lock. Use `async with self` to modify state.",
+    "async with rx.get_state result: ok -> 1111",
+    "nested async with self: ImmutableStateError: The state is already mutable. Do not nest `async with self` blocks.",
+    "Other.value 0 -> 1111"
+   ],
+   "snap": {
+    "other": "1111",
+    "counter": "0"
+   }
+  },
+  "await_fg": {
+   "log": [
+    "await BgState.fg_inc() outside: ok r=None",
+    "await BgState.fg_inc() inside: ok r=None counter=2",
+    "await fg_raise: caught ValueError(fg boom)",
+    "await bg handler inside async with: EventHandlerTypeError: Background event handler `reflex___state____state.bgapp___bgapp____bg_state.progress_loop` cannot be awaited while the state lock is held, as it would wait for that lock; yield it instead.",
+    "self.fg_inc() inside: ok counter=3",
+    "counter 0 -> 3"
+   ],
+   "snap": {
+    "counter": "3",
+    "progress": "5"
+   },
+   "toasts": [],
+   "console": []
+  },
+  "yield_events": {
+   "counter_before": "3",
+   "counter_after": "4",
+   "toasts": [
+    "toast from bg"
+   ]
+  },
+  "concurrency": {
+   "counter": "120",
+   "expected": "120"
+  },
+  "inplace": {
+   "ip-n": "15",
+   "ip-tags": "[\"b\",\"z\"]",
+   "ip-items": "[\"a\",\"b\",\"alias\"]",
+   "ip-nested": "{\"l\":[1,2]}",
+   "ip-bits": "6",
+   "ip-text": "xxx",
+   "ip-bg": "[\"bg1\",\"bg2\",\"outside+=: ImmutableStateError: InplaceState is read-only outside of th\"]"
+  },
+  "raise": {
+   "snap": {
+    "r": "1",
+    "note": "set 1"
+   },
+   "toasts": [
+    "An error occurred.\nContact the website administrator."
+   ],
+   "console": []
+  },
+  "override": {
+   "mix": "11",
+   "mix-err": "",
+   "p": "11",
+   "c-err": ""
+  },
+  "component_state": {
+   "cs-one": "3",
+   "cs-two": "0"
+  },
+  "shared": {
+   "base": 0,
+   "after_tab1_bg": [
+    "3",
+    "3"
+   ],
+   "after_tab2_bg": [
+    "6",
+    "6"
+   ]
+  },
+  "after_reload": {
+   "progress": "5",
+   "progress2": "0",
+   "counter": "120",
+   "other": "1111",
+   "items": "[]",
+   "ip-n": "15",
+   "ip-tags": "[\"b\",\"z\"]",
+   "ip-items": "[\"a\",\"b\",\"alias\"]",
+   "ip-nested": "{\"l\":[1,2]}",
+   "ip-bits": "6",
+   "ip-text": "xxx",
+   "ip-bg": "[\"bg1\",\"bg2\",\"outside+=: ImmutableStateError: InplaceState is read-only outside of th\"]",
+   "r": "1",
+   "note": "set 1",
+   "mix": "11",
+   "mix-err": "",
+   "p": "11",
+   "c-err": "",
+   "shared": "6",
+   "cs-one": "3",
+   "cs-two": "0"
+  },
+  "long_task_navaway": {
+   "before_leave": "5",
+   "after_return": "24",
+   "expected": "24"
+  },
+  "final": {
+   "progress": "5",
+   "progress2": "24",
+   "counter": "120",
+   "other": "1111",
+   "items": "[]",
+   "ip-n": "15",
+   "ip-tags": "[\"b\",\"z\"]",
+   "ip-items": "[\"a\",\"b\",\"alias\"]",
+   "ip-nested": "{\"l\":[1,2]}",
+   "ip-bits": "6",
+   "ip-text": "xxx",
+   "ip-bg": "[\"bg1\",\"bg2\",\"outside+=: ImmutableStateError: InplaceState is read-only outside of th\"]",
+   "r": "1",
+   "note": "set 1",
+   "mix": "11",
+   "mix-err": "",
+   "p": "11",
+   "c-err": "",
+   "shared": "6",
+   "cs-one": "3",
+   "cs-two": "0"
+  }
+ },
+ "console": [
+  "[error] Failed to load resource: the server responded with a status of 404 (Not Found)",
+  "[tab2 log] Disconnect websocket on pagehide",
+  "[log] Disconnect websocket on page navigation",
+  "[log] Disconnect websocket on page navigation"
+ ],
+ "pageerrors": [],
+ "failed": []
+}

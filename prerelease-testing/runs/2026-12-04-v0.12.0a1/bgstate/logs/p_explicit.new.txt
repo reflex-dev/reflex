@@ -1,0 +1,20 @@
+`reflex_base.plugins.sitemap.SitemapPlugin` plugin is enabled by default, but not explicitly added to the config. If you want to use it, please add it to the `plugins` list in your config inside of `rxconfig.py`. To disable this plugin, add `SitemapPlugin` to the `disable_plugins` list.
+state_explicit_event_handlers = True
+OK   S.inc kind: EventHandler
+OK   S.helper kind: function
+OK   S.plain_inc kind: function
+OK   S.plain_async kind: function
+OK   S.bg kind: EventHandler
+OK   S.mix_ev kind: EventHandler
+OK   S.mix_plain kind: function
+OK   S.set_n_custom kind: function
+OK   S.set_n kind: NoneType
+OK   S.event_handlers keys: ['bg', 'inc', 'mix_ev', 'setvar']
+OK   CS.event_handlers keys: ['hydrate', 'hydrate_and_load', 'set_is_hydrated', 'setvar']
+EXC  button(on_click=S.plain_inc): EventHandlerValueError: S.plain_inc is wired to on_click but is not an event handler. Decorate it with `@rx.event`: with `state_explicit_event_handlers` enabled, undecorated methods stay plain methods. See https://reflex.dev/docs/events/events-overview/#explicit-event-handlers
+EXC  button(on_click=S.plain_async): EventHandlerValueError: S.plain_async is wired to on_click but is not an event handler. Decorate it with `@rx.event`: with `state_explicit_event_handlers` enabled, undecorated methods stay plain methods. See https://reflex.dev/docs/events/events-overview/#explicit-event-handlers
+EXC  button(on_click=S.mix_plain): EventHandlerValueError: Mix.mix_plain is wired to on_click but is not an event handler. Decorate it with `@rx.event`: with `state_explicit_event_handlers` enabled, undecorated methods stay plain methods. See https://reflex.dev/docs/events/events-overview/#explicit-event-handlers
+OK   button(on_click=S.inc) ok: rendered
+EXC  button(on_click=lambda: S.plain_inc()): TypeError: S.plain_inc() missing 1 required positional argument: 'self'
+OK   CS.create() with plain_up: jsx(RadixThemesButton,{onClick:((_e) => (addEvents([(ReflexEvent("reflex___state____state.reflex___istate___dynamic___cs_n1.up", ({  }), ({  })))], [_e], ({  }))))},reflex___state____state__reflex___istate___dynamic___cs_n1.v_rx_state_)
+EXC  add_page(on_load=S.plain_inc): EventHandlerValueError: S.plain_inc is wired to on_load but is not an event handler. Decorate it with `@rx.event`: with `state_explicit_event_handlers` enabled, undecorated methods stay plain methods. See https://reflex.dev/docs/events/events-overview/#explicit-event-handlers

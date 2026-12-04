@@ -1,0 +1,30 @@
+{
+ "token": "44df2f87-dbe8-4788-99f9-e21650f2f212",
+ "after_2_raises": {
+  "r": "2",
+  "note": "set 2"
+ },
+ "after_fg_inc": {
+  "counter": "1"
+ },
+ "during_slow": {
+  "r": "2"
+ },
+ "return_after_disconnect": {
+  "r": "0",
+  "note": "",
+  "hydrate_s": 2.2
+ },
+ "restart_out": "PGID=15279\nUP after 4s\n",
+ "token_after_restart": "44df2f87-dbe8-4788-99f9-e21650f2f212",
+ "after_restart": {
+  "r": "0",
+  "note": "",
+  "counter": "0",
+  "hydrate_s": 3.0
+ },
+ "console": [
+  "[log] Disconnect websocket on page navigation",
+  "[log] Disconnect websocket on page navigation"
+ ]
+}
