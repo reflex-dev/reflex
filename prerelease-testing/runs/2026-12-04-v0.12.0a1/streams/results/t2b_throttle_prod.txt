@@ -1,0 +1,12 @@
+{
+ "same_0_1": true,
+ "same_0_3": true,
+ "vals": [
+  "[{\"value\":\"fr\",\"label\":\"France\"}]",
+  "[{\"value\":\"fr\",\"label\":\"France\"}]",
+  "[{\"value\":\"fr\",\"label\":\"France\"}]",
+  "[{\"value\":\"fr\",\"label\":\"France\"}]"
+ ],
+ "late_settled_value": null,
+ "after_window": "[{\"value\":\"jp\",\"label\":\"Japan\"}]"
+}

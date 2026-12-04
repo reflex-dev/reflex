@@ -1,0 +1,586 @@
+{
+ "ret:none": {
+  "isStream": true,
+  "n": 0,
+  "vals": [],
+  "last": "undefined",
+  "ok": true,
+  "err": null,
+  "ms": 2,
+  "cancelled": false
+ },
+ "ret:true": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "true"
+  ],
+  "last": "true",
+  "ok": true,
+  "err": null,
+  "ms": 2,
+  "cancelled": false
+ },
+ "ret:false": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "false"
+  ],
+  "last": "false",
+  "ok": true,
+  "err": null,
+  "ms": 1,
+  "cancelled": false
+ },
+ "ret:zero": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "0"
+  ],
+  "last": "0",
+  "ok": true,
+  "err": null,
+  "ms": 2,
+  "cancelled": false
+ },
+ "ret:int": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "42"
+  ],
+  "last": "42",
+  "ok": true,
+  "err": null,
+  "ms": 1,
+  "cancelled": false
+ },
+ "ret:bigint": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "1152921504606847000"
+  ],
+  "last": "1152921504606847000",
+  "ok": true,
+  "err": null,
+  "ms": 1,
+  "cancelled": false
+ },
+ "ret:float": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "3.25"
+  ],
+  "last": "3.25",
+  "ok": true,
+  "err": null,
+  "ms": 1,
+  "cancelled": false
+ },
+ "ret:nan": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "null"
+  ],
+  "last": "null",
+  "ok": true,
+  "err": null,
+  "ms": 2,
+  "cancelled": false
+ },
+ "ret:inf": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "null"
+  ],
+  "last": "null",
+  "ok": true,
+  "err": null,
+  "ms": 2,
+  "cancelled": false
+ },
+ "ret:str": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "\"h\u00e9llo \u2713 \\\"q\\\" </script>\""
+  ],
+  "last": "\"h\u00e9llo \u2713 \\\"q\\\" </script>\"",
+  "ok": true,
+  "err": null,
+  "ms": 1,
+  "cancelled": false
+ },
+ "ret:empty_str": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "\"\""
+  ],
+  "last": "\"\"",
+  "ok": true,
+  "err": null,
+  "ms": 1,
+  "cancelled": false
+ },
+ "ret:list": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "[1,\"a\",null]"
+  ],
+  "last": "[1,\"a\",null]",
+  "ok": true,
+  "err": null,
+  "ms": 1,
+  "cancelled": false
+ },
+ "ret:dict": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "{\"a\":1,\"b\":[1,2]}"
+  ],
+  "last": "{\"a\":1,\"b\":[1,2]}",
+  "ok": true,
+  "err": null,
+  "ms": 1,
+  "cancelled": false
+ },
+ "ret:intkeys": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "{\"1\":\"one\",\"2\":\"two\"}"
+  ],
+  "last": "{\"1\":\"one\",\"2\":\"two\"}",
+  "ok": true,
+  "err": null,
+  "ms": 14,
+  "cancelled": false
+ },
+ "ret:nested": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "{\"a\":{\"b\":{\"c\":[{\"d\":1}]}}}"
+  ],
+  "last": "{\"a\":{\"b\":{\"c\":[{\"d\":1}]}}}",
+  "ok": true,
+  "err": null,
+  "ms": 2,
+  "cancelled": false
+ },
+ "ret:dataclass": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "{\"id\":1,\"name\":\"r\"}"
+  ],
+  "last": "{\"id\":1,\"name\":\"r\"}",
+  "ok": true,
+  "err": null,
+  "ms": 3,
+  "cancelled": false
+ },
+ "ret:pydantic": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "{\"x\":1,\"tags\":[\"t\"]}"
+  ],
+  "last": "{\"x\":1,\"tags\":[\"t\"]}",
+  "ok": true,
+  "err": null,
+  "ms": 2,
+  "cancelled": false
+ },
+ "ret:datetime": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "\"2026-12-04 12:00:00\""
+  ],
+  "last": "\"2026-12-04 12:00:00\"",
+  "ok": true,
+  "err": null,
+  "ms": 2,
+  "cancelled": false
+ },
+ "ret:date": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "\"2026-12-04\""
+  ],
+  "last": "\"2026-12-04\"",
+  "ok": true,
+  "err": null,
+  "ms": 2,
+  "cancelled": false
+ },
+ "ret:tuple": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "[1,2]"
+  ],
+  "last": "[1,2]",
+  "ok": true,
+  "err": null,
+  "ms": 2,
+  "cancelled": false
+ },
+ "ret:set": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "[1,2]"
+  ],
+  "last": "[1,2]",
+  "ok": true,
+  "err": null,
+  "ms": 1,
+  "cancelled": false
+ },
+ "ret:bytes": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "[97,98]"
+  ],
+  "last": "[97,98]",
+  "ok": true,
+  "err": null,
+  "ms": 2,
+  "cancelled": false
+ },
+ "ret:decimal": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "1.5"
+  ],
+  "last": "1.5",
+  "ok": true,
+  "err": null,
+  "ms": 1,
+  "cancelled": false
+ },
+ "ret:enum": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "\"red\""
+  ],
+  "last": "\"red\"",
+  "ok": true,
+  "err": null,
+  "ms": 2,
+  "cancelled": false
+ },
+ "ret:object": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "null"
+  ],
+  "last": "null",
+  "ok": true,
+  "err": null,
+  "ms": 1,
+  "cancelled": false
+ },
+ "ret:empty_list": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "[]"
+  ],
+  "last": "[]",
+  "ok": true,
+  "err": null,
+  "ms": 2,
+  "cancelled": false
+ },
+ "ret:empty_dict": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "{}"
+  ],
+  "last": "{}",
+  "ok": true,
+  "err": null,
+  "ms": 2,
+  "cancelled": false
+ },
+ "ret:big": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69...(1288891 chars)"
+  ],
+  "last": "[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69...(1288891 chars)",
+  "ok": true,
+  "err": null,
+  "ms": 65,
+  "cancelled": false
+ },
+ "ret:huge": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...(5000002 chars)"
+  ],
+  "last": "\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...(5000002 chars)",
+  "ok": true,
+  "err": null,
+  "ms": 68,
+  "cancelled": false
+ },
+ "yield:empty_list": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "[]"
+  ],
+  "last": "[]",
+  "ok": true,
+  "err": null,
+  "ms": 4,
+  "cancelled": false
+ },
+ "yield:none": {
+  "isStream": true,
+  "n": 0,
+  "vals": [],
+  "last": "undefined",
+  "ok": true,
+  "err": null,
+  "ms": 2,
+  "cancelled": false
+ },
+ "yield:object": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "null"
+  ],
+  "last": "null",
+  "ok": true,
+  "err": null,
+  "ms": 2,
+  "cancelled": false
+ },
+ "gen_values": {
+  "isStream": true,
+  "n": 4,
+  "vals": [
+   "0",
+   "1",
+   "2",
+   "\"done\""
+  ],
+  "last": "\"done\"",
+  "ok": true,
+  "err": null,
+  "ms": 6,
+  "cancelled": false
+ },
+ "agen_values": {
+  "isStream": true,
+  "n": 3,
+  "vals": [
+   "{\"i\":0}",
+   "{\"i\":1}",
+   "{\"i\":2}"
+  ],
+  "last": "{\"i\":2}",
+  "ok": true,
+  "err": null,
+  "ms": 305,
+  "cancelled": false
+ },
+ "mixed_list": {
+  "isStream": true,
+  "n": 0,
+  "vals": [],
+  "last": "undefined",
+  "ok": false,
+  "err": "TypeError: Your handler S.mixed_list must only return/yield: None, Events or other EventHandlers referenced by their class (i.e. using `type(self)` or other class references), or a result value; not events mixed with other values, nor coroutines it did not await. Returned events of types <class 'reflex_base.event.EventHandler'>, <class 'int'>.",
+  "ms": 3,
+  "cancelled": false
+ },
+ "mixed_return_list": {
+  "isStream": true,
+  "n": 0,
+  "vals": [],
+  "last": "undefined",
+  "ok": false,
+  "err": "TypeError: Your handler S.mixed_return_list must only return/yield: None, Events or other EventHandlers referenced by their class (i.e. using `type(self)` or other class references), or a result value; not events mixed with other values, nor coroutines it did not await. Returned events of types <class 'int'>, <class 'reflex_base.event.EventHandler'>.",
+  "ms": 12,
+  "cancelled": false
+ },
+ "value_then_event": {
+  "isStream": true,
+  "n": 2,
+  "vals": [
+   "1",
+   "2"
+  ],
+  "last": "2",
+  "ok": true,
+  "err": null,
+  "ms": 4,
+  "cancelled": false
+ },
+ "events_list": {
+  "isStream": true,
+  "n": 0,
+  "vals": [],
+  "last": "undefined",
+  "ok": true,
+  "err": null,
+  "ms": 2,
+  "cancelled": false
+ },
+ "frontend_event": {
+  "isStream": true,
+  "n": 2,
+  "vals": [
+   "\"v1\"",
+   "\"v2\""
+  ],
+  "last": "\"v2\"",
+  "ok": true,
+  "err": null,
+  "ms": 3,
+  "cancelled": false
+ },
+ "unawaited": {
+  "isStream": true,
+  "n": 0,
+  "vals": [],
+  "last": "undefined",
+  "ok": false,
+  "err": "TypeError: Your handler S.unawaited must only return/yield: None, Events or other EventHandlers referenced by their class (i.e. using `type(self)` or other class references), or a result value; not events mixed with other values, nor coroutines it did not await. Returned events of types <class 'coroutine'>.",
+  "ms": 2,
+  "cancelled": false
+ },
+ "unawaited_yield": {
+  "isStream": true,
+  "n": 0,
+  "vals": [],
+  "last": "undefined",
+  "ok": false,
+  "err": "TypeError: Your handler S.unawaited_yield must only return/yield: None, Events or other EventHandlers referenced by their class (i.e. using `type(self)` or other class references), or a result value; not events mixed with other values, nor coroutines it did not await. Returned events of types <class 'coroutine'>.",
+  "ms": 3,
+  "cancelled": false
+ },
+ "raises": {
+  "isStream": true,
+  "n": 0,
+  "vals": [],
+  "last": "undefined",
+  "ok": false,
+  "err": "ValueError: boom from handler",
+  "ms": 5,
+  "cancelled": false
+ },
+ "yield_then_raise": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "1"
+  ],
+  "last": "undefined",
+  "ok": false,
+  "err": "ValueError: boom after yield",
+  "ms": 3,
+  "cancelled": false
+ },
+ "bg_values": {
+  "isStream": true,
+  "n": 2,
+  "vals": [
+   "1",
+   "2"
+  ],
+  "last": "2",
+  "ok": true,
+  "err": null,
+  "ms": 304,
+  "cancelled": false
+ },
+ "bg_return": {
+  "isStream": true,
+  "n": 1,
+  "vals": [
+   "{\"bg\":true}"
+  ],
+  "last": "{\"bg\":true}",
+  "ok": true,
+  "err": null,
+  "ms": 203,
+  "cancelled": false
+ },
+ "bg_raise": {
+  "isStream": true,
+  "n": 0,
+  "vals": [],
+  "last": "undefined",
+  "ok": false,
+  "err": "RuntimeError: bg boom",
+  "ms": 103,
+  "cancelled": false
+ },
+ "chain": {
+  "isStream": true,
+  "n": 2,
+  "vals": [
+   "\"before\"",
+   "\"after\""
+  ],
+  "last": "\"after\"",
+  "ok": true,
+  "err": null,
+  "ms": 3,
+  "cancelled": false
+ },
+ "noop": {
+  "isStream": true,
+  "n": 0,
+  "vals": [],
+  "last": "undefined",
+  "ok": true,
+  "err": null,
+  "ms": 2,
+  "cancelled": false
+ },
+ "nonexistent_handler": {
+  "isStream": true,
+  "n": 0,
+  "vals": [],
+  "last": "undefined",
+  "ok": false,
+  "err": "KeyError: 'No registered handler found for event: nope.nothing'",
+  "ms": 3,
+  "cancelled": false
+ },
+ "unhandled": []
+}
+CONSOLE:
+  [log] 💿 Hey developer 👋. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.
+  [debug] [vite] connecting...
+  [debug] [vite] connected.
+  [info] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+  [error] Invalid prop `%s` supplied to `React.Fragment`. React.Fragment can only have `key`, `ref`, and `children` props. onDebounce
+  [log] frontend-event-from-handler
+FAILED: []

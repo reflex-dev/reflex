@@ -60,3 +60,37 @@ then `NO_PROXY=localhost,127.0.0.1 $SB/envs/sessions-sio/bin/python sio_steal.py
   The coroutine runs outside the request's contextvars, `app.set_contexts()` installs the event processor's root context whose
   session_token is `SessionToken.SYSTEM` (`reflex_base/event/processor/event_processor.py:365`), so enforcement silently does not
   apply. The guide's Upgrading section says a webhook calling `app.modify_state` raises `SessionAuthorizationError`. See ISSUE S-1.
+
+## 3b. REFLEX_SESSION_TOKEN_MODE=warn / off (dev; same drivers; logs `$SB/apps/sessions/logs/new-dev-{warn,off}.log`)
+- warn: raw socket.io with A's token and no cookie / another session's cookie -> gets A's state (secret leaked, count 5), as
+  documented for the escape hatch. Browser B1 (A's tab closed first) -> A's state. Routes: default `modify_state` from a
+  cookie-less route succeeds. Log: `DeprecationWarning: State access without an authorized session has been deprecated in
+  version 0.12.0 ...` once per call site; the socket-path warning names `engineio/async_server.py:537` (not a useful call site),
+  the route one names `sessapp/sessapp.py:80`.
+- NOTE (first d3 run): with tab A still OPEN, B1 in warn mode got a new token — that is the pre-existing duplicate-tab check
+  (token already linked to a live sid), not session enforcement. d3 now closes A's tab before B1 (enforce re-run below).
+- off: no session cookie is issued at all, no `/_reflex/session` POST; B1 gets A's state; all routes succeed (= 0.11 behaviour).
+
+## 5. Keys and restarts
+- dev: `reflex run` resets the disk state manager at startup in BOTH 0.11.0 and 0.12.0a1 (`Resetting disk state manager.`), so a
+  dev restart loses state even with the same REFLEX_SECRET_KEY (token kept, count 0). Not key related. Key survival therefore
+  tested in prod + Redis.
+- prod + Redis (`redis-server --port 8159`), GRANIAN_WORKERS=3, `drivers/restart_prod.sh` + `d5_restart.py` (one tab kept open,
+  reload after each restart, ctrl files in `$SB/apps/sessions/out/keys-prod/`):
+  r1 no key -> no key: reset (count 0, new token) — documented. Log: `Warning: Unrecognized session signing key. Backend
+     instances may be using different REFLEX_SECRET_KEY values.` (wording blames multiple instances; cause is the restart).
+  r2 generated -> KEY1: reset (expected). r3 KEY1 -> KEY1: SURVIVES (count kept, same token, cookie unchanged).
+  r4 KEY1 -> `KEY2,KEY1`: SURVIVES. r5 -> `KEY2` only: reset (cookie still signed by KEY1; documented).
+- Short key: `REFLEX_SECRET_KEY=<31 bytes>` or `KEY1,short` -> `reflex run` exits 1 with a full Python traceback ending in
+  `ValueError: REFLEX_SECRET_KEY keys must each be at least 32 bytes` (evidence/shortkey.log). Message is right, presentation is
+  a raw traceback (see ISSUE S-2, low).
+
+## 6. Prod + Redis + GRANIAN_WORKERS=3 WITHOUT REFLEX_SECRET_KEY — `d6_flap.py http://localhost:3142/ 15 6`
+- `reflex run` generates the key once and passes it to the workers (`REFLEX_GENERATED_SECRET_KEY` env), so all 3 workers
+  (pids 10492/10494/10496 all answered events) accept each other's cookies: 15 inc+reload rounds, 0 state/token flaps;
+  6 fresh contexts x 3 reloads each, 0 flaps. PASS. (Only a backend started outside `reflex run`, e.g. raw granian/uvicorn with
+  workers, would get per-worker keys — documented in the guide; not tested.)
+- D1 in prod: same storage as dev minus `last_compiled_theme`: LS `reflex:ws://localhost:3142/_event:expires_at`, `theme`;
+  SS `reflex:ws://localhost:3142/_event:token`; cookie `__Host-reflex_session_4327e90fea3a` HttpOnly Secure SameSite=None
+  Partitioned Max-Age=604800. Token not in any URL, raw prerendered HTML, DOM; prod logs no access lines at all.
+  Continuity identical to dev. Only console error: `/favicon.ico` 404 (benign).

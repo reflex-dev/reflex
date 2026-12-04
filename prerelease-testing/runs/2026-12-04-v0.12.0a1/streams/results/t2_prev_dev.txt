@@ -1,0 +1,128 @@
+{
+ "trig_keys": [
+  "on_plain",
+  "on_gen",
+  "on_raise",
+  "on_throttle",
+  "on_debounce",
+  "on_temporal",
+  "on_multi",
+  "on_lambda",
+  "on_script"
+ ],
+ "trig_src": {
+  "on_plain": "_value => addEvents([ReflexEvent(\"reflex___state____state.sapp___sapp___s.load_options\", {\n      [\"query\"]: _value\n    }, {})], [_value], {})",
+  "on_gen": "_value => addEvents([ReflexEvent(\"reflex___state____state.sapp___sapp___s.gen_values\", {}, {})], [_value], {})",
+  "on_raise": "_value => addEvents([ReflexEvent(\"reflex___state____state.sapp___sapp___s.load_options_raise\", {\n      [\"query\"]: _value\n    }, {})], [_value], {})",
+  "on_throttle": "_value => addEvents([ReflexEvent(\"reflex___state____state.sapp___sapp___s.load_options\", {\n      [\"query\"]: _value\n    }, {\n      [\"throttle\"]: 500\n    })], [_value], {})",
+  "on_debounce": "_value => addEvents([ReflexEvent(\"reflex___state____state.sapp___sapp___s.load_options\", {\n      [\"query\"]: _value\n    }, {\n      [\"debounce\"]: 300\n    })], [_value], {})",
+  "on_temporal": "_value => addEvents([ReflexEvent(\"reflex___state____state.sapp___sapp___s.load_options\", {\n      [\"query\"]: _value\n    }, {\n      [\"temporal\"]: true\n    })], [_value], {})",
+  "on_multi": "_value => {\n      addEvents([ReflexEvent(\"reflex___state____state.sapp___sapp___s.load_options\", {\n        [\"query\"]: _value\n      }, {})], [_value], {});\n      addEvents([ReflexEvent(\"reflex___state____state.sapp___sapp___s.count_click\", {\n        [\"args\"]: _value\n      }, {})], [_value], {});\n    ",
+  "on_lambda": "_value => addEvents([ReflexEvent(\"reflex___state____state.sapp___sapp___s.ret\", {\n      [\"kind\"]: _value\n    }, {})], [_value], {})",
+  "on_script": "_value => addEvents([ReflexEvent(\"_call_script\", {\n      [\"javascript_code\"]: \"1+1\",\n      [\"callback\"]: null\n    }, {})], [_value], {})"
+ },
+ "trig:on_plain": {
+  "type": "object",
+  "isThenable": true,
+  "ctor": "Promise",
+  "ok": true,
+  "v": null
+ },
+ "trig:on_gen": {
+  "type": "object",
+  "isThenable": true,
+  "ctor": "Promise",
+  "ok": true,
+  "v": null
+ },
+ "trig:on_raise": {
+  "type": "object",
+  "isThenable": true,
+  "ctor": "Promise",
+  "ok": true,
+  "v": null
+ },
+ "trig:on_throttle": {
+  "type": "object",
+  "isThenable": true,
+  "ctor": "Promise",
+  "ok": true,
+  "v": null
+ },
+ "trig:on_debounce": {
+  "type": "undefined",
+  "isThenable": false,
+  "ctor": null
+ },
+ "trig:on_temporal": {
+  "type": "object",
+  "isThenable": true,
+  "ctor": "Promise",
+  "ok": true,
+  "v": null
+ },
+ "trig:on_multi": {
+  "type": "undefined",
+  "isThenable": false,
+  "ctor": null
+ },
+ "trig:on_lambda": {
+  "type": "object",
+  "isThenable": true,
+  "ctor": "Promise",
+  "ok": true,
+  "v": null
+ },
+ "trig:on_script": {
+  "type": "object",
+  "isThenable": true,
+  "ctor": "Promise",
+  "ok": true,
+  "v": null
+ },
+ "throttle_burst": {
+  "same01": true,
+  "settled": [
+   "fulfilled:undefined",
+   "fulfilled:undefined",
+   "fulfilled:undefined",
+   "fulfilled:undefined",
+   "fulfilled:undefined"
+  ]
+ },
+ "debounce_burst": {
+  "same01": true,
+  "settled": [
+   "fulfilled:undefined",
+   "fulfilled:undefined",
+   "fulfilled:undefined",
+   "fulfilled:undefined",
+   "fulfilled:undefined"
+  ]
+ },
+ "awaitbox:awaitbox": "got undefined",
+ "awaitbox:awaitbox_raise": "got undefined",
+ "awaitbox:awaitbox_gen": "got undefined",
+ "asyncselect_menu_fin": [],
+ "asyncselect_menu_a": [],
+ "asyncselect_chosen": "Use Up and Down to choose options, press Enter to select the currently focused option, press Escape to exit the menu, press Tab to select the option and exit the menu.\nNo options",
+ "raise_clicks_text": "raise_clicks=6",
+ "toasts": [
+  "An error occurred.\nValueError: boom from handler arg={'f1': '', 'form_in': ''}\nSee logs for details."
+ ],
+ "console_after_raises": [
+  "[warning] Checkbox is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component."
+ ],
+ "clicks_after_30_throttle": "clicks=0",
+ "clicks_after_30_debounce": "clicks=0",
+ "clicks_after_30_temporal": "clicks=0",
+ "unhandled": []
+}
+CONSOLE (all):
+  [log] 💿 Hey developer 👋. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.
+  [debug] [vite] connecting...
+  [debug] [vite] connected.
+  [info] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+  [error] Invalid prop `%s` supplied to `React.Fragment`. React.Fragment can only have `key`, `ref`, and `children` props. onDebounce
+  [warning] Checkbox is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+FAILED: []

@@ -1,0 +1,24 @@
+{
+ "drop:engine_close": {
+  "resp_after_drop": "responsive (5 ms)",
+  "resp_after_script": "responsive (5 ms)",
+  "sock_connected": true,
+  "counter": "counter=1",
+  "b_result": "B.result=CB \"slow-cb\"",
+  "counter_after_extra_increment": "counter=2",
+  "queue_len": null,
+  "unhandled": [],
+  "console_tail": []
+ },
+ "drop:manual_disconnect": {
+  "resp_after_drop": "responsive (4 ms)",
+  "resp_after_script": "responsive (4 ms)",
+  "sock_connected": true,
+  "counter": "counter=1",
+  "b_result": "B.result=CB \"slow-cb\"",
+  "counter_after_extra_increment": "counter=2",
+  "queue_len": null,
+  "unhandled": [],
+  "console_tail": []
+ }
+}

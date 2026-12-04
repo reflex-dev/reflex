@@ -1,0 +1,43 @@
+{
+ "storage_blocked:localStorage+sessionStorage": {
+  "resp": "responsive (38 ms)",
+  "storage_hits_6s": 168,
+  "exposed": false,
+  "body_text": "Application Error",
+  "storage_hits_10s": 168,
+  "unhandled_count": 0,
+  "unhandled_sample": [],
+  "console_count": 219,
+  "console_sample": [
+   "[log] \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+   "[debug] [vite] connecting...",
+   "[debug] [vite] connected.",
+   "[info] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+   "[error] Encountered a script tag while rendering React component. Scripts inside React components are never executed when rendering on the client. Consider using template tag instead (https://developer.mozilla.org/en-US/docs/Web/HTML/Element/template).",
+   "[error] SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.",
+   "[error] SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.",
+   "[error] %o\n\n%s\n\n%s\n SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document. The above error occurred in the <ThemeProvider> component. React will try to recreate this component tree from scratch using the error boundary you provided, RenderErrorBoundary.",
+   "[error] React Router caught the following error during render SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.",
+   "[error] SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.",
+   "[error] SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.",
+   "[error] %o\n\n%s\n\n%s\n SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document. The above error occurred in the <ThemeProvider> component. React will try to recreate this component tree from scratch using the error boundary you provided, RenderErrorBoundary."
+  ]
+ },
+ "storage_blocked:sessionStorage": {
+  "resp": "responsive (27 ms)",
+  "storage_hits_6s": 7,
+  "exposed": false,
+  "body_text": "Cannot connect to server: Failed to read the 'sessionStorage' property from 'Window': Access is denied for this document..\nCheck if server is reachable at ws://localhost:8180/_event\nstreams QA\n\ncounter=0\n\nclicks=0\n\nraise_clicks=0\n\nlog=[]\n\nB.result=\n\nscope=\n\nexpose\nraise\ncount\nthrottle\ndebounce\ntemporal\nreset\nchk\nsubmit\ncs+event (7794)\ncb_style\nMeasure Viewport\n\nawaitbox: idle\nawaitbox_raise: idle\n",
+  "storage_hits_10s": 7,
+  "unhandled_count": 0,
+  "unhandled_sample": [],
+  "console_count": 5,
+  "console_sample": [
+   "[log] \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+   "[debug] [vite] connecting...",
+   "[debug] [vite] connected.",
+   "[info] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+   "[error] Invalid prop `%s` supplied to `React.Fragment`. React.Fragment can only have `key`, `ref`, and `children` props. onDebounce"
+  ]
+ }
+}

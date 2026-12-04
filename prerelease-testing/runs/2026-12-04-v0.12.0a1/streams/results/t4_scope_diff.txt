@@ -1,0 +1,7 @@
+in scope on 0.11.0, NOT on 0.12.0a1 (76):
+CLIENT_ERROR_EVENT, CLIENT_STATE_REF, Cookies, ERROR_TYPE_DISPATCH_MISSING, ERROR_TYPE_HYDRATION_PAYLOAD_TOO_LARGE, ERROR_TYPE_STATE_UPDATE, EVENTURL, EVENT_HANDLER_PROP, FORM_DATA_ENTRIES_KEY, LAST_RELOADED_KEY, MAX_SENT_STORAGE_VALUES, NEW_VERSION_BANNER_ID, SAME_DOMAIN_HOSTNAMES, STATE_MISMATCH_EVENT, STATE_MISMATCH_WINDOW_EVENT, SURROGATE_RE, SYNC_LOCAL_STORAGE, TOKEN_KEY, UPDATE_VARS_INTERNAL, app, appendEvents, applyClientStorageDelta, applyResultCallback, canWeakKey, cancelWarmup, codePoints, composeCached, composeHandlers, composedHandlerCache, composedRefCache, cookies, createSocket, currentRouteKey, debounce, discardWarmSocket, env, eventLoop, event_queue, formDataEntries, frameSize, getClientStore, handleStateMismatch, io, isPlainObject, isPlainObjectProp, lastLocalStorageWrites, localStorageWrites, locationRef, mergician, normalizeEvents, parseJson, peekToken, recordSentStorageValues, reloadForNewVersion, replaceEqualDeep, resolveSocket, sentStorageValues, showNewVersionBanner, socketStarted, storageDefault, syncLocalStorageEvent, takeEcho, throttle, unsavedToken, uploadFiles, urlFrom, useCallback, useEffect, useLocation, useNavigate, useParams, useRef, useSearchParams, useState, warmSocket, withRouterData
+
+new in 0.12.0a1 (5):
+pyCapitalize, pyMod, pyStrSplit, pyTitle, waitForSession
+
+type changed: []
