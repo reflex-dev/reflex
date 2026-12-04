@@ -2269,18 +2269,22 @@ def _load_events_for_page(
     ]
 
 
-def dynamic(func: Callable[[T], Component]):
-    """Create a dynamically generated components from a state class.
+def _dynamic(func: Callable[[T], Component]) -> Callable[[], Component]:
+    """Create a dynamically generated component from a state class (deprecated).
 
     Args:
         func: The function to generate the component.
 
     Returns:
-        The dynamically generated component.
+        A callable that takes no arguments and builds the component.
 
     Raises:
         DynamicComponentInvalidSignatureError: If the function does not have exactly one parameter or a type hint for the state class.
     """
+    console.deprecate(
+        feature_name="@rx.dynamic",
+        removal_version="1.0",
+    )
     number_of_parameters = len(inspect.signature(func).parameters)
 
     func_signature = get_type_hints(func)
@@ -2306,6 +2310,27 @@ def dynamic(func: Callable[[T], Component]):
         return fragment(state_class._evaluate(lambda state: func(state)))
 
     return wrapper
+
+
+# A rebinding like `dynamic = deprecated(...)(_dynamic)` is not reported by
+# pyright, so the type checker sees a deprecated stub instead.
+if TYPE_CHECKING:
+    from typing_extensions import deprecated
+
+    @deprecated("@rx.dynamic is deprecated and will be removed in 1.0")
+    def dynamic(func: Callable[[T], Component]) -> Callable[[], Component]:
+        """Create a dynamically generated component from a state class (deprecated).
+
+        Args:
+            func: The function to generate the component.
+
+        Returns:
+            A callable that takes no arguments and builds the component.
+        """
+        ...
+
+else:
+    dynamic = _dynamic
 
 
 # sessionStorage key holding the ms timestamp of the last reload on error
