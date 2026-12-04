@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
 import os
 import re
@@ -114,7 +115,11 @@ def _set_workflow_tracing(
         return
     options = {} if identifiers is None else {"identifiers": identifiers}
     try:
-        workflow_otel.enable(tracer_provider=tracer_provider, **options)
+        # Only the binding is tried, so a TypeError raised inside enable() is
+        # not mistaken for an older signature.
+        inspect.signature(workflow_otel.enable).bind(
+            tracer_provider=tracer_provider, **options
+        )
     except TypeError:
         # A reflex-workflow from before identifiers takes no such argument.
         if identifiers:
@@ -123,6 +128,8 @@ def _set_workflow_tracing(
                 "workflow spans carry no identifiers."
             )
         workflow_otel.enable(tracer_provider=tracer_provider)
+    else:
+        workflow_otel.enable(tracer_provider=tracer_provider, **options)
 
 
 def _redact_token(span: Span, scope: Any) -> None:

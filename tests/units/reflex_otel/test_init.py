@@ -457,4 +457,36 @@ def test_identifiers_asked_of_a_workflow_release_without_them_warn(
     options = {} if kwarg is None else {"workflow_identifiers": kwarg}
     with caplog.at_level("WARNING", logger="reflex_otel"):
         instrumentor.instrument(tracer_provider=TracerProvider(), **options)
-    assert ("needs a newer reflex-workflow" in caplog.text) is warned
+    warning = (
+        "workflow_identifiers needs a newer reflex-workflow; "
+        "workflow spans carry no identifiers."
+    )
+    assert caplog.messages == ([warning] if warned else [])
+
+
+def test_instrument_does_not_retry_a_type_error_raised_inside_enable(
+    instrumentor: ReflexInstrumentor, monkeypatch: pytest.MonkeyPatch
+):
+    """A TypeError from inside enable() propagates instead of dropping identifiers."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    monkeypatch.delenv("OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS", raising=False)
+    calls = []
+
+    def enable(tracer_provider=None, identifiers=None):
+        calls.append(identifiers)
+        msg = "broken"
+        raise TypeError(msg)
+
+    monkeypatch.setattr(workflow_otel, "enable", enable)
+    try:
+        with pytest.raises(TypeError) as raised:
+            instrumentor.instrument(
+                tracer_provider=TracerProvider(), workflow_identifiers=True
+            )
+    finally:
+        # A raising _instrument() leaves the instrumentor unmarked, so neither
+        # uninstrument() nor the fixture would turn off what it enabled.
+        instrumentor._uninstrument()
+    assert str(raised.value) == "broken"
+    assert calls == [True]
+    assert otel.enabled is False

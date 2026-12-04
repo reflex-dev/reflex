@@ -245,7 +245,7 @@ def test_identifiers_that_cannot_be_read_never_fail_the_attempt(
     (span,) = identifying.get_finished_spans()
     assert span.attributes is not None
     assert BASE_ATTRIBUTES.items() <= span.attributes.items()
-    assert "reflex_workflow could not record _add_identifiers" in caplog.text
+    assert caplog.messages == ["reflex_workflow could not record _add_identifiers"]
 
 
 def test_disable_turns_identifiers_off(identifying: InMemorySpanExporter):
