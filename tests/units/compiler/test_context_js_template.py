@@ -531,7 +531,10 @@ def test_stateful_context_connects_through_the_transport() -> None:
         "    dispatch,\n"
         "    initialEvents,\n"
         "    clientStorage,\n"
-        "  )\n" + _EVENT_LOOP_PROVIDER_TAIL + "\n"
+        "  )\n"
+        "  // For the values Var.dispatch_value shows ahead of the backend; an app\n"
+        "  // without state has no substates and leaves the registry empty.\n"
+        "  eventLoop.dispatch = dispatch;\n" + _EVENT_LOOP_PROVIDER_TAIL + "\n"
     )
     assert rendered[rendered.index("function StateStoreProviders") :] == (
         _SERVER_STATE_PROVIDERS + "\nexport const StateProvider =\n"

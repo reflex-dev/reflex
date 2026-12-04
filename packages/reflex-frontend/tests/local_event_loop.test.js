@@ -283,6 +283,23 @@ test("temporal events are dropped, as while the backend is down", async () => {
   expect(error.mock.calls).toEqual([]);
 });
 
+test("addEvents returns a result stream that completes once the events applied", async () => {
+  const { mounted } = await mountLocalLoop();
+  const seen = [];
+  const values = [];
+  await act(async () => {
+    const stream = mounted.addEvents([
+      call(() => seen.push(1)),
+      call(() => seen.push(2)),
+    ]);
+    for await (const value of stream) {
+      values.push(value);
+    }
+  });
+  expect(seen).toEqual([1, 2]);
+  expect(values).toEqual([]);
+});
+
 test("event actions apply to the dispatching DOM event", async () => {
   const { dispatch } = await mountLocalLoop();
   const domEvent = { preventDefault: vi.fn(), stopPropagation: vi.fn() };
@@ -302,6 +319,7 @@ test("isFrontendEvent accepts the events the browser applies itself", () => {
     "_download",
     "_set_focus",
     "_blur_focus",
+    "_dispatch_value",
     "_set_value",
     "_client_state_set",
     "_client_state_get",
@@ -317,6 +335,6 @@ test("isFrontendEvent accepts the events the browser applies itself", () => {
     "constructor",
   ];
   expect(names.filter((name) => state.isFrontendEvent({ name }))).toEqual(
-    names.slice(0, 14),
+    names.slice(0, 15),
   );
 });

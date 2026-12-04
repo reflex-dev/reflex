@@ -533,7 +533,10 @@ if (typeof window !== "undefined") {
     dispatch,
     initialEvents,
     clientStorage,
-  )"""
+  )
+  // For the values Var.dispatch_value shows ahead of the backend; an app
+  // without state has no substates and leaves the registry empty.
+  eventLoop.dispatch = dispatch;"""
         warm_up_str = """
 warmUpTransport();
 """

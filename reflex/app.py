@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any, ForwardRef, overload
 from reflex_base import constants, otel
 from reflex_base.client_state import _collect_declarations
 from reflex_base.components.component import Component, ComponentStyle
-from reflex_base.config import Config, get_config, reload_config
+from reflex_base.config import Config, get_config
 from reflex_base.context.base import BaseContext
 from reflex_base.environment import auto_reload_cooldown, environment
 from reflex_base.event import (
@@ -53,8 +53,15 @@ from reflex_base.event import (
 )
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
+from reflex_base.event.processor.browser_calls import (
+    RID_KEY,
+    ClientToken,
+    PageId,
+    RequestId,
+)
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionToken, SessionTokenManager, authorize
+from reflex_base.state.token import BaseStateToken
 from reflex_base.telemetry_context import CompileTrigger, TelemetryContext
 from reflex_base.utils import memo_paths
 from reflex_base.utils.compat import MISSING_TYPE
@@ -78,6 +85,7 @@ from reflex_components_core.core.banner import (
 )
 from reflex_components_core.core.breakpoints import set_breakpoints
 from reflex_components_core.core.sticky import sticky
+from reflex_components_core.plugin import UploadPlugin
 from reflex_components_sonner.toast import toast
 from socketio import ASGIApp as EngineIOApp
 from socketio import AsyncNamespace, AsyncServer
@@ -86,17 +94,14 @@ from starlette.datastructures import Headers
 from starlette.middleware import cors
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
-from starlette.staticfiles import StaticFiles
 from typing_extensions import Unpack, evaluate_forward_ref
 
-from reflex._upload import UploadedFilesHeadersMiddleware, upload
 from reflex._upload import UploadFile as UploadFile
 from reflex.app_mixins import AppMixin, LifespanMixin, MiddlewareMixin
 from reflex.compiler import compiler
 from reflex.compiler.compiler import readable_name_from_component
 from reflex.istate.data import SessionData
 from reflex.istate.manager import StateManager, StateModificationContext
-from reflex.istate.manager.token import BaseStateToken
 from reflex.route import (
     get_route_args,
     replace_brackets_with_keywords,
@@ -1082,14 +1087,13 @@ class App(MiddlewareMixin, LifespanMixin):
 
         self._registration_context._set_app(self)
 
-        reload_config()
+        get_config()
 
         if "breakpoints" in self.style:
             set_breakpoints(self.style.pop("breakpoints"))
 
         # Set up the API.
         self._api = Starlette()
-        App._add_cors(self._api)
         self._add_default_endpoints()
 
         for clz in App.__mro__:
@@ -1282,6 +1286,7 @@ class App(MiddlewareMixin, LifespanMixin):
             middleware=self,
             backend_exception_handler=self.backend_exception_handler,
             event_loop_blocking_threshold=get_config().event_loop_blocking_threshold,
+            browser_call_grace_period=get_config().browser_call_grace_period,
         )
         async with self._event_processor.configure(
             state_manager=state_manager,
@@ -1336,7 +1341,7 @@ class App(MiddlewareMixin, LifespanMixin):
 
         config = get_config()
 
-        for plugin in config.plugins:
+        for plugin in self._lifecycle_plugins():
             plugin.post_compile(app=self)
 
         # We will not be making more vars, so we can clear the global cache to free up memory.
@@ -1375,7 +1380,6 @@ class App(MiddlewareMixin, LifespanMixin):
                     if asgi_app is not api:
                         lifespan_apps.append(asgi_app)
                     # Mount the api to the starlette app.
-                    App._add_cors(api_transformer)
                     api_transformer.add_exception_handler(
                         exceptions.SessionAuthorizationError,
                         session_authorization_error,
@@ -1457,33 +1461,25 @@ class App(MiddlewareMixin, LifespanMixin):
             allowed_origins=trusted_session_origins(config),
         )
 
-    def _add_optional_endpoints(self):
-        """Add optional api endpoints (_upload)."""
-        from reflex_components_core.core.upload import Upload, get_upload_dir
+    @staticmethod
+    def _lifecycle_plugins() -> list[Plugin]:
+        """The plugins the app's lifecycle hooks run, in order.
 
+        Returns:
+            An implicit ``UploadPlugin`` when the config lists none in
+            ``plugins``, first so the upload route precedes any route a
+            configured plugin adds, then the configured plugins.
+        """
+        plugins = list(get_config().plugins)
+        if (upload_plugin := UploadPlugin.create_implicit()) is not None:
+            plugins.insert(0, upload_plugin)
+        return plugins
+
+    def _add_optional_endpoints(self):
+        """Add optional api endpoints (codespaces auth, all routes)."""
         if not self._api:
             return
         config = get_config()
-        upload_is_used_marker = (
-            prerequisites.get_backend_dir() / constants.Dirs.UPLOAD_IS_USED
-        )
-        if Upload.is_used or upload_is_used_marker.exists():
-            # To upload files.
-            self._api.add_route(
-                config.prepend_backend_path(str(constants.Endpoint.UPLOAD)),
-                upload(self),
-                methods=["POST"],
-            )
-
-            # To access uploaded files.
-            self._api.mount(
-                config.prepend_backend_path(str(constants.Endpoint.UPLOAD)),
-                UploadedFilesHeadersMiddleware(StaticFiles(directory=get_upload_dir())),
-                name="uploaded_files",
-            )
-
-            upload_is_used_marker.parent.mkdir(parents=True, exist_ok=True)
-            upload_is_used_marker.touch()
         if codespaces.is_running_in_codespaces():
             self._api.add_route(
                 config.prepend_backend_path(str(constants.Endpoint.AUTH_CODESPACE)),
@@ -1510,18 +1506,6 @@ class App(MiddlewareMixin, LifespanMixin):
             "allow_headers": ["*"],
             "allow_origins": allow_origins,
         }
-
-    @staticmethod
-    def _add_cors(api: Starlette):
-        """Add CORS middleware to the app.
-
-        Args:
-            api: The Starlette app to add CORS middleware to.
-        """
-        options = App._cors_options()
-        if options is None:
-            return
-        api.add_middleware(cors.CORSMiddleware, **options)
 
     @property
     def state_manager(self) -> StateManager:
@@ -1592,7 +1576,7 @@ class App(MiddlewareMixin, LifespanMixin):
             route: The route to display the component at.
             title: The title of the page.
             description: The description of the page.
-            image: The image to display on the page.
+            image: The URL of the page's og:image preview, none if empty.
             on_load: The event handler(s) that will be called each time the page load.
             meta: The metadata of the page.
             context: Values passed to page for custom page-specific logic.
@@ -1638,7 +1622,7 @@ class App(MiddlewareMixin, LifespanMixin):
             route: The route to display the component at.
             title: The title of the page.
             description: The description of the page.
-            image: The image to display on the page.
+            image: The URL of the page's og:image preview, none if empty.
             on_load: The event handler(s) called each time the page loads.
             meta: The metadata of the page.
             context: Values passed to page for custom page-specific logic.
@@ -1670,7 +1654,6 @@ class App(MiddlewareMixin, LifespanMixin):
                 title = constants.Page404.TITLE
             if not is_page_meta_set(description):
                 description = constants.Page404.DESCRIPTION
-            image = image or constants.Page404.IMAGE
         else:
             if component is None:
                 msg = "Component must be set for a non-404 page."
@@ -2470,25 +2453,17 @@ class App(MiddlewareMixin, LifespanMixin):
                     token=token.ident, session_token=session_token
                 )
             except LookupError:
-                forked_context = None
+                modify_state = self.state_manager.modify_state_with_links
             else:
                 reset_token = EventContext.set(forked_context)
                 rebind.callback(EventContext.reset, reset_token)
+                modify_state = forked_context.modify_state
             # Get exclusive access to the state.
-            async with self.state_manager.modify_state_with_links(
+            async with modify_state(
                 token, previous_dirty_vars=previous_dirty_vars, **context
             ) as state:
                 # No other event handler can modify the state while in this context.
-                if forked_context is None:
-                    yield state
-                else:
-                    # An awaited handler runs inline on the locked tree. A plain
-                    # try/finally: this is also the shared-state fan-out path.
-                    forked_context.set_locked_root(state._get_root_state())
-                    try:
-                        yield state
-                    finally:
-                        await forked_context.release_lock()
+                yield state
                 delta = await state._get_resolved_delta()
                 state._clean()
                 if delta:
@@ -2749,6 +2724,9 @@ class EventNamespace(AsyncNamespace):
     _CLIENT_ERROR_WINDOW_SECONDS = 60.0
     _MAX_CLIENT_ERRORS_PER_WINDOW = 20
 
+    # Longest request id accepted on an event; the frontend's are far shorter.
+    _MAX_REQUEST_ID_LENGTH = 64
+
     def __init__(self, namespace: str, app: App):
         """Initialize the event namespace.
 
@@ -2769,6 +2747,9 @@ class EventNamespace(AsyncNamespace):
         # connect time instead of for every event on the connection.
         self._static_router_data: dict[str, dict[str, Any]] = {}
 
+        # The page load each SID connected from, dropped as soon as the socket
+        # disconnects: a script a backend task awaits stops with its page.
+        self._sid_pages: dict[str, PageId] = {}
         self._sessions: dict[str, _SocketSession] = {}
 
         # Start time and count of the current process-wide client_error window.
@@ -2810,16 +2791,24 @@ class EventNamespace(AsyncNamespace):
             sid: The Socket.IO session id.
             environ: The request information, including HTTP headers.
             auth: The payload of the socket.io CONNECT packet. The frontend
-                puts its hydrate event here so it is processed without waiting
-                for the connect acknowledgement round trip.
+                puts its client token and hydrate event here, so the token
+                stays out of the socket URL and the event is processed without
+                waiting for the connect acknowledgement round trip.
         """
         if isinstance(self._token_manager, RedisTokenManager):
             # Make sure this instance is watching for updates from other instances.
             await self._token_manager.ensure_lost_and_found_subscribed(self.emit_update)
         boot_event = frontend_schema = None
+        token = ""
+        page = PageId("")
         if isinstance(auth, dict):
             boot_event = auth.get(constants.CompileVars.CONNECT_AUTH_EVENT)
             frontend_schema = auth.get(constants.CompileVars.CONNECT_AUTH_STATE_SCHEMA)
+            if isinstance(
+                client_token := auth.get(constants.CompileVars.CONNECT_AUTH_TOKEN), str
+            ):
+                token = client_token
+            page = PageId(auth.get(constants.CompileVars.CONNECT_AUTH_PAGE, ""))
         # A frontend compiled for another state tree is told so before it
         # hydrates; an older frontend sends no hash and is left alone. The
         # backend hash is cached on the state class, so this is one lookup.
@@ -2845,9 +2834,6 @@ class EventNamespace(AsyncNamespace):
                 },
                 to=sid,
             )
-        query_params = urllib.parse.parse_qs(environ.get("QUERY_STRING", ""))
-        token_list = query_params.get("token", [])
-        token = token_list[0] if token_list else ""
         issued_session = None
         if environment.REFLEX_SESSION_TOKEN_MODE.get() == "off":
             if not token:
@@ -2868,9 +2854,17 @@ class EventNamespace(AsyncNamespace):
         try:
             if token:
                 # The boot event records the new sid and token under its state lock.
-                await self.link_token_to_sid(
+                new_token = await self.link_token_to_sid(
                     sid, token, update_state=boot_event is None
                 )
+                if (processor := self.app._event_processor) is not None:
+                    # A tab that reloaded or left the page stopped its scripts;
+                    # one given a new token takes them along.
+                    processor._browser_calls.connecting(
+                        ClientToken(token),
+                        page,
+                        None if new_token is None else ClientToken(new_token),
+                    )
             else:
                 logger.warning(f"No token provided in connection for session {sid}")
             if issued_session is not None:
@@ -2893,17 +2887,47 @@ class EventNamespace(AsyncNamespace):
             # Headers, client IP, and session id cannot change for the lifetime of
             # the connection; compute them once instead of on every event.
             self._static_router_data[sid] = self._build_static_router_data(sid, environ)
+            self._sid_pages[sid] = page
 
             if boot_event is not None:
                 await self.on_event(sid, boot_event)
         except Exception:
-            # A refused connect never reaches on_disconnect, so drop the token
-            # link and connection data made above before the error refuses it.
-            self._static_router_data.pop(sid, None)
-            self._sessions.pop(sid, None)
-            if (linked_token := self.sid_to_token.get(sid)) is not None:
-                await self._token_manager.disconnect_token(linked_token, sid)
+            await self._drop_refused_connect(sid)
             raise
+        self._resume_browser_calls(sid)
+
+    def _resume_browser_calls(self, sid: str) -> None:
+        """End the grace period of the browser calls of a socket's token, its connect accepted.
+
+        Args:
+            sid: The Socket.IO session id.
+        """
+        if (processor := self.app._event_processor) is not None and (
+            token := self.sid_to_token.get(sid)
+        ) is not None:
+            processor._browser_calls.connected(ClientToken(token))
+
+    async def _drop_refused_connect(self, sid: str) -> None:
+        """Undo the token link and connection data on_connect made for a refused connect.
+
+        A refused connect never reaches on_disconnect, so this runs before the
+        error refuses it.
+
+        Args:
+            sid: The Socket.IO session id.
+        """
+        self._static_router_data.pop(sid, None)
+        self._sid_pages.pop(sid, None)
+        self._sessions.pop(sid, None)
+        if (token := self.sid_to_token.get(sid)) is None:
+            return
+        if (processor := self.app._event_processor) is not None:
+            # The tab's browser calls, some maybe started by the boot event,
+            # wait for it as after a disconnect.
+            processor._browser_calls.disconnect(
+                ClientToken(token), processor.browser_call_grace_period
+            )
+        await self._token_manager.disconnect_token(token, sid)
 
     async def on_session_refresh(self, sid: str) -> None:
         """Renew credentials for the session already authenticated by this socket.
@@ -2985,6 +3009,7 @@ class EventNamespace(AsyncNamespace):
             otel.record_connection(-1)
         self._client_error_counts.pop(sid, None)
         self._static_router_data.pop(sid, None)
+        self._sid_pages.pop(sid, None)
         self._sessions.pop(sid, None)
         # Get token before cleaning up
         disconnect_token = self.sid_to_token.get(sid)
@@ -3011,6 +3036,20 @@ class EventNamespace(AsyncNamespace):
             )
             return task
         return None
+
+    def _page_of(self, token: ClientToken) -> PageId | None:
+        """Get the page load of a client's tab, while it is connected to this worker.
+
+        Args:
+            token: The client token.
+
+        Returns:
+            The page id the tab connected with, or None when the token has no
+            socket on this worker. A socket loses its page as it disconnects,
+            before the token's link to it is cleaned up.
+        """
+        socket_record = self._token_manager.token_to_socket.get(token)
+        return None if socket_record is None else self._sid_pages.get(socket_record.sid)
 
     async def emit_update(
         self, update: StateUpdate, token: str, suppress_warnings: bool = False
@@ -3099,6 +3138,17 @@ class EventNamespace(AsyncNamespace):
             msg = f"Failed to deserialize event data: {fields}."
             raise exceptions.EventDeserializationError(msg) from ex
 
+        # The id the frontend gave this dispatch, to route the handler's
+        # results back to it. A wire field, not part of the Event: events the
+        # backend creates never carry one.
+        request_id = fields.get("id")
+        if request_id is not None and (
+            not isinstance(request_id, str)
+            or not 0 < len(request_id) <= self._MAX_REQUEST_ID_LENGTH
+        ):
+            msg = f"Event request id must be a non-empty string of at most {self._MAX_REQUEST_ID_LENGTH} characters, got {request_id!r}."
+            raise exceptions.EventDeserializationError(msg)
+
         static_router_data = self._static_router_data.get(sid)
         if static_router_data is None:
             # The connection was not seen by on_connect (e.g. namespace created
@@ -3134,14 +3184,16 @@ class EventNamespace(AsyncNamespace):
         ).removeprefix("/")
         if not otel.enabled:
             future = await self.app.event_processor.enqueue(
-                token, event, session_token=session
+                token, event, request_id=request_id, session_token=session
             )
         else:
             with otel.remote_context(fields):
                 future = await self.app.event_processor.enqueue(
-                    token, event, session_token=session
+                    token, event, request_id=request_id, session_token=session
                 )
-        if self._warn_dropped_results:
+        # With a request id the value goes back to the frontend caller. An event
+        # the frontend sends on its own, such as on_load, has none and drops it.
+        if request_id is None and self._warn_dropped_results:
             future.add_done_callback(
                 functools.partial(self._warn_dropped_result, event.name)
             )
@@ -3264,9 +3316,23 @@ class EventNamespace(AsyncNamespace):
         # handlers (e.g. error trackers) receive client errors too.
         self.app.frontend_exception_handler(Exception(report))
 
+    async def on_result(self, sid: str, data: Any = None):
+        """Settle a browser call the backend awaits with the result the browser sent.
+
+        Args:
+            sid: The Socket.IO session id.
+            data: ``{"rid": <request id>, "json": <the result as UTF-8 JSON
+                bytes>}``, or ``{"rid": <request id>, "error": {...}}`` when
+                the script failed.
+        """
+        if not isinstance(data, dict) or not isinstance(rid := data.get(RID_KEY), str):
+            logger.debug(f"Ignoring malformed result payload from SID {sid}.")
+            return
+        self.app.event_processor._browser_calls.resolve(RequestId(rid), data)
+
     async def link_token_to_sid(
         self, sid: str, token: str, *, update_state: bool = True
-    ):
+    ) -> str | None:
         """Link a token to a session id.
 
         Args:
@@ -3276,6 +3342,9 @@ class EventNamespace(AsyncNamespace):
                 now. The connect skips it when the CONNECT packet carries the
                 boot event, which records them as the connection's first event
                 without an extra load and save of the whole state tree.
+
+        Returns:
+            The new token the tab was given when its token is a duplicate, or None.
         """
         # Use TokenManager for duplicate detection and Redis support
         socket_session = self._sessions.get(sid)
@@ -3307,27 +3376,25 @@ class EventNamespace(AsyncNamespace):
 
         # Update client state to apply new sid/token for running background tasks.
         if update_state and self.app._state is not None:
-            try:
-                context = EventContext.get().fork(
-                    token=new_token or token, session_token=session
-                )
-            except LookupError:
-                # No request scope, for example a harness that connects directly.
-                context = contextlib.nullcontext()
-            with context:
-                async with self.app.state_manager.modify_state(
-                    BaseStateToken(ident=new_token or token, cls=self.app._state)
-                ) as state:
-                    state.router_data[constants.RouteVar.SESSION_ID] = sid
-                    # Record the identity the state was loaded under; duplicate-token
-                    # handling can hand back a fresh one here.
-                    state.router_data[constants.RouteVar.CLIENT_TOKEN] = (
-                        new_token or token
-                    )
-                    # Rebuild from router_data to keep the session var in step with it.
-                    if (
-                        router_session := SessionData.from_router_data(
-                            state.router_data
-                        )
-                    ) != state.rx_router_session:
-                        state.rx_router_session = router_session
+            ident = new_token or token
+            state_token = BaseStateToken(ident=ident, cls=self.app._state)
+            with self.app.set_contexts():
+                try:
+                    ctx = EventContext.get().fork(token=ident, session_token=session)
+                except LookupError:
+                    # No request scope and no event processor, for example a
+                    # harness that connects directly: no event holds the state.
+                    modify_state = self.app.state_manager.modify_state(state_token)
+                else:
+                    modify_state = ctx.modify_state(state_token, with_links=False)
+            async with modify_state as state:
+                state.router_data[constants.RouteVar.SESSION_ID] = sid
+                # Record the identity the state was loaded under; duplicate-token
+                # handling can hand back a fresh one here.
+                state.router_data[constants.RouteVar.CLIENT_TOKEN] = ident
+                # Rebuild from router_data to keep the session var in step with it.
+                if (
+                    router_session := SessionData.from_router_data(state.router_data)
+                ) != state.rx_router_session:
+                    state.rx_router_session = router_session
+        return new_token

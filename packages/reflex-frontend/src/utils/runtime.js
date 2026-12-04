@@ -15,6 +15,12 @@ import {
   getClientStore,
   setClientState,
 } from "$/utils/client_state";
+import {
+  ResultStream,
+  debouncedResult,
+  recordThrottled,
+  throttledResult,
+} from "$/utils/event_results";
 import debounce from "$/utils/helpers/debounce";
 import throttle from "$/utils/helpers/throttle";
 
@@ -172,12 +178,21 @@ const applyScriptEvent = async (event, navigate, runScript) => {
 };
 
 /**
- * Look up the ref a focus or value event names.
- * @param event The event.
- * @returns The registered ref, or the payload's ref itself.
+ * Find the ref an event names. A component with a literal id registers its ref
+ * in `refs`, and the event carries the name it is registered under as `ref`.
+ * An id built from state or a loop variable is only known when the event runs,
+ * so the event carries it as `id` and the element is looked up by it: such an
+ * id never names a registered ref, even one spelled the same.
+ * @param {{ref?: any, id?: string | null}} payload The payload of the event.
+ * @returns The registered ref, a ref to the element with that id, or `ref`
+ *     itself when no ref is registered under it.
  */
-const eventRef = (event) =>
-  event.payload.ref in refs ? refs[event.payload.ref] : event.payload.ref;
+const resolveRef = ({ ref, id }) => {
+  if (id != null) {
+    return { current: document.getElementById(id) };
+  }
+  return ref in refs ? refs[ref] : ref;
+};
 
 /**
  * Decode a data: url into a Blob, as fetch does.
@@ -264,10 +279,10 @@ const frontendEvents = {
   },
 
   _set_focus: (event) => {
-    const current = eventRef(event)?.current;
+    const current = resolveRef(event.payload)?.current;
     if (current === undefined || current?.focus === undefined) {
       console.error(
-        `No element found for ref ${event.payload.ref} in _set_focus`,
+        `No element found for ${event.payload.id ?? event.payload.ref} in _set_focus`,
       );
     } else {
       current.focus();
@@ -275,20 +290,32 @@ const frontendEvents = {
   },
 
   _blur_focus: (event) => {
-    const current = eventRef(event)?.current;
+    const current = resolveRef(event.payload)?.current;
     if (current === undefined || current?.blur === undefined) {
       console.error(
-        `No element found for ref ${event.payload.ref} in _blur_focus`,
+        `No element found for ${event.payload.id ?? event.payload.ref} in _blur_focus`,
       );
     } else {
       current.blur();
     }
   },
 
+  // A speculative update, shown until the backend sends the var.
+  _dispatch_value: (event) => {
+    const dispatchSubstate = eventLoop.dispatch[event.payload.state];
+    if (dispatchSubstate === undefined) {
+      console.warn(
+        `No state ${event.payload.state} is mounted to dispatch a value to.`,
+      );
+    } else {
+      dispatchSubstate(event.payload.delta);
+    }
+  },
+
   _set_value: (event) => {
-    const ref = eventRef(event);
-    if (ref.current) {
-      ref.current.value = event.payload.value;
+    const current = resolveRef(event.payload)?.current;
+    if (current) {
+      current.value = event.payload.value;
     }
   },
 
@@ -432,10 +459,11 @@ export const useLocalEventLoop = () => {
     const runScript = (code, addEvents) =>
       runLocalScript(code, addEvents, navigate, params);
     const drain = async () => {
-      const event = queue.current.shift();
-      if (event === undefined) {
+      const queued = queue.current.shift();
+      if (queued === undefined) {
         return;
       }
+      const [event, stream] = queued;
       try {
         if (isFrontendEvent(event)) {
           await applyFrontendEvent(event, navigate, runScript);
@@ -444,15 +472,27 @@ export const useLocalEventLoop = () => {
             `The event "${event.name}" needs the backend, but this app is compiled without state (rx.App(enable_state=False)).`,
           );
         }
+      } catch (error) {
+        stream.fail(error);
+        throw error;
       } finally {
+        // Like a frontend event of an app with state, an event's stream
+        // completes once it was applied (or dropped), without values.
+        stream.close();
         // Continue draining queued events even if this one fails.
         await drain();
       }
     };
     return applyEventActions(
       () => {
-        queue.current.push(..._events);
-        return drain();
+        const streams = _events.map(() => new ResultStream());
+        queue.current.push(..._events.map((event, i) => [event, streams[i]]));
+        // A failed event fails its stream; log it too, so it stays visible
+        // when nobody awaits the stream.
+        drain().catch((error) =>
+          console.error("Error dispatching events:", error),
+        );
+        return ResultStream.merge(streams);
       },
       event_actions,
       args,
@@ -500,7 +540,9 @@ export const ReflexEvent = (
  * @param {Array<any>|any} args The event args.
  * @param {string|null} action_key A stable key for debounce/throttle tracking.
  * @param {Function|null} temporal_handler Returns whether temporal actions may run.
- * @returns The target result, if it runs immediately.
+ * @returns The target result. A debounced call gets the stream of the dispatch
+ *   its window ends with, a throttled-out one the stream of the last dispatch
+ *   while it is open, and a skipped one a stream already completed.
  */
 export const applyEventActions = (
   target,
@@ -522,22 +564,29 @@ export const applyEventActions = (
     _e.stopPropagation();
   }
   if (event_actions?.temporal && temporal_handler && !temporal_handler()) {
-    return;
+    return ResultStream.completed();
   }
 
   const invokeTarget = () => target(...args);
   const resolved_action_key = action_key ?? target.toString();
 
+  let throttle_key;
   if (event_actions?.throttle) {
+    throttle_key = `${resolved_action_key}__${event_actions.throttle}`;
     if (!throttle(resolved_action_key, event_actions.throttle)) {
-      return;
+      return throttledResult(throttle_key);
     }
   }
-  if (event_actions?.debounce) {
-    debounce(resolved_action_key, invokeTarget, event_actions.debounce);
-    return;
-  }
-  return invokeTarget();
+  const result = event_actions?.debounce
+    ? debouncedResult(
+        `${resolved_action_key}__${event_actions.debounce}`,
+        (run) => debounce(resolved_action_key, run, event_actions.debounce),
+        invokeTarget,
+      )
+    : invokeTarget();
+  return throttle_key === undefined
+    ? result
+    : recordThrottled(throttle_key, result);
 };
 
 /***
@@ -647,6 +696,134 @@ export const pyRstrip = (s, chars) => {
  */
 export const pyStrip = (s, chars) =>
   chars == null ? s.trim() : pyRstrip(pyLstrip(s, chars), chars);
+
+const CASED_RE = /\p{Cased}/u;
+const CASE_IGNORABLE_RE = /\p{Case_Ignorable}/u;
+
+/***
+ * Whether the nearest character before (step -1) or after (step 1) a position
+ * that is not case-ignorable is cased.
+ * @param {string[]} chars The string's code points.
+ * @param {number} index The position.
+ * @param {number} step The direction to look in.
+ * @returns {boolean} Whether that character exists and is cased.
+ */
+const casedBeside = (chars, index, step) => {
+  for (let i = index + step; i >= 0 && i < chars.length; i += step) {
+    if (!CASE_IGNORABLE_RE.test(chars[i])) {
+      return CASED_RE.test(chars[i]);
+    }
+  }
+  return false;
+};
+
+// Python's capitalize() starts the string with the titlecase form of its
+// first character. For these characters that differs from toUpperCase()
+// (the same in CPython 3.12 and 3.14, Unicode 15.0 and 16.0). Two ranges
+// follow a rule instead: Georgian letters keep their own form, and Greek
+// letters with a iota subscript (U+1F80-U+1FAF) take the form with the iota
+// written beside them.
+const TITLECASE = new Map(
+  Object.entries({
+    "\u00df": "Ss",
+    "\u01c4": "\u01c5",
+    "\u01c5": "\u01c5",
+    "\u01c6": "\u01c5",
+    "\u01c7": "\u01c8",
+    "\u01c8": "\u01c8",
+    "\u01c9": "\u01c8",
+    "\u01ca": "\u01cb",
+    "\u01cb": "\u01cb",
+    "\u01cc": "\u01cb",
+    "\u01f1": "\u01f2",
+    "\u01f2": "\u01f2",
+    "\u01f3": "\u01f2",
+    "\u0587": "\u0535\u0582",
+    "\u1fb2": "\u1fba\u0345",
+    "\u1fb3": "\u1fbc",
+    "\u1fb4": "\u0386\u0345",
+    "\u1fb7": "\u0391\u0342\u0345",
+    "\u1fbc": "\u1fbc",
+    "\u1fc2": "\u1fca\u0345",
+    "\u1fc3": "\u1fcc",
+    "\u1fc4": "\u0389\u0345",
+    "\u1fc7": "\u0397\u0342\u0345",
+    "\u1fcc": "\u1fcc",
+    "\u1ff2": "\u1ffa\u0345",
+    "\u1ff3": "\u1ffc",
+    "\u1ff4": "\u038f\u0345",
+    "\u1ff7": "\u03a9\u0342\u0345",
+    "\u1ffc": "\u1ffc",
+    "\ufb00": "Ff",
+    "\ufb01": "Fi",
+    "\ufb02": "Fl",
+    "\ufb03": "Ffi",
+    "\ufb04": "Ffl",
+    "\ufb05": "St",
+    "\ufb06": "St",
+    "\ufb13": "\u0544\u0576",
+    "\ufb14": "\u0544\u0565",
+    "\ufb15": "\u0544\u056b",
+    "\ufb16": "\u054e\u0576",
+    "\ufb17": "\u0544\u056d",
+  }),
+);
+
+/***
+ * Python-semantics titlecase of a single character.
+ * @param {string} char One code point.
+ * @returns {string} Its titlecase form, which may be longer than one character.
+ */
+const toTitlecase = (char) => {
+  const mapped = TITLECASE.get(char);
+  if (mapped !== undefined) return mapped;
+  const cp = char.codePointAt(0);
+  if (cp >= 0x10d0 && cp <= 0x10ff) return char;
+  if (cp >= 0x1f80 && cp <= 0x1faf) return String.fromCodePoint(cp | 8);
+  return char.toUpperCase();
+};
+
+/***
+ * Python-semantics str.capitalize(): the first code point in titlecase and
+ * the rest lower-cased. The rest is cut from the whole string lower-cased,
+ * so a capital sigma takes its final form with the first character as
+ * context, as in Python.
+ * @param {string} s The string.
+ * @returns {string} The capitalized string.
+ */
+export const pyCapitalize = (s) => {
+  const [first = ""] = s;
+  return toTitlecase(first) + s.toLowerCase().slice(first.toLowerCase().length);
+};
+
+/***
+ * Python-semantics str.title(): a character is upper-cased after a character
+ * that is not cased and lower-cased after one that is, so a word starts after
+ * a hyphen, an apostrophe, a digit or any whitespace.
+ * A capital sigma lower-cases to the final form by the rule Python's lower()
+ * uses, which looks past case-ignorable characters on both sides.
+ * @param {string} s The string.
+ * @returns {string} The title-cased string.
+ */
+export const pyTitle = (s) => {
+  const chars = Array.from(s);
+  let previousIsCased = false;
+  return chars
+    .map((char, i) => {
+      let mapped;
+      if (!previousIsCased) {
+        mapped = char.toUpperCase();
+      } else if (char === "\u03a3") {
+        const final = casedBeside(chars, i, -1) && !casedBeside(chars, i, 1);
+        mapped = final ? "\u03c2" : "\u03c3";
+      } else {
+        mapped = char.toLowerCase();
+      }
+      previousIsCased = CASED_RE.test(char);
+      return mapped;
+    })
+    .join("");
+};
 
 const SURROGATE_RE = /[\uD800-\uDFFF]/;
 
@@ -892,6 +1069,8 @@ export const mergeSlotProps = (injectedProps, ownProps, refProp) => {
   return merged;
 };
 
+// getRefValue and getRefValues are kept for forms compiled by older
+// reflex-components-core releases, which read field values from refs.
 /**
  * Get the value from a ref.
  * @param ref The ref to get the value from.
@@ -962,29 +1141,11 @@ const formDataEntries = Symbol("formDataEntries");
 /**
  * Collect the fields of a submitted form.
  * @param form The form element.
- * @param refValues Values read from the refs of controls with an id, keyed by
- * the id. Each replaces the form's own entry of the same name, unless the form
- * submitted that name more than once.
  * @returns An object mapping each field name to its last value, which also
  * carries every entry so repeated names reach the backend.
  */
-export const getFormData = (form, refValues = {}) => {
-  const formEntries = [...new FormData(form).entries()];
-  const counts = new Map();
-  for (const [name] of formEntries) {
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
-  const refEntries = Object.entries(refValues).filter(
-    ([name]) => !(counts.get(name) > 1),
-  );
-  // Replace submitted values in place, then add the refs the form did not
-  // submit, as spreading the refs over the form's entries would.
-  const replaced = new Map(refEntries);
-  const entries = formEntries.map(([name, value]) => [
-    name,
-    replaced.has(name) ? replaced.get(name) : value,
-  ]);
-  entries.push(...refEntries.filter(([name]) => !counts.has(name)));
+export const getFormData = (form) => {
+  const entries = [...new FormData(form).entries()];
   return Object.defineProperty(Object.fromEntries(entries), formDataEntries, {
     value: entries,
   });
