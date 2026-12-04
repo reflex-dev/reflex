@@ -208,8 +208,8 @@ _MALFORMED_ESCAPE = re.compile(r"%(?![0-9A-Fa-f]{2})")
 def _path_key(path: str) -> str:
     """The key a URL path is looked up by, matching it as the router does.
 
-    The router matches the decoded path case-insensitively, so ``/%C3%BCber``
-    and ``/Über`` are one path. An escaped slash stays escaped: it is part of
+    The router matches the decoded path case-insensitively, so
+    ``/neuigkeite%6E`` and ``/Neuigkeiten`` are one path. An escaped slash stays escaped: it is part of
     a segment. A path that does not decode, with a malformed escape or one
     that is not UTF-8, is matched as given. Mirrors ``pathKey`` in the client
     runtime.
@@ -575,8 +575,11 @@ class I18nPlugin(Plugin):
 
         Raises:
             RouteValueError: If a path is given for the default or an
-                unconfigured locale, or for or as a dynamic route.
+                unconfigured locale, for or as a dynamic route, or is no valid
+                route.
         """
+        from reflex.route import verify_route_validity
+
         paths = page_context.get(PAGE_PATHS_KEY) or {}
         result: dict[str, str] = {}
         for locale, path in paths.items():
@@ -595,6 +598,15 @@ class I18nPlugin(Plugin):
                     f"{normalized!r}: only static routes have translated paths."
                 )
                 raise RouteValueError(msg)
+            try:
+                if normalized != "/":
+                    verify_route_validity(normalized)
+            except ValueError as error:
+                msg = (
+                    f"Page {base_path!r} cannot have the {locale!r} path "
+                    f"{normalized!r}: {str(error).strip()}"
+                )
+                raise RouteValueError(msg) from error
             result[locale] = normalized
         return result
 

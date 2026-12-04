@@ -885,24 +885,24 @@ def test_client_follows_a_pages_translated_paths(
 @pytest.mark.parametrize(
     ("default_locale", "localized_paths", "pathname", "expected"),
     [
-        # The browser gives a non-ASCII path percent-encoded.
+        # The router decodes escapes, which a browser may send for any character.
         (
             "en",
-            {"/news": {"de": "/über"}},
-            "/de/%C3%BCber",
-            ["/news", "/de/über", "/news", "/de/über"],
+            {"/news": {"de": "/neuigkeiten"}},
+            "/de/neuigkeite%6E",
+            ["/news", "/de/neuigkeiten", "/news", "/de/neuigkeiten"],
         ),
         (
             "en",
-            {"/news": {"de": "/über"}},
-            "/de/%C3%9CBER",
-            ["/news", "/de/über", "/news", "/de/über"],
+            {"/news": {"de": "/neuigkeiten"}},
+            "/de/NEUIGKEITE%6E",
+            ["/news", "/de/neuigkeiten", "/news", "/de/neuigkeiten"],
         ),
         (
             "de",
-            {"/größe": {"en": "/size"}},
-            "/gr%C3%B6%C3%9Fe",
-            ["/gr%C3%B6%C3%9Fe", "/en/size", "/gr%C3%B6%C3%9Fe", "/gr%C3%B6%C3%9Fe"],
+            {"/neuigkeiten": {"en": "/news"}},
+            "/neuigkeite%6E",
+            ["/neuigkeite%6E", "/en/news", "/neuigkeite%6E", "/neuigkeite%6E"],
         ),
         # An escaped slash belongs to its segment.
         (
@@ -911,27 +911,27 @@ def test_client_follows_a_pages_translated_paths(
             "/a%2Fb",
             ["/a%2Fb", "/de/a%2Fb", "/a%2Fb", "/a%2Fb"],
         ),
-        # The router matches a path with a segment it cannot decode as given.
+        # The router takes a path that does not decode as given, escapes and all.
         (
             "en",
-            {"/news": {"de": "/über/100%"}},
-            "/de/%C3%BCber/100%",
+            {"/news": {"de": "/neuigkeiten"}},
+            "/de/neuigkeite%6E%",
             [
-                "/%C3%BCber/100%",
-                "/de/%C3%BCber/100%",
-                "/%C3%BCber/100%",
-                "/de/%C3%BCber/100%",
+                "/neuigkeite%6E%",
+                "/de/neuigkeite%6E%",
+                "/neuigkeite%6E%",
+                "/de/neuigkeite%6E%",
             ],
         ),
         (
             "en",
-            {"/news": {"de": "/über/%FF"}},
-            "/de/%C3%BCber/%FF",
+            {"/news": {"de": "/neuigkeiten"}},
+            "/de/neuigkeite%6E%FF",
             [
-                "/%C3%BCber/%FF",
-                "/de/%C3%BCber/%FF",
-                "/%C3%BCber/%FF",
-                "/de/%C3%BCber/%FF",
+                "/neuigkeite%6E%FF",
+                "/de/neuigkeite%6E%FF",
+                "/neuigkeite%6E%FF",
+                "/de/neuigkeite%6E%FF",
             ],
         ),
     ],

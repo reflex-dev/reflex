@@ -5,7 +5,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pytest_mock import MockerFixture
 from reflex_base.config import get_config
+from reflex_base.registry import RegistrationContext
 from reflex_i18n import (
     I18nConfig,
     PathPrefixRouting,
@@ -694,6 +696,24 @@ def test_translated_paths_match_case_insensitively():
                 "only static routes have translated paths."
             ),
         ),
+        (
+            "neuigkeiten",
+            {"en": "/über"},
+            (
+                "Page '/neuigkeiten' cannot have the 'en' path '/über': Route "
+                "part `über` is not valid. Reflex only supports alphabetic "
+                "characters, underscores, and hyphens in route parts."
+            ),
+        ),
+        (
+            "neuigkeiten",
+            {"en": "/%C3%BCber"},
+            (
+                "Page '/neuigkeiten' cannot have the 'en' path '/%C3%BCber': "
+                "Route part `%C3%BCber` is not valid. Reflex only supports "
+                "alphabetic characters, underscores, and hyphens in route parts."
+            ),
+        ),
     ],
 )
 def test_expand_routes_rejects_unusable_translated_paths(
@@ -716,6 +736,46 @@ def test_expand_routes_rejects_unusable_translated_paths(
     with pytest.raises(RouteValueError) as error:
         plugin.expand_routes(add_page=ctx["add_page"], pages=ctx["pages"])  # pyright: ignore[reportCallIssue]
     assert str(error.value) == expected
+
+
+@pytest.mark.parametrize(
+    ("paths", "error"),
+    [
+        ({"en": "/blog/news"}, None),
+        ({"en": "/über"}, "cannot have the 'en' path '/über'"),
+    ],
+)
+def test_app_compiles_translated_paths(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    paths: dict[str, str],
+    error: str | None,
+):
+    """A translated path goes through the app's own page registration."""
+    from reflex_base.utils.exceptions import RouteValueError
+
+    from reflex.compiler import compiler
+
+    monkeypatch.chdir(tmp_path)
+    with RegistrationContext():
+        plugin = I18nPlugin(
+            locales=["de", "en"], default_locale="de", routing=PathPrefixRouting()
+        )
+        config = rx.Config(app_name="i18n_test", plugins=[plugin])
+        mocker.patch("reflex_base.config._get_config", return_value=config)
+        app = rx.App()
+        app.add_page(
+            lambda: rx.text("News"),
+            route="blog/neuigkeiten",
+            context={"i18n_paths": paths},
+        )
+        if error is not None:
+            with pytest.raises(RouteValueError, match=error):
+                compiler.compile_app(app, dry_run=True, use_rich=False)
+            return
+        compiler.compile_app(app, dry_run=True, use_rich=False)
+    assert {"blog/neuigkeiten", "en/blog/news"} <= set(app._pages)
 
 
 @pytest.mark.parametrize(("frontend_path", "prefix"), [("", ""), ("/app", "/app")])
