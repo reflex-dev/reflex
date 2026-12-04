@@ -65,10 +65,18 @@ Traces:
   `.lane`, `.outcome` (`ok`, `retry`, `failed`, `fenced`) and, on a failed
   attempt, `error.type` and the exception. A step runs on whichever worker
   claims it, possibly long after it was scheduled, so its span is a trace root
-  that *links* to the span that scheduled it — the event handler or request
-  that called `start`, `run` or `deliver`, or the step that returned it — and
-  a retry links to the attempt that failed. The `traceparent` travels in the
-  row's `next_args` and is stripped before the step sees its arguments.
+  that *links* to the span that scheduled it — the `start`, `run` or
+  `deliver` call, or the step that returned it — and a retry links to the
+  attempt that failed. The `traceparent` travels in the row's `next_args` and
+  is stripped before the step sees its arguments.
+- With `reflex-workflow` installed, one span per `start`, `run`, `deliver` and
+  `cancel` call, inside the caller's span, named `<operation> <table>` after
+  the OpenTelemetry messaging conventions (`PRODUCER` for the three that
+  schedule a step, `CLIENT` for `cancel`), and a `reflex.workflow.operations`
+  counter of those calls by operation, table, step and result (`error`, with
+  `error.type`, for a call that raised). The counter records through the
+  `meter_provider` passed to `instrument()`. See the reflex-workflow README for
+  the attributes.
 - With `reflex-workflow` installed, the `reflex.workflow.claim.delay` histogram
   (seconds, by `reflex.workflow.table`, also set on the attempt's span): how
   long a claimed row had been due with no worker holding it, from the later of
