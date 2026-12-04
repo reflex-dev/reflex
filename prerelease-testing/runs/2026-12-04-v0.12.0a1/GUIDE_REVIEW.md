@@ -53,10 +53,14 @@ Ordered by how likely each is to break a real deployment.
    `created_at + max_age` (`reflex_base/session.py:428`). With the defaults, an open tab's session ends 7 days after
    it was first issued, and its state resets in place with no notice (sessions cluster, `max_age=60`). Kiosks and wall
    dashboards should raise `session_token_max_age`; one sentence in the guide covers it.
-4. **`REFLEX_*` set by the app module no longer reach the config under `reflex run`** (#7144). An app that calls
-   `load_dotenv()` in its module to set `REFLEX_DB_URL` / `REFLEX_REDIS_URL` silently keeps the value from `rxconfig.py`
-   or the default (per the #7144 changelog line; not yet run here). The fix is `env_file` in `rxconfig.py`. This is silent, so it belongs in the guide rather
-   than only the changelog.
+4. **`REFLEX_*` set by the app module no longer reach the config** (#7144). Verified in dev and prod: an app whose module
+   calls `load_dotenv()` to set `REFLEX_DB_URL` and `REFLEX_REDIS_URL` has both in `os.environ` (CLI process and backend
+   worker), but `get_config()` returns `None` for both. `rx.session()` then raises `ValueError: No database url
+   configured`, and state silently falls back to the disk manager instead of Redis, which in a multi-worker or
+   multi-replica deployment means workers stop sharing state. Nothing warns. On 0.11.0 the same app gets both values,
+   uses the `.env` database and runs on Redis. The fix the changelog names works on 0.12.0a1: `env_file=".env"` in
+   `rx.Config` (with `python-dotenv` installed) restores both values. This is silent, so it belongs in the guide's
+   "Before you deploy" list rather than only the changelog. Rerun: `guide/NOTES.md`, row "`load_dotenv()` in the app module".
 5. **Backend vars in comparisons and truth tests now raise `BackendVarFormatError`** (#7908): `rx.cond(State._secret == "x", …)`
    used to compile to a constant branch and now raises, as does a backend var used as a child, a typed prop or a handler
    argument. The guide lists only the `on_load` case. Masen confirmed the change is intentional and belongs in the guide.
