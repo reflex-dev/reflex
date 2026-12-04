@@ -5743,8 +5743,12 @@ async def test_the_database_stops_a_count_before_its_budget_and_keeps_the_connec
         loop = asyncio.get_running_loop()
         began = time.monotonic()
         # No asyncio timeout here: only the server's can end it.
-        with pytest.raises(Exception, match="statement timeout"):
+        with pytest.raises(Exception) as caught:
             await backlog.count_runs(alone, Counted, loop.time() + 0.5)
+        # SQLAlchemy wraps the driver's error on a session, a Database does not.
+        cancelled = getattr(caught.value, "orig", caught.value)
+        assert isinstance(cancelled, psycopg.errors.QueryCanceled)
+        assert str(cancelled) == "canceling statement due to statement timeout"
         assert time.monotonic() - began < 5
         async with alone.store.reading() as tx:
             assert (await tx.execute(select(literal(1)))).scalar_one() == 1
