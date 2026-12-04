@@ -5445,6 +5445,33 @@ async def test_a_worker_samples_the_rows_at_most_once_per_idle_interval(
     await worker.sample_rows()
     assert counted == [[Counted], [Counted], [Counted]]
     assert worker.until_resample() == math.inf
+    # A pass that started work counts only once the idle interval is up, so
+    # its claims are rarely held up by the count.
+    worker.unsampled = True
+    worker.sampled -= 0.1
+    await worker.sample_rows(idle=False)
+    assert len(counted) == 3
+    worker.sampled -= MINUTE.total_seconds()
+    await worker.sample_rows(idle=False)
+    assert len(counted) == 4
+
+    # Each count starts from the next table, so a slow one cannot always spend
+    # the budget of the ones after it.
+    counted.clear()
+    tables = runner.Runner(
+        runtime.current(),
+        [Counted, Resting, Lingering],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+        max_idle_interval=MINUTE,
+    )
+    for _ in range(3):
+        tables.sampled = None
+        await tables.sample_rows()
+    assert [order[0] for order in counted] == [Resting, Lingering, Counted]
+    assert all(
+        sorted(map(id, order)) == sorted(map(id, counted[0])) for order in counted
+    )
 
 
 async def test_the_rows_gauge_is_fresh_when_a_worker_sleeps_after_a_burst(

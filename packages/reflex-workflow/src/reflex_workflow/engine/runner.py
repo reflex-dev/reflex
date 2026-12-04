@@ -130,6 +130,9 @@ class Runner:
         # Whether a step started or finished since then, which a sample taken
         # before it no longer shows.
         self.unsampled = True
+        # Where the next count starts, so a table that is slow to count cannot
+        # always spend the budget of the ones after it.
+        self.sample_turn = 0
 
     async def _claim_from(self, cls: type[Workflow], limit: int) -> int:
         """Claim and start due steps of one workflow table.
@@ -205,10 +208,14 @@ class Runner:
                         break
                     started += await self._claim_from(cls, free)
             if started:
+                # A worker that never runs out of work never reaches the sample
+                # below, so it counts here, but only once per max_idle_interval.
+                if not self.stopping:
+                    await self.sample_rows(idle=False)
                 continue
-            # Only on a pass about to sleep, so claiming is never held up by it,
-            # and not on the way out. Before the wait is measured, so the wait
-            # is not made stale by it.
+            # On a pass about to sleep, so a burst that just drained is counted
+            # before the worker sleeps, and not on the way out. Before the wait
+            # is measured, so the wait is not made stale by it.
             if not self.stopping:
                 await self.sample_rows()
             # Asked, and reported, before the pass is counted: a caller holding
@@ -300,17 +307,22 @@ class Runner:
             return cap.total_seconds()
         return min(max(due.away, floor), cap).total_seconds()
 
-    async def sample_rows(self) -> None:
+    async def sample_rows(self, *, idle: bool = True) -> None:
         """Count each table's runs by state for the rows gauge, when it is due.
 
-        Only while telemetry is on, and as the worker is about to sleep, so it
-        does not go to sleep on a count from before the steps it just ran. At
-        most once per ``poll_interval`` when a step started or finished since
-        the last count, and otherwise once per ``max_idle_interval``: the count
-        reads every unfinished run, so a worker passing once per
-        ``poll_interval`` -- full, or held back by a limit -- does not pay it on
-        every pass. Taken in a pass, which queries the database anyway, so an
-        idle database is never woken for it.
+        Only while telemetry is on. As the worker is about to sleep, at most once
+        per ``poll_interval`` when a step started or finished since the last
+        count, so it does not go to sleep on a count from before the steps it
+        just ran; otherwise once per ``max_idle_interval``. The count reads every
+        unfinished run, so a worker passing once per ``poll_interval`` -- full,
+        or held back by a limit -- does not pay it on every pass. Taken in a
+        pass, which queries the database anyway, so an idle database is never
+        woken for it.
+
+        Args:
+            idle: Whether the worker is about to sleep. A pass that started work
+                counts only once ``max_idle_interval`` has passed, so the claims
+                that follow it are held up by the count that rarely.
         """
         if not otel.enabled:
             return
@@ -318,12 +330,15 @@ class Runner:
         if self.sampled is not None:
             since = now - self.sampled
             if since < self.max_idle_interval.total_seconds() and not (
-                self.unsampled and since >= self.poll_interval.total_seconds()
+                idle and self.unsampled and since >= self.poll_interval.total_seconds()
             ):
                 return
         # Before the count, so a step that ends while it runs is counted next time.
         self.sampled, self.unsampled = now, False
-        await sample_rows(self.runtime, self.workflows, SAMPLE_BUDGET)
+        count = len(self.workflows)
+        self.sample_turn = (self.sample_turn + 1) % max(1, count)
+        order = [self.workflows[(self.sample_turn + i) % count] for i in range(count)]
+        await sample_rows(self.runtime, order, SAMPLE_BUDGET)
 
     def until_resample(self) -> float:
         """Return how long the worker may sleep before the rows gauge is resampled.
