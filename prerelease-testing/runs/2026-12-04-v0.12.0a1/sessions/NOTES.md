@@ -167,3 +167,101 @@ forwards everything else incl. websockets and the Host header). Driver: `python 
   `session_token` with untrusted or missing Origin -> 403 `Session exchange requires a trusted Origin.`; garbage
   `session_token` from a trusted origin -> 401 `Invalid or expired session token.`; `Reflex-Client-Token` of a token the
   (new) session does not own -> 200 with a NEW client token. All sane.
+
+## 3c. Enforce re-run with tab A CLOSED before the theft (unconfounded by the duplicate-tab check) — `out/d3-new-dev-enforce2.json`
+- B1 (A's token, no cookie): fresh state, new token, no secret in any frame. B2 (own cookie + A's token): fresh, new token.
+- Raw socket.io cases 1/1b/2/3: new token, no leak; control 4 (A's cookie + token): A's state. PASS.
+
+## 11. Dev app opened through the LAN address (`http://192.0.2.2:3140/`, the "Network:" URL reflex prints) — `d11_lan.py`
+Run: `NO_PROXY=localhost,127.0.0.1,192.0.2.2 $SB/envs/driver/bin/python d11_lan.py http://192.0.2.2:3140/` against a plain
+`reflex run --frontend-port 3140 --backend-port 8140` (default api_url `http://localhost:8140`). The address is whatever
+non-loopback IPv4 the host has (`hostname -I`).
+- 0.12.0a1: the frontend rewrites the loopback API host to the page host, so `POST http://192.0.2.2:8140/_reflex/session` ->
+  200 with `Set-Cookie: __Host-reflex_session_...; Path=/; Max-Age=604800; HttpOnly; SameSite=None; Secure; Partitioned`.
+  Chromium rejects it (CDP `blockedCookies` reason `InvalidPrefix`: `__Host-`/Secure over plain HTTP on a non-loopback host).
+  The cookie jar stays empty; events work; every reload -> count 0, new token. NOTHING is logged: no browser console line
+  (the exchange "succeeded"), no server warning (the backend decides Secure from api_url=localhost).
+- Same with `REFLEX_API_URL=http://192.0.2.2:8140` (the guide's advice "In development on another host, set api_url to the
+  address that the browser uses"): non-prefixed `reflex_session_...; HttpOnly; SameSite=Lax` cookie, state kept on reload,
+  server warns `Session cookies use insecure SameSite=Lax on this development HTTP API URL...`. Workaround works.
+- 0.11.0 baseline (same URL, default api_url): state and token kept across reload (token in sessionStorage, no cookie).
+  -> ISSUE S-4 (documented in the guide, but a silent regression for the common "open the dev app from my phone/LAN" flow; the
+  same silent failure applies to prod over plain HTTP on a non-localhost host, which the guide also documents).
+
+## Cleanup
+All servers stopped by process group; Redis 8159 killed; `.web/` removed from all app dirs. Ports 3140-3148/8140-8159 free.
+
+## ISSUES (repro from this directory alone)
+Common prelude:
+```
+SB=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa
+DEST=/home/user/reflex-testing/prerelease-testing/runs/2026-12-04-v0.12.0a1/sessions
+mkdir -p $SB/apps/sessions/repro && cp -r $DEST/apps/sessapp $DEST/apps/sessapp_copy $SB/apps/sessions/repro/
+# (sessapp_copy is the same app; app_name "sessapp")
+```
+
+### S-1 (medium, new-feature) `app.modify_state` without `session_token` silently runs as SessionToken.SYSTEM once the request context is lost
+```
+$SB/bin/srv_start.sh $SB/envs/new $SB/apps/sessions/repro/sessapp $SB/apps/sessions/logs/s1.log http://localhost:3140/ -- run --frontend-port 3140 --backend-port 8140
+B=http://localhost:8140
+T=$(curl -s --noproxy '*' -X POST $B/_reflex/session -H 'Content-Type: application/json' -d '{}' | sed 's/.*"client_token":"\([^"]*\)".*/\1/')
+curl -s --noproxy '*' "$B/api/poke_raw?token=$T"          # 403 {"detail":"The session does not authorize this client token."}
+curl -s --noproxy '*' -X POST "$B/api/webhook?token=$T"; sleep 2
+curl -s --noproxy '*' "$B/api/result?key=${T:0:8}-default"  # {"ok":true,"count":0}  <- state modified, no SYSTEM passed
+$SB/bin/srv_stop.sh <PGID printed above>
+```
+`/api/webhook` (sessapp.py) starts a `threading.Thread` that runs `asyncio.run_coroutine_threadsafe(_poke(...), loop)`; `_poke` calls
+`app.modify_state(rx.BaseStateToken(ident=token, cls=S))` with no `session_token`, exactly like `/api/poke_raw`. In the
+thread-scheduled coroutine there is no EventContext, `App.set_contexts()` installs the event processor's root context whose
+`session_token` is `SessionToken.SYSTEM` (`reflex_base/event/processor/event_processor.py:365`), so enforcement is skipped.
+Browser-verified the same with a real tab token (`drivers/d4_api_modify_state.py`): "webhook thread default: HTTP 200 ok" and the
+tab shows `webhook-default`. The guide (Upgrading) says a webhook that calls `app.modify_state` raises
+`SessionAuthorizationError` and "Never use SYSTEM for a client token that a request supplies" — here SYSTEM is applied
+implicitly to a request-supplied token. Any code path that drops the contextvars (threads, `loop.call_soon_threadsafe`, executors,
+tasks created from lifespan tasks) fails open.
+
+### S-2 (low, new-feature) Short REFLEX_SECRET_KEY stops `reflex run` with a raw Python traceback
+```
+cd $SB/apps/sessions/repro/sessapp && REFLEX_TELEMETRY_ENABLED=false REFLEX_SECRET_KEY=short-key-31-bytes-xxxxxxxxxxxx \
+  $SB/envs/new/bin/reflex run --env prod --frontend-port 3142 --backend-port 3142; echo exit=$?
+```
+-> exit 1 after a 25-line traceback through `reflex/reflex.py:713 _run -> ensure_secret_key` ending in
+`ValueError: REFLEX_SECRET_KEY keys must each be at least 32 bytes` (evidence/shortkey.log). The changelog promises "A configured
+key shorter than 32 bytes stops the run at startup" — it does; the presentation should be a console error, not a traceback.
+Same for `KEY1,short`.
+
+### S-3 (medium, regression yes — documented) Two copies of the same app on different ports of one host wipe each other's state
+```
+cd $SB/apps/sessions/repro/sessapp      && REFLEX_API_URL=http://localhost:3142 GRANIAN_WORKERS=1 $SB/bin/srv_start.sh $SB/envs/new $PWD $SB/apps/sessions/logs/s3a.log http://localhost:3142/ -- run --env prod --frontend-port 3142 --backend-port 3142
+cd $SB/apps/sessions/repro/sessapp_copy && REFLEX_API_URL=http://localhost:3148 GRANIAN_WORKERS=1 $SB/bin/srv_start.sh $SB/envs/new $PWD $SB/apps/sessions/logs/s3b.log http://localhost:3148/ -- run --env prod --frontend-port 3148 --backend-port 3148
+cd $DEST/drivers && $SB/envs/driver/bin/python d7_two_apps.py http://localhost:3142/ http://localhost:3148/
+```
+0.12.0a1: `round 0/1/2: app1 count=0 (want 3)  app2 count=0 (want 5)`; one cookie `__Host-reflex_session_4327e90fea3a` shared by
+both (cookies ignore ports); each server logs `Unrecognized session signing key ...` once; browser console silent. Same with
+`$SB/envs/prev` (0.11.0): 3/5 kept every round. With different app_name (`$DEST/apps/sessapp2`) 0.12 is fine. The guide states
+"Apps on the same host must have different app_name values"; hits anyone running two worktrees/branches, or dev + prod, of one
+app on localhost. Sharing one REFLEX_SECRET_KEY between the copies is the (undocumented) workaround: the cookie is then valid
+on both (not run).
+
+### S-4 (medium, regression yes — documented) Dev app opened via the LAN address silently loses state on every reload
+```
+cd $SB/apps/sessions/repro/sessapp && $SB/bin/srv_start.sh $SB/envs/new $PWD $SB/apps/sessions/logs/s4.log http://localhost:3140/ -- run --frontend-port 3140 --backend-port 8140
+IP=$(hostname -I | awk '{print $1}')     # here 192.0.2.2
+cd $DEST/drivers && NO_PROXY=localhost,127.0.0.1,$IP no_proxy=localhost,127.0.0.1,$IP $SB/envs/driver/bin/python d11_lan.py http://$IP:3140/
+```
+0.12.0a1: `after reload: 0 token same: False`; `POST http://$IP:8140/_reflex/session 200` with `__Host-...; SameSite=None; Secure;
+Partitioned`; CDP `blockedCookies` `InvalidPrefix`; `cookies: []`; console empty; no server warning. 0.11.0 (`$SB/envs/prev`,
+same app): `after reload: 2 token same: True`. Workaround (guide): `REFLEX_API_URL=http://$IP:8140` -> SameSite=Lax cookie, state
+kept. Problem: the failure is silent (the #8061 console hint only fires for non-2xx exchanges), and `reflex run` itself advertises
+the `Network: http://<ip>:3140/` URL.
+
+## Anomalies (no issue filed)
+- warn mode: the socket-path deprecation warning names `engineio/async_server.py:537` as the call site (not actionable).
+- `Unrecognized session signing key. Backend instances may be using different REFLEX_SECRET_KEY values.` is logged after any
+  restart without a key (single instance) and in the same-app-name collision; wording only suggests the multi-instance cause.
+- LS key `reflex:<backend>:expires_at` stores the next refresh time (now + refresh_in), not the cookie expiry.
+- max-age rollover resets an active tab's state in place with no notice (documented); after the rollover the renewal POST
+  sometimes fired twice per refresh period.
+- Upgrade: old 0.11 tab gets no cookie after the swap (old JS ignores `session_token`), so anything done in it before the reload
+  is lost at the reload; legacy `sessionStorage.token` key is left behind by the 0.12 frontend.
+- Proxy rewriting Host -> socket handshake 403 (pre-existing origin check, 0.11 too).

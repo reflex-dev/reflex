@@ -41,8 +41,12 @@ Ordered by how likely each is to break a real deployment.
    should too, because intranet tools, docker-compose on a LAN and VM test boxes commonly run plain HTTP. Nothing at
    startup or in the browser says the cookie was refused. That gap is a campaign finding of its own; a startup warning
    when `api_url` is `http://` on a non-loopback host in prod would be a small fix.
-2. **Apps on one host need distinct `app_name`s.** Cookies ignore ports, so two apps (or a staging and a prod copy) with
-   the same `app_name` on one host share a cookie name. *pending: sessions cluster is testing the collision.*
+2. **Apps on one host need distinct `app_name`s.** Cookies ignore ports, so two copies of one app (staging and prod, or
+   two dev checkouts) on one host share a cookie, and the sessions cluster saw them **reset each other's state on every
+   reload** (0.11.0: both keep their state). Two different apps are fine. The same cookie mechanics mean a **dev** app
+   opened from another machine by LAN IP with the default `api_url` silently loses state on every reload, because
+   Chromium rejects the `__Host-` cookie. Setting `api_url` to the LAN address fixes it. The sessions guide says both;
+   the upgrade guide says neither.
 3. **The frontend origin must be trusted.** The cookie is only issued to the backend's own origin, `deploy_url`,
    `api_url`, explicit `cors_allowed_origins` and the local dev origins. The default `cors_allowed_origins=["*"]` does
    not count. A split deployment (static frontend on a CDN or another domain) that never set `deploy_url` loses state on
@@ -94,11 +98,14 @@ Ordered by how likely each is to break a real deployment.
   `AsyncSelect`) now receives the handler's result where 0.11.0 got nothing, and throttle/debounce/temporal return
   streams that settle. Python code is unaffected apart from non-event yields; mixed events and values and unawaited
   coroutines still raise `TypeError`.
+- Sessions (sessions cluster): a tab open during the server swap gets a new token and loses its state once, with no
+  error loop. A custom Socket.IO client that sends only `?token=` (or the token without the cookie) gets a new token
+  and fresh state. `warn` logs per call site and `off` issues no cookie. With several prod workers and no key, the
+  generated key is shared by all workers, as the guide implies.
 
 ## Pending (cluster results)
 
 - Forms: "A checkbox or switch submits "on" or nothing under its name, rather than True or False", plus the slider
   `range[]` list and the compile warning text.
-- Sessions: tabs open during the upgrade lose state once and do not loop; custom Socket.IO clients with `?token=` only.
 - Enterprise: MCP / Event Handler API tokens issued before the upgrade stop working once.
 - UploadPlugin in backend-only and exported-frontend deployments.

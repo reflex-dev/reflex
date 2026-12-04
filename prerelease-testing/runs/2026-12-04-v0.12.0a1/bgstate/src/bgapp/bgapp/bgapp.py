@@ -697,7 +697,74 @@ def render2_page():
     )
 
 
+class Extra(rx.State):
+    n: int = 0
+    log: list[str] = []
+    loops: int = 0
+
+    @rx.event(background=True)
+    async def yield_inside_lock(self):
+        try:
+            async with self:
+                self.n += 1
+                yield
+                self.n += 1
+            res = "ok"
+        except Exception as e:  # noqa: BLE001
+            res = _exc(e)
+        async with self:
+            self.log.append(f"yield inside lock: {res} n={self.n}")
+
+    @rx.event(background=True)
+    async def raise_inside_lock(self):
+        try:
+            async with self:
+                self.n += 7
+                raise ValueError("inside lock")
+        except ValueError:
+            pass
+        async with self:
+            self.log.append(f"after raise inside lock n={self.n}")
+
+    @rx.event(background=True)
+    async def doc_loop(self):
+        # the "Terminating Background Tasks on Page Close" recipe from docs/events/background_events.md
+        tok = self.router.session.client_token
+        print(f"QA doc_loop start token={tok!r} in_map={tok in app.event_namespace.token_to_sid} keys={list(app.event_namespace.token_to_sid)[:3]}", flush=True)
+        for i in range(40):
+            if self.router.session.client_token not in app.event_namespace.token_to_sid:
+                print(f"QA doc_loop stopped after {i} iterations", flush=True)
+                return
+            async with self:
+                self.loops += 1
+            await asyncio.sleep(0.5)
+        print("QA doc_loop ran to the end (never saw the disconnect)", flush=True)
+
+    @rx.event(background=True)
+    async def bump_shared_from_private(self):
+        room = await self.get_state(Room)
+        async with self:
+            room.shared_n += 100
+            self.log.append(f"private bg bumped room -> {room.shared_n}")
+
+
+def extra_page():
+    return rx.vstack(
+        rx.heading("extra"),
+        rx.text(rx.text.span(Extra.n, id="x-n"), " loops=", rx.text.span(Extra.loops, id="x-loops"), " shared=", rx.text.span(Room.shared_n, id="shared")),
+        rx.hstack(
+            btn("yield_inside_lock", Extra.yield_inside_lock),
+            btn("raise_inside_lock", Extra.raise_inside_lock),
+            btn("doc_loop", Extra.doc_loop),
+            btn("bump_shared_from_private", Extra.bump_shared_from_private),
+            btn("join", Room.join),
+        ),
+        rx.box(rx.foreach(Extra.log, lambda m: rx.text(m)), id="x-log"),
+    )
+
+
 app = rx.App()
 app.add_page(index, route="/")
 app.add_page(render_page, route="/render")
 app.add_page(render2_page, route="/render2")
+app.add_page(extra_page, route="/extra")

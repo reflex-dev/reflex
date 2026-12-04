@@ -1,0 +1,155 @@
+{
+ "after_reset_b_name_only": "v_name_only",
+ "console": [
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "debug: [vite] connecting...",
+  "debug: [vite] connected.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+ ],
+ "failed": [],
+ "forms": {
+  "submit_dict": {
+   "data": {
+    "a_cb_named": "on",
+    "a_dup": "v_dup_by_name",
+    "a_el_input_named": "v_el_named",
+    "a_el_sel_named": "o1",
+    "a_fe_x": "v_fe_x",
+    "a_fe_y": "v_fe_y",
+    "a_field_named": "v_field_ctrl",
+    "a_hidden_named": "v_hidden_named",
+    "a_name_only": "v_name_only",
+    "a_namex": "v_id_ne_name",
+    "a_range[]": [
+     "20",
+     "80"
+    ],
+    "a_rg_named": "r1",
+    "a_same": "v_same",
+    "a_sel_named": "s2",
+    "a_slider1": "40",
+    "a_sw_named": "on",
+    "a_ta_named": "v_ta_named"
+   },
+   "handler": "dict",
+   "type": "dict"
+  },
+  "submit_fd": {
+   "data": {
+    "getlist": {
+     "c_cb_named": [
+      "on"
+     ],
+     "c_dup": [
+      "v_dup_by_name"
+     ],
+     "c_el_input_named": [
+      "v_el_named"
+     ],
+     "c_el_sel_named": [
+      "o1"
+     ],
+     "c_fe_x": [
+      "v_fe_x"
+     ],
+     "c_fe_y": [
+      "v_fe_y"
+     ],
+     "c_field_named": [
+      "v_field_ctrl"
+     ],
+     "c_hidden_named": [
+      "v_hidden_named"
+     ],
+     "c_name_only": [
+      "v_name_only"
+     ],
+     "c_namex": [
+      "v_id_ne_name"
+     ],
+     "c_range[]": [
+      "20",
+      "80"
+     ],
+     "c_rg_named": [
+      "r1"
+     ],
+     "c_same": [
+      "v_same"
+     ],
+     "c_sel_named": [
+      "s2"
+     ],
+     "c_slider1": [
+      "40"
+     ],
+     "c_sw_named": [
+      "on"
+     ],
+     "c_ta_named": [
+      "v_ta_named"
+     ]
+    },
+    "items": {
+     "c_cb_named": "on",
+     "c_dup": "v_dup_by_name",
+     "c_el_input_named": "v_el_named",
+     "c_el_sel_named": "o1",
+     "c_fe_x": "v_fe_x",
+     "c_fe_y": "v_fe_y",
+     "c_field_named": "v_field_ctrl",
+     "c_hidden_named": "v_hidden_named",
+     "c_name_only": "v_name_only",
+     "c_namex": "v_id_ne_name",
+     "c_range[]": "80",
+     "c_rg_named": "r1",
+     "c_same": "v_same",
+     "c_sel_named": "s2",
+     "c_slider1": "40",
+     "c_sw_named": "on",
+     "c_ta_named": "v_ta_named"
+    }
+   },
+   "handler": "formdata",
+   "type": "FormData"
+  },
+  "submit_noann": {
+   "data": {
+    "b_cb_named": "on",
+    "b_dup": "v_dup_by_name",
+    "b_el_input_named": "v_el_named",
+    "b_el_sel_named": "o1",
+    "b_fe_x": "v_fe_x",
+    "b_fe_y": "v_fe_y",
+    "b_field_named": "v_field_ctrl",
+    "b_hidden_named": "v_hidden_named",
+    "b_name_only": "v_name_only",
+    "b_namex": "v_id_ne_name",
+    "b_range[]": [
+     "20",
+     "80"
+    ],
+    "b_rg_named": "r1",
+    "b_same": "v_same",
+    "b_sel_named": "s2",
+    "b_slider1": "40",
+    "b_sw_named": "on",
+    "b_ta_named": "v_ta_named"
+   },
+   "handler": "noann",
+   "type": "dict"
+  },
+  "submit_td": {
+   "data": {
+    "range": [
+     "20",
+     "80"
+    ],
+    "td_cb": true,
+    "td_name": "v_td_name"
+   },
+   "handler": "td",
+   "type": "dict"
+  }
+ }
+}

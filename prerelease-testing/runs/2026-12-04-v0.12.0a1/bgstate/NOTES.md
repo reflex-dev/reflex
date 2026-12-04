@@ -7,6 +7,8 @@ narrowing (stale-UI hunt); re-verify EVT-04, STATE-05, STATE-11..19.
 Env: SB=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa ; venvs $SB/envs/new (0.12.0a1),
 $SB/envs/prev (0.11.0), $SB/envs/driver (playwright). Ports FE 3300-3339 / BE 8300-8339, Redis 8339.
 All python runs from cwd=$SB (never from a checkout). Every probe asserts the venv it runs in.
+DEST=/home/user/reflex-testing/prerelease-testing/runs/2026-12-04-v0.12.0a1/bgstate (app source `src/bgapp`, `drivers/`, `probes/`, `out/` JSON results, `logs/`, `shots/`, `class_state/`).
+Every server below was started with `XDG_CONFIG_HOME=$SB/apps/bgstate/xdg` whose `.bunfig.toml` is `drivers/bunfig.minimumReleaseAge.toml` (see Environment note).
 
 ## Log (incremental)
 
@@ -73,7 +75,7 @@ cd $SB && NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1 $SB/envs/dri
 | long bg task, tab navigates away mid-task and returns | task continued, 24 | same |
 
 Server log anomaly (both versions): one `Warning: Attempting to send delta to disconnected client '<client token>'`
-per delta while the tab is away (42 lines for one 24-step task) — noisy and it prints the client token into logs.
+per delta while the tab is away (~21 lines per drive_bg run; same count on 0.11.0) — noisy and it prints the client token into logs.
 On 0.12 the logged id is `<token>.<suffix>`.
 
 ### P3 in-place operators (#7713) — same driver, `ip_*` buttons
@@ -137,3 +139,57 @@ Run: `cd $SB && SB=$SB NEW=bgstate-csnew PREV=bgstate-csprev W=$SB/apps/bgstate/
   ChildrenTypeError. Improvement, not in the changelog lines of this cluster.
 - docs probe: the upgrade guide's class-assignment sample imports `httpx`, absent from 0.12 installs (#7970 httpx2) —
   upgrade cluster's territory.
+
+### P9 #7583 more read patterns — `/render2` + `drivers/drive_render2.py BASE OUT_JSON`
+Inherited parent var read through the child class (`R2Child.x`), dataclass attribute (`R2.obj.n`), list index + dict key
+(`R2.lst[0]["n"]`), `.length()`, `R2.x + R2.y`, computed over a BACKEND var (`_secret`), `@rx.var(deps=["x"], auto_deps=False)`,
+`@rx.var(cache=False)`, `rx.cond(lst.length() > 2)`, `rx.foreach` with index, a var in `custom_attrs` (data-x), `@rx.memo` fed
+by a substate computed var. 12/12 checkpoints on 0.12 dev and 0.11 dev (explicit-deps var stays stale on `inc_y` on both,
+as designed). No stale UI.
+
+### P10 #7583 re-render counts — `drivers/drive_rcount.py BASE OUT_JSON` (dev builds; minimal DevTools hook counts
+component fibers re-created per commit). Component renders for ONE click on `/render`:
+| action | 0.11.0 | 0.12.0a1 |
+|---|---|---|
+| inc_b (field read by 6 components) | 101 | 74 |
+| inc_a | 117 | 92 |
+| bump_row0 (list[dict] nested) | 107 | 77 |
+| nested_append (dict[list]) | 101 | 60 |
+| inc_e (other state) / inc_d (substate) | 65 / 65 | 65 / 65 |
+| cs_set (client_state) | 77 | 77 |
+-> 20-40 % fewer component renders for fields of the page's main state; other-state/substate/client_state unchanged
+(already isolated). Matches the #7583 claim; values stayed correct (P5/P9).
+
+### P11 #7033 explicit mode with a real app
+The whole bgapp (mixins, ComponentState, SharedState, bg tasks) run with `REFLEX_STATE_EXPLICIT_EVENT_HANDLERS=true`
+(server log shows `state_explicit_event_handlers=True`): drive_bg results identical to the default mode
+(`out/bg-dev-new-explicit.json`; only set-ordering of `ip-tags` differs). PASS.
+
+### P12 #6841 SharedState router data — `drivers/drive_shared_ws.py BASE OUT_JSON` (2 contexts join one room, capture
+received websocket frames)
+0.11: every delta for a linked SharedState carried the full `rx_router_*` block (url, session incl. client_token/session_id,
+headers): 1868 bytes per delta frame. 0.12: deltas carry only the changed shared var (159-203 bytes), no router data.
+Each tab only ever saw its own token on 0.11 (no cross-client leak). Fixed as documented.
+
+### P13 `/extra` — `drivers/drive_extra.py BASE OUT_JSON` (+ server log lines `QA doc_loop`)
+- `yield` inside `async with self` then more writes: ok on both (n=2).
+- exception raised inside `async with self` after `n += 7` and caught outside: change kept and sent (n=9), both versions.
+- private-state bg task: `room = await self.get_state(Room)` outside the lock, `async with self: room.shared_n += 100`
+  -> both linked tabs show 100 on 0.12; on 0.11 the `get_state` outside the lock raised and nothing happened.
+- docs recipe "Terminating Background Tasks on Page Close" (`client_token not in app.event_namespace.token_to_sid`) still
+  works with the new `<hex>.<hex>` client tokens: loop stopped after 5 iterations when the tab's context closed (both).
+
+## Summary of issues / anomalies (details above)
+1. LOW, new-feature — reflex's own new mixin type-mismatch warning (`reflex_base/vars/base.py:5227`) goes through the
+   deprecated `console.warn`, so users also get "console.warn has been deprecated in version 0.9.9 ... (<their file>:<class line>)".
+   Repro: `cd $SB && EXPECT_VENV=new $SB/envs/new/bin/python -I <DEST>/probes/p_mixins2.py` (log `logs/p_mixins2.new.txt`, line 1).
+2. LOW, new-feature — `from reflex.istate.proxy import StateProxy` (and `ReadOnlyStateProxy`, `ImmutableMutableProxy`) on 0.12
+   gives a plain `ImportError: cannot import name 'StateProxy' from 'reflex_base.state.proxy'` — no pointer to the
+   replacement and it names a module the user did not import. Repro: `probes/p_imports.py` (`logs/p_imports.new.txt`).
+3. LOW, new-feature — ImmutableStateError for a state obtained via `rx.get_state(token, Other)` / `self.get_state(Other)`
+   says "Other is read-only ... Use `async with self` to modify state." — the fix for that object is `async with other`
+   (or entering self). Repro: drive_bg step get_state_flow (`out/bg-dev-new.json`).
+4. Anomaly, both versions — `Warning: Attempting to send delta to disconnected client '<client token>'` once per delta
+   while a tab is away (21 lines for one 24-step bg task), printing the client token into the log.
+5. Environment (not reflex): fresh bun installs failed today because of just-published radix packages; worked around with
+   bun `minimumReleaseAge` (see top).
