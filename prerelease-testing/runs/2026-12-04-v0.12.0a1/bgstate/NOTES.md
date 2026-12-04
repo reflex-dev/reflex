@@ -193,3 +193,63 @@ Each tab only ever saw its own token on 0.11 (no cross-client leak). Fixed as do
    while a tab is away (21 lines for one 24-step bg task), printing the client token into the log.
 5. Environment (not reflex): fresh bun installs failed today because of just-published radix packages; worked around with
    bun `minimumReleaseAge` (see top).
+
+## VERIFICATION (independent)
+
+Verifier working dir: `$SB/apps/verify_bgstate` (own app copies, own `.web`, own ports FE 3940-3942 / BE 8940-8942,
+Redis 8959). Evidence copied to `bgstate/verify/`. Every server and Redis was stopped by process group / PID; `.web` deleted.
+
+### ISSUE 0 (summary item 1): mixin type-mismatch warning goes through deprecated `console.warn` — CONFIRMED (low, new-feature)
+```
+V=$SB/apps/verify_bgstate; mkdir -p $V/probes $V/logs; cp <DEST>/probes/p_mixins2.py <DEST>/probes/p_imports.py $V/probes/
+cd $SB && for v in new prev; do REFLEX_TELEMETRY_ENABLED=false EXPECT_VENV=$v $SB/envs/$v/bin/python -I $V/probes/p_mixins2.py > $V/logs/p_mixins2.$v.txt 2>&1; done
+```
+- 0.12.0a1 line 1: `console.warn has been deprecated in version 0.9.9. use logger.warning(msg) on logging.getLogger(__name__) instead. It will be completely removed in 1.0. (apps/verify_bgstate/probes/p_mixins2.py:72)` — line 72 is the user's `class Ch2(MS2, Par2):`. Then the real warning. (`verify/p_mixins2.new.txt`)
+- 0.11.0: no warning at all (the type check is new in #7381, 4c74006d6); child.count was a separate shadow var. (`verify/p_mixins2.prev.txt`)
+- Root cause: `packages/reflex-base/src/reflex_base/vars/base.py:5227` (`_warn_restated_type`) calls `console.warn`, whose
+  body calls `_shim_deprecation("warn", ...)` (`reflex_base/utils/console.py:280`, deprecated since #6867 / v0.10.0). The module
+  already has `logger` (used at base.py:3260, 4962). It is the only Python `console.warn` caller in reflex/reflex_base/
+  components-core/radix. Not an env quirk; not documented. Fix: `logger.warning(...)`.
+
+### ISSUE 1 (summary item 2): removed StateProxy/ReadOnlyStateProxy/ImmutableMutableProxy give a bare ImportError — REFUTED as a defect (documented removal); optional DX polish
+```
+cd $SB && for v in new prev; do REFLEX_TELEMETRY_ENABLED=false EXPECT_VENV=$v $SB/envs/$v/bin/python -I $V/probes/p_imports.py > $V/logs/p_imports.$v.txt 2>&1; done
+cd $SB && $SB/envs/new/bin/python -I -c 'from reflex.istate.proxy import StateProxy'
+```
+- Reproduces exactly: `ImportError: cannot import name 'StateProxy' from 'reflex_base.state.proxy' (...)`; the plain
+  interpreter adds Python 3.12's own `Did you mean: 'MutableProxy'?` (misleading, but that is CPython's suggestion). 0.11.0 imports all three.
+- But the removal is the documented breaking change: root CHANGELOG.md at v0.12.0a1, line 5 (#7313): "`StateProxy`,
+  `ReadOnlyStateProxy` and `ImmutableMutableProxy` are removed from `reflex.istate.proxy`, and `rx.get_state` returns the
+  state". There is no replacement class to point to (the state itself is the replacement). The module name
+  `reflex_base.state.proxy` appears because `reflex/istate/proxy.py` aliases itself in `sys.modules` (#7314), which is how
+  every name lookup on that path reports. No train package (reflex, reflex_base, components, reflex-enterprise 0.9.14)
+  imports the removed names. A module `__getattr__` in `reflex_base/state/proxy.py` naming the changelog would be polish,
+  not a fix-before-release item.
+
+### ISSUE 2 (summary item 3): ImmutableStateError hint "Use `async with self`" for get_state results — NARROWED
+Repro (reporter's step + a verifier handler `verify_hint` that FOLLOWS the hint; `verify/verify_patch.py` adds it to a copy of `src/bgapp`):
+```
+mkdir -p $V/run && cp -r <DEST>/src/bgapp $V/run/bgapp-new && python3 -I <DEST>/verify/verify_patch.py $V/run/bgapp-new/bgapp/bgapp.py
+mkdir -p $V/xdg && cp $SB/apps/bgstate/xdg/.bunfig.toml $V/xdg/
+# dev (disk manager)
+cd $SB && XDG_CONFIG_HOME=$V/xdg REFLEX_SECRET_KEY=qa-0123...cdef EXPECT_VENV=new $SB/bin/srv_start.sh $SB/envs/new $V/run/bgapp-new $V/logs/dev-new.log http://localhost:3940/ -- run --frontend-port 3940 --backend-port 8940 --loglevel debug
+cd $SB && NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1 $SB/envs/driver/bin/python -I <DEST>/verify/verify_drive.py http://localhost:3940 $V/out/verify-dev-new.json
+# prod + Redis (8 workers)
+setsid redis-server --port 8959 --save '' --appendonly no &
+cd $SB && XDG_CONFIG_HOME=$V/xdg REFLEX_REDIS_URL=redis://localhost:8959 REFLEX_API_URL=http://localhost:3941 REFLEX_SECRET_KEY=qa-0123...cdef EXPECT_VENV=new $SB/bin/srv_start.sh $SB/envs/new $V/run/bgapp-new $V/logs/prod-redis-new.log http://localhost:3941/ -- run --env prod --frontend-port 3941 --backend-port 3941
+cd $SB && NO_PROXY=... $SB/envs/driver/bin/python -I <DEST>/verify/verify_drive.py http://localhost:3941 $V/out/verify-prod-redis-new.json
+# 0.11.0 baseline: same app copy (`verify/bgapp.verify-prev.py`, self.get_state wrapped in try), EXPECT_VENV=prev, ports 3942/8942
+```
+| case (bg task) | 0.12 dev (disk) | 0.12 prod+Redis | 0.11.0 dev |
+|---|---|---|---|
+| reporter's get_state_flow: `rx.get_state(own token, Other)` write outside | ImmutableStateError "Other is read-only ... Use `async with self`" (reproduced) | same | n/a (ReadOnlyStateProxy) |
+| `rx.get_state(own) is self.get_state(Other)` | True | **False** | False (ReadOnlyStateProxy) |
+| follow the hint: `async with self:` then write the rx.get_state result | **ok** | **ImmutableStateError, same text "Use `async with self`" while inside `async with self`** | NotImplementedError "This is a read-only state proxy." |
+| `async with s:` (rx.get_state docstring: "read-only outside of `async with` it") | ok | ok | NotImplementedError |
+| `self.get_state(Other)` outside, write | ImmutableStateError (same text) | same | get_state itself raised |
+| follow the hint for the self.get_state result (`async with self:` then write) | ok (documented) | ok | n/a |
+| `rx.get_state(peer tab token / fabricated token)` from a bg handler | SessionAuthorizationError "The session does not authorize this client token." (by design #7364) | same | allowed, read-only proxy |
+| self write outside | ImmutableStateError (hint correct) | same | old message |
+- So the hint is correct for `self` and for states from `self.get_state` (docs/events/background_events.md:36-37 "Entering `self` also makes the states the task got from `self.get_state` ... writable"), and cross-token `rx.get_state` cannot happen from a browser event (session enforcement). It is wrong only for an `rx.get_state` result, and only where the state manager hands back a separate tree (Redis/prod): following the hint fails with the identical message. With the disk manager the same code works, so the hint steers users to code that passes in dev and fails in prod+Redis.
+- Root cause: `reflex_base/state/proxy.py:219-223` (`_check_writable`) has one generic message for every state; `reflex/istate/wrappers.py:32` binds the separately loaded tree's lock to the event context, and `async with self` only takes self's tree lock (same object on disk, different object on Redis).
+- Regression: new-feature (0.11.0 `rx.get_state` returned a never-writable `ReadOnlyStateProxy`). Severity low (error-message quality; documented workaround `async with s`; dev/prod divergence noted).

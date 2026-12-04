@@ -1,0 +1,20 @@
+138-  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/new/lib/python3.12/site-packages/starlette/middleware/errors.py", line 186, in __call__
+139-    raise exc
+--
+171-UploadValueError: Uploaded file is not an UploadFile.hello
+172-[ERROR] Application callable raised an exception
+173:Traceback (most recent call last):
+174-  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/new/lib/python3.12/site-packages/granian/_futures.py", line 15, in future_watcher
+175-    await inner(watcher.scope, watcher.proto)
+176-  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/new/lib/python3.12/site-packages/reflex/app.py", line 416, in __call__
+177-    await self.app(scope, receive, send)
+178-  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/new/lib/python3.12/site-packages/starlette/middleware/cors.py", line 91, in __call__
+179-    await self.simple_response(scope, receive, send, request_headers=headers)
+180-  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/new/lib/python3.12/site-packages/starlette/middleware/cors.py", line 149, in simple_response
+181-    await self.app(scope, receive, send)
+182-  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/new/lib/python3.12/site-packages/reflex/session_middleware.py", line 201, in __call__
+183-    await self.app(
+184-  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/new/lib/python3.12/site-packages/starlette/applications.py", line 96, in __call__
+185-    await self.middleware_stack(scope, receive, send)
+186-  File "/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/envs/new/lib/python3.12/site-packages/starlette/middleware/errors.py", line 186, in __call__
+187-    raise exc

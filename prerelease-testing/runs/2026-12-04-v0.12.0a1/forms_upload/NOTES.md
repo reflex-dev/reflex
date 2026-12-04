@@ -264,3 +264,95 @@ Results JSON in `results/`, payload diff in `formzoo_results/`, toast screenshot
 - Everything else in the cluster behaves as the changelog/docs say, and several 0.11 gaps are fixed (stale /_upload after
   removing uploads, silent 404/400 upload failures now toast, radix form.control children, hidden-input bar, primitive
   dialog structure, avatar alt). CMP-01 and EVT-02 still fixed.
+
+## VERIFICATION (independent)
+Verifier work dir: `$SB/apps/verify_forms_upload/` (fresh copies of the apps, own `.web`, own processes).
+Ports FE 3960 / BE 8960-8961 only. Every server was stopped by process group; `.web` dirs deleted afterwards.
+Evidence: `verify/` (JSON results, the new variant app `verify/fxnoid/`, the drivers `drive_fxnoid.py` and
+`empty_filename_variants.py`, and trimmed tracebacks).
+
+Setup:
+```
+SB=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa; V=$SB/apps/verify_forms_upload
+mkdir -p $V/out $V/files; cp -r $DEST/apps/{formextra,upapp,wrapapp} $V/; cp $DEST/scripts/*.py $DEST/scripts/*.sh $V/
+cd $V && head -c 1000 /dev/urandom > files/a.bin && head -c 3000000 /dev/urandom > files/big3.bin
+./cpapp.sh formextra formextra_prev; ./cpapp.sh upapp upapp_prev
+```
+(`NOPX` below = `NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1`.)
+
+### ISSUE 0 (named file input sends raw bytes; >1 MB submit vanishes): REPRODUCED, but NOT a regression. Verdict: reclassified (low)
+```
+$SB/bin/srv_start.sh $SB/envs/new $V/formextra $V/formextra_new_dev.log http://localhost:3960/ -- run --frontend-port 3960 --backend-port 8960 --loglevel debug
+NOPX $SB/envs/driver/bin/python $V/drive_formextra.py http://localhost:3960/ $V/out/fx_new_dev.json $V/files/a.bin       # d_doc/f_doc = <bytes>
+NOPX $SB/envs/driver/bin/python $V/probe_bigfile_form.py http://localhost:3960/ $V/out/bigfile_form_new.json $V/files/big3.bin $V/files/a.bin  # count_after_big 0, ws close+reopen at 17.5s
+# same two commands on $SB/envs/prev with formextra_prev: d_doc "C:\\fakepath\\a.bin", 3 MB submit counted (1)
+```
+So far identical to the reporter. The refutation test: the reporter's file input has `id` == `name`
+(`rx.el.input(type="file", name="d_doc", id="d_doc")`). In 0.11, `getFormData($form, refValues)` replaced the entry of a
+name equal to a control's id with that control's ref `.value` (the fakepath string). A file input with only a `name`
+had no such override. New variant app `verify/fxnoid` (form n: `rx.el.input(type="file", name="n_doc")` with NO id;
+form i: id == name), driver `verify/drive_fxnoid.py` (small file to n, small to i, 3 MB to n, small to n):
+```
+./cpapp.sh fxnoid fxnoid_prev
+$SB/bin/srv_start.sh $SB/envs/prev $V/fxnoid_prev $V/fxnoid_prev_dev.log http://localhost:3960/ -- run --frontend-port 3960 --backend-port 8960 --loglevel debug
+NOPX $SB/envs/driver/bin/python $V/drive_fxnoid.py http://localhost:3960/ $V/out/fxnoid_prev_dev.json $V/files/a.bin $V/files/big3.bin
+# then $SB/envs/new with $V/fxnoid -> out/fxnoid_new_dev.json
+```
+| step | 0.11.0 | 0.12.0a1 |
+|---|---|---|
+| name-only file input, 1000 B | `n_doc` = `<bytes len=1000>` (count 1) | `<bytes len=1000>` (count 1) |
+| id == name file input, 1000 B | `i_doc` = `"C:\\fakepath\\a.bin"` | `<bytes len=1000>` |
+| name-only file input, 3 MB | handler never runs (count stays 2), ws closes and reopens, nothing in the log | same |
+| name-only, 1000 B again | count 3 | count 3 |
+- 0.11 ALREADY sends the raw bytes of a name-only file input over the event websocket (Socket.IO binary attachment;
+  0.11's own `encodeFormDataArgs` comment says "its binary attachment handling (a form with a file input)"), and ALREADY
+  silently drops the >1 MB submit. The only 0.12 change is the id == name shape, which is exactly the documented
+  reflex-components-core #7540 line: "a control's `id` no longer adds a field, **and no longer replaces the value
+  submitted under a `name` equal to it**". The fakepath string the reporter's 0.11 baseline got came from that ref override.
+- `docs/library/forms/upload.md:464` ("A form's on_submit event never includes uploaded file data") is identical in 0.11
+  and is about `rx.upload` inside a form (whose input has no name and adds no field; still true), not a raw named file input.
+- What remains genuine, pre-existing on 0.11: (a) a submit whose payload exceeds engine.io's `max_http_buffer_size`
+  (1,000,000 B: `reflex_base/constants/base.py:355`, passed at `reflex/app.py:1148`, override
+  `REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE`) is dropped with no client error, no console message and no server log, and the
+  websocket is closed; reporter's own control shows the same for 2 MB of text; (b) a named file input delivers nameless
+  `bytes` (no filename, no content type). Possible docs gap: the #7540 changelog/upgrade note could say that a file input
+  with id == name now delivers bytes instead of the fakepath string.
+
+### ISSUE 1 (empty filename -> 500): REPRODUCED, pre-existing, but the trigger is mis-described. Verdict: narrowed (low)
+```
+$SB/bin/srv_start.sh $SB/envs/new $V/upapp $V/upapp_new_dev.log http://localhost:3960/ -- run --frontend-port 3960 --backend-port 8960
+NOPX $SB/envs/driver/bin/python $V/sec_upload.py http://localhost:3960 http://localhost:8960 $V/out/sec_new_dev.json   # hostile '' -> 500
+NOPX $SB/envs/driver/bin/python $V/empty_filename_variants.py http://localhost:3960 http://localhost:8960 $V/out/empty_variants_new_dev.json
+# same on $SB/envs/prev with upapp_prev -> out/empty_variants_prev_dev.json
+```
+| multipart part sent (valid token + session cookie) | 0.12 | 0.11 |
+|---|---|---|
+| httpx `files=[('files', ('', b'hello'))]` | 500 | 500 |
+| raw `Content-Disposition: form-data; name="files"; filename=""` | **200** (handler gets `f.name=None`) | 200 |
+| raw `Content-Disposition: form-data; name="files"` (no filename param) | 500 | 500 |
+| raw `filename="x.txt"` (control) | 200 | 200 |
+httpx OMITS the filename parameter when it is empty (`sent_disposition` in the JSON is `form-data; name="files"`), so
+the part is a plain text form field. An explicit empty filename is accepted. The real trigger is a non-file form field
+named `files`; Starlette returns it as `str`, and `_create_upload_event` raises `UploadValueError("Uploaded file is not an
+UploadFile." + str(file))` (reflex-components-core `core/_upload.py:664-666`), which nothing maps to a 4xx, so the
+client gets 500 and the log a full traceback whose message ends with the field's content (up to Starlette's 1 MB part
+limit). No browser sends this; it needs a valid session on 0.12. Identical on 0.11.
+
+### ISSUE 2 (rx.upload only in an app wrap, fresh backend-only start -> /_upload 404): CONFIRMED (low, pre-existing)
+```
+./cpapp.sh wrapapp wrap_wrap_new   # also wrap_memo_new, wrap_wrap_prev, wrap_memo_prev
+WRAP_MODE=wrap REFLEX_API_URL=http://localhost:8961 $SB/bin/srv_start.sh $SB/envs/new $V/wrap_wrap_new $V/wrap_wrap_new.log http://localhost:8961/ping -- run --env prod --backend-only --backend-port 8961
+curl --noproxy '*' -s -o /dev/null -w '%{http_code}\n' -X POST localhost:8961/_upload
+```
+| fresh copy, `--env prod --backend-only` | 0.12 | 0.11 |
+|---|---|---|
+| WRAP_MODE=wrap | 404, `.web/backend` has no `upload_is_used` | 404 |
+| WRAP_MODE=memo | 400 (served), marker written | 400 |
+| WRAP_MODE=wrap, `reflex compile` (frontend compile) | `upload_is_used` written | — |
+Scope: only a backend start that has neither a frontend compile nor the compiled `.web/backend/upload_is_used`. A
+normal `reflex run`/`compile`/`export` marks it. The code knows this: `UploadPlugin.post_frontend_compile` docstring
+(reflex-components-core `plugin.py:84-92`; serving gate at `plugin.py:116`) says a start that evaluates only pages "cannot see an rx.upload ... in an app
+wrap, so post_compile then goes by this marker". The repo's own `docker-example/app-platform-backend/` hits exactly this
+shape (`.dockerignore` excludes `.web`; CMD `reflex run --env prod --backend-only`), so an app whose only `rx.upload`
+lives in an app wrap (or other non-page component tree) gets 404 uploads there. Workaround: `plugins=[rx.plugins.UploadPlugin()]`.
+docs/api-reference/plugins.md does not mention this case.
