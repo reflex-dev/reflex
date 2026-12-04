@@ -2712,7 +2712,7 @@ async def test_state_with_invalid_yield(
     token: str,
     mock_base_state_event_processor: BaseStateEventProcessor,
 ):
-    """Test that an error is thrown when a state yields an invalid value.
+    """A yielded value is a result, but events mixed with other values still raise.
 
     Args:
         token: A token.
@@ -2720,15 +2720,23 @@ async def test_state_with_invalid_yield(
     """
 
     class StateWithInvalidYield(BaseState):
-        """A state that yields an invalid value."""
+        """A state that yields a result and an invalid value."""
+
+        def result_handler(self):
+            """Yield a plain value, which is a result.
+
+            Yields:
+                a result value.
+            """
+            yield 1
 
         def invalid_handler(self):
             """Invalid handler.
 
             Yields:
-                an invalid value.
+                an event mixed with a plain value.
             """
-            yield 1
+            yield [StateWithInvalidYield.result_handler, 1]
 
     captured_exceptions: list[Exception] = []
 
@@ -2737,17 +2745,24 @@ async def test_state_with_invalid_yield(
 
     mock_base_state_event_processor.backend_exception_handler = capture_exception
 
-    event = Event(
-        name=f"{StateWithInvalidYield.get_full_name()}.invalid_handler",
-        payload={},
-    )
     async with mock_base_state_event_processor as processor:
-        await processor.enqueue(token, event)
+        for name in ("result_handler", "invalid_handler"):
+            future = await processor.enqueue(
+                token,
+                Event(name=f"{StateWithInvalidYield.get_full_name()}.{name}"),
+            )
+            with contextlib.suppress(TypeError):
+                await future
 
     assert len(captured_exceptions) == 1
     assert isinstance(captured_exceptions[0], TypeError)
-    assert "must only return/yield: None, Events or other EventHandlers" in str(
-        captured_exceptions[0]
+    assert str(captured_exceptions[0]) == (
+        "Your handler test_state_with_invalid_yield.<locals>.StateWithInvalidYield"
+        ".invalid_handler must only return/yield: None, Events or other "
+        "EventHandlers referenced by their class (i.e. using `type(self)` or other "
+        "class references), or a result value; not events mixed with other values, "
+        "nor coroutines it did not await. Returned events of types "
+        "<class 'reflex_base.event.EventHandler'>, <class 'int'>."
     )
 
 
@@ -8326,7 +8341,7 @@ def test_wrapper_above_rx_event_is_deprecated_and_still_runs() -> None:
         )
 
 
-def _wrapped_handler_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+def _deprecation_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
     """Collect the messages of the deprecation warnings that were logged.
 
     Args:
@@ -8355,7 +8370,7 @@ def _expected_wrapped_handler_warning(name: str) -> str:
 
     Returns:
         The complete expected message, as normalized by
-        ``_wrapped_handler_warnings``.
+        ``_deprecation_warnings``.
     """
     return (
         "Decorators above @rx.event has been deprecated in version 0.11.0. "
@@ -8384,7 +8399,7 @@ def test_wrapper_above_rx_event_warning_names_every_method(
             def second_wrapped(self):
                 pass
 
-    assert _wrapped_handler_warnings(caplog) == [
+    assert _deprecation_warnings(caplog) == [
         _expected_wrapped_handler_warning("first_wrapped"),
         _expected_wrapped_handler_warning("second_wrapped"),
     ]
@@ -8393,7 +8408,7 @@ def test_wrapper_above_rx_event_warning_names_every_method(
     caplog.clear()
     with caplog.at_level("WARNING", logger="reflex.deprecation"):
         ManyWrappedState._item_is_event_handler("first_wrapped", class_body_values[0])
-    assert _wrapped_handler_warnings(caplog) == []
+    assert _deprecation_warnings(caplog) == []
 
 
 def test_wrapper_above_rx_event_warns_once_per_method_for_dynamic_states(
@@ -8434,7 +8449,7 @@ def test_wrapper_above_rx_event_warns_once_per_method_for_dynamic_states(
         components = [WrappedCounter.create() for _ in range(10)]
         local_states = [make_local_state() for _ in range(3)]
 
-    assert _wrapped_handler_warnings(caplog) == [
+    assert _deprecation_warnings(caplog) == [
         _expected_wrapped_handler_warning("increment"),
         _expected_wrapped_handler_warning("decrement"),
         _expected_wrapped_handler_warning("local_first"),
@@ -8487,7 +8502,7 @@ def test_wrapper_above_rx_event_of_callable_without_qualname_warns(
         class NoQualnameState(BaseState):
             wrapped_no_qualname = _logged(rx.event(fn))
 
-    assert _wrapped_handler_warnings(caplog) == [
+    assert _deprecation_warnings(caplog) == [
         _expected_wrapped_handler_warning("wrapped_no_qualname"),
     ]
     assert isinstance(NoQualnameState.wrapped_no_qualname, EventHandler)
@@ -8509,7 +8524,7 @@ def test_wrapper_above_rx_event_warning_names_every_alias(
             aliased_copy = aliased_original
             class_body_values.append(aliased_original)
 
-    assert _wrapped_handler_warnings(caplog) == [
+    assert _deprecation_warnings(caplog) == [
         _expected_wrapped_handler_warning("aliased_original"),
         _expected_wrapped_handler_warning("aliased_copy"),
     ]
@@ -8519,7 +8534,7 @@ def test_wrapper_above_rx_event_warning_names_every_alias(
     with caplog.at_level("WARNING", logger="reflex.deprecation"):
         for name in ("aliased_original", "aliased_copy", "not_yet_warned"):
             AliasedWrappedState._item_is_event_handler(name, class_body_values[0])
-    assert _wrapped_handler_warnings(caplog) == [
+    assert _deprecation_warnings(caplog) == [
         _expected_wrapped_handler_warning("not_yet_warned"),
     ]
 
@@ -8791,3 +8806,43 @@ async def test_shared_storage_name_conflicting_writes_pick_by_name(
     (await root.get_state(AWriter)).value = "a"
     await root._get_resolved_delta()
     assert (await root.get_state(MSibling)).value == "a"
+
+
+def test_dynamic_is_deprecated(caplog: pytest.LogCaptureFixture) -> None:
+    """Applying @rx.dynamic logs a deprecation warning at the decorated definition."""
+    frame = inspect.currentframe()
+    assert frame is not None
+    with caplog.at_level("WARNING", logger="reflex.deprecation"):
+        decorator_line = frame.f_lineno + 2
+
+        @rx.dynamic
+        def dynamic_label(state: State) -> rx.Component:
+            return rx.text(state.router.page.path)
+
+    assert _deprecation_warnings(caplog) == [
+        (
+            "@rx.dynamic has been deprecated. "
+            "It will be completely removed in 1.0. (<location>)"
+        )
+    ]
+    (record,) = caplog.records
+    assert record.location == (  # pyright: ignore[reportAttributeAccessIssue]
+        f"{Path(__file__).relative_to(Path.cwd())}:{decorator_line}"
+    )
+
+
+def test_state_update_serializes_results_only_when_present():
+    """Result records ride a state update and are left off when there are none."""
+    assert json.loads(json_dumps(StateUpdate(delta={"s": {"x": 1}}))) == {
+        "delta": {"s": {"x": 1}}
+    }
+    records = [{"id": "a:1", "value": 42}, {"id": "a:1", "done": True}]
+    assert json.loads(json_dumps(StateUpdate(results=records))) == {"results": records}
+
+
+def test_state_update_serializes_every_field():
+    """The serializer names each field, so a field added to StateUpdate must be added there too."""
+    fields: dict[str, Any] = {
+        field.name: {field.name: 1} for field in dataclasses.fields(StateUpdate)
+    }
+    assert json.loads(json_dumps(StateUpdate(**fields))) == fields

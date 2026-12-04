@@ -339,6 +339,7 @@ asyncio_mode = "auto"
 pythonpath = ["packages/reflex-components-ui/parity"]
 markers = [
   "performance: scheduled wall-time, service, memory, lifecycle, or browser benchmark",
+  "ignore_console_error: expected error-level framework logs do not fail the integration test",
 ]
 
 [tool.codespell]

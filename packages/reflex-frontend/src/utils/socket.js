@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { app } from "$/utils/context-registry";
 import {
+  RESULT_STREAM,
   SYNC_LOCAL_STORAGE,
   backend,
   event_queue,
@@ -16,6 +17,16 @@ import {
   normalizeEvents,
   useEventRoute,
 } from "$/utils/event_loop";
+import {
+  ResultStream,
+  applyResults,
+  debouncedResult,
+  failPendingRequests,
+  newRequestId,
+  recordThrottled,
+  registerRequest,
+  throttledResult,
+} from "$/utils/event_results";
 import { parseJson } from "$/utils/helpers/json";
 import {
   ReflexEvent,
@@ -519,9 +530,20 @@ const sendEvent = (event, socket, params) => {
     params,
   );
   recordSentStorageValues(routed_event);
+  const stream = event[RESULT_STREAM];
+  if (stream !== undefined) {
+    routed_event.id = newRequestId();
+  }
   // Instrumentation hook (installed by reflex-otel): may add a traceparent.
   window.__reflex_otel?.onEventSend?.(routed_event);
   socket.emit("event", encodeFormDataArgs(routed_event));
+  if (stream !== undefined) {
+    // Sent: from here the backend's result records reach the stream by its
+    // id. Registered only now (no record can arrive before), so a send that
+    // throws leaves the stream on the event for processEvent to fail.
+    delete event[RESULT_STREAM];
+    registerRequest(routed_event.id, stream);
+  }
 };
 
 /**
@@ -896,7 +918,7 @@ export const connect = async (
       if (keepOnLoad) {
         keepOnLoad = false;
       } else {
-        event_queue.splice(i, 1);
+        event_queue.splice(i, 1)[0][RESULT_STREAM]?.close();
       }
     }
     // Drain any initial events from the queue. One call is the whole drain:
@@ -924,6 +946,12 @@ export const connect = async (
   socket.current.on("connect_error", retryConnect);
 
   socket.current.on("disconnect", (reason, details) => {
+    // Results emitted while disconnected are never delivered.
+    failPendingRequests(
+      new Error(
+        `Disconnected from the backend (${reason}) before the event finished.`,
+      ),
+    );
     stopSessionExchange(
       reconnectingSession && reason === "io client disconnect",
     );
@@ -1017,6 +1045,9 @@ export const connect = async (
         }
         applyClientStorageDelta(client_storage, delta);
       }
+      if (update.results) {
+        applyResults(update.results);
+      }
       if (update.events && update.events.length > 0) {
         queueEvents(update.events, socket, false, navigate, params).catch(
           reportStateUpdateError,
@@ -1063,7 +1094,6 @@ export const connect = async (
         // The cookie is set; the refresh time is only a hint for later loads.
       }
       sessionFailures = 0;
-      setConnectErrors([]);
       scheduleSessionRefresh(refreshDelay);
       if (currentSocket.connected && getToken() !== previousToken) {
         // Keep waiting HTTP calls queued until this cookie's socket is accepted.
@@ -1087,7 +1117,15 @@ export const connect = async (
         finishSessionExchange();
         return;
       }
-      setConnectErrors((errors) => [...errors.slice(-9), error]);
+      // The socket works, so this is not a connection error. Log the first
+      // failure of a streak only.
+      if (sessionFailures === 0) {
+        console.error(
+          `${error.message}. The browser has no session cookie until the exchange ` +
+            "succeeds; it is retried in the background. Check that requests to " +
+            "/_reflex/session reach the backend, for example through your reverse proxy.",
+        );
+      }
       // Retry on the live socket after one second, backing off to thirty seconds.
       // Each attempt requests a fresh credential, including after cookie expiry.
       const delay = Math.min(30000, 1000 * 2 ** Math.min(sessionFailures++, 5));
@@ -1350,7 +1388,22 @@ export const useEventLoop = (
     }
 
     return applyEventActions(
-      () => queueEvents(_events, socket, false, navigate, params),
+      () => {
+        // Each dispatch sends its own copies, so an event object passed twice,
+        // or again before it was sent, gets a stream (and request id) of its own.
+        const streams = [];
+        const sent = _events.map((event) => {
+          const stream = new ResultStream();
+          streams.push(stream);
+          return { ...event, [RESULT_STREAM]: stream };
+        });
+        // A failed dispatch fails the event's stream; log it too, so it
+        // stays visible when nobody awaits the stream.
+        queueEvents(sent, socket, false, navigate, params).catch((error) =>
+          console.error("Error dispatching events:", error),
+        );
+        return ResultStream.merge(streams);
+      },
       event_actions,
       args,
       _events.map((e) => e.name).join("+++"),
@@ -1526,6 +1579,13 @@ Object.assign(backend, {
   connect,
   getToken,
   hydrateClientStorage,
+  // The result streams applyEventActions returns for a call it does not run.
+  results: {
+    completed: () => ResultStream.completed(),
+    debounced: debouncedResult,
+    recordThrottled,
+    throttled: throttledResult,
+  },
   sendEvent,
   sendScriptResult,
   useEventLoop,

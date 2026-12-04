@@ -6,6 +6,7 @@ import { mergician } from "mergician";
 import env from "$/env.json";
 import { app, eventLoop } from "$/utils/context-registry";
 import {
+  RESULT_STREAM,
   SYNC_LOCAL_STORAGE,
   backend,
   event_queue,
@@ -798,6 +799,26 @@ const resolveSocket = (socket) => {
 };
 
 /**
+ * Apply an event, then settle the result stream it still carries.
+ *
+ * An event handled without reaching the backend (frontend-only events,
+ * uploads) has no results to wait for, so its stream completes once applied,
+ * or fails if applying it throws. A sent event no longer carries its stream.
+ * @param event The event being applied.
+ * @param apply Applies the event.
+ */
+const applySettlingStream = async (event, apply) => {
+  try {
+    await apply();
+  } catch (error) {
+    event[RESULT_STREAM]?.fail(error);
+    throw error;
+  } finally {
+    event[RESULT_STREAM]?.close();
+  }
+};
+
+/**
  * Queue events to be processed and trigger processing of queue.
  * @param events Array of events to queue.
  * @param socket The socket object to send the event on.
@@ -823,7 +844,9 @@ export const queueEvents = async (
       ) {
         // A speculative update is shown right away, even before the socket
         // connects, unless frontend events queued before it must run first.
-        await applyEvent(event, socket, navigate, params);
+        await applySettlingStream(event, () =>
+          applyEvent(event, socket, navigate, params),
+        );
       } else {
         event_queue.push(event);
       }
@@ -854,11 +877,11 @@ export const processEvent = async (socket, navigate, params) => {
 
   try {
     // Process events with handlers via REST and all others via websockets.
-    if (event.handler) {
-      await applyRestEvent(event, socket, navigate, params);
-    } else {
-      await applyEvent(event, socket, navigate, params);
-    }
+    await applySettlingStream(event, () =>
+      event.handler
+        ? applyRestEvent(event, socket, navigate, params)
+        : applyEvent(event, socket, navigate, params),
+    );
   } finally {
     // Continue draining queued events even if this dispatch fails.
     if (event_queue.length > 0) {
@@ -901,7 +924,11 @@ export const ReflexEvent = (
  * @param {Array<any>|any} args The event args.
  * @param {string|null} action_key A stable key for debounce/throttle tracking.
  * @param {Function|null} temporal_handler Returns whether temporal actions may run.
- * @returns The target result, if it runs immediately.
+ * @returns The target result. In an app with state, a debounced call gets the
+ *   stream of the dispatch its window ends with, a throttled-out one the
+ *   stream of the last dispatch while it is open, and a skipped one a stream
+ *   already completed. In an app without state, nothing reports a result:
+ *   only a call that runs immediately returns one.
  */
 export const applyEventActions = (
   target,
@@ -922,23 +949,38 @@ export const applyEventActions = (
   if (event_actions?.stopPropagation && _e?.stopPropagation) {
     _e.stopPropagation();
   }
+  // The result streams of utils/socket.js, through the registry: only a
+  // backend reports results.
+  const results = backend.results;
   if (event_actions?.temporal && temporal_handler && !temporal_handler()) {
-    return;
+    return results?.completed();
   }
 
   const invokeTarget = () => target(...args);
   const resolved_action_key = action_key ?? target.toString();
 
+  let throttle_key;
   if (event_actions?.throttle) {
+    throttle_key = `${resolved_action_key}__${event_actions.throttle}`;
     if (!throttle(resolved_action_key, event_actions.throttle)) {
-      return;
+      return results?.throttled(throttle_key);
     }
   }
-  if (event_actions?.debounce) {
+  let result;
+  if (!event_actions?.debounce) {
+    result = invokeTarget();
+  } else if (results) {
+    result = results.debounced(
+      `${resolved_action_key}__${event_actions.debounce}`,
+      (run) => debounce(resolved_action_key, run, event_actions.debounce),
+      invokeTarget,
+    );
+  } else {
     debounce(resolved_action_key, invokeTarget, event_actions.debounce);
-    return;
   }
-  return invokeTarget();
+  return throttle_key === undefined || !results
+    ? result
+    : results.recordThrottled(throttle_key, result);
 };
 
 /**
