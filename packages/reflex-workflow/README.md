@@ -450,15 +450,16 @@ The same switch turns on metrics, on the `reflex_workflow` meter:
 | Metric | Type | Unit | Attributes |
 | --- | --- | --- | --- |
 | `reflex.workflow.step.duration` | histogram, buckets up to 3600 s | `s` | `reflex.workflow.table`, `reflex.workflow.step`, `reflex.workflow.lane`, `reflex.workflow.outcome`, `error.type` |
-| `reflex.workflow.running` | up-down counter | `{step}` | `reflex.workflow.table`, `reflex.workflow.lane` |
+| `reflex.workflow.step.active` | up-down counter | `{step}` | `reflex.workflow.table`, `reflex.workflow.lane` |
 | `reflex.workflow.next_due` | gauge | `s` | none |
 
 `step.duration` has one point per attempt, from the step starting to its commit, under the
 outcome it ended with (`ok`, `retry`, `failed` or `fenced`, or `cancelled` for one stopped
-by the worker shutting down). `running` counts the steps this process is running.
-`next_due` is how long until the next run this worker could take comes due, as of the last
-time it asked the database, and is absent while nothing is scheduled or the database
-could not say. A run this worker is itself running is not one it could take.
+by the worker shutting down). `step.active` counts the step attempts this process is
+running. `next_due` is how long until the soonest run a worker in this process could take
+comes due, as of the last time each worker asked the database; a worker with nothing
+scheduled, or whose database could not say, leaves it to the others, and it is absent when
+none has an answer. A run a worker is itself running is not one it could take.
 
 A worker exporting through the batch span processor keeps at most
 `OTEL_BSP_MAX_QUEUE_SIZE` spans (2048 by default) between exports, every

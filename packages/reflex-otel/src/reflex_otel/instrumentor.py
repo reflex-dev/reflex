@@ -110,11 +110,12 @@ def _set_workflow_tracing(
         return
     if not enabled:
         workflow_otel.disable()
-    elif hasattr(workflow_otel, "METRIC_STEP_DURATION"):
+        return
+    try:
         workflow_otel.enable(
             tracer_provider=tracer_provider, meter_provider=meter_provider
         )
-    else:
+    except TypeError:
         # A reflex-workflow from before its metrics takes no meter provider.
         workflow_otel.enable(tracer_provider=tracer_provider)
 

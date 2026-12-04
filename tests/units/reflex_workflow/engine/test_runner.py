@@ -5230,20 +5230,20 @@ async def test_each_attempt_is_measured_and_counted_while_it_runs(
     table = Measured.__tablename__
     counted = {otel.ATTR_TABLE: table, otel.ATTR_LANE: "default"}
 
-    def running() -> list[int]:
+    def active() -> list[int]:
         return [
             point.value
-            for point in metric_points(workflow_metrics, otel.METRIC_RUNNING)
+            for point in metric_points(workflow_metrics, otel.METRIC_STEP_ACTIVE)
             if dict(point.attributes) == counted
         ]
 
     await Measured(key=key).start(Measured.call)
     try:
-        await wait_until(lambda: running() == [1])
+        await wait_until(lambda: active() == [1])
     finally:
         MEASURED_GATE.set()
     await wait_until(status_is(Measured, key, "done"))
-    await wait_until(lambda: running() == [0])
+    await wait_until(lambda: active() == [0])
     attempts = sorted(
         (
             dict(point.attributes)
@@ -5295,12 +5295,15 @@ async def test_next_due_reports_what_the_worker_last_learned(
     await worker.until_something_is_due()
     (point,) = metric_points(workflow_metrics, otel.METRIC_NEXT_DUE)
     assert 59 < point.value <= 60
-    # The shared worker keeps reporting the instant, so what drain says is
-    # told apart by what it says: nothing scheduled.
-    told: list[datetime.datetime | None] = []
-    monkeypatch.setattr(otel, "set_next_due", told.append)
+    # Only what this worker says: the shared one keeps reporting its own.
+    told: list[datetime.timedelta | None] = []
+    monkeypatch.setattr(
+        otel,
+        "set_next_due",
+        lambda reporter, away: told.append(away) if reporter is worker else None,
+    )
     await worker.drain(datetime.timedelta(seconds=1))
-    assert None in told
+    assert told == [None]
 
 
 async def test_next_due_is_absent_while_the_database_cannot_say(
@@ -5373,13 +5376,23 @@ async def test_an_attempt_whose_giving_up_raises_is_still_measured(
             ]
 
         await wait_until(lambda: bool(measured()))
-        (point, *_) = measured()
-        assert point.attributes[otel.ATTR_OUTCOME] == "failed"
+        # Retried only once the lease the failed give-up kept runs out.
+        (point,) = measured()
+        assert point.count == 1
         # Under what stopped the commit, which is what failed the attempt,
-        # rather than what went wrong giving it up afterwards.
-        assert point.attributes[otel.ATTR_ERROR_TYPE] in {
-            "DataError",
-            "StringDataRightTruncation",
+        # rather than what went wrong giving it up afterwards: SQLAlchemy's
+        # wrapper of the driver's error, or psycopg's own.
+        refused = (
+            "DataError"
+            if isinstance(runtime.current().database, async_sessionmaker)
+            else "StringDataRightTruncation"
+        )
+        assert dict(point.attributes) == {
+            otel.ATTR_TABLE: Cramped.__tablename__,
+            otel.ATTR_STEP: "work",
+            otel.ATTR_LANE: "default",
+            otel.ATTR_OUTCOME: "failed",
+            otel.ATTR_ERROR_TYPE: refused,
         }
     finally:
         monkeypatch.undo()

@@ -266,7 +266,7 @@ class Runner:
             logger.exception("reflex_workflow could not ask when work is next due")
             # Unknown rather than the last answer counting down to zero, which
             # would read as work due now for as long as the database is away.
-            otel.set_next_due(None)
+            otel.set_next_due(self, None)
             self.unanswered = (
                 min(floor, cap)
                 if self.unanswered is None
@@ -274,7 +274,7 @@ class Runner:
             )
             return self.unanswered.total_seconds()
         self.unanswered = None
-        otel.set_next_due(due.away if due is not None else None)
+        otel.set_next_due(self, due.away if due is not None else None)
         await self.report(due.at if due is not None else None)
         if due is None:
             return cap.total_seconds()
@@ -352,7 +352,7 @@ class Runner:
         if otel.enabled:
             # So the last attempts' spans and points leave before the process
             # does, rather than with the next export interval it will not see.
-            otel.set_next_due(None)
+            otel.set_next_due(self, None)
             await asyncio.to_thread(otel.flush)
 
     async def _give_back(

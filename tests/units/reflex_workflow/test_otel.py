@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import subprocess
 import sys
 import threading
 import time
 from collections.abc import Generator
+from types import SimpleNamespace
+from unittest import mock
 
 import pytest
 from opentelemetry import trace
@@ -137,11 +140,11 @@ def test_disabled_trace_points_change_nothing():
 
 def test_disabled_metrics_change_nothing():
     assert otel.enabled is False
-    otel.record_attempt("t", "s", "default", "ok", None, 1.0)
-    with otel.running("t", "default"):
-        pass
-    otel.set_next_due(datetime.timedelta())
-    assert otel._next_due_at is None
+    with otel.measuring("t", "s", "default") as attempt:
+        attempt.outcome = "ok"
+    assert attempt is otel._UNMEASURED
+    otel.set_next_due(object(), datetime.timedelta())
+    assert otel._next_due_at == {}
     otel.flush()
 
 
@@ -224,14 +227,35 @@ def test_failed_attempt_records_the_error(exporter: InMemorySpanExporter, outcom
     assert event.attributes["exception.type"] == "ConnectionError"
 
 
+def measure(
+    step: str, lane: str | None, outcome: str, error_type: str | None, seconds: float
+) -> None:
+    """Measure one attempt that took ``seconds`` on the monotonic clock.
+
+    Args:
+        step: The step's name.
+        lane: Its lane.
+        outcome: How it ended.
+        error_type: What failed it.
+        seconds: How long it took.
+    """
+    clock = iter((100.0, 100.0 + seconds))
+    with (
+        mock.patch.object(otel, "time", SimpleNamespace(monotonic=lambda: next(clock))),
+        otel.measuring("expense", step, lane) as attempt,
+    ):
+        attempt.outcome, attempt.error_type = outcome, error_type
+
+
 def test_each_attempt_is_one_point_under_how_it_ended(reader: InMemoryMetricReader):
-    otel.record_attempt("expense", "submit", "media", "retry", "ConnectionError", 0.5)
-    otel.record_attempt("expense", "submit", None, "ok", None, 2.0)
-    otel.record_attempt("expense", "submit", None, "ok", None, 4000.0)
+    measure("submit", "media", "retry", "ConnectionError", 0.5)
+    measure("submit", None, "ok", None, 2.0)
+    measure("submit", None, "ok", None, 4000.0)
     by_outcome = {
         point.attributes[otel.ATTR_OUTCOME]: point
         for point in points(reader, otel.METRIC_STEP_DURATION)
     }
+    assert sorted(by_outcome) == ["ok", "retry"]
     retry, ok = by_outcome["retry"], by_outcome["ok"]
     assert dict(retry.attributes) == {
         otel.ATTR_TABLE: "expense",
@@ -252,60 +276,123 @@ def test_each_attempt_is_one_point_under_how_it_ended(reader: InMemoryMetricRead
     assert ok.bucket_counts[-1] == 1
 
 
-def test_a_running_step_is_counted_until_it_ends(reader: InMemoryMetricReader):
-    def running() -> dict[tuple, int]:
+@pytest.mark.parametrize(
+    ("raised", "named", "outcome", "error_type"),
+    [
+        (asyncio.CancelledError(), None, "cancelled", "CancelledError"),
+        (ValueError("boom"), None, "failed", "ValueError"),
+        (ValueError("boom"), "DataError", "failed", "DataError"),
+    ],
+)
+def test_an_attempt_that_raises_is_measured_under_what_failed_it(
+    reader: InMemoryMetricReader,
+    raised: BaseException,
+    named: str | None,
+    outcome: str,
+    error_type: str,
+):
+    with (
+        pytest.raises(type(raised)),
+        otel.measuring("expense", "submit", None) as attempt,
+    ):
+        # The outcome is overruled by what escapes the block.
+        attempt.outcome, attempt.error_type = "retry", named
+        raise raised
+    (point,) = points(reader, otel.METRIC_STEP_DURATION)
+    assert dict(point.attributes) == {
+        otel.ATTR_TABLE: "expense",
+        otel.ATTR_STEP: "submit",
+        otel.ATTR_OUTCOME: outcome,
+        otel.ATTR_ERROR_TYPE: error_type,
+    }
+    assert point.count == 1
+
+
+def test_an_active_attempt_is_counted_until_it_ends(reader: InMemoryMetricReader):
+    def active() -> dict[tuple, int]:
         return {
             tuple(sorted(point.attributes.items())): point.value
-            for point in points(reader, otel.METRIC_RUNNING)
+            for point in points(reader, otel.METRIC_STEP_ACTIVE)
         }
 
     media = ((otel.ATTR_LANE, "media"), (otel.ATTR_TABLE, "expense"))
     unlaned = ((otel.ATTR_TABLE, "expense"),)
-    with otel.running("expense", "media"), otel.running("expense", None):
-        assert running() == {media: 1, unlaned: 1}
-    assert running() == {media: 0, unlaned: 0}
-    with pytest.raises(ValueError, match=r"^boom$"), otel.running("expense", "media"):
+    with otel.measuring("expense", "a", "media"), otel.measuring("expense", "b", None):
+        assert active() == {media: 1, unlaned: 1}
+    assert active() == {media: 0, unlaned: 0}
+    with (
+        pytest.raises(ValueError, match=r"^boom$"),
+        otel.measuring("expense", "a", "media"),
+    ):
         raise ValueError("boom")  # noqa: EM101
-    assert running() == {media: 0, unlaned: 0}
+    assert active() == {media: 0, unlaned: 0}
 
 
-def test_a_step_counted_before_a_disable_is_uncounted_on_the_same_counter(
+def test_an_attempt_measured_before_a_disable_ends_on_the_same_instruments(
     reader: InMemoryMetricReader,
 ):
-    counter = otel._running
-    added = []
-    otel._running = type(
-        "Recording", (), {"add": lambda _, n, attributes: added.append(n)}
-    )()
-    try:
-        with otel.running("expense", None):
-            otel.disable()
-    finally:
-        otel._running = counter
+    added, recorded = [], []
+    with (
+        mock.patch.object(
+            otel,
+            "_step_active",
+            type("Counting", (), {"add": lambda _, n, attributes: added.append(n)})(),
+        ),
+        mock.patch.object(
+            otel,
+            "_step_duration",
+            type(
+                "Recording",
+                (),
+                {"record": lambda _, n, attributes: recorded.append(attributes)},
+            )(),
+        ),
+        otel.measuring("expense", "submit", None) as attempt,
+    ):
+        otel.disable()
+        attempt.outcome = "ok"
     assert added == [1, -1]
+    assert recorded == [
+        {otel.ATTR_TABLE: "expense", otel.ATTR_STEP: "submit", otel.ATTR_OUTCOME: "ok"}
+    ]
 
 
 def test_next_due_reports_the_seconds_left_clamped_at_zero(
     reader: InMemoryMetricReader,
 ):
+    worker = object()
     assert points(reader, otel.METRIC_NEXT_DUE) == []
-    otel.set_next_due(datetime.timedelta(minutes=1))
+    otel.set_next_due(worker, datetime.timedelta(minutes=1))
     (point,) = points(reader, otel.METRIC_NEXT_DUE)
     assert 59 < point.value <= 60
     assert dict(point.attributes or {}) == {}
-    otel.set_next_due(-datetime.timedelta(hours=1))
+    otel.set_next_due(worker, -datetime.timedelta(hours=1))
     (point,) = points(reader, otel.METRIC_NEXT_DUE)
-    assert point.value == pytest.approx(0, abs=0)
-    otel.set_next_due(None)
+    assert point.value == 0
+    otel.set_next_due(worker, None)
     assert points(reader, otel.METRIC_NEXT_DUE) == []
 
 
-def test_disable_forgets_the_next_due_instant(reader: InMemoryMetricReader):
-    otel.set_next_due(datetime.timedelta())
+def test_next_due_is_the_soonest_of_the_workers_and_each_clears_only_its_own(
+    reader: InMemoryMetricReader,
+):
+    soon, later = object(), object()
+    otel.set_next_due(later, datetime.timedelta(minutes=10))
+    otel.set_next_due(soon, datetime.timedelta(minutes=1))
+    (point,) = points(reader, otel.METRIC_NEXT_DUE)
+    assert 59 < point.value <= 60
+    otel.set_next_due(soon, None)
+    (point,) = points(reader, otel.METRIC_NEXT_DUE)
+    assert 599 < point.value <= 600
+    otel.set_next_due(soon, None)
+    (point,) = points(reader, otel.METRIC_NEXT_DUE)
+    assert 599 < point.value <= 600
+
+
+def test_disable_forgets_the_next_due_instants(reader: InMemoryMetricReader):
+    otel.set_next_due(object(), datetime.timedelta())
     otel.disable()
-    assert otel._next_due_at is None
-    assert otel._step_duration is otel._NOOP_INSTRUMENT
-    assert otel._running is otel._NOOP_INSTRUMENT
+    assert otel._next_due_at == {}
 
 
 def test_flush_exports_from_both_providers():
