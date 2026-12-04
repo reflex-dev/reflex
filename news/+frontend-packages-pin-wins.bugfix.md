@@ -1,0 +1,1 @@
+A version pinned in `frontend_packages` now always replaces a version a component or JavaScript module pins for the same package. Before, the package manager installed whichever of the two came first.

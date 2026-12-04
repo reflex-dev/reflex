@@ -3871,6 +3871,64 @@ def test_get_frontend_packages_lets_frontend_packages_pin_an_import(
     }
 
 
+def test_get_frontend_packages_lets_frontend_packages_override_a_pinned_import(
+    mocker: MockerFixture,
+):
+    """A package pinned both by ``frontend_packages`` and an import installs by the config's pin.
+
+    The package manager keeps the first of two pins of one package, so with
+    both the version installed would depend on their order.
+    """
+    conf = rx.Config(
+        app_name="testing",
+        frontend_packages=["typescript@5.4.5", "@scope/pkg@2.0.0"],
+    )
+    mocker.patch("reflex.app.get_config", return_value=conf)
+    install_frontend_packages = mocker.patch(
+        "reflex.app.js_runtimes.install_frontend_packages"
+    )
+
+    app = App(theme=None)
+    app._get_frontend_packages({
+        "typescript@5.9.3": {ImportVar(tag=None, render=False)},
+        "@scope/pkg@1.0.0/subpath": {ImportVar(tag="Widget")},
+        "other-pkg@3.0.0": {ImportVar(tag="Other")},
+    })
+
+    install_set, _ = install_frontend_packages.call_args.args
+    assert install_set == {"typescript@5.4.5", "@scope/pkg@2.0.0", "other-pkg@3.0.0"}
+
+
+def test_get_frontend_packages_warns_about_a_pin_an_import_already_gives(
+    mocker: MockerFixture, caplog: pytest.LogCaptureFixture
+):
+    """A ``frontend_packages`` entry that an import gives exactly is installed once, with a warning."""
+    conf = rx.Config(app_name="testing", frontend_packages=["dup-pkg@1.0.0"])
+    mocker.patch("reflex.app.get_config", return_value=conf)
+    install_frontend_packages = mocker.patch(
+        "reflex.app.js_runtimes.install_frontend_packages"
+    )
+
+    app = App(theme=None)
+    with caplog.at_level(logging.WARNING, logger="reflex.app"):
+        app._get_frontend_packages({"dup-pkg@1.0.0": {ImportVar(tag="Dup")}})
+
+    install_set, _ = install_frontend_packages.call_args.args
+    warnings = [
+        record.getMessage() for record in caplog.records if record.name == "reflex.app"
+    ]
+    assert (install_set, warnings) == (
+        {"dup-pkg@1.0.0"},
+        [
+            (
+                "React packages and their dependencies are inferred from "
+                "Component.library and Component.lib_dependencies, remove "
+                "`dup-pkg@1.0.0` from `frontend_packages`"
+            )
+        ],
+    )
+
+
 def test_get_frontend_packages_maps_subpath_of_local_package_to_its_specifier(
     mocker: MockerFixture,
 ):
