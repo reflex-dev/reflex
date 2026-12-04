@@ -1,0 +1,19 @@
+{
+ "console": [
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module",
+  "debug: [vite] connecting...",
+  "debug: [vite] connected.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+ ],
+ "ws": [
+  "0.8s open ws://localhost:3220/?token=za0oJ9yomX7W",
+  "0.9s open ws://localhost:8220/_event/?EIO=4&transport=websocket",
+  "18.0s close",
+  "18.0s open ws://localhost:8220/_event/?EIO=4&transport=websocket"
+ ],
+ "t_submit_big": "3.0s",
+ "count_after_big": "0",
+ "t_submit_small": "18.0s",
+ "count_after_small": "1",
+ "got_after_small": "{\"data\": {\"d_doc\": \"<bytes> b'W\\\\x0e\\\\x9f\\\\xb2\\\\x04\\\\xca\\\\x9b@\\\\xf7O\\\\x7f\\\\xa7\\\\xb5\\\\xf8\\\\xcc\\\\xf8d\\\\xc3\\\\xcb\\\\xf9\\\\xce\\\\x16\\\\x02\\\\xa4\\\\x1el?]\\\\nsqy\\\\xb5\\\\x96\\\\x18!\\\\xd9A#\\\\xc\", \"d_multi[]\": [\"m1\", \"m"
+}

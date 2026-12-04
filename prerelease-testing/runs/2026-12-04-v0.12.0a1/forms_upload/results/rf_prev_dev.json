@@ -1,0 +1,91 @@
+{
+ "console": [
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "debug: [vite] connecting...",
+  "debug: [vite] connected.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+ ],
+ "boxes_before": {
+  "box_type_hidden": {
+   "box_h": 32,
+   "root_display": "flex",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface",
+   "input_display": "none"
+  },
+  "box_hidden_true": {
+   "box_h": 32,
+   "root_display": "flex",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface",
+   "input_display": "none"
+  },
+  "box_hidden_state": {
+   "box_h": 32,
+   "root_display": "flex",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface",
+   "input_display": "none"
+  },
+  "box_type_state": {
+   "box_h": 32,
+   "root_display": "flex",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface",
+   "input_display": "none"
+  },
+  "box_hidden_display": {
+   "box_h": 32,
+   "root_display": "block",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface css-13o7eu2",
+   "input_display": "none"
+  },
+  "box_visible": {
+   "box_h": 32,
+   "root_display": "flex",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface",
+   "input_display": "flex"
+  }
+ },
+ "boxes_after_toggle": {
+  "box_type_hidden": {
+   "box_h": 32,
+   "root_display": "flex",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface",
+   "input_display": "none"
+  },
+  "box_hidden_true": {
+   "box_h": 32,
+   "root_display": "flex",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface",
+   "input_display": "none"
+  },
+  "box_hidden_state": {
+   "box_h": 32,
+   "root_display": "flex",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface",
+   "input_display": "flex"
+  },
+  "box_type_state": {
+   "box_h": 32,
+   "root_display": "flex",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface",
+   "input_display": "flex"
+  },
+  "box_hidden_display": {
+   "box_h": 32,
+   "root_display": "block",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface css-13o7eu2",
+   "input_display": "none"
+  },
+  "box_visible": {
+   "box_h": 32,
+   "root_display": "flex",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface",
+   "input_display": "flex"
+  }
+ },
+ "avatar_imgs": [
+  {
+   "alt": null,
+   "cls": "rt-AvatarImage"
+  }
+ ],
+ "avatar_html": "<img class=\"rt-AvatarImage\" id=\"avatar\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==\">"
+}

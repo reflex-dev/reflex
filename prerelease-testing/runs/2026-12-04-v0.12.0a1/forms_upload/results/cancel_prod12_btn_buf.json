@@ -1,0 +1,26 @@
+{
+ "A": {
+  "console": [
+   "error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "log: Upload error: Upload aborted"
+  ],
+  "upload": [
+   "FAILED net::ERR_ABORTED",
+   "200"
+  ],
+  "progress_before_cancel": "0.13762491187544063",
+  "toasts_after_cancel": [],
+  "status_after_cancel": "idle",
+  "progress_after_cancel": "0.13762491187544063",
+  "status_final": "buffered 'a.bin':1000:inside=True",
+  "count_final": "1"
+ },
+ "B": {
+  "console": [],
+  "upload": [
+   "200"
+  ],
+  "count": "5",
+  "status": "buffered 'a.bin':1000:inside=True"
+ }
+}

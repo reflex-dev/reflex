@@ -1,0 +1,107 @@
+{
+ "console": [
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "debug: [vite] connecting...",
+  "debug: [vite] connected.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold",
+  "error: In HTML, %s cannot be a descendant of <%s>.\nThis will cause a hydration error.%s <button> button \n\n  ...\n    <WithComponentProps>\n      <Component(index) params={{}} loaderData={null} actionData={undefined} matches={[...]}>\n        <Flex align=\"start\" className=\"rx-Stack\" direction=\"column\" gap=\"3\">",
+  "error: <%s> cannot contain a nested %s.\nSee this log for the ancestor stack trace. button <button>"
+ ],
+ "ctrl_form_html": "<div class=\"Field css-qw0eac\"><div class=\"rt-TextFieldRoot rt-r-size-2 rt-variant-surface Control \"><input spellcheck=\"false\" id=\"in_id\" title=\"\" class=\"rt-reset rt-TextFieldInput\" value=\"v_in_asc\" name=\"f_in_aschild\"></div></div><div class=\"Field css-qw0eac\"><div class=\"rt-TextFieldRoot rt-r-size-2 rt-variant-surface Control \"><input spellcheck=\"false\" id=\"in2_id\" title=\"\" class=\"rt-reset rt-TextFieldInput\" value=\"v_in\" name=\"f_in\"></div></div><div class=\"Field css-qw0eac\"><div class=\"rt-TextAreaRoot rt-r-size-2 rt-variant-surface Control css-1aosn64\"><textarea class=\"rt-reset rt-TextAreaInput\" id=\"ta_id\" title=\"\" name=\"f_ta\">v_ta</textarea></div></div><div class=\"Field css-qw0eac\"><input id=\"elin_id\" title=\"\" class=\"Control \" value=\"v_elin\" name=\"f_elin\"></div><div class=\"Field css-qw0eac\"><textarea id=\"elta_id\" title=\"\" class=\"Control \" name=\"f_elta\">v_elta</textarea></div><div class=\"Field css-qw0eac\"><select id=\"elsel_id\" title=\"\" class=\"Control \" name=\"f_elsel\"><option value=\"o1\">o1</option><option value=\"o2\" selected=\"\">o2</option></select></div><div class=\"Field css-qw0eac\"><div class=\"rt-TextFieldRoot rt-r-size-2 rt-variant-surface Control \"><input spellcheck=\"false\" title=\"\" id=\"radix-_r_6_\" class=\"rt-reset rt-TextFieldInput\" value=\"v_own\" name=\"own_name\"></div></div><button type=\"submit\" class=\"Submit \"><button data-accent-color=\"\" id=\"submit_ctrl\" class=\"rt-reset rt-BaseButton rt-r-size-2 rt-variant-solid rt-Button\">submit</button></button>",
+ "nested_inputs": 0,
+ "ctrl_payload": {
+  "f_elin": "v_elin",
+  "f_elsel": "o2",
+  "f_elta": "v_elta",
+  "f_in": "v_in",
+  "f_in_aschild": "v_in_asc",
+  "f_ta": "v_ta",
+  "own_name": "v_own"
+ },
+ "boxes_before": {
+  "box_type_hidden": {
+   "box_h": 0,
+   "root_display": "none",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface css-1h11tjq",
+   "input_display": "none"
+  },
+  "box_hidden_true": {
+   "box_h": 0,
+   "root_display": "none",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface css-1h11tjq",
+   "input_display": "none"
+  },
+  "box_hidden_state": {
+   "box_h": 0,
+   "root_display": "none",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface css-1h11tjq",
+   "input_display": "none"
+  },
+  "box_type_state": {
+   "box_h": 0,
+   "root_display": "none",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface css-1h11tjq",
+   "input_display": "none"
+  },
+  "box_hidden_display": {
+   "box_h": 32,
+   "root_display": "block",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface css-13o7eu2",
+   "input_display": "none"
+  },
+  "box_visible": {
+   "box_h": 32,
+   "root_display": "flex",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface",
+   "input_display": "flex"
+  }
+ },
+ "boxes_after_toggle": {
+  "box_type_hidden": {
+   "box_h": 0,
+   "root_display": "none",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface css-1h11tjq",
+   "input_display": "none"
+  },
+  "box_hidden_true": {
+   "box_h": 0,
+   "root_display": "none",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface css-1h11tjq",
+   "input_display": "none"
+  },
+  "box_hidden_state": {
+   "box_h": 32,
+   "root_display": "flex",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface css-1h11tjq",
+   "input_display": "flex"
+  },
+  "box_type_state": {
+   "box_h": 32,
+   "root_display": "flex",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface css-1h11tjq",
+   "input_display": "flex"
+  },
+  "box_hidden_display": {
+   "box_h": 32,
+   "root_display": "block",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface css-13o7eu2",
+   "input_display": "none"
+  },
+  "box_visible": {
+   "box_h": 32,
+   "root_display": "flex",
+   "root_class": "rt-TextFieldRoot rt-r-size-2 rt-variant-surface",
+   "input_display": "flex"
+  }
+ },
+ "dialog_open_visible": true,
+ "dialog_text": "Prim title\n\nPrim desc\n\nclose",
+ "dialog_closed": true,
+ "avatar_imgs": [
+  {
+   "alt": "Alice avatar",
+   "cls": "rt-AvatarImage"
+  }
+ ],
+ "avatar_html": "<img class=\"rt-AvatarImage\" alt=\"Alice avatar\" id=\"avatar\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==\">"
+}

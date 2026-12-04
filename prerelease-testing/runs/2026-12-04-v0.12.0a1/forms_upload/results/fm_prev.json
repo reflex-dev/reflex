@@ -1,0 +1,15 @@
+{
+ "console": [
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module",
+  "debug: [vite] connecting...",
+  "debug: [vite] connected.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+ ],
+ "payload": {
+  "cond_id_only": "v_cond_id",
+  "cs_id_only": "v_cs_id",
+  "cs_named": "v_cs_named",
+  "memo_named": "v_memo_named",
+  "plain_id_only": "v_plain"
+ }
+}

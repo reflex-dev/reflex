@@ -1,0 +1,94 @@
+{
+ "browser_A_status": "buffered 'x.txt':1:inside=True",
+ "browser_B_status": "buffered 'x.txt':1:inside=True",
+ "creds_present": {
+  "A": {
+   "cookie": true,
+   "token": true,
+   "handler": true
+  },
+  "B": {
+   "cookie": true,
+   "token": true,
+   "handler": true
+  }
+ },
+ "A_token_A_cookie": {
+  "status": 200,
+  "body": "{\"delta\": {\"reflex___state____state.upapp___upapp___s\": {\"status_rx_state_\": \"buffered 'ok.txt':5:inside=True\"}}}\n"
+ },
+ "A_token_B_cookie": {
+  "status": 403,
+  "body": "The session does not authorize this client token."
+ },
+ "A_token_no_cookie": {
+  "status": 403,
+  "body": "The session does not authorize this client token."
+ },
+ "unknown_token_no_cookie": {
+  "status": 403,
+  "body": "The session does not authorize this client token."
+ },
+ "hostile": {
+  "'../evil.txt'": {
+   "status": 200,
+   "body": "{\"delta\": {\"reflex___state____state.upapp___upapp___s\": {\"status_rx_state_\": \"buffered 'evil.txt':5:inside=True\"}}}\n"
+  },
+  "'../../evil2.txt'": {
+   "status": 200,
+   "body": "{\"delta\": {\"reflex___state____state.upapp___upapp___s\": {\"status_rx_state_\": \"buffered 'evil2.txt':5:inside=True\"}}}\n"
+  },
+  "'/etc/abs.txt'": {
+   "status": 200,
+   "body": "{\"delta\": {\"reflex___state____state.upapp___upapp___s\": {\"status_rx_state_\": \"buffered 'abs.txt':5:inside=True\"}}}\n"
+  },
+  "'..'": {
+   "status": 200,
+   "body": "{\"delta\": {\"reflex___state____state.upapp___upapp___s\": {\"status_rx_state_\": \"buffered 'upload':5:inside=True\"}}}\n"
+  },
+  "'...'": {
+   "status": 200,
+   "body": "{\"delta\": {\"reflex___state____state.upapp___upapp___s\": {\"status_rx_state_\": \"buffered 'upload':5:inside=True\"}}}\n"
+  },
+  "'....'": {
+   "status": 200,
+   "body": "{\"delta\": {\"reflex___state____state.upapp___upapp___s\": {\"status_rx_state_\": \"buffered 'upload':5:inside=True\"}}}\n"
+  },
+  "'.'": {
+   "status": 200,
+   "body": "{\"delta\": {\"reflex___state____state.upapp___upapp___s\": {\"status_rx_state_\": \"buffered 'upload':5:inside=True\"}}}\n"
+  },
+  "'  spaced  name .txt'": {
+   "status": 200,
+   "body": "{\"delta\": {\"reflex___state____state.upapp___upapp___s\": {\"status_rx_state_\": \"buffered '  spaced  name .txt':5:inside=True\"}}}\n"
+  },
+  "'ünï/../../x.txt'": {
+   "status": 200,
+   "body": "{\"delta\": {\"reflex___state____state.upapp___upapp___s\": {\"status_rx_state_\": \"buffered 'x.txt':5:inside=True\"}}}\n"
+  },
+  "'..\\\\..\\\\win.txt'": {
+   "status": 200,
+   "body": "{\"delta\": {\"reflex___state____state.upapp___upapp___s\": {\"status_rx_state_\": \"buffered 'win.txt':5:inside=True\"}}}\n"
+  },
+  "'a/b/c.txt'": {
+   "status": 200,
+   "body": "{\"delta\": {\"reflex___state____state.upapp___upapp___s\": {\"status_rx_state_\": \"buffered 'c.txt':5:inside=True\"}}}\n"
+  },
+  "'C:\\\\Windows\\\\win.ini'": {
+   "status": 200,
+   "body": "{\"delta\": {\"reflex___state____state.upapp___upapp___s\": {\"status_rx_state_\": \"buffered 'win.ini':5:inside=True\"}}}\n"
+  },
+  "'\\x00nul.txt'": {
+   "status": 200,
+   "body": "{\"delta\": {\"reflex___state____state.upapp___upapp___s\": {\"status_rx_state_\": \"buffered '%00nul.txt':5:inside=True\"}}}\n"
+  },
+  "'/'": {
+   "status": 200,
+   "body": "{\"delta\": {\"reflex___state____state.upapp___upapp___s\": {\"status_rx_state_\": \"buffered 'upload':5:inside=True\"}}}\n"
+  },
+  "''": {
+   "status": 500,
+   "body": "Internal Server Error"
+  }
+ }
+}

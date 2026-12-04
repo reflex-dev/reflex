@@ -1,0 +1,61 @@
+{
+ "console": [
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "debug: [vite] connecting...",
+  "debug: [vite] connected.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+ ],
+ "forms": {
+  "submit_dict": {
+   "data": {
+    "d_doc": "C:\\fakepath\\a.bin",
+    "d_msel": "c",
+    "d_multi[]": "m2",
+    "d_single[]": "s1",
+    "d_tags": "t3",
+    "d_txt": "t"
+   },
+   "type": "dict"
+  },
+  "submit_fd": {
+   "getlist": {
+    "f_doc": [
+     "C:\\fakepath\\a.bin"
+    ],
+    "f_msel": [
+     "a",
+     "c"
+    ],
+    "f_multi[]": [
+     "m1",
+     "m2"
+    ],
+    "f_single[]": [
+     "s1"
+    ],
+    "f_tags": [
+     "t1",
+     "t2",
+     "t3"
+    ],
+    "f_txt": [
+     "t"
+    ]
+   },
+   "items": {
+    "f_doc": "C:\\fakepath\\a.bin",
+    "f_msel": "c",
+    "f_multi[]": "m2",
+    "f_single[]": "s1",
+    "f_tags": "t3",
+    "f_txt": "t"
+   },
+   "type": "FormData"
+  }
+ },
+ "ws_frames_sent_bytes": [
+  321,
+  364,
+  366
+ ]
+}

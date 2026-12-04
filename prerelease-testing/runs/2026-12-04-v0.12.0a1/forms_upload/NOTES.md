@@ -220,3 +220,21 @@ temporary key is shared by the forked workers.) Plus 3 buffered + 2 chunked uplo
 | `reflex run --env prod --backend-only` | no | no | yes |
 | `reflex run --env prod` | yes | yes | yes |
 `post_frontend_compile`/`post_compile` receive `app=`; `pre_compile` gets add_modify_task/add_save_task/radix_themes_plugin/unevaluated_pages.
+
+## 8. rx.upload reachable only via @rx.memo or an app wrap, fresh backend-only start (`wrapapp/`, env WRAP_MODE)
+```
+./cpapp.sh wrapapp wrap_wrap_new
+WRAP_MODE=wrap REFLEX_API_URL=http://localhost:8225 $SB/bin/srv_start.sh $SB/envs/new $PWD/wrap_wrap_new wrap_wrap_new.log http://localhost:8225/ping -- run --env prod --backend-only --backend-port 8225
+curl --noproxy '*' -s -o /dev/null -w '%{http_code}\n' -X POST localhost:8225/_upload
+```
+| mode | 0.12 | 0.11 |
+|---|---|---|
+| memo (`@rx.memo` returning rx.upload, used on the page) | served (400) | served (400) |
+| wrap (`rx.App(extra_app_wraps={(45,"UploadWrap"): lambda s: rx.fragment(rx.upload(...))})`) | NOT served (404) | NOT served (404) |
+ANOMALY (pre-existing, both versions): a backend started on a fresh copy without the frontend compile's
+`.web/backend/upload_is_used` (e.g. a Docker runtime stage that does not copy `.web`) does not serve `/_upload` when the
+only rx.upload lives in an app wrap; uploads then fail. 0.12's documented fix is `plugins=[rx.plugins.UploadPlugin()]`.
+- Control (`probe_bigtext_form.py http://localhost:3220/` against formextra / formextra_prev): a 2 MB value in a plain text
+  input is ALSO silently dropped on both 0.11 and 0.12 (websocket closes, handler never runs, no message) — the >1 MB
+  silent drop itself is pre-existing; what is new in 0.12 is that a named file input now puts the file's bytes into the
+  event, so any file above ~1 MB triggers it (and smaller ones arrive as nameless `bytes` instead of a str).

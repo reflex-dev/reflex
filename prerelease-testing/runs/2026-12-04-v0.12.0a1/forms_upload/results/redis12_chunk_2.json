@@ -1,0 +1,28 @@
+{
+ "console": [
+  "error: Failed to load resource: the server responded with a status of 404 (Not Found)"
+ ],
+ "failed": [],
+ "upload_requests": [
+  {
+   "url": "http://localhost:3227/_upload",
+   "status": 202,
+   "has_cookie_header": true,
+   "client_token_header": true,
+   "handler": "reflex___state____state.upapp___upapp___s.handle_chunks"
+  }
+ ],
+ "dialogs": [],
+ "selected": "a.bin",
+ "toasts": [],
+ "status": "chunked 'a.bin':1000",
+ "progress": "1",
+ "cookies": [
+  {
+   "name": "__Host-reflex_session_e79011b02278",
+   "domain": "localhost",
+   "httpOnly": true,
+   "sameSite": "None"
+  }
+ ]
+}
