@@ -1,3 +1,10 @@
+## v0.10.1a1 (2026-12-04)
+
+### Bug Fixes
+
+- Ship a `py.typed` marker so type checkers such as mypy read the package's bundled `.pyi` stubs instead of treating it as untyped. ([#7710](https://github.com/reflex-dev/reflex/issues/7710))
+
+
 ## v0.10.0 (2026-10-08)
 
 ### Breaking Changes
