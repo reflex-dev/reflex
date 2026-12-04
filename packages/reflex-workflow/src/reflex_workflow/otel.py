@@ -9,8 +9,11 @@ instrumentation installed the cost is one attribute read and nothing from
 
 from __future__ import annotations
 
+import datetime
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
+
+from reflex_workflow.cron import Cron
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping
@@ -20,6 +23,9 @@ if TYPE_CHECKING:
     from opentelemetry import trace
     from opentelemetry.propagators.textmap import TextMapPropagator
 
+    from reflex_workflow.engine.execute import Scheduled
+    from reflex_workflow.model import Step
+
 INSTRUMENTATION_NAME = "reflex_workflow"
 
 ATTR_TABLE = "reflex.workflow.table"
@@ -28,6 +34,16 @@ ATTR_ATTEMPT = "reflex.workflow.attempt"
 ATTR_LANE = "reflex.workflow.lane"
 ATTR_OUTCOME = "reflex.workflow.outcome"
 ATTR_ERROR_TYPE = "error.type"
+ATTR_NEXT_KIND = "reflex.workflow.next.kind"
+ATTR_NEXT_STEP = "reflex.workflow.next.step"
+ATTR_NEXT_DELAY = "reflex.workflow.next.delay"
+ATTR_NEXT_AT = "reflex.workflow.next.at"
+ATTR_WAIT_STEP = "reflex.workflow.wait.step"
+ATTR_SCHEDULE_KIND = "reflex.workflow.schedule.kind"
+ATTR_SCHEDULE_EXPRESSION = "reflex.workflow.schedule.expression"
+ATTR_CHILDREN = "reflex.workflow.children"
+ATTR_FINISHED = "reflex.workflow.finished"
+ATTR_RETRIES = "reflex.workflow.retries"
 
 # Where a scheduled step's producer context is kept, among the arguments stored
 # in ``next_args``. Written only while enabled; stripped before the step runs.
@@ -174,13 +190,95 @@ def record_outcome(outcome: str) -> None:
         span.set_status(trace.StatusCode.ERROR, outcome)
 
 
+def record_transition(
+    outcome: str,
+    scheduled: Scheduled | None,
+    values: dict[str, Any],
+    started: int | None,
+    spec: Step[Any, Any] | None,
+    current: str,
+) -> None:
+    """Record what a landed attempt left the run to do next on its span.
+
+    Called only once the attempt's commit has landed: a fenced attempt asked for
+    something that did not stand, so it records none of this.
+
+    Args:
+        outcome: ok, retry, or failed.
+        scheduled: What the step asked for, or None when the attempt failed.
+        values: The scheduling columns the commit wrote.
+        started: How many children the commit started, when the step fanned out.
+        spec: The step, when its class still declares it.
+        current: The step's name.
+    """
+    if not enabled:
+        return
+    # Imported here: the engine imports this module.
+    from reflex_workflow.engine.execute import NO_DELAY, backoff_for, is_finished
+
+    attributes: dict[str, Any] = {ATTR_FINISHED: is_finished(values)}
+    if spec is not None:
+        attributes[ATTR_RETRIES] = spec.retries
+    if outcome == "retry" and spec is not None:
+        attributes[ATTR_NEXT_KIND] = "retry"
+        attributes[ATTR_NEXT_STEP] = current
+        attributes[ATTR_NEXT_DELAY] = backoff_for(
+            spec, values["attempts"]
+        ).total_seconds()
+    elif scheduled is None or outcome != "ok":
+        # A failed step, or a schedule that could not say when, stops the run.
+        attributes[ATTR_NEXT_KIND] = "stop"
+    elif scheduled.waiting_for is not None:
+        attributes[ATTR_NEXT_KIND] = "wait"
+        attributes[ATTR_WAIT_STEP] = scheduled.waiting_for
+        if scheduled.call is not None and scheduled.delay is not None:
+            # The step run when the wait times out, and when that is.
+            attributes[ATTR_NEXT_STEP] = scheduled.call.step.name
+            attributes[ATTR_NEXT_DELAY] = scheduled.delay.total_seconds()
+    elif scheduled.call is None:
+        attributes[ATTR_NEXT_KIND] = "stop"
+    else:
+        attributes[ATTR_NEXT_STEP] = scheduled.call.step.name
+        if scheduled.children is not None:
+            attributes[ATTR_NEXT_KIND] = "fan_out"
+            attributes[ATTR_CHILDREN] = started or 0
+        elif (repeat := scheduled.repeat) is not None:
+            attributes[ATTR_NEXT_KIND] = "repeat"
+            if isinstance(repeat, datetime.timedelta):
+                attributes[ATTR_SCHEDULE_KIND] = "interval"
+                attributes[ATTR_NEXT_DELAY] = repeat.total_seconds()
+            else:
+                if isinstance(repeat, Cron):
+                    attributes[ATTR_SCHEDULE_KIND] = "cron"
+                    attributes[ATTR_SCHEDULE_EXPRESSION] = repeat.expression
+                else:
+                    attributes[ATTR_SCHEDULE_KIND] = "custom"
+                attributes[ATTR_NEXT_AT] = values["wake_at"].isoformat()
+        elif scheduled.delay == NO_DELAY:
+            attributes[ATTR_NEXT_KIND] = "step"
+        elif scheduled.delay is not None:
+            attributes[ATTR_NEXT_KIND] = "wake"
+            attributes[ATTR_NEXT_DELAY] = scheduled.delay.total_seconds()
+    trace.get_current_span().set_attributes(attributes)
+
+
 __all__ = [
     "ATTR_ATTEMPT",
+    "ATTR_CHILDREN",
     "ATTR_ERROR_TYPE",
+    "ATTR_FINISHED",
     "ATTR_LANE",
+    "ATTR_NEXT_AT",
+    "ATTR_NEXT_DELAY",
+    "ATTR_NEXT_KIND",
+    "ATTR_NEXT_STEP",
     "ATTR_OUTCOME",
+    "ATTR_RETRIES",
+    "ATTR_SCHEDULE_EXPRESSION",
+    "ATTR_SCHEDULE_KIND",
     "ATTR_STEP",
     "ATTR_TABLE",
+    "ATTR_WAIT_STEP",
     "INSTRUMENTATION_NAME",
     "TRACE_KEY",
     "disable",
@@ -188,6 +286,7 @@ __all__ = [
     "enabled",
     "record_failure",
     "record_outcome",
+    "record_transition",
     "stamp",
     "step_span",
 ]

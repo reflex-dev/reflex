@@ -1,0 +1,1 @@
+A step attempt's span now says what the run was left to do next: run another step, wake after a delay, wait for an event, repeat on a schedule, fan out, retry, or stop, along with the step, delay or time, schedule, child count, whether the run finished, and the step's retry allowance. The README's "Tracing" section is now "Telemetry" and lists every attribute.

@@ -437,13 +437,39 @@ class State(rx.State):
         await Expense(amount=amount).start(Expense.submit)
 ```
 
-## Tracing
+## Telemetry
 
 With [`reflex-otel`](../reflex-otel) instrumented, every step attempt is an OpenTelemetry
 span named `<table>.<step>`, linked to the span that scheduled it: the handler or request
 that called `start`, `run` or `deliver`, or the step that returned it. Nothing to configure
 here; `ReflexInstrumentor().instrument()` turns it on, and without it the engine imports
 nothing from `opentelemetry`.
+
+Each span carries `reflex.workflow.table`, `.step`, `.attempt`, `.lane` and `.outcome`
+(`ok`, `retry`, `failed` or `fenced`). Once an attempt's commit has landed, the span also
+says what the run was left to do next:
+
+| Attribute | Value |
+| --- | --- |
+| `reflex.workflow.next.kind` | `step` (runs now), `wake` (runs after a delay), `wait` (for an event), `repeat` (on a schedule), `fan_out` (waits for children), `retry` or `stop` |
+| `reflex.workflow.next.step` | The step that runs next: the one returned, the timeout step of a wait, the step that joins a fan-out, or the step being retried |
+| `reflex.workflow.next.delay` | Seconds until it runs: the delay, the wait's timeout, the schedule's interval, or the retry's backoff |
+| `reflex.workflow.next.at` | When a cron or custom schedule runs next, in ISO 8601 |
+| `reflex.workflow.wait.step` | The step a delivered event runs, for a wait |
+| `reflex.workflow.schedule.kind` | `interval`, `cron` or `custom`, for a repeat |
+| `reflex.workflow.schedule.expression` | The cron expression, for a cron schedule |
+| `reflex.workflow.children` | How many children a fan-out started |
+| `reflex.workflow.finished` | Whether the run has nothing left to do |
+| `reflex.workflow.retries` | How many retries the step allows |
+
+A `fenced` attempt has none of these, since what it asked for did not stand. They hold
+only what the code declares: step names, counts, durations and schedules, never
+arguments or row columns.
+
+Attempt spans are trace roots, so there is no sampled parent for a ratio sampler
+(`traceidratio`, `parentbased_traceidratio`) to follow, and it drops a share of attempts
+outright. Workers whose spans feed anything that reconstructs runs from them should run
+with `OTEL_TRACES_SAMPLER=always_on`.
 
 ## Running
 

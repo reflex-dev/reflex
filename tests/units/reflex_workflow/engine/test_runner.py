@@ -1876,7 +1876,8 @@ async def test_an_interval_keeps_its_grid_and_skips_what_was_missed(session_fact
 async def test_a_cron_schedule_sets_the_next_time_it_names(session_factory):
     key = uuid.uuid4().hex
     pk = await insert_repeating(key, "cron", datetime.timedelta(seconds=1))
-    assert await step_row(Repeating, pk) == "ok"
+    with tracing() as (exporter, _):
+        assert await step_row(Repeating, pk) == "ok"
 
     row = await Repeating.by(Repeating.key == key).get()
     assert row is not None
@@ -1885,6 +1886,18 @@ async def test_a_cron_schedule_sets_the_next_time_it_names(session_factory):
     now = datetime.datetime.now(datetime.UTC)
     assert (wake_at.minute, wake_at.second) == (0, 0)
     assert now < wake_at <= now + datetime.timedelta(hours=1)
+    # The span names the schedule and the time it worked out.
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes is not None
+    assert {
+        k: v for k, v in span.attributes.items() if ".next." in k or ".schedule." in k
+    } == {
+        "reflex.workflow.next.kind": "repeat",
+        "reflex.workflow.next.step": "tick",
+        "reflex.workflow.next.at": row.wake_at.isoformat(),
+        "reflex.workflow.schedule.kind": "cron",
+        "reflex.workflow.schedule.expression": "0 * * * *",
+    }
 
 
 async def test_a_schedule_that_cannot_say_when_stops_the_run(session_factory):
@@ -1902,6 +1915,8 @@ async def test_a_schedule_that_cannot_say_when_stops_the_run(session_factory):
     assert span.attributes is not None
     assert span.attributes["reflex.workflow.outcome"] == "failed"
     assert span.attributes["error.type"] == "RuntimeError"
+    assert span.attributes["reflex.workflow.next.kind"] == "stop"
+    assert span.attributes["reflex.workflow.finished"] is True
     assert [event.name for event in span.events] == ["exception"]
     # The attempt's history says why, as the row does.
     async with sessions()() as session:
@@ -2751,19 +2766,27 @@ async def test_an_attempt_whose_commit_was_refused_is_not_recorded(session_facto
 
     # The row is taken over while the step runs, so its commit is refused.
     claimed = await claim_row(RaceReview, pk)
-    running = asyncio.create_task(
-        execute.execute(
-            rt, RaceReview, pk, claimed.version, execute.Lease(claimed.until)
+    with tracing() as (exporter, _):
+        running = asyncio.create_task(
+            execute.execute(
+                rt, RaceReview, pk, claimed.version, execute.Lease(claimed.until)
+            )
         )
-    )
-    await asyncio.sleep(0.2)
-    await claim_row(RaceReview, pk)
-    assert await running == "fenced"
+        await asyncio.sleep(0.2)
+        await claim_row(RaceReview, pk)
+        assert await running == "fenced"
 
     row = await RaceReview.by(RaceReview.key == key).get()
     assert row is not None
     # It ran, but nothing it did was kept, so there is nothing to record.
     assert await row.history() == []
+    # Nor does its span say what it asked for, since that did not stand.
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes is not None
+    assert span.attributes["reflex.workflow.outcome"] == "fenced"
+    assert [
+        k for k in span.attributes if ".next." in k or k.endswith(".finished")
+    ] == []
 
 
 async def test_history_is_only_written_when_a_table_is_mapped(
@@ -3312,7 +3335,6 @@ async def test_a_commit_that_cannot_land_counts_as_the_attempt_failing(
     session_factory,
 ):
     key = uuid.uuid4().hex
-    await Cramped(key=key).start(Cramped.work)
 
     async def gave_up() -> bool:
         """Tell whether the run has stopped trying.
@@ -3323,7 +3345,20 @@ async def test_a_commit_that_cannot_land_counts_as_the_attempt_failing(
         row = await Cramped.by(Cramped.key == key).get()
         return row is not None and row.next_step is None and row.last_error is not None
 
-    await wait_until(gave_up)
+    with tracing() as (exporter, _):
+        await Cramped(key=key).start(Cramped.work)
+        await wait_until(gave_up)
+    # Each span records the failure that was written in place of the commit.
+    assert sorted(
+        (
+            span.attributes["reflex.workflow.attempt"],
+            span.attributes["reflex.workflow.next.kind"],
+            span.attributes.get("reflex.workflow.next.delay"),
+            span.attributes["reflex.workflow.finished"],
+        )
+        for span in exporter.get_finished_spans()
+        if span.name == "wf_test_cramped.work" and span.attributes is not None
+    ) == [(1, "retry", 0.05, False), (2, "stop", None, True)]
     row = await Cramped.by(Cramped.key == key).get()
     assert row is not None
     # Counted, so the step's own retry limit applies to it: without that the row
@@ -5124,6 +5159,12 @@ async def test_steps_are_traced_as_linked_root_spans(session_factory):
     assert linked_to(second[0]) == [span_ids(first[0].get_span_context())]
     assert first[0].attributes[otel.ATTR_OUTCOME] == "ok"
     assert first[0].attributes[otel.ATTR_ATTEMPT] == 1
+    # Each span says what the attempt scheduled next.
+    assert first[0].attributes[otel.ATTR_NEXT_KIND] == "step"
+    assert first[0].attributes[otel.ATTR_NEXT_STEP] == "second"
+    assert first[0].attributes[otel.ATTR_FINISHED] is False
+    assert second[0].attributes[otel.ATTR_NEXT_KIND] == "stop"
+    assert second[0].attributes[otel.ATTR_FINISHED] is True
     # The traceparent travels in next_args and never reaches the step.
     row = await Chain.by(Chain.key == chain_key).get()
     assert row is not None
@@ -5142,6 +5183,14 @@ async def test_steps_are_traced_as_linked_root_spans(session_factory):
         StatusCode.UNSET,
     ]
     assert attempts[0].attributes[otel.ATTR_ERROR_TYPE] == "ConnectionError"
+    assert [
+        (
+            s.attributes[otel.ATTR_NEXT_KIND],
+            s.attributes.get(otel.ATTR_NEXT_DELAY),
+            s.attributes[otel.ATTR_RETRIES],
+        )
+        for s in attempts
+    ] == [("retry", 0.2, 2), ("retry", 0.4, 2), ("stop", None, 2)]
     # A retry links to the attempt that failed, not back to the handler.
     assert linked_to(attempts[1]) == [span_ids(attempts[0].get_span_context())]
     assert linked_to(attempts[2]) == [span_ids(attempts[1].get_span_context())]

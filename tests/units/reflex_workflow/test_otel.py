@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import datetime
 import subprocess
 import sys
 from collections.abc import Generator
+from typing import Any
 
 import pytest
 from opentelemetry import trace
@@ -12,7 +14,8 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import SpanKind, StatusCode
-from reflex_workflow import otel, step
+from reflex_workflow import Cron, otel, step
+from reflex_workflow.engine.execute import Scheduled
 from reflex_workflow.model import Call
 
 
@@ -50,6 +53,33 @@ async def _noop(self) -> None:
     """A step body that does nothing."""
 
 
+async def review(self) -> None:
+    """A step body standing in for the one a transition names."""
+
+
+REVIEW = Call(step(review), (), {})
+RETRYING = step(retries=3, backoff=datetime.timedelta(seconds=2))(_noop)
+WAKE_AT = datetime.datetime(2026, 12, 7, 17, 0, tzinfo=datetime.UTC)
+
+
+def _columns(**values: Any) -> dict[str, Any]:
+    """The scheduling columns a commit writes, with nothing scheduled by default.
+
+    Args:
+        **values: The columns to set.
+
+    Returns:
+        The columns.
+    """
+    return {
+        "next_step": None,
+        "waiting_for": None,
+        "wake_at": None,
+        "attempts": 0,
+        **values,
+    }
+
+
 def _ids(context: trace.SpanContext | None) -> tuple[int, int]:
     """The identity of a span context, without the remote flag a link sets.
 
@@ -85,6 +115,7 @@ def test_disabled_trace_points_change_nothing():
         assert span is None
         otel.record_failure(ValueError("x"))
         otel.record_outcome("failed")
+        otel.record_transition("failed", None, _columns(), None, None, "s")
     assert trace.get_current_span().get_span_context().is_valid is False
 
 
@@ -165,3 +196,192 @@ def test_failed_attempt_records_the_error(exporter: InMemorySpanExporter, outcom
     assert event.name == "exception"
     assert event.attributes is not None
     assert event.attributes["exception.type"] == "ConnectionError"
+
+
+@pytest.mark.parametrize(
+    ("outcome", "scheduled", "values", "started", "expected"),
+    [
+        pytest.param(
+            "ok",
+            Scheduled(REVIEW, datetime.timedelta()),
+            _columns(next_step="review"),
+            None,
+            {
+                otel.ATTR_NEXT_KIND: "step",
+                otel.ATTR_NEXT_STEP: "review",
+                otel.ATTR_FINISHED: False,
+            },
+            id="step",
+        ),
+        pytest.param(
+            "ok",
+            Scheduled(REVIEW, datetime.timedelta(minutes=5)),
+            _columns(next_step="review"),
+            None,
+            {
+                otel.ATTR_NEXT_KIND: "wake",
+                otel.ATTR_NEXT_STEP: "review",
+                otel.ATTR_NEXT_DELAY: 300.0,
+                otel.ATTR_FINISHED: False,
+            },
+            id="wake",
+        ),
+        pytest.param(
+            "ok",
+            Scheduled(None, None, "approve"),
+            _columns(waiting_for="approve"),
+            None,
+            {
+                otel.ATTR_NEXT_KIND: "wait",
+                otel.ATTR_WAIT_STEP: "approve",
+                otel.ATTR_FINISHED: False,
+            },
+            id="wait",
+        ),
+        pytest.param(
+            "ok",
+            Scheduled(REVIEW, datetime.timedelta(days=1), "approve"),
+            _columns(next_step="review", waiting_for="approve"),
+            None,
+            {
+                otel.ATTR_NEXT_KIND: "wait",
+                otel.ATTR_WAIT_STEP: "approve",
+                otel.ATTR_NEXT_STEP: "review",
+                otel.ATTR_NEXT_DELAY: 86400.0,
+                otel.ATTR_FINISHED: False,
+            },
+            id="wait-with-timeout",
+        ),
+        pytest.param(
+            "ok",
+            Scheduled(REVIEW, None, None, datetime.timedelta(hours=1)),
+            _columns(next_step="review"),
+            None,
+            {
+                otel.ATTR_NEXT_KIND: "repeat",
+                otel.ATTR_NEXT_STEP: "review",
+                otel.ATTR_SCHEDULE_KIND: "interval",
+                otel.ATTR_NEXT_DELAY: 3600.0,
+                otel.ATTR_FINISHED: False,
+            },
+            id="repeat-interval",
+        ),
+        pytest.param(
+            "ok",
+            Scheduled(REVIEW, None, None, Cron("0 9 * * MON-FRI")),
+            _columns(next_step="review", wake_at=WAKE_AT),
+            None,
+            {
+                otel.ATTR_NEXT_KIND: "repeat",
+                otel.ATTR_NEXT_STEP: "review",
+                otel.ATTR_SCHEDULE_KIND: "cron",
+                otel.ATTR_SCHEDULE_EXPRESSION: "0 9 * * MON-FRI",
+                otel.ATTR_NEXT_AT: "2026-12-07T17:00:00+00:00",
+                otel.ATTR_FINISHED: False,
+            },
+            id="repeat-cron",
+        ),
+        pytest.param(
+            "ok",
+            Scheduled(REVIEW, None, None, lambda now: WAKE_AT),
+            _columns(next_step="review", wake_at=WAKE_AT),
+            None,
+            {
+                otel.ATTR_NEXT_KIND: "repeat",
+                otel.ATTR_NEXT_STEP: "review",
+                otel.ATTR_SCHEDULE_KIND: "custom",
+                otel.ATTR_NEXT_AT: "2026-12-07T17:00:00+00:00",
+                otel.ATTR_FINISHED: False,
+            },
+            id="repeat-custom",
+        ),
+        pytest.param(
+            "ok",
+            Scheduled(REVIEW, None, None, None, ()),
+            _columns(next_step="review"),
+            0,
+            {
+                otel.ATTR_NEXT_KIND: "fan_out",
+                otel.ATTR_NEXT_STEP: "review",
+                otel.ATTR_CHILDREN: 0,
+                otel.ATTR_FINISHED: False,
+            },
+            id="fan-out",
+        ),
+        pytest.param(
+            "ok",
+            Scheduled(None, None),
+            _columns(),
+            None,
+            {otel.ATTR_NEXT_KIND: "stop", otel.ATTR_FINISHED: True},
+            id="stop",
+        ),
+        pytest.param(
+            "failed",
+            Scheduled(REVIEW, None, None, Cron("0 9 * * MON-FRI")),
+            _columns(),
+            None,
+            {otel.ATTR_NEXT_KIND: "stop", otel.ATTR_FINISHED: True},
+            id="schedule-refused",
+        ),
+    ],
+)
+def test_landed_attempt_records_its_transition(
+    exporter: InMemorySpanExporter,
+    outcome: str,
+    scheduled: Scheduled,
+    values: dict[str, Any],
+    started: int | None,
+    expected: dict[str, Any],
+):
+    with otel.step_span("expense", "submit", 1, None, None):
+        otel.record_transition(outcome, scheduled, values, started, None, "submit")
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes == {
+        otel.ATTR_TABLE: "expense",
+        otel.ATTR_STEP: "submit",
+        otel.ATTR_ATTEMPT: 1,
+        **expected,
+    }
+
+
+@pytest.mark.parametrize(
+    ("outcome", "attempts", "expected"),
+    [
+        (
+            "retry",
+            2,
+            {
+                otel.ATTR_NEXT_KIND: "retry",
+                otel.ATTR_NEXT_STEP: "_noop",
+                otel.ATTR_NEXT_DELAY: 4.0,
+                otel.ATTR_FINISHED: False,
+            },
+        ),
+        ("failed", 4, {otel.ATTR_NEXT_KIND: "stop", otel.ATTR_FINISHED: True}),
+    ],
+)
+def test_failed_attempt_records_its_retry_or_stop(
+    exporter: InMemorySpanExporter,
+    outcome: str,
+    attempts: int,
+    expected: dict[str, Any],
+):
+    next_step = "_noop" if outcome == "retry" else None
+    with otel.step_span("expense", "_noop", attempts, None, None):
+        otel.record_transition(
+            outcome,
+            None,
+            _columns(next_step=next_step, attempts=attempts),
+            None,
+            RETRYING,
+            "_noop",
+        )
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes == {
+        otel.ATTR_TABLE: "expense",
+        otel.ATTR_STEP: "_noop",
+        otel.ATTR_ATTEMPT: attempts,
+        otel.ATTR_RETRIES: 3,
+        **expected,
+    }

@@ -681,6 +681,7 @@ async def abandon(
         )
         if not landed:
             return "fenced"
+    otel.record_transition(outcome, None, values, None, spec, current)
     runtime.wake.set()
     return outcome
 
@@ -810,6 +811,7 @@ async def run_attempt(
     claimed = attempts = row.attempts
     repeat: Schedule | None = None
     scheduled: Scheduled | None = None
+    started: int | None = None
     began = time.monotonic()
     lease = asyncio.create_task(keep_lease(runtime, cls, pk, version, held))
     try:
@@ -912,5 +914,6 @@ async def run_attempt(
             began=began,
             err=err,
         )
+    otel.record_transition(outcome, scheduled, values, started, spec, current)
     runtime.wake.set()
     return outcome
