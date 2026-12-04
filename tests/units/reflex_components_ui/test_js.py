@@ -255,12 +255,12 @@ def test_once(monkeypatch: pytest.MonkeyPatch):
     data = ref._get_all_var_data()
     assert data is not None
     assert list(data.hooks) == [
-        "const [rx_once_1] = useState(() => createSliderController());",
+        "const [rx_once_1] = useState(() => (createSliderController()));",
         (
-            "const [rx_once_2] = useState(() => (el) => { "
+            "const [rx_once_2] = useState(() => ((el) => { "
             'const listener = (event) => { rx_once_1.setValue(3, { reason: "wheel" }); }; '
             'el.addEventListener("wheel", listener, { passive: false }); '
-            'return () => { el.removeEventListener("wheel", listener); }; });'
+            'return () => { el.removeEventListener("wheel", listener); }; }));'
         ),
     ]
     assert {
@@ -275,6 +275,14 @@ def test_once(monkeypatch: pytest.MonkeyPatch):
         "@ui-sdk/core/slider": ["createSliderController"],
         "react": ["useState"],
     }
+
+
+def test_once_object(monkeypatch: pytest.MonkeyPatch):
+    """An object made once is returned as an object, not read as the arrow's body."""
+    monkeypatch.setattr(js, "_ONCE", itertools.count(1))
+    data = js.once({"x": 1, "y": 2})._get_all_var_data()
+    assert data is not None
+    assert list(data.hooks) == ["const [rx_once_1] = useState(() => ({ x: 1, y: 2 }));"]
 
 
 def test_a_function_is_an_event_handler(
