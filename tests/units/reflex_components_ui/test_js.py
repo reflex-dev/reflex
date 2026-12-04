@@ -290,6 +290,17 @@ def test_chain_reads_from_the_whole_value():
     )
 
 
+def test_negate_a_negative():
+    """Negating a value that starts with a minus never writes a decrement."""
+    negative = js.to_expr(-1)
+    assert isinstance(negative, js.Expr)
+    assert str(-negative) == "(-(-1))"
+    assert str(-js.raw("-x")) == "(-(-x))"
+    minus_x = -js.raw("x")
+    assert str(minus_x) == "(-x)"
+    assert str(-minus_x) == "(-(-x))"
+
+
 def test_once_object(monkeypatch: pytest.MonkeyPatch):
     """An object made once is returned as an object, not read as the arrow's body."""
     monkeypatch.setattr(js, "_ONCE", itertools.count(1))
