@@ -11,6 +11,7 @@ import contextlib
 import datetime
 import inspect
 import json
+import math
 import operator
 import os
 import re
@@ -25,14 +26,17 @@ from sqlalchemy import (
     ForeignKey,
     LargeBinary,
     String,
+    delete,
     func,
     insert,
     literal,
     select,
+    text,
     update,
 )
 from sqlalchemy import event as sa_event
 from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_scoped_session,
@@ -72,6 +76,7 @@ from reflex_workflow import (  # noqa: E402
     wake_in,
 )
 from reflex_workflow.engine import (  # noqa: E402
+    backlog,
     claim,
     execute,
     notify,
@@ -187,6 +192,19 @@ class Measured(Base, Workflow):
             msg = "provider timed out"
             raise ConnectionError(msg)
         self.status = "done"
+
+
+class Counted(Base, Workflow):
+    """Rows written straight into the table for the rows gauge; no worker runs it."""
+
+    __tablename__ = "wf_test_counted"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String, unique=True)
+
+    @step
+    async def go(self):
+        """Never run."""
 
 
 class Doomed(Base, Workflow):
@@ -5310,6 +5328,468 @@ async def test_next_due_reports_what_the_worker_last_learned(
     )
     await worker.drain(datetime.timedelta(seconds=1))
     assert told == [None]
+
+
+def plan_nodes(plan: dict) -> list[str]:
+    """List every node of an EXPLAIN plan with the relation it reads, if any.
+
+    Args:
+        plan: One node of an EXPLAIN (FORMAT JSON) plan.
+
+    Returns:
+        Each node's type, with its relation when it reads one.
+    """
+    nodes = [" on ".join(filter(None, (plan["Node Type"], plan.get("Relation Name"))))]
+    for node in plan.get("Plans", ()):
+        nodes += plan_nodes(node)
+    return nodes
+
+
+async def test_the_run_count_gauge_counts_each_unfinished_run_in_one_state(
+    session_factory, workflow_metrics: InMemoryMetricReader
+):
+    now = datetime.datetime.now(datetime.UTC)
+    hour = datetime.timedelta(hours=1)
+    held = {"step": "go", "args": {}, "key": None}
+    unfinished = [
+        # Due on time.
+        {"next_step": "go", "wake_at": now - MINUTE},
+        # Waiting, with its answer held: due.
+        {"waiting_for": "go", "pending_event": held},
+        # Due later.
+        {"next_step": "go", "wake_at": now + hour},
+        # Waiting with no answer yet, until a deadline, and with none.
+        {"waiting_for": "go", "wake_at": now + hour},
+        {"waiting_for": "go"},
+        # Running: leased, so not due although its time has come.
+        {"next_step": "go", "wake_at": now - MINUTE, "claimed_until": now + hour},
+        # No wake time: parked until its children finish.
+        {"next_step": "go"},
+    ]
+    # Finished runs, which count as nothing whatever else they say.
+    finished = [
+        {"wake_at": now + hour, "claimed_until": now + hour, "pending_event": held},
+        {},
+    ]
+    async with sessions()() as session, session.begin():
+        await session.execute(
+            insert(Counted),
+            [
+                {"key": f"row-{i}", "attempts": 0, "wf_version": 0} | columns
+                for i, columns in enumerate(unfinished + finished)
+            ],
+        )
+        # Many finished runs and few unfinished ones: a table that has been
+        # running for a while.
+        await session.execute(
+            insert(Counted).from_select(
+                ["key", "attempts", "wf_version"],
+                select(
+                    literal("done-").op("||")(func.generate_series(1, 5000)),
+                    literal(0),
+                    literal(0),
+                ),
+            )
+        )
+        await session.execute(text(f"ANALYZE {Counted.__tablename__}"))
+    expected = {"running": 1, "due": 2, "waiting": 2, "scheduled": 1, "parked": 1}
+    assert await backlog.count_runs(runtime.current(), Counted) == expected
+    assert sum(expected.values()) == len(unfinished)
+
+    # With that few unfinished, the count finds them through the indexes rather
+    # than reading the finished ones. With many unfinished it scans the table,
+    # which the README says.
+    query = str(
+        backlog.counting(Counted).compile(
+            dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+        )
+    )
+    async with sessions()() as session:
+        ((plan,),) = (
+            await session.execute(text(f"EXPLAIN (FORMAT JSON) {query}"))
+        ).all()
+    nodes = plan_nodes(plan[0]["Plan"])
+    assert f"Seq Scan on {Counted.__tablename__}" not in nodes, nodes
+
+    worker = runner.Runner(
+        runtime.current(),
+        [Counted],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+    )
+    worker.sample_runs()
+    assert worker.sampling is not None
+    await worker.sampling
+    sampled = {
+        point.attributes[otel.ATTR_RUN_STATE]: point.value
+        for point in metric_points(workflow_metrics, otel.METRIC_RUN_COUNT)
+        if point.attributes[otel.ATTR_TABLE] == Counted.__tablename__
+    }
+    assert sampled == expected
+    otel.forget_run_counts(Counted.__tablename__)
+
+
+async def test_a_worker_counts_runs_once_per_idle_interval_or_soon_after_a_step(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    counted: list[list[type[Workflow]]] = []
+    hold = asyncio.Event()
+    hold.set()
+
+    async def sample_runs(runtime, workflows, budget) -> None:
+        workflows = list(workflows)
+        # The shared worker counts its own tables through this too.
+        if not set(workflows) <= {Counted, Resting, Lingering}:
+            return
+        counted.append(workflows)
+        await hold.wait()
+
+    async def sample(worker: runner.Runner) -> None:
+        worker.sample_runs()
+        if worker.sampling is not None:
+            await worker.sampling
+
+    monkeypatch.setattr(runner, "sample_runs", sample_runs)
+    worker = runner.Runner(
+        runtime.current(),
+        [Counted],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+        max_idle_interval=MINUTE,
+    )
+    await sample(worker)
+    await sample(worker)
+    assert counted == [[Counted]]
+    assert worker.sampled is not None
+    worker.sampled -= MINUTE.total_seconds()
+    await sample(worker)
+    await sample(worker)
+    assert counted == [[Counted], [Counted]]
+    # A step started or finished since: counted again RESAMPLE_AFTER on, rather
+    # than after the idle interval, and the sleep says so.
+    resample = runner.RESAMPLE_AFTER.total_seconds()
+    worker.unsampled = True
+    await sample(worker)
+    assert counted == [[Counted], [Counted]]
+    assert resample - 1 < worker.until_resample() <= resample
+    worker.sampled -= resample
+    assert worker.until_resample() == 0
+    await sample(worker)
+    assert counted == [[Counted], [Counted], [Counted]]
+    assert worker.until_resample() == math.inf
+
+    # A count still going is never joined by another, nor slept for; as it ends
+    # it wakes the loop if a step has ended since it started.
+    hold.clear()
+    worker.sampled -= MINUTE.total_seconds()
+    worker.sample_runs()
+    going = worker.sampling
+    assert going is not None
+    await asyncio.sleep(0)
+    worker.unsampled = True
+    worker.sampled -= MINUTE.total_seconds()
+    worker.sample_runs()
+    assert worker.sampling is going
+    assert worker.until_resample() == math.inf
+    runtime.current().wake.clear()
+    hold.set()
+    await going
+    assert worker.sampling is None
+    assert runtime.current().wake.is_set()
+    assert len(counted) == 4
+
+    # Each count starts from the next table, so a slow one cannot always spend
+    # the budget of the ones after it.
+    counted.clear()
+    tables = runner.Runner(
+        runtime.current(),
+        [Counted, Resting, Lingering],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+        max_idle_interval=MINUTE,
+    )
+    for _ in range(3):
+        tables.sampled = None
+        await sample(tables)
+    assert [order[0] for order in counted] == [Resting, Lingering, Counted]
+    assert all(
+        sorted(map(id, order)) == sorted(map(id, counted[0])) for order in counted
+    )
+
+
+async def insert_due_counted(prefix: str, count: int) -> None:
+    """Replace the counted table's runs with ``count`` due now.
+
+    Args:
+        prefix: What their keys start with.
+        count: How many.
+    """
+    async with sessions()() as session, session.begin():
+        await session.execute(delete(Counted))
+        await session.execute(
+            insert(Counted),
+            [
+                {
+                    "key": f"{prefix}-{i}",
+                    "next_step": "go",
+                    "wake_at": datetime.datetime.now(datetime.UTC) - MINUTE,
+                    "attempts": 0,
+                    "wf_version": 0,
+                }
+                for i in range(count)
+            ],
+        )
+
+
+async def test_the_run_count_gauge_is_fresh_when_a_worker_sleeps_after_a_burst(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    await insert_due_counted("burst", 40)
+
+    def gauge() -> dict[str, int]:
+        return {
+            point.attributes[otel.ATTR_RUN_STATE]: point.value
+            for point in metric_points(workflow_metrics, otel.METRIC_RUN_COUNT)
+            if point.attributes[otel.ATTR_TABLE] == Counted.__tablename__
+        }
+
+    monkeypatch.setattr(runner, "RESAMPLE_AFTER", datetime.timedelta(milliseconds=100))
+    # Sleeps for a minute once idle: a gauge sampled only once per that would
+    # still read the burst mid-way when the wait below gives up.
+    worker = runner.Runner(
+        runtime.current(),
+        [Counted],
+        max_concurrency=4,
+        poll_interval=datetime.timedelta(milliseconds=100),
+        max_idle_interval=MINUTE,
+    )
+    otel.set_run_counts(Resting.__tablename__, {"due": 1})
+    loop = asyncio.create_task(worker.loop())
+    try:
+        await wait_until(
+            lambda: gauge().get("due") == 0 and gauge().get("running") == 0,
+            timeout=10,
+        )
+    finally:
+        await stop_workers([worker], [loop])
+    assert await backlog.count_runs(runtime.current(), Counted) == dict.fromkeys(
+        otel.RUN_STATES, 0
+    )
+    # A stopped worker reports no count, rather than its last one for good,
+    # and leaves another worker's alone.
+    assert gauge() == {}
+    assert otel._run_counts.get(Resting.__tablename__) == {"due": 1}
+    otel.forget_run_counts(Resting.__tablename__)
+
+
+async def test_a_count_that_never_ends_holds_up_no_claim(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    await insert_due_counted("blocked", 10)
+    started = asyncio.Event()
+    stopped: list[bool] = []
+
+    async def sample_runs(runtime, workflows, budget) -> None:
+        # The shared worker counts its own tables through this too.
+        if Counted not in workflows:
+            return
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            stopped.append(True)
+            raise
+
+    monkeypatch.setattr(runner, "sample_runs", sample_runs)
+    worker = runner.Runner(
+        runtime.current(),
+        [Counted],
+        max_concurrency=2,
+        poll_interval=datetime.timedelta(milliseconds=100),
+        max_idle_interval=MINUTE,
+    )
+    loop = asyncio.create_task(worker.loop())
+    try:
+        await asyncio.wait_for(started.wait(), 10)
+
+        async def drained() -> bool:
+            counts = await backlog.count_runs(runtime.current(), Counted)
+            return counts == dict.fromkeys(otel.RUN_STATES, 0)
+
+        await wait_until(drained, timeout=10)
+    finally:
+        await stop_workers([worker], [loop])
+    # Stopped with the worker, not left counting.
+    assert stopped == [True]
+    assert worker.sampling is None
+
+
+async def test_a_count_blocked_on_the_only_connection_holds_up_no_claim_for_long(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    await insert_due_counted("starved", 3)
+    budget = datetime.timedelta(milliseconds=300)
+    held: list[float] = []
+
+    async def count_runs(runtime_, cls, deadline=None) -> dict[str, int]:
+        # Takes the pool's only connection, as the real count does, then never
+        # answers: whatever the claims need is held until the budget runs out.
+        async with runtime_.store.reading() as tx:
+            await tx.execute(select(literal(1)))
+            began = time.monotonic()
+            try:
+                await asyncio.sleep(3600)
+            finally:
+                held.append(time.monotonic() - began)
+        return dict.fromkeys(otel.RUN_STATES, 0)
+
+    monkeypatch.setattr(backlog, "count_runs", count_runs)
+    monkeypatch.setattr(runner, "SAMPLE_BUDGET", budget)
+    narrow = create_async_engine(ASYNC_URL, pool_size=1, max_overflow=0)
+    worker = runner.Runner(
+        runtime.Runtime(
+            async_sessionmaker(narrow, expire_on_commit=False), asyncio.Event(), LEASE
+        ),
+        [Counted],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+        max_idle_interval=MINUTE,
+    )
+    loop = asyncio.create_task(worker.loop())
+    try:
+
+        async def claimed_all() -> bool:
+            async with sessions()() as session:
+                left = await session.scalar(
+                    select(func.count()).where(Counted.next_step.is_not(None))
+                )
+            return left == 0
+
+        await wait_until(claimed_all, timeout=15)
+    finally:
+        await stop_workers([worker], [loop])
+        await narrow.dispose()
+    # The count held the connection, and gave it back when the budget ran out.
+    assert held
+    assert all(seconds < budget.total_seconds() + 1 for seconds in held), held
+    assert otel._run_counts.get(Counted.__tablename__) is None
+
+    # Never more than a third of the lease either: a lease is renewed every third
+    # of it, so a renewal that waits out a count still lands before it lapses.
+    monkeypatch.setattr(runner, "SAMPLE_BUDGET", datetime.timedelta(hours=1))
+    short = runner.Runner(
+        runtime.Runtime(
+            async_sessionmaker(narrow, expire_on_commit=False),
+            asyncio.Event(),
+            datetime.timedelta(seconds=3),
+        ),
+        [Counted],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+    )
+    assert short._sample_budget() == datetime.timedelta(seconds=1)
+
+
+async def test_a_table_that_cannot_be_counted_drops_out_of_the_run_count_gauge(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    # Tables the shared worker does not run, so only this test counts them.
+    failing, stuck, last = Counted, Resting, Lingering
+
+    async def count_runs(runtime, cls, deadline=None) -> dict[str, int]:
+        if cls is failing:
+            msg = "table gone"
+            raise ConnectionError(msg)
+        if cls is stuck:
+            await asyncio.sleep(30)
+        return dict.fromkeys(otel.RUN_STATES, 1)
+
+    def tables() -> set[str]:
+        return {
+            point.attributes[otel.ATTR_TABLE]
+            for point in metric_points(workflow_metrics, otel.METRIC_RUN_COUNT)
+        } & {cls.__tablename__ for cls in (failing, stuck, last)}
+
+    for cls in (failing, stuck, last):
+        otel.set_run_counts(cls.__tablename__, dict.fromkeys(otel.RUN_STATES, 7))
+    monkeypatch.setattr(backlog, "count_runs", count_runs)
+    began = time.monotonic()
+    await backlog.sample_runs(
+        runtime.current(), [failing, stuck, last], datetime.timedelta(milliseconds=200)
+    )
+    assert time.monotonic() - began < 2
+    # Not their last counts, for good: the failing one, the one past the budget,
+    # and the one the budget ran out before.
+    assert tables() == set()
+    await backlog.sample_runs(
+        runtime.current(), [last], datetime.timedelta(milliseconds=200)
+    )
+    assert tables() == {last.__tablename__}
+    otel.forget_run_counts(last.__tablename__)
+
+
+async def test_the_database_stops_a_count_before_its_budget_and_keeps_the_connection(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    slow = select(func.pg_sleep(30), *(literal(0) for _ in otel.RUN_STATES[1:]))
+    monkeypatch.setattr(backlog, "counting", lambda cls: slow)
+    narrow = create_async_engine(ASYNC_URL, pool_size=1, max_overflow=0)
+    connects: list[object] = []
+    sa_event.listen(narrow.sync_engine, "connect", lambda *_: connects.append(1))
+    alone = runtime.Runtime(
+        async_sessionmaker(narrow, expire_on_commit=False), asyncio.Event(), LEASE
+    )
+    try:
+        loop = asyncio.get_running_loop()
+        began = time.monotonic()
+        # No asyncio timeout here: only the server's can end it.
+        with pytest.raises(Exception) as caught:
+            await backlog.count_runs(alone, Counted, loop.time() + 0.5)
+        # SQLAlchemy wraps the driver's error on a session, a Database does not.
+        cancelled = getattr(caught.value, "orig", caught.value)
+        assert isinstance(cancelled, psycopg.errors.QueryCanceled)
+        assert str(cancelled) == "canceling statement due to statement timeout"
+        assert time.monotonic() - began < 5
+        async with alone.store.reading() as tx:
+            assert (await tx.execute(select(literal(1)))).scalar_one() == 1
+        # The same connection, given back whole rather than thrown away.
+        assert len(connects) == 1
+    finally:
+        await narrow.dispose()
+
+
+async def test_a_draining_worker_leaves_the_counts_of_a_table_a_sibling_still_runs(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    async def sample_runs(runtime_, workflows, budget) -> None:
+        await asyncio.sleep(0)
+        for cls in workflows:
+            otel.set_run_counts(cls.__tablename__, dict.fromkeys(otel.RUN_STATES, 0))
+
+    def counted() -> set[str]:
+        return set(otel._run_counts) & {Resting.__tablename__, Lingering.__tablename__}
+
+    monkeypatch.setattr(runner, "sample_runs", sample_runs)
+    first, second = (
+        runner.Runner(
+            runtime.current(),
+            tables,
+            max_concurrency=1,
+            poll_interval=datetime.timedelta(milliseconds=100),
+            max_idle_interval=MINUTE,
+        )
+        for tables in ([Resting, Lingering], [Resting])
+    )
+    loops = [asyncio.create_task(worker.loop()) for worker in (first, second)]
+    try:
+        await wait_until(
+            lambda: counted() == {Resting.__tablename__, Lingering.__tablename__}
+        )
+        await stop_workers([first], loops[:1])
+        assert counted() == {Resting.__tablename__}
+    finally:
+        await stop_workers([first, second], loops)
+    assert counted() == set()
 
 
 async def test_next_due_is_absent_while_the_database_cannot_say(

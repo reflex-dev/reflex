@@ -471,6 +471,7 @@ The same switch turns on metrics, on the `reflex_workflow` meter:
 | `reflex.workflow.step.duration` | histogram, buckets up to 3600 s | `s` | `reflex.workflow.table`, `reflex.workflow.step`, `reflex.workflow.lane`, `reflex.workflow.outcome`, `error.type` |
 | `reflex.workflow.step.active` | up-down counter | `{step}` | `reflex.workflow.table`, `reflex.workflow.lane` |
 | `reflex.workflow.next_due` | gauge | `s` | none |
+| `reflex.workflow.run.count` | gauge | `{run}` | `reflex.workflow.table`, `reflex.workflow.run.state` |
 
 `step.duration` has one point per attempt, from the step starting to its commit, under the
 outcome it ended with (`ok`, `retry`, `failed` or `fenced`, or `cancelled` for one stopped
@@ -479,6 +480,31 @@ running. `next_due` is how long until the soonest run a worker in this process c
 comes due, as of the last time each worker asked the database; a worker with nothing
 scheduled, or whose database could not say, leaves it to the others, and it is absent when
 none has an answer. A run a worker is itself running is not one it could take.
+
+`run.count` counts each table's unfinished runs by state, each run in the first that fits:
+`running` (leased), `due` (claimable now), `waiting` (on an event, possibly until a
+deadline), `scheduled` (waking later) and `parked` (no wake time: waiting for its
+children). The states partition the unfinished runs, so summing over `run.state` gives
+them all; finished runs are not counted. Every worker that runs a table reports the whole
+table, so combine instances with `max` (or take any one), never `sum`, which counts the
+table once per worker.
+
+The count reads every unfinished run, so its cost grows with them, not with the finished
+ones. Where most runs are finished Postgres finds the unfinished ones through the
+`next_step` and `waiting_for` indexes (about 0.3 ms for 1,000 unfinished among 300,000
+finished); where many are unfinished it scans the table (about 40 ms with 300,000 of
+each). That is paid per table, per worker, per count, and the count is rare: once per
+`max_idle_interval`, or ten seconds after the last count when a step started or finished
+since, and only in a pass that queries the database anyway, so an idle database is never
+woken for it. It runs beside the worker loop rather than in it, and stops after five
+seconds, or a third of the `lease` if that is shorter, waiting for a connection included,
+starting from a different table each time; the database stops a count that runs too long
+itself, so the connection goes back to the pool rather than being dropped. It shares the
+worker's connection pool, so on a pool with no connection to spare a slow count holds up a
+claim or a lease renewal by at most that long, which still renews a lease before it
+lapses; a table it did not reach, or could not count, drops out of the gauge until it is
+counted again. Reading the gauge returns the last count. A stopped worker reports no
+counts for the tables no other worker in the same process still runs.
 
 A worker exporting through the batch span processor keeps at most
 `OTEL_BSP_MAX_QUEUE_SIZE` spans (2048 by default) between exports, every
