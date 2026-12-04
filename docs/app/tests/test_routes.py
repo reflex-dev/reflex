@@ -13,6 +13,7 @@ import reflex as rx
 from reflex_base.components.component import BaseComponent
 from reflex_site_shared.docs.markdown import render_docgen_document
 
+from reflex_docs import sections
 from reflex_docs.pages.docs.metadata import component_title_name, docs_metadata
 
 
@@ -166,6 +167,37 @@ def test_custom_components_urls_redirect_to_wrapping_react():
         timeout=120,
     )
     assert result.returncode == 0, result.stderr[-2000:]
+
+
+def test_unpublished_changelogs_redirect_to_the_changelog_index(routes_fixture):
+    """Tooling package changelogs get no page; their old URLs reach the index."""
+    paths = {route.path for route in routes_fixture if route.path}
+    assert "/changelog/" in paths
+    assert "/changelog/reflex-base/" in paths
+    for package in ("hatch-reflex-pyi", "reflex-docgen", "reflex-release"):
+        assert f"/changelog/{package}/" not in paths
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from reflex_docs.reflex_docs import redirects\n"
+            "print(sorted(r for r in redirects if r[0].startswith('/changelog/')))",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        # reflex-enterprise exits before the app is built when not logged in.
+        env={**os.environ, "CI": "true"},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert result.stdout.splitlines()[-1] == str([
+        ("/changelog/hatch-reflex-pyi/", "/changelog/"),
+        ("/changelog/reflex-docgen/", "/changelog/"),
+        ("/changelog/reflex-release/", "/changelog/"),
+    ])
 
 
 def test_cloud_overview_moved_under_hosting_with_a_redirect():
@@ -532,7 +564,8 @@ def test_markdown_docs_links_resolve_to_real_routes(routes_fixture):
         bad = [
             link
             for link in _MARKDOWN_DOCS_LINK.findall(prose)
-            if link.removeprefix("/docs").rstrip("/") not in known
+            if not link.startswith(sections.XY_DOCS_URL)
+            and link.removeprefix("/docs").rstrip("/") not in known
         ]
         if bad:
             broken[virtual] = sorted(set(bad))

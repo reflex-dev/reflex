@@ -31,6 +31,7 @@ from reflex_base.event import (
 )
 from reflex_base.style import Style
 from reflex_base.utils import format
+from reflex_base.utils.exceptions import ConfigError
 from reflex_base.utils.imports import ImportVar
 from reflex_base.vars import VarData
 from reflex_base.vars.base import Var, get_unique_variable_name
@@ -149,6 +150,28 @@ def cancel_upload(upload_id: str) -> EventSpec:
     return run_script(f"{controller}?.abort()")
 
 
+def _require_upload_endpoint(api: str) -> None:
+    """Mark the app as using uploads, unless ``UploadPlugin`` is disabled.
+
+    Args:
+        api: The upload API the app calls, as the error names it.
+
+    Raises:
+        ConfigError: If ``UploadPlugin`` is in ``disable_plugins``.
+    """
+    # Inline: the plugin module imports this one for the Upload component.
+    from reflex_components_core.plugin import _upload_plugin_disabled
+
+    if _upload_plugin_disabled():
+        msg = (
+            f"{api} needs the upload endpoint, /_upload, but UploadPlugin is in "
+            f"disable_plugins. Remove the {api} call, or remove UploadPlugin from "
+            "disable_plugins."
+        )
+        raise ConfigError(msg)
+    Upload.is_used = True
+
+
 def get_upload_dir() -> Path:
     """Get the directory where uploaded files are stored.
 
@@ -182,7 +205,7 @@ def get_upload_url(file_path: str | Var[str]) -> Var[str]:
     Returns:
         The URL of the uploaded file to be rendered from the frontend (as a str-encoded Var).
     """
-    Upload.is_used = True
+    _require_upload_endpoint("rx.get_upload_url")
 
     return Var.create(f"{uploaded_files_url_prefix}/{file_path}")
 
@@ -301,7 +324,8 @@ class Upload(MemoizationLeaf):
         Returns:
             The upload component.
         """
-        # Mark the Upload component as used in the app.
+        _require_upload_endpoint("rx.upload")
+        # A subclass reads its own flag, so set it too.
         cls.is_used = True
 
         props.setdefault("multiple", True)
@@ -476,9 +500,6 @@ class StyledUpload(Upload):
         props.setdefault("border", "1px dashed var(--accent-12)")
         props.setdefault("padding", "5em")
         props.setdefault("textAlign", "center")
-
-        # Mark the Upload component as used in the app.
-        Upload.is_used = True
 
         return super().create(
             *children,

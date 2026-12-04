@@ -878,8 +878,8 @@ _deprecation_logger = logging.getLogger("reflex.deprecation")
 def deprecate(
     *,
     feature_name: str,
-    reason: str,
-    deprecation_version: str,
+    reason: str = "",
+    deprecation_version: str = "",
     removal_version: str,
     dedupe: bool = True,
     **kwargs,
@@ -888,8 +888,8 @@ def deprecate(
 
     Args:
         feature_name: The feature to deprecate.
-        reason: The reason for deprecation.
-        deprecation_version: The version the feature was deprecated
+        reason: The reason for deprecation, left out of the message when empty.
+        deprecation_version: The version the feature was deprecated, left out of the message when empty.
         removal_version: The version the deprecated feature will be removed
         dedupe: If True, suppress multiple warnings of the same deprecation.
         kwargs: Legacy Rich print kwargs for the console sink.
@@ -914,16 +914,19 @@ def deprecate(
     if dedupe and not dedupe_once(f"deprecation:{dedupe_key}"):
         return
 
+    since = f" in version {deprecation_version}" if deprecation_version else ""
+    reason = reason.rstrip(".").lstrip(". ")
     msg = (
-        f"{feature_name} has been deprecated in version {deprecation_version}. {reason.rstrip('.').lstrip('. ')}. It will be completely "
-        f"removed in {removal_version}.{loc}"
+        f"{feature_name} has been deprecated{since}. "
+        f"{reason + '. ' if reason else ''}"
+        f"It will be completely removed in {removal_version}.{loc}"
     )
     _deprecation_logger.warning(
         msg,
         extra={
             "kind": "deprecation",
             "feature_name": feature_name,
-            "deprecation_version": deprecation_version,
+            "deprecation_version": deprecation_version or None,
             "removal_version": removal_version,
             # Machine consumers need the user call site, not this frame.
             "location": user_location,

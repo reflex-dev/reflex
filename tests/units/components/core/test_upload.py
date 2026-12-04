@@ -9,7 +9,7 @@ import pytest
 from reflex_base.event import EventChain, EventHandler, EventSpec, parse_args_spec
 from reflex_base.event.context import EventContext
 from reflex_base.session import SessionToken, SessionTokenManager
-from reflex_base.utils.exceptions import BackendVarFormatError
+from reflex_base.utils.exceptions import BackendVarFormatError, ConfigError
 from reflex_base.vars import VarData
 from reflex_base.vars.base import LiteralVar, Var
 from reflex_components_core.core._upload import (
@@ -282,6 +282,61 @@ def test_upload_files_chunk_requires_iterator_annotation():
         == f"`{StreamingUploadStateTest.get_full_name()}.chunk_drop_handler_missing_annotation` "
         "handler should have a parameter annotated as rx.UploadChunkIterator"
     )
+
+
+@pytest.mark.parametrize(
+    ("api", "call"),
+    [
+        ("rx.upload", lambda: rx.upload(id="upload")),
+        ("rx.upload", lambda: rx.upload.root(id="upload")),
+        ("rx.get_upload_url", lambda: rx.get_upload_url("file.png")),
+    ],
+    ids=["upload", "upload-root", "get_upload_url"],
+)
+@pytest.mark.usefixtures("clean_registration_context")
+def test_an_upload_api_needing_the_endpoint_refuses_a_disabled_upload_plugin(
+    mocker, monkeypatch: pytest.MonkeyPatch, api: str, call
+):
+    """With UploadPlugin disabled, building uploads into a page raises where it happens.
+
+    Args:
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+        api: The upload API the error names.
+        call: Calls that API.
+    """
+    conf = rx.Config(app_name="testing", disable_plugins=[rx.plugins.UploadPlugin])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    monkeypatch.setattr(Upload, "is_used", False)
+
+    with pytest.raises(ConfigError) as error:
+        call()
+
+    assert str(error.value) == (
+        f"{api} needs the upload endpoint, /_upload, but UploadPlugin is in "
+        f"disable_plugins. Remove the {api} call, or remove UploadPlugin from "
+        "disable_plugins."
+    )
+    assert Upload.is_used is False
+
+
+@pytest.mark.usefixtures("clean_registration_context")
+def test_get_upload_dir_works_with_upload_plugin_disabled(
+    tmp_path: Path, mocker, monkeypatch: pytest.MonkeyPatch
+):
+    """``rx.get_upload_dir`` is a directory on the backend, needing no endpoint.
+
+    Args:
+        tmp_path: The uploaded files directory.
+        mocker: pytest mocker object.
+        monkeypatch: pytest monkeypatch object.
+    """
+    conf = rx.Config(app_name="testing", disable_plugins=[rx.plugins.UploadPlugin])
+    mocker.patch("reflex_base.config._get_config", return_value=conf)
+    monkeypatch.setenv("REFLEX_UPLOADED_FILES_DIR", str(tmp_path))
+    monkeypatch.setattr(Upload, "is_used", False)
+
+    assert rx.get_upload_dir() == tmp_path
 
 
 def test_upload_create():

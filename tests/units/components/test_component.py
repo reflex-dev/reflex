@@ -2504,6 +2504,11 @@ class SpecialComponent(Box):
             {},
         ),
         (
+            {"data_foo_bar": "test", "data-fooBaz": "test"},
+            {"data-foo-bar": "test", "data-foo-baz": "test"},
+            {},
+        ),
+        (
             {"custom_attrs": {"data-existing": "test"}, "data_new": "test"},
             {"data-existing": "test", "data-new": "test"},
             {},
@@ -2534,6 +2539,12 @@ def test_special_props(component_kwargs, exp_custom_attrs, exp_style):
     for prop in SpecialComponent.get_props():
         if prop in component_kwargs:
             assert getattr(component, prop)._var_value == component_kwargs[prop]
+
+
+def test_custom_attrs_render_data_and_aria_names_verbatim():
+    """Test that data-* and aria-* names with an underscore render as they are."""
+    component = rx.el.a(custom_attrs={"data-url_code": "en", "aria-x_y": "z"})
+    assert component.render()["props"] == ['"aria-x_y":"z"', '"data-url_code":"en"']
 
 
 def test_ref():

@@ -961,3 +961,25 @@ def test_update_directory_tree_reports_only_copied_files(tmp_path: Path) -> None
     update_directory_tree(source, destination, on_copy=copied.append)
 
     assert not copied
+
+
+def test_update_directory_tree_calls_a_falsy_on_copy(tmp_path: Path) -> None:
+    """A callback that is falsy, such as an empty recording list, is still called.
+
+    Args:
+        tmp_path: The temporary source and destination directories.
+    """
+
+    class Recorder(list[Path]):
+        def __call__(self, path: Path) -> None:
+            self.append(path)
+
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "asset.txt").write_text("asset")
+    destination = tmp_path / "destination"
+    recorder = Recorder()
+
+    update_directory_tree(source, destination, on_copy=recorder)
+
+    assert recorder == [destination / "asset.txt"]
