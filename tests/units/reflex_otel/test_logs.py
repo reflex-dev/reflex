@@ -176,6 +176,40 @@ def test_exception_is_exported_as_attributes(
 
 
 @pytest.mark.usefixtures("managed")
+def test_fields_are_flattened_and_the_event_name_exported(
+    instrumentor: ReflexInstrumentor,
+    logger_provider: LoggerProvider,
+    exporter: InMemoryLogRecordExporter,
+):
+    """A record's ``fields`` become top-level attributes; ``otel.event.name`` the event_name."""
+    instrumentor.instrument(
+        tracer_provider=TracerProvider(), logger_provider=logger_provider
+    )
+    line = sys._getframe().f_lineno + 1
+    logging.getLogger("reflex_workflow.attempts").warning(
+        "wf.step attempt 2: retry",
+        extra={
+            "fields": {
+                "reflex.workflow.attempt": 2,
+                "reflex.workflow.outcome": "retry",
+                "unset": None,
+                "opaque": object(),
+            },
+            "otel.event.name": "reflex.workflow.attempt",
+        },
+    )
+    (record,) = exporter.get_finished_logs()
+    assert record.log_record.event_name == "reflex.workflow.attempt"
+    assert dict(record.log_record.attributes or {}) == {
+        "code.file.path": __file__,
+        "code.function.name": "test_fields_are_flattened_and_the_event_name_exported",
+        "code.line.number": line,
+        "reflex.workflow.attempt": 2,
+        "reflex.workflow.outcome": "retry",
+    }
+
+
+@pytest.mark.usefixtures("managed")
 @pytest.mark.parametrize("exporter_env", [None, "", "none"])
 def test_no_bridge_without_a_logs_pipeline(
     instrumentor: ReflexInstrumentor,

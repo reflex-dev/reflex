@@ -40,7 +40,11 @@ _RENDERING_FIELDS = frozenset({
     "dedupe",
     "dedupe_key",
 })
-_DROPPED_FIELDS = _STDLIB_FIELDS | _RENDERING_FIELDS
+# A dict of attributes, flattened into the record's own.
+_FIELDS = "fields"
+# The record's event name, exported as the OTLP event_name.
+_EVENT_NAME = "otel.event.name"
+_DROPPED_FIELDS = _STDLIB_FIELDS | _RENDERING_FIELDS | {_FIELDS, _EVENT_NAME}
 # Extras Reflex itself attaches, renamed into its own attribute namespace.
 _RENAMED_FIELDS = {
     "kind": "reflex.log.kind",
@@ -98,9 +102,10 @@ def attributes(record: logging.LogRecord) -> dict[str, Any]:
 
     Returns:
         The record's extras (Reflex's renamed; rendering hints and values that
-        are not valid attribute values, such as a rich ``Progress``, dropped),
-        then its code location and the exception when there is one, which win
-        over an extra of the same name.
+        are not valid attribute values, such as a rich ``Progress``, dropped)
+        and the entries of a ``fields`` dict flattened in, then its code
+        location and the exception when there is one, which win over an extra
+        or a field of the same name.
     """
     attrs: dict[str, Any] = {
         _RENAMED_FIELDS.get(key, key): value
@@ -109,6 +114,12 @@ def attributes(record: logging.LogRecord) -> dict[str, Any]:
         and value is not None
         and _is_attribute_value(value)
     }
+    if isinstance(fields := getattr(record, _FIELDS, None), dict):
+        attrs.update(
+            (key, value)
+            for key, value in fields.items()
+            if value is not None and _is_attribute_value(value)
+        )
     attrs["code.file.path"] = record.pathname
     attrs["code.function.name"] = record.funcName
     attrs["code.line.number"] = record.lineno
@@ -257,6 +268,7 @@ class ReflexLogHandler(logging.Handler):
                     severity_number=severity_number(record.levelno),
                     body=message,
                     attributes=attributes(record),
+                    event_name=getattr(record, _EVENT_NAME, None),
                 )
             )
         except Exception:

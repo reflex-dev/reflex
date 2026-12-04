@@ -445,6 +445,23 @@ that called `start`, `run` or `deliver`, or the step that returned it. Nothing t
 here; `ReflexInstrumentor().instrument()` turns it on, and without it the engine imports
 nothing from `opentelemetry`.
 
+Each attempt whose result landed (`ok`, `retry` or `failed`; a fenced attempt left nothing)
+is also one `INFO` record on the `reflex_workflow.attempts` logger, with or without
+tracing, for consumers that read an event stream rather than spans:
+
+```text
+expense.submit attempt 2: retry
+```
+
+The record carries the attempt span's attributes (`reflex.workflow.table`, `.step`,
+`.attempt`, `.lane`, `.outcome` and, on a failure, `error.type`) under the `fields` extra,
+and `otel.event.name` is `reflex.workflow.attempt`. With `--json` the fields are keys of
+the JSON line; through the `reflex-otel` log bridge they are attributes of the OTLP record
+and `reflex.workflow.attempt` is its event name. Under the reflex CLI the logger follows
+the CLI log level, so at `--loglevel info` a busy worker prints one line per attempt;
+silence it on its own with
+`logging.getLogger("reflex_workflow.attempts").setLevel(logging.WARNING)`.
+
 ## Running
 
 Enter `run_workflows` from the app's lifespan. Every process that does so is a worker;

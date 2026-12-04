@@ -267,7 +267,11 @@ def _write_json(payload: dict, *, stderr: bool):
 
 
 class JsonHandler(logging.Handler):
-    """Emit one JSON object per record for machine consumption."""
+    """Emit one JSON object per record for machine consumption.
+
+    A record's ``fields`` extra, a dict, is merged into the object; the
+    canonical keys win over a field of the same name.
+    """
 
     extra_fields = (
         "feature_name",
@@ -303,6 +307,8 @@ class JsonHandler(logging.Handler):
                 value = getattr(record, field, None)
                 if value is not None:
                     payload[field] = value
+            if isinstance(fields := getattr(record, "fields", None), dict):
+                payload = {**fields, **payload}
             if record.exc_info and record.exc_info[0] is not None:
                 payload["exception"] = _EXC_FORMATTER.formatException(
                     record.exc_info  # pyright: ignore[reportArgumentType]

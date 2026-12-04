@@ -11,6 +11,7 @@ import contextlib
 import datetime
 import inspect
 import json
+import logging
 import os
 import re
 import time
@@ -62,6 +63,7 @@ from reflex_workflow import (  # noqa: E402
     every,
     fan_out,
     model,
+    otel,
     run_workflows,
     step,
     wait_for,
@@ -1733,6 +1735,65 @@ async def step_row(
     )
 
 
+def attempt_records(
+    caplog: pytest.LogCaptureFixture, table: str
+) -> list[tuple[str, int, str, dict, str]]:
+    """The attempt records the engine wrote for a table's runs.
+
+    Args:
+        caplog: The captured records.
+        table: The workflow's table name.
+
+    Returns:
+        Each record's logger, level, message, fields and event name.
+    """
+    return [
+        (
+            record.name,
+            record.levelno,
+            record.getMessage(),
+            getattr(record, otel.FIELDS_KEY),
+            getattr(record, "otel.event.name"),
+        )
+        for record in caplog.records
+        if record.name == "reflex_workflow.attempts"
+        and getattr(record, otel.FIELDS_KEY)[otel.ATTR_TABLE] == table
+    ]
+
+
+def attempt_record(
+    table: str, step: str, attempt: int, outcome: str, error_type: str | None = None
+) -> tuple[str, int, str, dict, str]:
+    """The record an attempt in the default lane is expected to write.
+
+    Args:
+        table: The workflow's table name.
+        step: The step's name.
+        attempt: Which attempt it was.
+        outcome: How it ended.
+        error_type: The type of what failed it, if anything did.
+
+    Returns:
+        The logger, level, message, fields and event name.
+    """
+    fields = {
+        "reflex.workflow.table": table,
+        "reflex.workflow.step": step,
+        "reflex.workflow.attempt": attempt,
+        "reflex.workflow.lane": "default",
+        "reflex.workflow.outcome": outcome,
+    }
+    if error_type is not None:
+        fields["error.type"] = error_type
+    return (
+        "reflex_workflow.attempts",
+        logging.INFO,
+        f"{table}.{step} attempt {attempt}: {outcome}",
+        fields,
+        "reflex.workflow.attempt",
+    )
+
+
 async def arm_wait(key: str) -> list[int]:
     """Run a RaceReview's first step, so the row is waiting for a decision.
 
@@ -1887,11 +1948,18 @@ async def test_a_cron_schedule_sets_the_next_time_it_names(session_factory):
     assert now < wake_at <= now + datetime.timedelta(hours=1)
 
 
-async def test_a_schedule_that_cannot_say_when_stops_the_run(session_factory):
+async def test_a_schedule_that_cannot_say_when_stops_the_run(session_factory, caplog):
     key = uuid.uuid4().hex
     pk = await insert_repeating(key, "broken", datetime.timedelta(seconds=1))
-    with tracing() as (exporter, _):
+    with (
+        tracing() as (exporter, _),
+        caplog.at_level(logging.INFO, logger="reflex_workflow.attempts"),
+    ):
         assert await step_row(Repeating, pk) == "failed"
+    # The attempt's record carries the same type as its span.
+    assert attempt_records(caplog, "wf_test_repeating") == [
+        attempt_record("wf_test_repeating", "tick", 1, "failed", "RuntimeError")
+    ]
 
     row = await Repeating.by(Repeating.key == key).get()
     assert row is not None
@@ -2743,7 +2811,9 @@ async def test_history_records_a_run_that_gave_up(session_factory):
     assert all(a.error == "ValueError: card declined" for a in history)
 
 
-async def test_an_attempt_whose_commit_was_refused_is_not_recorded(session_factory):
+async def test_an_attempt_whose_commit_was_refused_is_not_recorded(
+    session_factory, caplog
+):
     key = uuid.uuid4().hex
     rt = runtime.current()
     await RaceReview(key=key).start(RaceReview.submit(pause_s=0.5))
@@ -2751,14 +2821,17 @@ async def test_an_attempt_whose_commit_was_refused_is_not_recorded(session_facto
 
     # The row is taken over while the step runs, so its commit is refused.
     claimed = await claim_row(RaceReview, pk)
-    running = asyncio.create_task(
-        execute.execute(
-            rt, RaceReview, pk, claimed.version, execute.Lease(claimed.until)
+    with caplog.at_level(logging.INFO, logger="reflex_workflow.attempts"):
+        running = asyncio.create_task(
+            execute.execute(
+                rt, RaceReview, pk, claimed.version, execute.Lease(claimed.until)
+            )
         )
-    )
-    await asyncio.sleep(0.2)
-    await claim_row(RaceReview, pk)
-    assert await running == "fenced"
+        await asyncio.sleep(0.2)
+        await claim_row(RaceReview, pk)
+        assert await running == "fenced"
+    # Nothing of the attempt landed, so it writes no attempt record either.
+    assert attempt_records(caplog, "wf_test_race_review") == []
 
     row = await RaceReview.by(RaceReview.key == key).get()
     assert row is not None
@@ -3309,9 +3382,10 @@ async def test_a_child_that_does_not_name_its_fan_out_counts_toward_none(
 
 
 async def test_a_commit_that_cannot_land_counts_as_the_attempt_failing(
-    session_factory,
+    session_factory, caplog
 ):
     key = uuid.uuid4().hex
+    caplog.set_level(logging.INFO, logger="reflex_workflow.attempts")
     await Cramped(key=key).start(Cramped.work)
 
     async def gave_up() -> bool:
@@ -3344,6 +3418,14 @@ async def test_a_commit_that_cannot_land_counts_as_the_attempt_failing(
     assert [(a.attempt, a.outcome) for a in await row.history()] == [
         (2, "failed"),
         (1, "retry"),
+    ]
+    # Each failure the engine wrote in its place is an attempt record, written
+    # just after the history row landed.
+    refused_type = refused.partition(":")[0]
+    await wait_until(lambda: len(attempt_records(caplog, "wf_test_cramped")) == 2)
+    assert attempt_records(caplog, "wf_test_cramped") == [
+        attempt_record("wf_test_cramped", "work", 1, "retry", refused_type),
+        attempt_record("wf_test_cramped", "work", 2, "failed", refused_type),
     ]
 
 
@@ -5090,6 +5172,20 @@ def tracing():
         yield exporter, provider
     finally:
         otel.disable()
+
+
+async def test_each_landed_attempt_writes_one_log_record(session_factory, caplog):
+    key = uuid.uuid4().hex
+    with caplog.at_level(logging.INFO, logger="reflex_workflow.attempts"):
+        assert await Flaky(key=key).start(Flaky.call)
+        await wait_until(status_is(Flaky, key, "done"), timeout=5)
+        # Written just after each commit lands, so the last can trail the row.
+        await wait_until(lambda: len(attempt_records(caplog, "wf_test_flaky")) == 3)
+    assert attempt_records(caplog, "wf_test_flaky") == [
+        attempt_record("wf_test_flaky", "call", 1, "retry", "ConnectionError"),
+        attempt_record("wf_test_flaky", "call", 2, "retry", "ConnectionError"),
+        attempt_record("wf_test_flaky", "call", 3, "ok"),
+    ]
 
 
 async def test_steps_are_traced_as_linked_root_spans(session_factory):

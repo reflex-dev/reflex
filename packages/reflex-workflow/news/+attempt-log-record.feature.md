@@ -1,0 +1,1 @@
+Every step attempt whose result landed writes one `INFO` record on the `reflex_workflow.attempts` logger, `<table>.<step> attempt <n>: <outcome>`, carrying the attempt span's attributes in its `fields` extra and the event name `reflex.workflow.attempt`, so a log pipeline can follow a workflow without tracing.

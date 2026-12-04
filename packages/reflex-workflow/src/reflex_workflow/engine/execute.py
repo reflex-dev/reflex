@@ -537,7 +537,7 @@ async def wake_on_schedule(
     tx: Transaction,
     repeat: Callable[[datetime.datetime], datetime.datetime],
     values: dict[str, Any],
-) -> str | None:
+) -> Exception | None:
     """Fill in a wake time only Python can work out, against the database clock.
 
     A schedule the database cannot express -- a cron, or anything else that
@@ -560,7 +560,7 @@ async def wake_on_schedule(
         otel.record_failure(err)
         error = f"{type(err).__name__}: {err}"[:2000]
         values |= stop() | {"last_error": error, "pending_event": null()}
-        return error
+        return err
     return None
 
 
@@ -682,6 +682,14 @@ async def abandon(
         if not landed:
             return "fenced"
     runtime.wake.set()
+    otel.log_attempt(
+        cls.__tablename__,
+        current,
+        attempts,
+        spec.lane if spec is not None else None,
+        outcome,
+        type(err).__qualname__,
+    )
     return outcome
 
 
@@ -808,6 +816,7 @@ async def run_attempt(
         The outcome: ok, retry, failed, or fenced.
     """
     claimed = attempts = row.attempts
+    error_type: str | None = None
     repeat: Schedule | None = None
     scheduled: Scheduled | None = None
     began = time.monotonic()
@@ -829,6 +838,7 @@ async def run_attempt(
         attempt = attempts + 1
     except Exception as err:
         otel.record_failure(err)
+        error_type = type(err).__qualname__
         # Nothing the step asked for stands, so nothing it asked for is done.
         repeat, scheduled = None, None
         attempts += 1
@@ -853,7 +863,8 @@ async def run_attempt(
                 if callable(repeat):
                     refused = await wake_on_schedule(tx, repeat, values)
                     if refused is not None:
-                        outcome, recorded = "failed", refused
+                        outcome, recorded = "failed", values["last_error"]
+                        error_type = type(refused).__qualname__
                 # The children go in first so the row can record how many of them
                 # it is waiting for; a fenced parent rolls all of it back together.
                 if scheduled is not None and scheduled.children is not None:
@@ -913,4 +924,12 @@ async def run_attempt(
             err=err,
         )
     runtime.wake.set()
+    otel.log_attempt(
+        cls.__tablename__,
+        current,
+        attempt,
+        spec.lane if spec is not None else None,
+        outcome,
+        error_type,
+    )
     return outcome

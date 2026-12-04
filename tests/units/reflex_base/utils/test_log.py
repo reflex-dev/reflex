@@ -161,6 +161,28 @@ def test_json_mode_success_level(monkeypatch, capsys):
     assert json.loads(out)["level"] == "success"
 
 
+def test_json_mode_merges_fields(monkeypatch, capsys):
+    """A record's ``fields`` dict lands in its JSON object; canonical keys win."""
+    monkeypatch.setenv("REFLEX_LOG_JSON", "true")
+    log.configure()
+    line = sys._getframe().f_lineno + 1
+    logger.info(
+        "wf.step attempt 1: ok",
+        extra={"fields": {"reflex.workflow.attempt": 1, "level": "shadowed"}},
+    )
+    out, _ = capsys.readouterr()
+    record = json.loads(out)
+    assert record == {
+        "reflex.workflow.attempt": 1,
+        "timestamp": record["timestamp"],
+        "level": "info",
+        "logger": logger.name,
+        "message": "wf.step attempt 1: ok",
+        "location": f"{__file__}:{line}",
+        "pid": os.getpid(),
+    }
+
+
 def test_json_mode_adds_trace_ids(monkeypatch, capsys, otel_sdk):
     """Records emitted inside a span carry the span's W3C trace and span ids."""
     monkeypatch.setenv("REFLEX_LOG_JSON", "true")

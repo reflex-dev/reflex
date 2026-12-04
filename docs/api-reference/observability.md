@@ -141,6 +141,13 @@ Reflex's records go wherever the application's logging sends them: while the
 `reflex` logger propagates, to the root logger's handlers, or with none
 anywhere, to stderr as Python's last-resort output.
 
+With `reflex-workflow`, every step attempt whose result landed is one record on
+the `reflex_workflow.attempts` logger at `INFO`, with the event name
+`reflex.workflow.attempt` and the attempt span's attributes
+(`reflex.workflow.table`, `.step`, `.attempt`, `.lane`, `.outcome`,
+`error.type`) as its own attributes, so a log pipeline can follow a workflow
+without sampling. The same attributes are keys of the line in `--json` mode.
+
 Your application's own loggers go through the root logger, where the SDK
 installs no handler by default: set
 `OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED=true` or use

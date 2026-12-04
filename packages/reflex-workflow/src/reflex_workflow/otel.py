@@ -5,10 +5,15 @@ Every entry point checks the module-level ``enabled`` flag first, so with no
 instrumentation installed the cost is one attribute read and nothing from
 ``opentelemetry`` is imported. ``reflex-otel`` flips the flag through
 :func:`enable`, which also binds the API modules the trace points use.
+
+Each landed attempt is also one record on the ``reflex_workflow.attempts``
+logger (:func:`log_attempt`), whether or not tracing is on, for consumers that
+read an event stream rather than spans.
 """
 
 from __future__ import annotations
 
+import logging
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
@@ -32,6 +37,14 @@ ATTR_ERROR_TYPE = "error.type"
 # Where a scheduled step's producer context is kept, among the arguments stored
 # in ``next_args``. Written only while enabled; stripped before the step runs.
 TRACE_KEY = "traceparent"
+
+# The attempt record's event name, which the reflex-otel log bridge exports as
+# the OTLP event_name.
+ATTEMPT_EVENT_NAME = "reflex.workflow.attempt"
+# The log record extra that carries the attempt's attributes.
+FIELDS_KEY = "fields"
+
+attempt_logger = logging.getLogger("reflex_workflow.attempts")
 
 # Outcomes that mark the attempt's span as failed.
 _ERROR_OUTCOMES = frozenset({"retry", "failed"})
@@ -98,6 +111,30 @@ def stamp(payload: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def attempt_attributes(
+    table: str, step: str, attempt: int, lane: str | None
+) -> dict[str, Any]:
+    """Build the attributes that identify one attempt of a step.
+
+    Args:
+        table: The workflow's table name.
+        step: The step's name.
+        attempt: Which attempt this is, counting from 1.
+        lane: The lane the step runs in, when its class still declares it.
+
+    Returns:
+        The attributes, shared by the attempt's span and its log record.
+    """
+    attributes: dict[str, Any] = {
+        ATTR_TABLE: table,
+        ATTR_STEP: step,
+        ATTR_ATTEMPT: attempt,
+    }
+    if lane is not None:
+        attributes[ATTR_LANE] = lane
+    return attributes
+
+
 def step_span(
     table: str,
     step: str,
@@ -124,13 +161,7 @@ def step_span(
     """
     if not enabled:
         return nullcontext()
-    attributes: dict[str, Any] = {
-        ATTR_TABLE: table,
-        ATTR_STEP: step,
-        ATTR_ATTEMPT: attempt,
-    }
-    if lane is not None:
-        attributes[ATTR_LANE] = lane
+    attributes = attempt_attributes(table, step, attempt, lane)
     links = []
     if isinstance(traceparent, str):
         producer = trace.get_current_span(
@@ -174,18 +205,61 @@ def record_outcome(outcome: str) -> None:
         span.set_status(trace.StatusCode.ERROR, outcome)
 
 
+def log_attempt(
+    table: str,
+    step: str,
+    attempt: int,
+    lane: str | None,
+    outcome: str,
+    error_type: str | None = None,
+) -> None:
+    """Write the record of an attempt whose result landed.
+
+    One INFO record on ``reflex_workflow.attempts``, carrying the attempt span's
+    attributes under the ``fields`` extra and ``otel.event.name``. Written
+    inside the attempt's span when tracing is on, so it carries that span's ids.
+
+    Args:
+        table: The workflow's table name.
+        step: The step's name.
+        attempt: Which attempt this was, counting from 1.
+        lane: The lane the step ran in, when its class still declares it.
+        outcome: ok, retry, or failed.
+        error_type: The type of the exception that failed the attempt, if one did.
+    """
+    if not attempt_logger.isEnabledFor(logging.INFO):
+        return
+    fields = attempt_attributes(table, step, attempt, lane)
+    fields[ATTR_OUTCOME] = outcome
+    if error_type is not None:
+        fields[ATTR_ERROR_TYPE] = error_type
+    attempt_logger.info(
+        "%s.%s attempt %d: %s",
+        table,
+        step,
+        attempt,
+        outcome,
+        extra={FIELDS_KEY: fields, "otel.event.name": ATTEMPT_EVENT_NAME},
+    )
+
+
 __all__ = [
+    "ATTEMPT_EVENT_NAME",
     "ATTR_ATTEMPT",
     "ATTR_ERROR_TYPE",
     "ATTR_LANE",
     "ATTR_OUTCOME",
     "ATTR_STEP",
     "ATTR_TABLE",
+    "FIELDS_KEY",
     "INSTRUMENTATION_NAME",
     "TRACE_KEY",
+    "attempt_attributes",
+    "attempt_logger",
     "disable",
     "enable",
     "enabled",
+    "log_attempt",
     "record_failure",
     "record_outcome",
     "stamp",
