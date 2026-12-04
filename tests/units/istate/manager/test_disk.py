@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import math
 import os
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -565,3 +566,76 @@ async def test_repeated_cancellation_waits_for_state_save(
             await task
 
     await state_manager.close()
+
+
+@pytest.mark.asyncio
+async def test_set_state_atomic_write_preserves_previous_file_on_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A failed write must leave the previously committed .pkl intact and clean up temp files.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    state_manager = StateManagerDisk(_write_debounce_seconds=0)
+    token = BaseStateToken(ident="client", cls=DiskPersistState)
+
+    async with state_manager.modify_state(token) as state:
+        assert isinstance(state, DiskPersistState)
+        state.num = 3.5
+
+    target = state_manager.token_path(token)
+    original_bytes = target.read_bytes()
+
+    def failing_replace(_self, _dst):
+        """Simulate a failed file replacement.
+
+        Args:
+            _self: Source path instance.
+            _dst: Destination path.
+
+        Raises:
+            OSError: Always raised to simulate crash during replace.
+        """
+        msg = "simulated crash during replace"
+        raise OSError(msg)
+
+    monkeypatch.setattr(Path, "replace", failing_replace)
+
+    with pytest.raises(OSError, match=r"^simulated crash during replace$"):
+        async with state_manager.modify_state(token) as state:
+            assert isinstance(state, DiskPersistState)
+            state.num = 9.0
+
+    # Committed state file is untouched and no stray .tmp files remain.
+    assert await asyncio.to_thread(target.read_bytes) == original_bytes
+    assert list(tmp_path.glob("*.tmp")) == []  # noqa: ASYNC240
+    await state_manager.close()
+
+
+@pytest.mark.asyncio
+async def test_purge_expired_states_cleans_abandoned_tmp_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Expired abandoned .tmp files are purged while fresh ones are kept.
+
+    Args:
+        tmp_path: A temporary directory.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(prerequisites, "get_states_dir", lambda: tmp_path)
+    stale_tmp = tmp_path / ".stale.pkl.tmp"
+    fresh_tmp = tmp_path / ".fresh.pkl.tmp"
+    await asyncio.to_thread(stale_tmp.write_bytes, b"stale")
+    await asyncio.to_thread(fresh_tmp.write_bytes, b"fresh")
+
+    old_time = time.time() - 120
+    await asyncio.to_thread(os.utime, stale_tmp, (old_time, old_time))
+
+    state_manager = StateManagerDisk(_write_debounce_seconds=0, token_expiration=60)
+    await state_manager.close()
+
+    assert not await asyncio.to_thread(stale_tmp.exists)
+    assert await asyncio.to_thread(fresh_tmp.exists)
