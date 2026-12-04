@@ -18,7 +18,7 @@ from contextlib import contextmanager, nullcontext
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, MutableMapping
+    from collections.abc import Callable, Iterable, Iterator, MutableMapping
     from contextlib import AbstractContextManager
 
     from opentelemetry import context as context_api
@@ -222,14 +222,15 @@ def disable() -> None:
 def flush(timeout_millis: int = 5000) -> None:
     """Export the spans and metrics recorded so far, for at most ``timeout_millis``.
 
-    The providers are flushed on a daemon thread, and this stops waiting for it
-    at the deadline: not every exporter honours the timeout it is handed (the
-    SDK's batch span processor does not), and one stuck on a collector that is
-    not answering must not hold up a stopping worker. Blocks until then, so call
-    it off the event loop.
+    Each provider is flushed on a daemon thread of its own, and this stops
+    waiting for them at the deadline: not every exporter honours the timeout it
+    is handed (the SDK's batch span processor does not), and one stuck on a
+    collector that is not answering must hold up neither a stopping worker nor
+    the other provider. Blocks until then, so call it off the event loop.
 
     Args:
-        timeout_millis: The longest to wait for both providers together.
+        timeout_millis: The longest to wait for both providers, which flush
+            side by side.
     """
     if not enabled:
         return
@@ -245,29 +246,39 @@ def flush(timeout_millis: int = 5000) -> None:
         return
     deadline = time.monotonic() + timeout_millis / 1000
 
-    def flush_all() -> None:
-        """Flush each provider in turn with whatever time is left."""
-        for force_flush in flushes:
-            left = max(0, int((deadline - time.monotonic()) * 1000))
-            try:
-                flushed = force_flush(timeout_millis=left)
-            except Exception:
-                # Telemetry that cannot leave is no reason to stop a worker's
-                # shutdown short of the cleanup that follows it.
-                logger.exception("reflex_workflow could not flush its telemetry")
-                continue
-            if flushed is False:
-                logger.debug(
-                    "reflex_workflow telemetry flush timed out after %d ms",
-                    timeout_millis,
-                )
+    def flush_one(force_flush: Callable[..., Any]) -> None:
+        """Flush one provider with the time there is.
 
-    flushing = threading.Thread(
-        target=flush_all, name="reflex_workflow-flush", daemon=True
-    )
-    flushing.start()
-    flushing.join(max(0.0, deadline - time.monotonic()))
-    if flushing.is_alive():
+        Args:
+            force_flush: The provider's flush.
+        """
+        try:
+            flushed = force_flush(timeout_millis=timeout_millis)
+        except Exception:
+            # Telemetry that cannot leave is no reason to stop a worker's
+            # shutdown short of the cleanup that follows it.
+            logger.exception("reflex_workflow could not flush its telemetry")
+            return
+        if flushed is False:
+            logger.debug(
+                "reflex_workflow telemetry flush timed out after %d ms",
+                timeout_millis,
+            )
+
+    threads = [
+        threading.Thread(
+            target=flush_one,
+            args=(force_flush,),
+            name="reflex_workflow-flush",
+            daemon=True,
+        )
+        for force_flush in flushes
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(max(0.0, deadline - time.monotonic()))
+    if any(thread.is_alive() for thread in threads):
         logger.warning(
             "reflex_workflow gave up waiting for its telemetry to export after %d ms",
             timeout_millis,

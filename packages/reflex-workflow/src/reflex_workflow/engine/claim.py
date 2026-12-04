@@ -584,7 +584,10 @@ def soonest(
     )
     # A leased row comes due when the lease runs out, whatever its wake_at says:
     # the worker holding it may be gone, and this is when to find out. Not when
-    # that worker is this one.
+    # that worker is this one: even a lease it stopped renewing, because an
+    # event moved the run on, still covers a step it is running, and the step
+    # gives the lease back and wakes the worker as it ends. Other workers still
+    # wait for it.
     others = (~rows.pk_among(cls, list(mine)),) if mine else ()
     expiring = (
         select(func.min(cls.claimed_until))
