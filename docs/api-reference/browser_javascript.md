@@ -149,7 +149,7 @@ whose members stay the same across Reflex versions:
 | Member | What it does |
 | --- | --- |
 | `reflex.ref(id)` | The ref of the component with that `id`. `undefined` until a component with that `id` renders, and always for a component whose `id` is a var, which registers no ref; its `current` is `null` until React attaches the element, then the element. |
-| `reflex.addEvents(events)` | Dispatch events, as an event trigger does. |
+| `reflex.addEvents(events)` | Dispatch events, as an event trigger does. Returns a stream of the values the handlers yield or return, as [Getting Values from Event Handlers](#getting-values-from-event-handlers) describes. |
 | `reflex.event(name, payload)` | Build an event for `reflex.addEvents`: `name` is the event handler's full name, `payload` its arguments by name. |
 
 An event handler's full name encodes the module and class of its state, and its
@@ -612,6 +612,32 @@ In the browser, a call fails with these errors:
   JavaScript module my_app.scripts.lazy, as when Python first imports it inside
   an event handler, after the app compiled. Import it at the top of a Python
   module that the app imports when it loads.`
+
+## Getting Values from Event Handlers
+
+The other direction works too: Javascript can dispatch an event to the backend
+and receive the values its handler yields or returns. `reflex.addEvents` returns a
+result stream: `await` it for the handler's last value, or iterate it with
+`for await` for each value as it arrives. It rejects if the handler raises.
+Events the handler yields or returns are chained as usual rather than sent to
+the stream, and the stream does not wait for them.
+
+Event names include the state's module, so build the Javascript from Python:
+`rx.Var.create(TableState.load_rows(2))` renders the `ReflexEvent(...)` to pass.
+
+```python
+rx.button(
+    "Load rows",
+    on_click=rx.call_script(
+        f"reflex.addEvents([{rx.Var.create(TableState.load_rows(2))}])"
+        ".then((rows) => console.log(rows))"
+    ),
+)
+```
+
+Inside a component's hooks, render an event trigger with `rx.Var.create` to get
+a function that dispatches it and returns the same stream. See
+[Yielding Values to the Frontend](/docs/events/yield-events/#yielding-values-to-the-frontend).
 
 ## Awaiting Results
 

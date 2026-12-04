@@ -8,9 +8,9 @@ import sys
 import textwrap
 import threading
 import time
-from collections.abc import Generator
 from pathlib import Path
-from typing import Any
+from types import ModuleType
+from typing import Any, cast
 
 import pytest
 import reflex_base.config
@@ -18,6 +18,7 @@ from pytest_mock import MockerFixture
 from reflex_base.constants import Endpoint, Env
 from reflex_base.plugins import Plugin
 from reflex_base.plugins.sitemap import SitemapPlugin
+from reflex_base.registry import RegistrationContext
 from reflex_base.utils.exceptions import ConfigError, InvalidPluginConfigError
 
 import reflex as rx
@@ -1172,6 +1173,136 @@ def test_get_config_ignores_another_project_on_sys_path(
     assert "rxconfig" not in sys.modules
 
 
+def _write_project(project: Path, rxconfig_source: str) -> Path:
+    """Create a project directory holding the given rxconfig.py.
+
+    Args:
+        project: The project directory to create.
+        rxconfig_source: The source of its rxconfig.py.
+
+    Returns:
+        The project directory.
+    """
+    project.mkdir()
+    (project / "rxconfig.py").write_text(rxconfig_source)
+    return project
+
+
+def _config_source(app_name: str) -> str:
+    """Build the source of an rxconfig.py that only sets an app name.
+
+    Args:
+        app_name: The app name the config sets.
+
+    Returns:
+        The rxconfig.py source.
+    """
+    return f"from reflex_base.config import Config\nconfig = Config(app_name={app_name!r})\n"
+
+
+def test_get_config_reuses_rxconfig_imported_through_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """An rxconfig imported through a symlink to the project is reused, not run again.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig module the import leaves behind.
+    """
+    project = _write_project(tmp_path / "project", _config_source("linked"))
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(project, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks are not available")
+    monkeypatch.chdir(link)
+    monkeypatch.syspath_prepend(str(link))
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+    rxconfig = importlib.import_module("rxconfig")
+
+    with RegistrationContext():
+        assert reflex_base.config.get_config() is rxconfig.config
+
+
+def test_get_config_loads_cwd_rxconfig_over_one_imported_from_another_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """An rxconfig that project code imported from outside the cwd is not reused.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig modules the test loads.
+    """
+    foreign = _write_project(tmp_path / "foreign", _config_source("foreign"))
+    project = _write_project(tmp_path / "project", _config_source("project"))
+    monkeypatch.syspath_prepend(str(foreign))
+    monkeypatch.chdir(project)
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+    foreign_config = importlib.import_module("rxconfig").config
+
+    with RegistrationContext():
+        config = reflex_base.config.get_config()
+
+    assert foreign_config.app_name == "foreign"
+    assert config.app_name == "project"
+
+
+def test_get_config_loads_rxconfig_again_for_each_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """An rxconfig that the loader itself executed is not shared with a new context.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig module the loads leave behind.
+    """
+    project = _write_project(tmp_path / "project", _config_source("project"))
+    monkeypatch.chdir(project)
+
+    with RegistrationContext():
+        first = reflex_base.config.get_config()
+    with RegistrationContext():
+        second = reflex_base.config.get_config()
+
+    assert first.app_name == "project"
+    assert second.app_name == "project"
+    assert second is not first
+
+
+def test_partially_imported_rxconfig_reports_missing_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """get_config() inside an rxconfig.py that project code is importing fails fast.
+
+    The module is in sys.modules without its config yet, so there is nothing to
+    reuse, and running rxconfig.py again would call get_config() again.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig module the import leaves behind.
+    """
+    project = _write_project(
+        tmp_path / "project",
+        "from reflex_base.config import Config, get_config\n"
+        "get_config()\n"
+        "config = Config(app_name='partial')\n",
+    )
+    monkeypatch.chdir(project)
+    monkeypatch.syspath_prepend(str(project))
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+
+    with RegistrationContext(), pytest.raises(AttributeError) as exc_info:
+        importlib.import_module("rxconfig")
+
+    assert exc_info.value.name == "config"
+    assert cast(ModuleType, exc_info.value.obj).__name__ == "rxconfig"
+    assert "rxconfig" not in sys.modules
+
+
 def test_get_config_loads_once_for_shared_context(monkeypatch: pytest.MonkeyPatch):
     """Concurrent first access to a shared context loads the config exactly once.
 
@@ -1354,35 +1485,6 @@ def test_get_config_accepts_explicit_project_root(
     monkeypatch.chdir(elsewhere)
 
     assert reflex_base.config._get_config(project).app_name == "explicit"
-
-
-@pytest.fixture
-def clean_config_modules() -> Generator[None, None, None]:
-    """Drop the modules and dep records a real rxconfig load leaves behind.
-
-    Yields:
-        None, once the module table is clean.
-    """
-    names = (
-        "rxconfig",
-        "side_module",
-        "chdir_dep_module",
-        "reload_dep_module",
-        "shared_helper",
-        "config_reload_state_module",
-        "failing_dep_module",
-        "kept_helper",
-        "failed_only_helper",
-        "initial_dep_module",
-        "later_dep_module",
-    )
-    try:
-        yield
-    finally:
-        for name in names:
-            sys.modules.pop(name, None)
-        reflex_base.config._config_module_deps.clear()
-        reflex_base.config._config_module_deps_root = None
 
 
 # Reruns: taking the prepended entry back out is itself a sys.path shrink, so
