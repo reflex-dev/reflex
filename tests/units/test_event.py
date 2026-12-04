@@ -292,7 +292,7 @@ async def test_inherited_handler_binds_like_its_function():
     class BindChild(BindParent):
         pass
 
-    parent = BindParent()  # pyright: ignore[reportCallIssue]
+    parent = BindParent()
     child = cast("BindParent", parent.substates[BindChild.get_name()])
     for name in ("sync_handler", "async_handler", "gen_handler", "async_gen_handler"):
         bound = getattr(child, name)
@@ -316,7 +316,7 @@ async def test_inherited_handler_binds_like_its_function():
     assert parent.value == 5
 
     with pytest.raises(ValueError, match="non-async"):
-        await rx.run_in_thread(child.async_handler)  # pyright: ignore[reportArgumentType]
+        await rx.run_in_thread(child.async_handler)
 
 
 def test_inherited_handler_on_a_substate_is_a_bound_event_handler():
@@ -332,7 +332,7 @@ def test_inherited_handler_on_a_substate_is_a_bound_event_handler():
     class BoundChild(BoundParent):
         pass
 
-    parent = BoundParent()  # pyright: ignore[reportCallIssue]
+    parent = BoundParent()
     child = cast("BoundParent", parent.substates[BoundChild.get_name()])
     assert _is_bound_event_handler(parent.handler) is True
     assert _is_bound_event_handler(child.handler) is True
@@ -354,7 +354,7 @@ def test_backend_var_event_arg_raises_format_error():
         BackendEventArgState.on_event(BackendEventArgState._secret)
     with pytest.raises(BackendVarFormatError) as add_args_info:
         cast(EventSpec, BackendEventArgState.on_event()).add_args(
-            BackendEventArgState._secret  # pyright: ignore[reportArgumentType]
+            BackendEventArgState._secret  # ty:ignore[invalid-argument-type]
         )
     assert str(call_info.value) == expected
     assert str(add_args_info.value) == expected
@@ -416,7 +416,7 @@ def test_backend_var_upload_progress_raises_format_error():
     """A backend var passed as on_upload_progress raises the backend var format error."""
     upload = rx.upload_files(
         upload_id="u",
-        on_upload_progress=BackendTriggerState._secret,  # pyright: ignore[reportArgumentType]
+        on_upload_progress=BackendTriggerState._secret,  # ty:ignore[invalid-argument-type]
     )
     with pytest.raises(
         BackendVarFormatError,
@@ -432,7 +432,7 @@ def test_state_event_handler_caches_unresolved_type_hints():
         @event
         def on_event(
             self,
-            event: "_LateBoundEventType",  # pyright: ignore[reportUndefinedVariable]  # noqa: F821
+            event: "_LateBoundEventType",  # ty:ignore[unresolved-reference]  # noqa: F821
         ):
             pass
 
@@ -924,7 +924,7 @@ def test_event_actions_on_state():
     assert isinstance(handler, EventHandler)
     assert not handler.event_actions
 
-    sp_handler = EventActionState.handler.stop_propagation  # pyright: ignore [reportFunctionMemberAccess]
+    sp_handler = EventActionState.handler.stop_propagation
     assert sp_handler.event_actions == {"stopPropagation": True}
     # should NOT affect other references to the handler
     assert not handler.event_actions
@@ -1030,7 +1030,7 @@ def test_event_bound_method() -> None:
             return S.e(arg)
 
     w = Wrapper()
-    _ = rx.input(on_change=w.get_handler)
+    _ = rx.input(on_change=w.get_handler)  # ty:ignore[invalid-argument-type] https://github.com/astral-sh/ty/issues/4098
 
 
 def test_event_decorator_with_event_actions():
@@ -1191,7 +1191,7 @@ def test_event_decorator_accepts_bound_method():
         def method(self):
             pass
 
-    event(Obj().method)  # pyright: ignore[reportCallIssue, reportArgumentType]
+    event(Obj().method)  # ty:ignore[no-matching-overload]
 
 
 def test_event_var_in_rx_cond():
@@ -1859,8 +1859,8 @@ def test_rx_event_on_a_function_without_a_state_parameter_stays_a_function():
     before = set(RegistrationContext.get().event_handlers)
 
     with patch.object(console, "deprecate", wraps=console.deprecate) as mock_deprecate:
-        decorated_ping = event(ping)  # pyright: ignore [reportCallIssue, reportArgumentType]
-        decorated_summarize = event(stop_propagation=True)(summarize)  # pyright: ignore [reportCallIssue, reportArgumentType]
+        decorated_ping = event(ping)
+        decorated_summarize = event(stop_propagation=True)(summarize)
 
     assert [call.kwargs["feature_name"] for call in mock_deprecate.call_args_list] == [
         "@rx.event on a function without a state parameter"
@@ -1897,7 +1897,7 @@ def test_rx_event_on_a_non_state_class_method_still_calls_it() -> None:
     with patch.object(console, "deprecate", wraps=console.deprecate) as mock_deprecate:
 
         class Helper:
-            @rx.event  # pyright: ignore [reportCallIssue, reportArgumentType]
+            @rx.event
             def compute(self, x: int) -> int:
                 return x * 2
 
@@ -1906,7 +1906,7 @@ def test_rx_event_on_a_non_state_class_method_still_calls_it() -> None:
         == "@rx.event on a method of a class that is not a state"
     )
     assert isinstance(Helper.compute, EventHandler)
-    assert Helper().compute(3) == 6  # pyright: ignore [reportCallIssue]
+    assert Helper().compute(3) == 6
 
 
 @pytest.mark.parametrize(
@@ -2111,8 +2111,8 @@ def test_repeated_rx_event_on_a_decentralized_handler_in_main():
         s.field = "foo"
 
     handle.__module__ = "__main__"
-    once = event(handle)  # pyright: ignore [reportArgumentType]
-    assert once.fn.__name__.startswith("_main___")
+    once = event(handle)
+    assert once.fn.__name__.startswith("_main___")  # ty:ignore[missing-attribute]
     twice = event(stop_propagation=True)(once)
 
     assert isinstance(twice, EventHandler)

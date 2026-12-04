@@ -19,7 +19,7 @@ import weakref
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
-from typing import Any, TypedDict, cast
+from typing import Any, TypedDict
 
 import pytest
 import pytest_asyncio
@@ -519,7 +519,7 @@ def _expire_token(state_manager: StateManager, token: str) -> None:
         state_manager._purge_token(BaseStateToken(ident=token, cls=State))
         return
     assert isinstance(state_manager, StateManagerRedis)
-    keys = state_manager.redis._internals["keys"]  # pyright: ignore[reportAttributeAccessIssue]
+    keys = state_manager.redis._internals["keys"]  # ty:ignore[missing-attribute]
     for key in [key for key in keys if key.startswith(token.encode())]:
         del keys[key]
 
@@ -1869,7 +1869,7 @@ async def test_rehydrate_resolves_dynamic_route_args_of_the_incoming_event(
 
         @event
         def load_item(self):
-            item_id = self.item_id  # pyright: ignore[reportAttributeAccessIssue]
+            item_id = self.item_id  # ty:ignore[missing-attribute]
             self.seen = [*self.seen, f"{self.router.url.path}|{item_id}"]
 
         @event
@@ -2038,7 +2038,7 @@ async def test_backend_exception_handler_events_parent_under_failed_span(
             pass
 
     def recover_from(_ex: Exception) -> EventSpec:
-        return cast("EventSpec", RecoverState.recover())
+        return RecoverState.recover()
 
     real_base_state_processor.backend_exception_handler = recover_from
     async with real_base_state_processor as processor:
@@ -2483,7 +2483,7 @@ class _SlowModelImport(importlib.abc.MetaPathFinder, importlib.abc.Loader):
         """
         self.imported = True
         time.sleep(self.seconds)
-        module.Model = type("Model", (), {})  # pyright: ignore[reportAttributeAccessIssue]
+        module.Model = type("Model", (), {})  # ty:ignore[missing-attribute]
 
 
 async def test_dict_arg_handler_first_event_does_not_block_on_the_model_import(
@@ -2508,8 +2508,8 @@ async def test_dict_arg_handler_first_event_does_not_block_on_the_model_import(
     slow_import = _SlowModelImport(seconds=0.3)
     # Record the current entries first, so teardown restores (or removes) them.
     for namespace, key in ((sys.modules, "reflex.model"), (vars(rx), "model")):
-        monkeypatch.setitem(namespace, key, None)
-        monkeypatch.delitem(namespace, key)
+        monkeypatch.setitem(namespace, key, None)  # ty:ignore[invalid-argument-type]
+        monkeypatch.delitem(namespace, key)  # ty:ignore[invalid-argument-type]
     monkeypatch.setattr(sys, "meta_path", [slow_import, *sys.meta_path])
     monkeypatch.setenv("REFLEX_ENV_MODE", constants.Env.DEV.value)
     real_base_state_processor.event_loop_blocking_threshold = 0.05
@@ -2582,7 +2582,7 @@ def test_prepare_event_payload_falls_back_to_form_data_dict(caplog):
 def test_prepare_event_payload_falls_back_when_hints_do_not_resolve():
     """Unresolvable annotations still never expose the wrapped form entries."""
 
-    def handler(self, form_data: "_UndefinedFormData"):  # noqa: F821 # pyright: ignore[reportUndefinedVariable]
+    def handler(self, form_data: "_UndefinedFormData"):  # noqa: F821  # ty:ignore[unresolved-reference]
         pass
 
     payload = _prepare_event_payload(
@@ -3681,7 +3681,7 @@ async def test_hydrate_delivers_storage_override_assignments(
 
     DependentState.computed_vars["sibling"].add_dependency(
         DependentState,
-        StorageState.value,  # pyright: ignore[reportArgumentType]
+        StorageState.value,  # ty:ignore[invalid-argument-type]
     )
     wired_app.add_page(
         lambda: rx.text(
@@ -6822,7 +6822,7 @@ async def test_await_browser_call_under_the_lock_or_with_a_callback_raises(
                 except EventHandlerTypeError as ex:
                     errors["async with self"] = str(ex)
             try:
-                await rx.call_function("() => 1", callback=rx.console_log)
+                await rx.call_function("() => 1", callback=rx.console_log)  # ty:ignore[invalid-argument-type] https://github.com/astral-sh/ty/issues/4098
             except EventHandlerTypeError as ex:
                 errors["callback"] = str(ex)
 

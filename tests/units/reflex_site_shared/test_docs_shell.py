@@ -311,7 +311,7 @@ def _footer_link_groups(footer: BaseComponent) -> list[tuple[str, list[str]]]:
             for link in node.children[1:]:
                 # Internal links wrap a router link that carries the destination.
                 target = link.children[0] if isinstance(link, Link) else link
-                href = target.to if isinstance(link, Link) else target.href  # pyright: ignore [reportAttributeAccessIssue]
+                href = target.to if isinstance(link, Link) else target.href  # ty:ignore[missing-attribute]
                 hrefs.append(str(href))
             groups.append((str(heading.contents), hrefs))
             continue
@@ -501,7 +501,7 @@ def _feedback_state() -> DocsFeedbackState:
     Returns:
         The feedback state.
     """
-    root = rx.State(_reflex_internal_init=True)  # pyright: ignore[reportCallIssue]
+    root = rx.State(_reflex_internal_init=True)  # ty:ignore[unknown-argument]
     return cast(DocsFeedbackState, root.get_substate([DocsFeedbackState.get_name()]))
 
 

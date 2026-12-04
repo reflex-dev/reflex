@@ -3,6 +3,6 @@
 import sys
 
 from reflex_base.state import proxy
-from reflex_base.state.proxy import *  # pyright: ignore[reportWildcardImportFromLibrary]
+from reflex_base.state.proxy import *
 
-sys.modules[__name__] = proxy  # pyright: ignore[reportArgumentType]
+sys.modules[__name__] = proxy

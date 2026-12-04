@@ -3,6 +3,6 @@
 import sys
 
 from reflex_base.state import token
-from reflex_base.state.token import *  # pyright: ignore[reportWildcardImportFromLibrary]
+from reflex_base.state.token import *
 
-sys.modules[__name__] = token  # pyright: ignore[reportArgumentType]
+sys.modules[__name__] = token
