@@ -1,5 +1,6 @@
 """Tests for the bridge from the reflex logger to the OpenTelemetry logs pipeline."""
 
+import importlib.util
 import logging
 import sys
 import traceback
@@ -224,6 +225,24 @@ def test_no_bridge_without_a_logs_pipeline(
         monkeypatch.delenv("OTEL_LOGS_EXPORTER", raising=False)
     else:
         monkeypatch.setenv("OTEL_LOGS_EXPORTER", exporter_env)
+    instrumentor.instrument(tracer_provider=TracerProvider())
+    assert _bridges() == []
+
+
+@pytest.mark.usefixtures("managed")
+def test_no_bridge_without_the_sdk(
+    instrumentor: ReflexInstrumentor,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("OTEL_LOGS_EXPORTER", "otlp")
+    find_spec = importlib.util.find_spec
+    monkeypatch.setattr(
+        importlib.util,
+        "find_spec",
+        lambda name, *args: (
+            None if name == "opentelemetry.sdk" else find_spec(name, *args)
+        ),
+    )
     instrumentor.instrument(tracer_provider=TracerProvider())
     assert _bridges() == []
 
