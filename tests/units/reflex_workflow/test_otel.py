@@ -127,6 +127,7 @@ def test_log_attempt_carries_the_attempt_attributes(
     error_type: str | None,
     extra: dict[str, str],
 ):
+    """The attempt record carries its message, event name and attributes with tracing off."""
     assert otel.enabled is False
     otel.log_attempt("expense", "submit", 2, lane, outcome, error_type)
     (record,) = attempt_records
@@ -145,6 +146,8 @@ def test_log_attempt_carries_the_attempt_attributes(
 def test_log_attempt_builds_nothing_above_info(
     attempt_records: list[logging.LogRecord], monkeypatch: pytest.MonkeyPatch
 ):
+    """Above INFO, log_attempt returns before building any attributes."""
+
     def fail(*args: object) -> None:
         raise AssertionError
 
