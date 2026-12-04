@@ -174,3 +174,7 @@ anomaly with logs attached and continue. Finishing the whole cluster beats perfe
   `docs/api-reference/plugins.md`, `docs/vars/computed_vars.md`, `docs/advanced_onboarding/configuration.md`.
 - Use `$SB/bin/srv_start.sh` / `$SB/bin/srv_stop.sh` (see CAMPAIGN_STATE.md) to start and stop servers by process group.
 - Delete each app's `.web/` when you are done with it (disk).
+- npm registry hiccup (2026-12-04 ~21:48Z): radix published new versions and registry.npmjs.org briefly served
+  inconsistent metadata, so a FRESH bun install could fail with "No version matching ... found (but package exists)" on
+  BOTH versions. That is an environment problem, not a reflex finding. Workaround the bgstate cluster used: start servers
+  with `XDG_CONFIG_HOME=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa/apps/bgstate/xdg` (its `.bunfig.toml` sets `[install] minimumReleaseAge = 7200`).

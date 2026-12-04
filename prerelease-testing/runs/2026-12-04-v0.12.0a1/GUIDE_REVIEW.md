@@ -39,38 +39,38 @@ Ordered by how likely each is to break a real deployment.
    `Upload error: HTTP error! status: 403`). On 0.11.0 the same setup keeps the counter at 3 and the upload succeeds.
    The sessions guide mentions it under "Origins, cookies, and embedding". The upgrade guide's "Before you deploy" list
    should too, because intranet tools, docker-compose on a LAN and VM test boxes commonly run plain HTTP. Nothing at
-   startup or in the browser says the cookie was refused. That gap is a campaign finding of its own; a startup warning
-   when `api_url` is `http://` on a non-loopback host in prod would be a small fix.
+   startup or in the browser says the cookie was refused. That gap is a campaign finding of its own. A startup warning
+   keyed on `api_url` would not work: most deployments leave `api_url` at `http://localhost:…` and the frontend rewrites
+   the host. The fix needs to be a per-request decision in the server (see FINDINGS).
 2. **Apps on one host need distinct `app_name`s.** Cookies ignore ports, so two copies of one app (staging and prod, or
    two dev checkouts) on one host share a cookie, and the sessions cluster saw them **reset each other's state on every
    reload** (0.11.0: both keep their state). Two different apps are fine. The same cookie mechanics mean a **dev** app
    opened from another machine by LAN IP with the default `api_url` silently loses state on every reload, because
    Chromium rejects the `__Host-` cookie. Setting `api_url` to the LAN address fixes it. The sessions guide says both;
    the upgrade guide says neither.
-3. **The frontend origin must be trusted.** The cookie is only issued to the backend's own origin, `deploy_url`,
-   `api_url`, explicit `cors_allowed_origins` and the local dev origins. The default `cors_allowed_origins=["*"]` does
-   not count. A split deployment (static frontend on a CDN or another domain) that never set `deploy_url` loses state on
-   every reload.
-4. **Sessions end after `session_token_max_age` (7 days) regardless of activity.** Long-lived tabs (kiosks, wall
-   dashboards) reset weekly unless the config is raised.
-5. **`REFLEX_*` set by the app module no longer reach the config under `reflex run`** (#7144). An app that calls
+3. **Sessions end after `session_token_max_age` (7 days), even when renewed.** The cookie is renewed every
+   `session_token_refresh_interval` (half the TTL by default), but `refresh()` caps `expires_at` at
+   `created_at + max_age` (`reflex_base/session.py:428`). With the defaults, an open tab's session ends 7 days after
+   it was first issued, and its state resets in place with no notice (sessions cluster, `max_age=60`). Kiosks and wall
+   dashboards should raise `session_token_max_age`; one sentence in the guide covers it.
+4. **`REFLEX_*` set by the app module no longer reach the config under `reflex run`** (#7144). An app that calls
    `load_dotenv()` in its module to set `REFLEX_DB_URL` / `REFLEX_REDIS_URL` silently keeps the value from `rxconfig.py`
    or the default (per the #7144 changelog line; not yet run here). The fix is `env_file` in `rxconfig.py`. This is silent, so it belongs in the guide rather
    than only the changelog.
-6. **Backend vars in comparisons and truth tests now raise `BackendVarFormatError`** (#7908): `rx.cond(State._secret == "x", …)`
+5. **Backend vars in comparisons and truth tests now raise `BackendVarFormatError`** (#7908): `rx.cond(State._secret == "x", …)`
    used to compile to a constant branch and now raises, as does a backend var used as a child, a typed prop or a handler
-   argument. The guide lists only the `on_load` case.
-7. **In-place operators outside the lock now raise** (#7713): `self.items += [...]` in a background task outside
+   argument. The guide lists only the `on_load` case. Masen confirmed the change is intentional and belongs in the guide.
+6. **In-place operators outside the lock now raise** (#7713): `self.items += [...]` in a background task outside
    `async with self` used to mutate silently and now raises `ImmutableStateError`. It fits the background-task section.
-8. **Frontend Var semantics now follow Python**, which can change what a page shows: `%` takes the divisor's sign
+7. **Frontend Var semantics now follow Python**, which can change what a page shows: `%` takes the divisor's sign
    (#7638), list ordering compares item by item (#7656), `title()`/`capitalize()` (#8041, #8071), string methods on a
    `None` optional string act on `""` (#7902), and `data-*`/`aria-*` names keep underscores instead of camel-casing
    (#8056, which affects CSS selectors written against `data-urlCode`).
-9. **`rx.data_table` follows the theme** (gridjs #8098): `style`, `class_name` and sizing now land on a wrapper div,
+8. **`rx.data_table` follows the theme** (gridjs #8098): `style`, `class_name` and sizing now land on a wrapper div,
    and CSS overriding `td.gridjs-td` needs a more specific selector.
-10. **Typing**: a fully applied handler call is now `EventSpec`, not `EventCallback[()]` (#7992). Code annotated the old
+9. **Typing**: a fully applied handler call is now `EventSpec`, not `EventCallback[()]` (#7992). Code annotated the old
     way fails type-checking. One line is enough.
-11. **`@rx.dynamic` replacement**: the warning names none and neither does the guide. If there is a recommended pattern,
+10. **`@rx.dynamic` replacement**: the warning names none and neither does the guide. If there is a recommended pattern,
     say it. If not, say "no replacement; the decorator still works until 1.0".
 12. Minor: `constants.Page404.IMAGE` was removed and `DefaultPage.IMAGE` is now empty (#8006). The `SessionToken.SYSTEM`
     sample needs `import reflex as rx`. The sessions guide says lifespan tasks already run as `SYSTEM`; saying so here

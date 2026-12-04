@@ -83,3 +83,102 @@ NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1 $SB/envs/driver/bin/py
 - ANOMALY (pre-existing, same on 0.11): a multipart part with `filename=""` -> HTTP 500 + full traceback in the server log,
   `UploadValueError: Uploaded file is not an UploadFile.hello` (message runs the part's content into the text). 0.12 needs a
   valid session for this; 0.11 allowed it with any token.
+
+### UploadPlugin deployment shapes (0.12 vs 0.11) — all PASS
+Probe: `curl --noproxy '*' -X POST localhost:<BE>/_upload` -> 400 (missing headers) = served, 404 = not served.
+- D1 export + FRESH backend copy (separate frontend hosting / docker multi-stage):
+  ```
+  ./cpapp.sh upapp dep12_builder && cd dep12_builder && REFLEX_API_URL=http://localhost:8224 $SB/envs/new/bin/reflex export --frontend-only
+  mkdir ../dep12_static && cd ../dep12_static && unzip -q ../dep12_builder/frontend.zip
+  setsid $SB/envs/driver/bin/python -m http.server 3224 --bind 127.0.0.1 -d $PWD &      # static frontend
+  cd .. && ./cpapp.sh upapp dep12_runtime        # no .web at all
+  REFLEX_DEPLOY_URL=http://localhost:3224 REFLEX_API_URL=http://localhost:8224 $SB/bin/srv_start.sh $SB/envs/new $PWD/dep12_runtime dep12_runtime.log http://localhost:8224/ping -- run --env prod --backend-only --backend-port 8224
+  ./up.sh http://localhost:3224 /up/ btn_buf dep12_buf files/a.bin   # also btn_chunk, and /custom/ btn_custom
+  ```
+  0.12: `/_upload` served (fresh start evaluates every page, writes `.web/backend/upload_is_used`), browser buffered 200,
+  chunked 202, /custom 200, session cookie sent. 0.11 identical (dep11_*).
+  Side note: without `REFLEX_DEPLOY_URL` the prod backend rejects the static frontend's websocket (403) with a clear,
+  actionable warning ("Rejected an event websocket from origin 'http://localhost:3224': in prod mode the backend accepts
+  only its own origin ... set REFLEX_DEPLOY_URL on the backend ... or add it to cors_allowed_origins").
+- D2 backend-only in the export dir (stateful_pages.json = [] so only the marker can tell): served, upload 200.
+- Hot reload (dev) removing the only rx.upload (`hr12/`, flip `upapp/flags.py` HAS_RX_UPLOAD): marker removed in ~2 s,
+  `/_upload` -> 404, /custom upload shows a sonner toast `Upload failed.` / `The server rejected the upload (404): Not Found`
+  (+ console `log: Upload error: HTTP error! status: 404`). Re-adding -> served again, upload 200. 0.11 (`hr11/`): kept
+  serving after removal (the stale-marker bug #8090 fixes); 0.11 fresh custom-only app -> 404 with NO toast (console log only).
+  => 0.12 is an improvement.
+- UPMODE=explicit (`plugins=[UploadPlugin()]`) + custom-only app: served, /custom upload 200.
+- UPMODE=disabled + rx.upload: `reflex compile` exit 1, `ConfigError: rx.upload needs the upload endpoint, /_upload, but
+  UploadPlugin is in disable_plugins. Remove the rx.upload call, or remove UploadPlugin from disable_plugins.`
+  `Happened while evaluating page 'up'` — exact doc text. `rx.get_upload_url` same text with its name; `rx.get_upload_dir`
+  works. Same with the deprecated string form `disable_plugins=["reflex.plugins.UploadPlugin"]` and with the plugin in
+  both lists (`scripts/upload_api_disabled.py`, run from an upapp copy with UPMODE set).
+- UPMODE=both + custom-only (dev): never served (404), toast as above.
+
+### Prod (single port 3226, `prod12/` copy of upapp) — PASS
+```
+./cpapp.sh upapp prod12
+REFLEX_API_URL=http://localhost:3226 $SB/bin/srv_start.sh $SB/envs/new $PWD/prod12 prod12.log http://localhost:3226/ -- run --env prod --frontend-port 3226 --backend-port 3226
+./up.sh http://localhost:3226 /up btn_buf prod12_btn_buf files/a.bin "files/üñí cødé.txt"   # btn_chunk, /custom btn_custom
+NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1 $SB/envs/driver/bin/python sec_upload.py http://localhost:3226 http://localhost:3226 out/sec_new_prod.json
+NO_PROXY=... $SB/envs/driver/bin/python cancel_two.py http://localhost:3226 btn_buf out/cancel_prod12_btn_buf.json out/cancel_prod12_btn_buf files/big40.bin files/a.bin   # also btn_chunk
+NO_PROXY=... $SB/envs/driver/bin/python cleared_cookie.py http://localhost:3226 out/cleared_prod12.json out/cleared_prod12
+```
+(`files/big40.bin` = `head -c 40000000 /dev/urandom`.)
+- buffered 200 / chunked 202 / custom 200 with session cookie; session matrix identical to dev (own cookie 200, other
+  session's cookie 403, no cookie 403, unknown token 403); hostile filenames identical to dev (CMP-01 fixed; `filename=""` 500).
+- Cancel mid-upload (CDP upload throttle 2 MB/s, cancel at ~14 %) for buffered AND chunked handlers while client B bumps a
+  counter 5x and uploads: A's XHR aborted (`log: Upload error: Upload aborted`, no toast), A status untouched; B count=5 and
+  its upload 200; A afterwards uploads and bumps normally. Server log: nothing (no traceback, no warning). #7362 OK.
+- Clearing the browser's cookies mid-session, then uploading: `/_upload` 403 and toast `Upload failed.` /
+  `Your session has expired. Reload the page and try again.`; the websocket keeps working (counter still increments).
+- `REFLEX_SESSION_TOKEN_MODE=warn`: all four raw POSTs 200; log prints `DeprecationWarning: State access without an
+  authorized session has been deprecated in version 0.12.0. Pass the requesting session when accessing client state. Trusted
+  server-side work may explicitly use SessionToken.SYSTEM. REFLEX_SESSION_TOKEN_MODE=enforce rejects this access. ...`
+  (twice for 3 unauthorized uploads; caller location reported as starlette/routing.py:62 and starlette/responses.py:255 —
+  not useful to find the caller). `off`: all 200, no warning.
+- EVT-02 re-verify (`evt02_client_error.py ws://localhost:3226 http://localhost:3226`, server with `--loglevel debug`):
+  FIXED (still). `["client_error"]`, `[...,null]`, `[...,"x"]` -> `Debug: Ignoring malformed client_error payload from SID ...`,
+  no traceback. Observation: a raw socket with no cookie and no auth is handed a `new_token` and a `session_token`, and its
+  dict payload `{"message":"m"}` is logged at error level as `[Reflex Frontend Exception] [SID: ...] unknown: m`
+  (rate-limited per SID/window by design).
+
+## 3. Radix form changes on a real page (app `radixform/`, driver `drive_radixform.py`) — all PASS (improvements)
+```
+$SB/bin/srv_start.sh $SB/envs/new $PWD/radixform radixform_new_dev.log http://localhost:3220/ -- run --frontend-port 3220 --backend-port 8220
+NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1 $SB/envs/driver/bin/python drive_radixform.py http://localhost:3220/ out/rf_new_dev.json out/rf_new_dev
+# 0.11: ./cpapp.sh radixform radixform_prev; RF_SKIP=ctrl,dialog (those sections do not compile on 0.11, see below)
+```
+- #7859: `rx.form.control(rx.text_area|rx.el.input|rx.el.textarea|rx.el.select|rx.input)` without as_child inside a named
+  `rx.form.field`: renders one control each (no nested inputs), submits `f_ta`, `f_elin`, `f_elta`, `f_elsel`, `f_in`
+  under the field name; a control's own `name` wins over the field's (`own_name`). 0.11: `TypeError: Only Radix
+  TextFieldRoot and DebounceInput are allowed as children of FormControl`.
+- #7724 (`scripts/formfield_idonly_warn.py`): id-only control inside a named field + TypedDict handler requiring the
+  field name: 0.12 creates the form, no warning; 0.11 `Form field mismatch ... Fields missing from the form: - "email"`.
+- #6876: `rx.input(type="hidden")`, `rx.input(hidden=True)`, `hidden=State.var`, `type=State.var`: wrapper
+  `.rt-TextFieldRoot` display none / height 0 in 0.12 (32 px empty bar in 0.11); toggling state shows them (32 px flex).
+  `rx.input(hidden=True, display="block")` keeps a 32 px empty bar in 0.12 (documented: "A display you set on the input still wins").
+- #8047: primitive dialog with a sibling `rx.text` in the root, trigger nested in `rx.box`, content without portal:
+  compiles, opens, shows title/desc, closes. 0.11: `ValueError: The component `DialogTrigger` can only be a child of the
+  components: `DialogRoot`. Got `Box` instead.` Console in 0.12: React "<button> cannot be a descendant of <button>" —
+  caused by my `pdialog.trigger(rx.button(...))` without `as_child` (usage, not a reflex bug).
+- #7931: `rx.avatar(src=..., alt="Alice avatar")`: `<img class="rt-AvatarImage" alt="Alice avatar">` in 0.12; no alt in 0.11.
+
+## 4. Form edge cases (app `formextra/`, drivers `drive_formextra.py`, `probe_bigfile_form.py`)
+Two forms (dict / FormData handler) with: a NAMED `rx.el.input(type="file", name="d_doc")`, an `rx.upload` inside the form,
+three checkboxes sharing `name="d_tags"`, `name="d_multi[]"` x2, `name="d_single[]"` x1, `rx.el.select(multiple=True)`.
+```
+$SB/bin/srv_start.sh $SB/envs/new $PWD/formextra formextra_new_dev.log http://localhost:3220/ -- run --frontend-port 3220 --backend-port 8220
+NO_PROXY=... $SB/envs/driver/bin/python drive_formextra.py http://localhost:3220/ out/fx_new_dev.json files/a.bin
+NO_PROXY=... $SB/envs/driver/bin/python probe_bigfile_form.py http://localhost:3220/ out/bigfile_form_new.json files/big3.bin files/a.bin
+# baseline: ./cpapp.sh formextra formextra_prev, same with $SB/envs/prev
+```
+(`files/a.bin` = 1000 random bytes, `files/big3.bin` = `head -c 3000000 /dev/urandom`.)
+- repeated names / `[]` names / multi-select: dict `d_tags` "t3" (last) in both; `d_multi[]` 0.11 "m2" -> 0.12 ["m1","m2"],
+  `d_single[]` "s1" -> ["s1"] (base #7540, explained); FormData getlist has all values in both. rx.upload inside a form adds no field.
+- **ISSUE (regression, undocumented)**: the named file input. 0.11 `form_data["d_doc"] == "C:\\fakepath\\a.bin"` (a str, both
+  handler kinds). 0.12 `form_data["d_doc"]` is the file's raw `bytes` (Socket.IO binary attachment over the event websocket;
+  file name and content type lost) — not in any changelog line, and `docs/library/forms/upload.md` says "A form's on_submit
+  event never includes uploaded file data". With a 3 MB file the submit is silently dropped on 0.12: handler never runs,
+  no console message, nothing in the server log even at `--loglevel debug`; the websocket is closed and reopened on the next
+  send (engine.io maxPayload 1 MB), and the next small submit goes through. 0.11 with the same 3 MB file: handler runs
+  (`count` 1, fakepath string).
