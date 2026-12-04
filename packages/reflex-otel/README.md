@@ -109,8 +109,9 @@ the root logger, so the instrumentor attaches a handler to it directly; each
 record carries the current span's ids, its code location, Reflex's extras as
 `reflex.log.*` / `reflex.deprecation.*` and, when logged with an exception,
 `exception.*` attributes, with terminal-only rendering hints dropped. Outside
-the CLI the handler stays silent and the root logger's handlers apply (or,
-with none, Python's last-resort stderr output).
+the CLI the handler stays silent and the application's logging applies: the
+root logger's handlers while the `reflex` logger propagates, or, with no
+handler anywhere, Python's last-resort stderr output.
 
 For the application's own loggers, enable a root handler
 (`OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED=true` or

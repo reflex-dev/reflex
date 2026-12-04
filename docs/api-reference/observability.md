@@ -129,16 +129,17 @@ and a record logged with an exception carries it as `exception.type`,
 `exception.message` and `exception.stacktrace`; hints that only drive the
 terminal rendering are dropped. The handler is in addition to the terminal
 output and exports what the terminal shows: records at the CLI log level
-(`--loglevel`) and above, and a record the terminal prints only once (logged
-with `extra={"dedupe": True}`) only once. Turning on
+(`--loglevel`) and above, with a deduplicated record (logged with
+`extra={"dedupe": True}`) exported once, as it is printed. Turning on
 `REFLEX_ENABLE_FULL_LOGGING` for the debug file does not change what is
 exported. To export another level, set `OTEL_PYTHON_REFLEX_LOG_LEVEL` to a
 level name (`DEBUG`, `WARNING`, ...) or number, or pass `log_level=` to
 `instrument()`. The handler cannot see records below the `reflex` logger's own
 level, which is the CLI log level, or `DEBUG` with full logging on, so a
-`DEBUG` export needs `--loglevel debug` or full logging. Outside the CLI the handler stays silent:
-whatever handles the root logger handles Reflex's records, and with no
-handler there they still print to stderr as Python's last-resort output.
+`DEBUG` export needs `--loglevel debug` or full logging. Outside the CLI the handler stays silent and
+Reflex's records go wherever the application's logging sends them: while the
+`reflex` logger propagates, to the root logger's handlers, or with none
+anywhere, to stderr as Python's last-resort output.
 
 Your application's own loggers go through the root logger, where the SDK
 installs no handler by default: set
