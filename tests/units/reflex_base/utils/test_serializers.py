@@ -1100,9 +1100,41 @@ def test_serializer_caches_do_not_evict_above_128_types():
 
         assert find_spy.call_count == 0
         assert fields_spy.call_count == 0
-        assert serializers.get_serializer.cache_info() == (2, 300, None, 300)
-        assert serializers.get_serializer_type.cache_info() == (1, 150, None, 150)
-        assert serializers._dataclass_serializer.cache_info() == (1, 150, None, 150)
+        assert serializers.get_serializer.cache_info() == (2, 300, 4096, 300)
+        assert serializers.get_serializer_type.cache_info() == (1, 150, 4096, 150)
+        assert serializers._dataclass_serializer.cache_info() == (1, 150, 4096, 150)
+    finally:
+        for fn in cached_fns:
+            fn.cache_clear()
+
+
+def test_serializer_caches_release_classes_past_their_size():
+    """A class made at runtime is freed once 4096 newer types fill the caches."""
+    cached_fns = (
+        serializers.get_serializer,
+        serializers.get_serializer_type,
+        serializers._dataclass_serializer,
+    )
+
+    try:
+        for fn in cached_fns:
+            fn.cache_clear()
+
+        first = dataclasses.make_dataclass("FirstRecord", [("x", int)])
+        assert serializers.serialize(first(1), get_type=True) == ({"x": 1}, dict)
+        assert serializers.get_serializer_type(first) is None
+        first_ref = weakref.ref(first)
+        del first
+
+        for i in range(4096):
+            later = type(f"LaterType{i}", (), {})
+            for fn in cached_fns:
+                assert fn(later) is None
+        gc.collect()
+
+        assert first_ref() is None
+        for fn in cached_fns:
+            assert fn.cache_info() == (0, 4097, 4096, 4096)
     finally:
         for fn in cached_fns:
             fn.cache_clear()
