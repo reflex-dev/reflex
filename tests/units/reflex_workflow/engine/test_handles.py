@@ -28,6 +28,8 @@ from sqlalchemy import (
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from .psycopg_database import PsycopgDatabase
+
 URL = os.environ.get("REFLEX_TEST_POSTGRES", "")
 ASYNC_URL = URL.replace("postgresql://", "postgresql+psycopg://", 1)
 
@@ -119,9 +121,17 @@ class Seat(Base, Workflow):
         return
 
 
-@pytest_asyncio.fixture(scope="module", loop_scope="module")
-async def workflows() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+@pytest_asyncio.fixture(
+    scope="module", loop_scope="module", params=["on_sessions", "on_database"]
+)
+async def workflows(request) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     """Fresh tables, addressed without a worker.
+
+    Each test runs with the engine on a SQLAlchemy session factory, and again on
+    a ``Database`` that runs its statements through psycopg itself.
+
+    Args:
+        request: Which of the two this run is.
 
     Yields:
         A session factory for the test database.
@@ -131,8 +141,11 @@ async def workflows() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)
-    async with connect_workflows(factory):
+    database = PsycopgDatabase(URL) if request.param == "on_database" else None
+    async with connect_workflows(database or factory):
         yield factory
+    if database is not None:
+        await database.close()
     await engine.dispose()
 
 
@@ -339,4 +352,18 @@ def test_key_must_be_one_unique_column_of_the_row():
     )
     assert _refusal(Onboarding, Seat.team) == (
         f"TypeError: key= must be one column of Onboarding, not {Seat.team!r}."
+    )
+
+
+class UniqueViolation(Exception):
+    """A unique violation the way asyncpg raises it, naming its constraint itself."""
+
+    sqlstate = "23505"
+    constraint_name = "uq_handles_onboarding_seat"
+
+
+def test_a_drivers_own_unique_violation_names_its_constraint():
+    assert handles._unique_violation(UniqueViolation()) == (
+        True,
+        "uq_handles_onboarding_seat",
     )
