@@ -151,9 +151,9 @@ retrieve the current list item again while holding the state lock instead.
 
 ## Terminating Background Tasks on Page Close or Navigation
 
-Sometimes, background tasks may continue running even after the user navigates away from the page or closes the browser tab. To handle such cases, you can check if the websocket associated with the state is disconnected and terminate the background task when necessary.
+A background task keeps running after the user closes the tab or navigates away, unless it stops itself. `rx.get_token_manager()` returns the token manager of the running app, which tracks the connected clients.
 
-The solution involves checking if the client_token is still valid in the app.event_namespace.token_to_sid mapping. If the session is lost (e.g., the user navigates away or closes the page), the background task will stop.
+`session_is_connected(sid)` yields the client token on every pass of an `async for` loop while the websocket session is connected, and ends the loop at the first pass after the session disconnects. `token_is_connected(client_token)` does the same for a client token and yields its current session ID. Neither waits between passes, so the loop body must `await` something, such as `asyncio.sleep`. A session or token that is not connected yields nothing.
 
 ```python
 import asyncio
@@ -163,22 +163,38 @@ import reflex as rx
 class State(rx.State):
     @rx.event(background=True)
     async def loop_function(self):
-        while True:
-            if self.router.session.client_token not in app.event_namespace.token_to_sid:
-                print(
-                    "WebSocket connection closed or user navigated away. Stopping background task."
-                )
-                break
-
+        async for _ in rx.get_token_manager().session_is_connected(
+            self.router.session.session_id
+        ):
             print("Running background task...")
             await asyncio.sleep(2)
+        print(
+            "WebSocket connection closed or user navigated away. Stopped background task."
+        )
 
 
-@rx.page(on_load=State.loop_function)
+@rx.page()
 def index():
-    return rx.text(
-        "Hello, this page will manage background tasks and stop them when the page is closed or navigated away."
-    )
+    return rx.button("Start background task", on_click=State.loop_function)
+```
+
+To wait for the disconnect without polling, `when_session_disconnects(sid)` and `when_token_disconnects(client_token)` return an `asyncio.Event` that is set when the client disconnects. The event is already set if the client is not connected.
+
+```python
+class SetupState(rx.State):
+    @rx.event(background=True)
+    async def expensive_setup(self):
+        resource = await open_expensive_resource()
+        disconnected = rx.get_token_manager().when_token_disconnects(
+            self.router.session.client_token
+        )
+        await disconnected.wait()
+        await resource.close()
+```
+
+```md alert info
+# These methods report the connections of the backend instance that runs the task.
+With several backend instances sharing Redis, a client that reconnects to another instance reads as disconnected here.
 ```
 
 ## Task Lifecycle

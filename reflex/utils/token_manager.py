@@ -37,6 +37,29 @@ def _get_new_token() -> str:
     return str(uuid.uuid4())
 
 
+def _disconnect_event(
+    events: dict[str, asyncio.Event], key: str, connected: bool
+) -> asyncio.Event:
+    """Get the disconnect event of a token or sid, creating it on first use.
+
+    Args:
+        events: The stored disconnect events.
+        key: The client token or sid to watch.
+        connected: Whether key is connected to this instance.
+
+    Returns:
+        The stored event, or a new event that is already set when key is not
+        connected.
+    """
+    if not connected:
+        event = asyncio.Event()
+        event.set()
+        return event
+    if (event := events.get(key)) is None:
+        event = events[key] = asyncio.Event()
+    return event
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class SocketRecord:
     """Record for a connected socket client."""
@@ -64,6 +87,9 @@ class TokenManager(ABC):
         self.token_to_socket: dict[str, SocketRecord] = {}
         # Keep a mapping between socket ID and client token.
         self.sid_to_token: dict[str, str] = {}
+        # One disconnect event per connected token or sid, shared by its watchers.
+        self._token_disconnect_events: dict[str, asyncio.Event] = {}
+        self._sid_disconnect_events: dict[str, asyncio.Event] = {}
 
     def _reset_instance_id(self) -> None:
         """Assign a fresh socket-owner identity when a server worker starts."""
@@ -150,6 +176,108 @@ class TokenManager(ABC):
         for token, sid in token_sid_pairs:
             await self.disconnect_token(token, sid)
 
+    def _notify_disconnect(self, token: str, sid: str) -> None:
+        """Notify lifecycle watchers that a token/sid has disconnected.
+
+        Args:
+            token: The client token.
+            sid: The Socket.IO session ID.
+        """
+        if (event := self._token_disconnect_events.pop(token, None)) is not None:
+            event.set()
+        if (event := self._sid_disconnect_events.pop(sid, None)) is not None:
+            event.set()
+
+    def _local_sid(self, token: str) -> str | None:
+        """Get the sid of a token's socket when it is connected to this instance.
+
+        Args:
+            token: The client token.
+
+        Returns:
+            The sid, or None if the token has no socket here. A record cached
+            from another instance counts as none: only this instance's own
+            disconnects remove its records and wake its watchers.
+        """
+        record = self.token_to_socket.get(token)
+        if record is not None and record.instance_id == self.instance_id:
+            return record.sid
+        return None
+
+    def _local_token(self, sid: str) -> str | None:
+        """Get the client token of a socket connected to this instance.
+
+        Args:
+            sid: The Socket.IO session ID.
+
+        Returns:
+            The client token, or None if the sid is not a socket here.
+        """
+        token = self.sid_to_token.get(sid)
+        if token is not None and self._local_sid(token) == sid:
+            return token
+        return None
+
+    async def session_is_connected(self, sid: str) -> AsyncIterator[str]:
+        """Yield the client token on every pass while the session is connected.
+
+        Each pass checks the session again, so a loop over it ends at the first
+        pass after the session disconnects. An unknown session yields nothing.
+
+        Args:
+            sid: The Socket.IO session ID.
+
+        Yields:
+            The client token associated with the session.
+        """
+        while (token := self._local_token(sid)) is not None:
+            yield token
+
+    async def token_is_connected(self, client_token: str) -> AsyncIterator[str]:
+        """Yield the session ID on every pass while the token is connected.
+
+        Each pass checks the token again, so a loop over it ends at the first
+        pass after the token disconnects. An unknown token yields nothing.
+
+        Args:
+            client_token: The client token.
+
+        Yields:
+            The session ID currently associated with the token.
+        """
+        while (sid := self._local_sid(client_token)) is not None:
+            yield sid
+
+    def when_session_disconnects(self, sid: str) -> asyncio.Event:
+        """Return an asyncio.Event that is set when the session disconnects.
+
+        Args:
+            sid: The Socket.IO session ID.
+
+        Returns:
+            The event shared by every watcher of the session, already set if
+            the session is not connected.
+        """
+        return _disconnect_event(
+            self._sid_disconnect_events, sid, self._local_token(sid) is not None
+        )
+
+    def when_token_disconnects(self, client_token: str) -> asyncio.Event:
+        """Return an asyncio.Event that is set when the token disconnects.
+
+        Args:
+            client_token: The client token.
+
+        Returns:
+            The event shared by every watcher of the token, already set if the
+            token is not connected.
+        """
+        return _disconnect_event(
+            self._token_disconnect_events,
+            client_token,
+            self._local_sid(client_token) is not None,
+        )
+
     @abstractmethod
     async def close(self) -> None:
         """Release any resources held by the token manager."""
@@ -200,9 +328,10 @@ class LocalTokenManager(TokenManager):
             token: The client token.
             sid: The Socket.IO session ID.
         """
-        # Clean up both mappings
+        # Clean up both mappings, then wake watchers that see them gone.
         self.token_to_socket.pop(token, None)
         self.sid_to_token.pop(sid, None)
+        self._notify_disconnect(token, sid)
 
     async def close(self) -> None:
         """Release any resources held by the token manager (no-op)."""
@@ -654,3 +783,21 @@ class RedisTokenManager(LocalTokenManager):
         self._socket_record_task = None
         self._lost_and_found_task = None
         await self.redis.aclose()
+
+
+def get_token_manager() -> TokenManager:
+    """Get the token manager for the currently running app.
+
+    Returns:
+        The active TokenManager instance.
+
+    Raises:
+        RuntimeError: If the app or event namespace is not initialized.
+    """
+    app_mod = prerequisites.get_and_validate_app()
+    app = app_mod.app
+    event_namespace = app.event_namespace
+    if event_namespace is None:
+        msg = "Event namespace is not initialized. Is the app running?"
+        raise RuntimeError(msg)
+    return event_namespace._token_manager
