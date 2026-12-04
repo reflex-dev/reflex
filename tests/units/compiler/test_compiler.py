@@ -497,16 +497,21 @@ def test_stylesheet_copied_where_links_fail(tmp_path: Path, mocker: MockerFixtur
         / "site.css"
     )
     target.parent.mkdir(parents=True)
-    target.symlink_to(real)
-    mocker.patch(
-        "reflex.compiler.compiler._link_shared_asset",
-        side_effect=OSError("A required privilege is not held by the client"),
+    # A link an earlier compile left to a file the stylesheet no longer is.
+    stale = tmp_path / "stale.css"
+    stale.write_text(".stale {}")
+    target.symlink_to(stale)
+    mocker.patch.object(
+        Path,
+        "symlink_to",
+        side_effect=OSError(1314, "A required privilege is not held by the client"),
     )
 
     compiler.compile_root_stylesheet(["/external/pkg/css/site.css"], reset_style=False)
 
     assert not target.is_symlink()
     assert target.read_text() == ".site { background: url(../images/y.png); }"
+    assert stale.read_text() == ".stale {}"
     assert real.read_text() == ".site { background: url(../images/y.png); }"
 
 
