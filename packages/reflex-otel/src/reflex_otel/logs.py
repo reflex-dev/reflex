@@ -101,25 +101,25 @@ def attributes(record: logging.LogRecord) -> dict[str, Any]:
         record: The log record.
 
     Returns:
-        The record's extras (Reflex's renamed; rendering hints and values that
-        are not valid attribute values, such as a rich ``Progress``, dropped)
-        and the entries of a ``fields`` dict flattened in, then its code
-        location and the exception when there is one, which win over an extra
-        or a field of the same name.
+        The entries of a ``fields`` dict flattened in, then the record's
+        extras (Reflex's renamed; rendering hints and values that are not
+        valid attribute values, such as a rich ``Progress``, dropped), then its
+        code location and the exception when there is one. Each wins over the
+        ones before it for a key they share, as in the JSON sink.
     """
+    fields = getattr(record, _FIELDS, None)
     attrs: dict[str, Any] = {
-        _RENAMED_FIELDS.get(key, key): value
+        key: value
+        for key, value in (fields.items() if isinstance(fields, dict) else ())
+        if value is not None and _is_attribute_value(value)
+    }
+    attrs.update(
+        (_RENAMED_FIELDS.get(key, key), value)
         for key, value in vars(record).items()
         if key not in _DROPPED_FIELDS
         and value is not None
         and _is_attribute_value(value)
-    }
-    if isinstance(fields := getattr(record, _FIELDS, None), dict):
-        attrs.update(
-            (key, value)
-            for key, value in fields.items()
-            if value is not None and _is_attribute_value(value)
-        )
+    )
     attrs["code.file.path"] = record.pathname
     attrs["code.function.name"] = record.funcName
     attrs["code.line.number"] = record.lineno

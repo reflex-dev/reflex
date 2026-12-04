@@ -194,8 +194,11 @@ def test_fields_are_flattened_and_the_event_name_exported(
                 "reflex.workflow.outcome": "retry",
                 "unset": None,
                 "opaque": object(),
+                "code.line.number": 0,
+                "custom": "from fields",
             },
             "otel.event.name": "reflex.workflow.attempt",
+            "custom": "from the record",
         },
     )
     (record,) = exporter.get_finished_logs()
@@ -206,6 +209,7 @@ def test_fields_are_flattened_and_the_event_name_exported(
         "code.line.number": line,
         "reflex.workflow.attempt": 2,
         "reflex.workflow.outcome": "retry",
+        "custom": "from the record",
     }
 
 
