@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import inspect
 import logging
 import os
@@ -199,9 +200,14 @@ def _attach_log_bridge(
         level: The ``log_level`` passed to ``instrument()``, if any.
 
     Returns:
-        The attached handler, or None when no logs pipeline is configured.
+        The attached handler, or None when no logs pipeline is configured,
+        including ``OTEL_LOGS_EXPORTER`` without ``opentelemetry-sdk`` to
+        export through.
     """
-    if logger_provider is None and not _exporter_requested(_LOGS_EXPORTER_ENV_VAR):
+    if logger_provider is None and (
+        not _exporter_requested(_LOGS_EXPORTER_ENV_VAR)
+        or importlib.util.find_spec("opentelemetry.sdk") is None
+    ):
         return None
     handler = ReflexLogHandler(
         _REFLEX_LOGGER, logger_provider, _bridge_log_level(level)
