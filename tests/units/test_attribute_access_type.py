@@ -24,6 +24,7 @@ import pydantic
 import sqlalchemy
 import sqlmodel
 from sqlalchemy import JSON, TypeDecorator
+from sqlalchemy.ext.associationproxy import association_proxy
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import (
     DeclarativeBase,
@@ -468,6 +469,63 @@ def test_get_attribute_access_type_sqlalchemy_synonyms() -> None:
     assert get_attribute_access_type(SynonymMember, "author") == SynonymWriter | None
     assert get_attribute_access_type(SynonymMember, "status_size") is int
     assert get_attribute_access_type(SynonymMember, "shout") is str
+
+
+def test_get_attribute_access_type_sqlalchemy_association_proxy() -> None:
+    """A scalar association proxy has the proxied type; a collection proxy is a list."""
+
+    class ProxyBase(DeclarativeBase):
+        pass
+
+    class ProxyItem(ProxyBase):
+        __tablename__: str = "proxy_item"
+        id: Mapped[int] = mapped_column(primary_key=True)
+        note: Mapped[str]
+        tag_id: Mapped[int] = mapped_column(sqlalchemy.ForeignKey("proxy_tag.id"))
+        tag: Mapped[ProxyTag] = relationship(back_populates="items")
+        tag_label = association_proxy("tag", "label")
+
+    class ProxyTag(ProxyBase):
+        __tablename__: str = "proxy_tag"
+        id: Mapped[int] = mapped_column(primary_key=True)
+        label: Mapped[str]
+        items: Mapped[list[ProxyItem]] = relationship(back_populates="tag")
+        item_notes = association_proxy("items", "note")
+
+    assert get_attribute_access_type(ProxyItem, "tag_label") is str
+    assert get_attribute_access_type(ProxyTag, "item_notes") == list[str]
+
+
+def test_get_attribute_access_type_sqlalchemy_association_proxy_keeps_none() -> None:
+    """A scalar proxy through a nullable relationship stays optional.
+
+    ``tag_label`` reads through ``tag``: when no tag is linked the proxy yields
+    ``None``, so a type without ``None`` would let a chained call such as
+    ``.upper()`` pass build-time validation and fail at runtime.
+    """
+
+    class NullableBase(DeclarativeBase):
+        pass
+
+    class NullableItem(NullableBase):
+        __tablename__: str = "nullable_item"
+        id: Mapped[int] = mapped_column(primary_key=True)
+        label: Mapped[str]
+        tag_id: Mapped[int | None] = mapped_column(
+            sqlalchemy.ForeignKey("nullable_tag.id"), nullable=True
+        )
+        tag: Mapped[NullableTag | None] = relationship(back_populates="items")
+        tag_label = association_proxy("tag", "label")
+
+    class NullableTag(NullableBase):
+        __tablename__: str = "nullable_tag"
+        id: Mapped[int] = mapped_column(primary_key=True)
+        label: Mapped[str]
+        items: Mapped[list[NullableItem]] = relationship(back_populates="tag")
+        item_labels = association_proxy("items", "label")
+
+    assert get_attribute_access_type(NullableItem, "tag_label") == str | None
+    assert get_attribute_access_type(NullableTag, "item_labels") == list[str]
 
 
 class UnresolvableRefClass:

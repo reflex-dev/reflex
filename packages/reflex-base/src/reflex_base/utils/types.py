@@ -1191,12 +1191,28 @@ def get_attribute_access_type(
                         # TODO: check for nullable?
                         return list[type_] if prop.uselist else type_ | None
                 if isinstance(attr, AssociationProxyInstance):
-                    return list[
-                        get_attribute_access_type(
-                            attr.target_class,
-                            attr.remote_attr.key,  # pyright: ignore [reportAttributeAccessIssue]
-                        )
-                    ]
+                    proxied_type = get_attribute_access_type(
+                        attr.target_class,
+                        attr.remote_attr.key,  # pyright: ignore [reportAttributeAccessIssue]
+                    )
+                    if not attr.scalar:
+                        # A collection proxy exposes a list of the proxied values.
+                        return list[proxied_type]
+                    # A scalar proxy reads through the local relationship, so it
+                    # yields None whenever that relationship has no target. Keep
+                    # None in the type unless a required foreign key proves the
+                    # link; a type without it lets a chained call such as
+                    # ``.upper()`` pass build-time validation and fail at runtime.
+                    local_prop = getattr(attr.local_attr, "property", None)
+                    link = getattr(local_prop, "local_columns", ())
+                    if (
+                        not isinstance(local_prop, Relationship)
+                        or local_prop.viewonly
+                        or not link
+                        or any(column.nullable for column in link)
+                    ):
+                        return proxied_type | None
+                    return proxied_type
         elif (
             sqlmodel_type is not None
             and not is_generic_alias(cls)
