@@ -9,6 +9,7 @@ import asyncio
 import collections
 import contextlib
 import datetime
+import functools
 import inspect
 import json
 import os
@@ -5453,27 +5454,48 @@ async def test_spans_name_their_run_parent_and_event_when_asked(session_factory)
     )
 
 
-@pytest.mark.parametrize("deliverer_traces", [False, True])
-async def test_an_untraced_deliverer_still_names_the_event_on_the_workers_span(
-    session_factory, deliverer_traces
+@pytest.mark.parametrize("deliverer", ["untraced", "traced", "identifying"])
+@pytest.mark.parametrize("held", [False, True])
+async def test_the_event_key_reaches_the_workers_span_only_as_the_deliverer_allows(
+    session_factory, deliverer, held
 ):
     key = uuid.uuid4().hex
     await RaceReview(key=key).start(RaceReview.submit())
-    pk = await arm_wait(key)
-    # The process delivering is a webhook or a script: no identifiers, maybe
-    # no tracing at all.
-    with tracing() if deliverer_traces else contextlib.nullcontext():
+    pk = await pk_of(RaceReview, key)
+    if not held:
+        await arm_wait(key)
+    contexts = {
+        "untraced": contextlib.nullcontext,
+        "traced": tracing,
+        "identifying": functools.partial(tracing, identifiers=True),
+    }
+    with contexts[deliverer]():
         assert (
             await RaceReview.by(RaceReview.key == key).deliver(
                 RaceReview.decide("approve"), key="evt-1"
             )
             == 1
         )
+    row = await RaceReview.by(RaceReview.key == key).get()
+    assert row is not None
+    stamped = not held and deliverer == "identifying"
+    if not held:
+        # Only a deliverer recording identifiers stores the key with the step.
+        assert (otel.EVENT_KEY in (row.next_args or {})) is stamped
     with tracing(identifiers=True) as (exporter, _):
+        if held:
+            assert await step_row(RaceReview, pk) == "ok"
         assert await step_row(RaceReview, pk) == "ok"
-    (span,) = exporter.get_finished_spans()
+    (span,) = [
+        span
+        for span in exporter.get_finished_spans()
+        if span.name == "wf_test_race_review.decide"
+    ]
     assert span.attributes is not None
-    assert span.attributes["reflex.workflow.event.key"] == "evt-1"
+    # A held event is named by the claim that takes it, whoever delivered it.
+    assert span.attributes.get("reflex.workflow.event.key") == (
+        "evt-1" if held or stamped else None
+    )
     row = await RaceReview.by(RaceReview.key == key).get()
     assert row is not None
     assert row.status == "decided:approve:manager"

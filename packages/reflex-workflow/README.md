@@ -475,13 +475,23 @@ step told apart:
 | --- | --- |
 | `reflex.workflow.run` | The run's primary key as a JSON array in column order, even for one column: the text of `AttemptLog.run`, so `run = '<attribute>'::jsonb` joins a span to its attempts |
 | `reflex.workflow.parent.table`, `reflex.workflow.parent.run` | The run that fanned this one out, in the same form |
-| `reflex.workflow.event.key` | The key of the event the attempt runs, when it was delivered with one, on every attempt of it; only the worker needs identifiers on, not the process that delivered it |
+| `reflex.workflow.event.key` | The key of the event the attempt runs, when it was delivered with one, on every attempt of it |
 
 A key the engine cannot write as JSON (a NaN or infinite float, a type it has no stored
 form for) leaves `reflex.workflow.run` off the span; that attempt's commit fails on the
 same key. `reflex_workflow.otel.enable(identifiers=True)` turns them on without the
 instrumentor; `enable()` without the argument keeps the current setting, and `disable()`
 turns them off with the trace points.
+
+The worker running the step needs identifiers on to record any of them. For an event key
+there is one more condition. An event held until its run arms the wait is named by the claim
+that takes it, from what the engine already stores for the event, so only the worker's setting
+counts. An event applied to a run that is already waiting goes straight into the step's
+stored arguments, and its key goes with them only when the process that called `deliver` has
+identifiers on too: with them off, nothing beyond what the engine keeps for deduplication is
+written, so an app that never opts in stores no extra copy of its event keys. Turn identifiers on
+in every process that delivers events, not only in the workers, when spans should name every
+event.
 
 Turn them on when your keys are surrogate ids, with
 `ReflexInstrumentor().instrument(workflow_identifiers=True)` or

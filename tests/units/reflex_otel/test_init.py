@@ -434,3 +434,27 @@ def test_identifiers_work_with_a_workflow_release_without_them(
     options = {} if kwarg is None else {"workflow_identifiers": kwarg}
     instrumentor.instrument(tracer_provider=provider, **options)
     assert calls == [{"tracer_provider": provider}]
+
+
+@pytest.mark.parametrize(
+    ("kwarg", "warned"), [(True, True), (False, False), (None, False)]
+)
+def test_identifiers_asked_of_a_workflow_release_without_them_warn(
+    instrumentor: ReflexInstrumentor,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    kwarg: bool | None,
+    warned: bool,
+):
+    """Asking an old reflex-workflow for identifiers says it cannot give them."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    monkeypatch.delenv("OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS", raising=False)
+
+    def enable(*, tracer_provider=None):
+        pass
+
+    monkeypatch.setattr(workflow_otel, "enable", enable)
+    options = {} if kwarg is None else {"workflow_identifiers": kwarg}
+    with caplog.at_level("WARNING", logger="reflex_otel"):
+        instrumentor.instrument(tracer_provider=TracerProvider(), **options)
+    assert ("needs a newer reflex-workflow" in caplog.text) is warned

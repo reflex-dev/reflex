@@ -59,8 +59,9 @@ ATTR_EVENT_KEY = "reflex.workflow.event.key"
 TRACE_KEY = "traceparent"
 
 # Where a delivered event's key is kept among the arguments of the step it
-# runs, for that step's span and its retries'. Written only while identifiers
-# are on; the step itself is called with only the arguments' args and kwargs.
+# runs, for that step's span and its retries'. Written only by a process with
+# identifiers on; the step itself is called with only the arguments' args and
+# kwargs.
 EVENT_KEY = "delivered_key"
 
 # Outcomes that mark the attempt's span as failed.
@@ -74,8 +75,9 @@ _P = ParamSpec("_P")
 def _harmless(record: Callable[_P, None]) -> Callable[_P, None]:
     """Keep a recording trace point from raising into the engine.
 
-    These run after an attempt's commit has landed, so an exception escaping
-    one would turn a committed attempt into a failed ``execute()``.
+    Most run after an attempt's commit has landed, so an exception escaping
+    one would turn a committed attempt into a failed ``execute()``; the rest run
+    as the attempt's span opens, where one would fail it before its step ran.
 
     Args:
         record: The trace point to guard.
@@ -195,18 +197,19 @@ def stamp(payload: dict[str, Any]) -> dict[str, Any]:
 def stamp_event(payload: dict[str, Any], key: str | None) -> dict[str, Any]:
     """Add a delivered event's key to the arguments of the step it runs.
 
+    Written only while this process records identifiers, so an app that never
+    turns them on stores no event key beyond what the engine already keeps.
+    Steps are called with only the payload's args and kwargs, so it never
+    reaches one.
+
     Args:
         payload: The arguments about to be written to ``next_args``.
         key: The event's key, if it has one.
 
-    Written whether or not this process traces: the worker that runs the step
-    is the one whose settings decide whether its span records the key. Steps
-    are called with only the payload's args and kwargs, so it never reaches one.
-
     Returns:
-        The payload, carrying the key when there is one.
+        The payload, carrying the key when there is one and identifiers are on.
     """
-    if key is not None:
+    if key is not None and enabled and _identifiers:
         payload[EVENT_KEY] = key
     return payload
 
@@ -284,6 +287,7 @@ def _run_id(pk: Sequence[Any]) -> str:
     return json.dumps(list(pk), ensure_ascii=False)
 
 
+@_harmless
 def _add_identifiers(
     attributes: dict[str, Any],
     pk: Sequence[Any],

@@ -201,13 +201,51 @@ def test_identifiers_name_the_run_when_enabled(
     assert span.attributes == {**BASE_ATTRIBUTES, **expected}
 
 
-def test_stamp_event_writes_the_key_whatever_this_process_traces():
-    assert otel.enabled is False
+def test_stamp_event_writes_the_key_only_with_identifiers_on(
+    exporter: InMemorySpanExporter,
+):
+    # Tracing without identifiers stores no key.
+    assert otel.stamp_event({"args": []}, "evt-1") == {"args": []}
+    otel.disable()
+    assert otel.stamp_event({"args": []}, "evt-1") == {"args": []}
+    otel.enable(identifiers=True)
     assert otel.stamp_event({"args": []}, "evt-1") == {
         "args": [],
         otel.EVENT_KEY: "evt-1",
     }
     assert otel.stamp_event({"args": []}, None) == {"args": []}
+
+
+@pytest.mark.parametrize(
+    ("target", "parent"),
+    [
+        ("reflex_workflow.engine.rows.json_pk", None),
+        (None, {"table": "batch"}),
+    ],
+    ids=["key-encoder-raises", "parent-without-a-key"],
+)
+def test_identifiers_that_cannot_be_read_never_fail_the_attempt(
+    identifying: InMemorySpanExporter,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    target: str | None,
+    parent: dict[str, Any] | None,
+):
+    if target is not None:
+
+        def broken(pk: Any) -> Any:
+            msg = "boom"
+            raise RuntimeError(msg)
+
+        monkeypatch.setattr(target, broken)
+    ran = False
+    with otel.step_span("expense", "submit", 1, None, None, [42], parent, None):
+        ran = True
+    assert ran
+    (span,) = identifying.get_finished_spans()
+    assert span.attributes is not None
+    assert BASE_ATTRIBUTES.items() <= span.attributes.items()
+    assert "reflex_workflow could not record _add_identifiers" in caplog.text
 
 
 def test_disable_turns_identifiers_off(identifying: InMemorySpanExporter):

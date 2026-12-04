@@ -761,7 +761,9 @@ async def execute(
         traceparent = stored.pop(otel.TRACE_KEY, None)
         if taken is not None:
             otel.stamp_event(stored, taken)
-    event_key = stored.get(otel.EVENT_KEY) if stored is not None else None
+    event_key = taken
+    if event_key is None and stored is not None:
+        event_key = stored.get(otel.EVENT_KEY)
     spec = cls.__workflow_steps__.get(current)
     with otel.step_span(
         cls.__tablename__,

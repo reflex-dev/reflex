@@ -361,8 +361,8 @@ class RunHandle(Generic[W]):
         # key here would refuse the resend that is the caller's only way back.
         buffering = {"step": call.step.name, "args": call.encode()}
         # Applied straight to a run, the event's key travels with the step for
-        # its span, whatever this process traces: the worker decides whether to
-        # record it. A held one is named by the claim that takes it.
+        # its span when this process records identifiers. A held one is named
+        # by the claim that takes it, whatever this process records.
         delivered = otel.stamp_event(call.encode(), key)
         if key is not None:
             buffering["key"] = key

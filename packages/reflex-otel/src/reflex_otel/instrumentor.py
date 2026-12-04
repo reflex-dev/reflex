@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import logging
 import os
 import re
@@ -110,22 +109,20 @@ def _set_workflow_tracing(
         from reflex_workflow import otel as workflow_otel
     except ImportError:
         return
-    if enabled:
-        if identifiers is None:
-            workflow_otel.enable(tracer_provider=tracer_provider)
-        elif "identifiers" in inspect.signature(workflow_otel.enable).parameters:
-            workflow_otel.enable(
-                tracer_provider=tracer_provider, identifiers=identifiers
-            )
-        else:
-            if identifiers:
-                logger.warning(
-                    "workflow_identifiers needs a newer reflex-workflow; "
-                    "workflow spans carry no identifiers."
-                )
-            workflow_otel.enable(tracer_provider=tracer_provider)
-    else:
+    if not enabled:
         workflow_otel.disable()
+        return
+    options = {} if identifiers is None else {"identifiers": identifiers}
+    try:
+        workflow_otel.enable(tracer_provider=tracer_provider, **options)
+    except TypeError:
+        # A reflex-workflow from before identifiers takes no such argument.
+        if identifiers:
+            logger.warning(
+                "workflow_identifiers needs a newer reflex-workflow; "
+                "workflow spans carry no identifiers."
+            )
+        workflow_otel.enable(tracer_provider=tracer_provider)
 
 
 def _redact_token(span: Span, scope: Any) -> None:
