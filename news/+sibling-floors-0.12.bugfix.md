@@ -1,0 +1,1 @@
+`reflex` now requires the versions of its `reflex-components-*` packages released alongside it, so upgrading `reflex` also upgrades them instead of keeping older ones (for example, `reflex-components-sonner` with the `rx.toast.dismiss` fix).
