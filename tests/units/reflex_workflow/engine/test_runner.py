@@ -11,11 +11,12 @@ import contextlib
 import datetime
 import inspect
 import json
+import operator
 import os
 import re
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 
 import pytest
 import pytest_asyncio
@@ -52,6 +53,8 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 import psycopg  # noqa: E402
 import reflex_workflow  # noqa: E402
+from opentelemetry.sdk.metrics import MeterProvider  # noqa: E402
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader  # noqa: E402
 from reflex_workflow import (  # noqa: E402
     AttemptLog,
     Cron,
@@ -62,6 +65,7 @@ from reflex_workflow import (  # noqa: E402
     every,
     fan_out,
     model,
+    otel,
     run_workflows,
     step,
     wait_for,
@@ -156,6 +160,30 @@ class Flaky(Base, Workflow):
         """Fail twice with a transient error, then succeed."""
         EVENTS.append(f"attempt:{self.key}")
         if EVENTS.count(f"attempt:{self.key}") < 3:
+            msg = "provider timed out"
+            raise ConnectionError(msg)
+        self.status = "done"
+
+
+# Held shut by the metrics test, so its step is seen while it runs.
+MEASURED_GATE = asyncio.Event()
+
+
+class Measured(Base, Workflow):
+    """A step that waits on a gate, fails once, then succeeds."""
+
+    __tablename__ = "wf_test_measured"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String, unique=True)
+    status: Mapped[str] = mapped_column(String, default="new")
+
+    @step(retries=1, backoff=datetime.timedelta(milliseconds=100))
+    async def call(self):
+        """Wait for the gate, then fail the first attempt and pass the second."""
+        await MEASURED_GATE.wait()
+        EVENTS.append(f"measured:{self.key}")
+        if EVENTS.count(f"measured:{self.key}") < 2:
             msg = "provider timed out"
             raise ConnectionError(msg)
         self.status = "done"
@@ -1103,6 +1131,7 @@ WORKFLOWS = [
     Stamp,
     Delayed,
     Flaky,
+    Measured,
     Doomed,
     Approval,
     Slow,
@@ -1230,6 +1259,7 @@ def status_is(
         Chain
         | Delayed
         | Flaky
+        | Measured
         | Doomed
         | Approval
         | Slow
@@ -5145,3 +5175,121 @@ async def test_steps_are_traced_as_linked_root_spans(session_factory):
     # A retry links to the attempt that failed, not back to the handler.
     assert linked_to(attempts[1]) == [span_ids(attempts[0].get_span_context())]
     assert linked_to(attempts[2]) == [span_ids(attempts[1].get_span_context())]
+
+
+@pytest.fixture
+def workflow_metrics() -> Iterator[InMemoryMetricReader]:
+    """Turn the engine's telemetry on against an in-memory metric reader.
+
+    Yields:
+        The reader.
+    """
+    reader = InMemoryMetricReader()
+    otel.enable(meter_provider=MeterProvider(metric_readers=[reader]))
+    try:
+        yield reader
+    finally:
+        otel.disable()
+
+
+def metric_points(reader: InMemoryMetricReader, name: str) -> list:
+    """Collect the data points of one of the engine's metrics.
+
+    Args:
+        reader: The reader to collect from.
+        name: The metric's name.
+
+    Returns:
+        Its data points.
+    """
+    data = reader.get_metrics_data()
+    if data is None:
+        return []
+    return [
+        point
+        for resource in data.resource_metrics
+        for scope in resource.scope_metrics
+        if scope.scope.name == otel.INSTRUMENTATION_NAME
+        for metric in scope.metrics
+        if metric.name == name
+        for point in metric.data.data_points
+    ]
+
+
+async def test_each_attempt_is_measured_and_counted_while_it_runs(
+    session_factory, workflow_metrics: InMemoryMetricReader
+):
+    key = uuid.uuid4().hex
+    MEASURED_GATE.clear()
+    table = Measured.__tablename__
+    counted = {otel.ATTR_TABLE: table, otel.ATTR_LANE: "default"}
+
+    def running() -> list[int]:
+        return [
+            point.value
+            for point in metric_points(workflow_metrics, otel.METRIC_RUNNING)
+            if dict(point.attributes) == counted
+        ]
+
+    await Measured(key=key).start(Measured.call)
+    await wait_until(lambda: running() == [1])
+    MEASURED_GATE.set()
+    await wait_until(status_is(Measured, key, "done"))
+    await wait_until(lambda: running() == [0])
+    attempts = sorted(
+        (
+            dict(point.attributes)
+            for point in metric_points(workflow_metrics, otel.METRIC_STEP_DURATION)
+            if point.attributes[otel.ATTR_TABLE] == table
+            for _ in range(point.count)
+        ),
+        key=operator.itemgetter(otel.ATTR_OUTCOME),
+    )
+    assert attempts == [
+        {
+            otel.ATTR_TABLE: table,
+            otel.ATTR_STEP: "call",
+            otel.ATTR_LANE: "default",
+            otel.ATTR_OUTCOME: "ok",
+        },
+        {
+            otel.ATTR_TABLE: table,
+            otel.ATTR_STEP: "call",
+            otel.ATTR_LANE: "default",
+            otel.ATTR_OUTCOME: "retry",
+            otel.ATTR_ERROR_TYPE: "ConnectionError",
+        },
+    ]
+
+
+async def test_next_due_reports_what_the_worker_last_learned(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    answer: list[claim.Due | None] = [None]
+
+    async def next_due(*args) -> claim.Due | None:
+        await asyncio.sleep(0)
+        return answer[0]
+
+    # Every worker in the process asks through this, the shared one too, so
+    # whichever of them reported last reported the same answer.
+    monkeypatch.setattr(runner, "next_due", next_due)
+    worker = runner.Runner(
+        runtime.current(),
+        [Measured],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+    )
+    await worker.until_something_is_due()
+    assert metric_points(workflow_metrics, otel.METRIC_NEXT_DUE) == []
+    at = datetime.datetime.now(datetime.UTC) + MINUTE
+    answer[0] = claim.Due(at, MINUTE)
+    await worker.until_something_is_due()
+    (point,) = metric_points(workflow_metrics, otel.METRIC_NEXT_DUE)
+    assert 59 < point.value <= 60
+    # The shared worker keeps reporting the instant, so what drain says is
+    # told apart by what it says: nothing scheduled.
+    told: list[datetime.datetime | None] = []
+    monkeypatch.setattr(otel, "set_next_due", told.append)
+    await worker.drain(datetime.timedelta(seconds=1))
+    assert None in told

@@ -8,6 +8,7 @@ from importlib.metadata import entry_points
 
 import pytest
 from opentelemetry.instrumentation.asgi import OpenTelemetryMiddleware
+from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -356,7 +357,32 @@ def test_instrument_toggles_the_workflow_trace_points(instrumentor: ReflexInstru
     workflow_otel = pytest.importorskip("reflex_workflow.otel")
 
     assert workflow_otel.enabled is False
-    instrumentor.instrument(tracer_provider=TracerProvider())
+    tracer_provider, meter_provider = TracerProvider(), MeterProvider()
+    instrumentor.instrument(
+        tracer_provider=tracer_provider, meter_provider=meter_provider
+    )
     assert workflow_otel.enabled is True
+    assert workflow_otel._tracer_provider is tracer_provider
+    assert workflow_otel._meter_provider is meter_provider
     instrumentor.uninstrument()
     assert workflow_otel.enabled is False
+
+
+def test_instrument_enables_a_workflow_engine_without_metrics(
+    instrumentor: ReflexInstrumentor, monkeypatch: pytest.MonkeyPatch
+):
+    """A reflex-workflow from before its metrics is enabled without a meter provider."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    enabled_with = []
+    monkeypatch.delattr(workflow_otel, "METRIC_STEP_DURATION")
+    monkeypatch.setattr(
+        workflow_otel,
+        "enable",
+        lambda tracer_provider=None: enabled_with.append(tracer_provider),
+    )
+    tracer_provider = TracerProvider()
+    instrumentor.instrument(
+        tracer_provider=tracer_provider, meter_provider=MeterProvider()
+    )
+    instrumentor.uninstrument()
+    assert enabled_with == [tracer_provider]

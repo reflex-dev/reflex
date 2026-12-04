@@ -748,12 +748,10 @@ async def execute(
         taken = stored.pop(TAKEN_KEY, None)
         traceparent = stored.pop(otel.TRACE_KEY, None)
     spec = cls.__workflow_steps__.get(current)
-    with otel.step_span(
-        cls.__tablename__,
-        current,
-        row.attempts + 1,
-        spec.lane if spec is not None else None,
-        traceparent,
+    lane = spec.lane if spec is not None else None
+    with (
+        otel.step_span(cls.__tablename__, current, row.attempts + 1, lane, traceparent),
+        otel.running(cls.__tablename__, lane),
     ):
         outcome = await run_attempt(
             runtime,
@@ -810,7 +808,28 @@ async def run_attempt(
     claimed = attempts = row.attempts
     repeat: Schedule | None = None
     scheduled: Scheduled | None = None
+    error_type: str | None = None
     began = time.monotonic()
+
+    def measured(result: str) -> str:
+        """Record the attempt's duration under how it ended.
+
+        Args:
+            result: The attempt's outcome.
+
+        Returns:
+            The outcome, passed through.
+        """
+        otel.record_attempt(
+            cls.__tablename__,
+            current,
+            spec.lane if spec is not None else None,
+            result,
+            error_type,
+            time.monotonic() - began,
+        )
+        return result
+
     lease = asyncio.create_task(keep_lease(runtime, cls, pk, version, held))
     try:
         scheduled = await invoke(row, current, stored)
@@ -829,6 +848,7 @@ async def run_attempt(
         attempt = attempts + 1
     except Exception as err:
         otel.record_failure(err)
+        error_type = type(err).__qualname__
         # Nothing the step asked for stands, so nothing it asked for is done.
         repeat, scheduled = None, None
         attempts += 1
@@ -892,25 +912,28 @@ async def run_attempt(
                     await notify.announce(tx, cls.__tablename__)
         except _Fenced:
             await release(runtime, cls, pk, held)
-            return "fenced"
+            return measured("fenced")
     except Exception as err:
         otel.record_failure(err)
+        error_type = type(err).__qualname__
         logger.exception(
             "reflex_workflow could not commit a step of %s", cls.__qualname__
         )
-        return await abandon(
-            runtime,
-            cls,
-            pk,
-            version,
-            spec,
-            current,
-            stored,
-            claimed,
-            parent,
-            taken,
-            began=began,
-            err=err,
+        return measured(
+            await abandon(
+                runtime,
+                cls,
+                pk,
+                version,
+                spec,
+                current,
+                stored,
+                claimed,
+                parent,
+                taken,
+                began=began,
+                err=err,
+            )
         )
     runtime.wake.set()
-    return outcome
+    return measured(outcome)

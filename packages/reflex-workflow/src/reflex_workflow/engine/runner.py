@@ -19,6 +19,7 @@ from typing import Any, TypeAlias, overload
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from reflex_workflow import otel
 from reflex_workflow.engine.claim import claim, next_due
 from reflex_workflow.engine.database import Database
 from reflex_workflow.engine.execute import Lease, execute, release
@@ -268,7 +269,9 @@ class Runner:
             )
             return self.unanswered.total_seconds()
         self.unanswered = None
-        await self.report(due.at if due is not None else None)
+        at = due.at if due is not None else None
+        otel.set_next_due(at)
+        await self.report(at)
         if due is None:
             return cap.total_seconds()
         return min(max(due.away, floor), cap).total_seconds()
@@ -313,6 +316,8 @@ class Runner:
         ever the value this worker last wrote, so a row another worker has since
         taken over is left alone.
 
+        Then exports the telemetry recorded so far, when it is on.
+
         Args:
             timeout: How long to wait for running steps.
         """
@@ -329,6 +334,11 @@ class Runner:
         ]
         if holding:
             await self._give_back(holding)
+        if otel.enabled:
+            # So the last attempts' spans and points leave before the process
+            # does, rather than with the next export interval it will not see.
+            otel.set_next_due(None)
+            await asyncio.to_thread(otel.flush)
 
     async def _give_back(
         self, holding: list[tuple[type[Workflow], list[Any], Lease]]

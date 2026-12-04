@@ -437,13 +437,33 @@ class State(rx.State):
         await Expense(amount=amount).start(Expense.submit)
 ```
 
-## Tracing
+## Tracing and metrics
 
 With [`reflex-otel`](../reflex-otel) instrumented, every step attempt is an OpenTelemetry
 span named `<table>.<step>`, linked to the span that scheduled it: the handler or request
 that called `start`, `run` or `deliver`, or the step that returned it. Nothing to configure
 here; `ReflexInstrumentor().instrument()` turns it on, and without it the engine imports
 nothing from `opentelemetry`.
+
+The same switch turns on metrics, on the `reflex_workflow` meter:
+
+| Metric | Type | Unit | Attributes |
+| --- | --- | --- | --- |
+| `reflex.workflow.step.duration` | histogram, buckets up to 3600 s | `s` | `reflex.workflow.table`, `reflex.workflow.step`, `reflex.workflow.lane`, `reflex.workflow.outcome`, `error.type` |
+| `reflex.workflow.running` | up-down counter | `{step}` | `reflex.workflow.table`, `reflex.workflow.lane` |
+| `reflex.workflow.next_due` | gauge | `s` | none |
+
+`step.duration` has one point per attempt, from the step starting to its commit, under the
+outcome it ended with (`ok`, `retry`, `failed` or `fenced`). `running` counts the steps
+this process is running. `next_due` is how long until the next run this worker could take
+comes due, as of the last time it asked the database, and is absent while nothing is
+scheduled.
+
+A worker exporting through the batch span processor keeps at most
+`OTEL_BSP_MAX_QUEUE_SIZE` spans (2048 by default) between exports, every
+`OTEL_BSP_SCHEDULE_DELAY` milliseconds (5000 by default), and drops what does not fit. A
+busy worker can run past that between two exports: raise the queue size, or lower the
+delay. On the way out the worker exports whatever it has before `run_workflows` returns.
 
 ## Running
 

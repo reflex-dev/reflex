@@ -1,13 +1,16 @@
-"""Tests for the reflex_workflow.otel trace points."""
+"""Tests for the reflex_workflow.otel trace points and metrics."""
 
 from __future__ import annotations
 
+import datetime
 import subprocess
 import sys
 from collections.abc import Generator
 
 import pytest
 from opentelemetry import trace
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -44,6 +47,48 @@ def tracer(exporter: InMemorySpanExporter) -> trace.Tracer:
         The tracer.
     """
     return otel._tracer
+
+
+@pytest.fixture
+def reader() -> Generator[InMemoryMetricReader, None, None]:
+    """Enable the metrics against an in-memory reader.
+
+    Yields:
+        The reader.
+    """
+    reader = InMemoryMetricReader()
+    otel.enable(
+        tracer_provider=TracerProvider(),
+        meter_provider=MeterProvider(metric_readers=[reader]),
+    )
+    try:
+        yield reader
+    finally:
+        otel.disable()
+
+
+def points(reader: InMemoryMetricReader, name: str) -> list:
+    """Collect the data points of one metric.
+
+    Args:
+        reader: The reader to collect from.
+        name: The metric's name.
+
+    Returns:
+        Its data points.
+    """
+    data = reader.get_metrics_data()
+    if data is None:
+        return []
+    return [
+        point
+        for resource in data.resource_metrics
+        for scope in resource.scope_metrics
+        if scope.scope.name == otel.INSTRUMENTATION_NAME
+        for metric in scope.metrics
+        if metric.name == name
+        for point in metric.data.data_points
+    ]
 
 
 async def _noop(self) -> None:
@@ -86,6 +131,16 @@ def test_disabled_trace_points_change_nothing():
         otel.record_failure(ValueError("x"))
         otel.record_outcome("failed")
     assert trace.get_current_span().get_span_context().is_valid is False
+
+
+def test_disabled_metrics_change_nothing():
+    assert otel.enabled is False
+    otel.record_attempt("t", "s", "default", "ok", None, 1.0)
+    with otel.running("t", "default"):
+        pass
+    otel.set_next_due(datetime.datetime.now(datetime.UTC))
+    assert otel._next_due_at is None
+    otel.flush()
 
 
 def test_enable_twice_keeps_the_first_tracer(exporter: InMemorySpanExporter):
@@ -165,3 +220,110 @@ def test_failed_attempt_records_the_error(exporter: InMemorySpanExporter, outcom
     assert event.name == "exception"
     assert event.attributes is not None
     assert event.attributes["exception.type"] == "ConnectionError"
+
+
+def test_each_attempt_is_one_point_under_how_it_ended(reader: InMemoryMetricReader):
+    otel.record_attempt("expense", "submit", "media", "retry", "ConnectionError", 0.5)
+    otel.record_attempt("expense", "submit", None, "ok", None, 2.0)
+    otel.record_attempt("expense", "submit", None, "ok", None, 4000.0)
+    by_outcome = {
+        point.attributes[otel.ATTR_OUTCOME]: point
+        for point in points(reader, otel.METRIC_STEP_DURATION)
+    }
+    retry, ok = by_outcome["retry"], by_outcome["ok"]
+    assert dict(retry.attributes) == {
+        otel.ATTR_TABLE: "expense",
+        otel.ATTR_STEP: "submit",
+        otel.ATTR_LANE: "media",
+        otel.ATTR_OUTCOME: "retry",
+        otel.ATTR_ERROR_TYPE: "ConnectionError",
+    }
+    assert dict(ok.attributes) == {
+        otel.ATTR_TABLE: "expense",
+        otel.ATTR_STEP: "submit",
+        otel.ATTR_OUTCOME: "ok",
+    }
+    assert (retry.count, retry.sum, ok.count, ok.sum) == (1, 0.5, 2, 4002.0)
+    assert tuple(ok.explicit_bounds) == otel._DURATION_BUCKETS
+    assert otel._DURATION_BUCKETS[-1] == 3600
+    # The attempt past an hour lands in the overflow bucket.
+    assert ok.bucket_counts[-1] == 1
+
+
+def test_a_running_step_is_counted_until_it_ends(reader: InMemoryMetricReader):
+    def running() -> dict[tuple, int]:
+        return {
+            tuple(sorted(point.attributes.items())): point.value
+            for point in points(reader, otel.METRIC_RUNNING)
+        }
+
+    media = ((otel.ATTR_LANE, "media"), (otel.ATTR_TABLE, "expense"))
+    unlaned = ((otel.ATTR_TABLE, "expense"),)
+    with otel.running("expense", "media"), otel.running("expense", None):
+        assert running() == {media: 1, unlaned: 1}
+    assert running() == {media: 0, unlaned: 0}
+    with pytest.raises(ValueError, match=r"^boom$"), otel.running("expense", "media"):
+        raise ValueError("boom")  # noqa: EM101
+    assert running() == {media: 0, unlaned: 0}
+
+
+def test_a_step_counted_before_a_disable_is_uncounted_on_the_same_counter(
+    reader: InMemoryMetricReader,
+):
+    counter = otel._running
+    added = []
+    otel._running = type(
+        "Recording", (), {"add": lambda _, n, attributes: added.append(n)}
+    )()
+    try:
+        with otel.running("expense", None):
+            otel.disable()
+    finally:
+        otel._running = counter
+    assert added == [1, -1]
+
+
+def test_next_due_reports_the_seconds_left_clamped_at_zero(
+    reader: InMemoryMetricReader,
+):
+    assert points(reader, otel.METRIC_NEXT_DUE) == []
+    otel.set_next_due(
+        datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=1)
+    )
+    (point,) = points(reader, otel.METRIC_NEXT_DUE)
+    assert 59 < point.value <= 60
+    assert dict(point.attributes or {}) == {}
+    otel.set_next_due(datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=1))
+    (point,) = points(reader, otel.METRIC_NEXT_DUE)
+    assert point.value == pytest.approx(0, abs=0)
+    otel.set_next_due(None)
+    assert points(reader, otel.METRIC_NEXT_DUE) == []
+
+
+def test_disable_forgets_the_next_due_instant(reader: InMemoryMetricReader):
+    otel.set_next_due(datetime.datetime.now(datetime.UTC))
+    otel.disable()
+    assert otel._next_due_at is None
+    assert otel._step_duration is otel._NOOP_INSTRUMENT
+    assert otel._running is otel._NOOP_INSTRUMENT
+
+
+def test_flush_exports_from_both_providers():
+    flushed = []
+
+    class Tracing(TracerProvider):
+        def force_flush(self, timeout_millis: int = 30000) -> bool:
+            flushed.append(("trace", timeout_millis))
+            return True
+
+    class Metering(MeterProvider):
+        def force_flush(self, timeout_millis: float = 10_000) -> bool:
+            flushed.append(("metrics", timeout_millis))
+            return False
+
+    otel.enable(tracer_provider=Tracing(), meter_provider=Metering())
+    try:
+        otel.flush(timeout_millis=250)
+    finally:
+        otel.disable()
+    assert flushed == [("trace", 250), ("metrics", 250)]
