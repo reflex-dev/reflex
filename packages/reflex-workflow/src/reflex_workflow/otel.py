@@ -288,10 +288,11 @@ class _Operation:
             }
         elif self._result is not None:
             attributes = {**attributes, ATTR_RESULT: self._result}
+        # Counted while the span is still current, so exemplars carry it.
         try:
-            self._scope.__exit__(exc_type, exc, tb)
-        finally:
             _operations.add(1, attributes)
+        finally:
+            self._scope.__exit__(exc_type, exc, tb)
 
     def record(self, result: str, attribute: str, value: bool | int) -> None:
         """Record what the call did, on its span and for its count.

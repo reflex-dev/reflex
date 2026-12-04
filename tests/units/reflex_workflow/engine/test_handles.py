@@ -616,6 +616,11 @@ async def test_a_call_its_step_refuses_is_an_error_span_counted_by_error_type(
     assert refused.name == f"deliver {Onboarding.__tablename__}"
     assert refused.status.status_code is StatusCode.ERROR
     assert [event.name for event in refused.events] == ["exception"]
+    # Counted while its span was current, so the count's exemplar names it.
+    (point,) = metric_points(reader, otel.OPERATIONS_METRIC)
+    context = refused.get_span_context()
+    assert context is not None
+    assert [exemplar.span_id for exemplar in point.exemplars] == [context.span_id]
     assert _counted(reader) == {
         ("deliver", "answer", otel.RESULT_ERROR, "TypeError"): 1
     }

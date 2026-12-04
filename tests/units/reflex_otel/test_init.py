@@ -412,3 +412,25 @@ def test_instrument_enables_a_workflow_engine_without_metrics(
     )
     instrumentor.uninstrument()
     assert enabled_with == [tracer_provider]
+
+
+def test_instrument_does_not_retry_a_type_error_raised_inside_enable(
+    instrumentor: ReflexInstrumentor, monkeypatch: pytest.MonkeyPatch
+):
+    """A TypeError from inside enable() propagates instead of dropping the meter provider."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    calls = []
+
+    def enable(tracer_provider=None, meter_provider=None):
+        calls.append(meter_provider)
+        msg = "broken"
+        raise TypeError(msg)
+
+    monkeypatch.setattr(workflow_otel, "enable", enable)
+    meter_provider = MeterProvider()
+    with pytest.raises(TypeError, match="broken"):
+        instrumentor.instrument(
+            tracer_provider=TracerProvider(), meter_provider=meter_provider
+        )
+    instrumentor.uninstrument()
+    assert calls == [meter_provider]
