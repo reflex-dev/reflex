@@ -378,6 +378,18 @@ def test_rows_reports_the_last_count_of_each_table(reader: InMemoryMetricReader)
     assert otel._row_counts == {}
 
 
+def test_forgotten_row_counts_leave_the_gauge(reader: InMemoryMetricReader):
+    otel.set_row_counts("expense", {"due": 3})
+    otel.set_row_counts("invoice", {"due": 1})
+    otel.forget_row_counts("expense")
+    otel.forget_row_counts("never-counted")
+    assert {
+        point.attributes[otel.ATTR_TABLE] for point in points(reader, otel.METRIC_ROWS)
+    } == {"invoice"}
+    otel.forget_row_counts()
+    assert points(reader, otel.METRIC_ROWS) == []
+
+
 def test_a_provider_that_cannot_flush_does_not_stop_the_other(
     caplog: pytest.LogCaptureFixture,
 ):

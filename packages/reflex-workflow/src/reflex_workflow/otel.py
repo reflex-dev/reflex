@@ -477,6 +477,21 @@ def set_row_counts(table: str, counts: dict[str, int]) -> None:
         _row_counts = {**_row_counts, table: counts}
 
 
+def forget_row_counts(table: str | None = None) -> None:
+    """Drop a table's count from the rows gauge, or every table's.
+
+    Args:
+        table: The workflow's table name, or None for all of them.
+    """
+    global _row_counts
+    if table is None:
+        _row_counts = {}
+    elif table in _row_counts:
+        _row_counts = {
+            name: counts for name, counts in _row_counts.items() if name != table
+        }
+
+
 def _observe_rows(options: metrics.CallbackOptions) -> Iterable[metrics.Observation]:
     """Report the last count of each table's runs by state.
 
@@ -512,6 +527,7 @@ __all__ = [
     "enable",
     "enabled",
     "flush",
+    "forget_row_counts",
     "record_attempt",
     "record_failure",
     "record_outcome",

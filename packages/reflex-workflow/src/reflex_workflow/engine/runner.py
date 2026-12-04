@@ -7,6 +7,7 @@ import contextlib
 import datetime
 import enum
 import logging
+import math
 import time
 from collections.abc import (
     AsyncIterator,
@@ -54,6 +55,9 @@ GIVE_BACK = datetime.timedelta(seconds=5)
 # it down rather than woken again by the worker looking.
 DEFAULT_MAX_IDLE = datetime.timedelta(seconds=30)
 SUSPENDING_MAX_IDLE = datetime.timedelta(hours=1)
+
+# The longest a worker spends counting rows for the rows gauge before it sleeps.
+SAMPLE_BUDGET = datetime.timedelta(seconds=5)
 
 
 class Runner:
@@ -123,6 +127,9 @@ class Runner:
         # When the rows gauge was last sampled, on the monotonic clock; None
         # until the first pass samples it.
         self.sampled: float | None = None
+        # Whether a step started or finished since then, which a sample taken
+        # before it no longer shows.
+        self.unsampled = True
 
     async def _claim_from(self, cls: type[Workflow], limit: int) -> int:
         """Claim and start due steps of one workflow table.
@@ -150,10 +157,13 @@ class Runner:
             self.inflight.add(task)
             self.holding[task] = (cls, taken.pk, held)
             task.add_done_callback(self._finished)
+        if claimed:
+            self.unsampled = True
         return len(claimed)
 
     def _finished(self, task: asyncio.Task[str]) -> None:
         self.inflight.discard(task)
+        self.unsampled = True
         # A step that ran to the end has settled its own lease.
         if not task.cancelled():
             self.holding.pop(task, None)
@@ -194,11 +204,13 @@ class Runner:
                     if free <= 0 or self.stopping:
                         break
                     started += await self._claim_from(cls, free)
-            # After the claims, so they are not held up by it, and before the
-            # wait is measured, so the wait is not made stale by it.
-            await self.sample_rows()
             if started:
                 continue
+            # Only on a pass about to sleep, so claiming is never held up by it,
+            # and not on the way out. Before the wait is measured, so the wait
+            # is not made stale by it.
+            if not self.stopping:
+                await self.sample_rows()
             # Asked, and reported, before the pass is counted: a caller holding
             # a request open on that count lets the machine suspend when it
             # returns, and it must not do that until whatever wakes the machine
@@ -207,7 +219,7 @@ class Runner:
             # something woke the loop during the pass: a step that finished
             # meanwhile may have left its next one due, and the wake that says
             # so sends the loop round for another pass instead.
-            seconds = await self.until_something_is_due()
+            seconds = min(await self.until_something_is_due(), self.until_resample())
             if not self.inflight and not wake.is_set():
                 await self.runtime.settled.record()
             # Against the wall clock rather than one timeout of that length: a
@@ -291,22 +303,42 @@ class Runner:
     async def sample_rows(self) -> None:
         """Count each table's runs by state for the rows gauge, when it is due.
 
-        Only while telemetry is on, and at most once per ``max_idle_interval``:
-        the count reads every unfinished run, so a worker passing once per
-        ``poll_interval`` -- full, or held back by a limit -- does not pay it
-        on every pass. Taken in a pass, which queries the database anyway, so
-        an idle database is never woken for it.
+        Only while telemetry is on, and as the worker is about to sleep, so it
+        does not go to sleep on a count from before the steps it just ran. At
+        most once per ``poll_interval`` when a step started or finished since
+        the last count, and otherwise once per ``max_idle_interval``: the count
+        reads every unfinished run, so a worker passing once per
+        ``poll_interval`` -- full, or held back by a limit -- does not pay it on
+        every pass. Taken in a pass, which queries the database anyway, so an
+        idle database is never woken for it.
         """
         if not otel.enabled:
             return
         now = time.monotonic()
-        if (
-            self.sampled is not None
-            and now - self.sampled < self.max_idle_interval.total_seconds()
-        ):
-            return
-        self.sampled = now
-        await sample_rows(self.runtime, self.workflows)
+        if self.sampled is not None:
+            since = now - self.sampled
+            if since < self.max_idle_interval.total_seconds() and not (
+                self.unsampled and since >= self.poll_interval.total_seconds()
+            ):
+                return
+        # Before the count, so a step that ends while it runs is counted next time.
+        self.sampled, self.unsampled = now, False
+        await sample_rows(self.runtime, self.workflows, SAMPLE_BUDGET)
+
+    def until_resample(self) -> float:
+        """Return how long the worker may sleep before the rows gauge is resampled.
+
+        A step that ended too soon after the last count to be counted yet is
+        counted once ``poll_interval`` has passed, rather than after however
+        long the worker would otherwise sleep.
+
+        Returns:
+            Seconds, unbounded when there is nothing to recount.
+        """
+        if not otel.enabled or not self.unsampled or self.sampled is None:
+            return math.inf
+        since = time.monotonic() - self.sampled
+        return max(0.0, self.poll_interval.total_seconds() - since)
 
     def _mine(self) -> dict[type[Workflow], list[list[Any]]]:
         """Return the rows this worker is running, by class.
@@ -381,6 +413,7 @@ class Runner:
             # So the last attempts' spans and points leave before the process
             # does, rather than with the next export interval it will not see.
             otel.set_next_due(None)
+            otel.forget_row_counts()
             await asyncio.to_thread(otel.flush)
 
     async def _give_back(

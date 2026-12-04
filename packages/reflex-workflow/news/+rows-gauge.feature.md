@@ -1,1 +1,1 @@
-With reflex-otel instrumented, workers report `reflex.workflow.rows`: each workflow table's unfinished runs counted by state (due, scheduled, waiting, held, running), at most once per `max_idle_interval`. Finished runs are not counted.
+With reflex-otel instrumented, workers report `reflex.workflow.rows`: each workflow table's unfinished runs counted by state (due, scheduled, waiting, held, running), sampled as a worker goes idle: within `poll_interval` of a step starting or finishing, and otherwise once per `max_idle_interval`. Finished runs are not counted.

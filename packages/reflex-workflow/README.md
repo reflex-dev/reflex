@@ -464,9 +464,11 @@ could not say. A run this worker is itself running is not one it could take.
 `rows` counts each table's unfinished runs by state: `due` (claimable now), `scheduled`
 (waking later), `waiting` (on an event), `held` (an event is pending) and `running`
 (leased). The states overlap. Finished runs are never counted, so the count reads only the
-indexes on the runs still going. It is taken during a pass of the worker, which queries
-the database anyway, at most once per `max_idle_interval`; reading the gauge returns the
-last count.
+indexes on the runs still going. It is taken as the worker is about to sleep, in a pass
+that queries the database anyway: within `poll_interval` of a step starting or finishing,
+and otherwise once per `max_idle_interval`; reading the gauge returns the last count. A
+table that cannot be counted within five seconds drops out of the gauge until it can, and
+a stopped worker reports no counts.
 
 A worker exporting through the batch span processor keeps at most
 `OTEL_BSP_MAX_QUEUE_SIZE` spans (2048 by default) between exports, every

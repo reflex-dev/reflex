@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import datetime
 import logging
 from collections.abc import Iterable
 
@@ -55,19 +57,31 @@ async def count_rows(runtime: Runtime, cls: type[Workflow]) -> dict[str, int]:
     return dict(zip(otel.ROW_STATES, counts, strict=True))
 
 
-async def sample_rows(runtime: Runtime, workflows: Iterable[type[Workflow]]) -> None:
+async def sample_rows(
+    runtime: Runtime,
+    workflows: Iterable[type[Workflow]],
+    budget: datetime.timedelta,
+) -> None:
     """Count each table's runs by state and hand the counts to the rows gauge.
 
-    A table that cannot be counted keeps its last sample, and does not stop the
-    others from being counted.
+    A table that cannot be counted, or is not counted within the budget, drops
+    out of the gauge rather than keep reporting a count that may be long out of
+    date, and does not stop the others from being counted.
 
     Args:
         runtime: The running engine.
         workflows: The tables to count.
+        budget: The longest to spend counting all of them.
     """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + budget.total_seconds()
     for cls in workflows:
+        if loop.time() >= deadline:
+            otel.forget_row_counts(cls.__tablename__)
+            continue
         try:
-            counts = await count_rows(runtime, cls)
+            async with asyncio.timeout_at(deadline):
+                counts = await count_rows(runtime, cls)
         except Exception:
             # The claim says so on every pass already, louder.
             logger.debug(
@@ -75,5 +89,6 @@ async def sample_rows(runtime: Runtime, workflows: Iterable[type[Workflow]]) -> 
                 cls.__qualname__,
                 exc_info=True,
             )
+            otel.forget_row_counts(cls.__tablename__)
             continue
         otel.set_row_counts(cls.__tablename__, counts)

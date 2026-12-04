@@ -11,6 +11,7 @@ import contextlib
 import datetime
 import inspect
 import json
+import math
 import operator
 import os
 import re
@@ -25,6 +26,7 @@ from sqlalchemy import (
     ForeignKey,
     LargeBinary,
     String,
+    delete,
     func,
     insert,
     literal,
@@ -5412,7 +5414,7 @@ async def test_a_worker_samples_the_rows_at_most_once_per_idle_interval(
 ):
     counted: list[list[type[Workflow]]] = []
 
-    async def sample_rows(runtime, workflows) -> None:
+    async def sample_rows(runtime, workflows, budget) -> None:
         await asyncio.sleep(0)
         counted.append(list(workflows))
 
@@ -5432,6 +5434,105 @@ async def test_a_worker_samples_the_rows_at_most_once_per_idle_interval(
     await worker.sample_rows()
     await worker.sample_rows()
     assert counted == [[Counted], [Counted]]
+    # A step started or finished since: counted again once poll_interval has
+    # passed, rather than after the idle interval, and the sleep says so.
+    worker.unsampled = True
+    await worker.sample_rows()
+    assert counted == [[Counted], [Counted]]
+    assert 0 < worker.until_resample() <= 0.1
+    worker.sampled -= 0.1
+    assert worker.until_resample() == 0
+    await worker.sample_rows()
+    assert counted == [[Counted], [Counted], [Counted]]
+    assert worker.until_resample() == math.inf
+
+
+async def test_the_rows_gauge_is_fresh_when_a_worker_sleeps_after_a_burst(
+    session_factory, workflow_metrics: InMemoryMetricReader
+):
+    async with sessions()() as session, session.begin():
+        await session.execute(delete(Counted))
+        await session.execute(
+            insert(Counted),
+            [
+                {
+                    "key": f"burst-{i}",
+                    "next_step": "go",
+                    "wake_at": datetime.datetime.now(datetime.UTC) - MINUTE,
+                    "attempts": 0,
+                    "wf_version": 0,
+                }
+                for i in range(40)
+            ],
+        )
+
+    def gauge() -> dict[str, int]:
+        return {
+            point.attributes[otel.ATTR_ROW_STATE]: point.value
+            for point in metric_points(workflow_metrics, otel.METRIC_ROWS)
+            if point.attributes[otel.ATTR_TABLE] == Counted.__tablename__
+        }
+
+    # Sleeps for a minute once idle: a gauge sampled only once per that would
+    # still read the burst mid-way when the wait below gives up.
+    worker = runner.Runner(
+        runtime.current(),
+        [Counted],
+        max_concurrency=4,
+        poll_interval=datetime.timedelta(milliseconds=100),
+        max_idle_interval=MINUTE,
+    )
+    loop = asyncio.create_task(worker.loop())
+    try:
+        await wait_until(
+            lambda: gauge().get("due") == 0 and gauge().get("running") == 0,
+            timeout=10,
+        )
+    finally:
+        await stop_workers([worker], [loop])
+    assert await backlog.count_rows(runtime.current(), Counted) == dict.fromkeys(
+        otel.ROW_STATES, 0
+    )
+    # A stopped worker reports no count, rather than its last one for good.
+    assert gauge() == {}
+
+
+async def test_a_table_that_cannot_be_counted_drops_out_of_the_rows_gauge(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    # Tables the shared worker does not run, so only this test counts them.
+    failing, stuck, last = Counted, Resting, Lingering
+
+    async def count_rows(runtime, cls) -> dict[str, int]:
+        if cls is failing:
+            msg = "table gone"
+            raise ConnectionError(msg)
+        if cls is stuck:
+            await asyncio.sleep(30)
+        return dict.fromkeys(otel.ROW_STATES, 1)
+
+    def tables() -> set[str]:
+        return {
+            point.attributes[otel.ATTR_TABLE]
+            for point in metric_points(workflow_metrics, otel.METRIC_ROWS)
+        } & {cls.__tablename__ for cls in (failing, stuck, last)}
+
+    for cls in (failing, stuck, last):
+        otel.set_row_counts(cls.__tablename__, dict.fromkeys(otel.ROW_STATES, 7))
+    monkeypatch.setattr(backlog, "count_rows", count_rows)
+    began = time.monotonic()
+    await backlog.sample_rows(
+        runtime.current(), [failing, stuck, last], datetime.timedelta(milliseconds=200)
+    )
+    assert time.monotonic() - began < 2
+    # Not their last counts, for good: the failing one, the one past the budget,
+    # and the one the budget ran out before.
+    assert tables() == set()
+    await backlog.sample_rows(
+        runtime.current(), [last], datetime.timedelta(milliseconds=200)
+    )
+    assert tables() == {last.__tablename__}
+    otel.forget_row_counts(last.__tablename__)
 
 
 async def test_next_due_is_absent_while_the_database_cannot_say(
