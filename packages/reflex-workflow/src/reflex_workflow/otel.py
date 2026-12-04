@@ -192,9 +192,9 @@ def enable(
         context_api, \
         trace, \
         metrics
-    if identifiers is not None:
-        _identifiers = identifiers
     if enabled:
+        if identifiers is not None:
+            _identifiers = identifiers
         return
     from importlib.metadata import PackageNotFoundError, version
 
@@ -219,6 +219,8 @@ def enable(
             INSTRUMENTATION_NAME, package_version or "", meter_provider=meter_provider
         )
     )
+    if identifiers is not None:
+        _identifiers = identifiers
     enabled = True
 
 
@@ -364,8 +366,10 @@ def _add_identifiers(
     with suppress(TypeError):
         attributes[ATTR_RUN] = _run_id(json_pk(pk))
     if parent is not None:
-        attributes[ATTR_PARENT_TABLE] = parent[PARENT_TABLE]
-        attributes[ATTR_PARENT_RUN] = _run_id(parent[PARENT_KEY])
+        attributes |= {
+            ATTR_PARENT_TABLE: parent[PARENT_TABLE],
+            ATTR_PARENT_RUN: _run_id(parent[PARENT_KEY]),
+        }
     if event_key is not None:
         attributes[ATTR_EVENT_KEY] = event_key
 

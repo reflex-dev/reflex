@@ -117,26 +117,31 @@ def _set_workflow_tracing(
     if not enabled:
         workflow_otel.disable()
         return
-    options = {} if identifiers is None else {"identifiers": identifiers}
-    try:
-        # Only the binding is tried, so a TypeError raised inside enable() is
-        # not mistaken for an older signature.
-        inspect.signature(workflow_otel.enable).bind(
-            tracer_provider=tracer_provider, meter_provider=meter_provider, **options
+    full: dict[str, Any] = {
+        "tracer_provider": tracer_provider,
+        "meter_provider": meter_provider,
+    }
+    if identifiers is not None:
+        full["identifiers"] = identifiers
+    # Older reflex-workflow releases take fewer arguments: identifiers came
+    # after metrics. Only the binding is tried, so a TypeError raised inside
+    # enable() is not mistaken for an older signature.
+    candidates = [full, {k: v for k, v in full.items() if k != "identifiers"}]
+    signature = inspect.signature(workflow_otel.enable)
+    arguments: dict[str, Any] = {"tracer_provider": tracer_provider}
+    for candidate in candidates:
+        try:
+            signature.bind(**candidate)
+        except TypeError:
+            continue
+        arguments = candidate
+        break
+    if identifiers and "identifiers" not in arguments:
+        logger.warning(
+            "workflow_identifiers needs a newer reflex-workflow; "
+            "workflow spans carry no identifiers."
         )
-    except TypeError:
-        # A reflex-workflow from before its metrics or identifiers takes
-        # neither argument.
-        if identifiers:
-            logger.warning(
-                "workflow_identifiers needs a newer reflex-workflow; "
-                "workflow spans carry no identifiers."
-            )
-        workflow_otel.enable(tracer_provider=tracer_provider)
-    else:
-        workflow_otel.enable(
-            tracer_provider=tracer_provider, meter_provider=meter_provider, **options
-        )
+    workflow_otel.enable(**arguments)
 
 
 def _redact_token(span: Span, scope: Any) -> None:

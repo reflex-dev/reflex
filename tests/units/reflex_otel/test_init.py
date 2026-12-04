@@ -471,6 +471,41 @@ def test_identifiers_asked_of_a_workflow_release_without_them_warn(
     assert caplog.messages == ([warning] if warned else [])
 
 
+def test_identifiers_asked_of_a_workflow_release_with_metrics_keep_its_meter(
+    instrumentor: ReflexInstrumentor,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """A reflex-workflow with metrics but no identifiers still gets its meter provider."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    monkeypatch.delenv("OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS", raising=False)
+    calls: list[dict] = []
+
+    def enable(*, tracer_provider=None, meter_provider=None):
+        calls.append({
+            "tracer_provider": tracer_provider,
+            "meter_provider": meter_provider,
+        })
+
+    monkeypatch.setattr(workflow_otel, "enable", enable)
+    tracer_provider, meter_provider = TracerProvider(), MeterProvider()
+    with caplog.at_level("WARNING", logger="reflex_otel"):
+        instrumentor.instrument(
+            tracer_provider=tracer_provider,
+            meter_provider=meter_provider,
+            workflow_identifiers=True,
+        )
+    assert calls == [
+        {"tracer_provider": tracer_provider, "meter_provider": meter_provider}
+    ]
+    assert caplog.messages == [
+        (
+            "workflow_identifiers needs a newer reflex-workflow; "
+            "workflow spans carry no identifiers."
+        )
+    ]
+
+
 def test_instrument_counts_workflow_operations_on_its_meter_provider(
     instrumentor: ReflexInstrumentor,
 ):

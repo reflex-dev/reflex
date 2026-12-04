@@ -221,10 +221,10 @@ def test_stamp_event_writes_the_key_only_with_identifiers_on(
 
 
 @pytest.mark.parametrize(
-    ("target", "parent"),
+    ("target", "parent", "expected"),
     [
-        ("reflex_workflow.engine.rows.json_pk", None),
-        (None, {"table": "batch"}),
+        ("reflex_workflow.engine.rows.json_pk", None, {}),
+        (None, {"table": "batch"}, {otel.ATTR_RUN: "[42]"}),
     ],
     ids=["key-encoder-raises", "parent-without-a-key"],
 )
@@ -234,6 +234,7 @@ def test_identifiers_that_cannot_be_read_never_fail_the_attempt(
     caplog: pytest.LogCaptureFixture,
     target: str | None,
     parent: dict[str, Any] | None,
+    expected: dict[str, Any],
 ):
     if target is not None:
 
@@ -248,7 +249,7 @@ def test_identifiers_that_cannot_be_read_never_fail_the_attempt(
     assert ran
     (span,) = identifying.get_finished_spans()
     assert span.attributes is not None
-    assert BASE_ATTRIBUTES.items() <= span.attributes.items()
+    assert span.attributes == {**BASE_ATTRIBUTES, **expected}
     assert caplog.messages == ["reflex_workflow could not record _add_identifiers"]
 
 
@@ -264,6 +265,18 @@ def test_enable_without_identifiers_keeps_them(identifying: InMemorySpanExporter
     otel.enable()
     assert otel._identifiers is True
     otel.enable(identifiers=False)
+    assert otel._identifiers is False
+
+
+def test_enable_that_cannot_import_leaves_identifiers_off(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setitem(
+        sys.modules, "opentelemetry.trace.propagation.tracecontext", None
+    )
+    with pytest.raises(ImportError):
+        otel.enable(identifiers=True)
+    assert otel.enabled is False
     assert otel._identifiers is False
 
 
