@@ -21,7 +21,7 @@ Before you deploy:
 
 After you deploy:
 
-- Tabs that were open during the upgrade get a new client token and lose their state once.
+- Tabs that were open during the upgrade get a new client token and lose their state. Reload them: until then they have no session cookie, and anything done in them is lost at the next reload.
 - Server code that changes the state of another client, such as a broadcast or a webhook that calls `app.modify_state`, or that enqueues an event for it, raises `SessionAuthorizationError`. Pass `session_token=SessionToken.SYSTEM` from code you trust; never for a token a request supplies:
 
 ```python
@@ -39,6 +39,7 @@ async with app.modify_state(
 Lifespan tasks already run with `SessionToken.SYSTEM`, so they need no change.
 
 - A client that is not a browser creates a session with a JSON `POST` to `/_reflex/session` and sends the cookie it receives on later requests. A custom Socket.IO client sends the client token as `auth={"token": client_token}` together with that cookie ([#8089](https://github.com/reflex-dev/reflex/pull/8089)). The backend no longer reads `?token=` from the socket URL, where proxies and access logs recorded it: a client that only sends it there gets a new token and fresh state on every connect.
+- The browser keeps the client token in `sessionStorage` under `reflex:<websocket URL>:token`, such as `reflex:ws://localhost:8000/_event:token`, instead of `token`. Custom JavaScript and end-to-end tests that read `sessionStorage.token` get `null`, without an error. Call `getToken()` from `utils/state.js` instead, which `rx.call_script` code can call too.
 
 `REFLEX_SESSION_TOKEN_MODE=warn` keeps a deployment running while you fix the code that fails under `enforce`, and logs each call site; `off` disables the checks. Both turn the protection off, so return to the default `enforce` as soon as you can. The [browser sessions guide](/docs/api-routes/sessions/) covers key rotation, session lifetimes and troubleshooting.
 
@@ -163,7 +164,7 @@ class ProfileState(rx.State):
         return self.display_name.upper()  # Fails to compile: None has no upper().
 ```
 
-Give the initial value the getter's type, such as `initial_value=""` or `initial_value="Loading..."`, or handle `None` in the reading getter. This holds for async computed vars too. See [Initial Values](/docs/vars/computed-vars/#initial-values).
+Give the initial value the getter's type, such as `initial_value=""` or `initial_value="Loading..."`, or handle `None` in the reading getter. The reading getter must also work on that value: with `initial_value=[]`, a getter that returns `self.posts[0]` fails the compile with `IndexError`. This holds for async computed vars too. See [Initial Values](/docs/vars/computed-vars/#initial-values).
 
 ## Backend vars in the UI
 
@@ -212,11 +213,12 @@ pip install -U "reflex==0.12.0" "reflex-enterprise==0.9.14"
 
 ## Other changes
 
-- The upload endpoint, `/_upload`, is served by `rx.plugins.UploadPlugin` ([#8090](https://github.com/reflex-dev/reflex/pull/8090)). An app that uses `rx.upload` serves it as before. An app that only sends `rx.upload_files` from a component of its own adds the plugin to `plugins`; one that adds it to `disable_plugins` never serves the endpoint, and `rx.upload` and `rx.get_upload_url` raise `ConfigError`.
+- The upload endpoint, `/_upload`, is served by `rx.plugins.UploadPlugin` ([#8090](https://github.com/reflex-dev/reflex/pull/8090)). An app that uses `rx.upload` serves it as before. Once an app stops using `rx.upload`, the next compile stops serving `/_upload`, which 0.11 kept serving, so an upload sent there gets 404. An app that only sends `rx.upload_files` from a component of its own, or whose only `rx.upload` is in `extra_app_wraps`, adds the plugin to `plugins`; one that adds it to `disable_plugins` never serves the endpoint, and `rx.upload` and `rx.get_upload_url` raise `ConfigError`.
 - A callable passed to an event trigger gets the trigger's arguments only through its positional parameters ([#7961](https://github.com/reflex-dev/reflex/pull/7961)). `lambda *args: ...` gets all of them, `lambda key, **kwargs: ...` no longer raises `TypeError`, and a keyword-only parameter without a default fails when the page is built, with an error that says how to fix it.
 - An event handler argument annotated `set[...]`, `frozenset[...]` or `tuple[...]` arrives as that type instead of a `list` ([#7890](https://github.com/reflex-dev/reflex/pull/7890)), and `rx.match` compares set cases by their elements.
 - Scripts passed to `rx.call_script` and `rx.call_function`, and their callbacks, see every export of `utils/state.js`, such as `ReflexEvent`, `refs`, `queueEvents` and `getBackendURL`, plus `addEvents`, `socket`, `navigate`, `params`, `token` and the globals ([#7870](https://github.com/reflex-dev/reflex/pull/7870)). On 0.11 they also saw the module's imports and internal names, which now throw `ReferenceError`: among them `env` (as in `getBackendURL(env.EVENT)`), `Cookies`, `io`, `uploadFiles`, `eventLoop`, `event_queue` and React hooks such as `useEffect`. `event` now names the browser's `window.event`, which is usually `undefined` while a script runs, instead of the Reflex event being applied, so a script can no longer read the Reflex event through it. Read such values from `window`, or pass them into the script from Python.
 - Reflex applies its CORS middleware once, as an outer layer over the whole app, instead of also adding it to the Starlette or FastAPI app passed as `api_transformer` ([#8060](https://github.com/reflex-dev/reflex/pull/8060)). Routes the transformer adds are still covered, and a response no longer repeats `Origin` in `Vary`. CORS middleware the transformer adds itself keeps running in addition.
 - `rx.data_table` takes its colors from the app's theme, so it turns dark with `appearance="dark"` ([#8098](https://github.com/reflex-dev/reflex/pull/8098)). `style`, a string `class_name` and sizing props such as `height` now apply to a div around the table, and a stylesheet rule for a Grid.js class such as `td.gridjs-td` needs one more class to override the theme. See [Styling](/docs/library/tables-and-data-grids/data-table/#styling).
+- `reflex db makemigrations` no longer fails with a `CompileError` when an added column defaults to an Enum member or a JSON value ([#7958](https://github.com/reflex-dev/reflex/pull/7958)). The fix is in `alembic/env.py`, which `reflex db init` writes once, so an app initialized before 0.12 keeps its old copy and still fails. Move `alembic/env.py` aside and run `reflex db init`, which writes the current template and keeps existing revisions, then copy back any changes you made to the old file.
 - Type checkers see a call that gives an event handler all of its arguments, such as `State.increment(1)`, as `EventSpec`, the type it has at runtime, instead of `EventCallback[()]` ([#7992](https://github.com/reflex-dev/reflex/pull/7992)). Annotate such calls as `EventSpec`.
 - A page added without `image=` no longer gets an `og:image` meta tag pointing at the relative `favicon.ico` ([#8006](https://github.com/reflex-dev/reflex/pull/8006)). Pass an absolute URL as `image=` to set a page's preview image. `constants.DefaultPage.IMAGE` is now empty, and `constants.Page404.IMAGE` is removed.
