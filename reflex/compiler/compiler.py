@@ -6,7 +6,7 @@ import collections
 import dataclasses
 import json
 import logging
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from inspect import getattr_static, getmodule
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -545,7 +545,9 @@ _MEMO_BASE_IMPORTS: dict[str, list[ImportVar]] = {
 
 def _compile_memo_components(
     memos: Iterable[MemoDefinition] = (),
-) -> tuple[list[tuple[str, str]], dict[str, list[ImportVar]]]:
+) -> tuple[
+    list[tuple[str, str]], dict[str, list[ImportVar]], dict[int, ParsedImportDict]
+]:
     """Compile memos grouped by their source module's mirrored output path.
 
     Memos that captured a source module land in a single combined file at
@@ -558,11 +560,13 @@ def _compile_memo_components(
         memos: The memos to compile.
 
     Returns:
-        A list of ``(path, code)`` pairs to write and the aggregated imports
-        across all memo modules.
+        A list of ``(path, code)`` pairs to write, the aggregated imports
+        across all memo modules, and the imports of each compiled memo body
+        by the ``id`` of its memo.
     """
     output_files: list[tuple[str, str]] = []
     aggregate_imports: dict[str, list[ImportVar]] = {}
+    body_imports: dict[int, ParsedImportDict] = {}
     unmirrored_files: list[tuple[str, str]] = []
     unmirrored_base_dir = utils.get_memo_components_dir()
     groups: collections.defaultdict[tuple[str, ...], _MemoGroup] = (
@@ -600,6 +604,9 @@ def _compile_memo_components(
                 )
             else:
                 groups[segments].add_function(memo_render, memo_imports)
+        else:
+            continue
+        body_imports[id(memo)] = memo_imports
 
     if groups:
         _extend_imports_in_place(aggregate_imports, _MEMO_BASE_IMPORTS)
@@ -639,7 +646,7 @@ def _compile_memo_components(
         output_files.append((module_path, code))
         _extend_imports_in_place(aggregate_imports, group.imports)
 
-    return [*unmirrored_files, *output_files], aggregate_imports
+    return [*unmirrored_files, *output_files], aggregate_imports, body_imports
 
 
 def _compile_single_memo_component(
@@ -863,7 +870,8 @@ def compile_memo_components(
         A list of ``(path, code)`` pairs (one per memo module) alongside the
         aggregated imports across all memo modules.
     """
-    return _compile_memo_components(memos)
+    files, imports, _ = _compile_memo_components(memos)
+    return files, imports
 
 
 def purge_web_pages_dir():
@@ -1316,6 +1324,124 @@ def _read_stateful_pages_marker() -> list[str] | None:
         raise
 
 
+# What utils/transport.js exports. utils/state.js re-exports all of it, and
+# component packages written before the transport had a module of its own
+# still import these names from there.
+_TRANSPORT_EXPORTS = frozenset({
+    "applyDelta",
+    "applyEvent",
+    "applyRestEvent",
+    "connect",
+    "evalReactComponent",
+    "getBackendURL",
+    "getToken",
+    "hydrateClientStorage",
+    "isBackendDisabled",
+    "isStateful",
+    "processEvent",
+    "queueEventIfSocketExists",
+    "queueEvents",
+    "useEventLoop",
+    "waitForSession",
+    "warmUpTransport",
+})
+
+
+def _memo_library_and_symbol(memo: MemoDefinition) -> tuple[str, str]:
+    """Get the library and symbol modules import a memo by.
+
+    Args:
+        memo: The memo.
+
+    Returns:
+        The library and the symbol.
+    """
+    name = (
+        memo.export_name
+        if isinstance(memo, MemoComponentDefinition)
+        else memo.python_name
+    )
+    return memo_paths.library_and_symbol(memo.source_module, name)
+
+
+def _backend_imports(
+    compile_ctx: CompileContext,
+    app_root_imports: ParsedImportDict,
+    document_imports: ParsedImportDict,
+    memos: Iterable[MemoDefinition],
+    body_imports: Mapping[int, ParsedImportDict],
+    hydrate_fallback: MemoDefinition | None = None,
+) -> list[str]:
+    """List the compiled modules that import the backend transport.
+
+    Memos register for the whole process, so only those the pages, the app
+    root, the document head and the hydrate fallback import, directly or
+    through another memo, are checked. A transport name imported through the
+    re-exports of utils/state.js counts as well.
+
+    Args:
+        compile_ctx: The compile context holding the compiled pages.
+        app_root_imports: The imports of the app root.
+        document_imports: The imports of the document head components.
+        memos: Every memo the compile emits.
+        body_imports: The imports of each compiled memo body, styled as
+            emitted, by the ``id`` of its memo.
+        hydrate_fallback: The memo the app root re-exports as its hydrate
+            fallback, which no import names.
+
+    Returns:
+        One line per module, naming it and what it imports from the transport.
+    """
+    transport = f"$/{constants.Dirs.TRANSPORT_PATH}"
+    state = f"$/{constants.Dirs.STATE_PATH}"
+    modules = [
+        (
+            f"page {route!r}",
+            page_ctx.frontend_imports or page_ctx.merged_imports(collapse=True),
+        )
+        for route, page_ctx in compile_ctx.compiled_pages.items()
+    ]
+    modules.extend((
+        ("the app root", app_root_imports),
+        ("the document head", document_imports),
+    ))
+    unreached = {id(memo): memo for memo in memos}
+    if hydrate_fallback is not None:
+        unreached.pop(id(hydrate_fallback), None)
+        modules.append((
+            "the hydrate fallback",
+            body_imports.get(id(hydrate_fallback), {}),
+        ))
+    checked = 0
+    while checked < len(modules):
+        imported = {
+            (library, var.tag)
+            for _, imports in modules[checked:]
+            for library, fields in imports.items()
+            for var in fields
+        }
+        checked = len(modules)
+        for key, memo in list(unreached.items()):
+            if (memo_import := _memo_library_and_symbol(memo)) in imported:
+                del unreached[key]
+                modules.append((
+                    f"memo {memo_import[1]!r}",
+                    body_imports.get(key, {}),
+                ))
+    lines = []
+    for module, imports in modules:
+        names = {
+            tag
+            for var in imports.get(state, ())
+            if (tag := var.tag) and tag in _TRANSPORT_EXPORTS
+        }
+        if transport not in imports and not names:
+            continue
+        names.update(tag for var in imports.get(transport, ()) if (tag := var.tag))
+        lines.append(f"{module}: {', '.join(sorted(names))}")
+    return lines
+
+
 def compile_app(
     app: App,
     *,
@@ -1504,10 +1630,12 @@ def compile_app(
 
     app_wrappers = _resolve_app_wrap_components(app, compile_ctx.app_wrap_components)
     app_root = _memoize_stateful_app_wraps(app._app_root(app_wrappers), compile_ctx)
-    all_imports = utils.merge_imports(all_imports, app_root._get_all_imports())
+    app_root_imports = app_root._get_all_imports()
+    all_imports = utils.merge_imports(all_imports, app_root_imports)
 
     hydrate_fallback = app._resolve_hydrate_fallback()
     hydrate_fallback_export = None
+    hydrate_fallback_definition = None
     if hydrate_fallback is not None:
         hydrate_fallback._add_style_recursive(app.style)
         # Compile the fallback through the memo pipeline so it lands in its own
@@ -1527,14 +1655,38 @@ def compile_app(
         else memo
         for memo in tuple(MEMOS.values())
     ]
-    memo_component_files, memo_components_imports = compile_memo_components(
-        (
-            *memos,
-            *compile_ctx.auto_memo_components.values(),
-        ),
+    compiled_memos = (*memos, *compile_ctx.auto_memo_components.values())
+    memo_component_files, memo_components_imports, memo_body_imports = (
+        _compile_memo_components(compiled_memos)
     )
     compile_results.extend(memo_component_files)
     all_imports = utils.merge_imports(all_imports, memo_components_imports)
+
+    # Without state nothing connects, so code that needs the backend would
+    # fail in the browser; utils/transport.js is where all of it lives.
+    if app._state is None and (
+        backend_imports := _backend_imports(
+            compile_ctx,
+            app_root_imports,
+            utils.merge_imports(
+                *(component._get_all_imports() for component in app.head_components)
+            ),
+            compiled_memos,
+            memo_body_imports,
+            hydrate_fallback_definition,
+        )
+    ):
+        progress.stop()
+        msg = (
+            "These modules use the backend, which an app with state disabled "
+            "(`rx.App(enable_state=False)`) does not have:\n  "
+            + "\n  ".join(backend_imports)
+            + f"\nThey import these names from $/{constants.Dirs.TRANSPORT_PATH}, "
+            f"directly or through $/{constants.Dirs.STATE_PATH}, for example with "
+            "`rx.get_upload_url`. Remove `enable_state=False` or the components "
+            "and vars that use the backend."
+        )
+        raise ReflexRuntimeError(msg)
     progress.advance(task)
 
     compile_results.append(

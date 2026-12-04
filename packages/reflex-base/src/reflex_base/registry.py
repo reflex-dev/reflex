@@ -35,6 +35,7 @@ def _default_bundled_libraries() -> list[str]:
         f"$/{constants.Dirs.CONTEXTS_PATH}",
         f"$/{constants.Dirs.UTILS}/context-registry",
         f"$/{constants.Dirs.STATE_PATH}",
+        f"$/{constants.Dirs.TRANSPORT_PATH}",
     ]
 
 

@@ -1,15 +1,17 @@
 import fs from "node:fs";
+import path from "node:path";
 import { SourceTextModule, SyntheticModule } from "node:vm";
 
-// Dependency-free frontend modules state.js imports, evaluated for real.
-const REAL_MODULES = {
-  "$/utils/event_results": new URL(
-    "../../../packages/reflex-frontend/src/utils/event_results.js",
-    import.meta.url,
-  ),
-};
+// Like the other runtime scripts, this one is handed state.js; the modules it
+// re-exports are next to it.
+const readUtil = (name) =>
+  fs.readFileSync(path.join(path.dirname(process.argv[2]), name), "utf8");
+const runtimeSource = readUtil("runtime.js");
+const transportSource = readUtil("transport.js");
+// Dependency-free, so evaluated for real rather than stubbed.
+const eventResultsSource = readUtil("event_results.js");
 
-/** Evaluate the complete frontend module with isolated dependency stubs. */
+/** Evaluate the complete frontend modules with isolated dependency stubs. */
 export async function createQueueRuntime(
   source,
   {
@@ -88,23 +90,24 @@ export async function createQueueRuntime(
     },
     ...dependencyOverrides,
   };
-  // Let Node parse the unchanged module; only expose private state to tests.
-  const module = new SourceTextModule(
-    `import { window, document, localStorage, sessionStorage } from "test:browser";
-${source}
+  // Let Node parse the unchanged modules; only expose private state to tests.
+  const globals =
+    'import { window, document, localStorage, sessionStorage } from "test:browser";';
+  const module = new SourceTextModule(source);
+  const transport = new SourceTextModule(
+    `${globals}
+${transportSource}
 export { event_queue };
 `,
   );
-  const linked = new Map();
+  // state.js re-exports runtime.js and transport.js.
+  const linked = new Map([
+    ["$/utils/state", module],
+    ["$/utils/runtime", new SourceTextModule(`${globals}\n${runtimeSource}`)],
+    ["$/utils/transport", transport],
+    ["$/utils/event_results", new SourceTextModule(eventResultsSource)],
+  ]);
   await module.link((specifier) => {
-    // state.js imports itself to hand its exports to server-provided scripts.
-    if (specifier === "$/utils/state") return module;
-    if (!linked.has(specifier) && specifier in REAL_MODULES) {
-      linked.set(
-        specifier,
-        new SourceTextModule(fs.readFileSync(REAL_MODULES[specifier], "utf8")),
-      );
-    }
     if (!linked.has(specifier)) {
       const exports = dependencies[specifier];
       if (!exports)
