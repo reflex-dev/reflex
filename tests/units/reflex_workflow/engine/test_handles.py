@@ -566,7 +566,7 @@ async def test_a_call_its_step_refuses_is_an_error_span_and_counts_nothing(
 ):
     exporter, reader = telemetry
     with pytest.raises(TypeError):
-        await Onboarding.by(Onboarding.id == -1).deliver(Onboarding.answer())
+        await Onboarding.by(Onboarding.id == -1).deliver(Onboarding.answer())  # pyright: ignore[reportCallIssue]
     (refused,) = _operation_spans(exporter)
     assert refused.name == "reflex.workflow.deliver"
     assert refused.status.status_code is StatusCode.ERROR
