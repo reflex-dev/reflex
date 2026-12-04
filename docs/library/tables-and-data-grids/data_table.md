@@ -115,6 +115,24 @@ rx.data_table(
 
 Search is case-insensitive and matches partial strings. When combined with pagination, search results are automatically paginated.
 
+## Styling
+
+The table takes its colors from the app's theme, so it follows light and dark mode.
+
+A string `class_name` and `style` apply to a div around the table. Sizing props such as `height` size that div, and the table scrolls inside it. A dict `class_name` is passed to Grid.js's own [`className`](https://gridjs.io/docs/config/className) option, which sets classes on the table's parts.
+
+To change a part of the table, target its Grid.js class in `style`. An entry replaces all of the theme's colors for that selector:
+
+```python
+rx.data_table(
+    data=nba_data,
+    height="300px",
+    style={"& td.gridjs-td": {"background_color": "var(--accent-2)"}},
+)
+```
+
+The theme's rules use one class plus the part's class, so a rule in your own stylesheet needs one more class to override them. With `class_name="my-table"`, `.my-table .gridjs-table td.gridjs-td` changes the cell colors, but `.my-table td.gridjs-td` does not.
+
 ## Complete Example with State
 
 The example below builds a data table from rows and columns stored in state. Any event handler that updates `TableState.data` re-renders the table.
