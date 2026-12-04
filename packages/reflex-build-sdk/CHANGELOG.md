@@ -2,6 +2,13 @@
 
 <!-- towncrier release notes start -->
 
+## v0.1.5 (2026-12-04)
+
+### Features
+
+- `connections.connect_link` takes optional `scopes`, the OAuth scopes a feature needs (e.g. `["crm.objects.deals.write"]`), to connect at the narrowest permission level covering them instead of the provider's default. ([#8107](https://github.com/reflex-dev/reflex/issues/8107))
+
+
 ## v0.1.4 (2026-12-02)
 
 ### Features
