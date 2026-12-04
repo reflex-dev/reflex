@@ -213,7 +213,9 @@ def flush(timeout_millis: int = 5000) -> None:
     waiting for them at the deadline: not every exporter honours the timeout it
     is handed (the SDK's batch span processor does not), and one stuck on a
     collector that is not answering must hold up neither a stopping worker nor
-    the other provider. Blocks until then, so call it off the event loop.
+    the other provider. A thread abandoned that way stays inside the exporter,
+    where the SDK's own ``shutdown()`` at exit may wait on it in turn. Blocks
+    until the deadline, so call it off the event loop.
 
     Args:
         timeout_millis: The longest to wait for both providers, which flush
@@ -536,10 +538,6 @@ class Attempt:
         self.error_type: str | None = None
 
 
-# Handed out while instrumentation is off: what is written to it is never read.
-_UNMEASURED = Attempt()
-
-
 @contextmanager
 def _measuring(
     duration: metrics.Histogram,
@@ -613,7 +611,7 @@ def measuring(
         A context manager yielding the attempt to fill in.
     """
     if not enabled:
-        return nullcontext(_UNMEASURED)
+        return nullcontext(Attempt())
     return _measuring(_step_duration, _step_active, table, step, lane)
 
 
@@ -628,7 +626,9 @@ def set_next_due(worker: object, away: datetime.timedelta | None) -> None:
     global _next_due_at
     if away is None:
         if worker in _next_due_at:
-            _next_due_at = {w: at for w, at in _next_due_at.items() if w is not worker}
+            remaining = dict(_next_due_at)
+            del remaining[worker]
+            _next_due_at = remaining
     elif enabled:
         _next_due_at = {
             **_next_due_at,

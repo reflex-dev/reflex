@@ -145,7 +145,9 @@ def test_disabled_metrics_change_nothing():
     assert otel.enabled is False
     with otel.measuring("t", "s", "default") as attempt:
         attempt.outcome = "ok"
-    assert attempt is otel._UNMEASURED
+    with otel.measuring("t", "s", "default") as other:
+        assert other is not attempt
+        assert other.outcome is None
     otel.set_next_due(object(), datetime.timedelta())
     assert otel._next_due_at == {}
     otel.flush()
@@ -360,6 +362,18 @@ def test_an_attempt_measured_before_a_disable_ends_on_the_same_instruments(
     ]
 
 
+@pytest.fixture
+def frozen_clock() -> Generator[None]:
+    """Stop the monotonic clock ``otel`` reads, so the gauge reads exact.
+
+    Yields:
+        Nothing.
+    """
+    with mock.patch.object(otel, "time", SimpleNamespace(monotonic=lambda: 100.0)):
+        yield
+
+
+@pytest.mark.usefixtures("frozen_clock")
 def test_next_due_reports_the_seconds_left_clamped_at_zero(
     reader: InMemoryMetricReader,
 ):
@@ -367,7 +381,7 @@ def test_next_due_reports_the_seconds_left_clamped_at_zero(
     assert points(reader, otel.METRIC_NEXT_DUE) == []
     otel.set_next_due(worker, datetime.timedelta(minutes=1))
     (point,) = points(reader, otel.METRIC_NEXT_DUE)
-    assert 59 < point.value <= 60
+    assert point.value == 60
     assert dict(point.attributes or {}) == {}
     otel.set_next_due(worker, -datetime.timedelta(hours=1))
     (point,) = points(reader, otel.METRIC_NEXT_DUE)
@@ -376,6 +390,7 @@ def test_next_due_reports_the_seconds_left_clamped_at_zero(
     assert points(reader, otel.METRIC_NEXT_DUE) == []
 
 
+@pytest.mark.usefixtures("frozen_clock")
 def test_next_due_is_the_soonest_of_the_workers_and_each_clears_only_its_own(
     reader: InMemoryMetricReader,
 ):
@@ -383,13 +398,13 @@ def test_next_due_is_the_soonest_of_the_workers_and_each_clears_only_its_own(
     otel.set_next_due(later, datetime.timedelta(minutes=10))
     otel.set_next_due(soon, datetime.timedelta(minutes=1))
     (point,) = points(reader, otel.METRIC_NEXT_DUE)
-    assert 59 < point.value <= 60
+    assert point.value == 60
     otel.set_next_due(soon, None)
     (point,) = points(reader, otel.METRIC_NEXT_DUE)
-    assert 599 < point.value <= 600
+    assert point.value == 600
     otel.set_next_due(soon, None)
     (point,) = points(reader, otel.METRIC_NEXT_DUE)
-    assert 599 < point.value <= 600
+    assert point.value == 600
 
 
 def test_disable_forgets_the_next_due_instants(reader: InMemoryMetricReader):
