@@ -15,7 +15,7 @@ Before you deploy:
 
 - Set `REFLEX_SECRET_KEY` on every backend worker and replica, to a random value of at least 32 bytes. Without it, each `reflex run` signs cookies with a temporary key, so every restart resets the state of all tabs, and replicas reject each other's sessions. Generate one with `python -c "import secrets; print(secrets.token_hex(32))"`. A key shorter than 32 bytes fails at startup.
 - Route `/_reflex/session` to the backend in your reverse proxy, as you route `/_event` and `/_upload`. Without it, the browser never stores the cookie, and each reload starts with fresh state.
-- Serve the app over HTTPS. Browsers store the session cookie only over HTTPS or on `localhost`, so a production app reached over plain HTTP on another host, such as an intranet tool, a docker-compose stack on a LAN or a test VM, starts with fresh state on every reload, and every `rx.upload` returns 403. Neither the server log nor the browser console says that the cookie was refused. In development, an app opened from another machine by its LAN address has the same problem unless `api_url` is set to that address.
+- Serve a production app over HTTPS. Its session cookie is marked `Secure`, so a production app reached over plain HTTP on another host, such as an intranet tool, a docker-compose stack on a LAN or a test VM, starts with fresh state on every reload, and every `rx.upload` returns 403. Neither the server log nor the browser console says that the cookie was refused. In development, `reflex run` sends a plain `SameSite=Lax` cookie when `api_url` is an HTTP address of another host, so an app opened from another machine by its LAN address works once `api_url` is set to that address.
 - Give each app on a host its own `app_name`. Cookies ignore ports, so two copies of one app on one host, such as staging and production or two development checkouts, share a session cookie and reset each other's state on every reload. Two different apps are not affected.
 - Raise `session_token_max_age` in `rx.Config` for tabs that stay open for more than a week, such as kiosks and wall dashboards. A session ends at that age, seven days after it was first issued by default, however often the tab renews its cookie, and the open tab then loses its state without a notice.
 
@@ -49,6 +49,8 @@ Creating an `rx.App` no longer reloads `rxconfig.py` or re-reads the environment
 Load the file from `rxconfig.py` instead, with `python-dotenv` installed, and remove the `load_dotenv()` call from the app module:
 
 ```python
+import reflex as rx
+
 config = rx.Config(
     app_name="my_app",
     env_file=".env",
