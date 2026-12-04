@@ -11,6 +11,8 @@ from reflex_base.utils import types
 from reflex_base.utils.imports import ImportDict
 from reflex_base.utils.serializers import serialize
 from reflex_base.vars.base import LiteralVar, Var, is_computed_var
+from reflex_base.vars.number import ternary_operation
+from reflex_base.vars.sequence import ArrayVar
 
 
 class Gridjs(NoSSRComponent):
@@ -171,10 +173,22 @@ class DataTable(Gridjs):
             raise ValueError(msg)
 
         # Create the component.
-        return super().create(
+        component = super().create(
             *children,
             **props,
         )
+        if isinstance(component.columns, ArrayVar):
+            # Grid.js turns a string column into an id like "route" for
+            # "Route" and reads rows by that id, so dict rows keyed by the
+            # column name show blank cells. Give string columns their name as id.
+            component.columns = component.columns.map(
+                lambda col: ternary_operation(
+                    col.js_type() == "string",
+                    LiteralVar.create({"id": col, "name": col}),
+                    col,
+                )
+            )
+        return component
 
     def add_imports(self) -> ImportDict:
         """Add the imports for the datatable component.
