@@ -315,3 +315,58 @@ test("a list of tokens the state sends back as copies answers its reports", () =
   renderTokens(["Bye"]);
   expect(shown()).toBe(JSON.stringify(["Bye"]));
 });
+
+/**
+ * A part bound to an object, as the image cropper is to its crop: a press
+ * moves the crop right.
+ *
+ * @param {{ value: { x: number, y: number }, onValueChange: (value: { x: number, y: number }) => void }} props
+ *   The value the part is given, and the callback that reports a change.
+ * @returns {import("react").ReactElement} A button.
+ */
+function Crop({ value, onValueChange }) {
+  return createElement(
+    "button",
+    { onClick: () => onValueChange({ ...value, x: value.x + 10 }) },
+    JSON.stringify(value),
+  );
+}
+
+/**
+ * Render the object part as the state gives it a value.
+ *
+ * @param {{ x: number, y: number }} state The value of the state, a new copy
+ *   each time.
+ */
+function renderCrop(state) {
+  act(() =>
+    root.render(
+      createElement(ReflexUIScoped, {
+        rxAs: Crop,
+        rxValue: "value",
+        rxChange: "onValueChange",
+        value: structuredClone(state),
+        onValueChange: (/** @type {{ x: number }} */ value) =>
+          reported.push([value.x, {}]),
+      }),
+    ),
+  );
+}
+
+test("an object the state sends back as a copy answers its report, and leaves the newer one", () => {
+  renderCrop({ x: 0, y: 5 });
+  press();
+  press();
+  expect(shown()).toBe(JSON.stringify({ x: 20, y: 5 }));
+  // The echo of the first move is a copy: the second move stays shown.
+  renderCrop({ x: 10, y: 5 });
+  expect(shown()).toBe(JSON.stringify({ x: 20, y: 5 }));
+  renderCrop({ x: 20, y: 5 });
+  expect(shown()).toBe(JSON.stringify({ x: 20, y: 5 }));
+  renderCrop({ x: 0, y: 0 });
+  expect(shown()).toBe(JSON.stringify({ x: 0, y: 0 }));
+  expect(reported).toEqual([
+    [10, {}],
+    [20, {}],
+  ]);
+});

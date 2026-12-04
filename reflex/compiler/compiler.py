@@ -1466,6 +1466,14 @@ def _resolve_app_wrap_components(
     # Var-declared ``app_wraps`` here, fixpoint-iterating because newly added
     # wraps may themselves contain further declarations.
     def surface_var_app_wraps(pending: list[Component]) -> None:
+        """Collect the app wraps of vars inside app wrappers, to a fixed point.
+
+        An app wrapper can render vars whose own app wraps add more wrappers,
+        so each round walks only the wrappers the previous round added.
+
+        Args:
+            pending: The wrappers whose subtrees are still to be walked.
+        """
         while pending:
             next_pending: list[Component] = []
             for wrapper in pending:

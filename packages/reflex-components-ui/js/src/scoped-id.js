@@ -94,20 +94,22 @@ function sameItem(one, other) {
  * Say whether two values of the state are the same value.
  *
  * A list written around a value of the state, such as the value of a slider,
- * is a new array each render, with the same items.
+ * is a new array each render, with the same items; an object the state sends
+ * back, such as the crop of an image cropper, is a copy with the same fields.
  *
  * @param {unknown} one A value.
  * @param {unknown} other Another value.
- * @returns {boolean} Whether they are the same, or arrays of the same items.
+ * @returns {boolean} Whether they are the same, arrays of the same items or
+ *   objects of the same fields.
  */
 function same(one, other) {
-  if (Object.is(one, other)) return true;
-  return (
-    Array.isArray(one) &&
-    Array.isArray(other) &&
-    one.length === other.length &&
-    one.every((item, index) => sameItem(item, other[index]))
-  );
+  if (Array.isArray(one) && Array.isArray(other)) {
+    return (
+      one.length === other.length &&
+      one.every((item, index) => sameItem(item, other[index]))
+    );
+  }
+  return sameItem(one, other);
 }
 
 /**

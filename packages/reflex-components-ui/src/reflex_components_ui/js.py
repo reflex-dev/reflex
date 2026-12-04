@@ -652,7 +652,7 @@ def once(value: Any) -> Expr:
         _var_data=VarData.merge(
             value._get_all_var_data(),
             VarData(
-                hooks={f"const [{name}] = useState(() => {value!s});": None},
+                hooks={f"const [{name}] = useState(() => ({value!s}));": None},
                 imports={"react": [ImportVar(tag="useState")]},
             ),
         ),
