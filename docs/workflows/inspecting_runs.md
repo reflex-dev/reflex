@@ -121,7 +121,7 @@ A span carries these attributes:
 
 An attempt that raised also records the exception on its span, and a `retry` or `failed` outcome marks the span as an error. Unlike the attempt history, spans also cover attempts whose result was discarded. Step arguments and row columns are never recorded, beyond what an exception's message quotes.
 
-Workers also record the `reflex.workflow.claim.delay` histogram (seconds, by `reflex.workflow.table`) and the `reflex.workflow.claims` counter, by `reflex.workflow.table` and `reflex.workflow.result`: `executed` when the claimed step started, `stale` when `run`, `deliver`, or `cancel` moved the row on after the claim, or `missing` when the row was deleted.
+Workers also record the `reflex.workflow.claim.delay` histogram (seconds, by `reflex.workflow.table`) and the `reflex.workflow.claims` counter, by `reflex.workflow.table` and `reflex.workflow.result`: `executed` when the claimed step started, `stale` when the row moved on after the claim (a `run`, `deliver` or `cancel`, or another worker reclaiming it after the lease expired), or `missing` when the row was deleted.
 
 ## Trace and count starts, deliveries and cancels
 
