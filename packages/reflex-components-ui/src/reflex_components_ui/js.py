@@ -193,9 +193,11 @@ class Expr(Var):
         """Negate a number with ``-``.
 
         Returns:
-            The negative.
+            The negative, with a value that starts with a minus in parentheses,
+            which would otherwise read as a decrement: ``(-(-1))``.
         """
-        return _expr(f"(-{self._js_expr})", self)
+        code = self._js_expr
+        return _expr(f"(-({code}))" if code.startswith("-") else f"(-{code})", self)
 
     def __add__(self, other: Any) -> Expr:
         """Add with ``+``.
