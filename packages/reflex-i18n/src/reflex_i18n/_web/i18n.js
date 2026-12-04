@@ -566,14 +566,31 @@ const pathLocale = (pathname) =>
 // trailing one: a nested page is prerendered at "/a/b/" but addressed as "/a/b".
 const sitePath = (path) => "/" + path.replace(/^\/+|\/+$/g, "");
 
-// Translated page paths, keyed case-insensitively as React Router matches
-// paths: each base path's paths by locale, and a path's base path by locale.
+// The key a path is looked up by, matching it as React Router does: decoded
+// and case-insensitively, while useLocation gives the path as the browser
+// encodes it ("/%C3%BCber" for "/über"). An escaped slash stays escaped: it is
+// part of a segment. Mirrors _path_key in reflex_i18n.plugin.
+const pathKey = (path) =>
+  path
+    .split("/")
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment).replaceAll("/", "%2F");
+      } catch {
+        return segment;
+      }
+    })
+    .join("/")
+    .toLowerCase();
+
+// Translated page paths: each base path's paths by locale, and a path's base
+// path by locale.
 const pathsByBase = new Map();
 const basePaths = new Map(locales.map((locale) => [locale, new Map()]));
 for (const [base, paths] of Object.entries(localizedPaths)) {
-  pathsByBase.set(base.toLowerCase(), paths);
+  pathsByBase.set(pathKey(base), paths);
   for (const [locale, path] of Object.entries(paths)) {
-    basePaths.get(locale).set(path.toLowerCase(), base);
+    basePaths.get(locale).set(pathKey(path), base);
   }
 }
 
@@ -584,11 +601,11 @@ const delocalizePath = (pathname) => {
     return sitePath(pathname);
   }
   const path = sitePath(rest.join("/"));
-  return basePaths.get(locale).get(path.toLowerCase()) ?? path;
+  return basePaths.get(locale).get(pathKey(path)) ?? path;
 };
 
 const localizePath = (base, locale) => {
-  const path = pathsByBase.get(base.toLowerCase())?.[locale] ?? base;
+  const path = pathsByBase.get(pathKey(base))?.[locale] ?? base;
   if (locale === defaultLocale && defaultAtRoot) {
     return path;
   }

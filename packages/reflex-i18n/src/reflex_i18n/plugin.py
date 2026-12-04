@@ -10,7 +10,7 @@ import re
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, get_args
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 from xml.etree import ElementTree as ET
 
 from reflex_base.config import get_config
@@ -201,6 +201,29 @@ def _translate_text(value: Any) -> Any:
     return translate(value) if isinstance(value, str) else value
 
 
+def _path_key(path: str) -> str:
+    """The key a URL path is looked up by, matching it as the router does.
+
+    The router matches the decoded path case-insensitively, so ``/%C3%BCber``
+    and ``/Über`` are one path. An escaped slash stays escaped: it is part of
+    a segment. A segment that is not valid UTF-8 once decoded stays as given.
+    Mirrors ``pathKey`` in the client runtime.
+
+    Args:
+        path: A URL path, as configured or as a browser encodes it.
+
+    Returns:
+        The lookup key.
+    """
+    segments = []
+    for segment in path.split("/"):
+        try:
+            segments.append(unquote(segment, errors="strict").replace("/", "%2F"))
+        except UnicodeDecodeError:
+            segments.append(segment)
+    return "/".join(segments).lower()
+
+
 def _strip_trailing_slash(path: str) -> str:
     """A URL path without its trailing slash, as a page's address has none.
 
@@ -387,20 +410,20 @@ class I18nPlugin(Plugin):
     _page_paths: dict[str, dict[str, str]] = dataclasses.field(
         default_factory=dict, init=False, repr=False, compare=False
     )
-    # The lookups below match paths case-insensitively, as the router does.
-    # Lowered base path -> {locale: path}.
+    # The lookups below match paths as the router does, keyed by ``_path_key``.
+    # Base path key -> {locale: path}.
     _paths_by_base: dict[str, dict[str, str]] = dataclasses.field(
         default_factory=dict, init=False, repr=False, compare=False
     )
-    # (locale, lowered translated path) -> base path.
+    # (locale, translated path key) -> base path.
     _base_paths: dict[tuple[str, str], str] = dataclasses.field(
         default_factory=dict, init=False, repr=False, compare=False
     )
-    # The lowered URL path of every page in every locale.
+    # The URL path key of every page in every locale.
     _page_urls: set[str] = dataclasses.field(
         default_factory=set, init=False, repr=False, compare=False
     )
-    # The lowered page path of every sitemap ``loc`` a page configures, per locale.
+    # The page path key of every sitemap ``loc`` a page configures, per locale.
     _sitemap_paths: set[str] = dataclasses.field(
         default_factory=set, init=False, repr=False, compare=False
     )
@@ -499,7 +522,7 @@ class I18nPlugin(Plugin):
             sitemap = (page.context or {}).get("sitemap")
             for locale in self.locales:
                 localized = self._localize(base_path, locale)
-                self._page_urls.add(localized.lower())
+                self._page_urls.add(_path_key(localized))
                 localized_sitemap = self._localized_sitemap(sitemap, locale)
                 if (loc := _sitemap_loc(localized_sitemap)) is not None:
                     self._sitemap_paths.add(self._sitemap_page_path(loc))
@@ -575,9 +598,9 @@ class I18nPlugin(Plugin):
             paths: Each other locale's path for the page.
         """
         self._page_paths[base_path] = paths
-        self._paths_by_base[base_path.lower()] = paths
+        self._paths_by_base[_path_key(base_path)] = paths
         for locale, path in paths.items():
-            self._base_paths[locale, path.lower()] = base_path
+            self._base_paths[locale, _path_key(path)] = base_path
 
     def _localize(self, path: str, locale: str) -> str:
         """The URL path of a page in a locale, under its translated path if any.
@@ -590,7 +613,7 @@ class I18nPlugin(Plugin):
             The localized URL path.
         """
         assert self.routing is not None
-        translated = self._paths_by_base.get(path.lower(), {}).get(locale, path)
+        translated = self._paths_by_base.get(_path_key(path), {}).get(locale, path)
         return self.routing.localize(translated, locale, self.default_locale)
 
     def _localized_sitemap(self, sitemap: Any, locale: str) -> Any:
@@ -622,7 +645,7 @@ class I18nPlugin(Plugin):
 
     @staticmethod
     def _sitemap_page_path(loc: str) -> str:
-        """The lowered page path of a sitemap ``loc``, as ``_page_urls`` holds them.
+        """The page path key of a sitemap ``loc``, as ``_page_urls`` holds them.
 
         Args:
             loc: The location, a path or a URL.
@@ -632,7 +655,7 @@ class I18nPlugin(Plugin):
         """
         path = urlsplit(loc).path or "/"
         split = split_frontend_path(path)
-        return _strip_trailing_slash(path if split is None else split[1]).lower()
+        return _path_key(_strip_trailing_slash(path if split is None else split[1]))
 
     def _alternates(self, path: str) -> dict[str, str]:
         """The URL path of the page at a path in each locale, as hreflang names it.
@@ -646,7 +669,7 @@ class I18nPlugin(Plugin):
         assert self.routing is not None
         locale = self.routing.locale_of(path, self.locales, self.default_locale)
         rest = self.routing.delocalize(path, self.locales)
-        base_path = self._base_paths.get((locale, rest.lower()), rest)
+        base_path = self._base_paths.get((locale, _path_key(rest)), rest)
         alternates = self._locale_paths(base_path)
         alternates["x-default"] = alternates[self.default_locale]
         return alternates
@@ -702,7 +725,7 @@ class I18nPlugin(Plugin):
                 # Not one of the app's pages, e.g. a custom loc on another path.
                 continue
             prefix, path = split
-            page_path = _strip_trailing_slash(path).lower()
+            page_path = _path_key(_strip_trailing_slash(path))
             if (
                 page_path not in self._page_urls
                 and page_path not in self._sitemap_paths
@@ -745,7 +768,7 @@ class I18nPlugin(Plugin):
                 target = self._localize(base_path, locale)
                 for path in (base_path, *paths.values()):
                     source = self.routing.localize(path, locale, self.default_locale)
-                    if source != target and source.lower() not in self._page_urls:
+                    if source != target and _path_key(source) not in self._page_urls:
                         redirects[source] = target
         return redirects
 

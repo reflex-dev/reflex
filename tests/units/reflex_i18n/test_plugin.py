@@ -883,6 +883,66 @@ def test_client_follows_a_pages_translated_paths(
 
 @requires_node
 @pytest.mark.parametrize(
+    ("default_locale", "localized_paths", "pathname", "expected"),
+    [
+        # The browser gives a non-ASCII path percent-encoded.
+        (
+            "en",
+            {"/news": {"de": "/über"}},
+            "/de/%C3%BCber",
+            ["/news", "/de/über", "/news", "/de/über"],
+        ),
+        (
+            "en",
+            {"/news": {"de": "/über"}},
+            "/de/%C3%9CBER",
+            ["/news", "/de/über", "/news", "/de/über"],
+        ),
+        (
+            "de",
+            {"/größe": {"en": "/size"}},
+            "/gr%C3%B6%C3%9Fe",
+            ["/gr%C3%B6%C3%9Fe", "/en/size", "/gr%C3%B6%C3%9Fe", "/gr%C3%B6%C3%9Fe"],
+        ),
+        # An escaped slash belongs to its segment.
+        (
+            "en",
+            {"/a/b": {"de": "/x"}},
+            "/a%2Fb",
+            ["/a%2Fb", "/de/a%2Fb", "/a%2Fb", "/a%2Fb"],
+        ),
+    ],
+)
+def test_client_follows_encoded_translated_paths(
+    tmp_path: Path,
+    default_locale: str,
+    localized_paths: dict[str, dict[str, str]],
+    pathname: str,
+    expected: list[str],
+):
+    """A translated path is found however the browser encodes it."""
+    locales = [default_locale, "de" if default_locale == "en" else "en"]
+    rendered = _render_runtime(
+        tmp_path,
+        "HreflangLinks",
+        locales=locales,
+        default_locale=default_locale,
+        url_routing=True,
+        localized_paths=localized_paths,
+        pathname=pathname,
+        action="return rendered.children.slice(0, -1).map((link) => link.props.href);",
+    )
+    assert rendered["result"] == expected
+    plugin = I18nPlugin(
+        locales=locales, default_locale=default_locale, routing=PathPrefixRouting()
+    )
+    for base_path, paths in localized_paths.items():
+        plugin._add_page_paths(base_path, paths)
+    assert list(plugin._alternates(pathname).values()) == expected[:3]
+
+
+@requires_node
+@pytest.mark.parametrize(
     ("url_routing", "expected"),
     [
         (True, {"en": "/help/terminal", "de": "/de/help/terminal"}),
