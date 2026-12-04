@@ -13,9 +13,13 @@ from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
 from reflex_base import otel
 from reflex_base.config import get_config
 from reflex_base.environment import environment
+from reflex_base.utils import log
 
 if TYPE_CHECKING:
+    from opentelemetry._logs import LoggerProvider
     from opentelemetry.trace import Span, TracerProvider
+
+    from reflex_otel.logs import ReflexLogHandler
 
 logger = logging.getLogger(__name__)
 
@@ -39,8 +43,14 @@ _EXCLUDED_URLS_ENV_VARS = (
 # to the session's state, so it is stripped from the URL attributes the ASGI
 # middleware records (old and current HTTP semantic conventions).
 _URL_ATTRIBUTES = ("http.url", "url.full", "url.query")
-# Setting either asks for the SDK to be configured from the environment.
-_EXPORTER_ENV_VARS = ("OTEL_TRACES_EXPORTER", "OTEL_METRICS_EXPORTER")
+# Naming an exporter in any of these asks for the SDK to be configured from
+# the environment.
+_LOGS_EXPORTER_ENV_VAR = "OTEL_LOGS_EXPORTER"
+_EXPORTER_ENV_VARS = (
+    "OTEL_TRACES_EXPORTER",
+    "OTEL_METRICS_EXPORTER",
+    _LOGS_EXPORTER_ENV_VAR,
+)
 _TOKEN_PARAM = re.compile(r"\btoken=[^&#]*")
 _REDACTED_TOKEN = "token=REDACTED"
 
@@ -60,16 +70,29 @@ def _default_excluded_urls() -> str:
     return ",".join(patterns)
 
 
+def _exporter_requested(name: str) -> bool:
+    """Check whether an ``OTEL_*_EXPORTER`` variable names an exporter.
+
+    Args:
+        name: The variable.
+
+    Returns:
+        False when it is unset, empty or ``none``, as the SDK reads it.
+    """
+    return os.environ.get(name, "").strip().lower() not in ("", "none")
+
+
 def _configure_sdk_from_environment() -> None:
     """Install SDK providers from the ``OTEL_*`` environment when nobody has yet.
 
-    Runs only when an exporter is requested through ``OTEL_TRACES_EXPORTER``
-    or ``OTEL_METRICS_EXPORTER`` and the global tracer provider is still the
-    API's proxy, i.e. neither the app nor ``opentelemetry-instrument`` set the
-    SDK up. It is what lets an app module enable telemetry with a single,
-    repeatable ``instrument()`` call instead of building providers itself.
+    Runs only when an exporter is requested through ``OTEL_TRACES_EXPORTER``,
+    ``OTEL_METRICS_EXPORTER`` or ``OTEL_LOGS_EXPORTER`` and the global tracer
+    provider is still the API's proxy, i.e. neither the app nor
+    ``opentelemetry-instrument`` set the SDK up. It is what lets an app module
+    enable telemetry with a single, repeatable ``instrument()`` call instead of
+    building providers itself.
     """
-    if not any(os.environ.get(name) for name in _EXPORTER_ENV_VARS):
+    if not any(_exporter_requested(name) for name in _EXPORTER_ENV_VARS):
         return
     if not isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider):
         return
@@ -78,8 +101,8 @@ def _configure_sdk_from_environment() -> None:
         from opentelemetry.sdk._configuration import _OTelSDKConfigurator
     except ImportError:
         logger.warning(
-            "OTEL_TRACES_EXPORTER / OTEL_METRICS_EXPORTER are set but "
-            "opentelemetry-sdk is not installed; nothing is exported."
+            "OTEL_TRACES_EXPORTER / OTEL_METRICS_EXPORTER / OTEL_LOGS_EXPORTER "
+            "are set but opentelemetry-sdk is not installed; nothing is exported."
         )
         return
     try:
@@ -107,6 +130,33 @@ def _set_workflow_tracing(
         workflow_otel.enable(tracer_provider=tracer_provider)
     else:
         workflow_otel.disable()
+
+
+def _attach_log_bridge(
+    logger_provider: LoggerProvider | None,
+) -> ReflexLogHandler | None:
+    """Send the ``reflex`` logger's records to the logs pipeline, when there is one.
+
+    Only under the reflex CLI: there the ``reflex`` logger stops propagating,
+    so a handler on the root logger never sees its records. Elsewhere they
+    propagate and a root handler would see each one twice.
+
+    Args:
+        logger_provider: The provider passed to ``instrument()``, if any.
+
+    Returns:
+        The attached handler, or None when no logs pipeline is configured or
+        the process is not CLI-managed.
+    """
+    if logger_provider is None and not _exporter_requested(_LOGS_EXPORTER_ENV_VAR):
+        return None
+    if not log.is_managed_mode():
+        return None
+    from reflex_otel.logs import ReflexLogHandler
+
+    handler = ReflexLogHandler(logger_provider)
+    logging.getLogger("reflex").addHandler(handler)
+    return handler
 
 
 def _redact_token(span: Span, scope: Any) -> None:
@@ -160,7 +210,13 @@ class ReflexInstrumentor(BaseInstrumentor):
     wrapped in the OpenTelemetry ASGI middleware, so HTTP requests (uploads,
     custom API routes) and the websocket connection get server spans and
     HTTP metrics as well.
+
+    When a logs pipeline is configured (``logger_provider=`` or
+    ``OTEL_LOGS_EXPORTER``) in a process the reflex CLI manages, the records of
+    the ``reflex`` logger and every package logger under it are sent to it too.
     """
+
+    _log_handler: ReflexLogHandler | None = None
 
     def instrument(self, **kwargs: Any) -> None:
         """Turn the Reflex trace points on, once per process.
@@ -191,10 +247,14 @@ class ReflexInstrumentor(BaseInstrumentor):
         """Turn on the Reflex trace points.
 
         Args:
-            **kwargs: ``tracer_provider`` and ``meter_provider`` select the
-                providers (default: the global ones; when neither is given,
-                ``OTEL_TRACES_EXPORTER`` / ``OTEL_METRICS_EXPORTER`` set and no
-                SDK installed yet, the SDK is configured from ``OTEL_*``). ``excluded_urls`` is a
+            **kwargs: ``tracer_provider``, ``meter_provider`` and
+                ``logger_provider`` select the providers (default: the global
+                ones; when none is given, ``OTEL_TRACES_EXPORTER`` /
+                ``OTEL_METRICS_EXPORTER`` / ``OTEL_LOGS_EXPORTER`` names an
+                exporter and no SDK is installed yet, the SDK is configured
+                from ``OTEL_*``). The ``reflex`` logger is bridged to the logs
+                pipeline when ``logger_provider`` is given or
+                ``OTEL_LOGS_EXPORTER`` names an exporter. ``excluded_urls`` is a
                 comma-separated list of URL patterns the ASGI middleware skips
                 (default: ``OTEL_PYTHON_REFLEX_EXCLUDED_URLS``, else
                 ``OTEL_PYTHON_EXCLUDED_URLS``, else ``/ping`` plus the compiled
@@ -214,7 +274,12 @@ class ReflexInstrumentor(BaseInstrumentor):
 
         tracer_provider = kwargs.get("tracer_provider")
         meter_provider = kwargs.get("meter_provider")
-        if tracer_provider is None and meter_provider is None:
+        logger_provider = kwargs.get("logger_provider")
+        if (
+            tracer_provider is None
+            and meter_provider is None
+            and logger_provider is None
+        ):
             _configure_sdk_from_environment()
         excluded_urls = kwargs.get("excluded_urls")
         if excluded_urls is None:
@@ -251,6 +316,7 @@ class ReflexInstrumentor(BaseInstrumentor):
             asgi_middleware_factory=asgi_middleware,
         )
         _set_workflow_tracing(True, tracer_provider)
+        self._log_handler = _attach_log_bridge(logger_provider)
 
     def _uninstrument(self, **kwargs: Any) -> None:
         """Turn off the Reflex trace points.
@@ -260,3 +326,6 @@ class ReflexInstrumentor(BaseInstrumentor):
         """
         otel.disable()
         _set_workflow_tracing(False)
+        if self._log_handler is not None:
+            logging.getLogger("reflex").removeHandler(self._log_handler)
+            self._log_handler = None

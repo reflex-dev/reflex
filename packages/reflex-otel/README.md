@@ -14,8 +14,8 @@ no-op, so the line above can run every time the module is imported.
 Configure the SDK the way you prefer:
 
 - Set the standard variables and let `instrument()` do it. When
-  `OTEL_TRACES_EXPORTER` or `OTEL_METRICS_EXPORTER` is set and no SDK provider
-  has been installed yet, `instrument()` configures `opentelemetry-sdk` from
+  `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER` or `OTEL_LOGS_EXPORTER`
+  names an exporter and no SDK provider has been installed yet, `instrument()` configures `opentelemetry-sdk` from
   the `OTEL_*` environment, exactly as `opentelemetry-instrument` would:
 
   ```bash
@@ -29,7 +29,7 @@ Configure the SDK the way you prefer:
   requires the separate gRPC exporter package.
 
 - Or build the providers yourself and pass them:
-  `ReflexInstrumentor().instrument(tracer_provider=provider, meter_provider=meter_provider)`.
+  `ReflexInstrumentor().instrument(tracer_provider=provider, meter_provider=meter_provider, logger_provider=logger_provider)`.
   Do that from a module that is imported once (not the app module, which
   test harnesses may re-import) or the SDK warns about overriding providers.
 
@@ -92,6 +92,25 @@ middleware into the stable HTTP semantic conventions
 (`OTEL_SEMCONV_STABILITY_OPT_IN=http`) unless that variable is already set,
 so request attributes use the same generation of names as Reflex's own.
 
+Logs:
+
+With a logs pipeline configured (`OTEL_LOGS_EXPORTER` naming an exporter, or
+`logger_provider=`), the records of the `reflex` logger and every package
+logger under it (`reflex_workflow` included) are sent to it, in addition to
+the terminal output. Under the reflex CLI that logger does not propagate to
+the root logger, so the instrumentor attaches a handler to it directly; each
+record carries the current span's ids, its code location, `exception.*`
+attributes and Reflex's extras as `reflex.log.*` / `reflex.deprecation.*`,
+with terminal-only rendering hints dropped. Outside the CLI records propagate
+and the root logger's handlers apply.
+
+For the application's own loggers, enable a root handler
+(`OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED=true` or
+`opentelemetry-instrumentation-logging`). The root logger defaults to
+`WARNING`, so lower its level for `INFO` records, and once it has only an
+OpenTelemetry handler those records stop printing to the terminal; add a
+`logging.StreamHandler()` to keep both.
+
 ## Browser (frontend) tracing
 
 ```python
@@ -127,7 +146,7 @@ app origin.
 
 ## Options
 
-`instrument()` accepts `tracer_provider`, `meter_provider`, `excluded_urls`
+`instrument()` accepts `tracer_provider`, `meter_provider`, `logger_provider`, `excluded_urls`
 (comma-separated URL patterns skipped by the ASGI middleware; defaults to
 `OTEL_PYTHON_REFLEX_EXCLUDED_URLS`, else `OTEL_PYTHON_EXCLUDED_URLS`, else
 `/ping` plus the compiled frontend's `/assets/` when the backend serves it,

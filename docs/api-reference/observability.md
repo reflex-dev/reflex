@@ -20,8 +20,9 @@ ReflexInstrumentor().instrument()
 ```
 
 A second call is a silent no-op, so the line needs no guard. Configure the
-SDK through the standard environment: when `OTEL_TRACES_EXPORTER` or
-`OTEL_METRICS_EXPORTER` is set and no SDK provider has been installed yet,
+SDK through the standard environment: when `OTEL_TRACES_EXPORTER`,
+`OTEL_METRICS_EXPORTER` or `OTEL_LOGS_EXPORTER` names an exporter and no SDK
+provider has been installed yet,
 `instrument()` configures `opentelemetry-sdk` from the `OTEL_*` variables,
 exactly as `opentelemetry-instrument` would:
 
@@ -31,12 +32,12 @@ OTEL_SERVICE_NAME=my_app OTEL_TRACES_EXPORTER=otlp OTEL_METRICS_EXPORTER=otlp \
   OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 reflex run
 ```
 
-The protocol setting selects the HTTP exporter installed above for both traces
-and metrics. Without it, `otlp` defaults to gRPC and requires the separate gRPC
+The protocol setting selects the HTTP exporter installed above for every
+signal. Without it, `otlp` defaults to gRPC and requires the separate gRPC
 exporter package.
 
 To build the providers yourself, pass them instead:
-`instrument(tracer_provider=..., meter_provider=...)`, from a module that is
+`instrument(tracer_provider=..., meter_provider=..., logger_provider=...)`, from a module that is
 imported once (test harnesses re-import the app module, and the SDK warns
 when a provider is overridden).
 
@@ -104,8 +105,47 @@ not, so Reflex exported no spans for it and its ids won't be found in your
 tracing backend.
 
 Records emitted outside a span, or while the instrumentation is off, have no
-`trace_id`/`span_id`/`trace_flags` fields. For your own application loggers, use
+`trace_id`/`span_id`/`trace_flags` fields.
+
+### Sending Reflex's logs to a logs pipeline
+
+Set `OTEL_LOGS_EXPORTER` (on its own or next to the traces and metrics
+variables) or pass `logger_provider=` to `instrument()`:
+
+```bash
+OTEL_SERVICE_NAME=my_app OTEL_LOGS_EXPORTER=otlp \
+  OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf \
+  OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 reflex run
+```
+
+Under the reflex CLI the `reflex` logger does not propagate to the root
+logger, which keeps its terminal and `--json` output as they are, so a handler
+installed on the root logger never sees a Reflex record. `instrument()`
+therefore attaches its own handler to the `reflex` logger, which sends the
+records of every package logger beneath it (`reflex_workflow` included) to the
+logs pipeline. Each record carries the current span's ids, its code location,
+an exception as `exception.type`, `exception.message` and
+`exception.stacktrace`, and Reflex's extras as `reflex.log.*` and
+`reflex.deprecation.*` attributes; hints that only drive the terminal
+rendering are dropped. The handler is in addition to the terminal output, and
+records reach it only above the CLI log level (`--loglevel`). Outside the CLI
+the `reflex` logger propagates and no handler is attached: whatever handles
+the root logger handles Reflex's records.
+
+Your application's own loggers go through the root logger, where the SDK
+installs no handler by default: set
+`OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED=true` or use
 [`opentelemetry-instrumentation-logging`](https://opentelemetry-python-contrib.readthedocs.io/en/latest/instrumentation/logging/logging.html).
+Two things to know when you do:
+
+- The root logger's level defaults to `WARNING`, so `INFO` and `DEBUG`
+  records of your loggers are dropped before any handler sees them. Lower it
+  with `logging.getLogger().setLevel(logging.INFO)`.
+- Once the root logger has a handler, Python stops printing its records to
+  the terminal through its last-resort handler. With only an OpenTelemetry
+  handler there, your loggers' output goes to the collector and no longer to
+  the terminal; add a `logging.StreamHandler()` to keep both. Reflex's own
+  terminal output is unaffected.
 
 ## Frontend: browser traces
 
