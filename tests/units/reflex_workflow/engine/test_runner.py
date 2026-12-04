@@ -5618,6 +5618,57 @@ async def test_a_count_that_never_ends_holds_up_no_claim(
     assert worker.sampling is None
 
 
+async def test_a_count_blocked_on_the_only_connection_holds_up_no_claim_for_long(
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+):
+    await insert_due_counted("starved", 3)
+    budget = datetime.timedelta(milliseconds=300)
+    held: list[float] = []
+
+    async def count_runs(runtime_, cls) -> dict[str, int]:
+        # Takes the pool's only connection, as the real count does, then never
+        # answers: whatever the claims need is held until the budget runs out.
+        async with runtime_.store.reading() as tx:
+            await tx.execute(select(literal(1)))
+            began = time.monotonic()
+            try:
+                await asyncio.sleep(3600)
+            finally:
+                held.append(time.monotonic() - began)
+        return dict.fromkeys(otel.RUN_STATES, 0)
+
+    monkeypatch.setattr(backlog, "count_runs", count_runs)
+    monkeypatch.setattr(runner, "SAMPLE_BUDGET", budget)
+    narrow = create_async_engine(ASYNC_URL, pool_size=1, max_overflow=0)
+    worker = runner.Runner(
+        runtime.Runtime(
+            async_sessionmaker(narrow, expire_on_commit=False), asyncio.Event(), LEASE
+        ),
+        [Counted],
+        max_concurrency=1,
+        poll_interval=datetime.timedelta(milliseconds=100),
+        max_idle_interval=MINUTE,
+    )
+    loop = asyncio.create_task(worker.loop())
+    try:
+
+        async def claimed_all() -> bool:
+            async with sessions()() as session:
+                left = await session.scalar(
+                    select(func.count()).where(Counted.next_step.is_not(None))
+                )
+            return left == 0
+
+        await wait_until(claimed_all, timeout=15)
+    finally:
+        await stop_workers([worker], [loop])
+        await narrow.dispose()
+    # The count held the connection, and gave it back when the budget ran out.
+    assert held
+    assert all(seconds < budget.total_seconds() + 1 for seconds in held), held
+    assert otel._run_counts.get(Counted.__tablename__) is None
+
+
 async def test_a_table_that_cannot_be_counted_drops_out_of_the_run_count_gauge(
     session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
 ):

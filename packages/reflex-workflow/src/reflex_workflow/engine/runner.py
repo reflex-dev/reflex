@@ -314,8 +314,9 @@ class Runner:
         once per ``max_idle_interval``, or ``RESAMPLE_AFTER`` after the last
         count when a step started or finished since, so the gauge does not sit
         on a count from before the steps a worker just ran. The count runs as a
-        task of its own, bounded by ``SAMPLE_BUDGET``, so a slow or blocked one
-        never holds up a claim.
+        task of its own, and ``SAMPLE_BUDGET`` bounds its wait for a connection
+        as well as its query, so a blocked one holds a connection a claim may be
+        waiting for no longer than that.
         """
         if not otel.enabled or self.sampling is not None:
             return
