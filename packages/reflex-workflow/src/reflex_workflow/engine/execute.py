@@ -738,7 +738,7 @@ async def execute(
         # cannot load one it reads later.
         loaded = await tx.load(cls, rows.pk_filter(cls, pk), every_column=True)
         if not loaded:
-            otel.record_claim(table, "missing")
+            otel.record_claim(table, otel.CLAIM_MISSING)
             return "missing"
         row = loaded[0]
         moved_on = row.wf_version != version
@@ -757,13 +757,13 @@ async def execute(
         # own, which this leaves alone.
         if until is not None:
             await release(runtime, cls, pk, held)
-        otel.record_claim(table, "stale")
+        otel.record_claim(table, otel.CLAIM_STALE)
         return "stale"
 
     # An event held for the row's wait was moved into next_step by the claim.
     current = row.next_step
     if current is None:
-        otel.record_claim(table, "stale")
+        otel.record_claim(table, otel.CLAIM_STALE)
         return "stale"
     # A claim that took a held event left its key among the arguments, and the
     # scheduling that stored them may have left its trace context; neither is
@@ -775,7 +775,7 @@ async def execute(
         taken = stored.pop(TAKEN_KEY, None)
         traceparent = stored.pop(otel.TRACE_KEY, None)
     spec = cls.__workflow_steps__.get(current)
-    otel.record_claim(table, "executed")
+    otel.record_claim(table, otel.CLAIM_EXECUTED)
     with otel.step_span(
         table,
         current,
