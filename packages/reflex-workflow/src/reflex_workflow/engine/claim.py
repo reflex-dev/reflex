@@ -52,6 +52,8 @@ class Claimed(NamedTuple):
             later of its ``wake_at`` and the end of the lease this claim
             replaced. A row claimed for an event it held is made due by the
             claim, so it reads zero.
+        at: When the claim ran, by the database clock (its statement's
+            ``statement_timestamp()``), which ``late`` is counted to.
         reclaimed: Whether the claim took the row over from a lease whose
             step did not finish under it: one that expired, because the
             worker died or overran it, or one a worker ended when it cancelled
@@ -71,6 +73,7 @@ class Claimed(NamedTuple):
     version: int
     until: datetime.datetime
     late: datetime.timedelta | None = None
+    at: datetime.datetime | None = None
     reclaimed: bool = False
 
     @classmethod
@@ -92,7 +95,7 @@ class Claimed(NamedTuple):
             late = claimed_at - due
         # Only an ended lease is claimable, and a step that finishes clears
         # its lease, so one still there is a step that did not.
-        return cls(list(pk), version, until, late, before is not None)
+        return cls(list(pk), version, until, late, claimed_at, before is not None)
 
 
 def claimable(

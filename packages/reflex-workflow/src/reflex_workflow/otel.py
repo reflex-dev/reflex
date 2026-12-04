@@ -131,7 +131,7 @@ def enable(
     _claims = meter.create_counter(
         METRIC_CLAIMS,
         unit="{claim}",
-        description="Claimed steps, by whether they ran or the row had moved on.",
+        description="Claimed steps, by whether they started or the row had moved on.",
     )
     enabled = True
 
@@ -245,7 +245,9 @@ def record_claim(table: str, result: str) -> None:
 
     Args:
         table: The workflow's table name.
-        result: executed when its step ran; stale when the row had moved on
+        result: executed when the claim was still valid and its step
+            started, recorded before the step runs, so an attempt whose commit
+            is fenced later counts here too; stale when the row had moved on
             since the claim, so nothing ran; missing when it was gone.
     """
     if not enabled:

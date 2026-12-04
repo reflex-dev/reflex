@@ -83,7 +83,12 @@ Traces:
   after that marks the next claim while it still runs, and the old lease stays
   until a claim replaces it, so the first claim after a later `run` is marked.
   And the `reflex.workflow.claims` counter, by table and
-  `reflex.workflow.result` (`executed`, `stale`, `missing`).
+  `reflex.workflow.result`: `executed` when the claim was still valid and its
+  step started (counted before the step runs, so an attempt fenced at commit
+  is `executed` too), `stale` when `run`, `deliver` or `cancel` moved the row on
+  after the claim, `missing` when the row was deleted. Workers competing for
+  rows do not produce `stale`, since a claim skips rows another holds; that
+  contention shows only in the delay.
 
 What leaves the process: event and handler names, a pseudonymous
 `session.id` (a truncated SHA-256 of the client token, never the token
