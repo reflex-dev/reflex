@@ -200,32 +200,47 @@ async def start(
     Raises:
         RunConflict: With ``key``, if the row clashes on another unique column.
     """
+    with otel.operation("start", type(row).__tablename__, first.step.name) as op:
+        started = await _start(row, first, key=key)
+        op.record("started" if started else "exists", otel.ATTR_STARTED, started)
+    return started
+
+
+async def _start(
+    row: W, first: Call[W], *, key: QueryableAttribute[Any] | None
+) -> bool:
+    """Insert a row and schedule its first step, inside :func:`start`'s span.
+
+    Args:
+        row: A transient instance of a workflow class.
+        first: The first step call.
+        key: The unique column whose clash alone means the run already exists.
+
+    Returns:
+        Whether a new run was started.
+
+    Raises:
+        RunConflict: With ``key``, if the row clashes on another unique column.
+    """
     runtime = current()
-    table = type(row).__tablename__
-    with otel.operation("start", table, first.step.name) as operation:
-        stmt = insertion(row, first, key=key)
-        # Postgres checks only the key's index before inserting, so a copy of this
-        # event committed after that check clashes on another unique column. Once
-        # it has committed, a second attempt finds it on the key and does nothing.
-        inserted = None
-        for last in (False, True):
-            try:
-                async with runtime.store.writing() as tx:
-                    inserted = (await tx.execute(stmt)).first()
-                    if inserted is not None:
-                        await notify.announce(tx, table)
-                break
-            except Exception as error:
-                unique, constraint = _unique_violation(error)
-                if key is None or not unique:
-                    raise
-                if last:
-                    raise RunConflict(constraint) from error
-        operation.record(
-            "exists" if inserted is None else "started",
-            otel.ATTR_STARTED,
-            inserted is not None,
-        )
+    stmt = insertion(row, first, key=key)
+    # Postgres checks only the key's index before inserting, so a copy of this
+    # event committed after that check clashes on another unique column. Once
+    # it has committed, a second attempt finds it on the key and does nothing.
+    inserted = None
+    for last in (False, True):
+        try:
+            async with runtime.store.writing() as tx:
+                inserted = (await tx.execute(stmt)).first()
+                if inserted is not None:
+                    await notify.announce(tx, type(row).__tablename__)
+            break
+        except Exception as error:
+            unique, constraint = _unique_violation(error)
+            if key is None or not unique:
+                raise
+            if last:
+                raise RunConflict(constraint) from error
     if inserted is None:
         return False
     for name, value in zip(rows.pk_keys(type(row)), inserted, strict=True):
@@ -280,33 +295,46 @@ class RunHandle(Generic[W]):
         Returns:
             How many runs were scheduled.
         """
+        call = as_call(call)
+        with otel.operation("run", self.cls.__tablename__, call.step.name) as op:
+            updated = await self._run(call)
+            op.record("matched" if updated else "none", otel.ATTR_ROWS, updated)
+        return updated
+
+    async def _run(self, call: Call[W]) -> int:
+        """Run a step now on every matching row, inside :meth:`run`'s span.
+
+        Args:
+            call: The step call.
+
+        Returns:
+            How many runs were scheduled.
+        """
         runtime = current()
         cls = self.cls
         call = as_call(call)
-        with otel.operation("run", cls.__tablename__, call.step.name) as operation:
-            check_call(cls, call)
-            stmt = (
-                update(cls)
-                .where(*self.where)
-                .values(
-                    next_step=call.step.name,
-                    next_args=call.encode(),
-                    wake_at=func.now(),
-                    waiting_for=None,
-                    pending_event=None,
-                    children_left=None,
-                    attempts=0,
-                    last_error=None,
-                    wf_version=cls.wf_version + 1,
-                )
-                .returning(cls.wf_version)
-                .execution_options(synchronize_session=False)
+        check_call(cls, call)
+        stmt = (
+            update(cls)
+            .where(*self.where)
+            .values(
+                next_step=call.step.name,
+                next_args=call.encode(),
+                wake_at=func.now(),
+                waiting_for=None,
+                pending_event=None,
+                children_left=None,
+                attempts=0,
+                last_error=None,
+                wf_version=cls.wf_version + 1,
             )
-            async with runtime.store.writing() as tx:
-                updated = len((await tx.execute(stmt)).all())
-                if updated:
-                    await notify.announce(tx, cls.__tablename__)
-            operation.record("matched" if updated else "none", otel.ATTR_ROWS, updated)
+            .returning(cls.wf_version)
+            .execution_options(synchronize_session=False)
+        )
+        async with runtime.store.writing() as tx:
+            updated = len((await tx.execute(stmt)).all())
+            if updated:
+                await notify.announce(tx, cls.__tablename__)
         if updated:
             runtime.wake.set()
         return updated
@@ -340,142 +368,154 @@ class RunHandle(Generic[W]):
         Returns:
             How many runs accepted the event.
         """
+        with otel.operation(
+            "deliver", self.cls.__tablename__, call.step.name, restart=restart
+        ) as op:
+            accepted = await self._deliver(call, key=key, restart=restart)
+            op.record("accepted" if accepted else "refused", otel.ATTR_ROWS, accepted)
+        return accepted
+
+    async def _deliver(self, call: Call[W], *, key: str | None, restart: bool) -> int:
+        """Deliver an event to matching runs, inside :meth:`deliver`'s span.
+
+        Args:
+            call: The step call the event carries.
+            key: The event's idempotency key, if any.
+            restart: Whether to restart finished runs.
+
+        Returns:
+            How many runs accepted the event.
+        """
         runtime = current()
         cls = self.cls
-        with otel.operation(
-            "deliver", cls.__tablename__, call.step.name, restart=restart
-        ) as operation:
-            check_call(cls, call)
-            fresh = (
-                and_(
-                    or_(
-                        cls.recent_event_keys.is_(None),
-                        ~cls.recent_event_keys.contains([key]),
-                    ),
-                    # A key held in the buffer counts as taken while it is there,
-                    # so a resend does not queue behind itself. It is remembered
-                    # for good only once the run actually takes it.
-                    or_(
-                        cls.pending_event.is_(None),
-                        cls.pending_event["key"].astext.is_distinct_from(key),
-                    ),
-                    # As does one a claim took, while its step has yet to commit.
-                    cls.next_args[TAKEN_KEY].astext.is_distinct_from(key),
-                )
-                if key is not None
-                else sqlalchemy_true()
-            )
-            remembered = (
-                {"recent_event_keys": remember(cls, key)} if key is not None else {}
-            )
-            # Carried with the buffered event rather than remembered now: an event
-            # held for a wait the run never arms is discarded, and remembering its
-            # key here would refuse the resend that is the caller's only way back.
-            buffering = {"step": call.step.name, "args": call.encode()}
-            if key is not None:
-                buffering["key"] = key
-            # Buffering must not bump the version: the step that is about to arm the
-            # wait is still running, and its commit has to land. It runs first, so a
-            # run the event is applied to below is not buffered as well.
-            buffered = (
-                update(cls)
-                .where(
-                    *self.where,
-                    cls.waiting_for.is_(None),
+        check_call(cls, call)
+        fresh = (
+            and_(
+                or_(
+                    cls.recent_event_keys.is_(None),
+                    ~cls.recent_event_keys.contains([key]),
+                ),
+                # A key held in the buffer counts as taken while it is there,
+                # so a resend does not queue behind itself. It is remembered
+                # for good only once the run actually takes it.
+                or_(
                     cls.pending_event.is_(None),
-                    cls.next_step.is_not(None),
-                    fresh,
-                )
-                .values(pending_event=buffering)
-                .returning(cls.wf_version)
-                .execution_options(synchronize_session=False)
+                    cls.pending_event["key"].astext.is_distinct_from(key),
+                ),
+                # As does one a claim took, while its step has yet to commit.
+                cls.next_args[TAKEN_KEY].astext.is_distinct_from(key),
             )
-            applied = (
-                update(cls)
-                .where(
-                    *self.where,
-                    cls.waiting_for == call.step.name,
-                    # A wait ends once. An event already held for this one is on its
-                    # way to being run, so a second is neither applied over it nor
-                    # buffered behind it: the wait has its answer. Only until a
-                    # worker takes it, which clears the wait along with the event.
-                    cls.pending_event.is_(None),
-                    # And a deadline that has passed has ended it, whether or not a
-                    # worker has reached the timeout step yet. Taken here instead,
-                    # the deadline would belong to whichever of the two was quicker,
-                    # and a caller delivering faster than the workers pass could put
-                    # one off for as long as it kept delivering.
-                    #
-                    # clock_timestamp() rather than now(), which Postgres freezes at
-                    # the transaction's start -- and the buffering statement above
-                    # runs first, so now() here is from before this had looked at the
-                    # row at all. This is the statement's own time instead, which is
-                    # as close as one statement gets: Postgres evaluates a volatile
-                    # function once as the statement starts, and the re-check it
-                    # makes after waiting on a row lock reuses that value. So a
-                    # delivery that reaches the row inside the deadline and commits
-                    # outside it is taken, which is the bound the README states and
-                    # a test pins. Closing that needs the lock taken in a statement
-                    # of its own and the deadline read in the next.
-                    or_(cls.wake_at.is_(None), cls.wake_at > func.clock_timestamp()),
-                    fresh,
-                )
-                .values(
-                    next_step=call.step.name,
-                    next_args=call.encode(),
-                    wake_at=func.now(),
-                    waiting_for=None,
-                    pending_event=None,
-                    attempts=0,
-                    last_error=None,
-                    # A timeout step for this wait may still be running: the new
-                    # version fences its commit, and its lease stays, so the event's
-                    # step does not run beside it. It gives the lease back as soon
-                    # as it is done.
-                    wf_version=cls.wf_version + 1,
-                    **remembered,
-                )
-                .returning(cls.wf_version)
-                .execution_options(synchronize_session=False)
+            if key is not None
+            else sqlalchemy_true()
+        )
+        remembered = (
+            {"recent_event_keys": remember(cls, key)} if key is not None else {}
+        )
+        # Carried with the buffered event rather than remembered now: an event
+        # held for a wait the run never arms is discarded, and remembering its
+        # key here would refuse the resend that is the caller's only way back.
+        buffering = {"step": call.step.name, "args": call.encode()}
+        if key is not None:
+            buffering["key"] = key
+        # Buffering must not bump the version: the step that is about to arm the
+        # wait is still running, and its commit has to land. It runs first, so a
+        # run the event is applied to below is not buffered as well.
+        buffered = (
+            update(cls)
+            .where(
+                *self.where,
+                cls.waiting_for.is_(None),
+                cls.pending_event.is_(None),
+                cls.next_step.is_not(None),
+                fresh,
             )
-            async with runtime.store.writing() as tx:
-                accepted = len((await tx.execute(buffered)).all())
-                accepted += len((await tx.execute(applied)).all())
-                if restart:
-                    # A finished run matches neither of the above: nothing is
-                    # scheduled and it waits for nothing.
-                    restarted = (
-                        update(cls)
-                        .where(
-                            *self.where,
-                            cls.next_step.is_(None),
-                            cls.waiting_for.is_(None),
-                            fresh,
-                        )
-                        .values(
-                            next_step=call.step.name,
-                            next_args=call.encode(),
-                            wake_at=func.now(),
-                            pending_event=None,
-                            children_left=None,
-                            attempts=0,
-                            last_error=None,
-                            # The lease is left alone, as ``run`` leaves it: a run
-                            # finished here has none, and one whose step was
-                            # cancelled mid-flight still holds the lease that keeps
-                            # the step started here from running beside it.
-                            wf_version=cls.wf_version + 1,
-                            **remembered,
-                        )
-                        .returning(cls.wf_version)
-                        .execution_options(synchronize_session=False)
+            .values(pending_event=buffering)
+            .returning(cls.wf_version)
+            .execution_options(synchronize_session=False)
+        )
+        applied = (
+            update(cls)
+            .where(
+                *self.where,
+                cls.waiting_for == call.step.name,
+                # A wait ends once. An event already held for this one is on its
+                # way to being run, so a second is neither applied over it nor
+                # buffered behind it: the wait has its answer. Only until a
+                # worker takes it, which clears the wait along with the event.
+                cls.pending_event.is_(None),
+                # And a deadline that has passed has ended it, whether or not a
+                # worker has reached the timeout step yet. Taken here instead,
+                # the deadline would belong to whichever of the two was quicker,
+                # and a caller delivering faster than the workers pass could put
+                # one off for as long as it kept delivering.
+                #
+                # clock_timestamp() rather than now(), which Postgres freezes at
+                # the transaction's start -- and the buffering statement above
+                # runs first, so now() here is from before this had looked at the
+                # row at all. This is the statement's own time instead, which is
+                # as close as one statement gets: Postgres evaluates a volatile
+                # function once as the statement starts, and the re-check it
+                # makes after waiting on a row lock reuses that value. So a
+                # delivery that reaches the row inside the deadline and commits
+                # outside it is taken, which is the bound the README states and
+                # a test pins. Closing that needs the lock taken in a statement
+                # of its own and the deadline read in the next.
+                or_(cls.wake_at.is_(None), cls.wake_at > func.clock_timestamp()),
+                fresh,
+            )
+            .values(
+                next_step=call.step.name,
+                next_args=call.encode(),
+                wake_at=func.now(),
+                waiting_for=None,
+                pending_event=None,
+                attempts=0,
+                last_error=None,
+                # A timeout step for this wait may still be running: the new
+                # version fences its commit, and its lease stays, so the event's
+                # step does not run beside it. It gives the lease back as soon
+                # as it is done.
+                wf_version=cls.wf_version + 1,
+                **remembered,
+            )
+            .returning(cls.wf_version)
+            .execution_options(synchronize_session=False)
+        )
+        async with runtime.store.writing() as tx:
+            accepted = len((await tx.execute(buffered)).all())
+            accepted += len((await tx.execute(applied)).all())
+            if restart:
+                # A finished run matches neither of the above: nothing is
+                # scheduled and it waits for nothing.
+                restarted = (
+                    update(cls)
+                    .where(
+                        *self.where,
+                        cls.next_step.is_(None),
+                        cls.waiting_for.is_(None),
+                        fresh,
                     )
-                    accepted += len((await tx.execute(restarted)).all())
-                if accepted:
-                    await notify.announce(tx, cls.__tablename__)
-            operation.record(
-                "accepted" if accepted else "refused", otel.ATTR_ROWS, accepted
-            )
+                    .values(
+                        next_step=call.step.name,
+                        next_args=call.encode(),
+                        wake_at=func.now(),
+                        pending_event=None,
+                        children_left=None,
+                        attempts=0,
+                        last_error=None,
+                        # The lease is left alone, as ``run`` leaves it: a run
+                        # finished here has none, and one whose step was
+                        # cancelled mid-flight still holds the lease that keeps
+                        # the step started here from running beside it.
+                        wf_version=cls.wf_version + 1,
+                        **remembered,
+                    )
+                    .returning(cls.wf_version)
+                    .execution_options(synchronize_session=False)
+                )
+                accepted += len((await tx.execute(restarted)).all())
+            if accepted:
+                await notify.announce(tx, cls.__tablename__)
         if accepted:
             runtime.wake.set()
         return accepted
@@ -499,77 +539,82 @@ class RunHandle(Generic[W]):
         Returns:
             How many runs were cancelled.
         """
+        with otel.operation("cancel", self.cls.__tablename__, None) as op:
+            stopped = await self._cancel()
+            op.record("matched" if stopped else "none", otel.ATTR_ROWS, stopped)
+        return stopped
+
+    async def _cancel(self) -> int:
+        """Stop every matching run where it stands, inside :meth:`cancel`'s span.
+
+        Returns:
+            How many runs were cancelled.
+        """
         runtime = current()
         cls = self.cls
         pk_cols = rows.mapper(cls).primary_key
-        with otel.operation("cancel", cls.__tablename__, None) as operation:
-            # Locked as they are picked, so nothing finishes between being read and
-            # being cancelled: a child that did would be counted by its own commit
-            # and again by this one, and its parent would join early.
-            #
-            # Materialized, so the update writes the rows this locked rather than
-            # whatever matches the predicate by the time it runs under a snapshot of
-            # its own -- a run that started matching in between would be cancelled
-            # without being read here, its parent never told, and that parent would
-            # wait for a child that could no longer report. Joined rather than
-            # listed back as keys: a backlog of more than about sixty-five thousand
-            # rows is more parameters than a statement can carry.
-            # Labelled once and read back by that label, so the two cannot drift.
-            was = cls.parent.label("parent_was")
-            stopping = (
-                select(*pk_cols, was)
-                .where(
-                    *self.where,
-                    or_(cls.next_step.is_not(None), cls.waiting_for.is_not(None)),
-                )
-                .with_for_update()
-                .cte("stopping")
-                .prefix_with("MATERIALIZED")
+        # Locked as they are picked, so nothing finishes between being read and
+        # being cancelled: a child that did would be counted by its own commit
+        # and again by this one, and its parent would join early.
+        #
+        # Materialized, so the update writes the rows this locked rather than
+        # whatever matches the predicate by the time it runs under a snapshot of
+        # its own -- a run that started matching in between would be cancelled
+        # without being read here, its parent never told, and that parent would
+        # wait for a child that could no longer report. Joined rather than
+        # listed back as keys: a backlog of more than about sixty-five thousand
+        # rows is more parameters than a statement can carry.
+        # Labelled once and read back by that label, so the two cannot drift.
+        was = cls.parent.label("parent_was")
+        stopping = (
+            select(*pk_cols, was)
+            .where(
+                *self.where,
+                or_(cls.next_step.is_not(None), cls.waiting_for.is_not(None)),
             )
-            async with runtime.store.writing() as tx:
-                stopped = (
-                    await tx.execute(
-                        update(cls)
-                        .where(
-                            *(
-                                column == picked
-                                # Paired by position: the CTE selects the key
-                                # columns first, in this order, and the pointer
-                                # after them.
-                                for column, picked in zip(
-                                    pk_cols, stopping.c, strict=False
-                                )
-                            )
+            .with_for_update()
+            .cte("stopping")
+            .prefix_with("MATERIALIZED")
+        )
+        async with runtime.store.writing() as tx:
+            stopped = (
+                await tx.execute(
+                    update(cls)
+                    .where(
+                        *(
+                            column == picked
+                            # Paired by position: the CTE selects the key
+                            # columns first, in this order, and the pointer
+                            # after them.
+                            for column, picked in zip(pk_cols, stopping.c, strict=False)
                         )
-                        .values(
-                            next_step=None,
-                            next_args=None,
-                            wake_at=None,
-                            waiting_for=None,
-                            pending_event=None,
-                            children_left=None,
-                            # The parent stops being named, so a child cancelled
-                            # here cannot also be counted when its step lands.
-                            parent=execute.unjoin(cls),
-                            wf_version=cls.wf_version + 1,
-                        )
-                        # The pointer as it was before this cleared it, which is who
-                        # to tell; what the row holds now no longer names anyone.
-                        .returning(stopping.c[was.name])
-                        .execution_options(synchronize_session=False)
                     )
-                ).all()
-                woken = set()
-                for (parent,) in stopped:
-                    if parent is None or parent.get(PARENT_FAN_OUT) is None:
-                        continue
-                    await execute.finish_child(tx, parent)
-                    woken.add(parent[PARENT_TABLE])
-                for table in sorted(woken):
-                    await notify.announce(tx, table)
-            operation.record(
-                "matched" if stopped else "none", otel.ATTR_ROWS, len(stopped)
-            )
+                    .values(
+                        next_step=None,
+                        next_args=None,
+                        wake_at=None,
+                        waiting_for=None,
+                        pending_event=None,
+                        children_left=None,
+                        # The parent stops being named, so a child cancelled
+                        # here cannot also be counted when its step lands.
+                        parent=execute.unjoin(cls),
+                        wf_version=cls.wf_version + 1,
+                    )
+                    # The pointer as it was before this cleared it, which is who
+                    # to tell; what the row holds now no longer names anyone.
+                    .returning(stopping.c[was.name])
+                    .execution_options(synchronize_session=False)
+                )
+            ).all()
+            woken = set()
+            for (parent,) in stopped:
+                if parent is None or parent.get(PARENT_FAN_OUT) is None:
+                    continue
+                await execute.finish_child(tx, parent)
+                woken.add(parent[PARENT_TABLE])
+            for table in sorted(woken):
+                await notify.announce(tx, table)
         if stopped:
             runtime.wake.set()
         return len(stopped)

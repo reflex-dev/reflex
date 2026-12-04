@@ -5121,7 +5121,8 @@ async def test_steps_are_traced_as_linked_root_spans(session_factory):
     assert {span.parent for span in first + second} == {None}
     # Each step links to what scheduled it: the start the handler made, then
     # the step before.
-    chain_start, flaky_start = spans["reflex.workflow.start"]
+    (chain_start,) = spans[f"start {Chain.__tablename__}"]
+    (flaky_start,) = spans[f"start {Flaky.__tablename__}"]
     assert chain_start.parent is not None
     assert chain_start.parent.span_id == handler.get_span_context().span_id
     assert linked_to(first[0]) == [span_ids(chain_start.get_span_context())]

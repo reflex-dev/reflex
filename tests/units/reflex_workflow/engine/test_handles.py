@@ -419,12 +419,13 @@ def _operation_spans(exporter: InMemorySpanExporter) -> list[ReadableSpan]:
     return [
         span
         for span in exporter.get_finished_spans()
-        if span.name.startswith("reflex.workflow.")
+        if (span.attributes or {}).get(otel.ATTR_MESSAGING_SYSTEM)
+        == otel.MESSAGING_SYSTEM
     ]
 
 
 def _counted(reader: InMemoryMetricReader) -> dict[tuple[str, ...], int]:
-    """The operations counter, by operation, step and result.
+    """The operations counter, by operation, step, result and error type.
 
     Args:
         reader: The enabled reader.
@@ -440,6 +441,11 @@ def _counted(reader: InMemoryMetricReader) -> dict[tuple[str, ...], int]:
             attributes.pop(otel.ATTR_OPERATION),
             attributes.pop(otel.ATTR_STEP, None),
             attributes.pop(otel.ATTR_RESULT),
+            *(
+                [attributes.pop(otel.ATTR_ERROR_TYPE)]
+                if otel.ATTR_ERROR_TYPE in attributes
+                else []
+            ),
         )
         assert attributes == {}
         counted[key] = point.value
@@ -453,9 +459,15 @@ async def test_each_handle_is_a_producer_span_carrying_what_it_returned(
     telemetry: tuple[InMemorySpanExporter, InMemoryMetricReader],
 ):
     exporter, reader = telemetry
-    table = {otel.ATTR_TABLE: Onboarding.__tablename__}
-    welcome = {**table, otel.ATTR_STEP: "welcome"}
-    answer = {**table, otel.ATTR_STEP: "answer"}
+    name = Onboarding.__tablename__
+    table = {
+        otel.ATTR_TABLE: name,
+        otel.ATTR_MESSAGING_SYSTEM: otel.MESSAGING_SYSTEM,
+        otel.ATTR_MESSAGING_DESTINATION: name,
+    }
+    sent = {**table, otel.ATTR_MESSAGING_OPERATION_TYPE: "send"}
+    welcome = {**sent, otel.ATTR_STEP: "welcome"}
+    answer = {**sent, otel.ATTR_STEP: "answer"}
     key = uuid.uuid4().hex
     row = _onboarding(trigger_key=key)
     with otel._tracer.start_as_current_span("handler") as handler:
@@ -480,26 +492,50 @@ async def test_each_handle_is_a_producer_span_carrying_what_it_returned(
 
     spans = _operation_spans(exporter)
     assert [(span.name, dict(span.attributes or {})) for span in spans] == [
-        ("reflex.workflow.start", {**welcome, otel.ATTR_STARTED: True}),
-        ("reflex.workflow.start", {**welcome, otel.ATTR_STARTED: False}),
-        ("reflex.workflow.run", {**welcome, otel.ATTR_ROWS: 1}),
-        ("reflex.workflow.run", {**welcome, otel.ATTR_ROWS: 0}),
         (
-            "reflex.workflow.deliver",
-            {**answer, otel.ATTR_RESTART: False, otel.ATTR_ROWS: 1},
+            f"start {name}",
+            {**welcome, otel.ATTR_OPERATION: "start", otel.ATTR_STARTED: True},
         ),
         (
-            "reflex.workflow.deliver",
-            {**answer, otel.ATTR_RESTART: False, otel.ATTR_ROWS: 0},
+            f"start {name}",
+            {**welcome, otel.ATTR_OPERATION: "start", otel.ATTR_STARTED: False},
         ),
-        ("reflex.workflow.cancel", {**table, otel.ATTR_ROWS: 1}),
-        ("reflex.workflow.cancel", {**table, otel.ATTR_ROWS: 0}),
+        (f"run {name}", {**welcome, otel.ATTR_OPERATION: "run", otel.ATTR_ROWS: 1}),
+        (f"run {name}", {**welcome, otel.ATTR_OPERATION: "run", otel.ATTR_ROWS: 0}),
         (
-            "reflex.workflow.deliver",
-            {**answer, otel.ATTR_RESTART: True, otel.ATTR_ROWS: 1},
+            f"deliver {name}",
+            {
+                **answer,
+                otel.ATTR_OPERATION: "deliver",
+                otel.ATTR_RESTART: False,
+                otel.ATTR_ROWS: 1,
+            },
+        ),
+        (
+            f"deliver {name}",
+            {
+                **answer,
+                otel.ATTR_OPERATION: "deliver",
+                otel.ATTR_RESTART: False,
+                otel.ATTR_ROWS: 0,
+            },
+        ),
+        (f"cancel {name}", {**table, otel.ATTR_OPERATION: "cancel", otel.ATTR_ROWS: 1}),
+        (f"cancel {name}", {**table, otel.ATTR_OPERATION: "cancel", otel.ATTR_ROWS: 0}),
+        (
+            f"deliver {name}",
+            {
+                **answer,
+                otel.ATTR_OPERATION: "deliver",
+                otel.ATTR_RESTART: True,
+                otel.ATTR_ROWS: 1,
+            },
         ),
     ]
-    assert {span.kind for span in spans} == {SpanKind.PRODUCER}
+    # A cancel sends no message.
+    assert [span.kind for span in spans] == [SpanKind.PRODUCER] * 6 + [
+        SpanKind.CLIENT
+    ] * 2 + [SpanKind.PRODUCER]
     handler_id = handler.get_span_context().span_id
     assert [span.parent and span.parent.span_id for span in spans] == [
         handler_id
@@ -540,7 +576,7 @@ async def test_the_stored_traceparent_names_the_operation_span(
 @needs_postgres
 @in_module_loop
 @pytest.mark.usefixtures("workflows")
-async def test_a_start_that_raises_is_an_error_span_and_counts_nothing(
+async def test_a_start_that_raises_is_an_error_span_counted_by_error_type(
     telemetry: tuple[InMemorySpanExporter, InMemoryMetricReader],
 ):
     exporter, reader = telemetry
@@ -549,27 +585,37 @@ async def test_a_start_that_raises_is_an_error_span_and_counts_nothing(
     with pytest.raises(RunConflict):
         await _onboarding(user_id=user).start(Onboarding.welcome, **KEYED)
     _, failed = _operation_spans(exporter)
+    name = Onboarding.__tablename__
     assert dict(failed.attributes or {}) == {
-        otel.ATTR_TABLE: Onboarding.__tablename__,
+        otel.ATTR_TABLE: name,
         otel.ATTR_STEP: "welcome",
+        otel.ATTR_OPERATION: "start",
+        otel.ATTR_MESSAGING_SYSTEM: otel.MESSAGING_SYSTEM,
+        otel.ATTR_MESSAGING_DESTINATION: name,
+        otel.ATTR_MESSAGING_OPERATION_TYPE: "send",
+        otel.ATTR_ERROR_TYPE: "RunConflict",
     }
     assert failed.status.status_code is StatusCode.ERROR
     assert [event.name for event in failed.events] == ["exception"]
-    assert _counted(reader) == {("start", "welcome", "started"): 1}
+    assert _counted(reader) == {
+        ("start", "welcome", "started"): 1,
+        ("start", "welcome", otel.RESULT_ERROR, "RunConflict"): 1,
+    }
 
 
 @needs_postgres
 @in_module_loop
 @pytest.mark.usefixtures("workflows")
-async def test_a_call_its_step_refuses_is_an_error_span_and_counts_nothing(
+async def test_a_call_its_step_refuses_is_an_error_span_counted_by_error_type(
     telemetry: tuple[InMemorySpanExporter, InMemoryMetricReader],
 ):
     exporter, reader = telemetry
     with pytest.raises(TypeError):
         await Onboarding.by(Onboarding.id == -1).deliver(Onboarding.answer())  # pyright: ignore[reportCallIssue]
     (refused,) = _operation_spans(exporter)
-    assert refused.name == "reflex.workflow.deliver"
+    assert refused.name == f"deliver {Onboarding.__tablename__}"
     assert refused.status.status_code is StatusCode.ERROR
     assert [event.name for event in refused.events] == ["exception"]
-    # Nothing was ever counted, so the reader has no metrics at all.
-    assert reader.get_metrics_data() is None
+    assert _counted(reader) == {
+        ("deliver", "answer", otel.RESULT_ERROR, "TypeError"): 1
+    }

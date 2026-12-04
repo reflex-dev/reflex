@@ -445,15 +445,24 @@ span named `<table>.<step>`, linked to the span that scheduled it: the `start`, 
 here; `ReflexInstrumentor().instrument()` turns it on, and without it the engine imports
 nothing from `opentelemetry`.
 
-Each `start`, `run`, `deliver` and `cancel` is a producer span of its own, inside the
-caller's span, named `reflex.workflow.start` and so on. It carries the table, the step
-it schedules (a cancel has none), and what the call returned: `reflex.workflow.started`
-for a start (false when the run already existed), and `reflex.workflow.rows` for the runs
-a `run` or `cancel` matched or that accepted a delivery. A delivery also carries its
-`restart` argument as `reflex.workflow.restart`. The `reflex.workflow.operations` counter
-counts the calls that complete by `reflex.workflow.operation`, table, step (where there is
-one) and `reflex.workflow.result`: `started` or `exists`, `matched` or `none`, `accepted`
-or `refused`. A call that raises ends its span with the error and is not counted.
+Each `start`, `run`, `deliver` and `cancel` is a span of its own, inside the caller's
+span, named after the OpenTelemetry messaging conventions as `<operation> <table>`, such
+as `start invoice`. A step is the message: `start`, `run` and `deliver` schedule one and
+are `PRODUCER` spans with `messaging.operation.type` `send`; `cancel` schedules nothing
+and is a `CLIENT` span without one. Each carries `messaging.system` (`reflex_workflow`),
+`messaging.destination.name` and `reflex.workflow.table` (the table),
+`messaging.operation.name` (`start`, `run`, `deliver` or `cancel`), `reflex.workflow.step`
+for the step it schedules, and what the call returned: `reflex.workflow.started` for a
+start (false when the run already existed), and `reflex.workflow.rows` for the runs a
+`run` or `cancel` matched or that accepted a delivery. A delivery also carries its
+`restart` argument as `reflex.workflow.restart`. A call that raises ends its span as an
+error carrying `error.type` and the exception.
+
+The `reflex.workflow.operations` counter counts every call by `messaging.operation.name`,
+`reflex.workflow.table`, `reflex.workflow.step` (where there is one) and
+`reflex.workflow.result`: `started` or `exists`, `matched` or `none`, `accepted` or
+`refused`, or `error` for a call that raised, which also carries `error.type`. Divide the
+`error` count by the total for an error rate.
 
 ## Running
 
