@@ -91,3 +91,6 @@ Redis: start your own on the LAST backend port of your range.
   `docs/advanced_onboarding/configuration.md`, `docs/events/yield-events.md`-like pages: `git -C /home/user/reflex ls-tree -r --name-only v0.12.0a1 docs | grep -i <topic>`).
 - Artifacts: `/home/user/reflex-testing/prerelease-testing/runs/2026-12-04-v0.12.0a1/<cluster>/` (worktree of branch
   `testing/prerelease`; the orchestrator commits — agents never run git there).
+
+## Guide fix thread
+Pending guide items go to "Fix the 0.12 upgrade guide from QA review" (cmsg_01BK1hJKK3n3odGseogpgHu23xCGpA96wT11dWAyrpv7Z3).
