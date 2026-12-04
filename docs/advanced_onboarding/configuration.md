@@ -46,6 +46,23 @@ config = rx.Config(
 
 The setting can also be overridden with `REFLEX_EVENT_LOOP_BLOCKING_THRESHOLD`, for example `REFLEX_EVENT_LOOP_BLOCKING_THRESHOLD=0` to turn detection off.
 
+## Awaited Browser Calls
+
+A background event handler can [await the result of a browser script](/docs/api-reference/browser-javascript/#awaiting-results). Two settings bound how long it waits:
+
+```python
+config = rx.Config(
+    app_name="my_app",
+    browser_call_timeout=60.0,
+    browser_call_grace_period=10.0,
+)
+```
+
+- `browser_call_timeout` (default `30.0`): the seconds, more than 0, an awaited call waits for its result before raising `TimeoutError`, or `None` to wait without a limit. A call can override it with `timeout=`.
+- `browser_call_grace_period` (default `5.0`): the seconds an awaited call waits for its tab to reconnect to the same backend worker after a disconnect before raising `BrowserDisconnectedError`; `0` raises it as soon as the tab disconnects. A reloaded page fails its calls as soon as it connects to that worker, if the worker already saw the old page's connection close; see [Awaiting Results](/docs/api-reference/browser-javascript/#awaiting-results) for a connection that dropped without closing.
+
+They can also be set in seconds with `REFLEX_BROWSER_CALL_TIMEOUT` and `REFLEX_BROWSER_CALL_GRACE_PERIOD`. Waiting without a limit is set in `rxconfig.py`. A negative, infinite or NaN value raises `ConfigError` when the app starts.
+
 ## Environment Variables
 
 Any config parameter can be overridden by setting an environment variable with the `REFLEX_` prefix and the parameter name in uppercase. Environment variables take precedence over values set in `rxconfig.py`.
@@ -57,6 +74,30 @@ REFLEX_FRONTEND_PORT=3001 uv run reflex run
 ```
 
 The [config reference](/docs/api-reference/config/) lists the environment variable corresponding to each config parameter. Reflex also honors additional environment variables that are not config parameters — see [environment variables](/docs/api-reference/environment-variables/) for those.
+
+## HTTP clients and certificates
+
+Reflex and its hosting CLI use [HTTPX2](https://pydantic.dev/docs/httpx2/) for HTTP requests. HTTPS verification uses the operating system's certificate store. Set `SSL_CERT_FILE` or `SSL_CERT_DIR` to use a custom CA bundle or certificate directory. Downloads continue to honor `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and `NO_PROXY`.
+
+Reflex no longer installs the original `httpx` package as a runtime dependency. For application code that you want to migrate, declare HTTPX2 in your own dependencies:
+
+```bash
+uv add "httpx2>=2.15.1,<3.0"
+```
+
+Then change your imports:
+
+```python
+import httpx2 as httpx
+```
+
+If your application or an SDK still uses the original `httpx`, keep it as an explicit dependency. Installing `sniffio` also avoids repeated failed imports in `httpcore` when handling async requests:
+
+```bash
+uv add httpx sniffio
+```
+
+The two clients can coexist, but their request, response, and exception classes are distinct. Pass an SDK the client type it expects, and catch exceptions from the matching package. See the [HTTPX2 migration guide](https://pydantic.dev/docs/httpx2/get-started/migration/).
 
 ## Command Line Arguments
 
