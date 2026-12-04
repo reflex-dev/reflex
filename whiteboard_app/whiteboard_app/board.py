@@ -109,9 +109,7 @@ def board_api(context: js.Expr) -> dict:
 
     def history() -> None:
         js.do(
-            store.set({
-                "history": {"undo": stack.can_undo(), "redo": stack.can_redo()}
-            })
+            store.set({"history": {"undo": stack.can_undo(), "redo": stack.can_redo()}})
         )
 
     sync_history = js.const("syncHistory", history)
@@ -247,7 +245,9 @@ def board_api(context: js.Expr) -> dict:
             value=text_of,
             commit=lambda id, text, details: commit(
                 cards().map(
-                    lambda c: js.cond(c.id == id, OBJECT.assign({}, c, {"text": text}), c)
+                    lambda c: js.cond(
+                        c.id == id, OBJECT.assign({}, c, {"text": text}), c
+                    )
                 ),
                 details,
             ),
@@ -482,9 +482,7 @@ def _join_styles(*styles: js.Expr) -> js.Expr:
     Returns:
         The declarations of them all, or undefined when none has any.
     """
-    joined = js.raw(f"[{', '.join(str(s) for s in styles)}]").filter(
-        js.raw("Boolean")
-    )
+    joined = js.raw(f"[{', '.join(str(s) for s in styles)}]").filter(js.raw("Boolean"))
     return js.cond(joined["length"], joined.join(";"))
 
 
@@ -573,7 +571,9 @@ whiteboard = rx.ui.define_primitive(
                         | part.api.resize.dragging(state, part.key),
                         "",
                     ),
-                    "data-lassoed": js.cond(part.api.lasso.touches(state, part.key), ""),
+                    "data-lassoed": js.cond(
+                        part.api.lasso.touches(state, part.key), ""
+                    ),
                     "style": _join_styles(
                         part.api.move.style(state, part.key),
                         part.api.resize.style(state, part.key),
@@ -598,7 +598,11 @@ whiteboard = rx.ui.define_primitive(
                 "card": {"kind": "string", "from": "card.value"},
             },
             attrs=lambda state, part: OBJECT.assign(
-                {"type": "button", "tabindex": "-1", "aria-label": "Resize " + part.props.edge},
+                {
+                    "type": "button",
+                    "tabindex": "-1",
+                    "aria-label": "Resize " + part.props.edge,
+                },
                 part.api.resize.handle_attrs(part.props.edge),
             ),
             on={

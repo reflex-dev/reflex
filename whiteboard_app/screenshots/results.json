@@ -62,14 +62,14 @@
     },
     {
       "name": "lasso selects the notes it touches",
-      "ok": false,
-      "detail": "1000"
+      "ok": true,
+      "detail": "1010"
     },
     {
       "name": "Delete removes the selected notes everywhere",
-      "ok": false,
+      "ok": true,
       "detail": [
-        3,
+        2,
         []
       ]
     },
@@ -94,8 +94,8 @@
     },
     {
       "name": "Escape cancels the edit",
-      "ok": false,
-      "detail": "Edited in place"
+      "ok": true,
+      "detail": "Double click to edit me"
     },
     {
       "name": "Enter saves the text, the sidebar shows it",
@@ -148,19 +148,22 @@
       "ok": true
     },
     {
-      "name": "wheel pans",
-      "ok": false,
+      "name": "wheel pans against the wheel, without zooming",
+      "ok": true,
       "detail": "transform: translate(-30px, -60px) scale(1); transform-origin: 0px 0px; --canvas-zoom: 1;"
     },
     {
-      "name": "Ctrl+wheel zooms at the pointer",
-      "ok": false,
+      "name": "Ctrl+wheel zooms in",
+      "ok": true,
       "detail": "165%"
     },
     {
       "name": "- zooms out from the keyboard",
-      "ok": false,
-      "detail": "106%"
+      "ok": true,
+      "detail": [
+        165,
+        "106%"
+      ]
     },
     {
       "name": "the hand tool pans with a drag on empty space, no backend events",

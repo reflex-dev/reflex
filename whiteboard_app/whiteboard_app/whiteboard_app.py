@@ -11,6 +11,7 @@ import asyncio
 import dataclasses
 import os
 import time
+from collections.abc import Callable
 
 import reflex as rx
 
@@ -40,7 +41,15 @@ class Card:
 
 SEED = [
     Card("a", 80, 80, 240, 168, "Ship the whiteboard proof", "#fde68a"),
-    Card("b", 380, 120, 220, 150, "Pan: drag empty space or scroll\nZoom: Ctrl+wheel, + and -", "#bfdbfe"),
+    Card(
+        "b",
+        380,
+        120,
+        220,
+        150,
+        "Pan: drag empty space or scroll\nZoom: Ctrl+wheel, + and -",
+        "#bfdbfe",
+    ),
     Card("c", 140, 320, 220, 150, "Double click to edit me", "#fbcfe8"),
     Card("d", 460, 340, 240, 160, "Shift-click or lasso to select many", "#bbf7d0"),
 ]
@@ -147,7 +156,9 @@ def note(card: Card) -> rx.Component:
     )
 
 
-def toolbar_button(value: str, label: str, glyph: str, part=parts.action) -> rx.Component:
+def toolbar_button(
+    value: str, label: str, glyph: str, part: Callable[..., rx.Component] = parts.action
+) -> rx.Component:
     """A button of the floating toolbar.
 
     Args:
@@ -159,7 +170,9 @@ def toolbar_button(value: str, label: str, glyph: str, part=parts.action) -> rx.
     Returns:
         The button.
     """
-    return part(icon(glyph), value=value, aria_label=label, title=label, class_name="tb")
+    return part(
+        icon(glyph), value=value, aria_label=label, title=label, class_name="tb"
+    )
 
 
 def toolbar() -> rx.Component:
@@ -315,7 +328,9 @@ def sidebar() -> rx.Component:
             rx.el.div(
                 rx.el.span("Last", class_name="stat-label"),
                 rx.el.span(
-                    Board.last_reason, " ", Board.last_saved_at,
+                    Board.last_reason,
+                    " ",
+                    Board.last_saved_at,
                     id="last-reason",
                     class_name="stat-value",
                 ),
