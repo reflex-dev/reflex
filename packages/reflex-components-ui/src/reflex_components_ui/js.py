@@ -20,6 +20,7 @@ import dataclasses
 import inspect
 import itertools
 import json
+import re
 import sys
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -59,7 +60,7 @@ class Expr(Var):
         """
         if name.startswith("_"):
             raise AttributeError(name)
-        return _expr(f"{self._js_expr}.{to_camel_case(name)}", self)
+        return _expr(f"{_receiver(self)}.{to_camel_case(name)}", self)
 
     def __getitem__(self, key: Any) -> Expr:
         """Read a property by its name or an element by its index.
@@ -71,7 +72,7 @@ class Expr(Var):
             The property.
         """
         key = to_expr(key)
-        return _expr(f"{self._js_expr}[{key!s}]", self, key)
+        return _expr(f"{_receiver(self)}[{key!s}]", self, key)
 
     def __call__(self, *args: Any, **options: Any) -> Expr:
         """Call the expression as a function.
@@ -87,7 +88,7 @@ class Expr(Var):
         """
         values = [to_expr(value) for value in ([*args, options] if options else args)]
         return _expr(
-            f"{self._js_expr}({', '.join(str(value) for value in values)})",
+            f"{_receiver(self)}({', '.join(str(value) for value in values)})",
             self,
             *values,
         )
@@ -322,6 +323,26 @@ def _expr(code: str, *sources: Var) -> Expr:
         _js_expr=code,
         _var_data=VarData.merge(*(source._get_all_var_data() for source in sources)),
     )
+
+
+# What a property, an index or a call would read from only in part: a
+# negation, which would negate what it reads, or a number literal, whose dot
+# is its decimal point.
+_PARTIAL_RECEIVER = re.compile(r"!|-?[0-9]")
+
+
+def _receiver(expr: Expr) -> str:
+    """Write an expression that a property, an index or a call reads from.
+
+    Args:
+        expr: The expression.
+
+    Returns:
+        Its JavaScript, in parentheses when what follows would read from part
+        of it: ``(1).toFixed(2)``, ``(!value).length``.
+    """
+    code = expr._js_expr
+    return f"({code})" if _PARTIAL_RECEIVER.match(code) else code
 
 
 def _binary(left: Any, operator: str, right: Any) -> Expr:

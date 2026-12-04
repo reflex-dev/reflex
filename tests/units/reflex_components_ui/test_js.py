@@ -277,6 +277,19 @@ def test_once(monkeypatch: pytest.MonkeyPatch):
     }
 
 
+def test_chain_reads_from_the_whole_value():
+    """A property, an index or a call reads from the whole value before it."""
+    one, negative = js.to_expr(1), js.to_expr(-1.5)
+    assert isinstance(one, js.Expr)
+    assert isinstance(negative, js.Expr)
+    assert str(one.to_fixed(2)) == "(1).toFixed(2)"
+    assert str(negative["x"]) == '(-1.5)["x"]'
+    assert str((~js.raw("v")).length) == "(!v).length"
+    assert str(js.raw("options").default_value["a"](1)) == (
+        'options.defaultValue["a"](1)'
+    )
+
+
 def test_once_object(monkeypatch: pytest.MonkeyPatch):
     """An object made once is returned as an object, not read as the arrow's body."""
     monkeypatch.setattr(js, "_ONCE", itertools.count(1))
