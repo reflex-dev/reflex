@@ -3677,9 +3677,65 @@ async def test_a_step_cancelled_on_the_way_out_gives_its_row_back(session_factor
 
     row = await Lingering.by(Lingering.key == key).get()
     assert row is not None
-    # Free for the next worker at once, rather than after a lease nobody holds.
-    assert row.claimed_until is None
+    # Free for the next worker at once, rather than after a lease nobody holds:
+    # ended rather than cleared, so the next claim can tell the step repeats.
+    async with sessions()() as session:
+        now = (await session.execute(select(func.now()))).scalar_one()
+    assert row.claimed_until is not None
+    assert row.claimed_until <= now
     assert row.next_step == "work"
+
+
+async def test_the_claim_after_a_step_cancelled_on_the_way_out_is_reclaimed(
+    session_factory,
+):
+    key = uuid.uuid4().hex
+    worker = await stopped_mid_step(key)
+    await worker.drain(datetime.timedelta(milliseconds=100))
+    row = await Lingering.by(Lingering.key == key).get()
+    assert row is not None
+    assert row.wake_at is not None
+    assert row.claimed_until is not None
+    ended = row.claimed_until
+
+    async with sessions()() as session:
+        before = (await session.execute(select(func.clock_timestamp()))).scalar_one()
+    [taken] = await claim.claim(runtime.current(), Lingering, 1)
+    async with sessions()() as session:
+        after = (await session.execute(select(func.clock_timestamp()))).scalar_one()
+    assert taken.pk == await pk_of(Lingering, key)
+    # The cancelled attempt never committed, so this one has its number.
+    assert taken.reclaimed is True
+    # Counted from when the lease was given back, not from the row's wake_at:
+    # the cancelled step's run is not time the row sat unheld.
+    assert ended > row.wake_at
+    assert taken.late is not None
+    assert before - ended <= taken.late <= after - ended
+
+
+@pytest.mark.parametrize("moved_by", ["cancel", "run"])
+async def test_a_row_moved_on_mid_step_is_not_reclaimed_after_a_drain(
+    session_factory, moved_by
+):
+    key = uuid.uuid4().hex
+    worker = await stopped_mid_step(key)
+    # Moved on while its step runs, which leaves the step's lease in place.
+    if moved_by == "cancel":
+        assert await Lingering.by(Lingering.key == key).cancel() == 1
+    else:
+        assert await Lingering.by(Lingering.key == key).run(Lingering.work) == 1
+    await worker.drain(datetime.timedelta(milliseconds=100))
+    row = await Lingering.by(Lingering.key == key).get()
+    assert row is not None
+    # Cleared rather than ended: the cancelled step is not this row's to repeat.
+    assert row.claimed_until is None
+    if moved_by == "cancel":
+        assert row.next_step is None
+        assert await Lingering.by(Lingering.key == key).run(Lingering.work) == 1
+
+    [taken] = await claim.claim(runtime.current(), Lingering, 1)
+    assert taken.pk == await pk_of(Lingering, key)
+    assert taken.reclaimed is False
 
 
 async def test_a_lease_taken_over_by_another_worker_is_not_given_back(session_factory):
@@ -3763,7 +3819,7 @@ async def test_a_row_the_database_refuses_does_not_strand_the_others(
     real = runner.release
     refused: list[str] = []
 
-    async def refuse_the_first(runtime_, cls, pk, held):
+    async def refuse_the_first(runtime_, cls, pk, held, **kwargs):
         """Fail the first lease handed back, and give the rest back for real.
 
         Args:
@@ -3771,6 +3827,7 @@ async def test_a_row_the_database_refuses_does_not_strand_the_others(
             cls: The workflow class.
             pk: The row's primary key values.
             held: The lease the step held.
+            **kwargs: How it is given back.
 
         Raises:
             RuntimeError: For the first row, standing in for a refused write.
@@ -3779,15 +3836,23 @@ async def test_a_row_the_database_refuses_does_not_strand_the_others(
         if len(refused) == 1:
             msg = "the database would not take it back"
             raise RuntimeError(msg)
-        await real(runtime_, cls, pk, held)
+        await real(runtime_, cls, pk, held, **kwargs)
 
     monkeypatch.setattr(runner, "release", refuse_the_first)
     await worker.drain(datetime.timedelta(milliseconds=50))
 
     rows_back = await Lingering.by(Lingering.key.in_(keys)).all()
+    async with sessions()() as session:
+        now = (await session.execute(select(func.now()))).scalar_one()
     # Every row was tried, and the two that could be given back were.
     assert len(refused) == 3
-    assert sum(row.claimed_until is None for row in rows_back) == 2
+    assert (
+        sum(
+            row.claimed_until is not None and row.claimed_until <= now
+            for row in rows_back
+        )
+        == 2
+    )
 
 
 async def test_cancel_stops_a_run_where_it_stands(session_factory):
@@ -5243,3 +5308,32 @@ async def test_claims_are_counted_by_what_became_of_them(session_factory):
     assert span.attributes is not None
     assert taken.late is not None
     assert span.attributes[otel.ATTR_CLAIM_DELAY] == taken.late.total_seconds()
+
+
+async def test_an_attempt_after_an_expired_lease_is_marked_reclaimed(session_factory):
+    from reflex_workflow import otel
+
+    rt = runtime.current()
+    # Left by a worker that died mid-step.
+    await only_claimant(
+        session_factory, claimed_until=func.now() - datetime.timedelta(seconds=1)
+    )
+    with tracing() as (exporter, _):
+        [taken] = await claim.claim(rt, Claimant, 1)
+        assert taken.reclaimed
+        outcome = await execute.execute(
+            rt,
+            Claimant,
+            taken.pk,
+            taken.version,
+            execute.Lease(taken.until),
+            reclaimed=taken.reclaimed,
+        )
+    assert outcome == "ok"
+    [span] = [
+        span
+        for span in exporter.get_finished_spans()
+        if span.name == f"{Claimant.__tablename__}.work"
+    ]
+    assert span.attributes is not None
+    assert span.attributes[otel.ATTR_RECLAIMED] is True

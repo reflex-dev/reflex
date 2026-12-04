@@ -116,7 +116,8 @@ A span carries these attributes:
 | `reflex.workflow.attempt` | Which attempt of that step it was, starting at 1. |
 | `reflex.workflow.lane` | The step's [lane](/docs/workflows/concurrency/#route-steps-to-dedicated-workers), if it has one. |
 | `reflex.workflow.outcome` | `ok`, `retry`, or `failed`, as in the attempt history, or `fenced` if the result was discarded because the run had moved on. |
-| `reflex.workflow.claim.delay` | Seconds the row had been due before a worker claimed it. A row claimed for an event it held reads 0. |
+| `reflex.workflow.claim.delay` | Seconds the row had been due with no worker holding it before this claim: from the later of its due time and the end of the lease the claim replaced. A row claimed for an event it held reads 0. |
+| `reflex.workflow.reclaimed` | `true` when the claim took the row over from a lease whose step did not finish: the worker died, overran its lease, or cancelled the step while shutting down. The step usually runs again under the same attempt number, though a `run`, `deliver`, or `cancel` while that lease stood can also set it on a step's first run. |
 | `error.type` | The exception's type, for an attempt that raised. |
 
 An attempt that raised also records the exception on its span, and a `retry` or `failed` outcome marks the span as an error. Unlike the attempt history, spans also cover attempts whose result was discarded. Step arguments and row columns are never recorded, beyond what an exception's message quotes.

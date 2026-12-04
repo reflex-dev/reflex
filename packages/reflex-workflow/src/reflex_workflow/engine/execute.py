@@ -452,7 +452,12 @@ class Lease:
 
 
 async def release(
-    runtime: Runtime, cls: type[Workflow], pk: list[Any], lease: Lease
+    runtime: Runtime,
+    cls: type[Workflow],
+    pk: list[Any],
+    lease: Lease,
+    *,
+    interrupted: int | None = None,
 ) -> None:
     """Give back the lease of a step whose commit was fenced.
 
@@ -466,13 +471,24 @@ async def release(
         cls: The workflow class.
         pk: The row's primary key values.
         lease: The lease the step held.
+        interrupted: The version the claim wrote, when the step was cancelled
+            before it finished. If the row is still at it, its lease is ended
+            now rather than cleared: the row is claimable either way, and the
+            next claim reads the step as taken over and counts its delay from
+            here. A row ``run``, ``deliver`` or ``cancel`` moved on meanwhile
+            is not that step's to repeat, so its lease is cleared as usual.
     """
+    ended = (
+        null()
+        if interrupted is None
+        else case((cls.wf_version == interrupted, func.now()), else_=null())
+    )
     async with runtime.store.writing() as tx:
         released = (
             await tx.execute(
                 update(cls)
                 .where(*rows.pk_filter(cls, pk), cls.claimed_until == lease.until)
-                .values(claimed_until=None)
+                .values(claimed_until=ended)
                 .returning(cls.wf_version)
                 .execution_options(synchronize_session=False)
             )
@@ -693,6 +709,7 @@ async def execute(
     held: Lease | None = None,
     *,
     late: datetime.timedelta | None = None,
+    reclaimed: bool = False,
 ) -> str:
     """Run a claimed row's step and commit its result if the row hasn't moved.
 
@@ -707,6 +724,8 @@ async def execute(
             whoever holds this can give it back on the step's behalf.
         late: How long the row had been due when it was claimed, for the
             attempt's span.
+        reclaimed: Whether the claim took the row over from a lease whose step
+            did not finish under it, for the attempt's span.
 
     Returns:
         The outcome: ok, retry, failed, stale, fenced, or missing.
@@ -764,6 +783,7 @@ async def execute(
         spec.lane if spec is not None else None,
         traceparent,
         claim_delay=late,
+        reclaimed=reclaimed,
     ):
         outcome = await run_attempt(
             runtime,

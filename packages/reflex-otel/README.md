@@ -79,11 +79,21 @@ Traces:
   the attributes.
 - With `reflex-workflow` installed, the `reflex.workflow.claim.delay` histogram
   (seconds, by `reflex.workflow.table`, also set on the attempt's span): how
-  long a claimed row had been due, counted from its `wake_at`. A row claimed
-  for an event it held reads zero. A lease given back at shutdown or left to
-  expire by a dead worker does not move `wake_at`, so the claim after it reads
-  the time since the row first came due, the earlier attempt's run included.
-  And the `reflex.workflow.claims` counter, by table and
+  long a claimed row had been due with no worker holding it, from the later of
+  its `wake_at` and the end of the lease the claim replaced. A row claimed for
+  an event it held reads zero.
+- `reflex.workflow.reclaimed=true` on an attempt whose claim took the row over
+  from a lease whose step did not finish: it expired (the worker died or
+  overran it) or the worker cancelled the step while shutting down on a row
+  nothing had moved on. The step usually runs again under the same attempt
+  number. It is also set without either: `run`, `deliver` and `cancel` move a
+  row on without touching its lease and stop its running step renewing it, so
+  a step outliving its lease after that marks the next claim while it still
+  runs. And a lease ended at shutdown or left by a dead worker stays until a
+  claim replaces it, so a `run` in between (a drain with no worker left to
+  claim the row, as during a deploy) marks the first claim after it, which
+  runs its step for the first time.
+- The `reflex.workflow.claims` counter, by table and
   `reflex.workflow.result`: `executed` when the claim was still valid and its
   step started (counted before the step runs, so an attempt fenced at commit
   is `executed` too), `stale` when `run`, `deliver` or `cancel` moved the row on
