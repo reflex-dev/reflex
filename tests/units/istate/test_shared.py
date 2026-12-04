@@ -395,3 +395,105 @@ async def test_linked_state_event_delta_keeps_synced_storage(
         private_tree.get_full_name(): {"router_value" + FIELD_MARKER: ""},
         sibling_state.get_full_name(): {"value" + FIELD_MARKER: "updated"},
     }
+
+
+@pytest.mark.asyncio
+async def test_state_fetched_from_a_linked_tree_stays_out_of_the_entered_tree(
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context: RegistrationContext,
+    mock_root_event_context: EventContext,
+):
+    """Entering a client's state leaves a state fetched from a linked tree alone.
+
+    Linking locks the linked token through the client's event context, so a
+    state of that tree looks like one of the client's own to ``get_state``.
+    Putting it into the client's tree would copy the client's values over the
+    linked token's.
+
+    Args:
+        monkeypatch: Restore root metadata changed by defining shared states.
+        clean_registration_context: Isolate the temporary shared state classes.
+        mock_root_event_context: Provides the memory state manager.
+    """
+    links = State.get_fields()["_reflex_internal_links"]
+    monkeypatch.setattr(links, "default", links.default)
+    monkeypatch.setattr(links, "default_factory", links.default_factory)
+    monkeypatch.setattr(
+        State, "_always_dirty_substates", State._always_dirty_substates.copy()
+    )
+
+    class Plain(State):
+        value: int = 0
+
+    class LinkedCounter(rx.SharedState):
+        count: int = 0
+
+    ctx = mock_root_event_context.fork(token="private")
+    shared_plain = BaseStateToken(ident="sharedtok", cls=Plain)
+    context_token = EventContext.set(ctx)
+    try:
+        async with ctx.modify_state(shared_plain, with_links=False) as shared_root:
+            (await shared_root.get_state(Plain)).value = 2
+        async with ctx.modify_state(
+            BaseStateToken(ident="private", cls=LinkedCounter)
+        ) as root:
+            (await root.get_state(Plain)).value = 1
+            linked = await (await root.get_state(LinkedCounter))._link_to("sharedtok")
+
+        other = await linked.get_state(Plain)
+        assert other.value == 2
+        async with root:
+            pass
+
+        assert other.value == 2
+        assert other.parent_state is not root
+        async with ctx.modify_state(shared_plain, with_links=False) as shared_root:
+            assert (await shared_root.get_state(Plain)).value == 2
+        async with ctx.modify_state(
+            BaseStateToken(ident="private", cls=Plain), with_links=False
+        ) as root:
+            assert (await root.get_state(Plain)).value == 1
+    finally:
+        EventContext.reset(context_token)
+
+
+@pytest.mark.asyncio
+async def test_taking_a_lock_records_no_fetched_state(
+    monkeypatch: pytest.MonkeyPatch,
+    clean_registration_context: RegistrationContext,
+    mock_root_event_context: EventContext,
+):
+    """The states the framework gets while it takes or releases a lock are not fetched ones.
+
+    Linking calls ``get_state`` before the lock is recorded as held and after
+    it is released. Only a state a handler got outside of the lock is put into
+    the tree a later entry locks.
+
+    Args:
+        monkeypatch: Restore root metadata changed by defining shared states.
+        clean_registration_context: Isolate the temporary shared state classes.
+        mock_root_event_context: Provides the memory state manager.
+    """
+    links = State.get_fields()["_reflex_internal_links"]
+    monkeypatch.setattr(links, "default", links.default)
+    monkeypatch.setattr(links, "default_factory", links.default_factory)
+    monkeypatch.setattr(
+        State, "_always_dirty_substates", State._always_dirty_substates.copy()
+    )
+
+    class LinkedTotal(rx.SharedState):
+        total: int = 0
+
+    ctx = mock_root_event_context.fork(token="private")
+    token = BaseStateToken(ident="private", cls=LinkedTotal)
+    context_token = EventContext.set(ctx)
+    try:
+        with patch("reflex.istate.shared._do_update_other_tokens"):
+            async with ctx.modify_state(token) as root:
+                await (await root.get_state(LinkedTotal))._link_to("sharedtok")
+            for _ in range(2):
+                async with ctx.modify_state(token) as root:
+                    (await root.get_state(LinkedTotal)).total += 1
+        assert dict(ctx.state_locks.fetched) == {}
+    finally:
+        EventContext.reset(context_token)

@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from types import TracebackType
 
-    from reflex.istate.delta import Delta
     from reflex.state import BaseState
+    from reflex_base.state.delta import Delta
 
 # A provider takes the root state and returns (async) a synchronous context
 # manager to enter for the current event phase.
@@ -62,7 +62,7 @@ class _EventScope:
     async def __aenter__(self) -> None:
         """Enter the scope of every registered provider."""
         # Drop the reference so a background task's scope does not pin the tree
-        # its proxy replaces on `async with self`.
+        # that `async with self` reloads.
         root_state = self._root_state
         del self._root_state
         # ``async with`` only calls ``__aexit__`` if ``__aenter__`` returns, so

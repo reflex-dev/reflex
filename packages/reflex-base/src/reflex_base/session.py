@@ -247,7 +247,7 @@ def authorize(session: SessionToken | None, client_token: str) -> None:
             "Trusted server-side work may explicitly use SessionToken.SYSTEM. "
             "REFLEX_SESSION_TOKEN_MODE=enforce rejects this access."
         ),
-        deprecation_version="0.11.1",
+        deprecation_version="0.12.0",
         removal_version="1.0",
     )
 

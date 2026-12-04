@@ -201,7 +201,7 @@ def test_plotly_mapbox_deprecation_uses_map_bundle(
         == "Use rx.plotly.map with MapLibre traces and layout.map instead"
     )
     assert deprecate.call_args.kwargs["removal_version"] == "1.0"
-    assert deprecate.call_args.kwargs["deprecation_version"] == "0.11.1"
+    assert deprecate.call_args.kwargs["deprecation_version"] == "0.12.0"
     imports = component._get_all_imports()
     assert "plotly.js-map-dist-min@4.3.0" in imports
     assert not any("mapbox-dist-min" in lib for lib in imports)

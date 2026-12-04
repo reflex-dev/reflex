@@ -27,7 +27,8 @@ OLD_PUBLIC_KEY = "whpk_Kay64UG8yvCyLhqU000LxzYeUm0L/hLIl5S8kyKWbdc="
 # test_wire.py there), so a change on either side fails one of the two. Ed25519
 # signatures are deterministic, so the signature is pinned too.
 WIRE_BODY = (
-    b'{"version":1,"events":[{"id":"7b1f0c1e-4b5e-4a59-9a43-3f1d2f0b7c11",'
+    b'{"version":1,"reply_reasons":true,"events":['
+    b'{"id":"7b1f0c1e-4b5e-4a59-9a43-3f1d2f0b7c11",'
     b'"trigger_id":"0d9c2a44-1c1b-4f0e-8c43-2a0d5b8e9f10",'
     b'"entry_point":"onboard_new_user","key":"0d9c2a44-1c1b-4f0e-8c43-2a0d5b8e9f10:'
     b'7b1f0c1e-4b5e-4a59-9a43-3f1d2f0b7c11","type":"user.created",'
@@ -38,8 +39,8 @@ WIRE_HEADERS = {
     "webhook-id": "dlv_7b1f0c1e",
     "webhook-timestamp": "1700000000",
     "webhook-signature": (
-        "v1a,RiOk5rlZHwiVYpsjgaY0j/fCPksH/FixRtcF1mxev4omB06KyMlwR/3i6q29P6n1YFZswRvS"
-        "LmsahWN0Q7rUDw=="
+        "v1a,Z6hufMBYehWcqyKjXCYJTYqfIy6QIA2XT5sDZyR58Ui1wgSWCoZzPinJEokGTjZLyG9QvQ7m"
+        "7R4JhSl7PFULCQ=="
     ),
 }
 # The same delivery signed with a shared HMAC secret (v1), which reflex-build-sdk
@@ -130,6 +131,7 @@ def test_the_pinned_wire_format_parses():
                 received_at="2023-11-14T22:13:20+00:00",
             ),
         ),
+        reply_reasons=True,
     )
     assert delivery.events[0].key == (
         "0d9c2a44-1c1b-4f0e-8c43-2a0d5b8e9f10:7b1f0c1e-4b5e-4a59-9a43-3f1d2f0b7c11"
@@ -447,6 +449,10 @@ def test_entry_points_build_rows_and_describe_themselves():
         entry.build({"user_id": "u_3"})
     assert str(raised.value) == "not a NewUser: {'user_id': 'u_3'}"
     assert isinstance(raised.value.__cause__, ValueError)
+    # The reason is sent to the platform, so it quotes nothing from the payload.
+    assert raised.value.reason == (
+        "the payload does not fit the event class (ValueError)"
+    )
 
     assert entry_points.manifest() == {
         "version": 1,
@@ -529,3 +535,114 @@ def test_a_huge_timestamp_is_out_of_tolerance_on_the_real_clock():
     with pytest.raises(triggers.InvalidSignature) as raised:
         triggers.verify(WIRE_BODY, headers, public_keys=PUBLIC_KEY)
     assert str(raised.value) == "webhook-timestamp is outside the allowed tolerance"
+
+
+def test_a_delivery_from_a_platform_that_reads_no_reasons_is_answered_bare():
+    body = WIRE_BODY.replace(b'"reply_reasons":true,', b"")
+    headers = triggers.sign(body, SIGNING_KEY, msg_id="dlv_old", timestamp=NOW)
+    delivery = triggers.parse_delivery(body, headers, public_keys=PUBLIC_KEY, now=NOW)
+    assert delivery.reply_reasons is False
+    assert (
+        delivery.reply({
+            "e1": triggers.Invalid("email: missing"),
+            "e2": triggers.Result.STARTED,
+        })
+        == b'{"e1":"INVALID","e2":"STARTED"}'
+    )
+
+
+def test_a_delivery_that_reads_reasons_is_answered_with_them():
+    delivery = triggers.parse_delivery(
+        WIRE_BODY, WIRE_HEADERS, public_keys=PUBLIC_KEY, now=NOW
+    )
+    body = delivery.reply({
+        "e1": triggers.Invalid("email: missing"),
+        "e2": "STARTED",
+        "e3": triggers.Result.INVALID,
+        "e4": triggers.Invalid("x" * 600),
+    })
+    assert json.loads(body) == {
+        "e1": {"result": "INVALID", "reason": "email: missing"},
+        "e2": "STARTED",
+        "e3": "INVALID",
+        "e4": {"result": "INVALID", "reason": "x" * 500},
+    }
+
+
+def test_reply_answers_an_invalid_with_a_reason_as_a_bare_invalid():
+    assert triggers.reply({"e1": triggers.Invalid("why")}) == b'{"e1":"INVALID"}'
+
+
+def test_a_pydantic_payload_error_names_where_and_how_but_no_value():
+    pydantic = pytest.importorskip("pydantic")
+
+    class Signup(pydantic.BaseModel):
+        email: str
+        age: int
+        plan: str
+
+        @pydantic.field_validator("plan")
+        @classmethod
+        def _known(cls, value: str) -> str:
+            msg = f"unknown plan {value}"
+            raise ValueError(msg)
+
+    entry_points = triggers.EntryPoints()
+    entry_points.add(event=Signup, start=WELCOME, name="signup")(lambda e: None)
+    entry = entry_points.get("signup")
+    assert entry is not None
+
+    with pytest.raises(triggers.InvalidPayload) as raised:
+        entry.build({"age": "sk_live_secret", "plan": "hunter2"})
+    assert raised.value.reason == (
+        "email: missing; age: int_parsing; plan: value_error"
+    )
+
+    class Many(pydantic.BaseModel):
+        values: list[int]
+
+    entry_points.add(event=Many, start=WELCOME, name="many")(lambda e: None)
+    many = entry_points.get("many")
+    assert many is not None
+    with pytest.raises(triggers.InvalidPayload) as raised:
+        many.build({"values": ["secret-a", "secret-b", "secret-c", "secret-d", 5]})
+    assert raised.value.reason == (
+        "values.0: int_parsing; values.1: int_parsing; values.2: int_parsing;"
+        " and 1 more"
+    )
+
+
+def test_a_payload_error_location_never_quotes_a_dict_key():
+    pydantic = pytest.importorskip("pydantic")
+
+    class Item(pydantic.BaseModel):
+        sku: str
+
+    class Order(pydantic.BaseModel):
+        model_config = pydantic.ConfigDict(populate_by_name=True)
+
+        totals: dict[str, int]
+        items: list[Item]
+        by_region: dict[str, Item]
+        note: Item | None = None
+        customer_id: str = pydantic.Field(alias="customerId")
+
+    entry_points = triggers.EntryPoints()
+    entry_points.add(event=Order, start=WELCOME, name="order")(lambda e: None)
+    entry = entry_points.get("order")
+    assert entry is not None
+
+    payload = {
+        "totals": {"sk_live_secret": "x"},
+        "items": [{"sku": "a"}, {}],
+        "by_region": {"hunter2": {}},
+        "note": {},
+    }
+    with pytest.raises(triggers.InvalidPayload) as raised:
+        entry.build(payload)
+    assert raised.value.reason == (
+        "totals.*: int_parsing; items.1.sku: missing; by_region.*.sku: missing;"
+        " and 2 more"
+    )
+    assert triggers._location(Order, ("customerId",)) == "customerId"
+    assert triggers._location(Order, ("note", "sku")) == "note.sku"

@@ -22,6 +22,7 @@ from reflex_base.plugins import (
     tailwind_v3,
     tailwind_v4,
 )
+from reflex_components_core.plugin import UploadPlugin
 from reflex_components_radix.plugin import RadixThemesPlugin
 
 __all__ = [
@@ -40,6 +41,7 @@ __all__ = [
     "SitemapPlugin",
     "TailwindV3Plugin",
     "TailwindV4Plugin",
+    "UploadPlugin",
     "_ScreenshotPlugin",
     "embed",
     "get_plugin",
