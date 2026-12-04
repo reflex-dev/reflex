@@ -371,18 +371,45 @@ def test_instrument_toggles_the_workflow_trace_points(instrumentor: ReflexInstru
 def test_instrument_enables_a_workflow_engine_without_metrics(
     instrumentor: ReflexInstrumentor, monkeypatch: pytest.MonkeyPatch
 ):
-    """A reflex-workflow whose enable() takes no meter provider is enabled without one."""
+    """A reflex-workflow whose enable takes no meter provider is enabled without one."""
     workflow_otel = pytest.importorskip("reflex_workflow.otel")
     enabled_with = []
-    # Its constants say nothing about what enable() takes: only the call does.
-    monkeypatch.setattr(
-        workflow_otel,
-        "enable",
-        lambda tracer_provider=None: enabled_with.append(tracer_provider),
-    )
+
+    def enable(tracer_provider=None):
+        enabled_with.append(tracer_provider)
+
+    monkeypatch.setattr(workflow_otel, "enable", enable)
     tracer_provider = TracerProvider()
     instrumentor.instrument(
         tracer_provider=tracer_provider, meter_provider=MeterProvider()
     )
     instrumentor.uninstrument()
     assert enabled_with == [tracer_provider]
+
+
+def test_instrument_does_not_retry_a_type_error_raised_inside_enable(
+    instrumentor: ReflexInstrumentor, monkeypatch: pytest.MonkeyPatch
+):
+    """A TypeError from inside enable() propagates instead of dropping the meter provider."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    calls = []
+
+    def enable(tracer_provider=None, meter_provider=None):
+        calls.append(meter_provider)
+        msg = "broken"
+        raise TypeError(msg)
+
+    monkeypatch.setattr(workflow_otel, "enable", enable)
+    meter_provider = MeterProvider()
+    try:
+        with pytest.raises(TypeError) as raised:
+            instrumentor.instrument(
+                tracer_provider=TracerProvider(), meter_provider=meter_provider
+            )
+    finally:
+        # A raising _instrument() leaves the instrumentor unmarked, so neither
+        # uninstrument() nor the fixture would turn off what it enabled.
+        instrumentor._uninstrument()
+    assert str(raised.value) == "broken"
+    assert calls == [meter_provider]
+    assert otel.enabled is False

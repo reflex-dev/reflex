@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
 import os
 import re
@@ -112,12 +113,18 @@ def _set_workflow_tracing(
         workflow_otel.disable()
         return
     try:
-        workflow_otel.enable(
+        # Only the binding is tried, so a TypeError raised inside enable() is
+        # not mistaken for an older signature.
+        inspect.signature(workflow_otel.enable).bind(
             tracer_provider=tracer_provider, meter_provider=meter_provider
         )
     except TypeError:
         # A reflex-workflow from before its metrics takes no meter provider.
         workflow_otel.enable(tracer_provider=tracer_provider)
+    else:
+        workflow_otel.enable(
+            tracer_provider=tracer_provider, meter_provider=meter_provider
+        )
 
 
 def _redact_token(span: Span, scope: Any) -> None:
