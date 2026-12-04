@@ -5175,6 +5175,7 @@ def tracing():
 
 
 async def test_each_landed_attempt_writes_one_log_record(session_factory, caplog):
+    """A retried step writes one log record per attempt that lands, with its fields and event name."""
     key = uuid.uuid4().hex
     with caplog.at_level(logging.INFO, logger="reflex_workflow.attempts"):
         assert await Flaky(key=key).start(Flaky.call)
