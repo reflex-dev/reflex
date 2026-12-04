@@ -185,8 +185,8 @@ def step_span(
         traceparent: The ``traceparent`` stored with the step, if any.
         claim_delay: How long the row was due before it was claimed, when the
             claim said.
-        reclaimed: Whether the claim took the row over from an expired lease,
-            left by a worker that never finished.
+        reclaimed: Whether the claim took the row over from a lease that
+            expired without being released.
 
     Returns:
         A context manager yielding the span (or None when tracing is off).

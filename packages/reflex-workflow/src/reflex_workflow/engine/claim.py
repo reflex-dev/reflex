@@ -55,10 +55,11 @@ class Claimed(NamedTuple):
             worker died reads the time since it first came due, the earlier
             attempt's run included.
         reclaimed: Whether the claim took the row over from a lease that had
-            run out, which means the worker that held it never finished. That
-            is usually its step running again under the same attempt number,
-            but ``run`` may have replaced the step meanwhile, which then runs
-            for the first time.
+            expired without being released. The worker that held it may have
+            died, or may still be running and be fenced by this claim when it
+            commits. Usually the step runs again under the same attempt
+            number, but ``run`` may have replaced it meanwhile, which then
+            runs for the first time.
     """
 
     pk: list[Any]
