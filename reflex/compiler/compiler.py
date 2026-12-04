@@ -402,7 +402,7 @@ def _compile_root_stylesheet(
     ])
 
     failed_to_import_sass = False
-    assets_app_path = Path.cwd() / constants.Dirs.APP_ASSETS
+    assets_app_path = Path.cwd() / get_config().assets_dir
 
     # The path of each stylesheet below the assets directory, and its file.
     stylesheets_files: list[tuple[Path, Path]] = []
