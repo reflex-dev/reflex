@@ -82,6 +82,8 @@ def clean_config_modules() -> Generator[None, None, None]:
         "failed_only_helper",
         "initial_dep_module",
         "later_dep_module",
+        "config_reading_module",
+        "second_config_reading_module",
     )
     try:
         yield
