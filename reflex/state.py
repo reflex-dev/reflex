@@ -46,8 +46,15 @@ from reflex_base.event import (
 )
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
+from reflex_base.state.delta import (
+    _DROP_FROM_DELTA,
+    DeltaMapping,
+    _computed_value,
+    _replay_client_storage,
+    _resolve_delta,
+    _snapshot_errors,
+)
 from reflex_base.state.delta import Delta as Delta
-from reflex_base.state.delta import DeltaMapping, _replay_client_storage, _resolve_delta
 from reflex_base.state.node import StateNode, _entering_context, _serialize_type
 from reflex_base.state.node import is_serializable as is_serializable
 from reflex_base.state.proxy import MutableProxy as MutableProxy
@@ -91,7 +98,7 @@ from reflex.istate.data import (
     URLData,
 )
 from reflex.istate.storage import ClientStorageBase
-from reflex.utils import console, format, types
+from reflex.utils import console, format, telemetry, types
 from reflex.utils.exec import is_testing_env
 
 # Shared empty router defaults. Each is a frozen dataclass whose members are
@@ -1744,11 +1751,12 @@ class BaseState(StateNode, state_root=True):
                 if not cv._backend
             }
         elif include_computed:
+            # A hydration snapshot leaves out computed vars that raise.
             computed_vars = {
-                # Include the computed vars.
-                prop_name: self.get_value(prop_name)
+                prop_name: value
                 for prop_name, cv in self.computed_vars.items()
                 if not cv._backend
+                and (value := _computed_value(self, prop_name)) is not _DROP_FROM_DELTA
             }
         else:
             computed_vars = {}
@@ -1996,6 +2004,11 @@ class State(BaseState):
         handlers then gets ``on_load_internal``, which only locks its leaf
         substate.
 
+        A frontend computed var that raises while the snapshot or a follow-up
+        delta is built is left out of it, and the first such error goes to the
+        app's backend exception handler, so that one broken state does not stop
+        the hydration of every page.
+
         Args:
             vars: Client storage vars set in the browser, keyed by fully
                 qualified var name.
@@ -2006,7 +2019,9 @@ class State(BaseState):
                 everything else is sent in full.
 
         Returns:
-            ``on_load_internal`` if the current page has on_load handlers.
+            The events the backend exception handler returned for a computed var
+            that raised, followed by ``on_load_internal`` if the current page
+            has on_load handlers.
         """
         from reflex_base.event.context import EventContext
 
@@ -2018,27 +2033,69 @@ class State(BaseState):
         # the reset defaults above must not be written back to the browser.
         self.is_hydrated = False
         ctx = EventContext.get()
+        app = RegistrationContext.get().app
+        errors: list[Exception] = []
         if ctx.emit_delta_impl is not None:
-            delta = await _resolve_delta(self.dict())
-            if hashes:
-                delta = await _diff_against_initial_state(type(self), delta, hashes)
-            # Include the guard and values changed while resolving the snapshot.
-            for state_name, changes in (await self._get_resolved_delta()).items():
-                delta.setdefault(state_name, {}).update(changes)
-            await ctx.emit_delta(delta=delta)
-            # Follow-up corrections must be allowed to write browser storage.
-            self.dirty_vars.discard(constants.CompileVars.IS_HYDRATED)
-            if applied:
-                delta = await _get_client_storage_delta(self, applied)
+            errors_token = _snapshot_errors.set(errors)
+            try:
+                delta = await _resolve_delta(self.dict())
+                if hashes:
+                    delta = await _diff_against_initial_state(type(self), delta, hashes)
+                # Include the guard and values changed while resolving the snapshot.
+                for state_name, changes in (await self._get_resolved_delta()).items():
+                    delta.setdefault(state_name, {}).update(changes)
                 await ctx.emit_delta(delta=delta)
-        if not RegistrationContext.get().app.get_load_events(self.rx_router_url.path):
+                # Follow-up corrections must be allowed to write browser storage.
+                self.dirty_vars.discard(constants.CompileVars.IS_HYDRATED)
+                if applied:
+                    delta = await _get_client_storage_delta(self, applied)
+                    await ctx.emit_delta(delta=delta)
+            finally:
+                _snapshot_errors.reset(errors_token)
+        # Only once the deltas went out, so a handler that raises cannot hold
+        # them back.
+        events = _report_hydration_error(errors)
+        if not app.get_load_events(self.rx_router_url.path):
             self.is_hydrated = True
-            return None
+            return events or None
         # A separate superseding event, so a navigation can cancel the page's
         # stale on_load work without cancelling this snapshot. The previous
         # page's unfinished on_load chain was already cancelled when this
         # event was enqueued (see BaseStateEventProcessor._supersede_previous).
-        return [OnLoadInternalState.on_load_internal]
+        events.append(OnLoadInternalState.on_load_internal)
+        return events
+
+
+def _report_hydration_error(
+    errors: list[Exception],
+) -> list[Event | EventSpec | event.EventCallback]:
+    """Report the first error hydration recorded as the event processor reports an event's error.
+
+    A var reading a raising var raises for the same cause, and hydration computes
+    such vars again for its follow-up deltas, so one error is reported, as for an
+    event that raises. The error goes to telemetry and to the backend exception
+    handler; a handler that raises is logged, so that it cannot stop the page load.
+
+    Args:
+        errors: The errors of the computed vars hydration left out.
+
+    Returns:
+        The events the handler returned.
+    """
+    if not errors:
+        return []
+    telemetry.send_error(errors[0], context="backend")
+    try:
+        handled = RegistrationContext.get().app.backend_exception_handler(errors[0])
+    except Exception:
+        logger.exception(
+            "The backend exception handler raised while reporting a computed var "
+            "that hydration left out:"
+        )
+        return []
+    if handled is None:
+        return []
+    return [*handled] if isinstance(handled, list) else [handled]
 
 
 async def _get_client_storage_delta(

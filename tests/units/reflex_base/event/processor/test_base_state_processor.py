@@ -61,6 +61,7 @@ from reflex.state import (
     _override_base_method,
     state_snapshot_hashes,
 )
+from reflex.utils import telemetry
 from reflex.utils import types as reflex_types
 from tests.units.conftest import metric_points
 from tests.units.mock_redis import mock_redis
@@ -2665,6 +2666,272 @@ async def test_hydrate_and_load_single_lock_cycle(
     assert emitted_deltas[2][1] == {
         CookieState.get_full_name(): {"loads" + FIELD_MARKER: 2}
     }
+
+
+async def test_hydrate_and_load_survives_raising_computed_vars(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    emitted_events: list[tuple[str, tuple[Event, ...]]],
+    token: str,
+):
+    """A computed var that raises does not stop hydration of the rest of the tree.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        emitted_events: List to capture emitted events.
+        token: The client token.
+    """
+
+    class BrokenState(State):
+        msg: str = "page a"
+        _data: dict[str, str] = {"user": "default"}
+
+        @event
+        def expire(self):
+            self._data = {}
+
+        @rx.var
+        def user(self) -> str:
+            return self._data["user"]
+
+        @rx.var
+        async def async_user(self) -> str:
+            return self._data["user"]
+
+        @rx.var
+        def greeting(self) -> str:
+            return f"hi {self.user}"
+
+    class PageState(State):
+        loads: int = 0
+
+        @event
+        def on_load_handler(self):
+            self.loads += 1
+
+    wired_app.add_page(
+        lambda: rx.text(PageState.loads),
+        route="/",
+        on_load=PageState.on_load_handler,
+    )
+    wired_app._compile_page("index")
+    errors: list[Exception] = []
+
+    def recover(ex: Exception) -> EventSpec:
+        errors.append(ex)
+        return rx.redirect("/login")
+
+    # As in an app: the processor reports through the app's handler.
+    real_base_state_processor.backend_exception_handler = recover
+    wired_app.backend_exception_handler = recover
+    boot = _boot_event(
+        Event.from_event_type(State.hydrate_and_load())[0].name,  # pyright: ignore[reportCallIssue]
+        {},
+    )
+    async with real_base_state_processor as processor:
+        await _send(processor, token, boot)
+        await processor.enqueue(token, Event.from_event_type(BrokenState.expire())[0])
+    assert [(type(e), e.args) for e in errors] == [(KeyError, ("user",))]
+    errors.clear()
+    emitted_deltas.clear()
+    emitted_events.clear()
+    async with real_base_state_processor as processor:
+        await _send(processor, token, boot)
+
+    # Three vars raise for one cause, which is reported once.
+    assert [(type(e), e.args) for e in errors] == [(KeyError, ("user",))]
+    state_name = State.get_full_name()
+    hydrated_key = CompileVars.IS_HYDRATED + FIELD_MARKER
+    snapshot = dict(emitted_deltas[0][1])
+    assert snapshot.pop(BrokenState.get_full_name()) == {"msg" + FIELD_MARKER: "page a"}
+    assert snapshot.pop(PageState.get_full_name()) == {"loads" + FIELD_MARKER: 1}
+    assert snapshot[state_name][hydrated_key] is False
+    assert [d for _, d in emitted_deltas[1:]] == [
+        {state_name: {hydrated_key: False}},
+        {PageState.get_full_name(): {"loads" + FIELD_MARKER: 2}},
+        {state_name: {hydrated_key: True}},
+    ]
+    # The error is reported ahead of the on_load chain.
+    redirect = Event.from_event_type(rx.redirect("/login"))[0]
+    assert [[(e.name, e.payload) for e in events] for _, events in emitted_events] == [
+        [(redirect.name, redirect.payload)]
+    ]
+
+
+async def test_hydrate_and_load_survives_raising_cookie_dependent_var(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    emitted_events: list[tuple[str, tuple[Event, ...]]],
+    token: str,
+):
+    """A var depending on a browser cookie is left out of the client storage delta too.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        emitted_events: List to capture emitted events.
+        token: The client token.
+    """
+
+    class AuthState(State):
+        auth: str = rx.Cookie("ok")
+        loads: int = 0
+
+        @event
+        def on_load_handler(self):
+            self.loads += 1
+
+        @rx.var
+        def user(self) -> str:
+            return {"ok": "alice"}[self.auth]
+
+    wired_app.add_page(
+        lambda: rx.text(AuthState.loads),
+        route="/",
+        on_load=AuthState.on_load_handler,
+    )
+    wired_app._compile_page("index")
+    errors: list[Exception] = []
+
+    def recover(ex: Exception) -> EventSpec:
+        errors.append(ex)
+        return rx.redirect("/login")
+
+    real_base_state_processor.backend_exception_handler = recover
+    wired_app.backend_exception_handler = recover
+    cookie_key = f"{AuthState.get_full_name()}.auth{FIELD_MARKER}"
+    boot = _boot_event(
+        Event.from_event_type(State.hydrate_and_load())[0].name,  # pyright: ignore[reportCallIssue]
+        {"vars": {cookie_key: "expired"}},
+    )
+    async with real_base_state_processor as processor:
+        await _send(processor, token, boot)
+
+    state_name = State.get_full_name()
+    hydrated_key = CompileVars.IS_HYDRATED + FIELD_MARKER
+    snapshot = dict(emitted_deltas[0][1])
+    assert snapshot.pop(AuthState.get_full_name()) == {
+        "auth" + FIELD_MARKER: "expired",
+        "loads" + FIELD_MARKER: 0,
+    }
+    assert snapshot[state_name][hydrated_key] is False
+    assert [d for _, d in emitted_deltas[1:]] == [
+        {AuthState.get_full_name(): {"auth" + FIELD_MARKER: "expired"}},
+        {state_name: {hydrated_key: False}},
+        {AuthState.get_full_name(): {"loads" + FIELD_MARKER: 1}},
+        {state_name: {hydrated_key: True}},
+    ]
+    assert [(type(e), e.args) for e in errors] == [(KeyError, ("expired",))]
+    redirect = Event.from_event_type(rx.redirect("/login"))[0]
+    assert [[(e.name, e.payload) for e in events] for _, events in emitted_events] == [
+        [(redirect.name, redirect.payload)]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("handler_raises", "expected_logs"),
+    [
+        (False, []),
+        (
+            True,
+            [
+                (
+                    "reflex.state",
+                    logging.ERROR,
+                    (
+                        "The backend exception handler raised while reporting a "
+                        "computed var that hydration left out:"
+                    ),
+                    "RuntimeError('handler broke')",
+                )
+            ],
+        ),
+    ],
+    ids=["handler_returns_none", "handler_raises"],
+)
+async def test_hydrate_and_load_reports_raising_var_like_an_event_error(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    emitted_events: list[tuple[str, tuple[Event, ...]]],
+    token: str,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    handler_raises: bool,
+    expected_logs: list[tuple[str, int, str, str]],
+):
+    """A raising var goes to telemetry and the handler, and a page without on_load still hydrates.
+
+    As for an event that raises, a backend exception handler that raises is
+    logged instead of stopping the page load.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: List to capture emitted deltas.
+        emitted_events: List to capture emitted events.
+        token: The client token.
+        caplog: The pytest log capture fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        handler_raises: Whether the backend exception handler raises.
+        expected_logs: The error records expected in the log.
+    """
+
+    class AuthState(State):
+        auth: str = rx.Cookie("ok")
+
+        @rx.var
+        def user(self) -> str:
+            return {"ok": "alice"}[self.auth]
+
+    wired_app.add_page(lambda: rx.text(AuthState.user), route="/")
+    wired_app._compile_page("index")
+    sent: list[tuple[type, tuple, str]] = []
+    monkeypatch.setattr(
+        telemetry,
+        "send_error",
+        lambda error, context: sent.append((type(error), error.args, context)),
+    )
+    handled: list[Exception] = []
+
+    def handler(ex: Exception) -> None:
+        handled.append(ex)
+        if handler_raises:
+            msg = "handler broke"
+            raise RuntimeError(msg)
+
+    real_base_state_processor.backend_exception_handler = handler
+    wired_app.backend_exception_handler = handler
+    cookie_key = f"{AuthState.get_full_name()}.auth{FIELD_MARKER}"
+    boot = _boot_event(
+        Event.from_event_type(State.hydrate_and_load())[0].name,  # pyright: ignore[reportCallIssue]
+        {"vars": {cookie_key: "expired"}},
+    )
+    with caplog.at_level(logging.ERROR):
+        async with real_base_state_processor as processor:
+            await _send(processor, token, boot)
+
+    assert [(type(e), e.args) for e in handled] == [(KeyError, ("expired",))]
+    assert sent == [(KeyError, ("expired",), "backend")]
+    assert [
+        (r.name, r.levelno, r.getMessage(), repr(r.exc_info and r.exc_info[1]))
+        for r in caplog.records
+    ] == expected_logs
+    state_name = State.get_full_name()
+    hydrated_key = CompileVars.IS_HYDRATED + FIELD_MARKER
+    snapshot = dict(emitted_deltas[0][1])
+    assert snapshot.pop(AuthState.get_full_name()) == {"auth" + FIELD_MARKER: "expired"}
+    assert snapshot[state_name][hydrated_key] is False
+    assert [d for _, d in emitted_deltas[1:]] == [
+        {AuthState.get_full_name(): {"auth" + FIELD_MARKER: "expired"}},
+        {state_name: {hydrated_key: True}},
+    ]
+    assert emitted_events == []
 
 
 async def test_hydrate_and_load_diffs_against_compiled_defaults(
