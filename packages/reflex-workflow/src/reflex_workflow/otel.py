@@ -46,6 +46,11 @@ OPERATIONS_METRIC = "reflex.workflow.operations"
 METRIC_CLAIM_DELAY = "reflex.workflow.claim.delay"
 METRIC_CLAIMS = "reflex.workflow.claims"
 
+# What became of a claimed row, as the claims counter records it.
+CLAIM_EXECUTED = "executed"
+CLAIM_STALE = "stale"
+CLAIM_MISSING = "missing"
+
 # Seconds: the semconv HTTP duration buckets, extended to an hour since a row
 # can sit due that long behind a busy lane or a stopped fleet.
 _CLAIM_DELAY_BUCKETS = (
@@ -487,6 +492,9 @@ __all__ = [
     "ATTR_STARTED",
     "ATTR_STEP",
     "ATTR_TABLE",
+    "CLAIM_EXECUTED",
+    "CLAIM_MISSING",
+    "CLAIM_STALE",
     "INSTRUMENTATION_NAME",
     "MESSAGING_SYSTEM",
     "METRIC_CLAIMS",
