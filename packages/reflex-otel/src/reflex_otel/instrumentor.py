@@ -52,6 +52,8 @@ _EXPORTER_ENV_VARS = (
     "OTEL_METRICS_EXPORTER",
     _LOGS_EXPORTER_ENV_VAR,
 )
+# The lowest level the log bridge exports; defaults to the CLI log level.
+_LOG_LEVEL_ENV_VAR = "OTEL_PYTHON_REFLEX_LOG_LEVEL"
 _TOKEN_PARAM = re.compile(r"\btoken=[^&#]*")
 _REDACTED_TOKEN = "token=REDACTED"
 
@@ -133,8 +135,39 @@ def _set_workflow_tracing(
         workflow_otel.disable()
 
 
+def _bridge_log_level(level: int | str | None) -> int | None:
+    """Resolve the lowest level the log bridge exports.
+
+    Args:
+        level: The ``log_level`` passed to ``instrument()``, if any: a stdlib
+            level number or name.
+
+    Returns:
+        The level, from the argument, else ``OTEL_PYTHON_REFLEX_LOG_LEVEL``;
+        None (follow the CLI log level) when neither is set or the value is
+        not a level.
+    """
+    if level is None:
+        level = os.environ.get(_LOG_LEVEL_ENV_VAR, "").strip() or None
+        if level is None:
+            return None
+    if isinstance(level, int):
+        return level
+    if level.isdigit():
+        return int(level)
+    resolved = logging.getLevelNamesMapping().get(level.upper())
+    if resolved is None:
+        logger.warning(
+            "Unknown log level %r for the Reflex log bridge; it follows the "
+            "CLI log level.",
+            level,
+        )
+    return resolved
+
+
 def _attach_log_bridge(
     logger_provider: LoggerProvider | None,
+    level: int | str | None = None,
 ) -> ReflexLogHandler | None:
     """Send the ``reflex`` logger's records to the logs pipeline, when there is one.
 
@@ -145,13 +178,16 @@ def _attach_log_bridge(
 
     Args:
         logger_provider: The provider passed to ``instrument()``, if any.
+        level: The ``log_level`` passed to ``instrument()``, if any.
 
     Returns:
         The attached handler, or None when no logs pipeline is configured.
     """
     if logger_provider is None and not _exporter_requested(_LOGS_EXPORTER_ENV_VAR):
         return None
-    handler = ReflexLogHandler(_REFLEX_LOGGER, logger_provider)
+    handler = ReflexLogHandler(
+        _REFLEX_LOGGER, logger_provider, _bridge_log_level(level)
+    )
     _REFLEX_LOGGER.addHandler(handler)
     return handler
 
@@ -252,7 +288,10 @@ class ReflexInstrumentor(BaseInstrumentor):
                 exporter and no SDK is installed yet, the SDK is configured
                 from ``OTEL_*``). The ``reflex`` logger is bridged to the logs
                 pipeline when ``logger_provider`` is given or
-                ``OTEL_LOGS_EXPORTER`` names an exporter. ``excluded_urls`` is a
+                ``OTEL_LOGS_EXPORTER`` names an exporter; ``log_level`` (a
+                stdlib level number or name; default:
+                ``OTEL_PYTHON_REFLEX_LOG_LEVEL``, else the CLI log level) is
+                the lowest level it exports. ``excluded_urls`` is a
                 comma-separated list of URL patterns the ASGI middleware skips
                 (default: ``OTEL_PYTHON_REFLEX_EXCLUDED_URLS``, else
                 ``OTEL_PYTHON_EXCLUDED_URLS``, else ``/ping`` plus the compiled
@@ -314,7 +353,7 @@ class ReflexInstrumentor(BaseInstrumentor):
             asgi_middleware_factory=asgi_middleware,
         )
         _set_workflow_tracing(True, tracer_provider)
-        self._log_handler = _attach_log_bridge(logger_provider)
+        self._log_handler = _attach_log_bridge(logger_provider, kwargs.get("log_level"))
 
     def _uninstrument(self, **kwargs: Any) -> None:
         """Turn off the Reflex trace points.

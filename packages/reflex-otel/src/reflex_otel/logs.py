@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from opentelemetry._logs import LogRecord, SeverityNumber, get_logger
 from opentelemetry.context import get_current
-from reflex_base.utils.log import strip_markup
+from reflex_base.utils.log import DedupeFilter, get_log_level, strip_markup
 
 if TYPE_CHECKING:
     from opentelemetry._logs import Logger, LoggerProvider
@@ -126,10 +126,20 @@ class ReflexLogHandler(logging.Handler):
     handler is attached to propagates: the root logger's handlers see those
     records already. That is checked per record, because the reflex CLI turns
     propagation off after ``opentelemetry-instrument`` may have instrumented.
+
+    Without a level of its own the handler follows the CLI log level, as the
+    terminal does, rather than the ``reflex`` logger's: that logger drops to
+    ``DEBUG`` with ``REFLEX_ENABLE_FULL_LOGGING`` for the debug file alone.
+    Records that opt into deduplication are exported once, as they are printed
+    once; the handler keeps its own seen-set, because the terminal's filter
+    marks a record seen as it passes and would drop it here.
     """
 
     def __init__(
-        self, source: logging.Logger, logger_provider: LoggerProvider | None = None
+        self,
+        source: logging.Logger,
+        logger_provider: LoggerProvider | None = None,
+        level: int | None = None,
     ):
         """Create the handler.
 
@@ -137,11 +147,32 @@ class ReflexLogHandler(logging.Handler):
             source: The logger the handler is attached to.
             logger_provider: The provider to emit through. Defaults to the
                 global provider.
+            level: The lowest level exported. Defaults to the CLI log level,
+                read per record so that a later change follows.
         """
-        super().__init__()
+        super().__init__(logging.NOTSET if level is None else level)
         self._source = source
         self._logger_provider = logger_provider
         self._loggers: dict[str, Logger] = {}
+        self._follows_cli_level = level is None
+        # Ahead of the dedupe filter, so a record dropped for its level never
+        # marks its key as seen.
+        self.addFilter(self._at_cli_level)
+        self.addFilter(DedupeFilter())
+
+    def _at_cli_level(self, record: logging.LogRecord) -> bool:
+        """Check a record against the CLI log level, when the handler follows it.
+
+        Args:
+            record: The log record.
+
+        Returns:
+            Whether the record is at or above the level the terminal shows.
+        """
+        return (
+            not self._follows_cli_level
+            or record.levelno >= get_log_level().to_logging_level()
+        )
 
     def _logger(self, name: str) -> Logger:
         """Get the OTel logger for a stdlib logger name, created once.

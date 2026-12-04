@@ -232,3 +232,94 @@ def test_bridge_is_silent_until_the_cli_cuts_propagation(
 )
 def test_severity_number(levelno: int, expected: SeverityNumber):
     assert severity_number(levelno) == expected
+
+
+@pytest.mark.usefixtures("managed")
+def test_deduped_records_are_exported_once(
+    instrumentor: ReflexInstrumentor,
+    logger_provider: LoggerProvider,
+    exporter: InMemoryLogRecordExporter,
+):
+    """A record the terminal prints once is exported once, and the first one is not lost."""
+    instrumentor.instrument(
+        tracer_provider=TracerProvider(), logger_provider=logger_provider
+    )
+    state_logger = logging.getLogger("reflex.state")
+    for _ in range(3):
+        state_logger.warning("deprecated thing", extra={"dedupe": True})
+        state_logger.warning("keyed", extra={"dedupe_key": "k"})
+    state_logger.warning("plain")
+    state_logger.warning("plain")
+    assert [r.log_record.body for r in exporter.get_finished_logs()] == [
+        "deprecated thing",
+        "keyed",
+        "plain",
+        "plain",
+    ]
+
+
+@pytest.mark.usefixtures("managed")
+def test_bridge_follows_the_cli_level_not_full_logging(
+    instrumentor: ReflexInstrumentor,
+    logger_provider: LoggerProvider,
+    exporter: InMemoryLogRecordExporter,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Full logging lowers the reflex logger to DEBUG for its file; the export does not follow."""
+    monkeypatch.delenv("OTEL_PYTHON_REFLEX_LOG_LEVEL", raising=False)
+    monkeypatch.setattr(log, "_file_handler", logging.NullHandler)
+    monkeypatch.setenv("REFLEX_ENABLE_FULL_LOGGING", "true")
+    monkeypatch.setenv("REFLEX_LOGLEVEL", "info")
+    log.configure()
+    assert REFLEX_LOGGER.level == logging.DEBUG
+    instrumentor.instrument(
+        tracer_provider=TracerProvider(), logger_provider=logger_provider
+    )
+    state_logger = logging.getLogger("reflex.state")
+    state_logger.debug("debug", extra={"dedupe_key": "same"})
+    state_logger.info("info", extra={"dedupe_key": "same"})
+    log.set_log_level(LogLevel.WARNING)
+    state_logger.info("quiet")
+    state_logger.warning("loud")
+    assert [r.log_record.body for r in exporter.get_finished_logs()] == [
+        "info",
+        "loud",
+    ]
+
+
+@pytest.mark.usefixtures("managed")
+@pytest.mark.parametrize(
+    ("kwarg", "env", "expected"),
+    [
+        ("debug", None, ["debug", "info"]),
+        (logging.ERROR, None, []),
+        (None, "DEBUG", ["debug", "info"]),
+        (None, "40", []),
+        (None, "bogus", ["info"]),
+    ],
+)
+def test_bridge_level_can_be_set(
+    instrumentor: ReflexInstrumentor,
+    logger_provider: LoggerProvider,
+    exporter: InMemoryLogRecordExporter,
+    monkeypatch: pytest.MonkeyPatch,
+    kwarg: int | str | None,
+    env: str | None,
+    expected: list[str],
+):
+    monkeypatch.setattr(log, "_log_level", LogLevel.DEBUG)
+    log.configure()
+    monkeypatch.setattr(log, "_log_level", LogLevel.INFO)
+    if env is None:
+        monkeypatch.delenv("OTEL_PYTHON_REFLEX_LOG_LEVEL", raising=False)
+    else:
+        monkeypatch.setenv("OTEL_PYTHON_REFLEX_LOG_LEVEL", env)
+    instrumentor.instrument(
+        tracer_provider=TracerProvider(),
+        logger_provider=logger_provider,
+        log_level=kwarg,
+    )
+    state_logger = logging.getLogger("reflex.state")
+    state_logger.debug("debug")
+    state_logger.info("info")
+    assert [r.log_record.body for r in exporter.get_finished_logs()] == expected

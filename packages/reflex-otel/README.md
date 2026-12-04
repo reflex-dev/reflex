@@ -97,9 +97,14 @@ Logs:
 With a logs pipeline configured (`OTEL_LOGS_EXPORTER` naming an exporter, or
 `logger_provider=`), a process run by the reflex CLI sends the records of the
 `reflex` logger and every package logger under it (`reflex_workflow`
-included) to it, in addition to the terminal output, at whatever level the
-`reflex` logger lets through (the CLI log level, or `DEBUG` with
-`REFLEX_ENABLE_FULL_LOGGING`). Under the CLI that logger does not propagate to
+included) to it, in addition to the terminal output. It exports what the
+terminal shows: records at the CLI log level (`--loglevel`) and above, once
+each for a record the terminal deduplicates; `REFLEX_ENABLE_FULL_LOGGING`
+does not change it. To export another level, set
+`OTEL_PYTHON_REFLEX_LOG_LEVEL` (a level name such as `WARNING`, or a number)
+or pass `log_level=` to `instrument()`; it cannot go below the `reflex`
+logger's own level, which is the CLI log level unless full logging lowers it
+to `DEBUG`. Under the CLI that logger does not propagate to
 the root logger, so the instrumentor attaches a handler to it directly; each
 record carries the current span's ids, its code location, Reflex's extras as
 `reflex.log.*` / `reflex.deprecation.*` and, when logged with an exception,
