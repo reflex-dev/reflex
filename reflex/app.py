@@ -2074,11 +2074,13 @@ class App(MiddlewareMixin, LifespanMixin):
     def _get_frontend_packages(
         self,
         imports: Mapping[str, Collection[ImportVar]],
+        prune: bool = True,
     ) -> None:
         """Gets the frontend packages to be installed and filters out the unnecessary ones.
 
         Args:
             imports: A dictionary containing the imports used in the current page.
+            prune: Whether installed packages the imports no longer use are removed.
 
         Example:
             >>> _get_frontend_packages({"react": "16.14.0", "react-dom": "16.14.0"})
@@ -2093,10 +2095,16 @@ class App(MiddlewareMixin, LifespanMixin):
             and package_name not in dev_dependencies
             and any(tag.install for tag in tags)
         }
-        pinned = {i.rpartition("@")[0] for i in page_imports if "@" in i}
+        frontend_packages = get_config().frontend_packages
+        # An unpinned import of a package pinned elsewhere would make the
+        # package manager also fetch it by name, so only the pin is installed.
+        pinned = {
+            i.rpartition("@")[0]
+            for i in (*page_imports, *frontend_packages)
+            if "@" in i
+        }
         page_imports = {i for i in page_imports if i not in pinned}
 
-        frontend_packages = get_config().frontend_packages
         filtered_frontend_packages = []
         for package in frontend_packages:
             if package in page_imports:
@@ -2106,7 +2114,7 @@ class App(MiddlewareMixin, LifespanMixin):
                 continue
             filtered_frontend_packages.append(package)
         page_imports.update(filtered_frontend_packages)
-        js_runtimes.install_frontend_packages(page_imports, get_config())
+        js_runtimes.install_frontend_packages(page_imports, get_config(), prune=prune)
 
     @staticmethod
     def _get_frontend_package_name(import_name: str) -> str | None:

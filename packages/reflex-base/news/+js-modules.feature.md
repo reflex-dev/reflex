@@ -1,0 +1,3 @@
+Call the functions of JavaScript modules an app imports from Python without evaluating code in the browser: a call sends only the module's name, the function's name and JSON arguments, so apps whose Content Security Policy forbids `unsafe-eval` can use them. See [JavaScript Modules](https://reflex.dev/docs/api-reference/browser-javascript/#javascript-modules).
+
+For an app that imports a JavaScript module, the generated `vite.config.js` sets `resolve.preserveSymlinks: true`, so the bundler reads each symbolic link in `.web` where it is instead of at its target. A package linked into `.web/node_modules`, by a `file:` entry in `frontend_packages` or by `npm link`, then finds the packages it imports from that path, and bun's isolated linker is not supported.
