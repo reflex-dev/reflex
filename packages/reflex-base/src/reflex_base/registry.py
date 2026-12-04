@@ -151,7 +151,9 @@ class RegistrationContext(BaseContext):
         Existing registrations (event handlers, base states, decorated pages, etc.)
         are shallow-copied so the fork can evolve independently while preserving
         already-registered classes. The next call to `get_config()` on the fork
-        will reload `rxconfig.py` from disk.
+        will obtain an independent `Config` (copying a project-imported `rxconfig`
+        module's config when present, or loading `rxconfig.py` from disk
+        otherwise).
 
         Returns:
             A new RegistrationContext with the same registrations but no app or config.

@@ -1222,7 +1222,152 @@ def test_get_config_reuses_rxconfig_imported_through_symlink(
     rxconfig = importlib.import_module("rxconfig")
 
     with RegistrationContext():
-        assert reflex_base.config.get_config() is rxconfig.config
+        config = reflex_base.config.get_config()
+
+    assert sys.modules["rxconfig"] is rxconfig
+    assert config == rxconfig.config
+    assert config is not rxconfig.config
+
+
+def test_forked_context_isolates_imported_rxconfig(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """Forked contexts get independent copies of a project-imported rxconfig.
+
+    Top-level mutations, persisted overrides, and in-place collection updates
+    on one context must not leak into its fork or into ``rxconfig.config``,
+    while classes and plugin instances defined in ``rxconfig.py`` keep a
+    single identity.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig module the import leaves behind.
+    """
+    project = _write_project(
+        tmp_path / "project",
+        textwrap.dedent(
+            """
+            from reflex_base.config import Config
+            from reflex_base.plugins.sitemap import SitemapPlugin
+
+
+            class CustomConfig(Config):
+                pass
+
+
+            config = CustomConfig(
+                app_name="isolated",
+                cors_allowed_origins=["http://a.example.com"],
+                vite_allowed_hosts=["a.local"],
+                frontend_packages=["pkg-a"],
+                frontend_compression_formats=["gzip"],
+                plugins=[SitemapPlugin()],
+                disable_plugins=[],
+            )
+            """
+        ),
+    )
+    mock_os_env = os.environ.copy()
+    for var in (
+        "REFLEX_API_URL",
+        "REFLEX_BACKEND_PORT",
+        "CODESPACE_NAME",
+        "REPLIT_DEV_DOMAIN",
+    ):
+        mock_os_env.pop(var, None)
+    monkeypatch.setattr(os, "environ", mock_os_env)
+    monkeypatch.chdir(project)
+    monkeypatch.syspath_prepend(str(project))
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+    rxconfig = importlib.import_module("rxconfig")
+    original_plugin = rxconfig.config.plugins[0]
+    expected_non_default = set(rxconfig.config._non_default_attributes)
+
+    with RegistrationContext() as parent:
+        parent_config = reflex_base.config.get_config()
+        assert sys.modules["rxconfig"] is rxconfig
+        assert type(parent_config) is rxconfig.CustomConfig
+        assert parent_config == rxconfig.config
+        assert parent_config is not rxconfig.config
+
+        parent_config._set_persistent(api_url="https://parent.example.com")
+        parent_config.frontend_port = 3001
+        parent_config.frontend_packages.append("pkg-parent")
+        parent_config.frontend_compression_formats.append("brotli")
+        parent_config.plugins.append(rxconfig.SitemapPlugin())
+        parent_config.disable_plugins.append(rxconfig.SitemapPlugin)
+        assert isinstance(parent_config.vite_allowed_hosts, list)
+        parent_config.vite_allowed_hosts.append("parent.local")
+        assert isinstance(parent_config.cors_allowed_origins, list)
+        parent_config.cors_allowed_origins.append("http://parent.example.com")
+
+        with parent.fork():
+            forked_config = reflex_base.config.get_config()
+            assert sys.modules["rxconfig"] is rxconfig
+            assert type(forked_config) is rxconfig.CustomConfig
+            assert forked_config is not parent_config
+            assert forked_config is not rxconfig.config
+            assert forked_config.api_url == "http://localhost:8000"
+            assert forked_config.frontend_port is None
+            assert forked_config.frontend_packages == ["pkg-a"]
+            assert forked_config.frontend_compression_formats == ["gzip"]
+            assert forked_config.plugins == [original_plugin]
+            assert forked_config.plugins[0] is original_plugin
+            assert forked_config.disable_plugins == []
+            assert forked_config.vite_allowed_hosts == ["a.local"]
+            assert forked_config.cors_allowed_origins == ["http://a.example.com"]
+            assert forked_config._non_default_attributes == expected_non_default
+
+            # Because _non_default_attributes is isolated from parent_config,
+            # setting backend_port on the fork still derives its api_url.
+            forked_config._set_persistent(backend_port=9001)
+            assert forked_config.backend_port == 9001
+            assert forked_config.api_url == "http://localhost:9001"
+
+        assert parent_config.backend_port is None
+        assert parent_config.api_url == "https://parent.example.com"
+
+    assert rxconfig.config.api_url == "http://localhost:8000"
+    assert rxconfig.config.backend_port is None
+    assert rxconfig.config.frontend_port is None
+    assert rxconfig.config.frontend_packages == ["pkg-a"]
+    assert rxconfig.config.frontend_compression_formats == ["gzip"]
+    assert rxconfig.config.plugins == [original_plugin]
+    assert rxconfig.config.disable_plugins == []
+    assert rxconfig.config.vite_allowed_hosts == ["a.local"]
+    assert rxconfig.config.cors_allowed_origins == ["http://a.example.com"]
+    assert rxconfig.config._non_default_attributes == expected_non_default
+
+
+def test_sibling_contexts_isolate_imported_rxconfig(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """Separate RegistrationContexts do not share a project-imported Config.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig module the import leaves behind.
+    """
+    project = _write_project(tmp_path / "project", _config_source("sibling"))
+    monkeypatch.chdir(project)
+    monkeypatch.syspath_prepend(str(project))
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+    rxconfig = importlib.import_module("rxconfig")
+
+    with RegistrationContext():
+        first = reflex_base.config.get_config()
+        first.app_name = "mutated"
+
+    with RegistrationContext():
+        second = reflex_base.config.get_config()
+
+    assert sys.modules["rxconfig"] is rxconfig
+    assert first is not second
+    assert second is not rxconfig.config
+    assert second.app_name == "sibling"
+    assert rxconfig.config.app_name == "sibling"
 
 
 def test_get_config_loads_cwd_rxconfig_over_one_imported_from_another_root(
