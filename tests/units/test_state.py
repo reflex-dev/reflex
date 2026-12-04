@@ -58,7 +58,7 @@ from reflex_base.utils.exceptions import (
     UnretrievableVarValueError,
 )
 from reflex_base.utils.format import json_dumps
-from reflex_base.vars.base import Field, Var, computed_var, field
+from reflex_base.vars.base import Field, LiteralVar, Var, computed_var, field
 from typing_extensions import TypeAliasType
 
 import reflex as rx
@@ -8556,6 +8556,31 @@ def test_reload_attributes_a_state_to_its_own_module(temp_minify_json, monkeypat
     child = type("ModuleReloadChild", (parent,), {"__module__": "reload_module_b"})
     assert parent._get_source_module() == __name__
     assert child._get_source_module() == "reload_module_b"
+
+
+def test_dispatch_value_names_the_state_as_the_store_does(
+    temp_minify_json, monkeypatch
+):
+    """A value dispatched ahead of the backend goes to the state's minified name.
+
+    Args:
+        temp_minify_json: Temporary ``minify.json`` location.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    set_minify_modes(monkeypatch, states=True)
+    install_config(
+        states={f"{__name__}.State.DispatchState": "b"}, include_state_root=True
+    )
+
+    class DispatchState(State):
+        count: rx.Field[int] = rx.field(0)
+
+    assert str(DispatchState.count) == f"$rx_a__b.count{FIELD_MARKER}"
+    spec = DispatchState.count.dispatch_value(5)
+    assert {str(key): str(value) for key, value in spec.args} == {
+        "state": '"a.b"',
+        "delta": str(LiteralVar.create({f"count{FIELD_MARKER}": 5})),
+    }
 
 
 def test_setstate_drops_inherited_fields():

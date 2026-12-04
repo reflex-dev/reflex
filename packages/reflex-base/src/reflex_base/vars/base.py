@@ -941,12 +941,17 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
         from reflex_base.event import _dispatch_value
 
         var_data = self._get_all_var_data()
-        if (
-            var_data is None
-            or not var_data.field_name
-            or self._js_expr
-            != f"{format_state_name(var_data.state)}.{var_data.field_name}{FIELD_MARKER}"
-        ):
+        state_name = js_expr = ""
+        if var_data is not None and var_data.field_name:
+            # The name the state goes by in the frontend's store, which the
+            # resolver can rename, and the local its var is read from.
+            state = _registered_state(var_data.state)
+            if isinstance(state, str):
+                state_name, local = state, format_state_name(state)
+            else:
+                state_name, local = state.get_full_name(), format_state_local(state)
+            js_expr = f"{local}.{var_data.field_name}{FIELD_MARKER}"
+        if var_data is None or not var_data.field_name or self._js_expr != js_expr:
             msg = (
                 f"`dispatch_value` needs a state var sent to the client, not {self!s}."
             )
@@ -958,9 +963,7 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
                 f" to have type '{self._var_type}', but got '{value!s}' of type"
                 f" '{value_type}'."
             )
-        return _dispatch_value(
-            var_data.state, {var_data.field_name + FIELD_MARKER: value}
-        )
+        return _dispatch_value(state_name, {var_data.field_name + FIELD_MARKER: value})
 
     def equals(self, other: Var) -> builtins.bool:
         """Check if two vars are equal.
