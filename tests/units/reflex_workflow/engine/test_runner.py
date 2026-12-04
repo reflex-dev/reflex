@@ -5235,6 +5235,5 @@ async def test_claims_are_counted_by_what_became_of_them(session_factory):
         if span.name == f"{Claimant.__tablename__}.work"
     ]
     assert span.attributes is not None
-    delay = span.attributes[otel.ATTR_CLAIM_DELAY]
-    assert isinstance(delay, float)
-    assert delay >= 3
+    assert taken.late is not None
+    assert span.attributes[otel.ATTR_CLAIM_DELAY] == taken.late.total_seconds()

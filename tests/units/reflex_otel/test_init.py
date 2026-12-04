@@ -8,6 +8,8 @@ from importlib.metadata import entry_points
 
 import pytest
 from opentelemetry.instrumentation.asgi import OpenTelemetryMiddleware
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -15,6 +17,8 @@ from opentelemetry.util.http import ExcludeList
 from reflex_base import otel
 from reflex_base.environment import environment
 from reflex_otel import ReflexInstrumentor
+
+from tests.units.conftest import metric_points
 
 
 @pytest.fixture
@@ -360,3 +364,42 @@ def test_instrument_toggles_the_workflow_trace_points(instrumentor: ReflexInstru
     assert workflow_otel.enabled is True
     instrumentor.uninstrument()
     assert workflow_otel.enabled is False
+
+
+def test_instrument_records_workflow_metrics_through_its_meter_provider(
+    instrumentor: ReflexInstrumentor,
+):
+    """The workflow engine's metrics go to the meter provider given, not the global one."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    reader = InMemoryMetricReader()
+    instrumentor.instrument(
+        tracer_provider=TracerProvider(),
+        meter_provider=MeterProvider(metric_readers=[reader]),
+    )
+    workflow_otel.record_claim("expense", "executed")
+    instrumentor.uninstrument()
+    [point] = metric_points(reader, workflow_otel.METRIC_CLAIMS)
+    assert point.attributes == {
+        workflow_otel.ATTR_TABLE: "expense",
+        workflow_otel.ATTR_RESULT: "executed",
+    }
+    assert point.value == 1
+
+
+def test_instrument_enables_a_workflow_engine_without_metrics(
+    instrumentor: ReflexInstrumentor, monkeypatch: pytest.MonkeyPatch
+):
+    """A reflex-workflow from before its metrics is enabled without a meter provider."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    enabled_with = []
+    monkeypatch.setattr(
+        workflow_otel,
+        "enable",
+        lambda tracer_provider=None: enabled_with.append(tracer_provider),
+    )
+    tracer_provider = TracerProvider()
+    instrumentor.instrument(
+        tracer_provider=tracer_provider, meter_provider=MeterProvider()
+    )
+    instrumentor.uninstrument()
+    assert enabled_with == [tracer_provider]

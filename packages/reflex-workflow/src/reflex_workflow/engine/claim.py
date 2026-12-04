@@ -51,12 +51,15 @@ class Claimed(NamedTuple):
             not move: a row claimed again after its step was cancelled or its
             worker died reads the time since it first came due, the earlier
             attempt's run included.
+        at: When the claim ran, by the database clock (its statement's
+            ``statement_timestamp()``), which ``late`` is counted to.
     """
 
     pk: list[Any]
     version: int
     until: datetime.datetime
     late: datetime.timedelta | None = None
+    at: datetime.datetime | None = None
 
     @classmethod
     def from_row(cls, row: Any) -> Claimed:
@@ -71,7 +74,7 @@ class Claimed(NamedTuple):
         """
         *pk, version, until, wake_at, claimed_at = row
         late = claimed_at - wake_at if wake_at is not None else None
-        return cls(list(pk), version, until, late)
+        return cls(list(pk), version, until, late, claimed_at)
 
 
 def claimable(

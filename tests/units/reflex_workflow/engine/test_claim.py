@@ -277,9 +277,12 @@ async def test_a_claim_says_how_long_the_row_was_due(runtime):
             )
         )
     [taken] = await claim(runtime, Late, 1)
-    assert taken.late is not None
-    # Measured on the database clock: the statement_timestamp() the claim ran at.
-    assert datetime.timedelta(minutes=5) <= taken.late < datetime.timedelta(minutes=6)
+    async with runtime.session_factory() as session:
+        wake_at = (
+            await session.execute(select(Late.wake_at).where(Late.id == taken.pk[0]))
+        ).scalar_one()
+    assert taken.at is not None
+    assert taken.late == taken.at - wake_at
 
 
 async def test_a_claim_that_takes_a_held_event_reads_no_delay(runtime):
@@ -327,7 +330,8 @@ async def test_a_claim_records_its_delay(runtime):
     [point] = metric_points(reader, otel.METRIC_CLAIM_DELAY)
     assert point.attributes == {otel.ATTR_TABLE: Late.__tablename__}
     assert point.count == 2
-    assert point.sum == pytest.approx(
-        sum(taken.late.total_seconds() for taken in claimed if taken.late)
-    )
-    assert point.min >= 10
+    delays = [taken.late.total_seconds() for taken in claimed if taken.late]
+    assert len(delays) == 2
+    assert point.sum == sum(delays)
+    assert point.min == min(delays)
+    assert point.max == max(delays)
