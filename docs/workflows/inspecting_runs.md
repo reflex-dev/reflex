@@ -126,7 +126,7 @@ A span carries these attributes:
 | `reflex.workflow.schedule.expression` | The cron expression, for a cron schedule. |
 | `reflex.workflow.children` | How many children a fan-out started. |
 | `reflex.workflow.run` | The run's primary key as a JSON array in column order, with identifiers on. |
-| `reflex.workflow.parent.table`, `reflex.workflow.parent.run` | The run that fanned this one out, in the same form, with identifiers on. |
+| `reflex.workflow.parent.table`, `reflex.workflow.parent.run` | The run that fanned this one out, with identifiers on: its table name as a string, and its primary key as a JSON array in column order. |
 | `reflex.workflow.event.key` | The key of the event the attempt runs, when it was delivered with one, with identifiers on. |
 
 The `next.*`, `wait.step`, `schedule.*` and `children` attributes are recorded once the attempt's result has been committed, so a `fenced` attempt has none of them. An attempt that raised also records the exception on its span, and a `retry` or `failed` outcome marks the span as an error. Unlike the attempt history, spans also cover attempts whose result was discarded. Step arguments and row columns are never recorded, beyond what an exception's message quotes, unless you turn on identifiers with `ReflexInstrumentor().instrument(workflow_identifiers=True)` or `OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS=true`, which adds the `run`, `parent.*` and `event.key` attributes above. With identifiers on in the process that calls `deliver`, an event applied to a waiting run keeps its key with the step's stored arguments, so the worker's span can name it.
