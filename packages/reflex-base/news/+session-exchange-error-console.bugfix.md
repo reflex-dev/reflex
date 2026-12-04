@@ -1,0 +1,1 @@
+A failing session cookie exchange, for example behind a reverse proxy that does not forward `/_reflex/session`, no longer shows a "Cannot connect to server" error while the WebSocket works. The browser console logs the failure once and names the route to check.
