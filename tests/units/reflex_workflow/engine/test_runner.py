@@ -5509,6 +5509,7 @@ async def test_the_rows_gauge_is_fresh_when_a_worker_sleeps_after_a_burst(
         poll_interval=datetime.timedelta(milliseconds=100),
         max_idle_interval=MINUTE,
     )
+    otel.set_row_counts(Resting.__tablename__, {"due": 1})
     loop = asyncio.create_task(worker.loop())
     try:
         await wait_until(
@@ -5520,8 +5521,11 @@ async def test_the_rows_gauge_is_fresh_when_a_worker_sleeps_after_a_burst(
     assert await backlog.count_rows(runtime.current(), Counted) == dict.fromkeys(
         otel.ROW_STATES, 0
     )
-    # A stopped worker reports no count, rather than its last one for good.
+    # A stopped worker reports no count, rather than its last one for good,
+    # and leaves another worker's alone.
     assert gauge() == {}
+    assert otel._row_counts.get(Resting.__tablename__) == {"due": 1}
+    otel.forget_row_counts(Resting.__tablename__)
 
 
 async def test_a_table_that_cannot_be_counted_drops_out_of_the_rows_gauge(

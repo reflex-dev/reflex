@@ -470,7 +470,7 @@ and otherwise once per `max_idle_interval`, which is also how often a worker tha
 runs out of work counts. Reading the gauge returns the last count. Counting stops after
 five seconds, starting from a different table each time; a table it did not reach, or
 could not count, drops out of the gauge until it is counted again. A stopped worker
-reports no counts.
+reports no counts for its tables.
 
 A worker exporting through the batch span processor keeps at most
 `OTEL_BSP_MAX_QUEUE_SIZE` spans (2048 by default) between exports, every

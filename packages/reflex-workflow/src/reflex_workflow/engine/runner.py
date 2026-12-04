@@ -428,7 +428,9 @@ class Runner:
             # So the last attempts' spans and points leave before the process
             # does, rather than with the next export interval it will not see.
             otel.set_next_due(None)
-            otel.forget_row_counts()
+            # Only its own tables: another worker in the process keeps its counts.
+            for cls in self.workflows:
+                otel.forget_row_counts(cls.__tablename__)
             await asyncio.to_thread(otel.flush)
 
     async def _give_back(
