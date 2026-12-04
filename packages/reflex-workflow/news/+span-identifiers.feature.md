@@ -1,0 +1,1 @@
+Step attempt spans can now name the run they belong to (`reflex.workflow.run`), the run that fanned it out (`reflex.workflow.parent.table` and `reflex.workflow.parent.run`), and the key of the event they run (`reflex.workflow.event.key`). These are off by default; turn them on with `reflex_workflow.otel.enable(identifiers=True)`, which `reflex-otel` does for you when asked.

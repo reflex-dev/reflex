@@ -467,6 +467,20 @@ exception, whose message can quote the values that caused it. Recording these ne
 changes what the engine does: an error while recording is logged and the attempt's
 result stands.
 
+Row columns stay out of spans unless you opt in. With identifiers on, each span also
+names its run, so the attempts of one run can be put together and two runs of the same
+step told apart:
+
+| Attribute | Value |
+| --- | --- |
+| `reflex.workflow.run` | The run's primary key: a single key column as text, several as a JSON array in column order, the same shape `AttemptLog.run` holds |
+| `reflex.workflow.parent.table`, `reflex.workflow.parent.run` | The run that fanned this one out, in the same form |
+| `reflex.workflow.event.key` | The key of the event the attempt runs, when it was delivered with one |
+
+Turn them on when your keys are surrogate ids, with
+`ReflexInstrumentor().instrument(workflow_identifiers=True)` or
+`OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS=true`.
+
 Attempt spans are trace roots, so there is no sampled parent for a ratio sampler
 (`traceidratio`, `parentbased_traceidratio`) to follow, and it drops a share of attempts
 outright. Workers whose spans feed anything that reconstructs runs from them should run

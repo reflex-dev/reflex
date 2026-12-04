@@ -360,3 +360,34 @@ def test_instrument_toggles_the_workflow_trace_points(instrumentor: ReflexInstru
     assert workflow_otel.enabled is True
     instrumentor.uninstrument()
     assert workflow_otel.enabled is False
+
+
+@pytest.mark.parametrize(
+    ("kwarg", "env", "expected"),
+    [
+        (None, None, False),
+        (None, "true", True),
+        (None, " TRUE ", True),
+        (None, "1", False),
+        (True, None, True),
+        (False, "true", False),
+    ],
+)
+def test_workflow_identifiers_reach_the_workflow_trace_points(
+    instrumentor: ReflexInstrumentor,
+    monkeypatch: pytest.MonkeyPatch,
+    kwarg: bool | None,
+    env: str | None,
+    expected: bool,
+):
+    """The opt-in, from the keyword or the variable, reaches reflex-workflow."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    if env is None:
+        monkeypatch.delenv("OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS", raising=False)
+    else:
+        monkeypatch.setenv("OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS", env)
+    options = {} if kwarg is None else {"workflow_identifiers": kwarg}
+    instrumentor.instrument(tracer_provider=TracerProvider(), **options)
+    assert workflow_otel._identifiers is expected
+    instrumentor.uninstrument()
+    assert workflow_otel._identifiers is False

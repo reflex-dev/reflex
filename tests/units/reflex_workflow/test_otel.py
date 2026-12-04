@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import subprocess
 import sys
+import uuid
 from collections.abc import Generator
 from typing import Any
 
@@ -116,7 +117,109 @@ def test_disabled_trace_points_change_nothing():
         otel.record_failure(ValueError("x"))
         otel.record_outcome("failed")
         otel.record_transition("failed", None, _columns(), None, False, None)
+    with otel.step_span("t", "s", 1, None, None, [1], None, "evt") as span:
+        assert span is None
+    assert otel.stamp_event(payload, "evt") is payload
+    assert payload == {"args": [1], "kwargs": {}}
     assert trace.get_current_span().get_span_context().is_valid is False
+
+
+@pytest.fixture
+def identifying() -> Generator[InMemorySpanExporter, None, None]:
+    """Enable the trace points with identifiers on, against an in-memory exporter.
+
+    Yields:
+        The exporter.
+    """
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    otel.enable(tracer_provider=provider, identifiers=True)
+    try:
+        yield exporter
+    finally:
+        otel.disable()
+
+
+BASE_ATTRIBUTES = {
+    otel.ATTR_TABLE: "expense",
+    otel.ATTR_STEP: "submit",
+    otel.ATTR_ATTEMPT: 1,
+}
+
+
+def test_identifiers_are_off_by_default(exporter: InMemorySpanExporter):
+    parent = {"table": "batch", "pk": [7], "fan_out": 3}
+    with otel.step_span("expense", "submit", 1, None, None, [42], parent, "evt-1"):
+        pass
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes == BASE_ATTRIBUTES
+
+
+@pytest.mark.parametrize(
+    ("pk", "parent", "event_key", "expected"),
+    [
+        pytest.param([42], None, None, {otel.ATTR_RUN: "42"}, id="one-column"),
+        pytest.param(
+            ["acme", uuid.UUID(int=1), 3],
+            None,
+            None,
+            {otel.ATTR_RUN: '["acme", "00000000-0000-0000-0000-000000000001", 3]'},
+            id="several-columns",
+        ),
+        pytest.param(
+            [uuid.UUID(int=2)],
+            {"table": "batch", "pk": ["acme", 7], "fan_out": 3},
+            None,
+            {
+                otel.ATTR_RUN: "00000000-0000-0000-0000-000000000002",
+                otel.ATTR_PARENT_TABLE: "batch",
+                otel.ATTR_PARENT_RUN: '["acme", 7]',
+            },
+            id="child",
+        ),
+        pytest.param(
+            [42],
+            None,
+            "evt-1",
+            {otel.ATTR_RUN: "42", otel.ATTR_EVENT_KEY: "evt-1"},
+            id="keyed-event",
+        ),
+        pytest.param([object()], None, None, {}, id="key-json-cannot-hold"),
+    ],
+)
+def test_identifiers_name_the_run_when_enabled(
+    identifying: InMemorySpanExporter,
+    pk: list[Any],
+    parent: dict[str, Any] | None,
+    event_key: str | None,
+    expected: dict[str, Any],
+):
+    with otel.step_span("expense", "submit", 1, None, None, pk, parent, event_key):
+        pass
+    (span,) = identifying.get_finished_spans()
+    assert span.attributes == {**BASE_ATTRIBUTES, **expected}
+
+
+def test_stamp_event_writes_the_key_only_with_identifiers_on(
+    exporter: InMemorySpanExporter,
+):
+    assert otel.stamp_event({"args": []}, "evt-1") == {"args": []}
+    otel.disable()
+    otel.enable(identifiers=True)
+    assert otel.stamp_event({"args": []}, "evt-1") == {
+        "args": [],
+        otel.EVENT_KEY: "evt-1",
+    }
+    assert otel.stamp_event({"args": []}, None) == {"args": []}
+    otel.disable()
+    assert otel.stamp_event({"args": []}, "evt-1") == {"args": []}
+
+
+def test_disable_turns_identifiers_off(identifying: InMemorySpanExporter):
+    assert otel._identifiers is True
+    otel.disable()
+    assert otel._identifiers is False
 
 
 def test_enable_twice_keeps_the_first_tracer(exporter: InMemorySpanExporter):

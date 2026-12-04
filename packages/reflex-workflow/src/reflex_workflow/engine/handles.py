@@ -19,6 +19,7 @@ from sqlalchemy import true as sqlalchemy_true
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import DBAPIError
 
+from reflex_workflow import otel
 from reflex_workflow.engine import execute, notify, rows
 from reflex_workflow.engine.runtime import current
 from reflex_workflow.model import (
@@ -359,6 +360,9 @@ class RunHandle(Generic[W]):
         # held for a wait the run never arms is discarded, and remembering its
         # key here would refuse the resend that is the caller's only way back.
         buffering = {"step": call.step.name, "args": call.encode()}
+        # Applied straight to a run, the event's key travels with the step for
+        # its span; a held one is named by the claim that takes it.
+        delivered = otel.stamp_event(call.encode(), key)
         if key is not None:
             buffering["key"] = key
         # Buffering must not bump the version: the step that is about to arm the
@@ -409,7 +413,7 @@ class RunHandle(Generic[W]):
             )
             .values(
                 next_step=call.step.name,
-                next_args=call.encode(),
+                next_args=delivered,
                 wake_at=func.now(),
                 waiting_for=None,
                 pending_event=None,
@@ -441,7 +445,7 @@ class RunHandle(Generic[W]):
                     )
                     .values(
                         next_step=call.step.name,
-                        next_args=call.encode(),
+                        next_args=delivered,
                         wake_at=func.now(),
                         pending_event=None,
                         children_left=None,

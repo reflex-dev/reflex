@@ -5,20 +5,25 @@ Every entry point checks the module-level ``enabled`` flag first, so with no
 instrumentation installed the cost is one attribute read and nothing from
 ``opentelemetry`` is imported. ``reflex-otel`` flips the flag through
 :func:`enable`, which also binds the API modules the trace points use.
+
+Row identifiers -- the run's primary key, its parent's, the key of the event it
+runs -- are recorded only when :func:`enable` is told to, since a key can be a
+value the app would not want to leave the process.
 """
 
 from __future__ import annotations
 
 import datetime
 import functools
+import json
 import logging
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from typing import TYPE_CHECKING, Any, ParamSpec
 
 from reflex_workflow.cron import Cron
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, MutableMapping
+    from collections.abc import Callable, Mapping, MutableMapping, Sequence
     from contextlib import AbstractContextManager
 
     from opentelemetry import context as context_api
@@ -44,10 +49,19 @@ ATTR_WAIT_STEP = "reflex.workflow.wait.step"
 ATTR_SCHEDULE_KIND = "reflex.workflow.schedule.kind"
 ATTR_SCHEDULE_EXPRESSION = "reflex.workflow.schedule.expression"
 ATTR_CHILDREN = "reflex.workflow.children"
+ATTR_RUN = "reflex.workflow.run"
+ATTR_PARENT_TABLE = "reflex.workflow.parent.table"
+ATTR_PARENT_RUN = "reflex.workflow.parent.run"
+ATTR_EVENT_KEY = "reflex.workflow.event.key"
 
 # Where a scheduled step's producer context is kept, among the arguments stored
 # in ``next_args``. Written only while enabled; stripped before the step runs.
 TRACE_KEY = "traceparent"
+
+# Where a delivered event's key is kept among the arguments of the step it
+# runs, for that step's span. Written only while identifiers are on; stripped
+# before the step runs.
+EVENT_KEY = "delivered_key"
 
 # Outcomes that mark the attempt's span as failed.
 _ERROR_OUTCOMES = frozenset({"retry", "failed"})
@@ -107,19 +121,27 @@ def _instant(wake_at: object) -> str | None:
 # Read at every trace point; True only after enable() ran.
 enabled: bool = False
 
+# Whether attempt spans carry the run, parent and event key identifiers.
+_identifiers: bool = False
+
 # Bound by enable().
 _tracer: trace.Tracer
 _propagator: TextMapPropagator
 
 
-def enable(tracer_provider: trace.TracerProvider | None = None) -> None:
+def enable(
+    tracer_provider: trace.TracerProvider | None = None, identifiers: bool = False
+) -> None:
     """Turn the trace points on.
 
     Args:
         tracer_provider: The provider to obtain the tracer from. Defaults to
             the global provider.
+        identifiers: Whether attempt spans record the run's primary key, its
+            parent's, and the key of the event it runs.
     """
-    global _tracer, _propagator, enabled, context_api, trace
+    global _tracer, _propagator, _identifiers, enabled, context_api, trace
+    _identifiers = identifiers
     if enabled:
         return
     from importlib.metadata import PackageNotFoundError, version
@@ -143,8 +165,9 @@ def enable(tracer_provider: trace.TracerProvider | None = None) -> None:
 
 def disable() -> None:
     """Turn the trace points off."""
-    global enabled
+    global enabled, _identifiers
     enabled = False
+    _identifiers = False
 
 
 def stamp(payload: dict[str, Any]) -> dict[str, Any]:
@@ -166,12 +189,30 @@ def stamp(payload: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def stamp_event(payload: dict[str, Any], key: str | None) -> dict[str, Any]:
+    """Add a delivered event's key to the arguments of the step it runs.
+
+    Args:
+        payload: The arguments about to be written to ``next_args``.
+        key: The event's key, if it has one.
+
+    Returns:
+        The payload, carrying the key when identifiers are on.
+    """
+    if key is not None and enabled and _identifiers:
+        payload[EVENT_KEY] = key
+    return payload
+
+
 def step_span(
     table: str,
     step: str,
     attempt: int,
     lane: str | None,
     traceparent: object,
+    pk: Sequence[Any] = (),
+    parent: Mapping[str, Any] | None = None,
+    event_key: str | None = None,
 ) -> AbstractContextManager[trace.Span | None]:
     """Open the span for one attempt of a step.
 
@@ -186,6 +227,11 @@ def step_span(
         attempt: Which attempt this is, counting from 1.
         lane: The lane the step runs in, when its class still declares it.
         traceparent: The ``traceparent`` stored with the step, if any.
+        pk: The row's primary key values, recorded only with identifiers on.
+        parent: The run that fanned this one out, if any, as the row points at
+            it; recorded only with identifiers on.
+        event_key: The key of the event this attempt runs, if it has one;
+            recorded only with identifiers on.
 
     Returns:
         A context manager yielding the span (or None when tracing is off).
@@ -199,6 +245,8 @@ def step_span(
     }
     if lane is not None:
         attributes[ATTR_LANE] = lane
+    if _identifiers:
+        _add_identifiers(attributes, pk, parent, event_key)
     links = []
     if isinstance(traceparent, str):
         producer = trace.get_current_span(
@@ -213,6 +261,50 @@ def step_span(
         attributes=attributes,
         links=links,
     )
+
+
+def _run_id(pk: Sequence[Any]) -> str:
+    """Name a run by its primary key, the way its span records it.
+
+    Args:
+        pk: The key's values in column order, in the form the engine's json
+            columns hold them.
+
+    Returns:
+        The value of a single key column as text, or a json array of several in
+        column order -- the shape the attempt history's ``run`` column holds.
+    """
+    if len(pk) == 1:
+        return str(pk[0])
+    return json.dumps(list(pk))
+
+
+def _add_identifiers(
+    attributes: dict[str, Any],
+    pk: Sequence[Any],
+    parent: Mapping[str, Any] | None,
+    event_key: str | None,
+) -> None:
+    """Add the run, parent and event key identifiers to an attempt's attributes.
+
+    Args:
+        attributes: The span's attributes, which this adds to.
+        pk: The row's primary key values.
+        parent: The run that fanned this one out, if any.
+        event_key: The key of the event the attempt runs, if it has one.
+    """
+    # Imported here: the engine imports this module.
+    from reflex_workflow.engine.rows import json_pk
+    from reflex_workflow.model import PARENT_KEY, PARENT_TABLE
+
+    # A key json cannot hold fails the attempt's commit, not its span.
+    with suppress(TypeError):
+        attributes[ATTR_RUN] = _run_id(json_pk(pk))
+    if parent is not None:
+        attributes[ATTR_PARENT_TABLE] = parent[PARENT_TABLE]
+        attributes[ATTR_PARENT_RUN] = _run_id(parent[PARENT_KEY])
+    if event_key is not None:
+        attributes[ATTR_EVENT_KEY] = event_key
 
 
 @_harmless
@@ -350,17 +442,22 @@ __all__ = [
     "ATTR_ATTEMPT",
     "ATTR_CHILDREN",
     "ATTR_ERROR_TYPE",
+    "ATTR_EVENT_KEY",
     "ATTR_LANE",
     "ATTR_NEXT_AT",
     "ATTR_NEXT_DELAY",
     "ATTR_NEXT_KIND",
     "ATTR_NEXT_STEP",
     "ATTR_OUTCOME",
+    "ATTR_PARENT_RUN",
+    "ATTR_PARENT_TABLE",
+    "ATTR_RUN",
     "ATTR_SCHEDULE_EXPRESSION",
     "ATTR_SCHEDULE_KIND",
     "ATTR_STEP",
     "ATTR_TABLE",
     "ATTR_WAIT_STEP",
+    "EVENT_KEY",
     "INSTRUMENTATION_NAME",
     "TRACE_KEY",
     "disable",
@@ -370,5 +467,6 @@ __all__ = [
     "record_outcome",
     "record_transition",
     "stamp",
+    "stamp_event",
     "step_span",
 ]

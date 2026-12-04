@@ -5236,8 +5236,11 @@ async def test_a_listener_that_keeps_failing_wakes_the_worker_once():
 
 
 @contextlib.contextmanager
-def tracing():
+def tracing(identifiers: bool = False):
     """Enable the engine's trace points against an in-memory exporter.
+
+    Args:
+        identifiers: Whether spans record run, parent and event keys.
 
     Yields:
         The exporter and the provider the spans go through.
@@ -5251,7 +5254,7 @@ def tracing():
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
-    otel.enable(tracer_provider=provider)
+    otel.enable(tracer_provider=provider, identifiers=identifiers)
     try:
         yield exporter, provider
     finally:
@@ -5321,3 +5324,86 @@ async def test_steps_are_traced_as_linked_root_spans(session_factory):
     # A retry links to the attempt that failed, not back to the handler.
     assert linked_to(attempts[1]) == [span_ids(attempts[0].get_span_context())]
     assert linked_to(attempts[2]) == [span_ids(attempts[1].get_span_context())]
+
+
+async def test_spans_name_their_run_parent_and_event_when_asked(session_factory):
+    applied, held, batch = uuid.uuid4().hex, uuid.uuid4().hex, uuid.uuid4().hex
+    await RaceReview(key=applied).start(RaceReview.submit())
+    await RaceReview(key=held).start(RaceReview.submit())
+    applied_pk = await arm_wait(applied)
+    held_pk = await pk_of(RaceReview, held)
+    with tracing(identifiers=True) as (exporter, _):
+        # One event reaches a run already waiting; the other is held until the
+        # run arms its wait, and the claim takes it from there.
+        assert (
+            await RaceReview.by(RaceReview.key == applied).deliver(
+                RaceReview.decide("approve"), key="evt-applied"
+            )
+            == 1
+        )
+        assert (
+            await RaceReview.by(RaceReview.key == held).deliver(
+                RaceReview.decide("approve"), key="evt-held"
+            )
+            == 1
+        )
+        assert await step_row(RaceReview, applied_pk) == "ok"
+        assert await step_row(RaceReview, held_pk) == "ok"
+        assert await step_row(RaceReview, held_pk) == "ok"
+        await Batch(key=batch, size=2).start(Batch.split())
+        await wait_until(status_is(Batch, batch, "reported"))
+    spans: dict[str, list] = {}
+    for span in exporter.get_finished_spans():
+        spans.setdefault(span.name, []).append(span)
+
+    def identifiers(span) -> dict[str, object]:
+        return {
+            k: v
+            for k, v in (span.attributes or {}).items()
+            if k in ("reflex.workflow.run", "reflex.workflow.event.key")
+            or k.startswith("reflex.workflow.parent.")
+        }
+
+    assert sorted(
+        (identifiers(span) for span in spans["wf_test_race_review.decide"]),
+        key=str,
+    ) == sorted(
+        [
+            {
+                "reflex.workflow.run": str(applied_pk[0]),
+                "reflex.workflow.event.key": "evt-applied",
+            },
+            {
+                "reflex.workflow.run": str(held_pk[0]),
+                "reflex.workflow.event.key": "evt-held",
+            },
+        ],
+        key=str,
+    )
+    (submit,) = spans["wf_test_race_review.submit"]
+    assert identifiers(submit) == {"reflex.workflow.run": str(held_pk[0])}
+    # The step never sees the key it was delivered with.
+    row = await RaceReview.by(RaceReview.key == applied).get()
+    assert row is not None
+    assert row.status == "decided:approve:manager"
+
+    parent = await pk_of(Batch, batch)
+    (split,) = spans["wf_test_batch.split"]
+    assert identifiers(split) == {"reflex.workflow.run": str(parent[0])}
+    items = await Batch.by(Batch.key == batch).get()
+    assert items is not None
+    children = sorted(item.id for item in await items.children(Item).all())
+    assert len(children) == 2
+    assert sorted(
+        (identifiers(span) for span in spans["wf_test_item.work"]), key=str
+    ) == sorted(
+        (
+            {
+                "reflex.workflow.run": str(child_id),
+                "reflex.workflow.parent.table": "wf_test_batch",
+                "reflex.workflow.parent.run": str(parent[0]),
+            }
+            for child_id in children
+        ),
+        key=str,
+    )

@@ -35,6 +35,8 @@ _EXCLUDED_URLS_ENV_VARS = (
     "OTEL_PYTHON_REFLEX_EXCLUDED_URLS",
     "OTEL_PYTHON_EXCLUDED_URLS",
 )
+# Set to "true" to record workflow run, parent and event-key identifiers.
+_WORKFLOW_IDENTIFIERS_ENV_VAR = "OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS"
 # The websocket connects with ?token=<client token>; the token authorizes access
 # to the session's state, so it is stripped from the URL attributes the ASGI
 # middleware records (old and current HTTP semantic conventions).
@@ -91,20 +93,23 @@ def _configure_sdk_from_environment() -> None:
 
 
 def _set_workflow_tracing(
-    enabled: bool, tracer_provider: TracerProvider | None = None
+    enabled: bool,
+    tracer_provider: TracerProvider | None = None,
+    identifiers: bool = False,
 ) -> None:
     """Turn the reflex-workflow trace points on or off when that package is installed.
 
     Args:
         enabled: Whether to turn them on.
         tracer_provider: The provider to trace through when turning them on.
+        identifiers: Whether attempt spans record run, parent and event keys.
     """
     try:
         from reflex_workflow import otel as workflow_otel
     except ImportError:
         return
     if enabled:
-        workflow_otel.enable(tracer_provider=tracer_provider)
+        workflow_otel.enable(tracer_provider=tracer_provider, identifiers=identifiers)
     else:
         workflow_otel.disable()
 
@@ -202,6 +207,9 @@ class ReflexInstrumentor(BaseInstrumentor):
                 to exclude nothing).
                 ``server_request_hook``, ``client_request_hook`` and
                 ``client_response_hook`` are forwarded to the ASGI middleware.
+                ``workflow_identifiers`` records each reflex-workflow attempt's
+                run, parent and event keys on its span (default:
+                ``OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS`` is ``true``).
         """
         if os.environ.get("OTEL_SDK_DISABLED", "").strip().lower() == "true":
             # The SDK is a no-op; skip the per-event trace points as well.
@@ -250,7 +258,13 @@ class ReflexInstrumentor(BaseInstrumentor):
             meter_provider=meter_provider,
             asgi_middleware_factory=asgi_middleware,
         )
-        _set_workflow_tracing(True, tracer_provider)
+        workflow_identifiers = kwargs.get("workflow_identifiers")
+        if workflow_identifiers is None:
+            workflow_identifiers = (
+                os.environ.get(_WORKFLOW_IDENTIFIERS_ENV_VAR, "").strip().lower()
+                == "true"
+            )
+        _set_workflow_tracing(True, tracer_provider, workflow_identifiers)
 
     def _uninstrument(self, **kwargs: Any) -> None:
         """Turn off the Reflex trace points.
