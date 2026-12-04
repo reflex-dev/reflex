@@ -8788,6 +8788,31 @@ def test_dispatch_value_names_the_state_as_the_store_does(
     }
 
 
+def test_dispatch_value_names_the_var_as_the_store_does(temp_minify_json, monkeypatch):
+    """A value dispatched ahead of the backend goes to the var's minified names.
+
+    Args:
+        temp_minify_json: Temporary ``minify.json`` location.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+
+    class DispatchRoot(BaseState):
+        count: rx.Field[int] = rx.field(0)
+
+    path = get_state_full_path(DispatchRoot)
+    set_minify_modes(monkeypatch, states=True, vars=True)
+    install_config(
+        states={path: StateEntry(id="q", parent=None)},
+        vars={path: {"count": "c"}},
+    )
+
+    spec = DispatchRoot.count.dispatch_value(5)
+    assert {str(key): str(value) for key, value in spec.args} == {
+        "state": '"q"',
+        "delta": str(LiteralVar.create({"c": 5})),
+    }
+
+
 def test_setstate_drops_inherited_fields():
     """The value of an inherited field lives on the parent state, not on the substate."""
 
