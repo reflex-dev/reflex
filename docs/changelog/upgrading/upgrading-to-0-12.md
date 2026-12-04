@@ -118,7 +118,7 @@ class TableState(Pageable, Searchable, rx.State):  # Raises MixinVarNameConflict
     ...
 ```
 
-Declare the var on the state that combines them, rename it in one of the mixins, or move it to a mixin both inherit from. A mixin may still declare a var without a default (`page: int`) that the parent state or another mixin defines, to type it for its own code.
+Declare the var on the state that combines them, rename it in one of the mixins, or move it to a mixin both inherit from. A mixin may still declare a var without a default (`page: int`) that the parent state or another mixin defines with a default, to type it for its own code.
 
 `BaseVarShadowsInheritedVarError` is deprecated and importing it warns: nothing raises it, since a substate may redeclare an inherited var. It will be removed in 1.0.
 
