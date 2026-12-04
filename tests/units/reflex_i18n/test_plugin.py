@@ -1104,6 +1104,43 @@ def test_post_build_leaves_cookie_mode_pages_alone(tmp_path: Path):
     assert page.read_text(encoding="utf-8") == _PRERENDERED
 
 
+@pytest.mark.parametrize("url_routing", [True, False], ids=["prefixed", "cookie"])
+def test_post_build_gives_pages_a_right_to_left_default_locale_direction(
+    tmp_path: Path, url_routing: bool
+):
+    """Pages in an Arabic default locale lay out right to left before hydration.
+
+    A root whose language or direction the app set otherwise keeps it.
+    """
+    tags = {
+        "index.html": '<html lang="ar">',
+        "pricing/index.html": '<html lang="ar">',
+        "en/index.html": '<html lang="ar">',
+        "own-dir.html": '<html lang="ar" dir="ltr">',
+        "own-lang.html": '<html lang="en">',
+    }
+    for page, tag in tags.items():
+        (tmp_path / page).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / page).write_text(
+            _PRERENDERED.replace('<html lang="en">', tag), encoding="utf-8"
+        )
+
+    I18nPlugin(
+        locales=["ar", "en"],
+        default_locale="ar",
+        routing=PathPrefixRouting() if url_routing else None,
+    ).post_build(static_dir=tmp_path)
+
+    right_to_left = '<html lang="ar" dir="rtl">'
+    assert {page: _html_tag(tmp_path / page) for page in tags} == {
+        "index.html": right_to_left,
+        "pricing/index.html": right_to_left,
+        "en/index.html": '<html lang="en" dir="ltr">' if url_routing else right_to_left,
+        "own-dir.html": '<html lang="ar" dir="ltr">',
+        "own-lang.html": '<html lang="en">',
+    }
+
+
 @pytest.mark.parametrize(
     ("document", "locale", "expected"),
     [

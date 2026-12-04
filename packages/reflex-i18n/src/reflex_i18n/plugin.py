@@ -314,6 +314,30 @@ def _set_document_locale(document: str, locale: str) -> str:
     return document[: match.start()] + tag + document[match.end() :]
 
 
+def _set_default_direction(document: str, locale: str) -> str:
+    """Give a page in the default locale its direction, unless it has one.
+
+    The document compiler sets the root's ``lang`` but knows no direction.
+
+    Args:
+        document: The page's HTML.
+        locale: The default locale.
+
+    Returns:
+        The HTML, with the locale's ``dir`` on its root if the root is in the
+        locale's language and sets no direction.
+    """
+    match = _HTML_TAG.search(document)
+    if match is None:
+        return document
+    tag = match.group()
+    lang = re.search(r'\slang="([^"]*)"', tag)
+    if lang is None or lang[1].lower() != locale.lower() or re.search(r"\sdir=", tag):
+        return document
+    tag = f'{tag[:-1]} dir="{_text_direction(locale)}">'
+    return document[: match.start()] + tag + document[match.end() :]
+
+
 @dataclasses.dataclass
 class I18nPlugin(Plugin):
     """Enables ``rx.t`` translations and compiles per-locale catalogs.
@@ -780,22 +804,49 @@ class I18nPlugin(Plugin):
             )
 
     def post_build(self, **context: Unpack[PostBuildContext]) -> None:
-        """Give the prerendered pages of each prefixed locale its ``lang``/``dir``.
+        """Give each prerendered page the ``lang``/``dir`` of its locale.
 
         The document root is compiled once for the whole app, so every page is
-        prerendered with the app-wide ``html_lang``; without this the locale's
-        language and direction would only apply on hydration.
+        prerendered with the app-wide ``html_lang`` and no direction; without
+        this the locale's language and direction would only apply on hydration.
+        The pages without a locale prefix are in the default locale: they keep
+        the app's ``html_lang`` and get the default locale's direction if it is
+        right-to-left and the app set none.
 
         Args:
             context: The post-build context.
         """
-        if self.routing is None:
-            return
         pages_dir = Path(context["static_dir"], frontend_prefix().lstrip("/"))
+        localized: set[Path] = set()
+        if self.routing is not None:
+            localized = self._set_locale_of_prefixed_pages(pages_dir, self.routing)
+        if _text_direction(self.default_locale) == "ltr":
+            return
+        for page in pages_dir.rglob("*.html"):
+            if page not in localized:
+                page.write_text(
+                    _set_default_direction(
+                        page.read_text(encoding="utf-8"), self.default_locale
+                    ),
+                    encoding="utf-8",
+                )
+
+    def _set_locale_of_prefixed_pages(
+        self, pages_dir: Path, routing: PathPrefixRouting
+    ) -> set[Path]:
+        """Give the prerendered pages under each locale prefix its ``lang``/``dir``.
+
+        Args:
+            pages_dir: The directory of the prerendered pages.
+            routing: The plugin's routing.
+
+        Returns:
+            The pages changed.
+        """
+        localized: set[Path] = set()
         for locale in self.locales:
-            prefix = self.routing.localize("/", locale, self.default_locale).strip("/")
+            prefix = routing.localize("/", locale, self.default_locale).strip("/")
             if not prefix:
-                # Default-at-root pages keep the app's html_lang.
                 continue
             for page in (
                 pages_dir / f"{prefix}.html",
@@ -806,6 +857,8 @@ class I18nPlugin(Plugin):
                         _set_document_locale(page.read_text(encoding="utf-8"), locale),
                         encoding="utf-8",
                     )
+                    localized.add(page)
+        return localized
 
     def _compile_catalogs(self) -> list[tuple[str, str]]:
         """Compile the per-locale catalog modules from the ``.po`` catalogs.
