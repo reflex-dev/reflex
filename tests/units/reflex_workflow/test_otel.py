@@ -145,8 +145,8 @@ def test_disabled_metrics_change_nothing():
     assert attempt is otel._UNMEASURED
     otel.set_next_due(object(), datetime.timedelta())
     assert otel._next_due_at == {}
-    otel.set_row_counts("t", {"due": 1})
-    assert otel._row_counts == {}
+    otel.set_run_counts("t", {"due": 1})
+    assert otel._run_counts == {}
     otel.flush()
 
 
@@ -452,16 +452,16 @@ def test_a_flush_that_ignores_its_timeout_is_given_up_on_at_the_deadline(
     ]
 
 
-def test_rows_reports_the_last_count_of_each_table(reader: InMemoryMetricReader):
-    assert points(reader, otel.METRIC_ROWS) == []
-    otel.set_row_counts("expense", {"due": 3, "running": 1})
-    otel.set_row_counts("invoice", {"due": 0, "running": 0})
-    otel.set_row_counts("expense", {"due": 2, "running": 2})
+def test_run_count_reports_the_last_count_of_each_table(reader: InMemoryMetricReader):
+    assert points(reader, otel.METRIC_RUN_COUNT) == []
+    otel.set_run_counts("expense", {"due": 3, "running": 1})
+    otel.set_run_counts("invoice", {"due": 0, "running": 0})
+    otel.set_run_counts("expense", {"due": 2, "running": 2})
     observed = {
-        (point.attributes[otel.ATTR_TABLE], point.attributes[otel.ATTR_ROW_STATE]): (
+        (point.attributes[otel.ATTR_TABLE], point.attributes[otel.ATTR_RUN_STATE]): (
             point.value
         )
-        for point in points(reader, otel.METRIC_ROWS)
+        for point in points(reader, otel.METRIC_RUN_COUNT)
     }
     assert observed == {
         ("expense", "due"): 2,
@@ -470,19 +470,20 @@ def test_rows_reports_the_last_count_of_each_table(reader: InMemoryMetricReader)
         ("invoice", "running"): 0,
     }
     otel.disable()
-    assert otel._row_counts == {}
+    assert otel._run_counts == {}
 
 
-def test_forgotten_row_counts_leave_the_gauge(reader: InMemoryMetricReader):
-    otel.set_row_counts("expense", {"due": 3})
-    otel.set_row_counts("invoice", {"due": 1})
-    otel.forget_row_counts("expense")
-    otel.forget_row_counts("never-counted")
+def test_forgotten_run_counts_leave_the_gauge(reader: InMemoryMetricReader):
+    otel.set_run_counts("expense", {"due": 3})
+    otel.set_run_counts("invoice", {"due": 1})
+    otel.forget_run_counts("expense")
+    otel.forget_run_counts("never-counted")
     assert {
-        point.attributes[otel.ATTR_TABLE] for point in points(reader, otel.METRIC_ROWS)
+        point.attributes[otel.ATTR_TABLE]
+        for point in points(reader, otel.METRIC_RUN_COUNT)
     } == {"invoice"}
-    otel.forget_row_counts()
-    assert points(reader, otel.METRIC_ROWS) == []
+    otel.forget_run_counts()
+    assert points(reader, otel.METRIC_RUN_COUNT) == []
 
 
 def test_a_provider_that_cannot_flush_does_not_stop_the_other(

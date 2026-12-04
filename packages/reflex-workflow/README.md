@@ -452,7 +452,7 @@ The same switch turns on metrics, on the `reflex_workflow` meter:
 | `reflex.workflow.step.duration` | histogram, buckets up to 3600 s | `s` | `reflex.workflow.table`, `reflex.workflow.step`, `reflex.workflow.lane`, `reflex.workflow.outcome`, `error.type` |
 | `reflex.workflow.step.active` | up-down counter | `{step}` | `reflex.workflow.table`, `reflex.workflow.lane` |
 | `reflex.workflow.next_due` | gauge | `s` | none |
-| `reflex.workflow.rows` | gauge | `{run}` | `reflex.workflow.table`, `reflex.workflow.state` |
+| `reflex.workflow.run.count` | gauge | `{run}` | `reflex.workflow.table`, `reflex.workflow.run.state` |
 
 `step.duration` has one point per attempt, from the step starting to its commit, under the
 outcome it ended with (`ok`, `retry`, `failed` or `fenced`, or `cancelled` for one stopped
@@ -462,16 +462,26 @@ comes due, as of the last time each worker asked the database; a worker with not
 scheduled, or whose database could not say, leaves it to the others, and it is absent when
 none has an answer. A run a worker is itself running is not one it could take.
 
-`rows` counts each table's unfinished runs by state: `due` (claimable now), `scheduled`
-(waking later), `waiting` (on an event), `held` (an event is pending) and `running`
-(leased). The states overlap. Finished runs are never counted, so the count reads only the
-indexes on the runs still going. It is taken in a pass that queries the database anyway:
-as the worker is about to sleep, within `poll_interval` of a step starting or finishing,
-and otherwise once per `max_idle_interval`, which is also how often a worker that never
-runs out of work counts. Reading the gauge returns the last count. Counting stops after
-five seconds, starting from a different table each time; a table it did not reach, or
-could not count, drops out of the gauge until it is counted again. A stopped worker
-reports no counts for its tables.
+`run.count` counts each table's unfinished runs by state, each run in the first that fits:
+`running` (leased), `due` (claimable now), `waiting` (on an event, possibly until a
+deadline), `scheduled` (waking later) and `parked` (no wake time: waiting for its
+children). The states partition the unfinished runs, so summing over `run.state` gives
+them all; finished runs are not counted. Every worker that runs a table reports the whole
+table, so combine instances with `max` (or take any one), never `sum`, which counts the
+table once per worker.
+
+The count reads every unfinished run, so its cost grows with them, not with the finished
+ones. Where most runs are finished Postgres finds the unfinished ones through the
+`next_step` and `waiting_for` indexes (about 0.3 ms for 1,000 unfinished among 300,000
+finished); where many are unfinished it scans the table (about 40 ms with 300,000 of
+each). That is paid per table, per worker, per count, and the count is rare: once per
+`max_idle_interval`, or ten seconds after the last count when a step started or finished
+since, and only in a pass that queries the database anyway, so an idle database is never
+woken for it. It runs beside the worker loop rather than in it, so a slow count holds up
+no claim, and it stops after five seconds, starting from a different table each time; a
+table it did not reach, or could not count, drops out of the gauge until it is counted
+again. Reading the gauge returns the last count. A stopped worker reports no counts for
+its tables.
 
 A worker exporting through the batch span processor keeps at most
 `OTEL_BSP_MAX_QUEUE_SIZE` spans (2048 by default) between exports, every

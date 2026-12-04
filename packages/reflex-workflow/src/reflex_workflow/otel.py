@@ -36,15 +36,16 @@ ATTR_ATTEMPT = "reflex.workflow.attempt"
 ATTR_LANE = "reflex.workflow.lane"
 ATTR_OUTCOME = "reflex.workflow.outcome"
 ATTR_ERROR_TYPE = "error.type"
-ATTR_ROW_STATE = "reflex.workflow.state"
+ATTR_RUN_STATE = "reflex.workflow.run.state"
 
 METRIC_STEP_DURATION = "reflex.workflow.step.duration"
 METRIC_STEP_ACTIVE = "reflex.workflow.step.active"
 METRIC_NEXT_DUE = "reflex.workflow.next_due"
-METRIC_ROWS = "reflex.workflow.rows"
+METRIC_RUN_COUNT = "reflex.workflow.run.count"
 
-# The states the rows gauge counts a table's unfinished runs in. They overlap.
-ROW_STATES = ("due", "scheduled", "waiting", "held", "running")
+# The states the run count gauge counts a table's unfinished runs in, each run
+# in exactly one.
+RUN_STATES = ("running", "due", "waiting", "scheduled", "parked")
 
 # Seconds: the semconv HTTP duration buckets, extended to an hour since a step
 # may call a slow provider or render media.
@@ -99,10 +100,10 @@ _step_active: metrics.UpDownCounter
 # thread.
 _next_due_at: dict[object, float] = {}
 
-# The last count of each table's runs by state, read by the rows gauge. Replaced
+# The last count of each table's runs by state, read by the run count gauge. Replaced
 # whole rather than changed in place, since the gauge reads it on the exporter's
 # thread.
-_row_counts: dict[str, dict[str, int]] = {}
+_run_counts: dict[str, dict[str, int]] = {}
 
 
 def _create_instruments(meter: metrics.Meter) -> None:
@@ -132,10 +133,13 @@ def _create_instruments(meter: metrics.Meter) -> None:
         ),
     )
     meter.create_observable_gauge(
-        METRIC_ROWS,
-        callbacks=[_observe_rows],
+        METRIC_RUN_COUNT,
+        callbacks=[_observe_run_counts],
         unit="{run}",
-        description="Unfinished runs of each workflow table, by state; the states overlap.",
+        description=(
+            "Unfinished runs of each workflow table, by state. Every worker of a "
+            "table reports the whole table: combine instances with max, not sum."
+        ),
     )
 
 
@@ -193,10 +197,10 @@ def enable(
 
 def disable() -> None:
     """Turn the trace points off and reset the metric instruments."""
-    global enabled, _next_due_at, _row_counts
+    global enabled, _next_due_at, _run_counts
     enabled = False
     _next_due_at = {}
-    _row_counts = {}
+    _run_counts = {}
 
 
 def flush(timeout_millis: int = 5000) -> None:
@@ -488,34 +492,36 @@ def _observe_next_due(
     return [metrics.Observation(max(0.0, min(at.values()) - time.monotonic()))]
 
 
-def set_row_counts(table: str, counts: dict[str, int]) -> None:
-    """Remember a table's count of runs by state, for the rows gauge.
+def set_run_counts(table: str, counts: dict[str, int]) -> None:
+    """Remember a table's count of runs by state, for the run count gauge.
 
     Args:
         table: The workflow's table name.
         counts: How many of its unfinished runs are in each state.
     """
-    global _row_counts
+    global _run_counts
     if enabled:
-        _row_counts = {**_row_counts, table: counts}
+        _run_counts = {**_run_counts, table: counts}
 
 
-def forget_row_counts(table: str | None = None) -> None:
-    """Drop a table's count from the rows gauge, or every table's.
+def forget_run_counts(table: str | None = None) -> None:
+    """Drop a table's count from the run count gauge, or every table's.
 
     Args:
         table: The workflow's table name, or None for all of them.
     """
-    global _row_counts
+    global _run_counts
     if table is None:
-        _row_counts = {}
-    elif table in _row_counts:
-        _row_counts = {
-            name: counts for name, counts in _row_counts.items() if name != table
+        _run_counts = {}
+    elif table in _run_counts:
+        _run_counts = {
+            name: counts for name, counts in _run_counts.items() if name != table
         }
 
 
-def _observe_rows(options: metrics.CallbackOptions) -> Iterable[metrics.Observation]:
+def _observe_run_counts(
+    options: metrics.CallbackOptions,
+) -> Iterable[metrics.Observation]:
     """Report the last count of each table's runs by state.
 
     Args:
@@ -525,8 +531,8 @@ def _observe_rows(options: metrics.CallbackOptions) -> Iterable[metrics.Observat
         One observation per table and state.
     """
     return [
-        metrics.Observation(count, {ATTR_TABLE: table, ATTR_ROW_STATE: state})
-        for table, counts in _row_counts.items()
+        metrics.Observation(count, {ATTR_TABLE: table, ATTR_RUN_STATE: state})
+        for table, counts in _run_counts.items()
         for state, count in counts.items()
     ]
 
@@ -536,27 +542,27 @@ __all__ = [
     "ATTR_ERROR_TYPE",
     "ATTR_LANE",
     "ATTR_OUTCOME",
-    "ATTR_ROW_STATE",
+    "ATTR_RUN_STATE",
     "ATTR_STEP",
     "ATTR_TABLE",
     "INSTRUMENTATION_NAME",
     "METRIC_NEXT_DUE",
-    "METRIC_ROWS",
+    "METRIC_RUN_COUNT",
     "METRIC_STEP_ACTIVE",
     "METRIC_STEP_DURATION",
-    "ROW_STATES",
+    "RUN_STATES",
     "TRACE_KEY",
     "Attempt",
     "disable",
     "enable",
     "enabled",
     "flush",
-    "forget_row_counts",
+    "forget_run_counts",
     "measuring",
     "record_failure",
     "record_outcome",
     "set_next_due",
-    "set_row_counts",
+    "set_run_counts",
     "stamp",
     "step_span",
 ]

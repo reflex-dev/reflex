@@ -1,4 +1,4 @@
-"""Counting a workflow table's unfinished runs by state, for the rows gauge."""
+"""Counting a workflow table's unfinished runs by state, for the run count gauge."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import datetime
 import logging
 from collections.abc import Iterable
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, and_, false, func, not_, or_, select
 
 from reflex_workflow import otel
 from reflex_workflow.engine.claim import claimable
@@ -20,28 +20,32 @@ logger = logging.getLogger(__name__)
 def counting(cls: type[Workflow]) -> Select:
     """Select how many of a table's unfinished runs are in each state.
 
-    Only unfinished runs are read: a run with neither a next step nor a wait is
-    finished, and the indexes on those two columns find the rest without
-    reading the finished runs, which are most of a table that has been running
-    for a while. The states overlap.
+    The states partition the unfinished runs, each counted in the first that
+    fits: ``running`` (leased), ``due`` (claimable now), ``waiting`` (on an
+    event, possibly until a deadline), ``scheduled`` (waking later) and
+    ``parked`` (no wake time: waiting for its children). A run with neither a
+    next step nor a wait is finished, and is not counted.
 
     Args:
         cls: The workflow class.
 
     Returns:
-        A select of one row, with a count per state in ``otel.ROW_STATES`` order.
+        A select of one row, with a count per state in ``otel.RUN_STATES`` order.
     """
-    now = func.now()
+    ready, free = claimable(cls)
+    # Null where a run has no wake time and holds no answer, which is not ready.
+    ready = func.coalesce(ready, false())
+    idle = and_(free, not_(ready))
     return select(
-        func.count().filter(*claimable(cls)),
-        func.count().filter(cls.wake_at > now),
-        func.count().filter(cls.waiting_for.is_not(None)),
-        func.count().filter(cls.pending_event.is_not(None)),
-        func.count().filter(cls.claimed_until > now),
+        func.count().filter(not_(free)),
+        func.count().filter(free, ready),
+        func.count().filter(idle, cls.waiting_for.is_not(None)),
+        func.count().filter(idle, cls.waiting_for.is_(None), cls.wake_at.is_not(None)),
+        func.count().filter(idle, cls.waiting_for.is_(None), cls.wake_at.is_(None)),
     ).where(or_(cls.next_step.is_not(None), cls.waiting_for.is_not(None)))
 
 
-async def count_rows(runtime: Runtime, cls: type[Workflow]) -> dict[str, int]:
+async def count_runs(runtime: Runtime, cls: type[Workflow]) -> dict[str, int]:
     """Count a table's unfinished runs by state.
 
     Args:
@@ -54,15 +58,15 @@ async def count_rows(runtime: Runtime, cls: type[Workflow]) -> dict[str, int]:
     async with runtime.store.reading() as tx:
         # An aggregate without a GROUP BY: always exactly one row.
         (counts,) = (await tx.execute(counting(cls))).all()
-    return dict(zip(otel.ROW_STATES, counts, strict=True))
+    return dict(zip(otel.RUN_STATES, counts, strict=True))
 
 
-async def sample_rows(
+async def sample_runs(
     runtime: Runtime,
     workflows: Iterable[type[Workflow]],
     budget: datetime.timedelta,
 ) -> None:
-    """Count each table's runs by state and hand the counts to the rows gauge.
+    """Count each table's runs by state and hand the counts to the gauge.
 
     A table that cannot be counted, or is not counted within the budget, drops
     out of the gauge rather than keep reporting a count that may be long out of
@@ -77,18 +81,18 @@ async def sample_rows(
     deadline = loop.time() + budget.total_seconds()
     for cls in workflows:
         if loop.time() >= deadline:
-            otel.forget_row_counts(cls.__tablename__)
+            otel.forget_run_counts(cls.__tablename__)
             continue
         try:
             async with asyncio.timeout_at(deadline):
-                counts = await count_rows(runtime, cls)
+                counts = await count_runs(runtime, cls)
         except Exception:
             # The claim says so on every pass already, louder.
             logger.debug(
-                "reflex_workflow could not count the rows of %s",
+                "reflex_workflow could not count the runs of %s",
                 cls.__qualname__,
                 exc_info=True,
             )
-            otel.forget_row_counts(cls.__tablename__)
+            otel.forget_run_counts(cls.__tablename__)
             continue
-        otel.set_row_counts(cls.__tablename__, counts)
+        otel.set_run_counts(cls.__tablename__, counts)
