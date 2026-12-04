@@ -24,6 +24,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# The scope key where SessionMiddleware tells the session endpoint whether the
+# request may set a Secure cookie.
+_SECURE_COOKIE_SCOPE_KEY = "reflex.session_cookie_secure"
+
 
 def _origin(url: str) -> str:
     """Extract a normalized HTTP origin from a configured URL.
@@ -285,7 +289,7 @@ class SessionMiddleware:
         # HTTP cannot fixate the session of an HTTPS page.
         credentials = secure_credentials if secure else plain_credentials
         scope["headers"] = headers
-        scope["reflex.session_cookie_secure"] = secure
+        scope[_SECURE_COOKIE_SCOPE_KEY] = secure
         session = self.manager.decode(credentials[0]) if len(credentials) == 1 else None
         scope["reflex.session"] = session
         response_started = False
@@ -454,7 +458,7 @@ async def session_endpoint(
     response.raw_headers.append((
         b"set-cookie",
         _session_cookie(
-            manager, session, request.scope.get("reflex.session_cookie_secure", True)
+            manager, session, request.scope.get(_SECURE_COOKIE_SCOPE_KEY, True)
         ),
     ))
     return response
