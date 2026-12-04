@@ -10,13 +10,14 @@ from typing import Annotated, Literal, TypedDict
 
 import pytest
 from reflex_base import constants
-from reflex_base.components.component import Component
+from reflex_base.components.component import Component, LiteralComponentVar
 from reflex_base.components.memo import (
     create_component_memo,
     create_passthrough_component_memo,
 )
 from reflex_base.registry import RegistrationContext
-from reflex_base.vars.base import Var
+from reflex_base.utils.imports import ImportVar
+from reflex_base.vars.base import Var, VarData
 from reflex_components_core.base.fragment import Fragment
 from reflex_components_core.base.script import Script
 from reflex_components_core.el.elements.metadata import Link
@@ -926,6 +927,33 @@ def test_document_root_literalizes_component_prop_ids(head_cls: type[Component])
             (
                 'content:(jsx(Helmet, ({defer:false}), (jsx("script", '
                 '({id:"prop-probe",ref:ref_prop_probe,src:"/probe.js"})))))'
+            )
+        ],
+        "children": [],
+    }
+
+
+def test_document_root_keeps_a_component_var_s_own_metadata():
+    """Literalizing a component var keeps the hooks and imports it carries itself."""
+    extra_hook = "const extra = useExtra();"
+    script = Script.create(src="/probe.js", id="prop-probe")
+    content = LiteralComponentVar.create(
+        script,
+        _var_data=VarData(hooks={extra_hook: None}, imports={"extra-lib": "useExtra"}),
+    )
+    result = utils._without_static_id_refs(_VarPropHead.create(content=content))
+
+    assert result._get_all_refs() == {}
+    assert result._get_all_hooks() == {extra_hook: None}
+    var_data = result.content._get_all_var_data()  # pyright: ignore[reportAttributeAccessIssue]
+    assert var_data is not None
+    assert dict(var_data.imports)["extra-lib"] == (ImportVar(tag="useExtra"),)
+    assert result.render() == {
+        "name": "HeadContainer",
+        "props": [
+            (
+                'content:(jsx(Helmet, ({defer:false}), (jsx("script", '
+                '({id:"prop-probe",src:"/probe.js"})))))'
             )
         ],
         "children": [],

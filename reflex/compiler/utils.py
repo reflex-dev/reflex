@@ -12,7 +12,7 @@ import os
 import tempfile
 import traceback
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import MISSING
+from dataclasses import MISSING, replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, get_args, get_origin
@@ -815,6 +815,36 @@ def compile_experimental_function_memo(
     )
 
 
+def _with_var_component(
+    var: LiteralComponentVar, component: Component
+) -> LiteralComponentVar:
+    """Copy a component var to render another component, keeping its own metadata.
+
+    The var data keeps the hooks and imports the var carries, with the old
+    component swapped for the new one, so the old component's refs go with it.
+
+    Args:
+        var: The component var to copy.
+        component: The component the copy renders in place of the var's own.
+
+    Returns:
+        The copied var.
+    """
+    var_data = var._var_data
+    if var_data is not None:
+        var_data = VarData(
+            imports=var_data.old_school_imports(),
+            hooks=dict.fromkeys(var_data.hooks),
+            deps=list(var_data.deps),
+            components=[
+                component if c is var._var_value else c for c in var_data.components
+            ],
+            app_wraps=var_data.app_wraps,
+            field_dependencies=var_data.field_dependencies,
+        )
+    return replace(var, _var_data=var_data, _var_value=component)
+
+
 def _literalize_static_ids(component: Component) -> Component:
     """Replace static component IDs with literal variables, recursively.
 
@@ -841,11 +871,9 @@ def _literalize_static_ids(component: Component) -> Component:
         elif isinstance(value, LiteralComponentVar) and isinstance(
             value._var_value, Component
         ):
-            # The var bakes its JSX and var data from the component, so build
-            # a new one from the literalized component.
             updated = _literalize_static_ids(value._var_value)
             if updated is not value._var_value:
-                updates[prop] = LiteralComponentVar.create(updated)
+                updates[prop] = _with_var_component(value, updated)
     return component.copy_with(**updates) if updates else component
 
 
