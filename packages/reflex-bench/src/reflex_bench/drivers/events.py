@@ -266,15 +266,27 @@ class Codec(ABC):
     leave: ClassVar[str | None]
 
     @abstractmethod
-    def url(self, backend_url: str, token: str) -> str:
+    def url(self, backend_url: str, token: str | None = None) -> str:
         """Build the websocket URL of a session.
 
         Args:
             backend_url: The backend's URL, e.g. ``http://localhost:8000``.
-            token: The session's token.
+            token: The session's token, which a reflex that reads it from the
+                connect's auth payload ignores; None leaves it out.
 
         Returns:
             The URL.
+        """
+
+    @abstractmethod
+    def join_frame(self, auth: Mapping[str, Any]) -> str:
+        """Encode the frame that opens a session without hydrating it.
+
+        Args:
+            auth: The connect's auth payload, e.g. ``{"token": <token>}``.
+
+        Returns:
+            The frame.
         """
 
     @abstractmethod
@@ -353,17 +365,30 @@ class WebsocketCodec(Codec):
     pong = json.dumps([PONG])
     leave = None
 
-    def url(self, backend_url: str, token: str) -> str:
+    def url(self, backend_url: str, token: str | None = None) -> str:
         """Build the websocket URL of a session.
 
         Args:
             backend_url: The backend's URL, e.g. ``http://localhost:8000``.
-            token: The session's token.
+            token: The session's token, None to leave it out.
 
         Returns:
             E.g. ``ws://localhost:8000/_event?token=<token>``.
         """
-        return _ws_url(backend_url, NAMESPACE, {"token": token})
+        return _ws_url(
+            backend_url, NAMESPACE, {} if token is None else {"token": token}
+        )
+
+    def join_frame(self, auth: Mapping[str, Any]) -> str:
+        """Encode the frame that opens a session without hydrating it.
+
+        Args:
+            auth: The connect's auth payload.
+
+        Returns:
+            ``["_connect",{...}]``.
+        """
+        return self.emit(CONNECT, dict(auth))
 
     def emit(self, *args: Any) -> str:
         """Encode a message.
@@ -418,18 +443,31 @@ class SocketIOCodec(Codec):
     pong = SIO_PONG
     leave = SIO_DISCONNECT_FRAME
 
-    def url(self, backend_url: str, token: str) -> str:
+    def url(self, backend_url: str, token: str | None = None) -> str:
         """Build the websocket URL of a session.
 
         Args:
             backend_url: The backend's URL, e.g. ``http://localhost:8000``.
-            token: The session's token.
+            token: The session's token, None to leave it out.
 
         Returns:
             E.g. ``ws://localhost:8000/_event/?EIO=4&transport=websocket&token=<token>``.
         """
-        query = {"EIO": 4, "transport": "websocket", "token": token}
+        query: dict[str, Any] = {"EIO": 4, "transport": "websocket"}
+        if token is not None:
+            query["token"] = token
         return _ws_url(backend_url, f"{NAMESPACE}/", query)
+
+    def join_frame(self, auth: Mapping[str, Any]) -> str:
+        """Encode the namespace join, carrying the connect's auth payload.
+
+        Args:
+            auth: The connect's auth payload.
+
+        Returns:
+            ``40/_event,{...}``.
+        """
+        return self.join + json.dumps(auth, separators=_COMPACT)
 
     def emit(self, *args: Any) -> str:
         """Encode a socket.io event on reflex's namespace.

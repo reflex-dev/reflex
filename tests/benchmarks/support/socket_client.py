@@ -194,6 +194,8 @@ def _connect(
 ) -> EventClient:
     """Connect a client the way the Reflex frontend does, without a boot event.
 
+    The token rides in the connect's auth payload, never in the URL.
+
     Args:
         url: Backend URL.
         token: Session credentials, or a legacy token for a baseline server.
@@ -207,7 +209,7 @@ def _connect(
     if isinstance(token, ClientSession):
         headers["Cookie"] = token.cookie
     ws = connect(
-        codec.url(url, _client_token(token)),
+        codec.url(url),
         additional_headers=headers,
         compression=None,
         proxy=None,
@@ -218,7 +220,7 @@ def _connect(
     )
     client = EventClient(ws, codec)
     try:
-        ws.send(codec.join)
+        ws.send(codec.join_frame({"token": _client_token(token)}))
         client.receive(timeout, HANDSHAKE)
     except BaseException:
         ws.close()

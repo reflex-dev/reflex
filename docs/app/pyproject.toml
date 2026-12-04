@@ -5,12 +5,9 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "email-validator",
-    "fastapi",
     "openai",
-    "orjson",
     "pandas",
-    "plotly-express",
-    "psycopg[binary]",
+    "plotly",
     "python-frontmatter",
     # socketio: xy 0.0.7's charts ride a Socket.IO namespace; see rxconfig.py.
     "reflex[db,socketio]",
@@ -38,7 +35,6 @@ dev = [
     "pytest-playwright",
     "pytest",
     "ruff",
-    "uvicorn",
 ]
 
 [build-system]

@@ -178,17 +178,30 @@ the session cookie and returns `client_token`, `expires_in`, and `refresh_in`.
 Send that cookie and client token on later requests. To keep an existing
 client token, send it in the `Reflex-Client-Token` header.
 
-The event socket reads the session cookie and the `token` query parameter,
-which carries the client token, from the request that opens it: the WebSocket
-upgrade, or the first polling request with `transport="polling"`. Where it
-listens depends on the transport, under `backend_path` if you set one:
+The event socket reads the session cookie from the request that opens it: the
+WebSocket upgrade, or the first polling request with `transport="polling"`.
+The client sends the client token as `token` in the auth payload of its
+connection. The backend does not read a token from the URL, where request logs
+would record it. Where the socket listens depends on the transport, under
+`backend_path` if you set one:
 
 - `transport="websocket"` (the default) serves a plain WebSocket at `/_event/`,
-  for example `wss://api.example.com/_event/?token=<client_token>`. Its
-  messages are JSON arrays such as `["new_token", "<client_token>"]`.
+  for example `wss://api.example.com/_event/`. Its messages are JSON arrays
+  such as `["new_token", "<client_token>"]`. The first message a client sends,
+  `["_connect", {"token": "<client_token>"}]`, carries the auth payload.
 - `transport="socketio"` and `"polling"` serve Socket.IO with the path
   `/_event` and the namespace `/_event`. With a `backend_path` of `/api`, both
-  are `/api/_event`.
+  are `/api/_event`:
+
+  ```python
+  await sio.connect(
+      "https://api.example.com",
+      socketio_path="/_event",
+      namespaces=["/_event"],
+      headers={"Cookie": session_cookie},
+      auth={"token": client_token},
+  )
+  ```
 
 Under `enforce`, on both transports, a socket whose session does not own the
 client token gets a `new_token` message with a token that the session owns,
@@ -197,6 +210,9 @@ before the backend acknowledges the connect. Use that token from then on.
 ## Troubleshooting
 
 **Every reload starts with fresh state.** The browser has no session cookie.
+When the cookie exchange fails, the browser console logs the reason, such as
+`Session request failed: 405`, followed by `The browser has no session cookie
+until the exchange succeeds`.
 Check that your proxy forwards `/_reflex/session`, that the app is served over
 HTTPS, and that the frontend origin is trusted (see
 [Origins, cookies, and embedding](#origins-cookies-and-embedding)).

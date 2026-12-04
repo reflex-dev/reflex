@@ -1705,7 +1705,10 @@ def test_backend_worker_freezes_the_built_app_in_prod(
 
 
 def test_get_reload_paths_ignores_missing_exclude_path(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    clean_config_modules: None,
 ):
     """An exclude path that does not exist excludes nothing.
 
@@ -1713,10 +1716,13 @@ def test_get_reload_paths_ignores_missing_exclude_path(
         tmp_path: Temporary app root.
         monkeypatch: Pytest monkeypatch fixture.
         mocker: Pytest mocker fixture.
+        clean_config_modules: Cleanup for the rxconfig module the load leaves behind.
     """
     (tmp_path / "data").mkdir()
     (tmp_path / "pkg").mkdir()
-    (tmp_path / "rxconfig.py").touch()
+    (tmp_path / "rxconfig.py").write_text(
+        "import reflex as rx\n\nconfig = rx.Config(app_name='reload_app')\n"
+    )
     monkeypatch.chdir(tmp_path)
     mocker.patch.object(exec_utils, "get_module_path", return_value=None)
     monkeypatch.delenv(environment.REFLEX_HOT_RELOAD_OVERRIDE_PATHS.name, raising=False)

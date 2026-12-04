@@ -1,7 +1,8 @@
 // Plain WebSocket transport speaking the Reflex JSON event protocol: each
 // frame is a JSON array `[event_name, payload]`. Mirrors the socket.io-client
 // surface that state.js and upload.js rely on: connected, connect(),
-// disconnect(), emit(), on(), auth, io.opts.query, and _callbacks.
+// disconnect(), emit(), on(), once(), auth, io.opts.query, and _callbacks;
+// oversize() stands in for socket.io's packet size internals.
 import { parseJsonLenient, undefinedToNull } from "$/utils/helpers/json";
 
 // Protocol-level message names (must match reflex/event_namespace.py).
@@ -287,6 +288,19 @@ class LocalEmitter {
    */
   on(event, fn) {
     (this._callbacks["$" + event] ??= []).push(fn);
+  }
+
+  /**
+   * Register a handler for the next time an event is emitted only.
+   * @param event The event name.
+   * @param fn The handler function.
+   */
+  once(event, fn) {
+    const handler = (...args) => {
+      this.off(event, handler);
+      fn(...args);
+    };
+    this.on(event, handler);
   }
 
   /**
@@ -621,8 +635,7 @@ export class ReflexWebSocket extends LocalEmitter {
   constructor(url, opts) {
     super();
     this._url = new URL(url);
-    // Exposed as io.opts for socket.io API compatibility: state.js refreshes
-    // io.opts.query before reconnecting.
+    // Exposed as io.opts for socket.io API compatibility.
     this.io = { opts };
     // Sent in the connect frame, like the auth of a socket.io CONNECT packet:
     // an object, or a function that hands one to its callback.
@@ -861,6 +874,22 @@ export class ReflexWebSocket extends LocalEmitter {
       this._emitLocal("disconnect", reason, details);
     }
     return wasConnected;
+  }
+
+  /**
+   * Measure the frame emit() would send for an event, if the backend's limit
+   * refuses it.
+   * @param event The event name.
+   * @param data The event payload.
+   * @returns The frame's UTF-8 size and the limit in bytes, or null when the
+   *   frame fits or the limit is not known yet.
+   */
+  oversize(event, data) {
+    const frame = stringifyFrame([event, data]);
+    const limit = this._maxMessageSize;
+    return exceedsMessageLimit(frame, limit)
+      ? { size: frameByteLength(frame), limit }
+      : null;
   }
 
   /**

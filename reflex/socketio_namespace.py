@@ -18,6 +18,7 @@ from reflex.event_namespace import (
     _CLIENT_ERROR,
     _EVENT,
     _PING,
+    _RESULT,
     _SESSION_REFRESH,
     BaseEventNamespace,
     _dumps,
@@ -105,8 +106,8 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
         Args:
             sid: The Socket.IO session id.
             environ: The request information, including HTTP headers.
-            auth: The payload of the CONNECT packet, carrying the boot event
-                and the frontend state schema.
+            auth: The payload of the CONNECT packet, carrying the client
+                token, the boot event and the frontend state schema.
 
         Returns:
             False to refuse a session that linked no token or whose boot event
@@ -118,7 +119,6 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
             linked, boot_event = await self._open_session(
                 sid,
                 auth,
-                environ.get("QUERY_STRING", ""),
                 environ.get("HTTP_SEC_WEBSOCKET_PROTOCOL"),
                 scope.get("reflex.session") if scope is not None else None,
             )
@@ -132,6 +132,7 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
         # would keep the connect registered yet unanswered, or disconnecting,
         # which would acknowledge a session that never hydrated.
         if linked and (boot_event is None or await self._boot(sid, boot_event) is None):
+            self._resume_browser_calls(sid)
             return None
         # Socket.IO runs no disconnect handler for a refused connect, so undo
         # this one here.
@@ -250,6 +251,17 @@ class EventNamespace(AsyncNamespace, BaseEventNamespace):
             sid: The Socket.IO session id.
         """
         await self._run_handler(sid, _SESSION_REFRESH, self.handle_session_refresh(sid))
+
+    async def on_result(self, sid: str, data: Any = None):
+        """Settle a browser call the backend awaits with the result the browser sent.
+
+        Args:
+            sid: The Socket.IO session id.
+            data: ``{"rid": <request id>, "json": <the result as UTF-8 JSON
+                bytes>}``, or ``{"rid": <request id>, "error": {...}}`` when
+                the script failed.
+        """
+        await self._run_handler(sid, _RESULT, self.handle_result(sid, data))
 
     async def on_client_error(self, sid: str, data: Any = None):
         """Handle errors reported by the frontend.

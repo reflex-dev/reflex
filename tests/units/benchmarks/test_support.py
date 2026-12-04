@@ -86,13 +86,12 @@ def test_socket_client_reconnects_with_the_bound_token_and_cookie(
 
     socket_client._connect("http://localhost:8000", session, codec, 10)
 
-    assert connect.call_args.args[0] == codec.url(
-        "http://localhost:8000", "bound-client"
-    )
+    assert connect.call_args.args[0] == codec.url("http://localhost:8000")
     assert connect.call_args.kwargs["additional_headers"] == {
         "Origin": "http://localhost:8000",
         "Cookie": "session=signed",
     }
+    ws.send.assert_called_once_with(codec.join_frame({"token": "bound-client"}))
 
 
 def test_percentile_interpolates_and_validates():
@@ -391,6 +390,24 @@ def test_lifecycle_app_source_uses_public_api_transformer():
     source = lifecycle_app_source(rows=1, pages=1)
     assert "_api" not in source
     assert "api_transformer" in source
+
+
+def test_socket_client_round_trips_against_the_baseline_server():
+    """The bare substrate accepts the client's CONNECT auth payload and answers."""
+    pytest.importorskip("socketio")
+    pytest.importorskip("uvicorn")
+    from tests.benchmarks.support import socket_client
+    from tests.benchmarks.support.baseline_server import BaselineSocketServer
+
+    with BaselineSocketServer({"delta": {"state": {"count": 1}}}) as baseline:
+        result = asyncio.run(
+            socket_client.run_socket_client(
+                baseline.url, "baseline-token", {"name": "noop"}, 2, timeout=5
+            )
+        )
+
+    assert result.errors == ()
+    assert len(result.latencies_ms) == 2
 
 
 def test_baseline_server_startup_failure_surfaces_thread_exception(monkeypatch):

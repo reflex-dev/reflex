@@ -65,7 +65,7 @@ def _make_app(sio: Any = None) -> SimpleNamespace:
     done.set_result(None)
 
     async def enqueue(  # noqa: RUF029
-        token: str, event: Any, *, session_token: Any
+        token: str, event: Any, *, request_id: str | None = None, session_token: Any
     ) -> asyncio.Future:
         assert session_token is None
         enqueued.append((token, event))
@@ -89,7 +89,7 @@ class FakeWebSocket:
         """Initialize with the inbound frames to deliver."""
         self.scope: dict[str, Any] = {
             "type": "websocket",
-            "query_string": f"token={TOKEN}".encode(),
+            "query_string": b"",
             "subprotocols": [],
             "headers": [(b"host", b"localhost")],
             "client": ("127.0.0.1", 1234),
@@ -133,7 +133,7 @@ async def websocket_inbound():  # noqa: RUF029 - async so it runs on the benchma
         app = _make_app()
         namespace = WebsocketEventNamespace(NAMESPACE, app)  # pyright: ignore[reportArgumentType]
         frames = [
-            json.dumps([CONNECT_MESSAGE]),
+            json.dumps([CONNECT_MESSAGE, {"token": TOKEN}]),
             *[json.dumps(["event", _EVENT_FIELDS])] * NUM_MESSAGES,
         ]
 
@@ -187,11 +187,10 @@ async def socketio_inbound():  # noqa: RUF029 - async so it runs on the benchmar
         nonlocal counter
         counter += 1
         eio_sid = f"eio-{counter}"
-        await sio._handle_eio_connect(
-            eio_sid,
-            {"QUERY_STRING": f"token={TOKEN}-{counter}", "asgi.scope": _ASGI_SCOPE},
+        await sio._handle_eio_connect(eio_sid, {"asgi.scope": _ASGI_SCOPE})
+        await sio._handle_eio_message(
+            eio_sid, "0" + NAMESPACE + "," + json.dumps({"token": f"{TOKEN}-{counter}"})
         )
-        await sio._handle_eio_message(eio_sid, "0" + NAMESPACE + ",")
         for _ in range(NUM_MESSAGES):
             await sio._handle_eio_message(eio_sid, event_packet)
         await sio._handle_eio_message(eio_sid, "1" + NAMESPACE + ",")
@@ -241,10 +240,10 @@ async def socketio_outbound():
 
     # Connect a socket.io session and link the token to its sid.
     eio_sid = "eio-emit"
-    await sio._handle_eio_connect(
-        eio_sid, {"QUERY_STRING": f"token={TOKEN}", "asgi.scope": _ASGI_SCOPE}
+    await sio._handle_eio_connect(eio_sid, {"asgi.scope": _ASGI_SCOPE})
+    await sio._handle_eio_message(
+        eio_sid, "0" + NAMESPACE + "," + json.dumps({"token": TOKEN})
     )
-    await sio._handle_eio_message(eio_sid, "0" + NAMESPACE + ",")
     assert TOKEN in namespace.token_to_sid
 
     return run

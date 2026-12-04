@@ -23,14 +23,20 @@ from reflex_base.config import get_config
 from reflex_base.environment import auto_reload_cooldown, environment
 from reflex_base.event import _EVENT_FIELDS, Event
 from reflex_base.event.context import EventContext
+from reflex_base.event.processor.browser_calls import (
+    RID_KEY,
+    ClientToken,
+    PageId,
+    RequestId,
+)
 from reflex_base.session import SessionToken, authorize
+from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.types import is_non_string_sequence
 from starlette.websockets import WebSocket, WebSocketDisconnect
 from typing_extensions import Buffer
 
 from reflex.channels import MAX_MESSAGE_BUFFERS, ChannelSession, is_reserved_event
 from reflex.istate.data import SessionData
-from reflex.istate.manager.token import BaseStateToken
 from reflex.state import StateUpdate
 from reflex.utils import exceptions, format
 from reflex.utils.exec import is_prod_mode
@@ -71,6 +77,10 @@ _EVENT = str(constants.SocketEvent.EVENT)
 _PING = str(constants.SocketEvent.PING)
 _CLIENT_ERROR = str(constants.SocketEvent.CLIENT_ERROR)
 _SESSION_REFRESH = "session_refresh"
+_RESULT = str(constants.SocketEvent.RESULT)
+# The page load of a frontend that cannot return the results of the scripts
+# the backend awaits.
+_NO_PAGE = PageId("")
 
 # Frames carry no separator whitespace: it is pure overhead on the wire.
 _COMPACT = (",", ":")
@@ -256,23 +266,31 @@ def build_static_router_data(sid: str, asgi_scope: Mapping[str, Any]) -> dict[st
     }
 
 
-def connect_auth(auth: Any) -> tuple[Any, Any]:
-    """Get the boot event and frontend state schema a session's connect carries.
+def connect_auth(auth: Any) -> tuple[Any, Any, str, PageId]:
+    """Get the boot event, frontend state schema, client token and page load a session's connect carries.
 
-    The frontend sends its hydrate event with the connect, so the backend
-    processes it without waiting for the connect acknowledgement round trip.
+    The frontend sends its client token and hydrate event with the connect, so
+    the token stays out of the socket URL and the event is processed without
+    waiting for the connect acknowledgement round trip.
 
     Args:
         auth: The connect payload.
 
     Returns:
-        The boot event and the state schema hash, each None if not carried.
+        The boot event and the state schema hash, each None if not carried, the
+        client token, empty if not carried, and the id of the page load the tab
+        connects from, empty from a frontend that cannot return the results of
+        the scripts the backend awaits.
     """
     if not isinstance(auth, dict):
-        return None, None
+        return None, None, "", _NO_PAGE
+    token = auth.get(constants.CompileVars.CONNECT_AUTH_TOKEN)
+    page = auth.get(constants.CompileVars.CONNECT_AUTH_PAGE)
     return (
         auth.get(constants.CompileVars.CONNECT_AUTH_EVENT),
         auth.get(constants.CompileVars.CONNECT_AUTH_STATE_SCHEMA),
+        token if isinstance(token, str) else "",
+        PageId(page) if isinstance(page, str) else _NO_PAGE,
     )
 
 
@@ -693,6 +711,9 @@ class BaseEventNamespace(ABC):
     _CLIENT_ERROR_WINDOW_SECONDS = 60.0
     _MAX_CLIENT_ERRORS_PER_WINDOW = 20
 
+    # Longest request id accepted on an event; the frontend's are far shorter.
+    _MAX_REQUEST_ID_LENGTH = 64
+
     def __init__(self, namespace: str, app: App):
         """Initialize the event namespace.
 
@@ -719,6 +740,9 @@ class BaseEventNamespace(ABC):
         # The handlers already warned about, so each warns once.
         self._warned_dropped_results: set[str] = set()
 
+        # The page load each SID connected from, dropped as soon as the socket
+        # disconnects: a script a backend task awaits stops with its page.
+        self._sid_pages: dict[str, PageId] = {}
         self._sessions: dict[str, _SocketSession] = {}
 
     @classmethod
@@ -773,24 +797,26 @@ class BaseEventNamespace(ABC):
     async def handle_connect(
         self,
         sid: str,
-        query_string: str,
+        token: str,
         subprotocol: str | None,
         frontend_schema: Any = None,
         *,
         session: SessionToken | None = None,
         update_state: bool = True,
+        page: PageId = _NO_PAGE,
     ) -> None:
         """Handle a new client session connecting.
 
         Args:
             sid: The session id.
-            query_string: The raw query string of the connection request.
+            token: The client token the connect carries, empty if none.
             subprotocol: The websocket subprotocol offered by the client.
             frontend_schema: The state schema hash the frontend was compiled
                 for; None from a frontend too old to send one.
             session: The browser session its cookie authenticated, if any.
             update_state: Whether to record the new sid and token on the state;
                 see link_token_to_sid.
+            page: The page load the tab connects from; see connect_auth.
 
         Raises:
             Exception: Whatever made linking the token fail, once the session
@@ -801,7 +827,6 @@ class BaseEventNamespace(ABC):
         if isinstance(self._token_manager, RedisTokenManager):
             # Make sure this instance is watching for updates from other instances.
             await self._token_manager.ensure_lost_and_found_subscribed(self.emit_update)
-        token = urllib.parse.parse_qs(query_string).get("token", [""])[0]
         issued_session = None
         if environment.REFLEX_SESSION_TOKEN_MODE.get() == "off":
             if not token:
@@ -819,7 +844,18 @@ class BaseEventNamespace(ABC):
                 token = bound_token
                 await self.emit("new_token", token, to=sid)
         try:
-            await self.link_token_to_sid(sid, token, update_state=update_state)
+            new_token = await self.link_token_to_sid(
+                sid, token, update_state=update_state
+            )
+            if (processor := self.app._event_processor) is not None:
+                # A tab that reloaded or left the page stopped its scripts;
+                # one given a new token takes them along.
+                processor._browser_calls.connecting(
+                    ClientToken(token),
+                    page,
+                    None if new_token is None else ClientToken(new_token),
+                )
+            self._sid_pages[sid] = page
             if issued_session is not None:
                 await self.emit(
                     "session_token",
@@ -831,8 +867,14 @@ class BaseEventNamespace(ABC):
         except Exception:
             # A failed connect may never reach handle_disconnect, so undo the
             # session and any token link made above before the error ends it.
+            self._sid_pages.pop(sid, None)
             self._sessions.pop(sid, None)
             if (linked_token := self.sid_to_token.get(sid)) is not None:
+                if (processor := self.app._event_processor) is not None:
+                    # The tab's browser calls wait for it as after a disconnect.
+                    processor._browser_calls.disconnect(
+                        ClientToken(linked_token), processor.browser_call_grace_period
+                    )
                 await self._token_manager.disconnect_token(linked_token, sid)
             raise
         # Only report the version for linked sessions; the value is
@@ -871,32 +913,45 @@ class BaseEventNamespace(ABC):
         self,
         sid: str,
         auth: Any,
-        query_string: str,
         subprotocol: str | None,
         session: SessionToken | None,
     ) -> tuple[bool, Any]:
-        """Link a connecting session, reading the boot event its connect carries.
+        """Link a connecting session, reading the token and boot event its connect carries.
 
         Args:
             sid: The session id.
             auth: The connect payload.
-            query_string: The raw query string of the connection request.
             subprotocol: The websocket subprotocol offered by the client.
             session: The browser session its cookie authenticated, if any.
 
         Returns:
             Whether the session linked a token, and its boot event if any.
         """
-        boot_event, frontend_schema = connect_auth(auth)
+        boot_event, frontend_schema, token, page = connect_auth(auth)
         await self.handle_connect(
             sid,
-            query_string,
+            token,
             subprotocol,
             frontend_schema,
             session=session,
             update_state=boot_event is None,
+            page=page,
         )
         return sid in self._token_manager.sid_to_token, boot_event
+
+    def _resume_browser_calls(self, sid: str) -> None:
+        """End the grace period of the browser calls of a session's token, its connect accepted.
+
+        Called once the session's boot event, if any, was dispatched: a connect
+        refused for it disconnects again without restarting the grace period.
+
+        Args:
+            sid: The session id.
+        """
+        if (processor := self.app._event_processor) is not None and (
+            token := self.sid_to_token.get(sid)
+        ) is not None:
+            processor._browser_calls.connected(ClientToken(token))
 
     async def _handle_boot_event(
         self, sid: str, dispatch: Awaitable[None]
@@ -956,6 +1011,7 @@ class BaseEventNamespace(ABC):
         self._client_error_budget.forget(sid)
         self._handler_error_budget.forget(sid)
         self._sessions.pop(sid, None)
+        self._sid_pages.pop(sid, None)
         # Get token before cleaning up
         disconnect_token = self.sid_to_token.get(sid)
         if disconnect_token:
@@ -981,6 +1037,20 @@ class BaseEventNamespace(ABC):
             )
             return task
         return None
+
+    def _page_of(self, token: ClientToken) -> PageId | None:
+        """Get the page load of a client's tab, while it is connected to this worker.
+
+        Args:
+            token: The client token.
+
+        Returns:
+            The page id the tab connected with, or None when the token has no
+            session on this worker. A session loses its page as it disconnects,
+            before the token's link to it is cleaned up.
+        """
+        socket_record = self._token_manager.token_to_socket.get(token)
+        return None if socket_record is None else self._sid_pages.get(socket_record.sid)
 
     async def emit_update(
         self, update: StateUpdate, token: str, suppress_warnings: bool = False
@@ -1067,6 +1137,17 @@ class BaseEventNamespace(ABC):
             msg = "Event fields have invalid types."
             raise exceptions.EventDeserializationError(msg)
 
+        # The id the frontend gave this dispatch, to route the handler's
+        # results back to it. A wire field, not part of the Event: events the
+        # backend creates never carry one.
+        request_id = data.get("id")
+        if request_id is not None and (
+            not isinstance(request_id, str)
+            or not 0 < len(request_id) <= self._MAX_REQUEST_ID_LENGTH
+        ):
+            msg = f"Event request id must be a non-empty string of at most {self._MAX_REQUEST_ID_LENGTH} characters, got {request_id!r}."
+            raise exceptions.EventDeserializationError(msg)
+
         # Headers, client IP, and session id cannot change for the lifetime of
         # the connection; derive them once and cache them on its ASGI scope,
         # which is per-connection state, instead of on every event.
@@ -1103,14 +1184,16 @@ class BaseEventNamespace(ABC):
             raise exceptions.EventDeserializationError(msg) from ex
         if not otel.enabled:
             future = await self.app.event_processor.enqueue(
-                token, event, session_token=session
+                token, event, request_id=request_id, session_token=session
             )
         else:
             with otel.remote_context(data):
                 future = await self.app.event_processor.enqueue(
-                    token, event, session_token=session
+                    token, event, request_id=request_id, session_token=session
                 )
-        if self._warn_dropped_results:
+        # With a request id the value goes back to the frontend caller. An event
+        # the frontend sends on its own, such as on_load, has none and drops it.
+        if request_id is None and self._warn_dropped_results:
             future.add_done_callback(
                 functools.partial(self._warn_dropped_result, event.name)
             )
@@ -1251,9 +1334,23 @@ class BaseEventNamespace(ABC):
         # handlers (e.g. error trackers) receive client errors too.
         self.app.frontend_exception_handler(Exception(report))
 
+    async def handle_result(self, sid: str, data: Any) -> None:
+        """Settle a browser call the backend awaits with the result the browser sent.
+
+        Args:
+            sid: The session id.
+            data: ``{"rid": <request id>, "json": <the result as UTF-8 JSON>}``,
+                or ``{"rid": <request id>, "error": {...}}`` when the script
+                failed.
+        """
+        if not isinstance(data, dict) or not isinstance(rid := data.get(RID_KEY), str):
+            logger.debug(f"Ignoring malformed result payload from session {sid}.")
+            return
+        self.app.event_processor._browser_calls.resolve(RequestId(rid), data)
+
     async def link_token_to_sid(
         self, sid: str, token: str, *, update_state: bool = True
-    ):
+    ) -> str | None:
         """Link a token to a session id.
 
         Args:
@@ -1263,6 +1360,9 @@ class BaseEventNamespace(ABC):
                 now. A connect that carries the boot event skips it: processed
                 as the session's first event, that records them without an
                 extra load and save of the whole state tree.
+
+        Returns:
+            The new token the tab was given when its token is a duplicate, or None.
         """
         # Use TokenManager for duplicate detection and Redis support
         socket_session = self._sessions.get(sid)
@@ -1294,30 +1394,28 @@ class BaseEventNamespace(ABC):
 
         # Update client state to apply new sid/token for running background tasks.
         if update_state and self.app._state is not None:
-            try:
-                context = EventContext.get().fork(
-                    token=new_token or token, session_token=session
-                )
-            except LookupError:
-                # No request scope, for example a harness that connects directly.
-                context = contextlib.nullcontext()
-            with context:
-                async with self.app.state_manager.modify_state(
-                    BaseStateToken(ident=new_token or token, cls=self.app._state)
-                ) as state:
-                    state.router_data[constants.RouteVar.SESSION_ID] = sid
-                    # Record the identity the state was loaded under; duplicate-token
-                    # handling can hand back a fresh one here.
-                    state.router_data[constants.RouteVar.CLIENT_TOKEN] = (
-                        new_token or token
-                    )
-                    # Rebuild from router_data to keep the session var in step with it.
-                    if (
-                        router_session := SessionData.from_router_data(
-                            state.router_data
-                        )
-                    ) != state.rx_router_session:
-                        state.rx_router_session = router_session
+            ident = new_token or token
+            state_token = BaseStateToken(ident=ident, cls=self.app._state)
+            with self.app.set_contexts():
+                try:
+                    ctx = EventContext.get().fork(token=ident, session_token=session)
+                except LookupError:
+                    # No request scope and no event processor, for example a
+                    # harness that connects directly: no event holds the state.
+                    modify_state = self.app.state_manager.modify_state(state_token)
+                else:
+                    modify_state = ctx.modify_state(state_token, with_links=False)
+            async with modify_state as state:
+                state.router_data[constants.RouteVar.SESSION_ID] = sid
+                # Record the identity the state was loaded under; duplicate-token
+                # handling can hand back a fresh one here.
+                state.router_data[constants.RouteVar.CLIENT_TOKEN] = ident
+                # Rebuild from router_data to keep the session var in step with it.
+                if (
+                    router_session := SessionData.from_router_data(state.router_data)
+                ) != state.rx_router_session:
+                    state.rx_router_session = router_session
+        return new_token
 
 
 class WebsocketEventNamespace(BaseEventNamespace):
@@ -1748,6 +1846,8 @@ class WebsocketEventNamespace(BaseEventNamespace):
                 pass
             elif event == _PING:
                 await self.handle_ping(sid)
+            elif event == _RESULT:
+                await self.handle_result(sid, data)
             elif event == _CLIENT_ERROR:
                 await self.handle_client_error(sid, data)
             elif event == _SESSION_REFRESH:
@@ -1912,7 +2012,6 @@ class WebsocketEventNamespace(BaseEventNamespace):
         linked, boot_event = await self._open_session(
             sid,
             auth,
-            websocket.scope.get("query_string", b"").decode(),
             subprotocol,
             websocket.scope.get("reflex.session"),
         )
@@ -1946,6 +2045,7 @@ class WebsocketEventNamespace(BaseEventNamespace):
         ):
             connection.close(close_code)
             return
+        self._resume_browser_calls(sid)
         while connection.close_code is None:
             received = await websocket.receive()
             if received["type"] == "websocket.disconnect":

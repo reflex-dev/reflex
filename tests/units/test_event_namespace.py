@@ -60,8 +60,8 @@ from .conftest import active_tracer, logged_records, metric_points
 
 _DISCONNECT = object()
 
-# A connect frame without a boot event.
-CONNECT_FRAME = [CONNECT_MESSAGE]
+# The connect frame of a client with the token tok1, without a boot event.
+CONNECT_FRAME = [CONNECT_MESSAGE, {"token": "tok1"}]
 
 WEB_TEMPLATE_ROOT = Templates.Dirs.WEB_TEMPLATE
 WEBSOCKET_JS_TEMPLATE = WEB_TEMPLATE_ROOT / "utils/helpers/websocket.js"
@@ -72,11 +72,22 @@ class FakeWebSocket:
 
     def __init__(
         self,
-        query_string: bytes = b"token=tok1",
+        token: str | None = "tok1",
         origin: str | None = None,
         subprotocols: list[str] | None = None,
+        query_string: bytes = b"",
     ):
-        """Initialize the fake websocket."""
+        """Initialize the fake websocket.
+
+        Args:
+            token: The client token its connect frame carries, None for none.
+            origin: The Origin header, if any.
+            subprotocols: The subprotocols the client offers.
+            query_string: The query string of the upgrade request.
+        """
+        self.connect_frame = (
+            [CONNECT_MESSAGE] if token is None else [CONNECT_MESSAGE, {"token": token}]
+        )
         self.scope: dict[str, Any] = {
             "type": "websocket",
             "query_string": query_string,
@@ -142,7 +153,7 @@ class FakeWebSocket:
 
         The session's connect frame goes first unless ``connect`` is False.
         """
-        for frame in (CONNECT_FRAME, *frames) if connect else frames:
+        for frame in (self.connect_frame, *frames) if connect else frames:
             self._incoming.put_nowait(
                 frame if isinstance(frame, (str, bytes)) else json.dumps(frame)
             )
@@ -193,7 +204,7 @@ async def serve(
 
 @pytest.mark.asyncio
 async def test_handshake_and_token_link(namespace: WebsocketEventNamespace):
-    """The server links the token from the query, then acknowledges with the handshake."""
+    """The server links the token from the connect frame, then acknowledges with the handshake."""
     websocket = FakeWebSocket(subprotocols=["0.0.1"])
     websocket.feed()
     await namespace.handle_websocket(websocket)  # pyright: ignore[reportArgumentType]
@@ -214,6 +225,50 @@ async def test_handshake_and_token_link(namespace: WebsocketEventNamespace):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query_string", "auth", "kept"),
+    [
+        # The frontend sends the token in the connect frame's auth payload.
+        (b"", {"token": "abc"}, True),
+        # A URL token next to it is ignored.
+        (b"token=url", {"token": "abc"}, True),
+        # A token only in the URL is not read: the client gets a new one.
+        (b"token=abc", {}, False),
+        # A client-supplied token that is not a string is not used.
+        (b"", {"token": 123}, False),
+    ],
+)
+async def test_connect_reads_the_token_from_the_connect_frame(
+    namespace: WebsocketEventNamespace,
+    query_string: bytes,
+    auth: dict[str, Any],
+    kept: bool,
+):
+    """The client token comes from the connect frame's auth payload, never the socket URL.
+
+    Args:
+        namespace: The namespace.
+        query_string: The query string of the upgrade request.
+        auth: The connect frame's auth payload.
+        kept: Whether the session keeps the token "abc" instead of getting one.
+    """
+    websocket = FakeWebSocket(token=None, query_string=query_string)
+    linked: list[str] = []
+    link = namespace.link_token_to_sid
+
+    async def record(sid: str, token: str, **kwargs: Any) -> str | None:
+        linked.append(token)
+        return await link(sid, token, **kwargs)
+
+    namespace.link_token_to_sid = record
+    await serve(namespace, [CONNECT_MESSAGE, auth], connect=False, websocket=websocket)
+
+    issued = [frame[1] for frame in websocket.sent if frame[0] == "new_token"]
+    assert issued == ([] if kept else linked)
+    assert linked == (["abc"] if kept else issued)
+
+
+@pytest.mark.asyncio
 async def test_boot_event_is_the_sessions_first_event(
     namespace: WebsocketEventNamespace,
     namespace_app: Mock,
@@ -230,7 +285,7 @@ async def test_boot_event_is_the_sessions_first_event(
     click = {"name": "state.on_click", "payload": {}, "router_data": {}}
     websocket = await serve(
         namespace,
-        [CONNECT_MESSAGE, {"event": boot_event}],
+        [CONNECT_MESSAGE, {"event": boot_event, "token": "tok1"}],
         ["event", click],
         connect=False,
     )
@@ -259,7 +314,10 @@ async def test_state_schema_mismatch_is_reported_before_the_handshake(
     namespace_app._state = Mock(_to_frontend_schema=Mock(return_value="backend-schema"))
     websocket = await serve(
         namespace,
-        [CONNECT_MESSAGE, {"event": boot_event, "state_schema": "frontend-schema"}],
+        [
+            CONNECT_MESSAGE,
+            {"event": boot_event, "state_schema": "frontend-schema", "token": "tok1"},
+        ],
         connect=False,
     )
 
@@ -272,7 +330,10 @@ async def test_state_schema_mismatch_is_reported_before_the_handshake(
 
     websocket = await serve(
         namespace,
-        [CONNECT_MESSAGE, {"event": boot_event, "state_schema": "backend-schema"}],
+        [
+            CONNECT_MESSAGE,
+            {"event": boot_event, "state_schema": "backend-schema", "token": "tok1"},
+        ],
         connect=False,
     )
 
@@ -380,7 +441,10 @@ async def test_undeserializable_boot_event_closes_connection(
     sees a failed connect and retries with backoff.
     """
     websocket = await serve(
-        namespace, [CONNECT_MESSAGE, {"event": "not an event"}], ["ping"], connect=False
+        namespace,
+        [CONNECT_MESSAGE, {"event": "not an event", "token": "tok1"}],
+        ["ping"],
+        connect=False,
     )
 
     assert websocket.close_code == 1002
@@ -405,7 +469,10 @@ async def test_boot_event_handler_error_ends_the_session(
     namespace_app.event_processor.enqueue.side_effect = error
     with caplog.at_level(logging.ERROR, logger="reflex.event_namespace"):
         websocket = await serve(
-            namespace, [CONNECT_MESSAGE, {"event": boot_event}], ["ping"], connect=False
+            namespace,
+            [CONNECT_MESSAGE, {"event": boot_event, "token": "tok1"}],
+            ["ping"],
+            connect=False,
         )
 
     assert websocket.close_code == 1011
@@ -661,7 +728,7 @@ async def test_tokenless_connection_gets_a_token(namespace: WebsocketEventNamesp
     websocket = await serve(
         namespace,
         ["ping"],
-        websocket=FakeWebSocket(query_string=b"token=", subprotocols=["0.0.1"]),
+        websocket=FakeWebSocket(token="", subprotocols=["0.0.1"]),
     )
 
     assert websocket.close_code is None
@@ -687,9 +754,7 @@ async def test_a_session_credential_is_sent_only_without_a_cookie(
     monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "warn")
     manager = namespace_app._session_token_manager
     session = manager.create()
-    websocket = FakeWebSocket(
-        query_string=f"token={manager.create_client_token(session)}".encode()
-    )
+    websocket = FakeWebSocket(token=manager.create_client_token(session))
     if cookie:
         websocket.scope["reflex.session"] = session
 
@@ -744,7 +809,7 @@ async def test_enforcement_replaces_a_token_the_cookie_session_does_not_own(
     manager = namespace_app._session_token_manager
     session = manager.create()
     foreign = manager.create_client_token(manager.create())
-    websocket = FakeWebSocket(query_string=f"token={foreign}".encode())
+    websocket = FakeWebSocket(token=foreign)
     websocket.scope["reflex.session"] = session
 
     await serve(namespace, websocket=websocket)
@@ -796,7 +861,6 @@ async def serve_behind_session_middleware(
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("attached_mock_event_context")
 @pytest.mark.parametrize(
     "mode", ["off", "warn", "enforce", pytest.param(None, id="default")]
 )
@@ -805,6 +869,7 @@ async def serve_behind_session_middleware(
 async def test_connect_session_authorization(
     namespace: WebsocketEventNamespace,
     namespace_app: Mock,
+    attached_mock_event_context: EventContext,
     monkeypatch: pytest.MonkeyPatch,
     mode: str | None,
     cookie: str,
@@ -819,6 +884,7 @@ async def test_connect_session_authorization(
     Args:
         namespace: The namespace.
         namespace_app: The mock app.
+        attached_mock_event_context: The active event context, which takes the state lock.
         monkeypatch: Environment fixture.
         mode: The authorization policy, or None to leave the default.
         cookie: The cookie validity.
@@ -863,8 +929,11 @@ async def test_connect_session_authorization(
         yield Mock(router_data={})
 
     namespace_app._state = Mock()
-    namespace_app.state_manager.modify_state = modify_state
-    websocket = FakeWebSocket(query_string=f"token={incoming}".encode())
+    # The lock is taken through the event context, with its state manager.
+    monkeypatch.setattr(
+        attached_mock_event_context.state_manager, "modify_state", modify_state
+    )
+    websocket = FakeWebSocket(token=incoming)
     websocket.feed()
     await serve_behind_session_middleware(
         namespace,
@@ -924,9 +993,7 @@ async def test_a_socket_with_a_cookie_renews_it_over_http(
     monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "warn")
     manager = namespace_app._session_token_manager
     session = manager.create()
-    websocket = FakeWebSocket(
-        query_string=f"token={manager.create_client_token(session)}".encode()
-    )
+    websocket = FakeWebSocket(token=manager.create_client_token(session))
     websocket.feed(["session_refresh"])
     await serve_behind_session_middleware(namespace, websocket, manager.encode(session))
 
@@ -956,9 +1023,7 @@ async def test_session_refresh_notice_is_throttled(
     manager = namespace_app._session_token_manager
     session = manager.create()
     event = ["event", {"name": "state.on_click", "payload": {}, "router_data": {}}]
-    websocket = FakeWebSocket(
-        query_string=f"token={manager.create_client_token(session)}".encode()
-    )
+    websocket = FakeWebSocket(token=manager.create_client_token(session))
     websocket.feed(event, disconnect=False)
     now = mocker.patch(
         "reflex.event_namespace.time.time",
@@ -1001,7 +1066,7 @@ async def test_session_past_its_maximum_age_renews_at_the_endpoint(
     """
     monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "warn")
     manager = namespace_app._session_token_manager
-    websocket = FakeWebSocket(query_string=b"")
+    websocket = FakeWebSocket(token=None)
     websocket.feed(disconnect=False)
     serving = asyncio.create_task(serve_behind_session_middleware(namespace, websocket))
     await _until(lambda: bool(namespace._sessions))
@@ -1033,9 +1098,7 @@ async def test_duplicate_tab_token_stays_bound_to_the_session(
     manager = namespace_app._session_token_manager
     session = manager.create()
     token = manager.create_client_token(session)
-    first, second = (
-        FakeWebSocket(query_string=f"token={token}".encode()) for _ in "12"
-    )
+    first, second = (FakeWebSocket(token=token) for _ in "12")
     first.feed(disconnect=False)
     serving = asyncio.create_task(
         serve_behind_session_middleware(namespace, first, manager.encode(session))
@@ -1070,7 +1133,7 @@ async def test_failed_token_link_leaves_no_socket_session(
     mocker.patch.object(
         namespace, "link_token_to_sid", side_effect=RuntimeError("link failed")
     )
-    websocket = FakeWebSocket(query_string=b"")
+    websocket = FakeWebSocket(token=None)
     websocket.feed()
     with pytest.raises(RuntimeError) as error:
         await namespace.handle_websocket(websocket)  # pyright: ignore[reportArgumentType]
@@ -1126,7 +1189,10 @@ async def test_multibyte_message_within_limit_is_processed(
     # 12 characters, 14 bytes: over limit/4 (triggers the exact byte count)
     # but within the limit itself.
     monkeypatch.setenv("REFLEX_SOCKET_MAX_HTTP_BUFFER_SIZE", "14")
-    websocket = await serve(namespace, '["ping","€"]')
+    # A connect frame without a token fits the limit too.
+    websocket = await serve(
+        namespace, '["ping","€"]', websocket=FakeWebSocket(token=None)
+    )
 
     assert websocket.close_code is None
     assert ["ping", "pong"] in websocket.sent
@@ -1251,7 +1317,7 @@ async def test_websocket_event_uses_frontend_traceparent(
     """A traceparent in the event payload becomes the parent of the event span."""
     seen: list = []
 
-    async def enqueue(token, event, *, session_token):
+    async def enqueue(token, event, request_id=None, *, session_token):
         assert session_token is None
         await asyncio.sleep(0)
         seen.append(trace.get_current_span().get_span_context())
@@ -1527,7 +1593,7 @@ async def test_a_handle_event_override_sees_every_event(
     click = {"name": "state.on_click", "payload": {}, "router_data": {}}
     await serve(
         TenantNamespace("/_event", namespace_app),
-        [CONNECT_MESSAGE, {"event": boot_event}],
+        [CONNECT_MESSAGE, {"event": boot_event, "token": "tok1"}],
         ["event", click],
         connect=False,
     )
@@ -2443,7 +2509,7 @@ async def test_handler_error_counters_do_not_outlive_their_sessions(
 
     namespace_app._channels = {"probe": FailingChannel()}
     for index in range(3):
-        websocket = FakeWebSocket(query_string=f"token=tok{index}".encode())
+        websocket = FakeWebSocket(token=f"tok{index}")
         websocket.feed([OPEN_MESSAGE, None, "probe"])
         await namespace.handle_websocket(websocket)  # pyright: ignore[reportArgumentType]
         await _drain_tasks()
@@ -2793,6 +2859,33 @@ async def test_disconnect_only_cancels_current_local_socket(
     else:
         cancel.assert_not_called()
     assert namespace.handle_disconnect("unknown-sid") is None
+
+
+@pytest.mark.asyncio
+async def test_browser_calls_follow_the_page_and_results_of_a_session(
+    namespace: WebsocketEventNamespace, namespace_app: Mock
+):
+    """A session reports the page load it connects from and the results its scripts return.
+
+    The browser calls of its token learn of the page as the session connects and
+    leave their grace period once it is accepted; a result frame settles a call
+    by its request id, and a malformed one is dropped.
+    """
+    namespace_app._event_processor = namespace_app.event_processor
+    calls = namespace_app.event_processor._browser_calls
+    outcome = {"rid": "r1", "json": "1"}
+    await serve(
+        namespace,
+        [CONNECT_MESSAGE, {"page": "p1", "token": "tok1"}],
+        ["result", outcome],
+        ["result", {"rid": 1}],
+        connect=False,
+    )
+
+    calls.connecting.assert_called_once_with("tok1", "p1", None)
+    calls.connected.assert_called_once_with("tok1")
+    calls.resolve.assert_called_once_with("r1", outcome)
+    assert namespace._sid_pages == {}
 
 
 @pytest.mark.asyncio

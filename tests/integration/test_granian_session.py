@@ -120,8 +120,9 @@ class _SocketIOEventSocket(_EventSocket):
         if cookie is not None:
             headers["Cookie"] = cookie
         await self._client.connect(
-            f"{origin}?token={token}" if token else origin,
+            origin,
             headers=headers,
+            auth={"token": token} if token else None,
             namespaces=[self.namespace],
             socketio_path=self.namespace,
             transports=["websocket"],
@@ -167,9 +168,10 @@ class _WebsocketEventSocket(_EventSocket):
         headers = {"Origin": origin}
         if cookie is not None:
             headers["Cookie"] = cookie
-        url = re.sub(r"^http", "ws", origin) + f"{self.namespace}/?token={token or ''}"
+        url = re.sub(r"^http", "ws", origin) + f"{self.namespace}/"
         self._ws = await connect(url, additional_headers=headers, proxy=None)
-        await self._ws.send(json.dumps([CONNECT_MESSAGE, {}]))
+        auth = {"token": token} if token else {}
+        await self._ws.send(json.dumps([CONNECT_MESSAGE, auth]))
         handshake = asyncio.get_running_loop().create_future()
         self._reader = asyncio.create_task(self._read(self._ws, handshake))
         await asyncio.wait_for(handshake, 5)

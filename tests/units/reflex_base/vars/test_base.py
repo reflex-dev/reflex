@@ -17,10 +17,11 @@ import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, ClassVar, Literal, Self, TypedDict, TypeVar
+from typing import Any, ClassVar, Generic, Literal, Self, TypedDict, TypeVar
 from unittest import mock
 
 import pytest
+from pytest_mock import MockerFixture
 from reflex_base import constants
 from reflex_base.components.component import LiteralComponentVar
 from reflex_base.constants import RouteArgType
@@ -1569,6 +1570,139 @@ def test_state_roots_do_not_share_reserved_names():
             alpha: int = 3
 
 
+class DispatchValueState(State):
+    """A state whose vars are dispatched on the frontend."""
+
+    status: Field[str] = field("")
+    counts: Field[dict[str, int]] = field(default_factory=dict)
+    _secret: Field[int] = field(0)
+
+    @computed_var
+    def upper(self) -> str:
+        """Return the status in upper case."""
+        return self.status.upper()
+
+    @computed_var(backend=True)
+    def backend_upper(self) -> str:
+        """Return the status in upper case, on the backend only."""
+        return self.status.upper()
+
+
+class DispatchValueSubstate(DispatchValueState):
+    """A substate inheriting the dispatched vars."""
+
+
+def test_dispatch_value():
+    """A state var dispatches a delta for the state declaring it, on the frontend only."""
+    for var in (
+        DispatchValueState.status,
+        DispatchValueSubstate.status,
+        # A converted state var dispatches the var it converts.
+        DispatchValueState.status.to(str),
+    ):
+        spec = var.dispatch_value(State.router.page.path)
+        assert spec.handler.fn.__qualname__ == "_dispatch_value"
+        assert {str(key): str(value) for key, value in spec.args} == {
+            "state": f'"{DispatchValueState.get_full_name()}"',
+            "delta": str(
+                LiteralVar.create({"status_rx_state_": State.router.page.path})
+            ),
+        }
+    assert (
+        DispatchValueState.counts
+        .dispatch_value({"a": 1})
+        .args[1][1]
+        .equals(LiteralVar.create({"counts_rx_state_": {"a": 1}}))
+    )
+
+
+_NOT_A_STATE_VAR = "`dispatch_value` needs a state var sent to the client, not {!s}."
+_COMPUTED_VAR = (
+    "`dispatch_value` cannot show a value for the computed var {!s}: only the "
+    "backend computes it."
+)
+
+
+@pytest.mark.parametrize(
+    ("var", "message"),
+    [
+        (
+            literal := LiteralVar.create("a"),
+            _NOT_A_STATE_VAR.format(literal),
+        ),
+        (
+            upper_call := DispatchValueState.status.upper(),
+            _NOT_A_STATE_VAR.format(upper_call),
+        ),
+        (
+            concatenated := DispatchValueState.status + "a",
+            _NOT_A_STATE_VAR.format(concatenated),
+        ),
+        # Only the backend computes a computed var, converted or not.
+        (DispatchValueState.upper, _COMPUTED_VAR.format(DispatchValueState.upper)),
+        (
+            DispatchValueState.upper.to(str),
+            _COMPUTED_VAR.format(DispatchValueState.upper),
+        ),
+        (
+            DispatchValueState.backend_upper,
+            _COMPUTED_VAR.format(DispatchValueState.backend_upper),
+        ),
+        (
+            DispatchValueState.backend_upper.to(str),
+            _COMPUTED_VAR.format(DispatchValueState.backend_upper),
+        ),
+    ],
+)
+def test_dispatch_value_needs_state_var(var: Var, message: str):
+    """Only a state var sent to the client can be dispatched.
+
+    Args:
+        var: A var that is not a state var sent to the client.
+        message: The error the var raises.
+    """
+    with pytest.raises(TypeError) as err:
+        var.dispatch_value("b")
+    assert str(err.value) == message
+
+
+def test_dispatch_value_backend_field():
+    """A backend field has no var on its class, so nothing to dispatch."""
+    with pytest.raises(AttributeError) as err:
+        DispatchValueState._secret.dispatch_value(1)  # pyright: ignore[reportAttributeAccessIssue]
+    assert str(err.value) == "'Field' object has no attribute 'dispatch_value'"
+
+
+@pytest.mark.parametrize(
+    ("var", "value", "mismatched"),
+    [
+        (DispatchValueState.status, "ok", False),
+        (DispatchValueState.status, 1, True),
+        (DispatchValueState.counts, {"a": 1}, False),
+        (DispatchValueState.counts, {"a": "b"}, True),
+        # A var is checked by its type.
+        (DispatchValueState.status, State.router.page.path, False),
+        (DispatchValueState.counts, State.router.page.path, True),
+        # A converted var is checked against the var it converts.
+        (DispatchValueState.status.to(int), 5, True),
+    ],
+)
+def test_dispatch_value_checks_the_value_type(
+    var: Var, value: Any, mismatched: bool, mocker: MockerFixture
+):
+    """A value of another type than the var's is logged, as a backend write of it is.
+
+    Args:
+        var: The state var to dispatch.
+        value: The value to dispatch.
+        mismatched: Whether the value's type does not match the var's.
+        mocker: The pytest mocker fixture.
+    """
+    error_mock = mocker.patch("reflex_base.vars.base.logger.error")
+    var.dispatch_value(value)
+    assert error_mock.called is mismatched
+
+
 def test_only_states_below_a_root_are_tree_states():
     """Treat neither a root nor a state outside any root's hierarchy as a tree state."""
 
@@ -2699,6 +2833,48 @@ def test_state_var_type_check_depth_follows_env_mode(
     with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
         state.items = "not a list"  # pyright: ignore[reportAttributeAccessIssue]
     assert any(f"{name}.items" in r.getMessage() for r in caplog.records)
+
+
+_ValueT = TypeVar("_ValueT")
+
+
+class _GenericValue(TypedDict, Generic[_ValueT]):
+    value: _ValueT
+
+
+@pytest.mark.usefixtures("restore_env_mode")
+@pytest.mark.parametrize("env_mode", [constants.Env.DEV, constants.Env.PROD])
+def test_assign_specialized_generic_typed_dict_var(
+    caplog: pytest.LogCaptureFixture, env_mode: constants.Env
+):
+    """A specialized generic TypedDict var takes a valid dict and reports a non-dict.
+
+    Args:
+        caplog: Pytest log capture fixture.
+        env_mode: The REFLEX_ENV_MODE value.
+    """
+
+    class GenericTypedDictState(BaseState):
+        text: _GenericValue[str] = {"value": "a"}
+        number: _GenericValue[int] = {"value": 1}
+
+    environment.REFLEX_ENV_MODE.set(env_mode)
+    state = GenericTypedDictState()
+
+    with caplog.at_level(logging.ERROR, logger="reflex_base.vars.base"):
+        state.text = {"value": "b"}
+        state.number = {"value": 2}
+        assert state.text == {"value": "b"}
+        assert state.number == {"value": 2}
+        assert {"text", "number"} <= state.dirty_vars
+        assert caplog.messages == []
+
+        state.number = ["c"]  # pyright: ignore[reportAttributeAccessIssue]
+    expected = (
+        f"Expected field '{GenericTypedDictState.__name__}.number' to receive type"
+        f" '{_GenericValue[int]}', but got ['c'] of type '{list}'."
+    )
+    assert caplog.messages == [expected]
 
 
 @pytest.mark.asyncio

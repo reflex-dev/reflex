@@ -28,6 +28,7 @@ import {
   mergeRefs,
   mergeSlotProps,
   pyAnd,
+  pyCapitalize,
   pyFlatMap,
   pyLstrip,
   pyMod,
@@ -39,7 +40,9 @@ import {
   pyStrLength,
   pyStrSlice,
   pyStrSplit,
+  pyTitle,
   ReflexEvent,
+  refs,
   spreadArraysOrObjects,
 } from "$/utils/state";
 
@@ -155,6 +158,55 @@ describe("python string operations", () => {
     expect(pyStrChars("")).toEqual([]);
     expect(pyStrSplit("a😀b", "")).toEqual(["a", "😀", "b"]);
     expect(pyStrSplit("a b", " ")).toEqual(["a", "b"]);
+  });
+
+  test("title starts a word after any character that is not cased, like str.title", () => {
+    expect(pyTitle("jean-luc picard")).toBe("Jean-Luc Picard");
+    expect(pyTitle("hello\nworld\tagain")).toBe("Hello\nWorld\tAgain");
+    expect(pyTitle("HELLO wORLD")).toBe("Hello World");
+    expect(pyTitle("they're bill's")).toBe("They'Re Bill'S");
+    expect(pyTitle("1st place")).toBe("1St Place");
+    expect(pyTitle("")).toBe("");
+  });
+
+  test("title picks the sigma form from the whole string and counts code points", () => {
+    // A capital sigma that ends a word lower-cases to the final form, as in str.title.
+    expect(pyTitle("ΟΔΟΣ")).toBe("Οδος");
+    // A case-ignorable character between it and the next letter keeps it medial.
+    expect(pyTitle("ΟΣ'Α")).toBe("Οσ'Α");
+    expect(pyTitle("ΟΣ\u0301Α")).toBe("Οσ\u0301Α");
+    expect(pyTitle("ΑΣʰ'Β")).toBe("Ασʰ'Β");
+    // A letter that is cased and case-ignorable doesn't count as the cased one before it.
+    expect(pyTitle("ʰΣ")).toBe("ʰσ");
+    expect(pyTitle("\u{1F600}abc")).toBe("\u{1F600}Abc");
+    // Deseret letters are cased and outside the BMP.
+    expect(pyTitle("\u{10428}\u{10428} x")).toBe("\u{10400}\u{10428} X");
+  });
+
+  test("capitalize title-cases the first character and lower-cases the rest, like str.capitalize", () => {
+    expect(pyCapitalize("hello WORLD")).toBe("Hello world");
+    expect(pyCapitalize("1st PLACE")).toBe("1st place");
+    expect(pyCapitalize("")).toBe("");
+    // Titlecase is not always uppercase: digraphs, ligatures and sharp s.
+    expect(pyCapitalize("\u01c6emal")).toBe("\u01c5emal");
+    expect(pyCapitalize("\u00dfa")).toBe("Ssa");
+    expect(pyCapitalize("\ufb01x")).toBe("Fix");
+    // Georgian letters keep their form; a Greek iota subscript becomes adscript.
+    expect(pyCapitalize("\u10d0\u10d1")).toBe("\u10d0\u10d1");
+    expect(pyCapitalize("\u1f80\u03b1")).toBe("\u1f88\u03b1");
+    // The first character is a whole code point, even outside the BMP.
+    expect(pyCapitalize("\u{10428}\u{10428}")).toBe("\u{10400}\u{10428}");
+    // The rest starts after the first character's lower-cased form, which can be longer.
+    expect(pyCapitalize("İSTANBUL")).toBe("İstanbul");
+  });
+
+  test("capitalize picks the sigma form from the whole string", () => {
+    expect(pyCapitalize("\u0391\u03a3")).toBe("\u0391\u03c2");
+    expect(pyCapitalize("\u03a3\u03a3")).toBe("\u03a3\u03c2");
+    expect(pyCapitalize("\u039f\u0394\u039f\u03a3 \u0391")).toBe(
+      "\u039f\u03b4\u03bf\u03c2 \u03b1",
+    );
+    expect(pyCapitalize("\u039f\u03a3'\u0391")).toBe("\u039f\u03c3'\u03b1");
   });
 
   test("pyFlatMap iterates each result the way python does", () => {
@@ -321,6 +373,77 @@ describe("refs", () => {
     ).toEqual(["a", "3", null]);
     expect(getRefValues(undefined)).toBeUndefined();
   });
+
+  test("ref events find a registered ref by its name and an element by its id", async () => {
+    // An id built from a loop variable differs per row, so no ref is
+    // registered under it: the event carries the id each row evaluates to.
+    // Such an id never names a registered ref, even one spelled like it or
+    // like a name every object inherits.
+    document.body.innerHTML =
+      '<input id="row-a"><input id="ref_named"><input id="toString"><input id="null">';
+    const rowA = document.getElementById("row-a");
+    const spelledNull = document.getElementById("null");
+    const sameName = document.getElementById("ref_named");
+    const inherited = document.getElementById("toString");
+    const registered = document.createElement("input");
+    refs.ref_named = { current: registered };
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await applyEvent({
+        name: "_set_value",
+        payload: { ref: "ref_named", value: "by name" },
+      });
+      expect([registered.value, sameName.value]).toEqual(["by name", ""]);
+      await applyEvent({
+        name: "_set_value",
+        payload: { id: "ref_named", value: "by id" },
+      });
+      await applyEvent({
+        name: "_set_value",
+        payload: { id: "toString", value: "inherited name" },
+      });
+      expect([
+        registered.value,
+        rowA.value,
+        sameName.value,
+        inherited.value,
+      ]).toEqual(["by name", "", "by id", "inherited name"]);
+
+      await applyEvent({ name: "_set_focus", payload: { id: "row-a" } });
+      expect(document.activeElement).toBe(rowA);
+      await applyEvent({ name: "_blur_focus", payload: { id: "row-a" } });
+      expect(document.activeElement).toBe(document.body);
+
+      await applyEvent({ name: "_set_focus", payload: { id: "row-c" } });
+      await applyEvent({ name: "_blur_focus", payload: { ref: "ref_gone" } });
+      // An id that evaluates to undefined (a missing key) or null (an unset
+      // state var) finds nothing, not an element whose id is spelled "null".
+      await applyEvent({ name: "_set_focus", payload: { id: undefined } });
+      await applyEvent({
+        name: "_set_value",
+        payload: { id: undefined, value: "lost" },
+      });
+      await applyEvent({ name: "_set_focus", payload: { id: null } });
+      await applyEvent({
+        name: "_set_value",
+        payload: { id: null, value: "lost" },
+      });
+      expect([document.activeElement, spelledNull.value]).toEqual([
+        document.body,
+        "",
+      ]);
+      expect(error.mock.calls).toEqual([
+        ["No element found for row-c in _set_focus"],
+        ["No element found for ref_gone in _blur_focus"],
+        ["No element found for undefined in _set_focus"],
+        ["No element found for undefined in _set_focus"],
+      ]);
+    } finally {
+      error.mockRestore();
+      delete refs.ref_named;
+      document.body.innerHTML = "";
+    }
+  });
 });
 
 describe("form data", () => {
@@ -336,24 +459,11 @@ describe("form data", () => {
     ).toEqual({ a: "1", b: "2" });
   });
 
-  test("a ref value replaces the entry the form submitted, and adds one it did not", () => {
-    expect(
-      getFormData(
-        form('<input name="a" value="1"><input name="b" value="2">'),
-        {
-          a: true,
-          c: "ref",
-        },
-      ),
-    ).toEqual({ a: true, b: "2", c: "ref" });
-  });
-
   test("a repeated name keeps every entry on the wire, in order", () => {
     const data = getFormData(
       form(
         '<input name="tag" value="x"><input name="other" value="o"><input name="tag" value="y">',
       ),
-      { tag: "ref" },
     );
     expect(data).toEqual({ tag: "y", other: "o" });
     const event = { name: "submit", payload: { form_data: data, flag: 1 } };
@@ -566,15 +676,19 @@ describe("events", () => {
   test("debounce runs the last call with its own args once the delay passes", () => {
     const target = vi.fn();
     const actions = { debounce: 100 };
-    expect(applyEventActions(target, actions, ["first"], "debounced")).toBe(
-      undefined,
-    );
+    // Every call in the window shares the result of the call that fires.
+    const first = applyEventActions(target, actions, ["first"], "debounced");
+    expect(first.settled).toBe(false);
     vi.advanceTimersByTime(50);
-    applyEventActions(target, actions, ["second"], "debounced");
+    expect(applyEventActions(target, actions, ["second"], "debounced")).toBe(
+      first,
+    );
     vi.advanceTimersByTime(99);
     expect(target).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(target.mock.calls).toEqual([["second"]]);
+    // The target dispatched nothing to wait for, so the shared result is done.
+    expect(first.settled).toBe(true);
   });
 
   test("_download saves a data: url through a blob: url only when it has a comma before the fragment", async () => {
