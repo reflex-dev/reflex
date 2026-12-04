@@ -2704,3 +2704,43 @@ async def test_dev_unwritten_state_keeps_recomputing_cached_vars(
         assert isinstance(state, UnwrittenCachedState)
         assert (state.count, state.data) == (99, ["a"])
     await reloaded_state_manager.close()
+
+
+@pytest.mark.asyncio
+async def test_oplock_contention_breaks_lease_when_ident_contains_colon() -> None:
+    """Contention notifications must parse token idents containing ':' without truncation."""
+    manager = StateManagerRedis(redis=mock_redis())
+    manager._oplock_enabled = True
+
+    target_token = BaseStateToken(ident="room:1", cls=RedisTestState)
+    unrelated_token = BaseStateToken(ident="1", cls=RedisTestState)
+
+    target_lease = asyncio.create_task(asyncio.sleep(60))
+    unrelated_lease = asyncio.create_task(asyncio.sleep(60))
+    try:
+        for token, lease in (
+            (target_token, target_lease),
+            (unrelated_token, unrelated_lease),
+        ):
+            manager._cached_states_locks[token.lock_key] = _CachedStateLock(
+                manager=manager,
+                lock_key=token.lock_key,
+            )
+            manager._local_leases[token.lock_key] = lease
+
+        await manager._handle_lock_contention({
+            "type": "pmessage",
+            "pattern": b"__keyspace@0__:*_lock_waiters",
+            "channel": f"__keyspace@0__:{target_token.lock_key}_lock_waiters".encode(),
+            "data": b"sadd",
+        })
+        await asyncio.sleep(0)
+
+        assert target_lease.cancelled()
+        assert not unrelated_lease.cancelled()
+    finally:
+        for lease in (target_lease, unrelated_lease):
+            if not lease.done():
+                lease.cancel()
+        await asyncio.gather(target_lease, unrelated_lease, return_exceptions=True)
+        await manager.close()
