@@ -267,7 +267,8 @@ def test_bridge_follows_the_cli_level_not_full_logging(
 ):
     """Full logging lowers the reflex logger to DEBUG for its file; the export does not follow."""
     monkeypatch.delenv("OTEL_PYTHON_REFLEX_LOG_LEVEL", raising=False)
-    monkeypatch.setattr(log, "_file_handler", logging.NullHandler)
+    file_handler = logging.NullHandler()
+    monkeypatch.setattr(log, "_file_handler", lambda: file_handler)
     monkeypatch.setenv("REFLEX_ENABLE_FULL_LOGGING", "true")
     monkeypatch.setenv("REFLEX_LOGLEVEL", "info")
     log.configure()
