@@ -30,10 +30,10 @@ export const reflex = Object.freeze({
   /**
    * Dispatch events through the mounted event loop, as event triggers do.
    * @param {any[]} events The events, built with `reflex.event`.
+   * @returns {any} The result stream of the handlers' yielded and returned
+   *   values: await it for the last one, or iterate it with `for await`.
    */
-  addEvents: (events) => {
-    eventLoop.addEvents(events);
-  },
+  addEvents: (events) => eventLoop.addEvents(events),
 
   /**
    * Build an event for `addEvents`.

@@ -313,6 +313,46 @@ test("a connection that cannot be attempted is a connection error, not a rejecti
   await loop.unmount();
 });
 
+test("a failed session exchange is logged once per streak, not reported as a connection error", async () => {
+  // What a reverse proxy that does not forward /_reflex/session answers.
+  const failed = () => new Response("", { status: 405 });
+  // A success that keeps the tab's token, so the socket does not reconnect.
+  const succeeded = () =>
+    new Response(
+      JSON.stringify({ expires_in: 60, refresh_in: 30, client_token: "tab" }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  const fetch = vi
+    .spyOn(window, "fetch")
+    .mockImplementationOnce(async () => failed())
+    .mockImplementationOnce(async () => failed())
+    .mockImplementationOnce(async () => succeeded())
+    .mockImplementationOnce(async () => failed());
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  sessionStorage.setItem("token", "tab");
+  const loop = await mountEventLoop();
+  const { socket } = loop;
+  socket.connected = true;
+  await act(async () => socket.trigger("connect"));
+
+  // The socket works, so the exchange failure must not show as a lost
+  // connection. A failure that repeats is logged once, and a success ends
+  // the streak, so the next failure is logged again.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await act(async () => socket.trigger("session_token", "credential"));
+  }
+
+  const message =
+    "Session request failed: 405. The browser has no session cookie until " +
+    "the exchange succeeds; it is retried in the background. Check that " +
+    "requests to /_reflex/session reach the backend, for example through " +
+    "your reverse proxy.";
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(loop.connectErrors()).toEqual([]);
+  expect(logged.mock.calls).toEqual([[message], [message]]);
+  await loop.unmount();
+});
+
 test("every connect of a page load sends its page id, and a reload sends a new one", async () => {
   const hydrate = { name: "reflex___state____state.hydrate_and_load" };
   // The CONNECT auth packet socket.io sends for a newly connected socket.
