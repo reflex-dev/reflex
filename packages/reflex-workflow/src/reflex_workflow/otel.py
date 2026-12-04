@@ -1,6 +1,7 @@
-"""OpenTelemetry trace points for the workflow engine.
+"""OpenTelemetry trace points and metrics for the workflow engine.
 
-The engine calls into this module where a step is scheduled and where one runs.
+The engine calls into this module where a step is scheduled, where one is
+claimed and where one runs.
 Every entry point checks the module-level ``enabled`` flag first, so with no
 instrumentation installed the cost is one attribute read and nothing from
 ``opentelemetry`` is imported. ``reflex-otel`` flips the flag through
@@ -13,11 +14,12 @@ from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    import datetime
     from collections.abc import MutableMapping
     from contextlib import AbstractContextManager
 
     from opentelemetry import context as context_api
-    from opentelemetry import trace
+    from opentelemetry import metrics, trace
     from opentelemetry.propagators.textmap import TextMapPropagator
 
 INSTRUMENTATION_NAME = "reflex_workflow"
@@ -28,6 +30,11 @@ ATTR_ATTEMPT = "reflex.workflow.attempt"
 ATTR_LANE = "reflex.workflow.lane"
 ATTR_OUTCOME = "reflex.workflow.outcome"
 ATTR_ERROR_TYPE = "error.type"
+ATTR_RESULT = "reflex.workflow.result"
+ATTR_CLAIM_DELAY = "reflex.workflow.claim.delay"
+
+METRIC_CLAIM_DELAY = "reflex.workflow.claim.delay"
+METRIC_CLAIMS = "reflex.workflow.claims"
 
 # Where a scheduled step's producer context is kept, among the arguments stored
 # in ``next_args``. Written only while enabled; stripped before the step runs.
@@ -42,22 +49,37 @@ enabled: bool = False
 # Bound by enable().
 _tracer: trace.Tracer
 _propagator: TextMapPropagator
+_claim_delay: metrics.Histogram
+_claims: metrics.Counter
 
 
-def enable(tracer_provider: trace.TracerProvider | None = None) -> None:
+def enable(
+    tracer_provider: trace.TracerProvider | None = None,
+    meter_provider: metrics.MeterProvider | None = None,
+) -> None:
     """Turn the trace points on.
 
     Args:
         tracer_provider: The provider to obtain the tracer from. Defaults to
             the global provider.
+        meter_provider: The provider to obtain the meter from. Defaults to
+            the global provider.
     """
-    global _tracer, _propagator, enabled, context_api, trace
+    global \
+        _tracer, \
+        _propagator, \
+        _claim_delay, \
+        _claims, \
+        enabled, \
+        context_api, \
+        metrics, \
+        trace
     if enabled:
         return
     from importlib.metadata import PackageNotFoundError, version
 
     from opentelemetry import context as context_api
-    from opentelemetry import trace
+    from opentelemetry import metrics, trace
     from opentelemetry.trace.propagation.tracecontext import (
         TraceContextTextMapPropagator,
     )
@@ -69,6 +91,19 @@ def enable(tracer_provider: trace.TracerProvider | None = None) -> None:
     _propagator = TraceContextTextMapPropagator()
     _tracer = trace.get_tracer(
         INSTRUMENTATION_NAME, package_version, tracer_provider=tracer_provider
+    )
+    meter = metrics.get_meter(
+        INSTRUMENTATION_NAME, package_version or "", meter_provider=meter_provider
+    )
+    _claim_delay = meter.create_histogram(
+        METRIC_CLAIM_DELAY,
+        unit="s",
+        description="How long a claimed step was due before a worker took it.",
+    )
+    _claims = meter.create_counter(
+        METRIC_CLAIMS,
+        unit="{claim}",
+        description="Claimed steps, by whether they ran or the row had moved on.",
     )
     enabled = True
 
@@ -104,6 +139,7 @@ def step_span(
     attempt: int,
     lane: str | None,
     traceparent: object,
+    claim_delay: datetime.timedelta | None = None,
 ) -> AbstractContextManager[trace.Span | None]:
     """Open the span for one attempt of a step.
 
@@ -118,6 +154,8 @@ def step_span(
         attempt: Which attempt this is, counting from 1.
         lane: The lane the step runs in, when its class still declares it.
         traceparent: The ``traceparent`` stored with the step, if any.
+        claim_delay: How long the row was due before it was claimed, when the
+            claim said.
 
     Returns:
         A context manager yielding the span (or None when tracing is off).
@@ -131,6 +169,8 @@ def step_span(
     }
     if lane is not None:
         attributes[ATTR_LANE] = lane
+    if claim_delay is not None:
+        attributes[ATTR_CLAIM_DELAY] = claim_delay.total_seconds()
     links = []
     if isinstance(traceparent, str):
         producer = trace.get_current_span(
@@ -145,6 +185,36 @@ def step_span(
         attributes=attributes,
         links=links,
     )
+
+
+def record_claim_delay(table: str, delay: datetime.timedelta | None) -> None:
+    """Record how long a row was due before a worker claimed it.
+
+    The delay counts from when the row became due, which for a row claimed to
+    run an event it held is the claim itself: taking the event makes the row
+    due now, so its delay is zero however long the event waited.
+
+    Args:
+        table: The workflow's table name.
+        delay: ``now() - wake_at`` as the claim saw it, or None when the row
+            had no ``wake_at``.
+    """
+    if not enabled or delay is None:
+        return
+    _claim_delay.record(delay.total_seconds(), {ATTR_TABLE: table})
+
+
+def record_claim(table: str, result: str) -> None:
+    """Count a claimed row by what became of it.
+
+    Args:
+        table: The workflow's table name.
+        result: executed when its step ran; stale when the row had moved on
+            since the claim, so nothing ran; missing when it was gone.
+    """
+    if not enabled:
+        return
+    _claims.add(1, {ATTR_TABLE: table, ATTR_RESULT: result})
 
 
 def record_failure(err: BaseException) -> None:
@@ -176,16 +246,22 @@ def record_outcome(outcome: str) -> None:
 
 __all__ = [
     "ATTR_ATTEMPT",
+    "ATTR_CLAIM_DELAY",
     "ATTR_ERROR_TYPE",
     "ATTR_LANE",
     "ATTR_OUTCOME",
+    "ATTR_RESULT",
     "ATTR_STEP",
     "ATTR_TABLE",
     "INSTRUMENTATION_NAME",
+    "METRIC_CLAIMS",
+    "METRIC_CLAIM_DELAY",
     "TRACE_KEY",
     "disable",
     "enable",
     "enabled",
+    "record_claim",
+    "record_claim_delay",
     "record_failure",
     "record_outcome",
     "stamp",

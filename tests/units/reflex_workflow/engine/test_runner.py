@@ -16,6 +16,7 @@ import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Any
 
 import pytest
 import pytest_asyncio
@@ -5145,3 +5146,76 @@ async def test_steps_are_traced_as_linked_root_spans(session_factory):
     # A retry links to the attempt that failed, not back to the handler.
     assert linked_to(attempts[1]) == [span_ids(attempts[0].get_span_context())]
     assert linked_to(attempts[2]) == [span_ids(attempts[1].get_span_context())]
+
+
+async def test_claims_are_counted_by_what_became_of_them(session_factory):
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+    from reflex_workflow import otel
+
+    rt = runtime.current()
+    key = f"counted-{uuid.uuid4().hex}"
+    async with session_factory() as session, session.begin():
+        await session.execute(
+            insert(Parting).values(
+                key=key,
+                status="new",
+                next_step="work",
+                wake_at=func.now() - datetime.timedelta(seconds=3),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+    exporter = InMemorySpanExporter()
+    tracer_provider = TracerProvider()
+    tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
+    reader = InMemoryMetricReader()
+    otel.enable(
+        tracer_provider=tracer_provider,
+        meter_provider=MeterProvider(metric_readers=[reader]),
+    )
+    try:
+        [taken] = await claim.claim(rt, Parting, 1)
+        held = execute.Lease(taken.until)
+        assert (
+            await execute.execute(
+                rt, Parting, taken.pk, taken.version, held, late=taken.late
+            )
+            == "ok"
+        )
+        # The same claim again, after its step committed and moved the row on.
+        assert await execute.execute(rt, Parting, taken.pk, taken.version) == "stale"
+        assert await execute.execute(rt, Parting, [-1], 1) == "missing"
+    finally:
+        otel.disable()
+
+    data = reader.get_metrics_data()
+    assert data is not None
+    points: list[Any] = [
+        point
+        for rm in data.resource_metrics
+        for sm in rm.scope_metrics
+        for metric in sm.metrics
+        if metric.name == otel.METRIC_CLAIMS
+        for point in metric.data.data_points
+    ]
+    counts = {
+        point.attributes[otel.ATTR_RESULT]: point.value
+        for point in points
+        if point.attributes[otel.ATTR_TABLE] == Parting.__tablename__
+    }
+    assert counts == {"executed": 1, "stale": 1, "missing": 1}
+    [span] = [
+        span
+        for span in exporter.get_finished_spans()
+        if span.name == f"{Parting.__tablename__}.work"
+    ]
+    assert span.attributes is not None
+    delay = span.attributes[otel.ATTR_CLAIM_DELAY]
+    assert isinstance(delay, float)
+    assert delay >= 3

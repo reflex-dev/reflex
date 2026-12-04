@@ -10,6 +10,7 @@ import collections
 import datetime
 import os
 from collections.abc import AsyncIterator
+from typing import Any
 
 import pytest
 import pytest_asyncio
@@ -168,7 +169,7 @@ async def test_a_group_claim_takes_no_more_than_the_group_allows(runtime):
             .tuples()
             .all()
         )
-    assert sorted(pk for (pk,), _, _ in claimed) == sorted(taken)
+    assert sorted(claim_.pk[0] for claim_ in claimed) == sorted(taken)
     assert {claim_.version for claim_ in claimed} == {1}
     assert collections.Counter(taken.values()) == {
         f"customer-{index}": 2 for index in range(4)
@@ -250,3 +251,92 @@ async def test_a_group_that_cannot_be_claimed_does_not_stop_the_table(
     # One group that cannot be claimed used to come out of claim() for the whole
     # table, so the groups behind it never ran either.
     assert domains == {good}
+
+
+class Late(Base, Workflow):
+    """A workflow whose rows come due at times the tests choose."""
+
+    __tablename__ = "wf_claim_late"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+async def test_a_claim_says_how_long_the_row_was_due(runtime):
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(
+            insert(Late).values(
+                next_step="work",
+                wake_at=func.now() - datetime.timedelta(minutes=5),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+    [taken] = await claim(runtime, Late, 1)
+    assert taken.late is not None
+    # Measured on the database clock, from the same now() the claim wrote with.
+    assert datetime.timedelta(minutes=5) <= taken.late < datetime.timedelta(minutes=6)
+
+
+async def test_a_claim_that_takes_a_held_event_reads_no_delay(runtime):
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(
+            insert(Late).values(
+                next_step="work",
+                # The wait's deadline, which the event beats.
+                wake_at=func.now() + datetime.timedelta(hours=1),
+                waiting_for="work",
+                pending_event={"step": "work", "args": {}, "key": None},
+                attempts=0,
+                wf_version=0,
+            )
+        )
+    [taken] = await claim(runtime, Late, 1)
+    assert taken.late == datetime.timedelta(0)
+
+
+async def test_a_claim_records_its_delay(runtime):
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+    from reflex_workflow import otel
+
+    now = datetime.datetime.now(datetime.UTC)
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(
+            insert(Late),
+            [
+                {
+                    "next_step": "work",
+                    "wake_at": now - datetime.timedelta(seconds=seconds),
+                    "attempts": 0,
+                    "wf_version": 0,
+                }
+                for seconds in (10, 20)
+            ],
+        )
+    reader = InMemoryMetricReader()
+    otel.enable(meter_provider=MeterProvider(metric_readers=[reader]))
+    try:
+        claimed = await claim(runtime, Late, 2)
+    finally:
+        otel.disable()
+    data = reader.get_metrics_data()
+    assert data is not None
+    points: list[Any] = [
+        point
+        for rm in data.resource_metrics
+        for sm in rm.scope_metrics
+        for metric in sm.metrics
+        if metric.name == otel.METRIC_CLAIM_DELAY
+        for point in metric.data.data_points
+    ]
+    [point] = points
+    assert point.attributes == {otel.ATTR_TABLE: Late.__tablename__}
+    assert point.count == 2
+    assert point.sum == pytest.approx(
+        sum(taken.late.total_seconds() for taken in claimed if taken.late)
+    )
+    assert point.min >= 10
