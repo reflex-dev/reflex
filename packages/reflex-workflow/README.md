@@ -473,9 +473,15 @@ step told apart:
 
 | Attribute | Value |
 | --- | --- |
-| `reflex.workflow.run` | The run's primary key: a single key column as text, several as a JSON array in column order, the same shape `AttemptLog.run` holds |
+| `reflex.workflow.run` | The run's primary key as a JSON array in column order, even for one column: the text of `AttemptLog.run`, so `run = '<attribute>'::jsonb` joins a span to its attempts |
 | `reflex.workflow.parent.table`, `reflex.workflow.parent.run` | The run that fanned this one out, in the same form |
-| `reflex.workflow.event.key` | The key of the event the attempt runs, when it was delivered with one |
+| `reflex.workflow.event.key` | The key of the event the attempt runs, when it was delivered with one, on every attempt of it |
+
+A key the engine cannot write as JSON (a NaN or infinite float, a type it has no stored
+form for) leaves `reflex.workflow.run` off the span; that attempt's commit fails on the
+same key. `reflex_workflow.otel.enable(identifiers=True)` turns them on without the
+instrumentor; `enable()` without the argument keeps the current setting, and `disable()`
+turns them off with the trace points.
 
 Turn them on when your keys are surrogate ids, with
 `ReflexInstrumentor().instrument(workflow_identifiers=True)` or

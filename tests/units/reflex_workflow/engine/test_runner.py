@@ -346,6 +346,39 @@ class RaceReview(Base, ReviewSteps):
     __tablename__ = "wf_test_race_review"
 
 
+class Fumbled(Base, Workflow):
+    """A run whose decision fails once before it takes, driven step by step."""
+
+    __tablename__ = "wf_test_fumbled"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String, unique=True)
+    status: Mapped[str] = mapped_column(String, default="new")
+
+    @step
+    async def submit(self):
+        """Wait for a decision.
+
+        Returns:
+            The wait.
+        """
+        self.status = "waiting"
+        return wait_for(Fumbled.decide)
+
+    @step(retries=1, backoff=datetime.timedelta(milliseconds=1))
+    async def decide(self, decision: str):
+        """Fail the first attempt, then record the decision.
+
+        Args:
+            decision: The decision.
+        """
+        EVENTS.append(f"fumble:{self.key}")
+        if EVENTS.count(f"fumble:{self.key}") < 2:
+            msg = "flaked"
+            raise ConnectionError(msg)
+        self.status = f"decided:{decision}"
+
+
 class Ticker(Base, Workflow):
     """A step that repeats on a fixed interval until it has run enough."""
 
@@ -1711,6 +1744,7 @@ async def claim_row(
         | Lingering
         | Order
         | Animal
+        | Fumbled
     ],
     pk: list[int],
 ) -> claim.Claimed:
@@ -1738,7 +1772,15 @@ async def claim_row(
 
 async def pk_of(
     cls: type[
-        RaceReview | Repeating | Batch | Parked | Piece | Joined | Leaf | Lingering
+        RaceReview
+        | Repeating
+        | Batch
+        | Parked
+        | Piece
+        | Joined
+        | Leaf
+        | Lingering
+        | Fumbled
     ],
     key: str,
 ) -> list[int]:
@@ -1757,7 +1799,9 @@ async def pk_of(
 
 
 async def step_row(
-    cls: type[RaceReview | Repeating | Batch | Parked | Piece | Joined | Leaf],
+    cls: type[
+        RaceReview | Repeating | Batch | Parked | Piece | Joined | Leaf | Fumbled
+    ],
     pk: list[int],
 ) -> str:
     """Claim and run one step of a row.
@@ -5370,18 +5414,18 @@ async def test_spans_name_their_run_parent_and_event_when_asked(session_factory)
     ) == sorted(
         [
             {
-                "reflex.workflow.run": str(applied_pk[0]),
+                "reflex.workflow.run": json.dumps(applied_pk),
                 "reflex.workflow.event.key": "evt-applied",
             },
             {
-                "reflex.workflow.run": str(held_pk[0]),
+                "reflex.workflow.run": json.dumps(held_pk),
                 "reflex.workflow.event.key": "evt-held",
             },
         ],
         key=str,
     )
     (submit,) = spans["wf_test_race_review.submit"]
-    assert identifiers(submit) == {"reflex.workflow.run": str(held_pk[0])}
+    assert identifiers(submit) == {"reflex.workflow.run": json.dumps(held_pk)}
     # The step never sees the key it was delivered with.
     row = await RaceReview.by(RaceReview.key == applied).get()
     assert row is not None
@@ -5389,7 +5433,7 @@ async def test_spans_name_their_run_parent_and_event_when_asked(session_factory)
 
     parent = await pk_of(Batch, batch)
     (split,) = spans["wf_test_batch.split"]
-    assert identifiers(split) == {"reflex.workflow.run": str(parent[0])}
+    assert identifiers(split) == {"reflex.workflow.run": json.dumps(parent)}
     items = await Batch.by(Batch.key == batch).get()
     assert items is not None
     children = sorted(item.id for item in await items.children(Item).all())
@@ -5399,11 +5443,57 @@ async def test_spans_name_their_run_parent_and_event_when_asked(session_factory)
     ) == sorted(
         (
             {
-                "reflex.workflow.run": str(child_id),
+                "reflex.workflow.run": json.dumps([child_id]),
                 "reflex.workflow.parent.table": "wf_test_batch",
-                "reflex.workflow.parent.run": str(parent[0]),
+                "reflex.workflow.parent.run": json.dumps(parent),
             }
             for child_id in children
         ),
         key=str,
     )
+
+
+async def test_a_retried_event_step_keeps_naming_its_event(session_factory):
+    applied, held = uuid.uuid4().hex, uuid.uuid4().hex
+    await Fumbled(key=applied).start(Fumbled.submit())
+    await Fumbled(key=held).start(Fumbled.submit())
+    applied_pk = await pk_of(Fumbled, applied)
+    held_pk = await pk_of(Fumbled, held)
+    assert await step_row(Fumbled, applied_pk) == "ok"
+    with tracing(identifiers=True) as (exporter, _):
+        # One event reaches the run already waiting; the other is held until
+        # its run arms the wait, and the claim takes it from there.
+        assert (
+            await Fumbled.by(Fumbled.key == applied).deliver(
+                Fumbled.decide("approve"), key="evt-applied"
+            )
+            == 1
+        )
+        assert (
+            await Fumbled.by(Fumbled.key == held).deliver(
+                Fumbled.decide("approve"), key="evt-held"
+            )
+            == 1
+        )
+        assert await step_row(Fumbled, held_pk) == "ok"
+        for pk in (applied_pk, held_pk):
+            assert await step_row(Fumbled, pk) == "retry"
+            assert await step_row(Fumbled, pk) == "ok"
+    decided = sorted(
+        (
+            span.attributes["reflex.workflow.run"],
+            span.attributes["reflex.workflow.attempt"],
+            span.attributes.get("reflex.workflow.event.key"),
+        )
+        for span in exporter.get_finished_spans()
+        if span.name == "wf_test_fumbled.decide" and span.attributes is not None
+    )
+    assert decided == sorted(
+        (json.dumps(pk), attempt, key)
+        for pk, key in ((applied_pk, "evt-applied"), (held_pk, "evt-held"))
+        for attempt in (1, 2)
+    )
+    for key in (applied, held):
+        row = await Fumbled.by(Fumbled.key == key).get()
+        assert row is not None
+        assert row.status == "decided:approve"

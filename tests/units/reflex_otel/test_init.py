@@ -393,13 +393,37 @@ def test_workflow_identifiers_reach_the_workflow_trace_points(
     assert workflow_otel._identifiers is False
 
 
-def test_identifiers_off_works_with_a_workflow_release_without_them(
+def test_instrument_keeps_identifiers_turned_on_directly(
     instrumentor: ReflexInstrumentor,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """An ``enable`` that predates identifiers is still called while they are off."""
+    """Without the opt-in, ``instrument()`` leaves reflex-workflow's setting alone."""
     workflow_otel = pytest.importorskip("reflex_workflow.otel")
     monkeypatch.delenv("OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS", raising=False)
+    workflow_otel.enable(identifiers=True)
+    try:
+        instrumentor.instrument(tracer_provider=TracerProvider())
+        assert workflow_otel._identifiers is True
+    finally:
+        instrumentor.uninstrument()
+    assert workflow_otel._identifiers is False
+
+
+@pytest.mark.parametrize(
+    ("kwarg", "env"), [(None, None), (False, None), (None, "false"), (True, None)]
+)
+def test_identifiers_work_with_a_workflow_release_without_them(
+    instrumentor: ReflexInstrumentor,
+    monkeypatch: pytest.MonkeyPatch,
+    kwarg: bool | None,
+    env: str | None,
+):
+    """An ``enable`` that predates identifiers is called without the keyword."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    if env is None:
+        monkeypatch.delenv("OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS", raising=False)
+    else:
+        monkeypatch.setenv("OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS", env)
     calls: list[dict] = []
 
     def enable(*, tracer_provider=None):
@@ -407,5 +431,6 @@ def test_identifiers_off_works_with_a_workflow_release_without_them(
 
     monkeypatch.setattr(workflow_otel, "enable", enable)
     provider = TracerProvider()
-    instrumentor.instrument(tracer_provider=provider)
+    options = {} if kwarg is None else {"workflow_identifiers": kwarg}
+    instrumentor.instrument(tracer_provider=provider, **options)
     assert calls == [{"tracer_provider": provider}]

@@ -159,7 +159,7 @@ def test_identifiers_are_off_by_default(exporter: InMemorySpanExporter):
 @pytest.mark.parametrize(
     ("pk", "parent", "event_key", "expected"),
     [
-        pytest.param([42], None, None, {otel.ATTR_RUN: "42"}, id="one-column"),
+        pytest.param([42], None, None, {otel.ATTR_RUN: "[42]"}, id="one-column"),
         pytest.param(
             ["acme", uuid.UUID(int=1), 3],
             None,
@@ -172,7 +172,7 @@ def test_identifiers_are_off_by_default(exporter: InMemorySpanExporter):
             {"table": "batch", "pk": ["acme", 7], "fan_out": 3},
             None,
             {
-                otel.ATTR_RUN: "00000000-0000-0000-0000-000000000002",
+                otel.ATTR_RUN: '["00000000-0000-0000-0000-000000000002"]',
                 otel.ATTR_PARENT_TABLE: "batch",
                 otel.ATTR_PARENT_RUN: '["acme", 7]',
             },
@@ -182,10 +182,12 @@ def test_identifiers_are_off_by_default(exporter: InMemorySpanExporter):
             [42],
             None,
             "evt-1",
-            {otel.ATTR_RUN: "42", otel.ATTR_EVENT_KEY: "evt-1"},
+            {otel.ATTR_RUN: "[42]", otel.ATTR_EVENT_KEY: "evt-1"},
             id="keyed-event",
         ),
+        pytest.param(["café"], None, None, {otel.ATTR_RUN: '["café"]'}, id="non-ascii"),
         pytest.param([object()], None, None, {}, id="key-json-cannot-hold"),
+        pytest.param([float("nan")], None, None, {}, id="key-json-has-no-form-of"),
     ],
 )
 def test_identifiers_name_the_run_when_enabled(
@@ -219,6 +221,15 @@ def test_stamp_event_writes_the_key_only_with_identifiers_on(
 def test_disable_turns_identifiers_off(identifying: InMemorySpanExporter):
     assert otel._identifiers is True
     otel.disable()
+    assert otel._identifiers is False
+    otel.enable()
+    assert otel._identifiers is False
+
+
+def test_enable_without_identifiers_keeps_them(identifying: InMemorySpanExporter):
+    otel.enable()
+    assert otel._identifiers is True
+    otel.enable(identifiers=False)
     assert otel._identifiers is False
 
 

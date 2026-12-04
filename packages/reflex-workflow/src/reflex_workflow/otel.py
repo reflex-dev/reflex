@@ -59,8 +59,8 @@ ATTR_EVENT_KEY = "reflex.workflow.event.key"
 TRACE_KEY = "traceparent"
 
 # Where a delivered event's key is kept among the arguments of the step it
-# runs, for that step's span. Written only while identifiers are on; stripped
-# before the step runs.
+# runs, for that step's span and its retries'. Written only while identifiers
+# are on; the step itself is called with only the arguments' args and kwargs.
 EVENT_KEY = "delivered_key"
 
 # Outcomes that mark the attempt's span as failed.
@@ -130,7 +130,8 @@ _propagator: TextMapPropagator
 
 
 def enable(
-    tracer_provider: trace.TracerProvider | None = None, identifiers: bool = False
+    tracer_provider: trace.TracerProvider | None = None,
+    identifiers: bool | None = None,
 ) -> None:
     """Turn the trace points on.
 
@@ -138,10 +139,12 @@ def enable(
         tracer_provider: The provider to obtain the tracer from. Defaults to
             the global provider.
         identifiers: Whether attempt spans record the run's primary key, its
-            parent's, and the key of the event it runs.
+            parent's, and the key of the event it runs. Left as it was when
+            not given.
     """
     global _tracer, _propagator, _identifiers, enabled, context_api, trace
-    _identifiers = identifiers
+    if identifiers is not None:
+        _identifiers = identifiers
     if enabled:
         return
     from importlib.metadata import PackageNotFoundError, version
@@ -164,7 +167,7 @@ def enable(
 
 
 def disable() -> None:
-    """Turn the trace points off."""
+    """Turn the trace points off, identifiers with them."""
     global enabled, _identifiers
     enabled = False
     _identifiers = False
@@ -271,12 +274,10 @@ def _run_id(pk: Sequence[Any]) -> str:
             columns hold them.
 
     Returns:
-        The value of a single key column as text, or a json array of several in
-        column order -- the shape the attempt history's ``run`` column holds.
+        The key as a json array in column order, even for one column: the text
+        of the attempt history's jsonb ``run`` column, so the two join.
     """
-    if len(pk) == 1:
-        return str(pk[0])
-    return json.dumps(list(pk))
+    return json.dumps(list(pk), ensure_ascii=False)
 
 
 def _add_identifiers(

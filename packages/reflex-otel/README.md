@@ -136,7 +136,8 @@ app origin.
 as `reflex run --env prod` does on one port; pass `""`, or set the variable
 to an empty string, to exclude nothing), `workflow_identifiers` (record each
 reflex-workflow attempt's run, parent and event keys on its span; defaults to
-`OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS=true`, otherwise off) and the ASGI hooks
+`OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS`, true when it is `true`; with neither set,
+reflex-workflow keeps its own setting, off unless turned on) and the ASGI hooks
 `server_request_hook`, `client_request_hook`, `client_response_hook`.
 Call `instrument()` before the app is served: `uninstrument()` turns the
 framework trace points off again, but an ASGI middleware that was already
