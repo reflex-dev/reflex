@@ -292,6 +292,7 @@ def _scan_detach(value: Any, memo: dict[int, Any], active: set[int]) -> Any:
 
 BACKGROUND_TASK_MARKER = "_reflex_background_task"
 SUPERSEDES_MARKER = "_reflex_supersedes"
+DETACHED_MARKER = "_reflex_detached"
 EVENT_ACTIONS_MARKER = "_rx_event_actions"
 _UNDECORATED_STATE_METHOD_MARKER = "_rx_undecorated_state_method"
 # How to fix a reference to an undecorated state method; ends its error.
@@ -743,6 +744,20 @@ class EventHandler(EventActionsMixin):
             True if the event handler is marked as superseding.
         """
         return getattr(self.fn, SUPERSEDES_MARKER, False)
+
+    @cached_property
+    def detached(self) -> bool:
+        """Whether enqueuing this event detaches it from the yielding parent chain.
+
+        A detached handler starts a new root chain (`parent_txid=None`) even
+        when yielded or enqueued from another handler, so cancelling or
+        superseding the parent chain does not cancel it.
+        Read on the first access, so the function has to be marked before then.
+
+        Returns:
+            True if the event handler is marked as detached.
+        """
+        return getattr(self.fn, DETACHED_MARKER, False)
 
     @property
     def __wrapped__(self) -> Callable:
@@ -3896,6 +3911,7 @@ class EventNamespace:
     # Constants
     BACKGROUND_TASK_MARKER = BACKGROUND_TASK_MARKER
     SUPERSEDES_MARKER = SUPERSEDES_MARKER
+    DETACHED_MARKER = DETACHED_MARKER
     EVENT_ACTIONS_MARKER = EVENT_ACTIONS_MARKER
     _EVENT_FIELDS = _EVENT_FIELDS
     _UNDECORATED_STATE_METHOD_MARKER = _UNDECORATED_STATE_METHOD_MARKER
@@ -3929,6 +3945,7 @@ class EventNamespace:
         *,
         background: bool | None = None,
         supersedes: bool | None = None,
+        detached: bool | None = None,
         stop_propagation: bool | None = None,
         prevent_default: bool | None = None,
         throttle: int | None = None,
@@ -3943,6 +3960,7 @@ class EventNamespace:
         *,
         background: bool | None = None,
         supersedes: bool | None = None,
+        detached: bool | None = None,
         stop_propagation: bool | None = None,
         prevent_default: bool | None = None,
         throttle: int | None = None,
@@ -3957,6 +3975,7 @@ class EventNamespace:
         *,
         background: bool | None = None,
         supersedes: bool | None = None,
+        detached: bool | None = None,
         stop_propagation: bool | None = None,
         prevent_default: bool | None = None,
         throttle: int | None = None,
@@ -3970,6 +3989,7 @@ class EventNamespace:
         *,
         background: bool | None = None,
         supersedes: bool | None = None,
+        detached: bool | None = None,
         stop_propagation: bool | None = None,
         prevent_default: bool | None = None,
         throttle: int | None = None,
@@ -3985,6 +4005,9 @@ class EventNamespace:
                 chain of the same event for the same client token (latest-wins).
                 Cancellation is cooperative, so a handler that never yields to the
                 event loop is not interrupted. Defaults to False.
+            detached: Whether enqueuing the event detaches it from the yielding
+                parent chain so it runs as its own root chain and is not cancelled
+                when the parent chain is cancelled or superseded. Defaults to False.
             stop_propagation: Whether to stop the event from bubbling up the DOM tree.
             prevent_default: Whether to prevent the default behavior of the event.
             throttle: Throttle the event handler to limit calls (in milliseconds).
@@ -4050,6 +4073,8 @@ class EventNamespace:
                 setattr(func, BACKGROUND_TASK_MARKER, background)
             if supersedes is not None:
                 setattr(func, SUPERSEDES_MARKER, supersedes)
+            if detached is not None:
+                setattr(func, DETACHED_MARKER, detached)
             # A registered handler was checked before its rename, which
             # starts with "_" for a module named like `__main__`.
             if not registered and getattr(func, "__name__", "").startswith("_"):

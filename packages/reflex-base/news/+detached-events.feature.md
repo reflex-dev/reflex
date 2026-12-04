@@ -1,0 +1,1 @@
+Add `@rx.event(detached=True)` and `EventContext.enqueue_detached()` to enqueue events as independent root chains that are not cancelled when a parent `supersedes=True` chain (such as `on_load_internal`) is superseded.
