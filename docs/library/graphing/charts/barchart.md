@@ -17,6 +17,8 @@ Bar charts in Reflex are built on [Recharts](https://recharts.org/), a React cha
 
 For a bar chart we must define an `rx.recharts.bar()` component for each set of values we wish to plot. Each `rx.recharts.bar()` component has a `data_key` which clearly states which variable in our data we are tracking. In this simple example we plot `uv` as a bar against the `name` column which we set as the `data_key` in `rx.recharts.x_axis`.
 
+For large datasets with millions of data points, see the [XY bar chart](/docs/xy/charts/bar-chart/), which stays responsive with pan, zoom, and hover.
+
 ## Simple Example
 
 ```python demo graphing

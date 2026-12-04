@@ -48,7 +48,7 @@ from reflex_components_core.base.fragment import Fragment
 from reflex_components_radix.plugin import RadixThemesPlugin
 from rich.progress import Progress
 
-from reflex.assets import _link_shared_asset
+from reflex.assets import AssetPathStr, _link_shared_asset, _unlinked_shared_assets
 from reflex.compiler import templates, utils
 from reflex.compiler.plugins import default_page_plugins
 from reflex.compiler.plugins.memoize import MemoizeStatefulPlugin, scope_memo_body_hooks
@@ -401,7 +401,8 @@ def _compile_root_stylesheet(
         sheet for plugin in active_plugins for sheet in plugin.get_stylesheet_paths()
     ])
 
-    stylesheets_files: list[Path] = []
+    # The path of each stylesheet below the assets directory, and its file.
+    stylesheets_files: list[tuple[Path, Path]] = []
     stylesheets_urls = []
 
     for stylesheet in stylesheets:
@@ -419,20 +420,32 @@ def _compile_root_stylesheet(
     return templates.styles_template(stylesheets=sheets)
 
 
-def _resolve_stylesheet_files(stylesheet: str) -> list[Path]:
+def _resolve_stylesheet_files(stylesheet: str) -> list[tuple[Path, Path]]:
     """Find the asset files a stylesheet path names.
 
     Args:
         stylesheet: A stylesheet file or directory, relative to the assets directory.
 
     Returns:
-        The stylesheet file, or the supported stylesheet files below the directory.
+        The path below the assets directory and the file of the stylesheet, or of
+        each supported stylesheet below the directory.
 
     Raises:
         FileNotFoundError: If the stylesheet does not exist.
     """
     assets_app_path = Path.cwd() / constants.Dirs.APP_ASSETS
-    stylesheet_full_path = assets_app_path / stylesheet.strip("/")
+    # An rx.asset url carries the frontend_path prefix, which is not part of the
+    # file's path, and a version query, which is dropped: the bundler versions the
+    # compiled stylesheet.
+    url = stylesheet._raw_path if isinstance(stylesheet, AssetPathStr) else stylesheet
+    asset_path = url.partition("?")[0].strip("/")
+    stylesheet_full_path = assets_app_path / asset_path
+
+    # A shared asset that could not be symlinked into the assets directory is
+    # read from its source.
+    if (source := _unlinked_shared_assets.get(asset_path)) is not None:
+        _validate_stylesheet(stylesheet_full_path, assets_app_path)
+        return [(Path(asset_path), Path(source))]
 
     if not stylesheet_full_path.exists():
         msg = f"The stylesheet file {stylesheet_full_path} does not exist."
@@ -440,7 +453,7 @@ def _resolve_stylesheet_files(stylesheet: str) -> list[Path]:
 
     if not stylesheet_full_path.is_dir():
         _validate_stylesheet(stylesheet_full_path, assets_app_path)
-        return [stylesheet_full_path]
+        return [(Path(asset_path), stylesheet_full_path)]
 
     files = [
         file
@@ -450,7 +463,7 @@ def _resolve_stylesheet_files(stylesheet: str) -> list[Path]:
     ]
     for file in files:
         _validate_stylesheet(file, assets_app_path)
-    return files
+    return [(file.relative_to(assets_app_path), file) for file in files]
 
 
 def _has_stylesheet_namesake(stylesheet: Path) -> bool:
@@ -508,32 +521,27 @@ def _link_stylesheet(source: Path, target: Path) -> None:
         source: The stylesheet's real path.
         target: Where the styles directory gets the stylesheet.
     """
-    try:
-        _link_shared_asset(target, source)
-    except OSError:
-        # Symlinks need a privilege on Windows. Copying through a link left by
-        # an earlier compile would overwrite the source, so drop it first.
-        target.unlink(missing_ok=True)
+    # Symlinks need a privilege on Windows. Where one cannot be created,
+    # _link_shared_asset removes a link an earlier compile left, so the copy
+    # cannot write through it into the source.
+    if not _link_shared_asset(target, source):
         path_ops.cp(src=source, dest=target, overwrite=True)
 
 
-def _compile_stylesheet_files(files: Iterable[Path]) -> list[str]:
+def _compile_stylesheet_files(files: Iterable[tuple[Path, Path]]) -> list[str]:
     """Link stylesheet asset files into the styles directory, compiling sass.
 
     Args:
-        files: The stylesheet files in the assets directory.
+        files: The path below the assets directory and the file of each stylesheet.
 
     Returns:
         The path of each compiled file relative to the styles directory.
     """
     failed_to_import_sass = False
-    assets_app_path = Path.cwd() / constants.Dirs.APP_ASSETS
     target_paths = []
 
-    for stylesheet in files:
-        target_path = stylesheet.relative_to(assets_app_path).with_name(
-            _compiled_stylesheet_name(stylesheet)
-        )
+    for asset_path, stylesheet in files:
+        target_path = asset_path.with_name(_compiled_stylesheet_name(stylesheet))
         target = get_web_dir() / constants.Dirs.STYLES / target_path
 
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -1411,6 +1419,19 @@ def _register_plugin_routes(app: App, plugins: Sequence[Plugin]) -> None:
     app._register_plugin_pages(plugins)
 
 
+def _run_post_frontend_compile(app: App) -> None:
+    """Run the plugins' ``post_frontend_compile`` hooks.
+
+    Call once a compile has built and written the whole frontend (every page,
+    the app root with its wraps, and the initial state), and never on a dry run.
+
+    Args:
+        app: The app that was compiled.
+    """
+    for plugin in app._lifecycle_plugins():
+        plugin.post_frontend_compile(app=app)
+
+
 def _read_stateful_pages_marker() -> list[str] | None:
     """Read the routes that create state classes from a previous compile.
 
@@ -1820,4 +1841,5 @@ def compile_app(
         for output_path, code in output_mapping.items():
             utils.write_file(output_path, code)
 
+    _run_post_frontend_compile(app)
     return True
