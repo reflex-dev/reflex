@@ -452,7 +452,12 @@ class Lease:
 
 
 async def release(
-    runtime: Runtime, cls: type[Workflow], pk: list[Any], lease: Lease
+    runtime: Runtime,
+    cls: type[Workflow],
+    pk: list[Any],
+    lease: Lease,
+    *,
+    interrupted: bool = False,
 ) -> None:
     """Give back the lease of a step whose commit was fenced.
 
@@ -466,13 +471,17 @@ async def release(
         cls: The workflow class.
         pk: The row's primary key values.
         lease: The lease the step held.
+        interrupted: Whether the step was cancelled before it finished. Its
+            lease is then ended now rather than cleared: the row is claimable
+            either way, and the next claim reads the step as taken over and
+            counts its delay from here.
     """
     async with runtime.store.writing() as tx:
         released = (
             await tx.execute(
                 update(cls)
                 .where(*rows.pk_filter(cls, pk), cls.claimed_until == lease.until)
-                .values(claimed_until=None)
+                .values(claimed_until=func.now() if interrupted else None)
                 .returning(cls.wf_version)
                 .execution_options(synchronize_session=False)
             )
@@ -708,8 +717,8 @@ async def execute(
             whoever holds this can give it back on the step's behalf.
         late: How long the row had been due when it was claimed, for the
             attempt's span.
-        reclaimed: Whether the claim took the row over from an expired lease,
-            for the attempt's span.
+        reclaimed: Whether the claim took the row over from a lease whose step
+            did not finish under it, for the attempt's span.
 
     Returns:
         The outcome: ok, retry, failed, stale, fenced, or missing.

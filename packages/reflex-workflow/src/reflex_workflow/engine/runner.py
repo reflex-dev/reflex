@@ -314,7 +314,8 @@ class Runner:
         """Let running steps finish, then cancel the rest and give their rows back.
 
         Call it once the loop has stopped, so no step starts after it looked. A
-        step that is cancelled has its lease given back, so the run carries on
+        step that is cancelled has its lease ended at once (not cleared, so the
+        next claim marks the repeat as reclaimed), so the run carries on
         under the next worker rather than waiting out a lease nobody holds --
         which is what a deploy in the middle of a long step would otherwise cost
         it. The lease is given back after the step is finished with, and only
@@ -356,7 +357,7 @@ class Runner:
             """Give every lease back, in turn, whatever any one of them does."""
             for cls, pk, held in holding:
                 try:
-                    await release(self.runtime, cls, pk, held)
+                    await release(self.runtime, cls, pk, held, interrupted=True)
                 except asyncio.CancelledError:  # once per cancelled row, at shutdown
                     raise
                 except Exception:

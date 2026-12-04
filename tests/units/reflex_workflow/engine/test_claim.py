@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import String, event, func, insert, select, update
+from sqlalchemy import String, delete, event, func, insert, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -372,3 +372,41 @@ async def test_a_claim_says_whether_it_took_over_an_expired_lease(runtime):
     assert claimed[ids["fresh"]].reclaimed is False
     # The lease returned is still the one the claim wrote, not the one it replaced.
     assert claimed[ids["abandoned"]].until == claimed[ids["fresh"]].until
+
+
+class AbandonedGroup(Base, Workflow):
+    """Abandoned rows claimed a group at a time, so through claim_group()."""
+
+    __tablename__ = "wf_claim_abandoned_group"
+    __workflow_limit__ = Limit(by="customer", at_most=2)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer: Mapped[str] = mapped_column(String, index=True)
+
+    @step
+    async def work(self):
+        """Never run: these tests claim rows and stop there."""
+
+
+@pytest.mark.parametrize("cls", [Abandoned, AbandonedGroup])
+async def test_a_claim_after_an_expired_lease_counts_its_delay_from_the_lease(
+    runtime, cls
+):
+    async with runtime.session_factory() as session, session.begin():
+        await session.execute(delete(cls))
+        await session.execute(
+            insert(cls).values(
+                customer="abandoned",
+                next_step="work",
+                # Due long before the worker that died took it.
+                wake_at=func.now() - datetime.timedelta(minutes=10),
+                claimed_until=func.now() - datetime.timedelta(minutes=1),
+                attempts=0,
+                wf_version=0,
+            )
+        )
+    [taken] = await claim(runtime, cls, 1)
+    assert taken.reclaimed is True
+    assert taken.late is not None
+    # Unheld for a minute, not due for ten: the dead worker's run is not delay.
+    assert datetime.timedelta(minutes=1) <= taken.late < datetime.timedelta(minutes=2)

@@ -47,19 +47,24 @@ class Claimed(NamedTuple):
         version: The version the claim wrote, which fences the step's commit.
         until: The lease the claim wrote. It identifies the claim as well as
             timing it, so a step can give back its own lease and no other.
-        late: How long the row had been due when it was claimed, by the
-            database clock, or None when it had no ``wake_at``. A row claimed
-            for an event it held is made due by the claim, so it reads zero.
-            Counted from ``wake_at``, which a lease given back or run out does
-            not move: a row claimed again after its step was cancelled or its
-            worker died reads the time since it first came due, the earlier
-            attempt's run included.
-        reclaimed: Whether the claim took the row over from a lease that had
-            expired without being released. The worker that held it may have
-            died, or may still be running and be fenced by this claim when it
-            commits. Usually the step runs again under the same attempt
-            number, but ``run`` may have replaced it meanwhile, which then
-            runs for the first time.
+        late: How long the row had been due with no worker holding it, by
+            the database clock, or None when it had no ``wake_at``: from the
+            later of its ``wake_at`` and the end of the lease this claim
+            replaced. A row claimed for an event it held is made due by the
+            claim, so it reads zero.
+        reclaimed: Whether the claim took the row over from a lease whose
+            step did not finish under it: one that expired, because the
+            worker died or overran it, or one a worker ended when it cancelled
+            the step on its way out. Usually the step runs again under the
+            same attempt number. It does not prove that a worker died or that
+            a step repeats: ``run``, ``deliver`` and ``cancel`` move a row on
+            without touching its lease, and a running step renews its lease
+            only while the row has not moved. A step that outlives its lease
+            after that marks the next claim as reclaimed while it is still
+            running (it is fenced when it commits), and a row moved on that
+            way keeps the old lease until a claim replaces it, so the first
+            claim after a later ``run`` is marked too, and runs its step for
+            the first time.
     """
 
     pk: list[Any]
@@ -74,16 +79,19 @@ class Claimed(NamedTuple):
 
         Args:
             row: The primary key values, then the version, the lease, the
-                row's ``wake_at``, the time the claim ran at and the lease the row
-                had before the claim.
+                row's ``wake_at``, the time the claim ran at and the lease the
+                row had before the claim.
 
         Returns:
             The claim.
         """
         *pk, version, until, wake_at, claimed_at, before = row
-        late = claimed_at - wake_at if wake_at is not None else None
-        # Only an expired lease is claimable, and a step that ends gives its
-        # lease back, so one still there is a worker that never came back.
+        late = None
+        if wake_at is not None:
+            due = wake_at if before is None else max(wake_at, before)
+            late = claimed_at - due
+        # Only an ended lease is claimable, and a step that finishes clears
+        # its lease, so one still there is a step that did not.
         return cls(list(pk), version, until, late, before is not None)
 
 

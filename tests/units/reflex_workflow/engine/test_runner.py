@@ -3677,9 +3677,38 @@ async def test_a_step_cancelled_on_the_way_out_gives_its_row_back(session_factor
 
     row = await Lingering.by(Lingering.key == key).get()
     assert row is not None
-    # Free for the next worker at once, rather than after a lease nobody holds.
-    assert row.claimed_until is None
+    # Free for the next worker at once, rather than after a lease nobody holds:
+    # ended rather than cleared, so the next claim can tell the step repeats.
+    async with sessions()() as session:
+        now = (await session.execute(select(func.now()))).scalar_one()
+    assert row.claimed_until is not None
+    assert row.claimed_until <= now
     assert row.next_step == "work"
+
+
+async def test_the_claim_after_a_step_cancelled_on_the_way_out_is_reclaimed(
+    session_factory,
+):
+    key = uuid.uuid4().hex
+    worker = await stopped_mid_step(key)
+    await worker.drain(datetime.timedelta(milliseconds=100))
+    row = await Lingering.by(Lingering.key == key).get()
+    assert row is not None
+    assert row.wake_at is not None
+    assert row.claimed_until is not None
+    ended = row.claimed_until
+
+    [taken] = await claim.claim(runtime.current(), Lingering, 1)
+    async with sessions()() as session:
+        now = (await session.execute(select(func.now()))).scalar_one()
+    assert taken.pk == await pk_of(Lingering, key)
+    # The cancelled attempt never committed, so this one has its number.
+    assert taken.reclaimed is True
+    assert taken.late is not None
+    # Counted from when the lease was given back, not from the row's wake_at:
+    # the cancelled step's run is not time the row sat unheld.
+    assert ended > row.wake_at
+    assert taken.late <= now - ended
 
 
 async def test_a_lease_taken_over_by_another_worker_is_not_given_back(session_factory):
@@ -3763,7 +3792,7 @@ async def test_a_row_the_database_refuses_does_not_strand_the_others(
     real = runner.release
     refused: list[str] = []
 
-    async def refuse_the_first(runtime_, cls, pk, held):
+    async def refuse_the_first(runtime_, cls, pk, held, **kwargs):
         """Fail the first lease handed back, and give the rest back for real.
 
         Args:
@@ -3771,6 +3800,7 @@ async def test_a_row_the_database_refuses_does_not_strand_the_others(
             cls: The workflow class.
             pk: The row's primary key values.
             held: The lease the step held.
+            **kwargs: How it is given back.
 
         Raises:
             RuntimeError: For the first row, standing in for a refused write.
@@ -3779,15 +3809,23 @@ async def test_a_row_the_database_refuses_does_not_strand_the_others(
         if len(refused) == 1:
             msg = "the database would not take it back"
             raise RuntimeError(msg)
-        await real(runtime_, cls, pk, held)
+        await real(runtime_, cls, pk, held, **kwargs)
 
     monkeypatch.setattr(runner, "release", refuse_the_first)
     await worker.drain(datetime.timedelta(milliseconds=50))
 
     rows_back = await Lingering.by(Lingering.key.in_(keys)).all()
+    async with sessions()() as session:
+        now = (await session.execute(select(func.now()))).scalar_one()
     # Every row was tried, and the two that could be given back were.
     assert len(refused) == 3
-    assert sum(row.claimed_until is None for row in rows_back) == 2
+    assert (
+        sum(
+            row.claimed_until is not None and row.claimed_until <= now
+            for row in rows_back
+        )
+        == 2
+    )
 
 
 async def test_cancel_stops_a_run_where_it_stands(session_factory):

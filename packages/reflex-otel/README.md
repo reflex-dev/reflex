@@ -71,10 +71,17 @@ Traces:
   row's `next_args` and is stripped before the step sees its arguments.
 - With `reflex-workflow` installed, the `reflex.workflow.claim.delay` histogram
   (seconds, by `reflex.workflow.table`, also set on the attempt's span): how
-  long a claimed row had been due, counted from its `wake_at`. A row claimed
-  for an event it held reads zero. A lease given back at shutdown or left to
-  expire by a dead worker does not move `wake_at`, so the claim after it reads
-  the time since the row first came due, the earlier attempt's run included.
+  long a claimed row had been due with no worker holding it, from the later of
+  its `wake_at` and the end of the lease the claim replaced. A row claimed for
+  an event it held reads zero.
+- `reflex.workflow.reclaimed=true` on an attempt whose claim took the row over
+  from a lease whose step did not finish: it expired (the worker died or
+  overran it) or the worker cancelled the step while shutting down. The step
+  usually runs again under the same attempt number. It is also set without
+  either: `run`, `deliver` and `cancel` move a row on without touching its
+  lease and stop its running step renewing it, so a step outliving its lease
+  after that marks the next claim while it still runs, and the old lease stays
+  until a claim replaces it, so the first claim after a later `run` is marked.
   And the `reflex.workflow.claims` counter, by table and
   `reflex.workflow.result` (`executed`, `stale`, `missing`).
 

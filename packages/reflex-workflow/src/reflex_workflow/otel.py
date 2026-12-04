@@ -185,8 +185,8 @@ def step_span(
         traceparent: The ``traceparent`` stored with the step, if any.
         claim_delay: How long the row was due before it was claimed, when the
             claim said.
-        reclaimed: Whether the claim took the row over from a lease that
-            expired without being released.
+        reclaimed: Whether the claim took the row over from a lease whose step
+            did not finish under it.
 
     Returns:
         A context manager yielding the span (or None when tracing is off).
@@ -223,17 +223,17 @@ def step_span(
 def record_claim_delay(table: str, delay: datetime.timedelta | None) -> None:
     """Record how long a row was due before a worker claimed it.
 
-    The delay counts from the row's ``wake_at``, which for a row claimed to run
-    an event it held is the claim itself: taking the event makes the row due
-    now, so its delay is zero however long the event waited. Neither giving a
-    lease back nor letting one expire moves ``wake_at``, so a row claimed again
-    after a step that was cancelled at shutdown, or whose worker died, reads
-    the whole time since it first came due, the step's own run included.
+    The delay is how long the row was due with no worker holding it: from the
+    later of its ``wake_at`` and the end of the lease the claim replaced, so a
+    row claimed again after a dead worker's lease reads the time since that
+    lease ran out, not the earlier attempt's run. A row claimed to run an event
+    it held is made due by the claim, so its delay is zero however long the
+    event waited.
 
     Args:
         table: The workflow's table name.
-        delay: ``now() - wake_at`` as the claim saw it, or None when the row
-            had no ``wake_at``.
+        delay: The claim's delay as :class:`~reflex_workflow.engine.claim.Claimed`
+            reads it, or None when the row had no ``wake_at``.
     """
     if not enabled or delay is None:
         return
