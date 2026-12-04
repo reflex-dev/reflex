@@ -12,16 +12,34 @@ import datetime
 import inspect
 import json
 import os
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import DateTime, String, func, insert, literal, select, update
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    LargeBinary,
+    String,
+    func,
+    insert,
+    literal,
+    select,
+    update,
+)
 from sqlalchemy import event as sa_event
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_scoped_session,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm.exc import DetachedInstanceError
 
 URL = os.environ.get("REFLEX_TEST_POSTGRES", "")
 if not URL:
@@ -33,6 +51,7 @@ ASYNC_URL = URL.replace("postgresql://", "postgresql+psycopg://", 1)
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 import psycopg  # noqa: E402
+import reflex_workflow  # noqa: E402
 from reflex_workflow import (  # noqa: E402
     AttemptLog,
     Cron,
@@ -56,7 +75,9 @@ from reflex_workflow.engine import (  # noqa: E402
     runner,
     runtime,
 )
-from reflex_workflow.model import REGISTRY  # noqa: E402
+from reflex_workflow.model import REGISTRY, as_call  # noqa: E402
+
+from .psycopg_database import PsycopgDatabase  # noqa: E402
 
 LEASE = datetime.timedelta(seconds=2)
 MINUTE = datetime.timedelta(minutes=1)
@@ -765,6 +786,116 @@ class Deferring(Base, Workflow):
         self.notes += "worked"
 
 
+class Order(Base, Workflow):
+    """A run whose step reads collections its relationships load; not run by the fixture's worker."""
+
+    __tablename__ = "wf_test_order"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String, unique=True)
+    total: Mapped[int] = mapped_column(default=0)
+    tagged: Mapped[int] = mapped_column(default=0)
+    lines: Mapped[list[OrderLine]] = relationship(
+        lazy="selectin", order_by="OrderLine.id"
+    )
+    tags: Mapped[list[OrderTag]] = relationship(lazy="joined")
+    notes: Mapped[list[OrderNote]] = relationship()
+
+    @step
+    async def add_up(self):
+        """Total the lines and count the tags."""
+        self.total = sum(line.amount for line in self.lines)
+        self.tagged = len(self.tags)
+
+
+class OrderLine(Base):
+    """A line of an order, loaded by a second select."""
+
+    __tablename__ = "wf_test_order_line"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("wf_test_order.id"))
+    amount: Mapped[int]
+
+
+class OrderTag(Base):
+    """A tag of an order, loaded by a join in the order's own select."""
+
+    __tablename__ = "wf_test_order_tag"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("wf_test_order.id"))
+    name: Mapped[str] = mapped_column(String)
+
+
+class OrderNote(Base):
+    """A note of an order, which nothing loads until it is read."""
+
+    __tablename__ = "wf_test_order_note"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("wf_test_order.id"))
+
+
+class Animal(Base, Workflow):
+    """A run whose rows load as the subclass their kind names; not run by the fixture's worker."""
+
+    __tablename__ = "wf_test_animal"
+    __mapper_args__ = {
+        "polymorphic_on": "kind",
+        "polymorphic_identity": "animal",
+    }
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String, unique=True)
+    kind: Mapped[str] = mapped_column(String)
+    said: Mapped[str] = mapped_column(String, default="")
+
+    def sound(self) -> str:
+        """Say what an animal says.
+
+        Returns:
+            The sound.
+        """
+        return "..."
+
+    @step
+    async def speak(self):
+        """Record the sound this row's class makes."""
+        self.said = self.sound()
+
+
+class Dog(Animal):
+    """An animal stored in the same table."""
+
+    __mapper_args__ = {"polymorphic_identity": "dog"}
+
+    def sound(self) -> str:
+        """Say what a dog says.
+
+        Returns:
+            The sound.
+        """
+        return "woof"
+
+
+class Stamp(Base, Workflow):
+    """A step that reads and writes a bytes column."""
+
+    __tablename__ = "wf_test_stamp"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String, unique=True)
+    status: Mapped[str] = mapped_column(String, default="new")
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+
+    @step
+    async def stamp(self):
+        """Append a byte."""
+        self.data += b"!"
+        self.status = "done"
+
+
 class Cramped(Base, Workflow):
     """A step whose body succeeds and whose commit cannot land."""
 
@@ -969,6 +1100,7 @@ def slot_at(start: datetime.datetime, minute: int) -> datetime.datetime:
 
 WORKFLOWS = [
     Chain,
+    Stamp,
     Delayed,
     Flaky,
     Doomed,
@@ -991,9 +1123,37 @@ WORKFLOWS = [
 ]
 
 
-@pytest_asyncio.fixture(scope="module", loop_scope="module")
-async def session_factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+# The session factory the tests read and write the tables through, whichever
+# way the engine itself runs.
+SESSIONS: list[async_sessionmaker[AsyncSession]] = []
+
+
+def sessions() -> async_sessionmaker[AsyncSession]:
+    """Return the session factory the tests reach the tables through.
+
+    Returns:
+        The factory.
+    """
+    return SESSIONS[-1]
+
+
+def on_sessions_only() -> None:
+    """Skip a test that watches what the engine sends through SQLAlchemy."""
+    if not isinstance(runtime.current().database, async_sessionmaker):
+        pytest.skip("watches SQLAlchemy's cursor events, which a Database skips")
+
+
+@pytest_asyncio.fixture(
+    scope="module", loop_scope="module", params=["on_sessions", "on_database"]
+)
+async def session_factory(request) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     """Fresh tables and a running worker.
+
+    Every test runs twice: once with the engine on a SQLAlchemy session factory,
+    and once on a ``Database`` running its statements through psycopg itself.
+
+    Args:
+        request: Which of the two this run is.
 
     Yields:
         A session factory for the test database.
@@ -1003,8 +1163,10 @@ async def session_factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)
+    database = PsycopgDatabase(URL) if request.param == "on_database" else None
+    SESSIONS.append(factory)
     async with run_workflows(
-        factory,
+        database or factory,
         workflows=WORKFLOWS,
         poll_interval=datetime.timedelta(milliseconds=100),
         # A row written straight into the table announces nothing, so this is
@@ -1013,6 +1175,9 @@ async def session_factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
         lease=LEASE,
     ):
         yield factory
+    SESSIONS.remove(factory)
+    if database is not None:
+        await database.close()
     await engine.dispose()
 
 
@@ -1078,6 +1243,7 @@ def status_is(
         | Rendered
         | Piece
         | Ticket
+        | Stamp
     ],
     key: str,
     status: str,
@@ -1294,7 +1460,12 @@ async def test_competing_workers_run_each_step_once(session_factory):
     assert all(EVENTS.count(f"race:{key}") == 1 for key in keys)
 
 
-async def test_a_worker_whose_lease_was_taken_over_cannot_commit(session_factory):
+@pytest.mark.parametrize("release_fails", [False, True])
+async def test_a_worker_whose_lease_was_taken_over_cannot_commit(
+    session_factory, monkeypatch, release_fails
+):
+    for gate in GATES.values():
+        gate.clear()
     key = uuid.uuid4().hex
     rt = runtime.current()
     async with session_factory() as session, session.begin():
@@ -1328,9 +1499,23 @@ async def test_a_worker_whose_lease_was_taken_over_cannot_commit(session_factory
     )
     await wait_until(lambda: EVENTS.count(f"gated-start:{key}") == 2)
 
+    # Giving the lease back can fail too, and the attempt is still settled.
+    failed: list[str] = []
+    release = execute.release
+
+    async def release_once_failing(*args, **kwargs) -> None:
+        if release_fails and not failed:
+            failed.append(key)
+            msg = "connection lost"
+            raise ConnectionError(msg)
+        await release(*args, **kwargs)
+
+    monkeypatch.setattr(execute, "release", release_once_failing)
+
     # The stale worker resumes and tries to commit first; it must lose.
     GATES[1].set()
     assert await stale == "fenced"
+    assert failed == ([key] if release_fails else [])
     GATES[2].set()
     assert await fresh == "ok"
     assert await status_is(Gated, key, "done:2")()
@@ -1482,6 +1667,8 @@ async def claim_row(
         | Joined
         | Leaf
         | Lingering
+        | Order
+        | Animal
     ],
     pk: list[int],
 ) -> claim.Claimed:
@@ -1501,7 +1688,7 @@ async def claim_row(
         .returning(cls.wf_version, cls.claimed_until)
         .execution_options(synchronize_session=False)
     )
-    async with runtime.current().session_factory() as session, session.begin():
+    async with sessions()() as session, session.begin():
         version, until = (await session.execute(stmt)).one()
     assert until is not None
     return claim.Claimed(pk, version, until)
@@ -1650,7 +1837,7 @@ async def insert_repeating(key: str, mode: str, due: datetime.timedelta) -> list
     Returns:
         The row's primary key.
     """
-    async with runtime.current().session_factory() as session, session.begin():
+    async with sessions()() as session, session.begin():
         await session.execute(
             insert(Repeating).values(
                 key=key,
@@ -1717,7 +1904,7 @@ async def test_a_schedule_that_cannot_say_when_stops_the_run(session_factory):
     assert span.attributes["error.type"] == "RuntimeError"
     assert [event.name for event in span.events] == ["exception"]
     # The attempt's history says why, as the row does.
-    async with runtime.current().session_factory() as session:
+    async with sessions()() as session:
         latest = (
             await session.execute(
                 select(WorkflowAttempt)
@@ -2830,6 +3017,114 @@ async def test_a_step_can_use_a_deferred_column(session_factory):
     assert notes == "worked"
 
 
+async def test_a_step_reads_the_rows_relationships_load(session_factory):
+    key = uuid.uuid4().hex
+    await Order(key=key).start(Order.add_up)
+    handle = Order.by(Order.key == key)
+    started = await handle.get()
+    assert started is not None
+    async with session_factory() as session, session.begin():
+        session.add_all([
+            OrderLine(order_id=started.id, amount=2),
+            OrderLine(order_id=started.id, amount=3),
+            OrderTag(order_id=started.id, name="red"),
+            OrderTag(order_id=started.id, name="blue"),
+            OrderNote(order_id=started.id),
+        ])
+    taken = await claim_row(Order, [started.id])
+    assert (
+        await execute.execute(
+            runtime.current(),
+            Order,
+            [started.id],
+            taken.version,
+            execute.Lease(taken.until),
+        )
+        == "ok"
+    )
+
+    row = await handle.get()
+    assert row is not None
+    assert (row.total, row.tagged) == (5, 2)
+    assert [line.amount for line in row.lines] == [2, 3]
+    with pytest.raises(DetachedInstanceError) as raised:
+        _ = row.notes
+    assert re.sub(r"0x[0-9a-f]+|/e/\d+/", "*", str(raised.value)) == (
+        "Parent instance <Order at *> is not bound to a Session; lazy load "
+        "operation of attribute 'notes' cannot proceed (Background on this "
+        "error at: https://sqlalche.me*bhk3)"
+    )
+    # Known by its key, so a session it is added to updates the row rather
+    # than inserting it again.
+    state = sa_inspect(row)
+    assert (state.detached, state.identity) == (True, (started.id,))
+    async with session_factory() as session, session.begin():
+        session.add(row)
+        row.total = 6
+    assert [found.total for found in await handle.all()] == [6]
+
+
+async def test_a_row_loads_as_the_subclass_its_kind_names(session_factory):
+    key = uuid.uuid4().hex
+    await Dog(key=key).start(Dog.speak)
+    handle = Animal.by(Animal.key == key)
+    started = await handle.get()
+    assert type(started) is Dog
+    taken = await claim_row(Animal, [started.id])
+    assert (
+        await execute.execute(
+            runtime.current(),
+            Animal,
+            [started.id],
+            taken.version,
+            execute.Lease(taken.until),
+        )
+        == "ok"
+    )
+
+    row = await handle.get()
+    assert row is not None
+    assert (type(row), row.kind, row.said) == (Dog, "dog", "woof")
+
+
+async def test_a_run_started_on_a_sqlalchemy_connection_is_announced(session_factory):
+    key = uuid.uuid4().hex
+    engine = session_factory.kw["bind"]
+    async with engine.begin() as connection:
+        started = await reflex_workflow.execute(
+            connection, reflex_workflow.insertion(Chain(key=key), as_call(Chain.first))
+        )
+        await reflex_workflow.announce(connection, Chain.__tablename__)
+    assert len(started.all()) == 1
+    await wait_until(status_is(Chain, key, "done"))
+
+
+async def test_a_run_started_on_a_scoped_session_is_announced(session_factory):
+    key = uuid.uuid4().hex
+    scoped = async_scoped_session(session_factory, asyncio.current_task)
+    try:
+        started = await reflex_workflow.execute(
+            scoped, reflex_workflow.insertion(Chain(key=key), as_call(Chain.first))
+        )
+        await reflex_workflow.announce(scoped, Chain.__tablename__)
+        await scoped.commit()
+    finally:
+        await scoped.remove()
+    assert len(started.all()) == 1
+    await wait_until(status_is(Chain, key, "done"))
+
+
+async def test_a_step_reads_and_writes_bytes(session_factory):
+    key = uuid.uuid4().hex
+    await Stamp(key=key, data=b"\x00\x01").start(Stamp.stamp)
+
+    await wait_until(status_is(Stamp, key, "done"))
+
+    row = await Stamp.by(Stamp.key == key).get()
+    assert row is not None
+    assert row.data == b"\x00\x01!"
+
+
 async def test_a_fan_out_announces_its_children(session_factory):
     key = uuid.uuid4().hex
     heard: list[str] = []
@@ -2899,7 +3194,7 @@ async def test_run_workflows_refuses_settings_that_cannot_work(
     session_factory, settings: dict[str, object]
 ):
     with pytest.raises(ValueError, match="must be"):
-        async with run_workflows(session_factory, workflows=[Parting], **settings):  # pyright: ignore[reportArgumentType]
+        async with run_workflows(session_factory, workflows=[Parting], **settings):  # pyright: ignore[reportCallIssue, reportArgumentType]
             pass
 
 
@@ -3035,7 +3330,15 @@ async def test_a_commit_that_cannot_land_counts_as_the_attempt_failing(
     # keeps its schedule and runs the body again after every lease, for good.
     assert EVENTS.count(f"cramped:{key}") == 2
     assert row.attempts == 2
-    assert "DataError" in (row.last_error or "")
+    # What the driver raised, which SQLAlchemy wraps and a Database passes on.
+    truncated = "value too long for type character varying(4)"
+    refused = (
+        f"DataError: (psycopg.errors.StringDataRightTruncation) {truncated}"
+        if isinstance(runtime.current().database, async_sessionmaker)
+        else f"StringDataRightTruncation: {truncated}"
+    )
+    # SQLAlchemy's lines after the first are the statement, its values and a link.
+    assert (row.last_error or "").split("\n")[0] == refused
     # The commit was rolled back, so none of the step's own work was kept.
     assert row.label == ""
     assert [(a.attempt, a.outcome) for a in await row.history()] == [
@@ -3308,7 +3611,7 @@ async def stopped_mid_step(*keys: str) -> runner.Runner:
     LINGERING.clear()
     # The rows an earlier test left behind are claimable again, and would take
     # the slots this one is watching; park them so the worker sees only these.
-    async with runtime.current().session_factory() as session, session.begin():
+    async with sessions()() as session, session.begin():
         await session.execute(
             update(Lingering)
             .values(next_step=None, wake_at=None)
@@ -4048,6 +4351,8 @@ async def test_a_table_that_cannot_be_asked_does_not_decide_the_wait(session_fac
     finally:
         await Resting.by(Resting.key == key).cancel()
         REGISTRY.pop(Absent.__tablename__, None)
+        # Or the next run of this module would create the table it lacks.
+        Base.metadata.remove(Base.metadata.tables[Absent.__tablename__])
 
 
 async def test_a_database_that_answers_nothing_is_not_nothing_being_due(
@@ -4097,6 +4402,8 @@ async def test_a_database_that_answers_nothing_is_not_nothing_being_due(
         assert await worker.until_something_is_due() == pytest.approx(0.02)
     finally:
         REGISTRY.pop(Missing.__tablename__, None)
+        # Or the next run of this module would create the table it lacks.
+        Base.metadata.remove(Base.metadata.tables[Missing.__tablename__])
 
 
 async def test_cancel_leaves_a_step_already_running_its_lease(session_factory):
@@ -4148,7 +4455,8 @@ async def test_no_run_is_cancelled_without_its_parent_being_told(session_factory
 
     arriving = f"{watched}-late"
     sent = []
-    bind = runtime.current().session_factory.kw["bind"]
+    on_sessions_only()
+    bind = sessions().kw["bind"]
 
     def arrive(conn, cursor, statement, *args):
         """Commit a matching run on another connection as the cancel runs.
@@ -4371,7 +4679,8 @@ async def test_cancel_reads_its_rows_under_a_lock(session_factory):
     assert await step_row(Joined, await pk_of(Joined, key)) == "ok"
 
     statements: list[str] = []
-    bind = runtime.current().session_factory.kw["bind"]
+    on_sessions_only()
+    bind = sessions().kw["bind"]
 
     def record(conn, cursor, statement, *args):
         """Keep every statement the cancel sends.
@@ -4581,7 +4890,9 @@ async def test_a_listener_that_drops_wakes_the_worker_it_was_listening_for():
     rt.listening.set()
     try:
         # It cannot connect, so it is deaf from the start.
-        assert (await notify.listen_once(rt, frozenset(), sessions)).again
+        assert (
+            await notify.listen_once(rt, frozenset(), notify.session_ear(sessions))
+        ).again
     finally:
         await nowhere.dispose()
 
@@ -4641,13 +4952,13 @@ async def test_a_listener_that_was_up_starts_from_the_short_wait_again(
     # Up, up, then never again: the first two broke a connection that worked.
     heard = iter([True, True, False, False, False])
 
-    async def attempt(_runtime, _tables, _sessions):
+    async def attempt(_runtime, _tables, _ear):
         """Stand in for an attempt that ended a particular way.
 
         Args:
             _runtime: The running engine.
             _tables: The tables to wake for.
-            _sessions: Where the connection comes from.
+            _ear: Opens the listening connection.
 
         Returns:
             How the attempt ended.
@@ -4735,17 +5046,23 @@ async def test_a_listener_that_keeps_failing_wakes_the_worker_once():
     rt = runtime.Runtime(sessions, asyncio.Event(), LEASE)
     try:
         # It was never listening, so nothing was decided on the strength of it.
-        assert (await notify.listen_once(rt, frozenset(), sessions)).again
+        assert (
+            await notify.listen_once(rt, frozenset(), notify.session_ear(sessions))
+        ).again
         assert not rt.wake.is_set()
 
         rt.listening.set()
-        assert (await notify.listen_once(rt, frozenset(), sessions)).again
+        assert (
+            await notify.listen_once(rt, frozenset(), notify.session_ear(sessions))
+        ).again
         assert rt.wake.is_set()
 
         # Retrying while still deaf: the worker is already polling, and waking
         # it every second is the traffic a long poll interval exists to avoid.
         rt.wake.clear()
-        assert (await notify.listen_once(rt, frozenset(), sessions)).again
+        assert (
+            await notify.listen_once(rt, frozenset(), notify.session_ear(sessions))
+        ).again
         assert not rt.wake.is_set()
     finally:
         await nowhere.dispose()
