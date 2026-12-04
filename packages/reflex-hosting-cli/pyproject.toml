@@ -31,7 +31,7 @@ dependencies = [
     # The SDK is pre-1.0, so every release may break its API: cap at the patch
     # and raise the cap when adopting a new one. The floor stays at the oldest
     # release the CLI works with. The cap also admits the following dev builds.
-    "reflex-build-sdk[httpx2] >=0.1.1,<0.1.5.post,!=0.1.5",
+    "reflex-build-sdk[httpx2] >=0.1.1,<0.1.6.post,!=0.1.6",
     "rich >=13,<16",
 ]
 
