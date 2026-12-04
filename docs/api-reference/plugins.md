@@ -150,6 +150,50 @@ config = rx.Config(
 )
 ```
 
+### UploadPlugin
+
+The `UploadPlugin` serves the upload endpoint, `/_upload`. The endpoint receives the files that `rx.upload_files` sends, and serves the files saved in `rx.get_upload_dir()`.
+
+| Config | `/_upload` | `rx.upload`, `rx.get_upload_url` |
+| --- | --- | --- |
+| Neither `plugins` nor `disable_plugins` (default) | Served when the app uses uploads | Work |
+| `plugins=[rx.plugins.UploadPlugin()]` | Always served | Work |
+| `disable_plugins=[rx.plugins.UploadPlugin]` | Never served, even when `plugins` also lists it | Raise a `ConfigError` |
+
+By default, the app uses uploads if it creates an `rx.upload` or calls `rx.get_upload_dir` or `rx.get_upload_url` when it is built. A call from an event handler does not count.
+
+Add the plugin to `plugins` when the app sends `rx.upload_files` from a component of its own and does none of these. Otherwise each upload fails: in development with the message `The server rejected the upload (404): Not Found`, and in production with `The server rejected the upload.`:
+
+```python
+import reflex as rx
+
+config = rx.Config(
+    app_name="my_app",
+    plugins=[
+        rx.plugins.UploadPlugin(),
+    ],
+)
+```
+
+Add the plugin to `disable_plugins` when the app stores files elsewhere and must not accept files through the backend:
+
+```python
+import reflex as rx
+
+config = rx.Config(
+    app_name="my_app",
+    disable_plugins=[rx.plugins.UploadPlugin],
+)
+```
+
+With the plugin disabled:
+
+- `rx.upload` and `rx.get_upload_url` raise a `ConfigError` where the app calls them. For `rx.upload`, the message is: `rx.upload needs the upload endpoint, /_upload, but UploadPlugin is in disable_plugins. Remove the rx.upload call, or remove UploadPlugin from disable_plugins.`
+- `rx.upload_files` on a component of your own does not raise. Each upload fails with the 404 rejection: `The server rejected the upload (404): Not Found` in development, `The server rejected the upload.` in production.
+- `rx.get_upload_dir()` still returns the directory.
+
+After you remove uploads from an app, run `reflex run`, `reflex compile` or `reflex export` once to update the setting. The backend stops serving `/_upload` on its next start; a backend already running keeps it until restarted. `reflex export --backend-only` does not compile, so it keeps the previous setting.
+
 ## Plugin Management
 
 ### Default Plugins
@@ -210,7 +254,24 @@ class Plugin:
     def pre_compile(self, **context) -> None:
         """Called before compilation to perform custom tasks."""
         pass
+
+    def post_frontend_compile(self, **context) -> None:
+        """Called once a compile has built the whole frontend, except a dry run."""
+        pass
+
+    def post_compile(self, **context) -> None:
+        """Called on every backend start, after the app is compiled."""
+        pass
 ```
+
+`post_frontend_compile` and `post_compile` run at different times:
+
+| Hook | Runs |
+| --- | --- |
+| `post_frontend_compile(app=...)` | Once a compile has written the whole frontend: every page, the app wraps and the initial state. It does not run on a dry run (`reflex compile --dry`), or on a backend start that skips the frontend compile. |
+| `post_compile(app=...)` | On every backend start. |
+
+A production backend start skips the frontend compile, and may evaluate only the pages that use state. To keep something that only the full compile can see, save it in `post_frontend_compile` and read it in `post_compile`.
 
 ### Creating Custom Plugins
 
