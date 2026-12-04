@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import click
 import pytest
+from babel.messages.catalog import Catalog
 from babel.messages.pofile import read_po, write_po
 from reflex_base.config import get_config
 from reflex_base.utils import log
@@ -147,11 +148,10 @@ def test_merge_preserves_existing_translation(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    ("locale", "plural_forms"),
-    [("pt-BR", "nplurals=2; plural=(n > 1);"), ("zh-Hant", "nplurals=1; plural=0;")],
+    ("locale", "babel_locale"), [("pt-BR", "pt_BR"), ("zh-Hant", "zh_Hant")]
 )
 def test_merge_into_locale_accepts_region_and_script_tags(
-    tmp_path: Path, locale: str, plural_forms: str
+    tmp_path: Path, locale: str, babel_locale: str
 ):
     # Configured tags are hyphenated; Babel only parses its underscore form,
     # both for a new catalog and for reading an existing one back.
@@ -162,7 +162,11 @@ def test_merge_into_locale_accepts_region_and_script_tags(
     stats = merge_into_locale(template, po_path, locale)
 
     assert stats.missing == 1
-    assert plural_forms in po_path.read_text(encoding="utf-8")
+    # The locale's own plural rule, not the generic English one.
+    plural_forms = Catalog(locale=babel_locale).plural_forms
+    assert plural_forms != Catalog(locale="en").plural_forms
+    with po_path.open("rb") as f:
+        assert read_po(f).plural_forms == plural_forms
 
 
 def test_merge_into_locale_accepts_a_tag_babel_cannot_parse(tmp_path: Path):
@@ -798,8 +802,6 @@ def test_extraction_keeps_a_catalogs_header(tmp_path: Path):
 
 def test_catalog_write_ignores_only_the_header_creation_date(tmp_path: Path):
     """A message line reading like the date header is a change of its own."""
-    from babel.messages.catalog import Catalog
-
     po_path = tmp_path / "de.po"
     for build in (1, 2):
         catalog = Catalog(locale="de")
