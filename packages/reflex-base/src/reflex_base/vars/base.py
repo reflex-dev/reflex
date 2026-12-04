@@ -50,6 +50,7 @@ from reflex_base.constants.colors import Color
 from reflex_base.constants.compiler import Hooks
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.environment import _on_env_var_set, environment
+from reflex_base.state.proxy import MutableProxy, _check_writable
 from reflex_base.utils import console, exceptions, imports, serializers, types
 from reflex_base.utils.compat import MISSING_TYPE, annotations_from_namespace
 from reflex_base.utils.decorator import once
@@ -90,6 +91,8 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from reflex.state import BaseState
     from reflex_base.components.component import BaseComponent
+    from reflex_base.event import EventSpec
+    from reflex_base.state.node import StateNode
     from reflex_base.vars.function import FunctionArgs
 
     from .color import LiteralColorVar
@@ -894,6 +897,45 @@ class Var(Generic[VAR_TYPE], metaclass=MetaclassVar):
             A deepcopy of the var.
         """
         return self
+
+    def dispatch_value(self, value: Any) -> EventSpec:
+        """Show a value for this state var on the frontend right away.
+
+        A value whose type does not match the var's is logged as an error, as a
+        backend write of it would be.
+
+        Args:
+            value: The value to show, or a var (checked by its type).
+
+        Returns:
+            An event setting the value on the frontend only.
+
+        Raises:
+            TypeError: If the var is not a state var sent to the client.
+        """
+        from reflex_base.event import _dispatch_value
+
+        var_data = self._get_all_var_data()
+        if (
+            var_data is None
+            or not var_data.field_name
+            or self._js_expr
+            != f"{format_state_name(var_data.state)}.{var_data.field_name}{FIELD_MARKER}"
+        ):
+            msg = (
+                f"`dispatch_value` needs a state var sent to the client, not {self!s}."
+            )
+            raise TypeError(msg)
+        if not _isinstance(value, self._var_type, nested=1, treat_var_as_type=True):
+            value_type = value._var_type if isinstance(value, Var) else type(value)
+            logger.error(
+                f"Expected the value dispatched to state var '{var_data.field_name}'"
+                f" to have type '{self._var_type}', but got '{value!s}' of type"
+                f" '{value_type}'."
+            )
+        return _dispatch_value(
+            var_data.state, {var_data.field_name + FIELD_MARKER: value}
+        )
 
     def equals(self, other: Var) -> builtins.bool:
         """Check if two vars are equal.
@@ -1780,6 +1822,21 @@ class ToOperation:
     def __post_init__(self):
         """Post initialization."""
         object.__delattr__(self, "_js_expr")
+
+    def dispatch_value(self, value: Any) -> EventSpec:
+        """Show a value for the var converted on the frontend right away.
+
+        Class access to a state var or a computed var returns a converted var,
+        so this is how the original var's checks apply: a converted computed
+        var keeps its expression and var data, which would pass for a state var.
+
+        Args:
+            value: The value to show.
+
+        Returns:
+            An event setting the value on the frontend only.
+        """
+        return self._original.dispatch_value(value)
 
     def _hash_key(self) -> tuple[Any, ...]:
         """Return the canonical identity of this var.
@@ -2805,6 +2862,22 @@ class ComputedVar(Var[RETURN_TYPE]):
         return deps
 
     @override
+    def dispatch_value(self, value: Any) -> NoReturn:
+        """Refuse to show a value for a computed var on the frontend.
+
+        Only the backend computes the var: a dispatched value would stay until a
+        var it depends on changes, and nothing else could replace it.
+
+        Args:
+            value: The value to show.
+
+        Raises:
+            TypeError: Always.
+        """
+        msg = f"`dispatch_value` cannot show a value for the computed var {self!s}: only the backend computes it."
+        raise TypeError(msg)
+
+    @override
     def _replace(
         self,
         merge_var_data: VarData | None = None,
@@ -2875,7 +2948,7 @@ class ComputedVar(Var[RETURN_TYPE]):
         return f"__last_delta_{self._js_expr}"
 
     def _pending_delta_record(
-        self, instance: BaseState, value: Any, token: str
+        self, instance: StateNode, value: Any, token: str
     ) -> tuple[str, tuple[str, Any] | None] | None:
         """Decide whether the value an uncached var contributes has to be sent.
 
@@ -2914,7 +2987,7 @@ class ComputedVar(Var[RETURN_TYPE]):
             return None
         return attr, recorded
 
-    def needs_update(self, instance: BaseState) -> bool:
+    def needs_update(self, instance: StateNode) -> bool:
         """Check if the computed var needs to be updated.
 
         Args:
@@ -3159,7 +3232,7 @@ class ComputedVar(Var[RETURN_TYPE]):
             )
             return d
 
-    def mark_dirty(self, instance: BaseState) -> None:
+    def mark_dirty(self, instance: StateNode) -> None:
         """Mark this ComputedVar as dirty.
 
         Args:
@@ -4268,11 +4341,6 @@ class Field(Generic[FIELD_TYPE]):
         default: FIELD_TYPE | MISSING_TYPE | None
         default_factory: Callable[[], FIELD_TYPE | None] | None
 
-    # The MutableProxy type, installed by reflex.istate.proxy: mutable values
-    # are wrapped in it when read, so in-place changes mark the field dirty.
-    # Until then no value is a proxy: isinstance against () is always false.
-    _proxy: ClassVar[Any] = ()
-
     # The class and attribute the field is bound to, set by __set_name__.
     _owner: type | None = None
     _name: str = ""
@@ -4607,7 +4675,9 @@ class Field(Generic[FIELD_TYPE]):
             if type(instance) is self._owner
             else _owner_state(instance, self._owner)  # pyright: ignore[reportArgumentType]
         )
-        if isinstance(value, self._proxy):
+        if self._tracked:
+            _check_writable(state)
+        if isinstance(value, MutableProxy):
             value = value.__wrapped__  # pyright: ignore[reportAttributeAccessIssue]
         if (
             # Only values sent to the client are type checked.
@@ -4762,7 +4832,7 @@ class Field(Generic[FIELD_TYPE]):
             and self.is_var
             and is_mutable_type(value_type)
         ):
-            return self._proxy(wrapped=value, state=state, field_name=self._name)
+            return MutableProxy(wrapped=value, state=state, field_name=self._name)
         return value
 
 
@@ -5028,11 +5098,7 @@ def _validate_state_declaration(
                 f"{base.__name__}; use different names instead."
             )
             raise StateValueError(msg)
-        if (
-            not issubclass(base, root)
-            and base is not EvenMoreBasicBaseState
-            and base is not object
-        ):
+        if not issubclass(base, root) and base not in root.__mro__:
             _validate_inherited_members(root, base, seen)
         seen.update(vars(base))
 

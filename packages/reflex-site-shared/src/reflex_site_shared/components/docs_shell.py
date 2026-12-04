@@ -254,6 +254,7 @@ def docs_sidebar_section(
     href: str,
     *children: rx.Component,
     connected_line: bool = True,
+    active: rx.Var[bool] | bool = False,
 ) -> rx.Component:
     """Render a titled documentation sidebar section.
 
@@ -262,6 +263,8 @@ def docs_sidebar_section(
         href: Section landing route.
         *children: Sidebar leaves or nested groups.
         connected_line: Whether to draw the shared vertical guide.
+        active: Whether the landing route is the selected page, for a section
+            whose landing route has no leaf of its own.
 
     Returns:
         Official documentation sidebar section.
@@ -274,7 +277,8 @@ def docs_sidebar_section(
             ),
             underline="none",
             href=href,
-            class_name="mb-2 ml-[2.5rem] flex h-8 items-center justify-start",
+            aria_current=rx.cond(active, "page", "false"),
+            class_name="relative mb-2 flex h-8 w-full items-center justify-start rounded-lg pl-[2.5rem] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&[aria-current=page]]:bg-accent [&[aria-current=page]]:pl-[3.5rem] [&[aria-current=page]]:before:absolute [&[aria-current=page]]:before:-bottom-1 [&[aria-current=page]]:before:-top-1 [&[aria-current=page]]:before:left-[2.5rem] [&[aria-current=page]]:before:w-px [&[aria-current=page]]:before:bg-primary-hover [&[aria-current=page]_h2]:text-foreground",
         ),
         rx.el.ul(
             *(
