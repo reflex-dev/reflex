@@ -39,7 +39,7 @@ from reflex_base.event import Event, EventHandler, EventSpec
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor
 from reflex_base.registry import RegistrationContext
-from reflex_base.state.delta import Delta, _suppress_delta_recording
+from reflex_base.state.delta import Delta, _resolve_delta, _suppress_delta_recording
 from reflex_base.state.proxy import MutableProxy
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils import format, types
@@ -1346,6 +1346,315 @@ def test_interdependent_state_initial_dict() -> None:
     }
 
 
+class InitialValueDependencyState(BaseState):
+    """A state whose computed vars read computed vars that have an initial value."""
+
+    getter_calls: ClassVar[list[str]] = []
+
+    @rx.var(initial_value=10)
+    def cached_source(self) -> int:
+        """A cached computed var with an initial value.
+
+        Returns:
+            The runtime value.
+        """
+        self.getter_calls.append("cached_source")
+        return 1
+
+    @rx.var(initial_value=20, cache=False)
+    def uncached_source(self) -> int:
+        """An uncached computed var with an initial value.
+
+        Returns:
+            The runtime value.
+        """
+        self.getter_calls.append("uncached_source")
+        return 2
+
+    @rx.var
+    def no_initial_source(self) -> int:
+        """A computed var without an initial value, reading one that has it.
+
+        Returns:
+            The cached source plus 100.
+        """
+        self.getter_calls.append("no_initial_source")
+        return self.cached_source + 100
+
+    @rx.var(cache=False)
+    def uncached_no_initial_source(self) -> int:
+        """An uncached computed var without an initial value, reading one that has it.
+
+        Returns:
+            The uncached source plus 1000.
+        """
+        self.getter_calls.append("uncached_no_initial_source")
+        return self.uncached_source + 1000
+
+    @rx.var
+    def total(self) -> int:
+        """Depends on every source.
+
+        Returns:
+            The sum of the sources.
+        """
+        return (
+            self.cached_source
+            + self.uncached_source
+            + self.no_initial_source
+            + self.uncached_no_initial_source
+        )
+
+
+class InitialValueDependencyChildState(InitialValueDependencyState):
+    """A substate reading its parent's computed vars that have an initial value."""
+
+    @rx.var
+    def child_total(self) -> int:
+        """Depends on the inherited sources.
+
+        Returns:
+            The sum of the inherited sources.
+        """
+        return (
+            self.cached_source
+            + self.uncached_source
+            + self.no_initial_source
+            + self.uncached_no_initial_source
+        )
+
+
+def test_initial_dict_uses_initial_value_of_computed_var_dependencies() -> None:
+    """A computed var read by another one yields its initial value in the initial dict.
+
+    The getter of a computed var with an initial value does not run while the
+    initial dict is built, and one without an initial value, cached or not, runs
+    once per build, even when a substate reads it too.
+    Nothing computed from initial values is cached on the state: a regular read
+    afterwards runs the getters.
+    """
+    InitialValueDependencyState.getter_calls.clear()
+    s = InitialValueDependencyState()
+    child = s.substates[InitialValueDependencyChildState.get_name()]
+    assert isinstance(child, InitialValueDependencyChildState)
+    d = s.dict(initial=True)
+    parent_vars = d[InitialValueDependencyState.get_full_name()]
+    for router_var in constants.ROUTER_VARS:
+        parent_vars.pop(router_var + FIELD_MARKER)
+    assert d == {
+        InitialValueDependencyState.get_full_name(): {
+            "cached_source" + FIELD_MARKER: 10,
+            "uncached_source" + FIELD_MARKER: 20,
+            "no_initial_source" + FIELD_MARKER: 110,
+            "uncached_no_initial_source" + FIELD_MARKER: 1020,
+            "total" + FIELD_MARKER: 1160,
+        },
+        InitialValueDependencyChildState.get_full_name(): {
+            "child_total" + FIELD_MARKER: 1160,
+        },
+    }
+    assert InitialValueDependencyState.getter_calls == [
+        "no_initial_source",
+        "uncached_no_initial_source",
+    ]
+    InitialValueDependencyState.getter_calls.clear()
+
+    assert s.total == 1106
+    assert child.child_total == 1106
+    assert InitialValueDependencyState.getter_calls == [
+        "cached_source",
+        "uncached_source",
+        "no_initial_source",
+        "uncached_no_initial_source",
+        "uncached_source",
+        "uncached_source",
+        "uncached_no_initial_source",
+        "uncached_source",
+    ]
+    d = s.dict()
+    parent_vars = d[InitialValueDependencyState.get_full_name()]
+    for router_var in constants.ROUTER_VARS:
+        parent_vars.pop(router_var + FIELD_MARKER)
+    assert d == {
+        InitialValueDependencyState.get_full_name(): {
+            "cached_source" + FIELD_MARKER: 1,
+            "uncached_source" + FIELD_MARKER: 2,
+            "no_initial_source" + FIELD_MARKER: 101,
+            "uncached_no_initial_source" + FIELD_MARKER: 1002,
+            "total" + FIELD_MARKER: 1106,
+        },
+        InitialValueDependencyChildState.get_full_name(): {
+            "child_total" + FIELD_MARKER: 1106,
+        },
+    }
+
+
+class AsyncInitialValueDependencyState(BaseState):
+    """A state whose async computed vars read computed vars that have an initial value."""
+
+    getter_calls: ClassVar[list[str]] = []
+
+    @rx.var(initial_value=10)
+    async def async_source(self) -> int:
+        """An async computed var with an initial value.
+
+        Returns:
+            The runtime value.
+        """
+        self.getter_calls.append("async_source")
+        return 1
+
+    @rx.var(initial_value=20)
+    def sync_source(self) -> int:
+        """A computed var with an initial value.
+
+        Returns:
+            The runtime value.
+        """
+        self.getter_calls.append("sync_source")
+        return 2
+
+    @rx.var
+    async def async_no_initial(self) -> int:
+        """An async computed var without an initial value, reading both sources.
+
+        Returns:
+            The sum of the sources plus 100.
+        """
+        self.getter_calls.append("async_no_initial")
+        return await self.async_source + self.sync_source + 100
+
+    @rx.var
+    async def async_total(self) -> int:
+        """Reads the async computed vars.
+
+        Returns:
+            The sum of the async computed vars.
+        """
+        self.getter_calls.append("async_total")
+        return await self.async_no_initial + await self.async_source
+
+
+async def test_initial_dict_async_computed_vars_use_initial_value_of_dependencies() -> (
+    None
+):
+    """Async computed vars read initial values in the initial dict as sync ones do.
+
+    Each getter without an initial value runs once per build, even though the
+    dict and another getter both await it, and nothing it computes is cached.
+    """
+    AsyncInitialValueDependencyState.getter_calls.clear()
+    s = AsyncInitialValueDependencyState()
+    d = await _resolve_delta(s.dict(initial=True))
+    state_vars = d[AsyncInitialValueDependencyState.get_full_name()]
+    for router_var in constants.ROUTER_VARS:
+        state_vars.pop(router_var + FIELD_MARKER)
+    assert d == {
+        AsyncInitialValueDependencyState.get_full_name(): {
+            "async_source" + FIELD_MARKER: 10,
+            "sync_source" + FIELD_MARKER: 20,
+            "async_no_initial" + FIELD_MARKER: 130,
+            "async_total" + FIELD_MARKER: 140,
+        },
+    }
+    assert sorted(AsyncInitialValueDependencyState.getter_calls) == [
+        "async_no_initial",
+        "async_total",
+    ]
+    AsyncInitialValueDependencyState.getter_calls.clear()
+
+    assert await s.async_total == 104
+    assert AsyncInitialValueDependencyState.getter_calls == [
+        "async_total",
+        "async_no_initial",
+        "async_source",
+        "sync_source",
+    ]
+
+
+class MutableInitialValueState(BaseState):
+    """A state whose computed var mutates the initial values it reads."""
+
+    @rx.var(initial_value=[])
+    def cached_items(self) -> list[int]:
+        """A cached computed var with a mutable initial value.
+
+        Returns:
+            The runtime value.
+        """
+        return [1]
+
+    @rx.var(initial_value=[], cache=False)
+    def uncached_items(self) -> list[int]:
+        """An uncached computed var with a mutable initial value.
+
+        Returns:
+            The runtime value.
+        """
+        return [2]
+
+    @rx.var
+    def appended(self) -> list[int]:
+        """Append to the values it reads, as is safe at runtime for fresh values.
+
+        Returns:
+            Both sources, each with an item appended, the cached one read again.
+        """
+        self.cached_items.append(3)
+        more = self.uncached_items
+        more.append(4)
+        return self.cached_items + more
+
+
+def test_initial_dict_does_not_share_mutable_initial_values() -> None:
+    """A getter that mutates an initial value it reads does not change the default.
+
+    Within one build, every read of a cached var yields the same copy, as reads of
+    its cached value do at runtime.
+    """
+    for _ in range(2):
+        d = MutableInitialValueState().dict(initial=True)
+        state_vars = d[MutableInitialValueState.get_full_name()]
+        for router_var in constants.ROUTER_VARS:
+            state_vars.pop(router_var + FIELD_MARKER)
+        assert d == {
+            MutableInitialValueState.get_full_name(): {
+                "cached_items" + FIELD_MARKER: [],
+                "uncached_items" + FIELD_MARKER: [],
+                "appended" + FIELD_MARKER: [3, 4],
+            },
+        }
+
+
+class PlaceholderInitialValueState(BaseState):
+    """A state whose computed var cannot handle the initial value it reads."""
+
+    @rx.var(initial_value=None)
+    def name(self) -> str:
+        """A computed var whose initial value does not match its type.
+
+        Returns:
+            The runtime value.
+        """
+        return "bob"
+
+    @rx.var
+    def shout(self) -> str:
+        """Upper-case the name.
+
+        Returns:
+            The name in upper case.
+        """
+        return self.name.upper()
+
+
+def test_initial_dict_raises_when_a_getter_cannot_handle_an_initial_value() -> None:
+    """The initial dict is built from the initial value, not the getter's value."""
+    with pytest.raises(AttributeError) as err:
+        PlaceholderInitialValueState().dict(initial=True)
+    assert str(err.value) == "'NoneType' object has no attribute 'upper'"
+
+
 def test_not_dirty_computed_var_from_var(
     interdependent_state: InterdependentState,
 ) -> None:
@@ -2403,7 +2712,7 @@ async def test_state_with_invalid_yield(
     token: str,
     mock_base_state_event_processor: BaseStateEventProcessor,
 ):
-    """Test that an error is thrown when a state yields an invalid value.
+    """A yielded value is a result, but events mixed with other values still raise.
 
     Args:
         token: A token.
@@ -2411,15 +2720,23 @@ async def test_state_with_invalid_yield(
     """
 
     class StateWithInvalidYield(BaseState):
-        """A state that yields an invalid value."""
+        """A state that yields a result and an invalid value."""
+
+        def result_handler(self):
+            """Yield a plain value, which is a result.
+
+            Yields:
+                a result value.
+            """
+            yield 1
 
         def invalid_handler(self):
             """Invalid handler.
 
             Yields:
-                an invalid value.
+                an event mixed with a plain value.
             """
-            yield 1
+            yield [StateWithInvalidYield.result_handler, 1]
 
     captured_exceptions: list[Exception] = []
 
@@ -2428,17 +2745,24 @@ async def test_state_with_invalid_yield(
 
     mock_base_state_event_processor.backend_exception_handler = capture_exception
 
-    event = Event(
-        name=f"{StateWithInvalidYield.get_full_name()}.invalid_handler",
-        payload={},
-    )
     async with mock_base_state_event_processor as processor:
-        await processor.enqueue(token, event)
+        for name in ("result_handler", "invalid_handler"):
+            future = await processor.enqueue(
+                token,
+                Event(name=f"{StateWithInvalidYield.get_full_name()}.{name}"),
+            )
+            with contextlib.suppress(TypeError):
+                await future
 
     assert len(captured_exceptions) == 1
     assert isinstance(captured_exceptions[0], TypeError)
-    assert "must only return/yield: None, Events or other EventHandlers" in str(
-        captured_exceptions[0]
+    assert str(captured_exceptions[0]) == (
+        "Your handler test_state_with_invalid_yield.<locals>.StateWithInvalidYield"
+        ".invalid_handler must only return/yield: None, Events or other "
+        "EventHandlers referenced by their class (i.e. using `type(self)` or other "
+        "class references), or a result value; not events mixed with other values, "
+        "nor coroutines it did not await. Returned events of types "
+        "<class 'reflex_base.event.EventHandler'>, <class 'int'>."
     )
 
 
@@ -8482,3 +8806,20 @@ async def test_shared_storage_name_conflicting_writes_pick_by_name(
     (await root.get_state(AWriter)).value = "a"
     await root._get_resolved_delta()
     assert (await root.get_state(MSibling)).value == "a"
+
+
+def test_state_update_serializes_results_only_when_present():
+    """Result records ride a state update and are left off when there are none."""
+    assert json.loads(json_dumps(StateUpdate(delta={"s": {"x": 1}}))) == {
+        "delta": {"s": {"x": 1}}
+    }
+    records = [{"id": "a:1", "value": 42}, {"id": "a:1", "done": True}]
+    assert json.loads(json_dumps(StateUpdate(results=records))) == {"results": records}
+
+
+def test_state_update_serializes_every_field():
+    """The serializer names each field, so a field added to StateUpdate must be added there too."""
+    fields: dict[str, Any] = {
+        field.name: {field.name: 1} for field in dataclasses.fields(StateUpdate)
+    }
+    assert json.loads(json_dumps(StateUpdate(**fields))) == fields
