@@ -18,6 +18,8 @@ from opentelemetry.trace import SpanKind, StatusCode
 from reflex_workflow import otel, step
 from reflex_workflow.model import Call
 
+from tests.units.conftest import metric_points
+
 
 @pytest.fixture
 def exporter() -> Generator[InMemorySpanExporter, None, None]:
@@ -52,29 +54,6 @@ def metric_reader() -> Generator[InMemoryMetricReader, None, None]:
         yield reader
     finally:
         otel.disable()
-
-
-def metric_points(reader: InMemoryMetricReader, name: str) -> list:
-    """Collect the data points recorded for one metric.
-
-    Args:
-        reader: The in-memory reader to collect from.
-        name: The metric name.
-
-    Returns:
-        The data points.
-    """
-    data = reader.get_metrics_data()
-    if data is None:
-        return []
-    return [
-        point
-        for rm in data.resource_metrics
-        for sm in rm.scope_metrics
-        for metric in sm.metrics
-        if metric.name == name
-        for point in metric.data.data_points
-    ]
 
 
 @pytest.fixture

@@ -10,7 +10,6 @@ import collections
 import datetime
 import os
 from collections.abc import AsyncIterator
-from typing import Any
 
 import pytest
 import pytest_asyncio
@@ -32,6 +31,8 @@ from reflex_workflow import Limit, Workflow, step  # noqa: E402
 from reflex_workflow.engine import claim as claim_module  # noqa: E402
 from reflex_workflow.engine.claim import claim  # noqa: E402
 from reflex_workflow.engine.runtime import Runtime  # noqa: E402
+
+from tests.units.conftest import metric_points  # noqa: E402
 
 ROWS = 200
 
@@ -303,8 +304,8 @@ async def test_a_claim_records_its_delay(runtime):
     from opentelemetry.sdk.metrics.export import InMemoryMetricReader
     from reflex_workflow import otel
 
-    now = datetime.datetime.now(datetime.UTC)
     async with runtime.session_factory() as session, session.begin():
+        now = (await session.execute(select(func.now()))).scalar_one()
         await session.execute(
             insert(Late),
             [
@@ -323,17 +324,7 @@ async def test_a_claim_records_its_delay(runtime):
         claimed = await claim(runtime, Late, 2)
     finally:
         otel.disable()
-    data = reader.get_metrics_data()
-    assert data is not None
-    points: list[Any] = [
-        point
-        for rm in data.resource_metrics
-        for sm in rm.scope_metrics
-        for metric in sm.metrics
-        if metric.name == otel.METRIC_CLAIM_DELAY
-        for point in metric.data.data_points
-    ]
-    [point] = points
+    [point] = metric_points(reader, otel.METRIC_CLAIM_DELAY)
     assert point.attributes == {otel.ATTR_TABLE: Late.__tablename__}
     assert point.count == 2
     assert point.sum == pytest.approx(

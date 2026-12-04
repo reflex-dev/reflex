@@ -16,7 +16,6 @@ import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
-from typing import Any
 
 import pytest
 import pytest_asyncio
@@ -78,6 +77,8 @@ from reflex_workflow.engine import (  # noqa: E402
     runtime,
 )
 from reflex_workflow.model import REGISTRY, as_call  # noqa: E402
+
+from tests.units.conftest import metric_points  # noqa: E402
 
 from .psycopg_database import PsycopgDatabase  # noqa: E402
 
@@ -5222,19 +5223,9 @@ async def test_claims_are_counted_by_what_became_of_them(session_factory):
     finally:
         otel.disable()
 
-    data = reader.get_metrics_data()
-    assert data is not None
-    points: list[Any] = [
-        point
-        for rm in data.resource_metrics
-        for sm in rm.scope_metrics
-        for metric in sm.metrics
-        if metric.name == otel.METRIC_CLAIMS
-        for point in metric.data.data_points
-    ]
     counts = {
         point.attributes[otel.ATTR_RESULT]: point.value
-        for point in points
+        for point in metric_points(reader, otel.METRIC_CLAIMS)
         if point.attributes[otel.ATTR_TABLE] == Claimant.__tablename__
     }
     assert counts == {"executed": 1, "stale": 1, "missing": 1}

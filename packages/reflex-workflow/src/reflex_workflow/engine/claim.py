@@ -60,15 +60,14 @@ class Claimed(NamedTuple):
 
         Args:
             row: The primary key values, then the version, the lease, the
-                row's ``wake_at`` and the claim's ``now()``.
+                row's ``wake_at`` and the time the claim ran at.
 
         Returns:
             The claim.
         """
-        *pk, version, until, wake_at, now = row
-        return cls(
-            list(pk), version, until, now - wake_at if wake_at is not None else None
-        )
+        *pk, version, until, wake_at, claimed_at = row
+        late = claimed_at - wake_at if wake_at is not None else None
+        return cls(list(pk), version, until, late)
 
 
 def claimable(
@@ -199,8 +198,10 @@ def taking(cls: type[Workflow], lease_for: datetime.timedelta) -> dict[str, Any]
         "next_step": case((held, cls.waiting_for), else_=cls.next_step),
         "next_args": case((held, taken), else_=cls.next_args),
         # Due now, so a worker that dies mid-step leaves the row to be claimed
-        # again once its lease is up, rather than at the wait's deadline.
-        "wake_at": case((held, func.now()), else_=cls.wake_at),
+        # again once its lease is up, rather than at the wait's deadline. The
+        # statement's clock rather than the transaction's, which is the one a
+        # claim's delay is read on: a held event's delay is then zero.
+        "wake_at": case((held, func.statement_timestamp()), else_=cls.wake_at),
         "waiting_for": case((held, null()), else_=cls.waiting_for),
         "pending_event": case((held, null()), else_=cls.pending_event),
     }
@@ -239,7 +240,15 @@ def lease(
             *claimable(cls, steps),
         )
         .values(taking(cls, runtime.lease))
-        .returning(*pk_cols, cls.wf_version, cls.claimed_until, cls.wake_at, func.now())
+        # When the claim ran: now() is when its transaction began, which for a
+        # group claim is before it waited on the group's lock.
+        .returning(
+            *pk_cols,
+            cls.wf_version,
+            cls.claimed_until,
+            cls.wake_at,
+            func.statement_timestamp(),
+        )
         .execution_options(synchronize_session=False)
     )
 
