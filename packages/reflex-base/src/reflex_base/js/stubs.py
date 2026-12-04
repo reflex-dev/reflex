@@ -308,8 +308,9 @@ def _render_type(type_: JsonType, used: set[str], items_take_vars: bool = False)
 def _value_or_var(type_: JsonType, used: set[str]) -> str:
     """Render the type of an argument or of an item in one: a value, or a Var of it.
 
-    A string also takes an event handler, which is sent as its name, inside a
-    list or a mapping too.
+    A string also takes an event handler, which is sent as its name, and a
+    mapping of any values a bound event, which is sent as ``{name, payload}``,
+    inside a list or a mapping too.
 
     Args:
         type_: The JSON type, not ``any``.
@@ -327,6 +328,12 @@ def _value_or_var(type_: JsonType, used: set[str]) -> str:
     ):
         handler = _use("EventCallback", used)
         rendered += f" | {handler}[*{_use('tuple', used)}[{_use('Any', used)}, ...]]"
+    elif (
+        not isinstance(type_, str)
+        and type_["kind"] == "mapping"
+        and type_["value"] == "any"
+    ):
+        rendered += f" | {_use('EventSpec', used)}"
     return rendered
 
 

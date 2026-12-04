@@ -467,7 +467,7 @@ sends:
 | an enum | `Literal` of its values |
 | `T[]`, `[T, U]` | `Sequence[T]`, `Sequence[T \| U]` |
 | `Record<string, T>`, `{ [key: string]: T }` | `Mapping[str, T]` |
-| an object type or interface of your own | `Mapping[str, Any]` |
+| an object type or interface of your own | `Mapping[str, Any]`, or an event handler called with its arguments, sent as `{name, payload}`; the same for a `Record` of `any` |
 | `A \| B` | the union of their types, `Any` if either is `Any` |
 | no type, `any`, `unknown`, `object`, `bigint`, `A & B`, a type parameter | `Any` |
 | a function, a class, `Date`, `Map`, `Set`, `Promise`, `HTMLElement` and other types of the browser or an npm package | `Any` |

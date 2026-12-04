@@ -243,10 +243,11 @@ def test_render_stub_maps_types_without_json_form_to_any():
             f"pair: {container('_Sequence[{}]', '_float | _str', handler=True)}, "
             f"empty: {var('_Sequence[_Any]')}, "
             f"counts: {container('_Mapping[_str, {}]', '_float')}, "
-            f"options: {var('_Mapping[_str, _Any]')}, "
-            f"inline: {var('_Mapping[_str, _Any]')}, "
-            f"partial: {var('_Mapping[_str, _Any]')}, "
-            f"keyed: {var('_Mapping[_str, _Any]')}, "
+            # An object also takes a bound event, sent as `{name, payload}`.
+            f"options: {var('_Mapping[_str, _Any]')} | _EventSpec, "
+            f"inline: {var('_Mapping[_str, _Any]')} | _EventSpec, "
+            f"partial: {var('_Mapping[_str, _Any]')} | _EventSpec, "
+            f"keyed: {var('_Mapping[_str, _Any]')} | _EventSpec, "
             f"nested: {container('_Sequence[{}]', '_str | None', handler=True)}, /",
         )
         + handler(
