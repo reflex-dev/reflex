@@ -1,0 +1,205 @@
+{
+ "label": "dev-new",
+ "at_login": "http://localhost:3620/vault",
+ "login_ok": true,
+ "login_done_t": 41.7,
+ "url_after_login": "http://localhost:3620/vault",
+ "login_secs": 0.5,
+ "who_text": "alice",
+ "clicks_after_add": "1",
+ "who_after_reload": "alice",
+ "url_after_reload": "http://localhost:3620/vault",
+ "url_after_logout": "http://localhost:3620/vault",
+ "cookies": [
+  {
+   "name": "__Host-reflex_session_549e8f2289f1",
+   "domain": "localhost",
+   "httpOnly": true,
+   "sameSite": "None"
+  }
+ ],
+ "events": [
+  [
+   0.5,
+   "nav",
+   "http://localhost:3620/vault"
+  ],
+  [
+   0.5,
+   "resp",
+   200,
+   "GET",
+   "http://localhost:3620/styles/__reflex_global_styles.css"
+  ],
+  [
+   0.6,
+   "resp",
+   200,
+   "GET",
+   "http://localhost:3620/styles/__reflex_global_styles.css?url"
+  ],
+  [
+   40.7,
+   "nav",
+   "http://localhost:3620/vault"
+  ],
+  [
+   40.7,
+   "resp",
+   200,
+   "POST",
+   "http://localhost:8620/_reflex/session"
+  ],
+  [
+   40.7,
+   "nav",
+   "http://localhost:3620/login?redirect_to=%2Fvault"
+  ],
+  [
+   40.7,
+   "resp",
+   200,
+   "GET",
+   "http://localhost:8638/oauth2/authorize?client_id=vauth-client&redirect_uri=http%3A%2F%2Flocalhost%3A3620%2Fcallback&scope=openid+email+profile&state=VD8Hucc_Cel"
+  ],
+  [
+   40.7,
+   "nav",
+   "http://localhost:8638/oauth2/authorize?client_id=vauth-client&redirect_uri=http%3A%2F%2Flocalhost%3A3620%2Fcallback&scope=openid+email+profile&state=VD8Hucc_Cel"
+  ],
+  [
+   41.0,
+   "reqfailed",
+   "GET",
+   "https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css",
+   "net::ERR_TUNNEL_CONNECTION_FAILED"
+  ],
+  [
+   41.0,
+   "console",
+   "error",
+   "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+  ],
+  [
+   41.0,
+   "console",
+   "error",
+   "Failed to load resource: the server responded with a status of 404 (NOT FOUND)"
+  ],
+  [
+   41.1,
+   "resp",
+   302,
+   "POST",
+   "http://localhost:8638/oauth2/authorize?client_id=vauth-client&redirect_uri=http%3A%2F%2Flocalhost%3A3620%2Fcallback&scope=openid+email+profile&state=VD8Hucc_Cel"
+  ],
+  [
+   41.1,
+   "resp",
+   200,
+   "GET",
+   "http://localhost:3620/callback?code=iSlgmwzPGky6mAAZciGstjexiBI9w6r6VPC9wJfyk4QmVmEV&state=VD8Hucc_CelzXYMlFBas9PTJN74xAmQZDzL2RfjdxKXyxFlx9ZiNyH4K9ayf3tCx078S6"
+  ],
+  [
+   41.1,
+   "nav",
+   "http://localhost:3620/callback?code=iSlgmwzPGky6mAAZciGstjexiBI9w6r6VPC9wJfyk4QmVmEV&state=VD8Hucc_CelzXYMlFBas9PTJN74xAmQZDzL2RfjdxKXyxFlx9ZiNyH4K9ayf3tCx078S6"
+  ],
+  [
+   41.1,
+   "resp",
+   200,
+   "GET",
+   "http://localhost:3620/styles/__reflex_global_styles.css"
+  ],
+  [
+   41.1,
+   "resp",
+   200,
+   "GET",
+   "http://localhost:3620/@react-router/critical.css?pathname=/callback"
+  ],
+  [
+   41.6,
+   "resp",
+   200,
+   "GET",
+   "http://localhost:3620/styles/__reflex_global_styles.css?url"
+  ],
+  [
+   41.7,
+   "nav",
+   "http://localhost:3620/callback?code=iSlgmwzPGky6mAAZciGstjexiBI9w6r6VPC9wJfyk4QmVmEV&state=VD8Hucc_CelzXYMlFBas9PTJN74xAmQZDzL2RfjdxKXyxFlx9ZiNyH4K9ayf3tCx078S6"
+  ],
+  [
+   41.7,
+   "resp",
+   200,
+   "GET",
+   "http://localhost:3620/app/routes/[callback]._index.jsx?import"
+  ],
+  [
+   41.7,
+   "resp",
+   200,
+   "POST",
+   "http://localhost:8620/_reflex/cookies/sync"
+  ],
+  [
+   41.7,
+   "nav",
+   "http://localhost:3620/vault"
+  ],
+  [
+   43.3,
+   "nav",
+   "http://localhost:3620/vault"
+  ],
+  [
+   43.3,
+   "resp",
+   200,
+   "GET",
+   "http://localhost:3620/styles/__reflex_global_styles.css"
+  ],
+  [
+   43.3,
+   "resp",
+   200,
+   "GET",
+   "http://localhost:3620/styles/__reflex_global_styles.css?url"
+  ],
+  [
+   51.4,
+   "resp",
+   200,
+   "POST",
+   "http://localhost:8620/_reflex/cookies/sync"
+  ],
+  [
+   51.4,
+   "resp",
+   200,
+   "GET",
+   "http://localhost:8638/oauth2/end_session?state=vabth3c9KK8e4vH4M42HVCq6a1nfFFTykEoZz40cXPusBUVx8LHptsEmBIm3sbUg3flllKBpeHUlDzOJ9to_hw&id_token_hint=eyJ0eXAiOiJK"
+  ],
+  [
+   51.4,
+   "nav",
+   "http://localhost:8638/oauth2/end_session?state=vabth3c9KK8e4vH4M42HVCq6a1nfFFTykEoZz40cXPusBUVx8LHptsEmBIm3sbUg3flllKBpeHUlDzOJ9to_hw&id_token_hint=eyJ0eXAiOiJK"
+  ],
+  [
+   51.4,
+   "reqfailed",
+   "GET",
+   "https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css",
+   "net::ERR_TUNNEL_CONNECTION_FAILED"
+  ],
+  [
+   51.4,
+   "console",
+   "error",
+   "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+  ]
+ ]
+}

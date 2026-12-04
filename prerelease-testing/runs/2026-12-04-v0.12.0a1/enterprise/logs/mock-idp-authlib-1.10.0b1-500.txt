@@ -1,0 +1,12 @@
+53-    assert isinstance(request.redirect_uri, str)  # pyright: ignore[reportDeprecated]
+54-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+55:AttributeError: 'FlaskOAuth2Request' object has no attribute 'redirect_uri'
+56-127.0.0.1 - - [04/Dec/2026 22:40:32] "[35m[1mPOST /oauth2/authorize?client_id=vauth-client&redirect_uri=http://localhost:3620/callback&scope=openid+email+profile&state=7pYrffvYZn3wGEkxoTjGxZENwrI-1Irv6bHLyUkI-WZY0h152VwR1ks54Is0s5wpGsQzW3ZJq0yeWNKqjcMM6Q&code_challenge=ORabjuy9nO_6I8F3ibqbPv-P30FKs3FhPN1Z-FT7JLs&code_challenge_method=S256&response_type=code&response_mode=query HTTP/1.1[0m" 500 -
+57-Error on request:
+58-Traceback (most recent call last):
+--
+100-    assert isinstance(request.redirect_uri, str)  # pyright: ignore[reportDeprecated]
+101-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+102:AttributeError: 'FlaskOAuth2Request' object has no attribute 'redirect_uri'
+103-127.0.0.1 - - [04/Dec/2026 22:40:38] "GET /oauth2/authorize?client_id=vauth-client&redirect_uri=http://localhost:3620/callback&scope=openid+email+profile&state=7DyBCg50r5NPW4omZGo5XRsJ1g3Eh-NeTW5f36tFVoWYeiKzeGnju0xCZBfe3On7mw7wxjlIqYPCN5e7iRdMbA&code_challenge=8ykyGzFCq_j4tCSFoN6edvxmSe2AIUFj_epXH4BrAGI&code_challenge_method=S256&response_type=code&response_mode=query HTTP/1.1" 200 -
+104-127.0.0.1 - - [04/Dec/2026 22:40:38] "[35m[1mPOST /oauth2/authorize?client_id=vauth-client&redirect_uri=http://localhost:3620/callback&scope=openid+email+profile&state=7DyBCg50r5NPW4omZGo5XRsJ1g3Eh-NeTW5f36tFVoWYeiKzeGnju0xCZBfe3On7mw7wxjlIqYPCN5e7iRdMbA&code_challenge=8ykyGzFCq_j4tCSFoN6edvxmSe2AIUFj_epXH4BrAGI&code_challenge_method=S256&response_type=code&response_mode=query HTTP/1.1[0m" 500 -

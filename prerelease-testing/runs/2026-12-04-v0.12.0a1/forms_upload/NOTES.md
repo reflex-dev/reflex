@@ -238,3 +238,29 @@ only rx.upload lives in an app wrap; uploads then fail. 0.12's documented fix is
   input is ALSO silently dropped on both 0.11 and 0.12 (websocket closes, handler never runs, no message) — the >1 MB
   silent drop itself is pre-existing; what is new in 0.12 is that a named file input now puts the file's bytes into the
   event, so any file above ~1 MB triggers it (and smaller ones arrive as nameless `bytes` instead of a str).
+- Edge uploads (0.12 dev, `edge12/`): 0-byte file buffered (200, 0 bytes) and chunked (202); 50 files in one buffered and one
+  chunked upload: all 50 received. No traceback.
+
+## Reproducing from this directory
+Everything above ran from `$SB/apps/forms_upload/`. To rebuild that tree from the artifacts:
+```
+SB=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa   # any scratch dir; scripts hardcode this path in up.sh
+DEST=/home/user/reflex-testing/prerelease-testing/runs/2026-12-04-v0.12.0a1/forms_upload
+mkdir -p $SB/apps/forms_upload/scripts $SB/apps/forms_upload/out $SB/apps/forms_upload/files
+cp -r $DEST/apps/* $SB/apps/forms_upload/
+cp $DEST/scripts/*.py $DEST/scripts/*.sh $SB/apps/forms_upload/
+cp $DEST/scripts/td_required_idonly.py $DEST/scripts/formfield_idonly_warn.py $DEST/scripts/upload_api_disabled.py $SB/apps/forms_upload/scripts/
+cd $SB/apps/forms_upload && head -c 1000 /dev/urandom > files/a.bin && head -c 3000000 /dev/urandom > files/big3.bin && head -c 40000000 /dev/urandom > files/big40.bin && printf hello > "files/üñí cødé.txt"
+```
+Then copy an app per version with `./cpapp.sh <app> <app>_prev` and run the commands in each section.
+Results JSON in `results/`, payload diff in `formzoo_results/`, toast screenshots in `shots/`, trimmed logs in `logs/`.
+
+## Summary
+- ISSUE (medium, regression): a NAMED `<input type="file">` inside a form now submits the file's raw bytes over the event
+  websocket (0.11: the "C:\fakepath\..." string); files above ~1 MB make the submit vanish silently. Undocumented; the upload
+  docs say on_submit never includes file data. (§4)
+- ISSUE (low, pre-existing): multipart part with `filename=""` -> 500 + traceback `UploadValueError: Uploaded file is not an UploadFile.hello`. (§2)
+- ISSUE (low, pre-existing): rx.upload only inside an app wrap -> fresh backend-only start does not serve `/_upload`. (§8)
+- Everything else in the cluster behaves as the changelog/docs say, and several 0.11 gaps are fixed (stale /_upload after
+  removing uploads, silent 404/400 upload failures now toast, radix form.control children, hidden-input bar, primitive
+  dialog structure, avatar alt). CMP-01 and EVT-02 still fixed.

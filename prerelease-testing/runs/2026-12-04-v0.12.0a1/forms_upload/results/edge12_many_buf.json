@@ -1,0 +1,31 @@
+{
+ "console": [
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "debug: [vite] connecting...",
+  "debug: [vite] connected.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+ ],
+ "failed": [],
+ "upload_requests": [
+  {
+   "url": "http://localhost:8222/_upload",
+   "status": 200,
+   "has_cookie_header": true,
+   "client_token_header": true,
+   "handler": "reflex___state____state.upapp___upapp___s.handle_buffered"
+  }
+ ],
+ "dialogs": [],
+ "selected": "m1.txt,m10.txt,m11.txt,m12.txt,m13.txt,m14.txt,m15.txt,m16.txt,m17.txt,m18.txt,m19.txt,m2.txt,m20.txt,m21.txt,m22.txt,m23.txt,m24.txt,m25.txt,m26.txt,m27.txt,m28.txt,m29.txt,m3.txt,m30.txt,m31.txt,m32.txt,m33.txt,m34.txt,m35.txt,m36.txt,m37.txt,m38.txt,m39.txt,m4.txt,m40.txt,m41.txt,m42.txt,m43.txt,m44.txt,m45.txt,m46.txt,m47.txt,m48.txt,m49.txt,m5.txt,m50.txt,m6.txt,m7.txt,m8.txt,m9.txt",
+ "toasts": [],
+ "status": "buffered 'm1.txt':2:inside=True | 'm10.txt':3:inside=True | 'm11.txt':3:inside=True | 'm12.txt':3:inside=True | 'm13.txt':3:inside=True | 'm14.txt':3:inside=True | 'm15.txt':3:inside=True | 'm16.txt':3:inside=True | 'm17.txt':3:inside=True | 'm18.txt':3:inside=True | 'm19.txt':3:inside=True | 'm2.txt':2:inside=True | 'm20.txt':3:inside=True | 'm21.txt':3:inside=True | 'm22.txt':3:inside=True | 'm23.txt':3:inside=True | 'm24.txt':3:inside=True | 'm25.txt':3:inside=True | 'm26.txt':3:inside=True | 'm27.txt':3:inside=True | 'm28.txt':3:inside=True | 'm29.txt':3:inside=True | 'm3.txt':2:inside=True | 'm30.txt':3:inside=True | 'm31.txt':3:inside=True | 'm32.txt':3:inside=True | 'm33.txt':3:inside=True | 'm34.txt':3:inside=True | 'm35.txt':3:inside=True | 'm36.txt':3:inside=True | 'm37.txt':3:inside=True | 'm38.txt':3:inside=True | 'm39.txt':3:inside=True | 'm4.txt':2:inside=True | 'm40.txt':3:inside=True | 'm41.txt':3:inside=True | 'm42.txt':3:inside=True | 'm43.txt':3:inside=True | 'm44.txt':3:inside=True | 'm45.txt':3:inside=True | 'm46.txt':3:inside=True | 'm47.txt':3:inside=True | 'm48.txt':3:inside=True | 'm49.txt':3:inside=True | 'm5.txt':2:inside=True | 'm50.txt':3:inside=True | 'm6.txt':2:inside=True | 'm7.txt':2:inside=True | 'm8.txt':2:inside=True | 'm9.txt':2:inside=True",
+ "progress": "1",
+ "cookies": [
+  {
+   "name": "__Host-reflex_session_e79011b02278",
+   "domain": "localhost",
+   "httpOnly": true,
+   "sameSite": "None"
+  }
+ ]
+}

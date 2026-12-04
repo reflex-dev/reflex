@@ -1,0 +1,31 @@
+{
+ "console": [
+  "log: \ud83d\udcbf Hey developer \ud83d\udc4b. You can provide a way better UX than this when your app is loading JS modules and/or running `clientLoader` functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback for more information.",
+  "debug: [vite] connecting...",
+  "debug: [vite] connected.",
+  "info: %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+ ],
+ "failed": [],
+ "upload_requests": [
+  {
+   "url": "http://localhost:8222/_upload",
+   "status": 202,
+   "has_cookie_header": true,
+   "client_token_header": true,
+   "handler": "reflex___state____state.upapp___upapp___s.handle_chunks"
+  }
+ ],
+ "dialogs": [],
+ "selected": "m1.txt,m10.txt,m11.txt,m12.txt,m13.txt,m14.txt,m15.txt,m16.txt,m17.txt,m18.txt,m19.txt,m2.txt,m20.txt,m21.txt,m22.txt,m23.txt,m24.txt,m25.txt,m26.txt,m27.txt,m28.txt,m29.txt,m3.txt,m30.txt,m31.txt,m32.txt,m33.txt,m34.txt,m35.txt,m36.txt,m37.txt,m38.txt,m39.txt,m4.txt,m40.txt,m41.txt,m42.txt,m43.txt,m44.txt,m45.txt,m46.txt,m47.txt,m48.txt,m49.txt,m5.txt,m50.txt,m6.txt,m7.txt,m8.txt,m9.txt",
+ "toasts": [],
+ "status": "chunked 'm1.txt':2 | 'm10.txt':3 | 'm11.txt':3 | 'm12.txt':3 | 'm13.txt':3 | 'm14.txt':3 | 'm15.txt':3 | 'm16.txt':3 | 'm17.txt':3 | 'm18.txt':3 | 'm19.txt':3 | 'm2.txt':2 | 'm20.txt':3 | 'm21.txt':3 | 'm22.txt':3 | 'm23.txt':3 | 'm24.txt':3 | 'm25.txt':3 | 'm26.txt':3 | 'm27.txt':3 | 'm28.txt':3 | 'm29.txt':3 | 'm3.txt':2 | 'm30.txt':3 | 'm31.txt':3 | 'm32.txt':3 | 'm33.txt':3 | 'm34.txt':3 | 'm35.txt':3 | 'm36.txt':3 | 'm37.txt':3 | 'm38.txt':3 | 'm39.txt':3 | 'm4.txt':2 | 'm40.txt':3 | 'm41.txt':3 | 'm42.txt':3 | 'm43.txt':3 | 'm44.txt':3 | 'm45.txt':3 | 'm46.txt':3 | 'm47.txt':3 | 'm48.txt':3 | 'm49.txt':3 | 'm5.txt':2 | 'm50.txt':3 | 'm6.txt':2 | 'm7.txt':2 | 'm8.txt':2 | 'm9.txt':2",
+ "progress": "1",
+ "cookies": [
+  {
+   "name": "__Host-reflex_session_e79011b02278",
+   "domain": "localhost",
+   "httpOnly": true,
+   "sameSite": "None"
+  }
+ ]
+}

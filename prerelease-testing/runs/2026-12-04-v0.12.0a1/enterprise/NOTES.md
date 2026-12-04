@@ -87,3 +87,43 @@ that names an rxe-internal control the user cannot change). rxe `components/ag_g
 Repro: entgrid dev or prod as above, `$SB/envs/driver/bin/python -I <DEST>/drivers/drive_add.py http://localhost:3604 dev-new <app>/entgrid.db`
 -> `checkbox aria-checked after click: true`, `DB row: ('QA-dev-new-…', 42, 0)` `[FAIL]`; on prev `(…, 42, 1)` `[PASS]`.
 Compile log (0.12): `Warning: The form control with id 'owes_me' has no name, so its value is not included in the form data. Set name='owes_me' to submit it; ...`
+
+## 4. OIDC (fixture `auth/src/vauth`, dev + Redis 8629, mock IdP 8638), new vs prev
+Env: `export SB=$SB WORK=$SB/apps/enterprise/fx IDP_VENV=prev-ent; F=<repo>/prerelease-testing/fixtures/enterprise`
+`bash $F/auth/bin/infra.sh start` (Redis + IdP), `bash -c ". $F/lib.sh; fx_app auth vauth vauth_new"`,
+`bash $F/auth/bin/start_app.sh new-ent vauth_new dev <log>; bash $F/auth/bin/wait_ready.sh http://localhost:3620/ http://localhost:8620 420`,
+then `cd $WORK/auth/drivers && NO_PROXY=localhost,127.0.0.1 $SB/envs/driver/bin/python vdrv.py xtab|away http://localhost:3620 new-dev-redis 2`
+and `$SB/envs/driver/bin/python -I <DEST>/drivers/login_probe.py http://localhost:3620 dev-new`.
+- **Infra anomaly (not a reflex/rxe defect):** the shared `new-ent` venv resolved `authlib==1.10.0b1` (pre-release, from
+  `--prerelease=allow`; `prev-ent` has 1.9.11). oidc-provider-mock 0.4.8 under authlib 1.10.0b1 answers
+  `POST /oauth2/authorize` with 500 (`AttributeError: 'FlaskOAuth2Request' object has no attribute 'redirect_uri'`), so
+  the first `seq_ent_auth.sh new-ent new 12` run hung in `vdrv stale` (killed after 11 min; 8 authorize GETs, 0 token
+  exchanges). Running the IdP from `prev-ent` (`IDP_VENV=prev-ent`) fixes it. rxe itself does not import authlib.
+  Future runs: set `IDP_VENV=prev-ent` or pin `authlib<1.10` in the ent venvs.
+- login_probe (fresh context: /vault -> /login -> IdP -> /callback -> /vault): **new and prev identical** — login ok, `#who`
+  alice, protected `add` click 1, reload keeps alice, logout -> IdP `end_session`; `POST :8620/_reflex/cookies/sync` 200
+  each time (cross-origin dev with `credentials: include` carries the HttpOnly session cookie). Cookies after logout:
+  new = only `__Host-reflex_session_<hash>` (HttpOnly), prev = none; all `_oidc_generic_*_partitioned` cleared on both.
+  (The ~40 s before /login in the probe timings is the sync-Playwright `time.sleep` loop not pumping events: identical on prev.)
+- **ENT-30 re-verified fixed on 0.12**: vdrv `xtab` "tab1 logged out 2/2; accepted-after-logout 0/2", all cookie syncs 200;
+  `away` "tab1 logged out after Back 2/2" (boot events `hydrate_and_load`, `reconcile_tokens_after_sync`). Server log: 0 tracebacks.
+- Not run (time): vdrv `stale` with a working IdP, entauth explorer suite, token refresh/expiry matrix, MCP plugin
+  (anonymous + OAuth). REST event API (same bearer machinery MCP uses) was covered in section 3.
+
+## Process hygiene
+All servers stopped by process group (entgrid dev/prod, vauth new/prev, Redis 8629, IdP 8638, account stub 8639).
+`.web` of `entgrid` and `fx/auth/vauth_*` deleted at the end.
+
+## Repro recipe for E-1 / E-2 (stranger-proof)
+```
+SB=/tmp/claude-0/-home-user/6099d74f-2bb9-5fca-9739-1cf149b8ba30/scratchpad/qa; DEST=/home/user/reflex-testing/prerelease-testing/runs/2026-12-04-v0.12.0a1/enterprise
+# venvs (own): freeze of new-ent / prev-ent + AG Grid demo deps
+cd $SB && for v in new prev; do uv --no-config pip freeze --python $SB/envs/$v-ent/bin/python > $SB/freeze-$v.txt; uv --no-config venv $SB/envs/enterprise-demo-$v --python 3.12; uv --no-config pip install --python $SB/envs/enterprise-demo-$v/bin/python --only-binary :all: -r $SB/freeze-$v.txt faker==36.2.2 pandas aiosqlite greenlet; done
+mkdir -p $SB/repro && cp -r $DEST/entgrid $SB/repro/ && rm -f $SB/repro/entgrid/entgrid.db
+CI=true $SB/bin/srv_start.sh $SB/envs/enterprise-demo-new $SB/repro/entgrid $SB/repro/new.log http://localhost:3604/ -- run --frontend-port 3604 --backend-port 8604   # prints PGID
+NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1 $SB/envs/driver/bin/python -I $DEST/drivers/drive_entgrid.py http://localhost:3604 dev-new   # E-1: [FAIL] /model, /ssrm; 403 bodies
+NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1 $SB/envs/driver/bin/python -I $DEST/drivers/drive_add.py http://localhost:3604 dev-new $SB/repro/entgrid/entgrid.db   # E-2: owes_me 0
+$SB/bin/srv_stop.sh <PGID>; rm -f $SB/repro/entgrid/entgrid.db   # then the same with enterprise-demo-prev -> all PASS
+```
+(the drivers write `out/` and `shots/` next to `$DEST/drivers/`.) `drivers/drive_edit.py` (inline cell edit through the
+`queueEvents(...)` value_setter, #7870 scope) was written but not run (time).
