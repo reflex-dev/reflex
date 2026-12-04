@@ -911,6 +911,29 @@ def test_client_follows_a_pages_translated_paths(
             "/a%2Fb",
             ["/a%2Fb", "/de/a%2Fb", "/a%2Fb", "/a%2Fb"],
         ),
+        # The router matches a path with a segment it cannot decode as given.
+        (
+            "en",
+            {"/news": {"de": "/über/100%"}},
+            "/de/%C3%BCber/100%",
+            [
+                "/%C3%BCber/100%",
+                "/de/%C3%BCber/100%",
+                "/%C3%BCber/100%",
+                "/de/%C3%BCber/100%",
+            ],
+        ),
+        (
+            "en",
+            {"/news": {"de": "/über/%FF"}},
+            "/de/%C3%BCber/%FF",
+            [
+                "/%C3%BCber/%FF",
+                "/de/%C3%BCber/%FF",
+                "/%C3%BCber/%FF",
+                "/de/%C3%BCber/%FF",
+            ],
+        ),
     ],
 )
 def test_client_follows_encoded_translated_paths(

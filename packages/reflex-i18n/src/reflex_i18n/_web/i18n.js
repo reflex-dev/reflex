@@ -569,19 +569,19 @@ const sitePath = (path) => "/" + path.replace(/^\/+|\/+$/g, "");
 // The key a path is looked up by, matching it as React Router does: decoded
 // and case-insensitively, while useLocation gives the path as the browser
 // encodes it ("/%C3%BCber" for "/über"). An escaped slash stays escaped: it is
-// part of a segment. Mirrors _path_key in reflex_i18n.plugin.
-const pathKey = (path) =>
-  path
-    .split("/")
-    .map((segment) => {
-      try {
-        return decodeURIComponent(segment).replaceAll("/", "%2F");
-      } catch {
-        return segment;
-      }
-    })
-    .join("/")
-    .toLowerCase();
+// part of a segment. A path with any segment that does not decode is matched
+// as given. Mirrors _path_key in reflex_i18n.plugin.
+const pathKey = (path) => {
+  try {
+    return path
+      .split("/")
+      .map((segment) => decodeURIComponent(segment).replaceAll("/", "%2F"))
+      .join("/")
+      .toLowerCase();
+  } catch {
+    return path.toLowerCase();
+  }
+};
 
 // Translated page paths: each base path's paths by locale, and a path's base
 // path by locale.

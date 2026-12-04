@@ -201,13 +201,18 @@ def _translate_text(value: Any) -> Any:
     return translate(value) if isinstance(value, str) else value
 
 
+# A "%" that decodeURIComponent rejects, while unquote keeps it.
+_MALFORMED_ESCAPE = re.compile(r"%(?![0-9A-Fa-f]{2})")
+
+
 def _path_key(path: str) -> str:
     """The key a URL path is looked up by, matching it as the router does.
 
     The router matches the decoded path case-insensitively, so ``/%C3%BCber``
     and ``/Über`` are one path. An escaped slash stays escaped: it is part of
-    a segment. A segment that is not valid UTF-8 once decoded stays as given.
-    Mirrors ``pathKey`` in the client runtime.
+    a segment. A path that does not decode, with a malformed escape or one
+    that is not UTF-8, is matched as given. Mirrors ``pathKey`` in the client
+    runtime.
 
     Args:
         path: A URL path, as configured or as a browser encodes it.
@@ -215,12 +220,15 @@ def _path_key(path: str) -> str:
     Returns:
         The lookup key.
     """
-    segments = []
-    for segment in path.split("/"):
-        try:
-            segments.append(unquote(segment, errors="strict").replace("/", "%2F"))
-        except UnicodeDecodeError:
-            segments.append(segment)
+    if _MALFORMED_ESCAPE.search(path) is not None:
+        return path.lower()
+    try:
+        segments = [
+            unquote(segment, errors="strict").replace("/", "%2F")
+            for segment in path.split("/")
+        ]
+    except UnicodeDecodeError:
+        return path.lower()
     return "/".join(segments).lower()
 
 
