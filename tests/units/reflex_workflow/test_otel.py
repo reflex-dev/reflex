@@ -119,8 +119,6 @@ def test_disabled_trace_points_change_nothing():
         otel.record_transition("failed", None, _columns(), None, False, None)
     with otel.step_span("t", "s", 1, None, None, [1], None, "evt") as span:
         assert span is None
-    assert otel.stamp_event(payload, "evt") is payload
-    assert payload == {"args": [1], "kwargs": {}}
     assert trace.get_current_span().get_span_context().is_valid is False
 
 
@@ -203,19 +201,13 @@ def test_identifiers_name_the_run_when_enabled(
     assert span.attributes == {**BASE_ATTRIBUTES, **expected}
 
 
-def test_stamp_event_writes_the_key_only_with_identifiers_on(
-    exporter: InMemorySpanExporter,
-):
-    assert otel.stamp_event({"args": []}, "evt-1") == {"args": []}
-    otel.disable()
-    otel.enable(identifiers=True)
+def test_stamp_event_writes_the_key_whatever_this_process_traces():
+    assert otel.enabled is False
     assert otel.stamp_event({"args": []}, "evt-1") == {
         "args": [],
         otel.EVENT_KEY: "evt-1",
     }
     assert otel.stamp_event({"args": []}, None) == {"args": []}
-    otel.disable()
-    assert otel.stamp_event({"args": []}, "evt-1") == {"args": []}
 
 
 def test_disable_turns_identifiers_off(identifying: InMemorySpanExporter):

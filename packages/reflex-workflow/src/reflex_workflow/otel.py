@@ -199,10 +199,14 @@ def stamp_event(payload: dict[str, Any], key: str | None) -> dict[str, Any]:
         payload: The arguments about to be written to ``next_args``.
         key: The event's key, if it has one.
 
+    Written whether or not this process traces: the worker that runs the step
+    is the one whose settings decide whether its span records the key. Steps
+    are called with only the payload's args and kwargs, so it never reaches one.
+
     Returns:
-        The payload, carrying the key when identifiers are on.
+        The payload, carrying the key when there is one.
     """
-    if key is not None and enabled and _identifiers:
+    if key is not None:
         payload[EVENT_KEY] = key
     return payload
 

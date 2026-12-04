@@ -5453,6 +5453,40 @@ async def test_spans_name_their_run_parent_and_event_when_asked(session_factory)
     )
 
 
+@pytest.mark.parametrize("deliverer_traces", [False, True])
+async def test_an_untraced_deliverer_still_names_the_event_on_the_workers_span(
+    session_factory, deliverer_traces
+):
+    key = uuid.uuid4().hex
+    await RaceReview(key=key).start(RaceReview.submit())
+    pk = await arm_wait(key)
+    # The process delivering is a webhook or a script: no identifiers, maybe
+    # no tracing at all.
+    with tracing() if deliverer_traces else contextlib.nullcontext():
+        assert (
+            await RaceReview.by(RaceReview.key == key).deliver(
+                RaceReview.decide("approve"), key="evt-1"
+            )
+            == 1
+        )
+    with tracing(identifiers=True) as (exporter, _):
+        assert await step_row(RaceReview, pk) == "ok"
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes is not None
+    assert span.attributes["reflex.workflow.event.key"] == "evt-1"
+    row = await RaceReview.by(RaceReview.key == key).get()
+    assert row is not None
+    assert row.status == "decided:approve:manager"
+    assert row.recent_event_keys == ["evt-1"]
+    # A resend is still refused.
+    assert (
+        await RaceReview.by(RaceReview.key == key).deliver(
+            RaceReview.decide("approve"), key="evt-1"
+        )
+        == 0
+    )
+
+
 async def test_a_retried_event_step_keeps_naming_its_event(session_factory):
     applied, held = uuid.uuid4().hex, uuid.uuid4().hex
     await Fumbled(key=applied).start(Fumbled.submit())
