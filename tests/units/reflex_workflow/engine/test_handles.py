@@ -1,4 +1,4 @@
-"""Tests for starting a run keyed on one column.
+"""Tests for starting a run keyed on one column, and for tracing the handles.
 
 The starts run against a real Postgres: set REFLEX_TEST_POSTGRES to a
 postgresql:// URL for a database the tests may wipe.
@@ -9,11 +9,17 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 
 import pytest
 import pytest_asyncio
-from reflex_workflow import RunConflict, Workflow, connect_workflows, step
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import SpanKind, StatusCode
+from reflex_workflow import RunConflict, Workflow, connect_workflows, otel, step
 from reflex_workflow.engine import handles
 from reflex_workflow.model import as_call
 from sqlalchemy import (
@@ -27,6 +33,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from tests.units.conftest import metric_points
 
 from .psycopg_database import PsycopgDatabase
 
@@ -73,6 +81,15 @@ class Onboarding(Base, Workflow):
     @step
     async def welcome(self):
         """Do nothing; only the start is under test."""
+        return
+
+    @step
+    async def answer(self, text: str):
+        """Take a delivered event; only the delivery is under test.
+
+        Args:
+            text: The event's content.
+        """
         return
 
 
@@ -367,3 +384,175 @@ def test_a_drivers_own_unique_violation_names_its_constraint():
         True,
         "uq_handles_onboarding_seat",
     )
+
+
+@pytest.fixture
+def telemetry() -> Iterator[tuple[InMemorySpanExporter, InMemoryMetricReader]]:
+    """Enable the engine's trace points against in-memory sinks.
+
+    Yields:
+        The span exporter and the metric reader.
+    """
+    exporter = InMemorySpanExporter()
+    tracer_provider = TracerProvider()
+    tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
+    reader = InMemoryMetricReader()
+    otel.enable(
+        tracer_provider=tracer_provider,
+        meter_provider=MeterProvider(metric_readers=[reader]),
+    )
+    try:
+        yield exporter, reader
+    finally:
+        otel.disable()
+
+
+def _operation_spans(exporter: InMemorySpanExporter) -> list[ReadableSpan]:
+    """The finished spans of the handles, in the order they ended.
+
+    Args:
+        exporter: The enabled exporter.
+
+    Returns:
+        The spans named for an operation.
+    """
+    return [
+        span
+        for span in exporter.get_finished_spans()
+        if span.name.startswith("reflex.workflow.")
+    ]
+
+
+def _counted(reader: InMemoryMetricReader) -> dict[tuple[str, ...], int]:
+    """The operations counter, by operation, step and result.
+
+    Args:
+        reader: The enabled reader.
+
+    Returns:
+        Each recorded combination and how many times it was counted.
+    """
+    counted = {}
+    for point in metric_points(reader, otel.OPERATIONS_METRIC):
+        attributes = dict(point.attributes)
+        assert attributes.pop(otel.ATTR_TABLE) == Onboarding.__tablename__
+        key = (
+            attributes.pop(otel.ATTR_OPERATION),
+            attributes.pop(otel.ATTR_STEP, None),
+            attributes.pop(otel.ATTR_RESULT),
+        )
+        assert attributes == {}
+        counted[key] = point.value
+    return counted
+
+
+@needs_postgres
+@in_module_loop
+@pytest.mark.usefixtures("workflows")
+async def test_each_handle_is_a_producer_span_carrying_what_it_returned(
+    telemetry: tuple[InMemorySpanExporter, InMemoryMetricReader],
+):
+    exporter, reader = telemetry
+    table = {otel.ATTR_TABLE: Onboarding.__tablename__}
+    welcome = {**table, otel.ATTR_STEP: "welcome"}
+    answer = {**table, otel.ATTR_STEP: "answer"}
+    key = uuid.uuid4().hex
+    row = _onboarding(trigger_key=key)
+    with otel._tracer.start_as_current_span("handler") as handler:
+        assert await row.start(Onboarding.welcome, **KEYED) is True
+        assert (
+            await _onboarding(trigger_key=key).start(Onboarding.welcome, **KEYED)
+            is False
+        )
+        this, nothing = (
+            Onboarding.by(Onboarding.id == row.id),
+            Onboarding.by(Onboarding.id == -1),
+        )
+        assert await this.run(Onboarding.welcome) == 1
+        assert await nothing.run(Onboarding.welcome) == 0
+        # Held for the wait the scheduled step has yet to arm, then refused
+        # while that one is held.
+        assert await this.deliver(Onboarding.answer("yes")) == 1
+        assert await this.deliver(Onboarding.answer("no")) == 0
+        assert await this.cancel() == 1
+        assert await this.cancel() == 0
+        assert await this.deliver(Onboarding.answer("again"), restart=True) == 1
+
+    spans = _operation_spans(exporter)
+    assert [(span.name, dict(span.attributes or {})) for span in spans] == [
+        ("reflex.workflow.start", {**welcome, otel.ATTR_STARTED: True}),
+        ("reflex.workflow.start", {**welcome, otel.ATTR_STARTED: False}),
+        ("reflex.workflow.run", {**welcome, otel.ATTR_ROWS: 1}),
+        ("reflex.workflow.run", {**welcome, otel.ATTR_ROWS: 0}),
+        (
+            "reflex.workflow.deliver",
+            {**answer, otel.ATTR_RESTART: False, otel.ATTR_ROWS: 1},
+        ),
+        (
+            "reflex.workflow.deliver",
+            {**answer, otel.ATTR_RESTART: False, otel.ATTR_ROWS: 0},
+        ),
+        ("reflex.workflow.cancel", {**table, otel.ATTR_ROWS: 1}),
+        ("reflex.workflow.cancel", {**table, otel.ATTR_ROWS: 0}),
+        (
+            "reflex.workflow.deliver",
+            {**answer, otel.ATTR_RESTART: True, otel.ATTR_ROWS: 1},
+        ),
+    ]
+    assert {span.kind for span in spans} == {SpanKind.PRODUCER}
+    handler_id = handler.get_span_context().span_id
+    assert [span.parent and span.parent.span_id for span in spans] == [
+        handler_id
+    ] * len(spans)
+    assert {span.status.status_code for span in spans} == {StatusCode.UNSET}
+    assert _counted(reader) == {
+        ("start", "welcome", "started"): 1,
+        ("start", "welcome", "exists"): 1,
+        ("run", "welcome", "matched"): 1,
+        ("run", "welcome", "none"): 1,
+        ("deliver", "answer", "accepted"): 2,
+        ("deliver", "answer", "refused"): 1,
+        ("cancel", None, "matched"): 1,
+        ("cancel", None, "none"): 1,
+    }
+
+
+@needs_postgres
+@in_module_loop
+@pytest.mark.usefixtures("workflows")
+async def test_the_stored_traceparent_names_the_operation_span(
+    telemetry: tuple[InMemorySpanExporter, InMemoryMetricReader],
+):
+    exporter, _ = telemetry
+    row = _onboarding()
+    assert await row.start(Onboarding.welcome, **KEYED)
+    (start,) = _operation_spans(exporter)
+    stored = await Onboarding.by(Onboarding.id == row.id).get()
+    assert stored is not None
+    assert stored.next_args is not None
+    context = start.get_span_context()
+    assert context is not None
+    assert stored.next_args[otel.TRACE_KEY] == (
+        f"00-{context.trace_id:032x}-{context.span_id:016x}-{context.trace_flags:02x}"
+    )
+
+
+@needs_postgres
+@in_module_loop
+@pytest.mark.usefixtures("workflows")
+async def test_a_start_that_raises_is_an_error_span_and_counts_nothing(
+    telemetry: tuple[InMemorySpanExporter, InMemoryMetricReader],
+):
+    exporter, reader = telemetry
+    user = f"u-{uuid.uuid4().hex}"
+    assert await _onboarding(user_id=user).start(Onboarding.welcome, **KEYED)
+    with pytest.raises(RunConflict):
+        await _onboarding(user_id=user).start(Onboarding.welcome, **KEYED)
+    _, failed = _operation_spans(exporter)
+    assert dict(failed.attributes or {}) == {
+        otel.ATTR_TABLE: Onboarding.__tablename__,
+        otel.ATTR_STEP: "welcome",
+    }
+    assert failed.status.status_code is StatusCode.ERROR
+    assert [event.name for event in failed.events] == ["exception"]
+    assert _counted(reader) == {("start", "welcome", "started"): 1}
