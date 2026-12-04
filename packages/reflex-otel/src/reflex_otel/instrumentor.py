@@ -109,7 +109,11 @@ def _set_workflow_tracing(
     except ImportError:
         return
     if enabled:
-        workflow_otel.enable(tracer_provider=tracer_provider, identifiers=identifiers)
+        if identifiers:
+            workflow_otel.enable(tracer_provider=tracer_provider, identifiers=True)
+        else:
+            # reflex-workflow releases before identifiers don't take the keyword.
+            workflow_otel.enable(tracer_provider=tracer_provider)
     else:
         workflow_otel.disable()
 

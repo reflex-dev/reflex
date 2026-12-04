@@ -391,3 +391,21 @@ def test_workflow_identifiers_reach_the_workflow_trace_points(
     assert workflow_otel._identifiers is expected
     instrumentor.uninstrument()
     assert workflow_otel._identifiers is False
+
+
+def test_identifiers_off_works_with_a_workflow_release_without_them(
+    instrumentor: ReflexInstrumentor,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """An ``enable`` that predates identifiers is still called while they are off."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    monkeypatch.delenv("OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS", raising=False)
+    calls: list[dict] = []
+
+    def enable(*, tracer_provider=None):
+        calls.append({"tracer_provider": tracer_provider})
+
+    monkeypatch.setattr(workflow_otel, "enable", enable)
+    provider = TracerProvider()
+    instrumentor.instrument(tracer_provider=provider)
+    assert calls == [{"tracer_provider": provider}]
