@@ -140,7 +140,13 @@ class Runner:
             held = Lease(taken.until)
             task = asyncio.create_task(
                 execute(
-                    self.runtime, cls, taken.pk, taken.version, held, late=taken.late
+                    self.runtime,
+                    cls,
+                    taken.pk,
+                    taken.version,
+                    held,
+                    late=taken.late,
+                    reclaimed=taken.reclaimed,
                 )
             )
             self.inflight.add(task)

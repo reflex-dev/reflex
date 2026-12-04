@@ -693,6 +693,7 @@ async def execute(
     held: Lease | None = None,
     *,
     late: datetime.timedelta | None = None,
+    reclaimed: bool = False,
 ) -> str:
     """Run a claimed row's step and commit its result if the row hasn't moved.
 
@@ -707,6 +708,8 @@ async def execute(
             whoever holds this can give it back on the step's behalf.
         late: How long the row had been due when it was claimed, for the
             attempt's span.
+        reclaimed: Whether the claim took the row over from an expired lease,
+            for the attempt's span.
 
     Returns:
         The outcome: ok, retry, failed, stale, fenced, or missing.
@@ -764,6 +767,7 @@ async def execute(
         spec.lane if spec is not None else None,
         traceparent,
         claim_delay=late,
+        reclaimed=reclaimed,
     ):
         outcome = await run_attempt(
             runtime,

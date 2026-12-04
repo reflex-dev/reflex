@@ -32,6 +32,7 @@ ATTR_OUTCOME = "reflex.workflow.outcome"
 ATTR_ERROR_TYPE = "error.type"
 ATTR_RESULT = "reflex.workflow.result"
 ATTR_CLAIM_DELAY = "reflex.workflow.claim.delay"
+ATTR_RECLAIMED = "reflex.workflow.reclaimed"
 
 METRIC_CLAIM_DELAY = "reflex.workflow.claim.delay"
 METRIC_CLAIMS = "reflex.workflow.claims"
@@ -167,6 +168,7 @@ def step_span(
     lane: str | None,
     traceparent: object,
     claim_delay: datetime.timedelta | None = None,
+    reclaimed: bool = False,
 ) -> AbstractContextManager[trace.Span | None]:
     """Open the span for one attempt of a step.
 
@@ -183,6 +185,8 @@ def step_span(
         traceparent: The ``traceparent`` stored with the step, if any.
         claim_delay: How long the row was due before it was claimed, when the
             claim said.
+        reclaimed: Whether the claim took the row over from an expired lease,
+            so this attempt is running again after a worker that never finished.
 
     Returns:
         A context manager yielding the span (or None when tracing is off).
@@ -198,6 +202,8 @@ def step_span(
         attributes[ATTR_LANE] = lane
     if claim_delay is not None:
         attributes[ATTR_CLAIM_DELAY] = claim_delay.total_seconds()
+    if reclaimed:
+        attributes[ATTR_RECLAIMED] = True
     links = []
     if isinstance(traceparent, str):
         producer = trace.get_current_span(
@@ -280,6 +286,7 @@ __all__ = [
     "ATTR_ERROR_TYPE",
     "ATTR_LANE",
     "ATTR_OUTCOME",
+    "ATTR_RECLAIMED",
     "ATTR_RESULT",
     "ATTR_STEP",
     "ATTR_TABLE",

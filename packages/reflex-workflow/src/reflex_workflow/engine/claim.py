@@ -35,6 +35,9 @@ BUCKET_KEY_ROOM = BUCKET_KEY_LENGTH - 1
 DIGEST_LENGTH = 64
 HEX_DIGITS = frozenset("0123456789abcdef")
 
+# The column a claim's pick carries the row's previous lease in.
+PRIOR_LEASE = "wf_prior_lease"
+
 
 class Claimed(NamedTuple):
     """A row a worker has taken, and what its claim holds it with.
@@ -51,12 +54,16 @@ class Claimed(NamedTuple):
             not move: a row claimed again after its step was cancelled or its
             worker died reads the time since it first came due, the earlier
             attempt's run included.
+        reclaimed: Whether the claim took the row over from a lease that had
+            run out, which means the worker that held it never finished: its
+            step runs again with the same attempt number.
     """
 
     pk: list[Any]
     version: int
     until: datetime.datetime
     late: datetime.timedelta | None = None
+    reclaimed: bool = False
 
     @classmethod
     def from_row(cls, row: Any) -> Claimed:
@@ -64,14 +71,17 @@ class Claimed(NamedTuple):
 
         Args:
             row: The primary key values, then the version, the lease, the
-                row's ``wake_at`` and the time the claim ran at.
+                row's ``wake_at``, the time the claim ran at and the lease the row
+                had before the claim.
 
         Returns:
             The claim.
         """
-        *pk, version, until, wake_at, claimed_at = row
+        *pk, version, until, wake_at, claimed_at, before = row
         late = claimed_at - wake_at if wake_at is not None else None
-        return cls(list(pk), version, until, late)
+        # Only an expired lease is claimable, and every step that ends gives its
+        # lease back, so one still there is a worker that never came back.
+        return cls(list(pk), version, until, late, before is not None)
 
 
 def claimable(
@@ -227,14 +237,22 @@ def lease(
 
     Returns:
         The update, returning each claimed key, its new version, its lease,
-        its wake_at and the time it was claimed at.
+        its wake_at, the time it was claimed at and the lease it had before.
     """
     pk_cols = rows.mapper(cls).primary_key
     # Materialized so the pick runs exactly once. Inlined as `pk IN (...)`, the
     # planner may rescan it for every candidate row, and each rescan skips the
     # rows the update has already taken and locks the next ones: a stale estimate
     # of how much is due then claims the whole table, whatever the limit says.
-    chosen = picked.cte("chosen").prefix_with("MATERIALIZED")
+    # The pick also reads the lease each row had, which RETURNING cannot: it
+    # sees only the values the update wrote. Read under the pick's row lock, so
+    # it is the lease this claim replaces.
+    chosen = (
+        picked
+        .add_columns(cls.claimed_until.label(PRIOR_LEASE))
+        .cte("chosen")
+        .prefix_with("MATERIALIZED")
+    )
     # The lock and the predicate are on the same row, so a row another worker
     # claimed or advanced meanwhile is re-checked against its latest version.
     return (
@@ -252,6 +270,7 @@ def lease(
             cls.claimed_until,
             cls.wake_at,
             func.statement_timestamp(),
+            chosen.c[PRIOR_LEASE],
         )
         .execution_options(synchronize_session=False)
     )

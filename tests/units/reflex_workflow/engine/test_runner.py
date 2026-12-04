@@ -5238,3 +5238,32 @@ async def test_claims_are_counted_by_what_became_of_them(session_factory):
     delay = span.attributes[otel.ATTR_CLAIM_DELAY]
     assert isinstance(delay, float)
     assert delay >= 3
+
+
+async def test_an_attempt_after_an_expired_lease_is_marked_reclaimed(session_factory):
+    from reflex_workflow import otel
+
+    rt = runtime.current()
+    # Left by a worker that died mid-step.
+    await only_claimant(
+        session_factory, claimed_until=func.now() - datetime.timedelta(seconds=1)
+    )
+    with tracing() as (exporter, _):
+        [taken] = await claim.claim(rt, Claimant, 1)
+        assert taken.reclaimed
+        outcome = await execute.execute(
+            rt,
+            Claimant,
+            taken.pk,
+            taken.version,
+            execute.Lease(taken.until),
+            reclaimed=taken.reclaimed,
+        )
+    assert outcome == "ok"
+    [span] = [
+        span
+        for span in exporter.get_finished_spans()
+        if span.name == f"{Claimant.__tablename__}.work"
+    ]
+    assert span.attributes is not None
+    assert span.attributes[otel.ATTR_RECLAIMED] is True

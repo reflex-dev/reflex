@@ -1,0 +1,1 @@
+With OpenTelemetry enabled, an attempt that runs again because the worker running it stopped without finishing (its lease ran out and another worker claimed the row) carries `reflex.workflow.reclaimed=true` on its span, so a step run twice under the same attempt number is marked rather than left to be inferred.
