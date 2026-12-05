@@ -643,6 +643,11 @@ def configure():
     Propagation to the root logger is cut while the sinks are attached, so an
     application-side ``basicConfig`` cannot double-emit reflex records or
     break the ``--json`` only-JSON output contract.
+
+    The terminal sink filters at the CLI log level itself, and the logger
+    passes the lowest level any of its handlers sets, so a handler attached
+    with a lower level of its own (the OpenTelemetry log bridge) receives
+    records the terminal does not print.
     """
     global \
         _active_file_handler, \
@@ -657,7 +662,8 @@ def configure():
         if json_mode
         else (_console_handler(), _json_handler())
     )
-    sink.setLevel(_log_level.to_logging_level())
+    cli_level = _log_level.to_logging_level()
+    sink.setLevel(cli_level)
     full_logging = environment.REFLEX_ENABLE_FULL_LOGGING.get()
     file_handler = _active_file_handler
     if full_logging:
@@ -665,9 +671,6 @@ def configure():
     # addHandler/removeHandler are no-ops when the handler is already in the
     # desired state, so no membership checks are needed here.
     _REFLEX_LOGGER.propagate = False
-    _REFLEX_LOGGER.setLevel(
-        logging.DEBUG if full_logging else _log_level.to_logging_level()
-    )
     _REFLEX_LOGGER.removeHandler(other)
     _REFLEX_LOGGER.addHandler(sink)
     if file_handler is not None:
@@ -675,6 +678,12 @@ def configure():
             _REFLEX_LOGGER.addHandler(file_handler)
         else:
             _REFLEX_LOGGER.removeHandler(file_handler)
+    _REFLEX_LOGGER.setLevel(
+        min([
+            logging.DEBUG if full_logging else cli_level,
+            *(h.level for h in _REFLEX_LOGGER.handlers if h.level > logging.NOTSET),
+        ])
+    )
     _configured = True
     _configured_full_logging = full_logging
     _configured_json_mode = json_mode

@@ -73,7 +73,17 @@ Event and handler names, a pseudonymous `session.id` (a truncated SHA-256 of
 the client token, never the token itself; the token is also redacted from
 the websocket span's request attributes), exception types, messages and
 stack traces of failed handlers, and the ASGI middleware's request
-attributes. Event payloads and state are never recorded.
+attributes. Event payloads and state are never recorded as such.
+
+Exception messages and stack traces are exported as Python renders them, on
+spans and, through the log bridge, on log records as `exception.message` and
+`exception.stacktrace`, so whatever an exception quotes leaves with it. A
+SQLAlchemy error renders its SQL statement and bound parameters, so a failed
+database write exports the row values it tried to write: create the engine
+with `hide_parameters=True` to keep them out of the message (this also hides
+them from the terminal). To cap the length of every exported log attribute,
+set `OTEL_LOGRECORD_ATTRIBUTE_VALUE_LENGTH_LIMIT` (or
+`OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT`, which also caps span attributes).
 
 ### Metrics
 
@@ -128,15 +138,21 @@ and Reflex's extras as `reflex.log.*` and `reflex.deprecation.*` attributes,
 and a record logged with an exception carries it as `exception.type`,
 `exception.message` and `exception.stacktrace`; hints that only drive the
 terminal rendering are dropped. The handler is in addition to the terminal
-output and exports what the terminal shows: records at the CLI log level
-(`--loglevel`) and above, with a deduplicated record (logged with
-`extra={"dedupe": True}`) exported once, as it is printed. Turning on
-`REFLEX_ENABLE_FULL_LOGGING` for the debug file does not change what is
-exported. To export another level, set `OTEL_PYTHON_REFLEX_LOG_LEVEL` to a
+output and exports `INFO` and above, with a deduplicated record (logged with
+`extra={"dedupe": True}`) exported once, as it is printed. What is exported
+does not depend on what the terminal shows: `--loglevel warning` still exports
+`INFO`, and neither `--loglevel debug` nor `REFLEX_ENABLE_FULL_LOGGING` exports
+`DEBUG`. To export another level, set `OTEL_PYTHON_REFLEX_LOG_LEVEL` to a
 level name (`DEBUG`, `WARNING`, ...) or number, or pass `log_level=` to
-`instrument()`. The handler cannot see records below the `reflex` logger's own
-level, which is the CLI log level, or `DEBUG` with full logging on, so a
-`DEBUG` export needs `--loglevel debug` or full logging. Outside the CLI the handler stays silent and
+`instrument()`; the CLI lowers the `reflex` logger to whichever of the two
+levels is lower, and the terminal keeps filtering at the CLI log level. A
+level set on a package logger itself, such as
+`logging.getLogger("reflex_workflow").setLevel(logging.WARNING)`, applies to
+both. If `instrument()` is given a tracer or meter provider but no
+`logger_provider`, it does not configure the SDK from `OTEL_*`, so
+`OTEL_LOGS_EXPORTER` alone exports nothing and Reflex logs a warning saying so;
+pass `logger_provider=` too. The handler is removed at interpreter exit, before
+the SDK shuts down. Outside the CLI the handler stays silent and Outside the CLI the handler stays silent and
 Reflex's records go wherever the application's logging sends them: while the
 `reflex` logger propagates, to the root logger's handlers, or with none
 anywhere, to stderr as Python's last-resort output.
