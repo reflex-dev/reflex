@@ -158,6 +158,29 @@ def test_log_attempt_builds_nothing_above_info(
     assert attempt_records == []
 
 
+def test_log_attempt_survives_a_handler_that_raises_on_every_record(
+    attempt_records: list[logging.LogRecord],
+):
+    """A handler that also refuses the fallback error record still leaves the attempt alone."""
+    seen: list[str] = []
+
+    def refuse(record: logging.LogRecord) -> bool:
+        seen.append(record.name)
+        msg = "handler broke"
+        raise RuntimeError(msg)
+
+    handler = logging.Handler()
+    handler.emit = lambda record: None  # pyright: ignore[reportAttributeAccessIssue]
+    handler.addFilter(refuse)
+    parent = logging.getLogger("reflex_workflow")
+    parent.addHandler(handler)
+    try:
+        otel.log_attempt("expense", "submit", 1, None, "ok")
+    finally:
+        parent.removeHandler(handler)
+    assert seen == [otel.attempt_logger.name, otel.logger.name]
+
+
 def test_log_attempt_survives_a_raising_filter(
     attempt_records: list[logging.LogRecord], caplog: pytest.LogCaptureFixture
 ):

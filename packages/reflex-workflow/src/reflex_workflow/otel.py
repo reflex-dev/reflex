@@ -14,6 +14,7 @@ read an event stream rather than spans.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
@@ -470,9 +471,13 @@ def log_attempt(
             },
         )
     except Exception:
-        logger.exception(
-            "reflex_workflow could not log attempt %d of %s.%s", attempt, table, step
-        )
+        with contextlib.suppress(Exception):
+            logger.exception(
+                "reflex_workflow could not log attempt %d of %s.%s",
+                attempt,
+                table,
+                step,
+            )
 
 
 __all__ = [
