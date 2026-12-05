@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import dataclasses
 import time
+from asyncio import current_task as _current_task
 from typing import Any, Generic, cast
 
 from reflex_base.state.token import TOKEN_TYPE, BaseStateToken, StateToken
@@ -12,6 +13,7 @@ from typing_extensions import Unpack, override
 from reflex.istate.manager import (
     StateManager,
     StateModificationContext,
+    _acquire_local_lock,
     _default_token_expiration,
     _release_state_tree,
 )
@@ -43,6 +45,18 @@ class StateManagerMemory(StateManager):
     )
 
     _expiration_task: asyncio.Task | None = dataclasses.field(default=None, init=False)
+    _lock_owners: dict[asyncio.Lock, asyncio.Task] = dataclasses.field(
+        default_factory=dict,
+        init=False,
+    )
+    _waiting_for: dict[asyncio.Task, asyncio.Lock] = dataclasses.field(
+        default_factory=dict,
+        init=False,
+    )
+    _lock_waiters: dict[asyncio.Lock, int] = dataclasses.field(
+        default_factory=dict,
+        init=False,
+    )
 
     def _get_or_create_state(self, token: StateToken[TOKEN_TYPE]) -> TOKEN_TYPE:
         """Get an existing state or create a fresh one for a token.
@@ -234,12 +248,26 @@ class _ModifyState(Generic[TOKEN_TYPE]):
         manager = self._manager
         token = self._token = manager._coerce_token(self._token)
         lock = self._lock = await manager._get_state_lock(token)
+        lock_owners = manager._lock_owners
+        lock_waiters = manager._lock_waiters
         try:
-            await lock.acquire()
+            if lock.locked() or (lock_waiters and lock in lock_waiters):
+                await _acquire_local_lock(
+                    lock,
+                    token.lock_key,
+                    lock_owners,
+                    manager._waiting_for,
+                    lock_waiters,
+                )
+            else:
+                await lock.acquire()
+                if (task := _current_task()) is not None:
+                    lock_owners[lock] = task
             try:
                 state = manager._get_or_create_state(token)
                 manager._track_token(token)
             except BaseException:
+                lock_owners.pop(lock, None)
                 lock.release()
                 raise
         except BaseException:
@@ -255,6 +283,7 @@ class _ModifyState(Generic[TOKEN_TYPE]):
             # expiration window starts after the state is no longer busy.
             manager._track_token(self._token)
         finally:
+            manager._lock_owners.pop(self._lock, None)
             self._lock.release()
             # Re-run expiration after the lock is released in case only locked
             # tokens were being tracked when the worker last ran.

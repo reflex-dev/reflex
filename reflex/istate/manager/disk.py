@@ -18,9 +18,11 @@ from typing_extensions import Unpack, override
 from reflex.istate.manager import (
     StateManager,
     StateModificationContext,
+    _acquire_local_lock,
     _default_token_expiration,
     _dev_hot_reload_active,
     _drop_cached_var_values,
+    _release_local_lock,
     _release_state_tree,
     _save_after_failure,
 )
@@ -108,6 +110,14 @@ class StateManagerDisk(StateManager):
     _next_disk_purge: float = dataclasses.field(default=0.0, init=False)
     # Token expiration used to compute _next_disk_purge.
     _disk_purge_token_expiration: int = dataclasses.field(default=0, init=False)
+    _lock_owners: dict[asyncio.Lock, asyncio.Task] = dataclasses.field(
+        default_factory=dict,
+        init=False,
+    )
+    _waiting_for: dict[asyncio.Task, asyncio.Lock] = dataclasses.field(
+        default_factory=dict,
+        init=False,
+    )
 
     def __post_init__(self):
         """Create a new state manager."""
@@ -491,7 +501,9 @@ class StateManagerDisk(StateManager):
                 if lock_key not in self._states_locks:
                     self._states_locks[lock_key] = asyncio.Lock()
 
-        async with self._states_locks[lock_key]:
+        lock = self._states_locks[lock_key]
+        await _acquire_local_lock(lock, lock_key, self._lock_owners, self._waiting_for)
+        try:
             state = await self.get_state(token)
             try:
                 yield state
@@ -500,6 +512,8 @@ class StateManagerDisk(StateManager):
                 await _save_after_failure(self.set_state(token, state, **context))
                 raise
             await self.set_state(token, state, **context)
+        finally:
+            _release_local_lock(lock, self._lock_owners)
 
     async def close(self):
         """Close the state manager, flushing any pending writes to disk."""
