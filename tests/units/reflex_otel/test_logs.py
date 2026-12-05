@@ -508,18 +508,28 @@ class _Capture(logging.Handler):
         self.messages.append(record.getMessage())
 
 
-@pytest.mark.parametrize("level", [None, logging.ERROR])
+@pytest.mark.parametrize(
+    ("level", "last_resort_level", "printed"),
+    [
+        (None, logging.WARNING, ["to stderr"]),
+        (logging.ERROR, logging.WARNING, ["to stderr"]),
+        (logging.ERROR, logging.INFO, ["to stderr", "below last resort"]),
+    ],
+)
 def test_silent_bridge_leaves_last_resort_output(
     instrumentor: ReflexInstrumentor,
     logger_provider: LoggerProvider,
     exporter: InMemoryLogRecordExporter,
     monkeypatch: pytest.MonkeyPatch,
     level: int | None,
+    last_resort_level: int,
+    printed: list[str],
 ):
-    """Outside the CLI, with no root handler, a warning still reaches stderr as it would unbridged."""
+    """Outside the CLI, with no root handler, lastResort prints what it would unbridged."""
     last_resort = _Capture()
-    last_resort.setLevel(logging.WARNING)
+    last_resort.setLevel(last_resort_level)
     monkeypatch.setattr(logging, "lastResort", last_resort)
+    monkeypatch.setattr(REFLEX_LOGGER, "level", logging.INFO)
     monkeypatch.setattr(logging.getLogger(), "handlers", [])
     instrumentor.instrument(
         tracer_provider=TracerProvider(),
@@ -528,12 +538,12 @@ def test_silent_bridge_leaves_last_resort_output(
     )
     logging.getLogger("reflex.state").warning("to stderr")
     logging.getLogger("reflex.state").info("below last resort")
-    assert last_resort.messages == ["to stderr"]
+    assert last_resort.messages == printed
 
     root = _Capture()
     monkeypatch.setattr(logging.getLogger(), "handlers", [root])
     logging.getLogger("reflex.state").warning("to the root handler")
-    assert last_resort.messages == ["to stderr"]
+    assert last_resort.messages == printed
     assert root.messages == ["to the root handler"]
     assert exporter.get_finished_logs() == ()
 

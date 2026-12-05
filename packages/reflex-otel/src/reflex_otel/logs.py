@@ -168,10 +168,14 @@ class ReflexLogHandler(logging.Handler):
                 global provider.
             level: The lowest level exported.
         """
-        # Logger.callHandlers skips a handler below its level, and a silent
-        # bridge has to see what lastResort prints (WARNING and above), so an
-        # export level above WARNING is applied by a filter instead.
-        super().__init__(min(level, logging.WARNING))
+        # Logger.callHandlers counts a handler even when it skips it for its
+        # level, which then suppresses lastResort, so a silent bridge has to
+        # see everything lastResort prints. An export level above that is
+        # applied by a filter instead.
+        last_resort = logging.lastResort
+        super().__init__(
+            level if last_resort is None else min(level, last_resort.level)
+        )
         self._source = source
         self._logger_provider = logger_provider
         self._loggers: dict[str, Logger] = {}
