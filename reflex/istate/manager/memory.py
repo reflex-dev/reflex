@@ -12,7 +12,9 @@ from typing_extensions import Unpack, override
 from reflex.istate.manager import (
     StateManager,
     StateModificationContext,
+    _acquire_local_lock,
     _default_token_expiration,
+    _release_local_lock,
     _release_state_tree,
 )
 
@@ -43,6 +45,14 @@ class StateManagerMemory(StateManager):
     )
 
     _expiration_task: asyncio.Task | None = dataclasses.field(default=None, init=False)
+    _lock_owners: dict[str, asyncio.Task] = dataclasses.field(
+        default_factory=dict,
+        init=False,
+    )
+    _waiting_for: dict[asyncio.Task, str] = dataclasses.field(
+        default_factory=dict,
+        init=False,
+    )
 
     def _get_or_create_state(self, token: StateToken[TOKEN_TYPE]) -> TOKEN_TYPE:
         """Get an existing state or create a fresh one for a token.
@@ -234,13 +244,16 @@ class _ModifyState(Generic[TOKEN_TYPE]):
         manager = self._manager
         token = self._token = manager._coerce_token(self._token)
         lock = self._lock = await manager._get_state_lock(token)
+        lock_key = token.lock_key
         try:
-            await lock.acquire()
+            await _acquire_local_lock(
+                lock, lock_key, manager._lock_owners, manager._waiting_for
+            )
             try:
                 state = manager._get_or_create_state(token)
                 manager._track_token(token)
             except BaseException:
-                lock.release()
+                _release_local_lock(lock, lock_key, manager._lock_owners)
                 raise
         except BaseException:
             manager._ensure_expiration_task()
@@ -255,7 +268,7 @@ class _ModifyState(Generic[TOKEN_TYPE]):
             # expiration window starts after the state is no longer busy.
             manager._track_token(self._token)
         finally:
-            self._lock.release()
+            _release_local_lock(self._lock, self._token.lock_key, manager._lock_owners)
             # Re-run expiration after the lock is released in case only locked
             # tokens were being tracked when the worker last ran.
             manager._ensure_expiration_task()
