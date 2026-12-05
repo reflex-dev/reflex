@@ -47,7 +47,12 @@ from reflex_base.event import (
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.state.delta import Delta as Delta
-from reflex_base.state.delta import DeltaMapping, _replay_client_storage, _resolve_delta
+from reflex_base.state.delta import (
+    DeltaMapping,
+    _replay_client_storage,
+    _resolve_delta,
+    record_delta_values,
+)
 from reflex_base.state.node import StateNode, _entering_context, _serialize_type
 from reflex_base.state.node import is_serializable as is_serializable
 from reflex_base.state.proxy import MutableProxy as MutableProxy
@@ -1961,7 +1966,9 @@ class State(BaseState):
         # Get the initial state if needed.
         ctx = EventContext.get()
         if ctx.emit_delta_impl is not None:
-            await ctx.emit_delta(delta=await _resolve_delta(self.dict()))
+            delta = await _resolve_delta(self.dict())
+            await ctx.emit_delta(delta=delta)
+            record_delta_values(self, delta)
 
         # since a full dict was captured, clean any dirtiness
         self._clean()
@@ -2019,13 +2026,23 @@ class State(BaseState):
         self.is_hydrated = False
         ctx = EventContext.get()
         if ctx.emit_delta_impl is not None:
-            delta = await _resolve_delta(self.dict())
-            if hashes:
-                delta = await _diff_against_initial_state(type(self), delta, hashes)
+            snapshot = await _resolve_delta(self.dict())
+            delta = (
+                await _diff_against_initial_state(type(self), snapshot, hashes)
+                if hashes
+                else snapshot
+            )
             # Include the guard and values changed while resolving the snapshot.
             for state_name, changes in (await self._get_resolved_delta()).items():
                 delta.setdefault(state_name, {}).update(changes)
+                # Keep the snapshot used for delivery tracking aligned with the
+                # final value sent when a getter changes during hydration.
+                snapshot.setdefault(state_name, {}).update(changes)
             await ctx.emit_delta(delta=delta)
+            # Record values only after all hydration work succeeds, so a failed
+            # correction does not suppress values on the next event. Keep the
+            # full snapshot so hash-omitted defaults remain tracked as delivered.
+            record_delta_values(self, snapshot)
             # Follow-up corrections must be allowed to write browser storage.
             self.dirty_vars.discard(constants.CompileVars.IS_HYDRATED)
             if applied:

@@ -91,6 +91,28 @@ def _suppress_delta_recording() -> Iterator[None]:
         _record_delta_values.reset(token)
 
 
+def _store_delta_record(
+    instance: StateNode, attr: str, stored: tuple[str, Any] | None
+) -> None:
+    """Persist or clear a single uncached computed var delta record on a state.
+
+    Args:
+        instance: The state instance holding the record.
+        attr: The attribute name storing the last-sent delta key.
+        stored: The ``(token, key)`` tuple to store, or ``None`` to clear it.
+    """
+    if stored is None:
+        try:
+            delattr(instance, attr)
+        except AttributeError:
+            # Nothing was recorded, so there is nothing to serialize.
+            return
+    else:
+        setattr(instance, attr, stored)
+    # Ensure the recorded value gets serialized to redis.
+    instance._was_touched = True
+
+
 def _commit_delta_records(pending: list[_DeltaRecord], delta: Delta) -> None:
     """Record what a delivered delta leaves the client holding for each value.
 
@@ -110,19 +132,11 @@ def _commit_delta_records(pending: list[_DeltaRecord], delta: Delta) -> None:
         if subdelta is None or key not in subdelta:
             # Withheld entirely: the client keeps what it already had.
             continue
-        if stored is None or subdelta[key] is not value:
-            # A value that can never be compared, or a placeholder delivered in
-            # its place: forget what the client has, so the next value is sent
-            # whatever it is.
-            try:
-                delattr(instance, attr)
-            except AttributeError:
-                # Nothing was recorded, so there is nothing to serialize.
-                continue
-        else:
-            setattr(instance, attr, stored)
-        # Ensure the recorded value gets serialized to redis.
-        instance._was_touched = True
+        _store_delta_record(
+            instance,
+            attr,
+            None if stored is None or subdelta[key] is not value else stored,
+        )
 
 
 async def _resolve_delta(delta: Delta) -> Delta:
@@ -325,6 +339,45 @@ async def resolve_delta(state: StateNode) -> Delta:
     if pending:
         _commit_delta_records(pending, delta)
     return delta
+
+
+def record_delta_values(state: StateNode, delta: Delta) -> None:
+    """Record uncached computed var values from a delivered snapshot delta.
+
+    Full-state snapshots (such as hydration) bypass ``build_delta`` and
+    ``resolve_delta``, so without recording their uncached computed var values
+    here the very next event delta would re-send every unchanged uncached var.
+
+    Args:
+        state: The root state whose snapshot was emitted.
+        delta: The resolved snapshot delta delivered to the client.
+    """
+    if not _record_delta_values.get():
+        return
+    token = ctx.token if (ctx := EventContext._context_var.get(None)) else ""
+    stack = [state]
+    while stack:
+        current = stack.pop()
+        always_dirty = current._always_dirty_computed_vars
+        if always_dirty:
+            subdelta = delta.get(current.get_full_name())
+            if subdelta is not None:
+                for prop in always_dirty:
+                    key = prop + FIELD_MARKER
+                    if key not in subdelta:
+                        continue
+                    cvar = current.computed_vars[prop]
+                    record = cvar._pending_delta_record(current, subdelta[key], token)
+                    if record is None:
+                        continue
+                    attr, stored = record
+                    _store_delta_record(current, attr, stored)
+        substates = current.substates
+        stack.extend(
+            substates[substate_name]
+            for substate_name in current._always_dirty_substates
+            if substate_name in substates
+        )
 
 
 def clean_state(state: StateNode) -> None:
