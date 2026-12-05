@@ -173,8 +173,10 @@ class ReflexLogHandler(logging.Handler):
         # see everything lastResort prints. An export level above that is
         # applied by a filter instead.
         last_resort = logging.lastResort
+        # A NOTSET lastResort (a plain StreamHandler) prints everything; the
+        # handler then takes 1, since NOTSET on the logger would mean inherit.
         super().__init__(
-            level if last_resort is None else min(level, last_resort.level)
+            level if last_resort is None else max(min(level, last_resort.level), 1)
         )
         self._source = source
         self._logger_provider = logger_provider
