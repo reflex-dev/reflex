@@ -152,7 +152,7 @@ both. If `instrument()` is given a tracer or meter provider but no
 `logger_provider`, it does not configure the SDK from `OTEL_*`, so
 `OTEL_LOGS_EXPORTER` alone exports nothing and Reflex logs a warning saying so;
 pass `logger_provider=` too. The handler is removed at interpreter exit, before
-the SDK shuts down. Outside the CLI the handler stays silent and Outside the CLI the handler stays silent and
+the SDK shuts down. Outside the CLI the handler stays silent and
 Reflex's records go wherever the application's logging sends them: while the
 `reflex` logger propagates, to the root logger's handlers, or with none
 anywhere, to stderr as Python's last-resort output.
