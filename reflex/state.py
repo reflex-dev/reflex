@@ -2026,9 +2026,13 @@ class State(BaseState):
             # Include the guard and values changed while resolving the snapshot.
             for state_name, changes in (await self._get_resolved_delta()).items():
                 delta.setdefault(state_name, {}).update(changes)
+                # Keep the snapshot used for delivery tracking aligned with the
+                # final value sent when a getter changes during hydration.
+                snapshot.setdefault(state_name, {}).update(changes)
             await ctx.emit_delta(delta=delta)
-            # Record snapshot values only after all hydration work succeeds, so a
-            # failed corrective delta does not suppress values on the next event.
+            # Record values only after all hydration work succeeds, so a failed
+            # correction does not suppress values on the next event. Keep the
+            # full snapshot so hash-omitted defaults remain tracked as delivered.
             record_delta_values(self, snapshot)
             # Follow-up corrections must be allowed to write browser storage.
             self.dirty_vars.discard(constants.CompileVars.IS_HYDRATED)
