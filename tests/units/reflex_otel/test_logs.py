@@ -388,6 +388,27 @@ def test_bridge_level_can_be_set(
     assert [r.log_record.body for r in exporter.get_finished_logs()] == expected
 
 
+@pytest.mark.usefixtures("managed")
+def test_bridge_under_a_notset_last_resort_still_lowers_the_logger(
+    instrumentor: ReflexInstrumentor,
+    logger_provider: LoggerProvider,
+    exporter: InMemoryLogRecordExporter,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A plain StreamHandler as lastResort must not leave the reflex logger at NOTSET."""
+    monkeypatch.setattr(logging, "lastResort", logging.StreamHandler())
+    monkeypatch.setattr(log, "_log_level", LogLevel.WARNING)
+    log.configure()
+    instrumentor.instrument(
+        tracer_provider=TracerProvider(),
+        logger_provider=logger_provider,
+        log_level=logging.NOTSET,
+    )
+    assert REFLEX_LOGGER.level == 1
+    logging.getLogger("reflex.state").debug("debug")
+    assert [r.log_record.body for r in exporter.get_finished_logs()] == ["debug"]
+
+
 @pytest.mark.parametrize("configured", [False, True])
 def test_bridge_without_a_logger_provider_warns_when_none_is_set(
     instrumentor: ReflexInstrumentor,
