@@ -166,16 +166,17 @@ def _bridge_log_level(level: int | str | None) -> int:
 
     Returns:
         The level, from the argument, else ``OTEL_PYTHON_REFLEX_LOG_LEVEL``;
-        ``INFO`` when neither is set or the value is not a level.
+        ``INFO`` when neither is set or the value is not a level. ``NOTSET``
+        becomes 1: on a logger it means "inherit", not "everything".
     """
     if level is None:
         level = os.environ.get(_LOG_LEVEL_ENV_VAR, "").strip() or None
         if level is None:
             return logging.INFO
     if isinstance(level, int):
-        return level
+        return max(level, 1)
     if level.isdigit():
-        return int(level)
+        return max(int(level), 1)
     resolved = logging.getLevelNamesMapping().get(level.upper())
     if resolved is None:
         logger.warning(
@@ -183,7 +184,7 @@ def _bridge_log_level(level: int | str | None) -> int:
             level,
         )
         return logging.INFO
-    return resolved
+    return max(resolved, 1)
 
 
 def _attach_log_bridge(

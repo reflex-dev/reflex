@@ -400,6 +400,8 @@ def test_bridge_level_below_the_cli_level_lowers_the_reflex_logger(
         (None, "DEBUG", ["debug", "info"]),
         (None, "40", []),
         (None, "bogus", ["info"]),
+        ("NOTSET", None, ["debug", "info"]),
+        (None, "0", ["debug", "info"]),
     ],
 )
 def test_bridge_level_can_be_set(
