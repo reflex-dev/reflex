@@ -466,6 +466,44 @@ def test_add_page_set_route(app: App, index_page: ComponentCallable):
     assert app._pages.keys() == {"test"}
 
 
+def test_add_page_rejects_case_only_duplicate(index_page: ComponentCallable):
+    """Routes differing only in letter case must be rejected.
+
+    React Router (frontend) and the backend router (since 0.11) both match
+    case-insensitively, so `/Foo` and `/foo` resolve to the same page and
+    only the first-registered one is reachable. Regression test for #7833.
+    """
+    app = App(_state=EmptyState)
+    app.add_page(index_page, route="/Foo")
+    with pytest.raises(exceptions.RouteValueError, match="only in letter case"):
+        app.add_page(index_page, route="/foo")
+
+
+def test_add_page_rejects_case_only_duplicate_dynamic(
+    index_page: ComponentCallable,
+):
+    """Case-only duplicates must also be caught across dynamic segments."""
+    app = App(_state=EmptyState)
+    app.add_page(index_page, route="/Item/[id]")
+    with pytest.raises(exceptions.RouteValueError, match="only in letter case"):
+        app.add_page(index_page, route="/item/[id]")
+
+
+def test_add_page_identical_route_is_not_case_conflict(
+    index_page: ComponentCallable,
+):
+    """Re-registering the identical route keeps its existing behaviour.
+
+    The case-insensitive check must not fire on exact matches; the
+    existing same-route handling (merge for same component, error for
+    different component) is what applies.
+    """
+    app = App(_state=EmptyState)
+    app.add_page(index_page, route="/foo")
+    # Same route, same component -> merged, no exception
+    app.add_page(index_page, route="/foo")
+
+
 def test_add_page_set_route_dynamic(index_page: ComponentCallable):
     """Test adding a page with dynamic route variable to an app.
 

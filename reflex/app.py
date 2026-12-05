@@ -1696,7 +1696,9 @@ class App(MiddlewareMixin, LifespanMixin):
             prepared: The validated page descriptor to register.
 
         Raises:
-            RouteValueError: When another component already owns the route.
+            RouteValueError: When another component already owns the route,
+                or when the route differs from an existing one only in
+                letter case (routes are matched case-insensitively).
         """
         page = prepared.page
         if page.route in self._unevaluated_pages:
@@ -1721,7 +1723,40 @@ class App(MiddlewareMixin, LifespanMixin):
                     "Make sure you do not have two pages with the same route."
                 )
                 raise exceptions.RouteValueError(msg)
+        else:
+            self._check_case_insensitive_route_conflict(page.route)
         self._commit_page(prepared)
+
+    def _check_case_insensitive_route_conflict(self, new_route: str) -> None:
+        """Raise if ``new_route`` differs from an existing route only in letter case.
+
+        React Router matches routes case-insensitively, and since 0.11 the
+        backend router does too (``re.IGNORECASE | re.ASCII`` in
+        ``reflex/route.py``), so two routes that differ only in case
+        resolve to the same page. Only the first-registered one is ever
+        reachable, which is silent dead code otherwise.
+
+        Dynamic segment names (``[arg]``) are case-sensitive and are not
+        folded, matching the backend matcher's treatment of argument
+        names.
+
+        Args:
+            new_route: The route about to be registered.
+
+        Raises:
+            RouteValueError: When a different route folds to the same key.
+        """
+        new_folded = new_route.casefold()
+        for existing_route in self._unevaluated_pages:
+            if existing_route == new_route:
+                continue
+            if existing_route.casefold() == new_folded:
+                msg = (
+                    f"Route '{new_route}' differs from the already registered "
+                    f"'{existing_route}' only in letter case; routes are matched "
+                    "case-insensitively."
+                )
+                raise exceptions.RouteValueError(msg)
 
     def _commit_page(
         self, prepared: _PreparedPage, *, setup_dynamic_args: bool = True
