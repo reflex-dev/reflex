@@ -185,7 +185,11 @@ def test_fields_are_flattened_and_the_event_name_exported(
     logger_provider: LoggerProvider,
     exporter: InMemoryLogRecordExporter,
 ):
-    """A record's ``fields`` become top-level attributes; ``otel.event.name`` the event_name."""
+    """A record's ``fields`` become top-level attributes; ``otel.event.name`` the event_name.
+
+    The ``console_level`` hint only hides the record from the terminal: it is
+    exported, without the hint.
+    """
     instrumentor.instrument(
         tracer_provider=TracerProvider(), logger_provider=logger_provider
     )
@@ -202,6 +206,7 @@ def test_fields_are_flattened_and_the_event_name_exported(
                 "custom": "from fields",
             },
             "otel.event.name": "reflex.workflow.attempt",
+            "console_level": logging.DEBUG,
             "custom": "from the record",
         },
     )

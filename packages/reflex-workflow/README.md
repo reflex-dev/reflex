@@ -455,12 +455,18 @@ expense.submit attempt 2: retry
 
 The record carries the attempt span's attributes (`reflex.workflow.table`, `.step`,
 `.attempt`, `.lane`, `.outcome` and, on a failure, `error.type`) under the `fields` extra,
-and `otel.event.name` is `reflex.workflow.attempt`. With `--json` the fields and the event name are keys of
-the JSON line; through the `reflex-otel` log bridge they are attributes of the OTLP record
-and `reflex.workflow.attempt` is its event name. Under the reflex CLI the logger follows
-the CLI log level, and the default level passes `INFO`, so a plain `reflex run` prints
-one line per attempt; silence it on its own with
-`logging.getLogger("reflex_workflow.attempts").setLevel(logging.WARNING)`.
+and `otel.event.name` is `reflex.workflow.attempt`. Through the `reflex-otel` log bridge
+the fields are attributes of the OTLP record and `reflex.workflow.attempt` is its event
+name; the bridge exports `INFO` whatever the CLI log level. The record also sets the
+`console_level` extra to `DEBUG`, so the reflex CLI's terminal (and its `--json` lines,
+where the fields and the event name are keys of the line) shows it only at
+`--loglevel debug`: a plain `reflex run` prints no line per attempt. To stop the record
+altogether, set `logging.getLogger("reflex_workflow.attempts").setLevel(logging.WARNING)`;
+that stops the export too. Outside the reflex CLI it is an ordinary `INFO` record for the
+application's logging to handle.
+
+The record carries no run identifier. With tracing on it is written inside the attempt's
+span, so the span's trace and span ids tie it to its run.
 
 Each `start`, `run`, `deliver` and `cancel` is a span of its own, inside the caller's
 span, named after the OpenTelemetry messaging conventions as `<operation> <table>`, such

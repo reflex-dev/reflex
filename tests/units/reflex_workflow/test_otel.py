@@ -133,7 +133,8 @@ def test_log_attempt_carries_the_attempt_attributes(
     (record,) = attempt_records
     assert record.levelno == logging.INFO
     assert record.getMessage() == f"expense.submit attempt 2: {outcome}"
-    assert getattr(record, "otel.event.name") == otel.ATTEMPT_EVENT_NAME
+    assert getattr(record, otel.EVENT_NAME_KEY) == otel.ATTEMPT_EVENT_NAME
+    assert getattr(record, otel.CONSOLE_LEVEL_KEY) == logging.DEBUG
     assert getattr(record, otel.FIELDS_KEY) == {
         otel.ATTR_TABLE: "expense",
         otel.ATTR_STEP: "submit",
@@ -155,6 +156,45 @@ def test_log_attempt_builds_nothing_above_info(
     otel.attempt_logger.setLevel(logging.WARNING)
     otel.log_attempt("expense", "submit", 1, None, "ok")
     assert attempt_records == []
+
+
+def test_log_attempt_survives_a_raising_filter(
+    attempt_records: list[logging.LogRecord], caplog: pytest.LogCaptureFixture
+):
+    """A filter that raises on the record is logged instead of raised."""
+
+    def refuse(record: logging.LogRecord) -> bool:
+        msg = "filter broke"
+        raise RuntimeError(msg)
+
+    otel.attempt_logger.addFilter(refuse)
+    try:
+        with caplog.at_level(logging.ERROR, logger=otel.logger.name):
+            otel.log_attempt("expense", "submit", 1, None, "ok")
+    finally:
+        otel.attempt_logger.removeFilter(refuse)
+    assert attempt_records == []
+    assert [
+        (record.name, record.getMessage(), record.exc_info and record.exc_info[0])
+        for record in caplog.records
+    ] == [
+        (
+            otel.logger.name,
+            "reflex_workflow could not log attempt 1 of expense.submit",
+            RuntimeError,
+        )
+    ]
+
+
+def test_log_record_extras_match_the_ones_reflex_reads():
+    """The extras reflex-workflow restates are the ones Reflex's sinks and log bridge read."""
+    from reflex_base.utils import log
+
+    assert (otel.FIELDS_KEY, otel.EVENT_NAME_KEY, otel.CONSOLE_LEVEL_KEY) == (
+        log.FIELDS_EXTRA,
+        log.EVENT_NAME_EXTRA,
+        log.CONSOLE_LEVEL_EXTRA,
+    )
 
 
 def test_enable_twice_keeps_the_first_tracer(exporter: InMemorySpanExporter):

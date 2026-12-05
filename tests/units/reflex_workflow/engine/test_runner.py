@@ -1753,7 +1753,7 @@ def attempt_records(
             record.levelno,
             record.getMessage(),
             getattr(record, otel.FIELDS_KEY),
-            getattr(record, "otel.event.name"),
+            getattr(record, otel.EVENT_NAME_KEY),
         )
         for record in caplog.records
         if record.name == "reflex_workflow.attempts"
@@ -5186,6 +5186,89 @@ async def test_each_landed_attempt_writes_one_log_record(session_factory, caplog
         attempt_record("wf_test_flaky", "call", 1, "retry", "ConnectionError"),
         attempt_record("wf_test_flaky", "call", 2, "retry", "ConnectionError"),
         attempt_record("wf_test_flaky", "call", 3, "ok"),
+    ]
+
+
+class _SpanIds(logging.Handler):
+    """Keep each record's message with the ids of the span current as it is written."""
+
+    def __init__(self):
+        """Create the handler with nothing kept."""
+        super().__init__()
+        self.seen: list[tuple[str, int, int]] = []
+
+    def emit(self, record: logging.LogRecord):
+        """Keep a record's message and the current span's ids.
+
+        Args:
+            record: The log record.
+        """
+        from opentelemetry import trace
+
+        context = trace.get_current_span().get_span_context()
+        self.seen.append((record.getMessage(), context.trace_id, context.span_id))
+
+
+async def test_the_attempt_record_carries_the_attempt_spans_ids(session_factory):
+    """With tracing on, the attempt record is written inside the attempt's span."""
+    key = uuid.uuid4().hex
+    await RaceReview(key=key).start(RaceReview.submit())
+    pk = await pk_of(RaceReview, key)
+    handler = _SpanIds()
+    level = otel.attempt_logger.level
+    otel.attempt_logger.addHandler(handler)
+    otel.attempt_logger.setLevel(logging.INFO)
+    try:
+        with tracing() as (exporter, _):
+            assert await step_row(RaceReview, pk) == "ok"
+    finally:
+        otel.attempt_logger.removeHandler(handler)
+        otel.attempt_logger.setLevel(level)
+    (span,) = [
+        span
+        for span in exporter.get_finished_spans()
+        if span.name == "wf_test_race_review.submit"
+    ]
+    context = span.get_span_context()
+    assert context is not None
+    assert context.is_valid
+    assert handler.seen == [
+        ("wf_test_race_review.submit attempt 1: ok", context.trace_id, context.span_id)
+    ]
+
+
+async def test_an_attempt_record_that_cannot_be_written_leaves_the_attempt_landed(
+    session_factory, caplog
+):
+    """A logging filter that raises on the attempt record is logged; the step still succeeds."""
+    key = uuid.uuid4().hex
+    await RaceReview(key=key).start(RaceReview.submit())
+    pk = await pk_of(RaceReview, key)
+
+    def refuse(record: logging.LogRecord) -> bool:
+        msg = "filter broke"
+        raise RuntimeError(msg)
+
+    otel.attempt_logger.addFilter(refuse)
+    try:
+        with caplog.at_level(logging.INFO, logger="reflex_workflow"):
+            assert await step_row(RaceReview, pk) == "ok"
+    finally:
+        otel.attempt_logger.removeFilter(refuse)
+    assert [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if record.name == otel.logger.name
+    ] == [
+        (
+            logging.ERROR,
+            "reflex_workflow could not log attempt 1 of wf_test_race_review.submit",
+        )
+    ]
+    row = await RaceReview.by(RaceReview.key == key).get()
+    assert row is not None
+    assert [(a.step, a.attempt, a.outcome) for a in await row.history()] == [
+        ("submit", 1, "ok")
     ]
 
 
