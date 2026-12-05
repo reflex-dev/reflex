@@ -165,6 +165,14 @@ def test_log_attempt_survives_a_handler_that_raises_on_every_record(
     seen: list[str] = []
 
     def refuse(record: logging.LogRecord) -> bool:
+        """Raise on any record, as a broken filter would.
+
+        Args:
+            record: The record being filtered.
+
+        Raises:
+            RuntimeError: Always.
+        """
         seen.append(record.name)
         msg = "handler broke"
         raise RuntimeError(msg)
@@ -187,6 +195,14 @@ def test_log_attempt_survives_a_raising_filter(
     """A filter that raises on the record is logged instead of raised."""
 
     def refuse(record: logging.LogRecord) -> bool:
+        """Raise on any record, as a broken filter would.
+
+        Args:
+            record: The record being filtered.
+
+        Raises:
+            RuntimeError: Always.
+        """
         msg = "filter broke"
         raise RuntimeError(msg)
 

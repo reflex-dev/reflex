@@ -5246,6 +5246,14 @@ async def test_an_attempt_record_that_cannot_be_written_leaves_the_attempt_lande
     pk = await pk_of(RaceReview, key)
 
     def refuse(record: logging.LogRecord) -> bool:
+        """Raise on any record, as a broken filter would.
+
+        Args:
+            record: The record being filtered.
+
+        Raises:
+            RuntimeError: Always.
+        """
         msg = "filter broke"
         raise RuntimeError(msg)
 
