@@ -68,6 +68,17 @@ PACKAGE_LOGGER_NAMES = (
     "reflex_workflow",
 )
 
+# Record extras the sinks read. FIELDS_EXTRA is a dict of structured fields: the
+# JSON sink merges it into the line and the reflex-otel log bridge flattens it
+# into attributes. EVENT_NAME_EXTRA names the event: a key of the JSON line and
+# the OTLP event_name. CONSOLE_LEVEL_EXTRA is the level the terminal sinks treat
+# the record as instead of its own, so a record can reach the log bridge at its
+# level and print only when the CLI log level is at or below this one.
+# reflex-workflow, which depends on no Reflex package, restates them.
+FIELDS_EXTRA = "fields"
+EVENT_NAME_EXTRA = "otel.event.name"
+CONSOLE_LEVEL_EXTRA = "console_level"
+
 # The single logger the reflex sinks attach to; parent of every package logger.
 _REFLEX_LOGGER = logging.getLogger("reflex")
 
@@ -267,13 +278,18 @@ def _write_json(payload: dict, *, stderr: bool):
 
 
 class JsonHandler(logging.Handler):
-    """Emit one JSON object per record for machine consumption."""
+    """Emit one JSON object per record for machine consumption.
+
+    A record's ``fields`` extra (:data:`FIELDS_EXTRA`), a dict, is merged into
+    the object; the canonical keys win over a field of the same name.
+    """
 
     extra_fields = (
         "feature_name",
         "deprecation_version",
         "removal_version",
         "kind",
+        EVENT_NAME_EXTRA,
     )
 
     def emit(self, record: logging.LogRecord):
@@ -303,6 +319,8 @@ class JsonHandler(logging.Handler):
                 value = getattr(record, field, None)
                 if value is not None:
                     payload[field] = value
+            if isinstance(fields := getattr(record, FIELDS_EXTRA, None), dict):
+                payload |= {k: v for k, v in fields.items() if k not in payload}
             if record.exc_info and record.exc_info[0] is not None:
                 payload["exception"] = _EXC_FORMATTER.formatException(
                     record.exc_info  # pyright: ignore[reportArgumentType]
@@ -446,14 +464,29 @@ def log_file_proxy() -> TextIO:
     return cast("TextIO", _LOG_FILE_PROXY)
 
 
+def _at_console_level(record: logging.LogRecord) -> bool:
+    """Check a record's :data:`CONSOLE_LEVEL_EXTRA` against the CLI log level.
+
+    Args:
+        record: The log record.
+
+    Returns:
+        Whether the record has no console level, or one the CLI log level shows.
+    """
+    level = getattr(record, CONSOLE_LEVEL_EXTRA, None)
+    return level is None or level >= _log_level.to_logging_level()
+
+
 @once
 def _console_handler() -> RichConsoleHandler:
     """Create the rich console handler.
 
     Returns:
-        The handler, with the dedupe filter attached.
+        The handler, with the console-level and dedupe filters attached.
     """
     handler = RichConsoleHandler()
+    # Ahead of the dedupe filter, so a hidden record never marks its key seen.
+    handler.addFilter(_at_console_level)
     handler.addFilter(_dedupe_filter())
     return handler
 
@@ -463,9 +496,10 @@ def _json_handler() -> JsonHandler:
     """Create the JSON-lines handler.
 
     Returns:
-        The handler, with the dedupe filter attached.
+        The handler, with the console-level and dedupe filters attached.
     """
     handler = JsonHandler()
+    handler.addFilter(_at_console_level)
     handler.addFilter(_dedupe_filter())
     return handler
 

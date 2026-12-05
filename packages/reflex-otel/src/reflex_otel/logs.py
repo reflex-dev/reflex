@@ -16,7 +16,14 @@ from typing import TYPE_CHECKING, Any
 
 from opentelemetry._logs import LogRecord, SeverityNumber, get_logger
 from opentelemetry.context import get_current
-from reflex_base.utils.log import DedupeFilter, is_managed_mode, strip_markup
+from reflex_base.utils.log import (
+    CONSOLE_LEVEL_EXTRA,
+    EVENT_NAME_EXTRA,
+    FIELDS_EXTRA,
+    DedupeFilter,
+    is_managed_mode,
+    strip_markup,
+)
 
 if TYPE_CHECKING:
     from opentelemetry._logs import Logger, LoggerProvider
@@ -34,8 +41,10 @@ _RENDERING_FIELDS = frozenset({
     "end",
     "dedupe",
     "dedupe_key",
+    CONSOLE_LEVEL_EXTRA,
 })
-_DROPPED_FIELDS = _STDLIB_FIELDS | _RENDERING_FIELDS
+# Read separately: flattened into the attributes, and exported as the event_name.
+_DROPPED_FIELDS = _STDLIB_FIELDS | _RENDERING_FIELDS | {FIELDS_EXTRA, EVENT_NAME_EXTRA}
 # Extras Reflex itself attaches, renamed into its own attribute namespace.
 _RENAMED_FIELDS = {
     "kind": "reflex.log.kind",
@@ -92,18 +101,25 @@ def attributes(record: logging.LogRecord) -> dict[str, Any]:
         record: The log record.
 
     Returns:
-        The record's extras (Reflex's renamed; rendering hints and values that
-        are not valid attribute values, such as a rich ``Progress``, dropped),
-        then its code location and the exception when there is one, which win
-        over an extra of the same name.
+        The entries of a ``fields`` dict flattened in, then the record's
+        extras (Reflex's renamed; rendering hints and values that are not
+        valid attribute values, such as a rich ``Progress``, dropped), then its
+        code location and the exception when there is one. Each wins over the
+        ones before it for a key they share, as in the JSON sink.
     """
+    fields = getattr(record, FIELDS_EXTRA, None)
     attrs: dict[str, Any] = {
-        _RENAMED_FIELDS.get(key, key): value
+        key: value
+        for key, value in (fields.items() if isinstance(fields, dict) else ())
+        if value is not None and _is_attribute_value(value)
+    }
+    attrs.update(
+        (_RENAMED_FIELDS.get(key, key), value)
         for key, value in vars(record).items()
         if key not in _DROPPED_FIELDS
         and value is not None
         and _is_attribute_value(value)
-    }
+    )
     attrs["code.file.path"] = record.pathname
     attrs["code.function.name"] = record.funcName
     attrs["code.line.number"] = record.lineno
@@ -262,6 +278,7 @@ class ReflexLogHandler(logging.Handler):
                     severity_number=severity_number(record.levelno),
                     body=message,
                     attributes=attributes(record),
+                    event_name=getattr(record, EVENT_NAME_EXTRA, None),
                 )
             )
         except Exception:

@@ -445,6 +445,29 @@ span named `<table>.<step>`, linked to the span that scheduled it: the `start`, 
 here; `ReflexInstrumentor().instrument()` turns it on, and without it the engine imports
 nothing from `opentelemetry`.
 
+Each attempt whose result landed (`ok`, `retry` or `failed`; a fenced attempt left nothing)
+is also one `INFO` record on the `reflex_workflow.attempts` logger, with or without
+tracing, for consumers that read an event stream rather than spans:
+
+```text
+expense.submit attempt 2: retry
+```
+
+The record carries the attempt span's attributes (`reflex.workflow.table`, `.step`,
+`.attempt`, `.lane`, `.outcome` and, on a failure, `error.type`) under the `fields` extra,
+and `otel.event.name` is `reflex.workflow.attempt`. Through the `reflex-otel` log bridge
+the fields are attributes of the OTLP record and `reflex.workflow.attempt` is its event
+name; the bridge exports `INFO` whatever the CLI log level. The record also sets the
+`console_level` extra to `DEBUG`, so the reflex CLI's terminal (and its `--json` lines,
+where the fields and the event name are keys of the line) shows it only at
+`--loglevel debug`: a plain `reflex run` prints no line per attempt. To stop the record
+altogether, set `logging.getLogger("reflex_workflow.attempts").setLevel(logging.WARNING)`;
+that stops the export too. Outside the reflex CLI it is an ordinary `INFO` record for the
+application's logging to handle.
+
+The record carries no run identifier. With tracing on it is written inside the attempt's
+span, so the span's trace and span ids tie it to its run.
+
 Each `start`, `run`, `deliver` and `cancel` is a span of its own, inside the caller's
 span, named after the OpenTelemetry messaging conventions as `<operation> <table>`, such
 as `start invoice`. A step is the message: `start`, `run` and `deliver` schedule one and

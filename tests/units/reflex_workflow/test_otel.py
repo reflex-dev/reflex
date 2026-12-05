@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import subprocess
 import sys
 from collections.abc import Generator
@@ -31,6 +32,27 @@ def exporter() -> Generator[InMemorySpanExporter, None, None]:
         yield exporter
     finally:
         otel.disable()
+
+
+@pytest.fixture
+def attempt_records() -> Generator[list[logging.LogRecord], None, None]:
+    """Collect the records of the attempt logger, at INFO.
+
+    Yields:
+        The records written so far.
+    """
+    records: list[logging.LogRecord] = []
+    handler = logging.Handler()
+    handler.emit = records.append  # pyright: ignore[reportAttributeAccessIssue]
+    logger = otel.attempt_logger
+    level = logger.level
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    try:
+        yield records
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(level)
 
 
 @pytest.fixture
@@ -89,6 +111,129 @@ def test_disabled_trace_points_change_nothing():
         operation.record("accepted", otel.ATTR_ROWS, 1)
         assert trace.get_current_span().get_span_context().is_valid is False
     assert trace.get_current_span().get_span_context().is_valid is False
+
+
+@pytest.mark.parametrize(
+    ("lane", "outcome", "error_type", "extra"),
+    [
+        ("default", "ok", None, {otel.ATTR_LANE: "default"}),
+        (None, "failed", "Boom", {otel.ATTR_ERROR_TYPE: "Boom"}),
+    ],
+)
+def test_log_attempt_carries_the_attempt_attributes(
+    attempt_records: list[logging.LogRecord],
+    lane: str | None,
+    outcome: str,
+    error_type: str | None,
+    extra: dict[str, str],
+):
+    """The attempt record carries its message, event name and attributes with tracing off."""
+    assert otel.enabled is False
+    otel.log_attempt("expense", "submit", 2, lane, outcome, error_type)
+    (record,) = attempt_records
+    assert record.levelno == logging.INFO
+    assert record.getMessage() == f"expense.submit attempt 2: {outcome}"
+    assert getattr(record, otel.EVENT_NAME_KEY) == otel.ATTEMPT_EVENT_NAME
+    assert getattr(record, otel.CONSOLE_LEVEL_KEY) == logging.DEBUG
+    assert getattr(record, otel.FIELDS_KEY) == {
+        otel.ATTR_TABLE: "expense",
+        otel.ATTR_STEP: "submit",
+        otel.ATTR_ATTEMPT: 2,
+        otel.ATTR_OUTCOME: outcome,
+        **extra,
+    }
+
+
+def test_log_attempt_builds_nothing_above_info(
+    attempt_records: list[logging.LogRecord], monkeypatch: pytest.MonkeyPatch
+):
+    """Above INFO, log_attempt returns before building any attributes."""
+
+    def fail(*args: object) -> None:
+        raise AssertionError
+
+    monkeypatch.setattr(otel, "attempt_attributes", fail)
+    otel.attempt_logger.setLevel(logging.WARNING)
+    otel.log_attempt("expense", "submit", 1, None, "ok")
+    assert attempt_records == []
+
+
+def test_log_attempt_survives_a_handler_that_raises_on_every_record(
+    attempt_records: list[logging.LogRecord],
+):
+    """A handler that also refuses the fallback error record still leaves the attempt alone."""
+    seen: list[str] = []
+
+    def refuse(record: logging.LogRecord) -> bool:
+        """Raise on any record, as a broken filter would.
+
+        Args:
+            record: The record being filtered.
+
+        Raises:
+            RuntimeError: Always.
+        """
+        seen.append(record.name)
+        msg = "handler broke"
+        raise RuntimeError(msg)
+
+    handler = logging.Handler()
+    handler.emit = lambda record: None  # pyright: ignore[reportAttributeAccessIssue]
+    handler.addFilter(refuse)
+    parent = logging.getLogger("reflex_workflow")
+    parent.addHandler(handler)
+    try:
+        otel.log_attempt("expense", "submit", 1, None, "ok")
+    finally:
+        parent.removeHandler(handler)
+    assert seen == [otel.attempt_logger.name, otel.logger.name]
+
+
+def test_log_attempt_survives_a_raising_filter(
+    attempt_records: list[logging.LogRecord], caplog: pytest.LogCaptureFixture
+):
+    """A filter that raises on the record is logged instead of raised."""
+
+    def refuse(record: logging.LogRecord) -> bool:
+        """Raise on any record, as a broken filter would.
+
+        Args:
+            record: The record being filtered.
+
+        Raises:
+            RuntimeError: Always.
+        """
+        msg = "filter broke"
+        raise RuntimeError(msg)
+
+    otel.attempt_logger.addFilter(refuse)
+    try:
+        with caplog.at_level(logging.ERROR, logger=otel.logger.name):
+            otel.log_attempt("expense", "submit", 1, None, "ok")
+    finally:
+        otel.attempt_logger.removeFilter(refuse)
+    assert attempt_records == []
+    assert [
+        (record.name, record.getMessage(), record.exc_info and record.exc_info[0])
+        for record in caplog.records
+    ] == [
+        (
+            otel.logger.name,
+            "reflex_workflow could not log attempt 1 of expense.submit",
+            RuntimeError,
+        )
+    ]
+
+
+def test_log_record_extras_match_the_ones_reflex_reads():
+    """The extras reflex-workflow restates are the ones Reflex's sinks and log bridge read."""
+    from reflex_base.utils import log
+
+    assert (otel.FIELDS_KEY, otel.EVENT_NAME_KEY, otel.CONSOLE_LEVEL_KEY) == (
+        log.FIELDS_EXTRA,
+        log.EVENT_NAME_EXTRA,
+        log.CONSOLE_LEVEL_EXTRA,
+    )
 
 
 def test_enable_twice_keeps_the_first_tracer(exporter: InMemorySpanExporter):
