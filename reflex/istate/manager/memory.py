@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import dataclasses
 import time
+from asyncio import current_task as _current_task
 from typing import Any, Generic, cast
 
 from reflex_base.state.token import TOKEN_TYPE, BaseStateToken, StateToken
@@ -49,6 +50,10 @@ class StateManagerMemory(StateManager):
         init=False,
     )
     _waiting_for: dict[asyncio.Task, asyncio.Lock] = dataclasses.field(
+        default_factory=dict,
+        init=False,
+    )
+    _lock_waiters: dict[asyncio.Lock, int] = dataclasses.field(
         default_factory=dict,
         init=False,
     )
@@ -244,14 +249,19 @@ class _ModifyState(Generic[TOKEN_TYPE]):
         token = self._token = manager._coerce_token(self._token)
         lock = self._lock = await manager._get_state_lock(token)
         lock_owners = manager._lock_owners
+        lock_waiters = manager._lock_waiters
         try:
-            if lock.locked():
+            if lock.locked() or (lock_waiters and lock in lock_waiters):
                 await _acquire_local_lock(
-                    lock, token.lock_key, lock_owners, manager._waiting_for
+                    lock,
+                    token.lock_key,
+                    lock_owners,
+                    manager._waiting_for,
+                    lock_waiters,
                 )
             else:
                 await lock.acquire()
-                if (task := asyncio.current_task()) is not None:
+                if (task := _current_task()) is not None:
                     lock_owners[lock] = task
             try:
                 state = manager._get_or_create_state(token)

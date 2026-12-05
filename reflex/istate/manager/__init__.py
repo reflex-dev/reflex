@@ -459,6 +459,7 @@ async def _acquire_local_lock(
     lock_key: str,
     lock_owners: dict[asyncio.Lock, asyncio.Task],
     waiting_for: dict[asyncio.Task, asyncio.Lock],
+    lock_waiters: dict[asyncio.Lock, int] | None = None,
 ) -> None:
     """Acquire an in-process state lock, rejecting wait-for deadlock cycles.
 
@@ -467,15 +468,25 @@ async def _acquire_local_lock(
         lock_key: The token lock key for diagnostics.
         lock_owners: Mapping from held locks to their owning tasks.
         waiting_for: Mapping from waiting tasks to the lock they await.
+        lock_waiters: Optional mapping counting active waiters per lock across
+            ``asyncio.Lock`` release-to-resume handoffs.
     """
     task = asyncio.current_task()
     if task is not None:
         if lock.locked():
             _check_lock_cycle(lock, lock_key, task, lock_owners, waiting_for)
         waiting_for[task] = lock
+    if lock_waiters is not None:
+        lock_waiters[lock] = lock_waiters.get(lock, 0) + 1
     try:
         await lock.acquire()
     finally:
+        if lock_waiters is not None:
+            remaining = lock_waiters[lock] - 1
+            if remaining > 0:
+                lock_waiters[lock] = remaining
+            else:
+                lock_waiters.pop(lock, None)
         if task is not None:
             waiting_for.pop(task, None)
     if task is not None:

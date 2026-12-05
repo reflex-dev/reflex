@@ -217,7 +217,7 @@ async def test_modify_linked_states_releases_locks_when_cancelled(
                 await event
 
         assert held_parent.substates[HeldState.get_name()] is original_held
-        assert shared_base._exit_stack is None
+        assert shared_base._held_patches is None
         assert shared_base._held_locks is None
         async with asyncio.timeout(1), state_manager.modify_state(held_token):
             pass
