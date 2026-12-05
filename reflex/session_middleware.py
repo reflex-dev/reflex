@@ -228,21 +228,19 @@ class SessionMiddleware:
             return False
         return hostname is not None and not _is_loopback(hostname)
 
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        """Validate credentials before invoking HTTP or WebSocket handlers.
+    def _split_session_headers(
+        self, scope: Scope
+    ) -> tuple[list[tuple[bytes, bytes]], str, str, list[str], list[str]]:
+        """Take the session cookies out of a request's headers in one pass.
 
         Args:
             scope: The incoming ASGI scope.
-            receive: The request message receiver.
-            send: The response message sender.
 
-        Raises:
-            SessionAuthorizationError: If state access fails after a response started.
+        Returns:
+            The headers without the session cookies, the Origin and the
+            X-Forwarded-Proto header (each an empty string when absent), and the
+            values of the __Host- and the plain HTTP session cookies.
         """
-        if scope["type"] not in {"http", "websocket"}:
-            await self.app(scope, receive, send)
-            return
-
         origin = forwarded_proto = ""
         secure_credentials, plain_credentials = [], []
         headers = []
@@ -272,7 +270,26 @@ class SessionMiddleware:
                     ))
                 continue
             headers.append((name, value))
+        return headers, origin, forwarded_proto, secure_credentials, plain_credentials
 
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Validate credentials before invoking HTTP or WebSocket handlers.
+
+        Args:
+            scope: The incoming ASGI scope.
+            receive: The request message receiver.
+            send: The response message sender.
+
+        Raises:
+            SessionAuthorizationError: If state access fails after a response started.
+        """
+        if scope["type"] not in {"http", "websocket"}:
+            await self.app(scope, receive, send)
+            return
+
+        headers, origin, forwarded_proto, secure_credentials, plain_credentials = (
+            self._split_session_headers(scope)
+        )
         secure = not self._plain_http(scope, origin, forwarded_proto)
         if not secure and not self._warned:
             self._warned = True
@@ -457,8 +474,6 @@ async def session_endpoint(
     )
     response.raw_headers.append((
         b"set-cookie",
-        _session_cookie(
-            manager, session, request.scope.get(_SECURE_COOKIE_SCOPE_KEY, True)
-        ),
+        _session_cookie(manager, session, request.scope[_SECURE_COOKIE_SCOPE_KEY]),
     ))
     return response
