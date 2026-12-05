@@ -1,5 +1,6 @@
 """Tests for the reflex_otel instrumentor."""
 
+import json
 import os
 import subprocess
 import sys
@@ -102,6 +103,53 @@ def test_instrument_configures_sdk_from_environment():
         env=env,
     )
     assert out.stdout.split() == ["ProxyTracerProvider", "True"]
+
+
+_LOGS_EXPORTER_PROBE = """
+import json, logging
+from opentelemetry import trace
+from opentelemetry._logs import get_logger_provider
+from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter, SimpleLogRecordProcessor
+from reflex_base.utils import log
+from reflex_otel import ReflexInstrumentor
+
+log.enable_managed_logging()
+ReflexInstrumentor().instrument()
+exporter = InMemoryLogRecordExporter()
+get_logger_provider().add_log_record_processor(SimpleLogRecordProcessor(exporter))
+logging.getLogger("reflex.app").warning("from reflex")
+logging.getLogger("reflex_workflow.engine.execute").warning("from the engine")
+records = [
+    [r.instrumentation_scope.name, r.log_record.body] for r in exporter.get_finished_logs()
+]
+print("RESULT", json.dumps([type(trace.get_tracer_provider()).__name__, records]))
+"""
+
+
+def test_logs_exporter_alone_configures_sdk_and_bridges_reflex_logger():
+    """OTEL_LOGS_EXPORTER alone sets the SDK up, and reflex records reach it under the CLI."""
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k
+        not in ("OTEL_TRACES_EXPORTER", "OTEL_METRICS_EXPORTER", "OTEL_SDK_DISABLED")
+    }
+    env["OTEL_LOGS_EXPORTER"] = "console"
+    out = subprocess.run(
+        [sys.executable, "-c", _LOGS_EXPORTER_PROBE],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=env,
+    ).stdout
+    (result,) = [line for line in out.splitlines() if line.startswith("RESULT ")]
+    assert json.loads(result.removeprefix("RESULT ")) == [
+        "TracerProvider",
+        [
+            ["reflex.app", "from reflex"],
+            ["reflex_workflow.engine.execute", "from the engine"],
+        ],
+    ]
 
 
 def test_sdk_disabled_keeps_trace_points_off(
