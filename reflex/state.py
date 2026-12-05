@@ -2018,7 +2018,6 @@ class State(BaseState):
         ctx = EventContext.get()
         if ctx.emit_delta_impl is not None:
             snapshot = await _resolve_delta(self.dict())
-            record_delta_values(self, snapshot)
             delta = (
                 await _diff_against_initial_state(type(self), snapshot, hashes)
                 if hashes
@@ -2028,6 +2027,9 @@ class State(BaseState):
             for state_name, changes in (await self._get_resolved_delta()).items():
                 delta.setdefault(state_name, {}).update(changes)
             await ctx.emit_delta(delta=delta)
+            # Record snapshot values only after all hydration work succeeds, so a
+            # failed corrective delta does not suppress values on the next event.
+            record_delta_values(self, snapshot)
             # Follow-up corrections must be allowed to write browser storage.
             self.dirty_vars.discard(constants.CompileVars.IS_HYDRATED)
             if applied:
