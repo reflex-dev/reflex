@@ -176,3 +176,57 @@ async def test_local_lock_cycle_detection(
         assert not manager._states_locks[tok_b.lock_key].locked()
     finally:
         await manager.close()
+
+
+async def test_evicted_lock_release_does_not_clear_replacement_owner():
+    """Releasing an evicted lock must not erase the replacement lock's owner tracking."""
+    manager = StateManagerMemory()
+    tok = BaseStateToken(ident="tok-evict", cls=LinkedRootState)
+    holder1_entered = asyncio.Event()
+    holder1_release = asyncio.Event()
+    waiter1_done = asyncio.Event()
+
+    async def holder1():
+        async with manager.modify_state(tok):
+            holder1_entered.set()
+            await holder1_release.wait()
+
+    async def waiter_on_evicted_lock():
+        await holder1_entered.wait()
+        async with manager.modify_state(tok):
+            waiter1_done.set()
+
+    async def run_replacement():
+        async with manager.modify_state(tok):
+            new_lock = manager._states_locks[tok.lock_key]
+            assert new_lock is not old_lock
+            # Release holder1 and drain waiter1 on old_lock while new_lock is held.
+            holder1_release.set()
+            await t_holder1
+            await t_waiter1
+            assert waiter1_done.is_set()
+            # Same task re-entering the replacement lock must still detect a cycle.
+            async with asyncio.timeout(1.0):
+                with pytest.raises(ReflexRuntimeError) as exc_info:
+                    async with manager.modify_state(tok):
+                        pass
+            assert (
+                str(exc_info.value)
+                == f"Deadlock detected while acquiring lock for token {tok.lock_key}."
+            )
+
+    t_holder1 = asyncio.create_task(holder1())
+    t_waiter1 = asyncio.create_task(waiter_on_evicted_lock())
+    try:
+        await holder1_entered.wait()
+        # Let waiter1 grab the old lock reference and queue on it.
+        await asyncio.sleep(0)
+        old_lock = manager._states_locks[tok.lock_key]
+        # Evict the old token entry so the next caller allocates a replacement lock.
+        manager._purge_token(tok)
+
+        await run_replacement()
+    finally:
+        holder1_release.set()
+        await asyncio.gather(t_holder1, t_waiter1, return_exceptions=True)
+        await manager.close()

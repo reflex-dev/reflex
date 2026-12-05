@@ -110,11 +110,11 @@ class StateManagerDisk(StateManager):
     _next_disk_purge: float = dataclasses.field(default=0.0, init=False)
     # Token expiration used to compute _next_disk_purge.
     _disk_purge_token_expiration: int = dataclasses.field(default=0, init=False)
-    _lock_owners: dict[str, asyncio.Task] = dataclasses.field(
+    _lock_owners: dict[asyncio.Lock, asyncio.Task] = dataclasses.field(
         default_factory=dict,
         init=False,
     )
-    _waiting_for: dict[asyncio.Task, str] = dataclasses.field(
+    _waiting_for: dict[asyncio.Task, asyncio.Lock] = dataclasses.field(
         default_factory=dict,
         init=False,
     )
@@ -513,7 +513,7 @@ class StateManagerDisk(StateManager):
                 raise
             await self.set_state(token, state, **context)
         finally:
-            _release_local_lock(lock, lock_key, self._lock_owners)
+            _release_local_lock(lock, self._lock_owners)
 
     async def close(self):
         """Close the state manager, flushing any pending writes to disk."""

@@ -30,7 +30,7 @@ from reflex.istate.shared import (
     _do_update_other_tokens,
     _patch_state,
 )
-from reflex.state import BaseState, State
+from reflex.state import BaseState, OnLoadInternalState, State
 from reflex.utils import prerequisites
 from reflex.utils.token_manager import (
     LocalTokenManager,
@@ -549,6 +549,7 @@ def _create_state_manager(
             token_expiration=60,
             lock_expiration=1500,
             lock_warning_threshold=1000,
+            oplock_hold_time_ms=750,
         )
     msg = f"Unsupported state manager mode: {mode}"
     raise ValueError(msg)
@@ -764,27 +765,42 @@ async def test_lazy_resolve_linked_state_opposite_order_redis(
     class RoomB(SharedState):
         val: int = 0
 
-    sm = StateManagerRedis(
-        redis=create_mock_redis(),
+    redis = create_mock_redis()
+    setup_sm = StateManagerRedis(
+        redis=redis,
         token_expiration=60,
         lock_expiration=1500,
         lock_warning_threshold=1000,
+        oplock_hold_time_ms=750,
     )
+    noop_enqueue = AsyncMock()
     try:
-        noop_enqueue = AsyncMock()
         for ident in ("client-1", "client-2"):
             with EventContext(
                 token=ident,
                 session_token=SessionToken.SYSTEM,
-                state_manager=sm,
+                state_manager=setup_sm,
                 enqueue_impl=noop_enqueue,
                 emit_delta_impl=None,
             ):
-                async with sm.modify_state_with_links(
+                async with setup_sm.modify_state_with_links(
                     BaseStateToken(ident=ident, cls=State)
                 ) as root:
                     await (await root.get_state(RoomA))._link_to("room-1")
                     await (await root.get_state(RoomB))._link_to("room-2")
+    finally:
+        await setup_sm.close()
+
+    sm = StateManagerRedis(
+        redis=redis,
+        token_expiration=60,
+        lock_expiration=1500,
+        lock_warning_threshold=1000,
+        oplock_hold_time_ms=750,
+    )
+    assert sm._cached_states == {}
+    assert sm._local_leases == {}
+    try:
 
         async def resolve_in_order(
             ident: str, first: type[SharedState], second: type[SharedState]
@@ -1138,5 +1154,396 @@ async def test_client_self_link_detects_deadlock(
             assert isinstance(root1, State)
             assert root1._reflex_internal_links == {}
         assert all(not lock.locked() for lock in sm._states_locks.values())  # pyright: ignore[reportAttributeAccessIssue]
+    finally:
+        await sm.close()
+
+
+@pytest.mark.parametrize("mode", ["memory", "disk", "redis"])
+async def test_relink_to_already_held_token_restores_private_state(
+    mode: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    forked_registration_context: RegistrationContext,
+):
+    """Relinking one state to an already-held lower token restores private state cleanly."""
+    _isolate_shared_state_metadata(monkeypatch)
+
+    class RoomA(SharedState):
+        val: int = 0
+
+    class RoomB(SharedState):
+        val: int = 0
+
+    sm = _create_state_manager(mode, tmp_path, monkeypatch)
+    try:
+        c1 = BaseStateToken(ident="client-1", cls=RoomA)
+        with EventContext(
+            token="client-1",
+            session_token=SessionToken.SYSTEM,
+            state_manager=sm,
+            enqueue_impl=AsyncMock(),
+            emit_delta_impl=None,
+        ) as ctx:
+            async with ctx.modify_state(c1) as root:
+                linked_a = await (await root.get_state(RoomA))._link_to("room-1")
+                linked_a.val = 10
+                linked_b = await (await root.get_state(RoomB))._link_to("room-2")
+                linked_b.val = 20
+                root._clean()
+
+        with (
+            patch("reflex.istate.shared._do_update_other_tokens"),
+            EventContext(
+                token="client-1",
+                session_token=SessionToken.SYSTEM,
+                state_manager=sm,
+                enqueue_impl=AsyncMock(),
+                emit_delta_impl=None,
+            ) as ctx,
+        ):
+            async with ctx.modify_state(c1) as root:
+                relinked_b = await (await root.get_state(RoomB))._link_to("room-1")
+                assert relinked_b._linked_to == "room-1"
+                relinked_b.val = 30
+                root._clean()
+
+        if mode != "redis":
+            retained_root = sm.states[c1.cache_key]  # pyright: ignore[reportAttributeAccessIssue]
+            retained_a = retained_root._get_state_from_cache(RoomA)
+            retained_b = retained_root._get_state_from_cache(RoomB)
+            assert retained_a.val == 0
+            assert retained_a._linked_to == ""
+            assert retained_b.val == 0
+            assert retained_b._linked_to == ""
+
+        async with sm.modify_state(c1) as private_root:
+            private_a = private_root._get_state_from_cache(RoomA)
+            assert private_a.val == 0
+            assert private_a._linked_to == ""
+            assert isinstance(private_root, State)
+            assert private_root._reflex_internal_links == {
+                RoomA.get_full_name(): "room-1",
+                RoomB.get_full_name(): "room-1",
+            }
+        async with sm.modify_state(
+            BaseStateToken(ident="client-1", cls=RoomB)
+        ) as private_root_b:
+            private_b = private_root_b._get_state_from_cache(RoomB)
+            assert private_b.val == 0
+            assert private_b._linked_to == ""
+        async with sm.modify_state(BaseStateToken(ident="room-1", cls=RoomA)) as r1_a:
+            assert r1_a._get_state_from_cache(RoomA).val == 10
+        async with sm.modify_state(BaseStateToken(ident="room-1", cls=RoomB)) as r1_b:
+            assert r1_b._get_state_from_cache(RoomB).val == 30
+        async with sm.modify_state(BaseStateToken(ident="room-2", cls=RoomB)) as r2:
+            room2_b = await r2.get_state(RoomB)
+            assert room2_b.val == 20
+            assert room2_b._linked_from == set()
+    finally:
+        await sm.close()
+
+
+async def test_failed_patch_state_rolls_back_target_link_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+    forked_registration_context: RegistrationContext,
+):
+    """Failing inside _patch_state restores target-side _linked_from/_linked_to metadata."""
+    _isolate_shared_state_metadata(monkeypatch)
+
+    class BrokenRoom(SharedState):
+        val: int = 0
+        fail: bool = False
+
+        @rx.var
+        def computed_val(self) -> int:
+            """Compute a value that fails when configured to break patching.
+
+            Returns:
+                The current counter value.
+
+            Raises:
+                ReflexRuntimeError: When ``fail`` is enabled.
+            """
+            if self.fail:
+                msg = "Simulated computed var failure during patch."
+                raise ReflexRuntimeError(msg)
+            return self.val
+
+    sm = StateManagerMemory(token_expiration=60)
+    try:
+        r1 = BaseStateToken(ident="room-1", cls=BrokenRoom)
+        c1 = BaseStateToken(ident="client-1", cls=BrokenRoom)
+        async with sm.modify_state(r1) as room_root:
+            room_state = await room_root.get_state(BrokenRoom)
+            room_state.val = 5
+            room_state.fail = True
+            room_root._clean()
+            room_state._was_touched = False
+
+        with (
+            patch("reflex.istate.shared._do_update_other_tokens") as do_update,
+            EventContext(
+                token="client-1",
+                session_token=SessionToken.SYSTEM,
+                state_manager=sm,
+                enqueue_impl=AsyncMock(),
+                emit_delta_impl=None,
+            ) as ctx,
+        ):
+            with pytest.raises(ReflexRuntimeError) as exc_info:
+                async with ctx.modify_state(c1) as root:
+                    await (await root.get_state(BrokenRoom))._link_to("room-1")
+            assert str(exc_info.value) == "Simulated computed var failure during patch."
+
+        do_update.assert_not_called()
+        async with sm.modify_state(c1) as client_root:
+            assert isinstance(client_root, State)
+            assert client_root._reflex_internal_links == {}
+        async with sm.modify_state(r1) as room_root:
+            room_state = await room_root.get_state(BrokenRoom)
+            assert room_state._linked_from == set()
+            assert room_state._linked_to == ""
+            assert not room_state._was_touched
+            assert room_state.dirty_vars == set()
+    finally:
+        await sm.close()
+
+
+async def test_reacquire_preserves_kept_child_state_reference(
+    monkeypatch: pytest.MonkeyPatch,
+    forked_registration_context: RegistrationContext,
+):
+    """Re-acquiring a Redis token preserves kept child substate references in place."""
+    _isolate_shared_state_metadata(monkeypatch)
+
+    class ParentRoom(SharedState):
+        pass
+
+    class ChildRoom(ParentRoom):
+        note: str = "initial"
+
+    class OtherRoom(SharedState):
+        val: int = 0
+
+    redis = create_mock_redis()
+    sm = StateManagerRedis(
+        redis=redis,
+        token_expiration=60,
+        lock_expiration=1500,
+        lock_warning_threshold=1000,
+        oplock_hold_time_ms=750,
+    )
+    # Disable oplock so releasing room-2 clears its cached tree and re-acquire reloads fresh objects.
+    monkeypatch.setattr(sm, "_oplock_enabled", False)
+    try:
+        async with sm.modify_state(
+            BaseStateToken(ident="room-2", cls=ParentRoom)
+        ) as r2:
+            child_init = await r2.get_state(ChildRoom)
+            child_init.note = "seeded"
+
+        with EventContext(
+            token="client-1",
+            session_token=SessionToken.SYSTEM,
+            state_manager=sm,
+            enqueue_impl=AsyncMock(),
+            emit_delta_impl=None,
+        ) as ctx:
+            async with ctx.modify_state(
+                BaseStateToken(ident="client-1", cls=State)
+            ) as root:
+                room_parent = await (await root.get_state(ParentRoom))._link_to(
+                    "room-2"
+                )
+                kept_child = await room_parent.get_state(ChildRoom)
+                assert kept_child.note == "seeded"
+
+                # Lower-ordered link temporarily releases and re-acquires room-2.
+                await (await root.get_state(OtherRoom))._link_to("room-1")
+
+                assert room_parent.substates[ChildRoom.get_name()] is kept_child
+                assert await room_parent.get_state(ChildRoom) is kept_child
+                kept_child.note = "updated-after-reacquire"
+
+        async with sm.modify_state(
+            BaseStateToken(ident="room-2", cls=ParentRoom)
+        ) as r2:
+            persisted_child = await r2.get_state(ChildRoom)
+            assert persisted_child.note == "updated-after-reacquire"
+    finally:
+        await sm.close()
+
+
+@pytest.mark.parametrize("mode", ["memory", "disk", "redis"])
+async def test_timeout_during_lower_link_restores_earlier_rooms(
+    mode: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    forked_registration_context: RegistrationContext,
+):
+    """Cancelling a lower-ordered _link_to with asyncio.timeout keeps earlier rooms patched."""
+    _isolate_shared_state_metadata(monkeypatch)
+
+    class RoomA(SharedState):
+        val: int = 0
+
+    class RoomB(SharedState):
+        val: int = 0
+
+    sm = _create_state_manager(mode, tmp_path, monkeypatch)
+    room1_held = asyncio.Event()
+    release_room1 = asyncio.Event()
+
+    async def hold_room1() -> None:
+        async with sm.modify_state(BaseStateToken(ident="room-1", cls=RoomB)):
+            room1_held.set()
+            await release_room1.wait()
+
+    blocker = asyncio.create_task(hold_room1())
+    try:
+        await room1_held.wait()
+        with EventContext(
+            token="client-1",
+            session_token=SessionToken.SYSTEM,
+            state_manager=sm,
+            enqueue_impl=AsyncMock(),
+            emit_delta_impl=None,
+        ) as ctx:
+            async with ctx.modify_state(
+                BaseStateToken(ident="client-1", cls=State)
+            ) as root:
+                assert isinstance(root, State)
+                root.router = RouterData(session=SessionData(client_token="client-1"))
+                room_a = await (await root.get_state(RoomA))._link_to("room-2")
+                with pytest.raises(TimeoutError):
+                    async with asyncio.timeout(0.05):
+                        await (await root.get_state(RoomB))._link_to("room-1")
+
+                assert root._reflex_internal_links == {RoomA.get_full_name(): "room-2"}
+                live_room_a = await root.get_state(RoomA)
+                assert live_room_a is room_a
+                assert live_room_a._linked_to == "room-2"
+                assert live_room_a._linked_from == {"client-1"}
+                live_room_a.val = 99
+
+        async with sm.modify_state(BaseStateToken(ident="room-2", cls=RoomA)) as r2:
+            assert (await r2.get_state(RoomA)).val == 99
+    finally:
+        release_room1.set()
+        await blocker
+        await sm.close()
+
+
+async def test_multiple_linked_states_preserve_private_computed_var_in_memory(
+    monkeypatch: pytest.MonkeyPatch,
+    forked_registration_context: RegistrationContext,
+):
+    """Patching alphabetically earlier linked states before later ones preserves computed vars."""
+    _isolate_shared_state_metadata(monkeypatch)
+
+    class SharedNotes(SharedState):
+        note: str = ""
+
+    class SharedRoom(SharedState):
+        _who: str = "world"
+
+    class PrivateReader(State):
+        @rx.var
+        async def greeting(self) -> str:
+            """Read the linked room's current name.
+
+            Returns:
+                The greeting string.
+            """
+            shared = await self.get_state(SharedRoom)
+            return f"Hello, {shared._who}!"
+
+        @rx.var
+        async def linked_to(self) -> str:
+            """Read the linked room token.
+
+            Returns:
+                The current linked token.
+            """
+            shared = await self.get_state(SharedRoom)
+            return shared._linked_to
+
+    # Ensure SharedNotes sorts before SharedRoom in canonical token-state order.
+    assert SharedNotes.get_full_name() < SharedRoom.get_full_name()
+
+    sm = StateManagerMemory(token_expiration=60)
+    try:
+        with (
+            patch("reflex.istate.shared._do_update_other_tokens"),
+            EventContext(
+                token="tab-1",
+                session_token=SessionToken.SYSTEM,
+                state_manager=sm,
+                enqueue_impl=AsyncMock(),
+                emit_delta_impl=None,
+            ) as ctx1,
+        ):
+            async with ctx1.modify_state(
+                BaseStateToken(ident="tab-1", cls=SharedRoom)
+            ) as root1:
+                assert isinstance(root1, State)
+                root1.router = RouterData(session=SessionData(client_token="tab-1"))
+                root1._clean()
+                shared1 = await (await root1.get_state(SharedRoom))._link_to("shared-1")
+                shared1._who = "Diana"
+
+        with (
+            patch("reflex.istate.shared._do_update_other_tokens"),
+            EventContext(
+                token="tab-2",
+                session_token=SessionToken.SYSTEM,
+                state_manager=sm,
+                enqueue_impl=AsyncMock(),
+                emit_delta_impl=None,
+            ) as ctx2,
+        ):
+            async with ctx2.modify_state(
+                BaseStateToken(ident="tab-2", cls=SharedRoom)
+            ) as root2:
+                assert isinstance(root2, State)
+                root2.router = RouterData(session=SessionData(client_token="tab-2"))
+                reader = await root2.get_state(PrivateReader)
+                assert await reader.greeting == "Hello, world!"
+                assert await reader.linked_to == ""
+                root2._clean()
+
+            async with ctx2.modify_state(
+                BaseStateToken(ident="tab-2", cls=SharedRoom)
+            ) as root2:
+                await (await root2.get_state(SharedRoom))._link_to("shared-1")
+                link1_delta = await root2._get_resolved_delta()
+                root2._clean()
+                assert link1_delta[PrivateReader.get_full_name()] == {
+                    "greeting" + FIELD_MARKER: "Hello, Diana!",
+                    "linked_to" + FIELD_MARKER: "shared-1",
+                }
+
+            async with ctx2.modify_state(
+                BaseStateToken(ident="tab-2", cls=SharedNotes)
+            ) as root2:
+                await (await root2.get_state(SharedNotes))._link_to("shared-1")
+                await root2._get_resolved_delta()
+                root2._clean()
+
+            async with ctx2.modify_state(
+                BaseStateToken(ident="tab-2", cls=OnLoadInternalState)
+            ) as root2:
+                assert isinstance(root2, State)
+                root2.is_hydrated = True
+                followup_delta = await root2._get_resolved_delta()
+                root2._clean()
+
+            assert followup_delta == {
+                State.get_full_name(): {"is_hydrated" + FIELD_MARKER: True},
+                PrivateReader.get_full_name(): {
+                    "greeting" + FIELD_MARKER: "Hello, Diana!",
+                    "linked_to" + FIELD_MARKER: "shared-1",
+                },
+            }
     finally:
         await sm.close()

@@ -423,76 +423,76 @@ def reset_disk_state_manager():
 
 
 def _check_lock_cycle(
+    lock: asyncio.Lock,
     lock_key: str,
     task: asyncio.Task,
-    lock_owners: dict[str, asyncio.Task],
-    waiting_for: dict[asyncio.Task, str],
+    lock_owners: dict[asyncio.Lock, asyncio.Task],
+    waiting_for: dict[asyncio.Task, asyncio.Lock],
 ) -> None:
-    """Raise if waiting on ``lock_key`` would close a wait-for cycle.
+    """Raise if waiting on ``lock`` would close a wait-for cycle.
 
     Args:
-        lock_key: The token lock key being acquired.
+        lock: The asyncio lock being acquired.
+        lock_key: The token lock key for diagnostics.
         task: The task requesting the lock.
-        lock_owners: Mapping from held lock keys to their owning tasks.
-        waiting_for: Mapping from waiting tasks to the lock key they await.
+        lock_owners: Mapping from held locks to their owning tasks.
+        waiting_for: Mapping from waiting tasks to the lock they await.
 
     Raises:
-        ReflexRuntimeError: If acquiring ``lock_key`` would deadlock.
+        ReflexRuntimeError: If acquiring ``lock`` would deadlock.
     """
-    cur_key: str | None = lock_key
+    cur_lock: asyncio.Lock | None = lock
     seen: set[asyncio.Task] = set()
-    while cur_key is not None:
-        owner = lock_owners.get(cur_key)
+    while cur_lock is not None:
+        owner = lock_owners.get(cur_lock)
         if owner is None or owner in seen:
             return
         if owner is task:
             msg = f"Deadlock detected while acquiring lock for token {lock_key}."
             raise ReflexRuntimeError(msg)
         seen.add(owner)
-        cur_key = waiting_for.get(owner)
+        cur_lock = waiting_for.get(owner)
 
 
 async def _acquire_local_lock(
     lock: asyncio.Lock,
     lock_key: str,
-    lock_owners: dict[str, asyncio.Task],
-    waiting_for: dict[asyncio.Task, str],
+    lock_owners: dict[asyncio.Lock, asyncio.Task],
+    waiting_for: dict[asyncio.Task, asyncio.Lock],
 ) -> None:
     """Acquire an in-process state lock, rejecting wait-for deadlock cycles.
 
     Args:
         lock: The asyncio lock protecting ``lock_key``.
-        lock_key: The token lock key.
-        lock_owners: Mapping from held lock keys to their owning tasks.
-        waiting_for: Mapping from waiting tasks to the lock key they await.
+        lock_key: The token lock key for diagnostics.
+        lock_owners: Mapping from held locks to their owning tasks.
+        waiting_for: Mapping from waiting tasks to the lock they await.
     """
     task = asyncio.current_task()
     if task is not None:
         if lock.locked():
-            _check_lock_cycle(lock_key, task, lock_owners, waiting_for)
-        waiting_for[task] = lock_key
+            _check_lock_cycle(lock, lock_key, task, lock_owners, waiting_for)
+        waiting_for[task] = lock
     try:
         await lock.acquire()
     finally:
         if task is not None:
             waiting_for.pop(task, None)
     if task is not None:
-        lock_owners[lock_key] = task
+        lock_owners[lock] = task
 
 
 def _release_local_lock(
     lock: asyncio.Lock,
-    lock_key: str,
-    lock_owners: dict[str, asyncio.Task],
+    lock_owners: dict[asyncio.Lock, asyncio.Task],
 ) -> None:
     """Release an in-process state lock and clear its recorded owner.
 
     Args:
-        lock: The asyncio lock protecting ``lock_key``.
-        lock_key: The token lock key.
-        lock_owners: Mapping from held lock keys to their owning tasks.
+        lock: The asyncio lock being released.
+        lock_owners: Mapping from held locks to their owning tasks.
     """
-    lock_owners.pop(lock_key, None)
+    lock_owners.pop(lock, None)
     lock.release()
 
 
