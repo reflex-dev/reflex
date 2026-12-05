@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Protocol
 
 import pytest
+from reflex_base.utils.exceptions import ReflexRuntimeError
 
 from reflex.istate.manager.disk import StateManagerDisk
 from reflex.istate.manager.memory import StateManagerMemory
@@ -112,3 +113,66 @@ async def test_modify_state_with_links_releases_the_lock_when_linking_fails(
 
     assert not manager._states_locks[token.lock_key].locked()
     await manager.close()
+
+
+@pytest.mark.parametrize(
+    "state_manager_factory_factory",
+    [
+        pytest.param(_memory_state_manager_factory, id="memory"),
+        pytest.param(_disk_state_manager_factory, id="disk"),
+    ],
+)
+async def test_local_lock_cycle_detection(
+    state_manager_factory_factory: Callable[
+        [Path, pytest.MonkeyPatch], Callable[[], StateManagerMemory | StateManagerDisk]
+    ],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Acquiring local state locks in a cycle raises immediately instead of hanging."""
+    manager = state_manager_factory_factory(tmp_path, monkeypatch)()
+    tok_a = BaseStateToken(ident="tok-a", cls=LinkedRootState)
+    tok_b = BaseStateToken(ident="tok-b", cls=LinkedRootState)
+    barrier = asyncio.Barrier(2)
+
+    async def take_in_order(first: BaseStateToken, second: BaseStateToken) -> None:
+        async with manager.modify_state(first):
+            await barrier.wait()
+            async with manager.modify_state(second):
+                pass
+
+    try:
+        async with asyncio.timeout(2.0):
+            results = await asyncio.gather(
+                take_in_order(tok_a, tok_b),
+                take_in_order(tok_b, tok_a),
+                return_exceptions=True,
+            )
+
+        if results[0] is None:
+            assert isinstance(results[1], ReflexRuntimeError)
+            assert (
+                str(results[1])
+                == "Deadlock detected while acquiring lock for token tok-a."
+            )
+        else:
+            assert results[1] is None
+            assert isinstance(results[0], ReflexRuntimeError)
+            assert (
+                str(results[0])
+                == "Deadlock detected while acquiring lock for token tok-b."
+            )
+
+        async with asyncio.timeout(2.0):
+            with pytest.raises(ReflexRuntimeError) as exc_info:
+                async with manager.modify_state(tok_a):
+                    async with manager.modify_state(tok_a):
+                        pass
+        assert (
+            str(exc_info.value)
+            == "Deadlock detected while acquiring lock for token tok-a."
+        )
+        assert not manager._states_locks[tok_a.lock_key].locked()
+        assert not manager._states_locks[tok_b.lock_key].locked()
+    finally:
+        await manager.close()

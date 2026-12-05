@@ -2,10 +2,12 @@
 
 import asyncio
 import contextlib
+import dataclasses
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import MISSING
-from typing import TYPE_CHECKING, Self, TypeVar
+from operator import itemgetter
+from typing import TYPE_CHECKING, Self, TypeVar, cast
 
 from reflex_base.constants import ROUTER_DATA, ROUTER_VARS
 from reflex_base.event import Event, get_hydrate_event
@@ -142,6 +144,160 @@ async def _patch_state(
         )
 
 
+_EMPTY_SNAPSHOT_VARS: frozenset[str] = frozenset()
+_Snapshot = tuple[bool, frozenset[str], tuple[tuple[str, object], ...], int]
+
+
+def _state_snapshot(state: BaseState) -> _Snapshot:
+    """Capture dirty-tracking markers of a state at lock acquisition.
+
+    Args:
+        state: The state instance to snapshot.
+
+    Returns:
+        A tuple of (_was_touched, dirty_vars, dirty_values_by_id, _mutations).
+    """
+    dirty_vars = state.dirty_vars
+    if not dirty_vars:
+        return (state._was_touched, _EMPTY_SNAPSHOT_VARS, (), state._mutations)
+    state_dict = state.__dict__
+    return (
+        state._was_touched,
+        frozenset(dirty_vars),
+        tuple((name, state_dict.get(name)) for name in sorted(dirty_vars)),
+        state._mutations,
+    )
+
+
+def _snapshot_matches(state: BaseState, snap: _Snapshot) -> bool:
+    """Return whether a state is unchanged relative to an earlier snapshot.
+
+    Args:
+        state: The state instance to check.
+        snap: The snapshot captured at lock acquisition.
+
+    Returns:
+        True if no fields or tracked mutables changed since ``snap``.
+    """
+    was_touched, dirty_vars, dirty_values, mutations = snap
+    if (
+        state._was_touched != was_touched
+        or state._mutations != mutations
+        or state.dirty_vars != dirty_vars
+    ):
+        return False
+    if not dirty_values:
+        return True
+    state_dict = state.__dict__
+    return all(state_dict.get(name) is value for name, value in dirty_values)
+
+
+@dataclasses.dataclass(slots=True)
+class _HeldToken:
+    """Bookkeeping for one linked token lock held during an event."""
+
+    exit_stack: contextlib.AsyncExitStack
+    root_state: BaseState
+    states: dict[type[BaseState], "SharedState"] = dataclasses.field(
+        default_factory=dict
+    )
+    patches: list[tuple["SharedStateBaseInternal", bool]] = dataclasses.field(
+        default_factory=list
+    )
+    snapshots: dict[int, _Snapshot] = dataclasses.field(default_factory=dict)
+    in_setup: int = 0
+
+
+def _is_held_token_releasable(
+    held: _HeldToken, target_state: "SharedStateBaseInternal"
+) -> bool:
+    """Return whether a higher-ordered held token lock can be safely released.
+
+    Args:
+        held: The held token bookkeeping to check.
+        target_state: The state currently requesting a lower-ordered token.
+
+    Returns:
+        True if the held token is idle, unmutated, and unrelated to target_state's ancestors.
+    """
+    if held.in_setup:
+        return False
+    held_state_ids = {id(state) for state in held.states.values()}
+    node: BaseState | None = target_state
+    while node is not None:
+        if id(node) in held_state_ids:
+            return False
+        node = node.parent_state
+
+    stack: list[BaseState] = [held.root_state, *held.states.values()]
+    seen: set[int] = set()
+    while stack:
+        state = stack.pop()
+        state_id = id(state)
+        if state_id in seen:
+            continue
+        seen.add(state_id)
+        if (snap := held.snapshots.get(state_id)) is not None:
+            if not _snapshot_matches(state, snap):
+                return False
+        elif state._was_touched or state.dirty_vars:
+            return False
+        stack.extend(state.substates.values())
+    return True
+
+
+async def _acquire_token_lock(
+    holder: "SharedStateBaseInternal",
+    token: str,
+    state_cls: type[BaseState],
+) -> _HeldToken:
+    """Acquire a state lock for a linked token and register it on holder.
+
+    Args:
+        holder: The SharedStateBaseInternal tracking locks for this event.
+        token: The linked token to lock.
+        state_cls: The shared state class associated with the token.
+
+    Returns:
+        The newly registered _HeldToken bookkeeping record.
+
+    Raises:
+        ReflexRuntimeError: If called outside `_modify_linked_states`.
+    """
+    if holder._exit_stack is None or holder._held_locks is None:
+        msg = "Cannot link shared state outside of _modify_linked_states context."
+        raise ReflexRuntimeError(msg)
+
+    ctx = EventContext.get()
+    token_stack = contextlib.AsyncExitStack()
+    try:
+        linked_root_state: BaseState = await token_stack.enter_async_context(
+            ctx.modify_state(
+                BaseStateToken(ident=token, cls=state_cls),
+                with_links=False,
+            )
+        )
+    except BaseException:
+        await token_stack.aclose()
+        raise
+
+    # Set client_token on the linked root so that subsequent get_state calls
+    # when directly modifying a linked token will load the associated instance.
+    if (session := linked_root_state.rx_router_session).client_token != token:
+        linked_root_state.rx_router_session = dataclasses.replace(
+            session, client_token=token
+        )
+
+    holder._exit_stack.push_async_exit(token_stack)
+    held = _HeldToken(
+        exit_stack=token_stack,
+        root_state=linked_root_state,
+        snapshots={id(linked_root_state): _state_snapshot(linked_root_state)},
+    )
+    holder._held_locks[token] = held
+    return held
+
+
 class SharedStateBaseInternal(State):
     """The private base state for all shared states."""
 
@@ -154,7 +310,7 @@ class SharedStateBaseInternal(State):
     )
     if TYPE_CHECKING:
         _exit_stack: contextlib.AsyncExitStack | None
-        _held_locks: dict[str, dict[type[BaseState], BaseState]] | None
+        _held_locks: dict[str, _HeldToken] | None
         _held_locks_lock: asyncio.Lock
         # The dirty vars of the last event, applied to linked clients; None
         # outside of shared states.
@@ -257,20 +413,36 @@ class SharedStateBaseInternal(State):
             # A link to a client token reaches that client's own state. Check
             # before the earlier link changes, so a rejected link keeps it.
             authorize(EventContext.get().session_token, token)
-        if self._linked_to and self._linked_to != token:
-            # Disassociate from previous linked token since unlink will not be called.
-            self._linked_from.discard(self.rx_router_session.client_token)
+        previous_linked = bool(self._linked_to and self._linked_to != token)
+        client_token = self.rx_router_session.client_token
         # TODO: Change StateManager to accept token + class instead of combining them in a string.
         if "_" in token:
             msg = f"Invalid token {token} for linking state {self.get_full_name()}, cannot use underscore (_) in the token name."
             raise ReflexRuntimeError(msg)
 
-        # Associate substate with the given link token.
+        # Associate substate with the given link token, rolling back if locking fails.
         state_name = self.get_full_name()
+        had_links = self._reflex_internal_links is not None
         if self._reflex_internal_links is None:
             self._reflex_internal_links = {}
+        previous_token = self._reflex_internal_links.get(state_name)
         self._reflex_internal_links[state_name] = token
-        return await self._internal_patch_linked_state(token, full_delta=True)
+        try:
+            linked_state = await self._internal_patch_linked_state(
+                token, full_delta=True
+            )
+        except BaseException:
+            if not had_links:
+                self._reflex_internal_links = None
+            elif previous_token is None:
+                self._reflex_internal_links.pop(state_name, None)
+            else:
+                self._reflex_internal_links[state_name] = previous_token
+            raise
+        if previous_linked:
+            # Disassociate from previous linked token since unlink will not be called.
+            self._linked_from.discard(client_token)
+        return linked_state
 
     async def _unlink(self):
         """Unlink this shared state from its linked token.
@@ -319,6 +491,59 @@ class SharedStateBaseInternal(State):
         """
         return _owner_state(self, SharedStateBaseInternal)
 
+    async def _patch_into_held_token(
+        self,
+        held: _HeldToken,
+        token: str,
+        full_delta: bool,
+        existing_state: "SharedState | None" = None,
+    ) -> Self:
+        """Resolve and patch this state into a held linked token lock.
+
+        Args:
+            held: The held token bookkeeping record.
+            token: The token of the linked state.
+            full_delta: Whether to resolve a full delta for computed vars.
+            existing_state: Previously held SharedState instance to refresh in place
+                if re-acquiring from storage returns a distinct object.
+
+        Returns:
+            The linked state patched into the tree.
+
+        Raises:
+            ReflexRuntimeError: If the resolved state is not a SharedState.
+        """
+        if type(self) in held.states:
+            linked_state = held.states[type(self)]
+        else:
+            resolved = await held.root_state.get_state(type(self))
+            if not isinstance(resolved, SharedState):
+                msg = f"Linked state for token {token} is not a SharedState."
+                raise ReflexRuntimeError(msg)
+            if existing_state is not None and resolved is not existing_state:
+                existing_state._take_place_of(resolved)
+                linked_state = existing_state
+            else:
+                linked_state = resolved
+            held.states[type(self)] = linked_state
+
+        if self.rx_router_session.client_token not in linked_state._linked_from:
+            linked_state._linked_from.add(self.rx_router_session.client_token)
+        if linked_state._linked_to != token:
+            linked_state._linked_to = token
+        await held.exit_stack.enter_async_context(
+            _patch_state(
+                original_state=self,
+                linked_state=linked_state,
+                full_delta=full_delta,
+            )
+        )
+        # Snapshot after link bookkeeping and _patch_state so a same-handler
+        # _link_to with no user mutations stays safely releasable.
+        held.snapshots.setdefault(id(linked_state), _state_snapshot(linked_state))
+        held.patches.append((self, full_delta))
+        return cast(Self, linked_state)
+
     async def _internal_patch_linked_state(
         self, token: str, full_delta: bool = False
     ) -> Self:
@@ -334,56 +559,107 @@ class SharedStateBaseInternal(State):
 
         Returns:
             The state that was linked into the tree.
+
+        Raises:
+            ReflexRuntimeError: If called outside `_modify_linked_states` or the
+                resolved state is not a SharedState.
         """
         holder = self._linked_locks_holder()
         if holder._exit_stack is None or holder._held_locks is None:
             msg = "Cannot link shared state outside of _modify_linked_states context."
             raise ReflexRuntimeError(msg)
 
-        ctx = EventContext.get()
-        # Get the newly linked state and update pointers/delta for subsequent events.
-        if token not in holder._held_locks:
-            async with holder._held_locks_lock:
-                if token not in holder._held_locks:
-                    locked_root: BaseState = (
-                        await holder._exit_stack.enter_async_context(
-                            ctx.modify_state(
-                                BaseStateToken(ident=token, cls=type(self)),
-                                with_links=False,
-                            )
-                        )
-                    )
-                    holder._held_locks.setdefault(token, {})
-                    # Set client_token on the linked root so that subsequent get_state
-                    # calls when directly modifying a linked token will load the
-                    # associated instance.
-                    if (session := locked_root.rx_router_session).client_token != token:
-                        import dataclasses as dc
+        released: list[
+            tuple[
+                str,
+                list[tuple[SharedStateBaseInternal, bool]],
+                dict[type[BaseState], SharedState],
+            ]
+        ] = []
+        reacquired: list[
+            tuple[
+                str,
+                _HeldToken,
+                list[tuple[SharedStateBaseInternal, bool]],
+                dict[type[BaseState], SharedState],
+            ]
+        ] = []
+        held: _HeldToken | None = None
+        pending_exc: Exception | None = None
 
-                        locked_root.rx_router_session = dc.replace(
-                            session, client_token=token
-                        )
-        # Locked in this event, now or earlier.
-        linked_root_state: BaseState = ctx.state_locks.held[token][0]
-        linked_state = await linked_root_state.get_state(type(self))
-        if not isinstance(linked_state, SharedState):
-            msg = f"Linked state for token {token} is not a SharedState."
-            raise ReflexRuntimeError(msg)
-        # Avoid unnecessary dirtiness of shared state when there are no changes.
-        if type(self) not in holder._held_locks[token]:
-            holder._held_locks[token][type(self)] = linked_state
-        if self.rx_router_session.client_token not in linked_state._linked_from:
-            linked_state._linked_from.add(self.rx_router_session.client_token)
-        if linked_state._linked_to != token:
-            linked_state._linked_to = token
-        await holder._exit_stack.enter_async_context(
-            _patch_state(
-                original_state=self,
-                linked_state=linked_state,
-                full_delta=full_delta,
-            )
-        )
-        return linked_state
+        async with holder._held_locks_lock:
+            if (held := holder._held_locks.get(token)) is None:
+                higher_tokens = {t for t in holder._held_locks if t > token}
+                if higher_tokens and all(
+                    _is_held_token_releasable(holder._held_locks[t], self)
+                    for t in higher_tokens
+                ):
+                    # Temporarily release clean higher-ordered locks in LIFO order,
+                    # then acquire `token` and re-acquire them in canonical order.
+                    for t in reversed(list(holder._held_locks)):
+                        if t in higher_tokens:
+                            higher_held = holder._held_locks.pop(t)
+                            released.append((
+                                t,
+                                higher_held.patches,
+                                higher_held.states,
+                            ))
+                            await higher_held.exit_stack.aclose()
+                    released.sort(key=itemgetter(0))
+
+                try:
+                    held = await _acquire_token_lock(holder, token, type(self))
+                    held.in_setup += 1
+                    for rel_token, patches, old_states in released:
+                        rel_cls = type(patches[0][0]) if patches else type(self)
+                        rel_held = await _acquire_token_lock(holder, rel_token, rel_cls)
+                        rel_held.in_setup += 1
+                        reacquired.append((rel_token, rel_held, patches, old_states))
+                except Exception as exc:
+                    pending_exc = exc
+                    # Best-effort restore of temporarily released locks so callers
+                    # catching the error keep their earlier linked states patched.
+                    for rel_token, patches, old_states in released:
+                        if rel_token not in holder._held_locks:
+                            with contextlib.suppress(Exception):
+                                rel_cls = type(patches[0][0]) if patches else type(self)
+                                rel_held = await _acquire_token_lock(
+                                    holder, rel_token, rel_cls
+                                )
+                                rel_held.in_setup += 1
+                                reacquired.append((
+                                    rel_token,
+                                    rel_held,
+                                    patches,
+                                    old_states,
+                                ))
+                except BaseException:
+                    if held is not None:
+                        held.in_setup -= 1
+                    for _, rel_held, _, _ in reacquired:
+                        rel_held.in_setup -= 1
+                    raise
+            else:
+                held.in_setup += 1
+
+        try:
+            for rel_token, rel_held, patches, old_states in reacquired:
+                for orig_state, orig_full_delta in patches:
+                    await orig_state._patch_into_held_token(
+                        rel_held,
+                        rel_token,
+                        orig_full_delta,
+                        existing_state=old_states.get(type(orig_state)),
+                    )
+            if pending_exc is not None:
+                raise pending_exc
+            assert held is not None
+            return await self._patch_into_held_token(held, token, full_delta)
+        finally:
+            if held is not None:
+                held.in_setup -= 1
+            for _, rel_held, _, _ in reacquired:
+                rel_held.in_setup -= 1
 
     def _held_locks_linked_states(self) -> list["SharedState"]:
         """Get all linked states currently held by this state.
@@ -395,9 +671,8 @@ class SharedStateBaseInternal(State):
             return []
         return [
             linked_state
-            for linked_state_cls_to_instance in held_locks.values()
-            for linked_state in linked_state_cls_to_instance.values()
-            if isinstance(linked_state, SharedState)
+            for held in held_locks.values()
+            for linked_state in held.states.values()
         ]
 
     @contextlib.asynccontextmanager
@@ -433,11 +708,15 @@ class SharedStateBaseInternal(State):
             # while waiting on a later linked token's lock) releases the locks
             # and reverts the patches taken so far.
             async with exit_stack:
-                # Go through all linked states and patch them in if they are present in the tree
-                for (
-                    linked_state_name,
-                    linked_token,
-                ) in self._reflex_internal_links.items():
+                # Go through all linked states in canonical token order so concurrent
+                # clients do not acquire locks in opposite orders.
+                link_items = self._reflex_internal_links.items()
+                ordered_links = (
+                    sorted(link_items, key=itemgetter(1, 0))
+                    if len(self._reflex_internal_links) > 1
+                    else link_items
+                )
+                for linked_state_name, linked_token in ordered_links:
                     linked_state_cls: type[SharedState] = (
                         self.get_root_state().get_class_substate(  # pyright: ignore[reportAssignmentType]
                             linked_state_name
