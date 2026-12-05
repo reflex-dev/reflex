@@ -251,6 +251,18 @@ class Primitive:
         return self.identifier[0].upper() + self.identifier[1:]
 
     @property
+    def _binding(self) -> str:
+        """The name its module binds the primitive to.
+
+        Returns:
+            Its prefix for one defined in Python, as no reserved word of
+            JavaScript, such as ``switch``, and no function of UI SDK the
+            module imports, such as ``createParts``, is in Pascal case. UI
+            SDK's export for its own.
+        """
+        return self._prefix if self.defined else self.identifier
+
+    @property
     def path(self) -> str:
         """Where the module of its parts is written, in the web directory.
 
@@ -317,13 +329,13 @@ class Primitive:
         ]
         if self.defined:
             lines.append(
-                f"export const {self.identifier} = /* @__PURE__ */ {self.source!s};"
+                f"export const {self._binding} = /* @__PURE__ */ {self.source!s};"
             )
         for suffix, mapping in self._parts:
             parts = f"parts{suffix}"
             tags = js.to_js({slot: tag for slot, tag in mapping.items() if tag})
             lines.append(
-                f"const {parts} = /* @__PURE__ */ createParts({self.identifier}, {tags});"
+                f"const {parts} = /* @__PURE__ */ createParts({self._binding}, {tags});"
             )
             lines.extend(
                 f"export const {self._prefix}{_pascal(slot)}{suffix} = "

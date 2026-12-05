@@ -489,6 +489,7 @@ def test_radio_group_required_and_disabled(
     assert component.render() == {
         "name": '"div"',
         "props": [
+            '"aria-disabled":true',
             '"aria-required":true',
             "className:sx_a088d40a93_c",
             'role:"radiogroup"',

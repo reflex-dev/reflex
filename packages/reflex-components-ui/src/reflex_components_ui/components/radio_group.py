@@ -147,12 +147,16 @@ class RadioGroupRoot(LabelledGroupRoot):
             props: The props to render (if None, then use get_props).
 
         Returns:
-            The tag, with the role of a group of radio buttons and whether
-            one of them has to be checked.
+            The tag, with the role of a group of radio buttons, whether one
+            of them has to be checked and whether the group is disabled.
         """
         tag = super()._render(props).add_props(role="radiogroup")
-        if self.required is not None and literal(self.required) is not False:
-            tag = tag.add_props(**{"aria-required": self.required})
+        for attribute, flag in (
+            ("aria-required", self.required),
+            ("aria-disabled", self.disabled),
+        ):
+            if flag is not None and literal(flag) is not False:
+                tag = tag.add_props(**{attribute: flag})
         return tag
 
 

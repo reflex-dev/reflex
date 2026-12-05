@@ -129,7 +129,7 @@ def _rating() -> Primitive:
 RATING_MODULE = """\
 import { createChange, createRovingFocus, definePrimitive } from "@ui-sdk/core";
 import { createParts } from "@ui-sdk/react/primitive";
-export const starRating = /* @__PURE__ */ definePrimitive({
+export const StarRating = /* @__PURE__ */ definePrimitive({
   name: "star-rating",
   options: { value: "number", defaultValue: "number", onValueChange: "callback" },
   controlled: ["value"],
@@ -154,7 +154,7 @@ press: (part, event) => (part.api.rate(Number(part.key), event)), \
 on: { keydown: (event, part) => { if (part.el) { part.api.keydown(event, part.el); } } }, \
 bind: (el, part) => (part.api.roving.bind(el, part)) }) }),
 });
-const parts = /* @__PURE__ */ createParts(starRating, { root: "div", star: "button" });
+const parts = /* @__PURE__ */ createParts(StarRating, { root: "div", star: "button" });
 export const StarRatingRoot = parts.Root;
 export const StarRatingStar = parts.Star;
 """
@@ -171,6 +171,31 @@ def test_rating_is_written_as_ui_sdk_writes_it(primitive_files: dict[str, Any]):
     rating.create_parts(root="div", star="button")
     assert list(primitive_files) == ["reflex-ui/primitives/star-rating.js"]
     assert primitive_files["reflex-ui/primitives/star-rating.js"]() == RATING_MODULE
+
+
+@pytest.mark.parametrize(
+    ("name", "binding"),
+    [("switch", "Switch"), ("create-parts", "CreateParts")],
+)
+def test_a_name_javascript_reserves_or_imports_is_bound_in_pascal_case(
+    primitive_files: dict[str, Any], name: str, binding: str
+):
+    """A primitive named as a reserved word, or as a function its module imports, still writes a module.
+
+    Its binding is in Pascal case, as the exports of its parts start: no
+    reserved word, and no function of UI SDK, is.
+    """
+    rx.ui.define_primitive(name, slots={"root": rx.ui.slot()}).create_parts(root="div")
+    assert primitive_files[f"reflex-ui/primitives/{name}.js"]() == (
+        'import { definePrimitive } from "@ui-sdk/core";\n'
+        'import { createParts } from "@ui-sdk/react/primitive";\n'
+        f"export const {binding} = /* @__PURE__ */ definePrimitive({{\n"
+        f'  name: "{name}",\n'
+        "  slots: (slot) => ({ root: slot({}) }),\n"
+        "});\n"
+        f'const parts = /* @__PURE__ */ createParts({binding}, {{ root: "div" }});\n'
+        f"export const {binding}Root = parts.Root;\n"
+    )
 
 
 def test_parts_render_bound_to_state(
