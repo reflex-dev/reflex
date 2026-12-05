@@ -203,7 +203,8 @@ def test_app_reuses_config_module_imported_by_app(
         App(_state=rxconfig.DirectConfigState)
 
         assert sys.modules[config_module_name] is rxconfig
-        assert get_config() is rxconfig.config
+        assert get_config() == rxconfig.config
+        assert get_config() is not rxconfig.config
 
 
 @pytest.fixture
