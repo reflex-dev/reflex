@@ -84,7 +84,10 @@ itself), exception types, messages and stack traces of failed handlers and step 
 the ASGI middleware's request attributes with the `token` query parameter of
 the websocket URL redacted, and workflow table, step and lane names. Event
 payloads, state, step arguments and row columns are never recorded as such,
-though an exception message that quotes them leaves with the exception.
+though an exception message that quotes them leaves with the exception: a
+SQLAlchemy error quotes its statement and bound parameters unless the engine
+is created with `hide_parameters=True`. `OTEL_LOGRECORD_ATTRIBUTE_VALUE_LENGTH_LIMIT`
+caps the length of every exported log attribute, `exception.stacktrace` included.
 
 Metrics:
 
@@ -105,14 +108,16 @@ Logs:
 With a logs pipeline configured (`OTEL_LOGS_EXPORTER` naming an exporter, or
 `logger_provider=`), a process run by the reflex CLI sends the records of the
 `reflex` logger and every package logger under it (`reflex_workflow`
-included) to it, in addition to the terminal output. It exports what the
-terminal shows: records at the CLI log level (`--loglevel`) and above, once
-each for a record the terminal deduplicates; `REFLEX_ENABLE_FULL_LOGGING`
-does not change it. To export another level, set
-`OTEL_PYTHON_REFLEX_LOG_LEVEL` (a level name such as `WARNING`, or a number)
-or pass `log_level=` to `instrument()`; it cannot go below the `reflex`
-logger's own level, which is the CLI log level unless full logging lowers it
-to `DEBUG`. Under the CLI that logger does not propagate to
+included) to it, in addition to the terminal output. It exports `INFO` and
+above, once each for a record the terminal deduplicates, whatever the CLI log
+level (`--loglevel`) or `REFLEX_ENABLE_FULL_LOGGING`. To export another
+level, set `OTEL_PYTHON_REFLEX_LOG_LEVEL` (a level name such as `WARNING`, or
+a number) or pass `log_level=` to `instrument()`; the CLI lowers the `reflex`
+logger to that level when it is below the CLI log level, and the terminal
+keeps filtering at the CLI log level. Given a tracer or meter provider but no
+`logger_provider`, `instrument()` does not configure the SDK, so
+`OTEL_LOGS_EXPORTER` alone exports nothing; it logs a warning saying so. The
+handler is removed at interpreter exit, before the SDK shuts down. Under the CLI that logger does not propagate to
 the root logger, so the instrumentor attaches a handler to it directly; each
 record carries the current span's ids, its code location, Reflex's extras as
 `reflex.log.*` / `reflex.deprecation.*` and, when logged with an exception,

@@ -16,12 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from opentelemetry._logs import LogRecord, SeverityNumber, get_logger
 from opentelemetry.context import get_current
-from reflex_base.utils.log import (
-    DedupeFilter,
-    get_log_level,
-    is_managed_mode,
-    strip_markup,
-)
+from reflex_base.utils.log import DedupeFilter, is_managed_mode, strip_markup
 
 if TYPE_CHECKING:
     from opentelemetry._logs import Logger, LoggerProvider
@@ -146,10 +141,10 @@ class ReflexLogHandler(logging.Handler):
     While silent, a record no other handler sees goes to
     ``logging.lastResort``, as it would without this handler.
 
-    Without a level of its own the handler follows the CLI log level, as the
-    terminal does, rather than the ``reflex`` logger's: that logger drops to
-    ``DEBUG`` with ``REFLEX_ENABLE_FULL_LOGGING`` for the debug file alone.
-    Records that opt into deduplication are exported once, as they are printed
+    The level it exports is its own, ``INFO`` unless given, and independent of
+    the CLI log level: the reflex CLI lowers the ``reflex`` logger to the
+    lowest level any of its handlers sets, and the terminal filters at the CLI
+    level itself. Records that opt into deduplication are exported once, as they are printed
     once; the handler keeps its own seen-set, because the terminal's filter
     marks a record seen as it passes and would drop it here.
     """
@@ -158,7 +153,7 @@ class ReflexLogHandler(logging.Handler):
         self,
         source: logging.Logger,
         logger_provider: LoggerProvider | None = None,
-        level: int | None = None,
+        level: int = logging.INFO,
     ):
         """Create the handler.
 
@@ -166,13 +161,12 @@ class ReflexLogHandler(logging.Handler):
             source: The logger the handler is attached to.
             logger_provider: The provider to emit through. Defaults to the
                 global provider.
-            level: The lowest level exported. Defaults to the CLI log level,
-                read per record so that a later change follows.
+            level: The lowest level exported.
         """
-        # The handler's own level stays NOTSET: Logger.callHandlers skips a
-        # handler below its level, and a silent bridge has to see every record
-        # to hand it to lastResort.
-        super().__init__()
+        # Logger.callHandlers skips a handler below its level, and a silent
+        # bridge has to see what lastResort prints (WARNING and above), so an
+        # export level above WARNING is applied by a filter instead.
+        super().__init__(min(level, logging.WARNING))
         self._source = source
         self._logger_provider = logger_provider
         self._loggers: dict[str, Logger] = {}
@@ -189,13 +183,18 @@ class ReflexLogHandler(logging.Handler):
             record: The log record.
 
         Returns:
-            Whether the record is at or above the handler's level, or the CLI
-            log level when it has none.
+            Whether the record is at or above the level the handler exports.
         """
-        level = self._export_level
-        if level is None:
-            level = get_log_level().to_logging_level()
-        return record.levelno >= level
+        return record.levelno >= self._export_level
+
+    @property
+    def emitting(self) -> bool:
+        """Whether the handler exports, rather than standing aside.
+
+        Returns:
+            True under the reflex CLI while the source logger does not propagate.
+        """
+        return not self._source.propagate and is_managed_mode()
 
     def _logger(self, name: str) -> Logger:
         """Get the OTel logger for a stdlib logger name, created once.
@@ -241,7 +240,7 @@ class ReflexLogHandler(logging.Handler):
         Returns:
             Whether the record was exported.
         """
-        if self._source.propagate or not is_managed_mode():
+        if not self.emitting:
             self._fall_back_to_last_resort(record)
             return False
         return bool(super().handle(record))

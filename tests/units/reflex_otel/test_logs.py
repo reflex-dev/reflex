@@ -1,13 +1,15 @@
 """Tests for the bridge from the reflex logger to the OpenTelemetry logs pipeline."""
 
+import atexit
 import importlib.util
 import logging
 import sys
 import traceback
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 
 import pytest
 from opentelemetry._logs import SeverityNumber
+from opentelemetry._logs._internal import ProxyLoggerProvider
 from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk._logs.export import (
     InMemoryLogRecordExporter,
@@ -17,6 +19,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from reflex_base.constants import LogLevel
 from reflex_base.utils import log
 from reflex_otel import ReflexInstrumentor
+from reflex_otel import instrumentor as instrumentor_module
 from reflex_otel.logs import ReflexLogHandler, severity_number
 
 REFLEX_LOGGER = logging.getLogger("reflex")
@@ -316,13 +319,14 @@ def test_deduped_records_are_exported_once(
 
 
 @pytest.mark.usefixtures("managed")
-def test_bridge_follows_the_cli_level_not_full_logging(
+def test_bridge_exports_info_whatever_the_cli_level(
     instrumentor: ReflexInstrumentor,
     logger_provider: LoggerProvider,
     exporter: InMemoryLogRecordExporter,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ):
-    """Full logging lowers the reflex logger to DEBUG for its file; the export does not follow."""
+    """Neither full logging nor a quieter terminal changes what is exported."""
     monkeypatch.delenv("OTEL_PYTHON_REFLEX_LOG_LEVEL", raising=False)
     file_handler = logging.NullHandler()
     monkeypatch.setattr(log, "_file_handler", lambda: file_handler)
@@ -336,12 +340,49 @@ def test_bridge_follows_the_cli_level_not_full_logging(
     state_logger = logging.getLogger("reflex.state")
     state_logger.debug("debug", extra={"dedupe_key": "same"})
     state_logger.info("info", extra={"dedupe_key": "same"})
+    monkeypatch.setenv("REFLEX_ENABLE_FULL_LOGGING", "false")
     log.set_log_level(LogLevel.WARNING)
-    state_logger.info("quiet")
+    assert REFLEX_LOGGER.level == logging.INFO
+    capsys.readouterr()
+    state_logger.debug("dropped")
+    state_logger.info("exported, not printed")
     state_logger.warning("loud")
+    assert capsys.readouterr().out == "Warning: loud\n"
     assert [r.log_record.body for r in exporter.get_finished_logs()] == [
         "info",
+        "exported, not printed",
         "loud",
+    ]
+
+
+@pytest.mark.usefixtures("managed")
+def test_bridge_level_below_the_cli_level_lowers_the_reflex_logger(
+    instrumentor: ReflexInstrumentor,
+    logger_provider: LoggerProvider,
+    exporter: InMemoryLogRecordExporter,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    """A bridge attached after the CLI configured logging lowers the logger, and keeps it lowered."""
+    monkeypatch.setenv("REFLEX_LOGLEVEL", "info")
+    log.set_log_level(LogLevel.WARNING)
+    assert REFLEX_LOGGER.level == logging.WARNING
+    instrumentor.instrument(
+        tracer_provider=TracerProvider(),
+        logger_provider=logger_provider,
+        log_level="DEBUG",
+    )
+    assert REFLEX_LOGGER.level == logging.DEBUG
+    log.set_log_level(LogLevel.ERROR)
+    assert REFLEX_LOGGER.level == logging.DEBUG
+    capsys.readouterr()
+    state_logger = logging.getLogger("reflex.state")
+    state_logger.debug("debug")
+    state_logger.warning("warning")
+    assert capsys.readouterr() == ("", "")
+    assert [r.log_record.body for r in exporter.get_finished_logs()] == [
+        "debug",
+        "warning",
     ]
 
 
@@ -381,6 +422,66 @@ def test_bridge_level_can_be_set(
     state_logger.debug("debug")
     state_logger.info("info")
     assert [r.log_record.body for r in exporter.get_finished_logs()] == expected
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_bridge_without_a_logger_provider_warns_when_none_is_set(
+    instrumentor: ReflexInstrumentor,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    configured: bool,
+):
+    """A tracer provider alone skips the SDK setup, so OTEL_LOGS_EXPORTER alone sets up no logs."""
+    monkeypatch.setenv("OTEL_LOGS_EXPORTER", "otlp")
+    global_provider = LoggerProvider() if configured else ProxyLoggerProvider()
+    monkeypatch.setattr(
+        instrumentor_module, "get_logger_provider", lambda: global_provider
+    )
+    with caplog.at_level(logging.WARNING, logger="reflex_otel.instrumentor"):
+        instrumentor.instrument(tracer_provider=TracerProvider())
+    assert len(_bridges()) == 1
+    assert [r.getMessage() for r in caplog.records] == (
+        []
+        if configured
+        else [
+            (
+                "OTEL_LOGS_EXPORTER is set but no OpenTelemetry logger provider "
+                "is; Reflex log records are not exported until one is. "
+                "instrument() configures the SDK from OTEL_* only when given no "
+                "provider: pass logger_provider= as well, or set the global "
+                "logger provider."
+            )
+        ]
+    )
+
+
+@pytest.mark.usefixtures("managed")
+def test_bridge_detaches_at_exit_before_the_sdk_shuts_down(
+    instrumentor: ReflexInstrumentor,
+    logger_provider: LoggerProvider,
+    exporter: InMemoryLogRecordExporter,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A record logged after the exit hook ran is not handed to the provider."""
+    tracer_provider = TracerProvider()
+    registered: list[Callable[[], None]] = []
+    monkeypatch.setattr(atexit, "register", registered.append)
+    monkeypatch.setattr(
+        atexit,
+        "unregister",
+        lambda func: registered.remove(func) if func in registered else None,
+    )
+    instrumentor.instrument(
+        tracer_provider=tracer_provider, logger_provider=logger_provider
+    )
+    assert len(registered) == 1
+    registered[0]()
+    assert _bridges() == []
+    logger_provider.shutdown()
+    logging.getLogger("reflex.state").warning("Reflex app stopped.")
+    assert exporter.get_finished_logs() == ()
+    instrumentor.uninstrument()
+    assert registered == []
 
 
 class _Capture(logging.Handler):

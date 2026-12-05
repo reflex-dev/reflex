@@ -97,6 +97,48 @@ def test_level_gating(capsys):
     assert out == "Warning: shown\n"
 
 
+class _Collect(logging.Handler):
+    """Keep the messages of the records handed to it."""
+
+    def __init__(self, level: int):
+        """Create the handler with nothing collected.
+
+        Args:
+            level: The handler's level.
+        """
+        super().__init__(level)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord):
+        """Collect a record's message.
+
+        Args:
+            record: The log record.
+        """
+        self.messages.append(record.getMessage())
+
+
+def test_a_handler_below_the_cli_level_gets_its_records(capsys):
+    """The reflex logger passes the lowest handler level; the terminal keeps the CLI level."""
+    reflex_logger = logging.getLogger("reflex")
+    collect = _Collect(logging.INFO)
+    reflex_logger.addHandler(collect)
+    try:
+        log.set_log_level(LogLevel.WARNING)
+        assert reflex_logger.level == logging.INFO
+        logger.debug("dropped")
+        logger.info("collected")
+        logger.warning("both")
+        assert collect.messages == ["collected", "both"]
+        assert capsys.readouterr().out == "Warning: both\n"
+
+        reflex_logger.removeHandler(collect)
+        log.configure()
+        assert reflex_logger.level == logging.WARNING
+    finally:
+        reflex_logger.removeHandler(collect)
+
+
 def test_default_level_gates_like_info(capsys):
     """The DEFAULT log level shows info but not debug records."""
     log.set_log_level(LogLevel.DEFAULT)

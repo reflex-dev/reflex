@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import importlib.util
 import inspect
 import logging
@@ -11,6 +12,8 @@ from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING, Any, Literal
 
 from opentelemetry import trace
+from opentelemetry._logs import NoOpLoggerProvider, get_logger_provider
+from opentelemetry._logs._internal import ProxyLoggerProvider
 from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
 from reflex_base import otel
 from reflex_base.config import get_config
@@ -55,7 +58,7 @@ _EXPORTER_ENV_VARS = (
     "OTEL_METRICS_EXPORTER",
     _LOGS_EXPORTER_ENV_VAR,
 )
-# The lowest level the log bridge exports; defaults to the CLI log level.
+# The lowest level the log bridge exports; defaults to INFO.
 _LOG_LEVEL_ENV_VAR = "OTEL_PYTHON_REFLEX_LOG_LEVEL"
 _TOKEN_PARAM = re.compile(r"\btoken=[^&#]*")
 _REDACTED_TOKEN = "token=REDACTED"
@@ -154,7 +157,7 @@ def _set_workflow_tracing(
         )
 
 
-def _bridge_log_level(level: int | str | None) -> int | None:
+def _bridge_log_level(level: int | str | None) -> int:
     """Resolve the lowest level the log bridge exports.
 
     Args:
@@ -163,13 +166,12 @@ def _bridge_log_level(level: int | str | None) -> int | None:
 
     Returns:
         The level, from the argument, else ``OTEL_PYTHON_REFLEX_LOG_LEVEL``;
-        None (follow the CLI log level) when neither is set or the value is
-        not a level.
+        ``INFO`` when neither is set or the value is not a level.
     """
     if level is None:
         level = os.environ.get(_LOG_LEVEL_ENV_VAR, "").strip() or None
         if level is None:
-            return None
+            return logging.INFO
     if isinstance(level, int):
         return level
     if level.isdigit():
@@ -177,10 +179,10 @@ def _bridge_log_level(level: int | str | None) -> int | None:
     resolved = logging.getLevelNamesMapping().get(level.upper())
     if resolved is None:
         logger.warning(
-            "Unknown log level %r for the Reflex log bridge; it follows the "
-            "CLI log level.",
+            "Unknown log level %r for the Reflex log bridge; it exports INFO.",
             level,
         )
+        return logging.INFO
     return resolved
 
 
@@ -194,6 +196,13 @@ def _attach_log_bridge(
     i.e. under the reflex CLI, where a handler on the root logger never sees
     its records. It is attached whether or not the CLI has cut propagation
     yet: ``opentelemetry-instrument reflex run`` instruments before it does.
+    Once the CLI has, the ``reflex`` logger is lowered to the bridge's level
+    if that is below it, as the CLI does whenever it configures logging.
+
+    Without a ``logger_provider`` the handler emits through the global one,
+    which forwards to a provider set later. One still unset at this point gets
+    a warning: ``instrument()`` given another provider skips configuring the
+    SDK from ``OTEL_*``, so ``OTEL_LOGS_EXPORTER`` alone sets nothing up.
 
     Args:
         logger_provider: The provider passed to ``instrument()``, if any.
@@ -209,10 +218,21 @@ def _attach_log_bridge(
         or importlib.util.find_spec("opentelemetry.sdk") is None
     ):
         return None
+    if logger_provider is None and isinstance(
+        get_logger_provider(), (ProxyLoggerProvider, NoOpLoggerProvider)
+    ):
+        logger.warning(
+            "OTEL_LOGS_EXPORTER is set but no OpenTelemetry logger provider is; "
+            "Reflex log records are not exported until one is. instrument() "
+            "configures the SDK from OTEL_* only when given no provider: pass "
+            "logger_provider= as well, or set the global logger provider."
+        )
     handler = ReflexLogHandler(
         _REFLEX_LOGGER, logger_provider, _bridge_log_level(level)
     )
     _REFLEX_LOGGER.addHandler(handler)
+    if handler.emitting and handler.level < _REFLEX_LOGGER.getEffectiveLevel():
+        _REFLEX_LOGGER.setLevel(handler.level)
     return handler
 
 
@@ -271,7 +291,9 @@ class ReflexInstrumentor(BaseInstrumentor):
     When a logs pipeline is configured (``logger_provider=`` or
     ``OTEL_LOGS_EXPORTER``), the records of the ``reflex`` logger and every
     package logger under it are sent to it too while that logger does not
-    propagate to the root logger, as under the reflex CLI.
+    propagate to the root logger, as under the reflex CLI. The bridge is
+    detached at interpreter exit, ahead of the SDK's own shutdown, so a record
+    logged while the process stops is not handed to a shut-down processor.
     """
 
     _log_handler: ReflexLogHandler | None = None
@@ -314,8 +336,8 @@ class ReflexInstrumentor(BaseInstrumentor):
                 pipeline when ``logger_provider`` is given or
                 ``OTEL_LOGS_EXPORTER`` names an exporter; ``log_level`` (a
                 stdlib level number or name; default:
-                ``OTEL_PYTHON_REFLEX_LOG_LEVEL``, else the CLI log level) is
-                the lowest level it exports. ``excluded_urls`` is a
+                ``OTEL_PYTHON_REFLEX_LOG_LEVEL``, else ``INFO``) is the lowest
+                level it exports, whatever the CLI log level. ``excluded_urls`` is a
                 comma-separated list of URL patterns the ASGI middleware skips
                 (default: ``OTEL_PYTHON_REFLEX_EXCLUDED_URLS``, else
                 ``OTEL_PYTHON_EXCLUDED_URLS``, else ``/ping`` plus the compiled
@@ -378,6 +400,10 @@ class ReflexInstrumentor(BaseInstrumentor):
         )
         _set_workflow_tracing(True, tracer_provider, meter_provider)
         self._log_handler = _attach_log_bridge(logger_provider, kwargs.get("log_level"))
+        if self._log_handler is not None:
+            # Registered after the SDK's providers, so it runs before their
+            # shutdown: atexit runs last-registered first.
+            atexit.register(self._detach_log_bridge)
 
     def _uninstrument(self, **kwargs: Any) -> None:
         """Turn off the Reflex trace points.
@@ -387,6 +413,11 @@ class ReflexInstrumentor(BaseInstrumentor):
         """
         otel.disable()
         _set_workflow_tracing(False)
+        atexit.unregister(self._detach_log_bridge)
+        self._detach_log_bridge()
+
+    def _detach_log_bridge(self) -> None:
+        """Remove the log bridge from the ``reflex`` logger, if it is attached."""
         if self._log_handler is not None:
             _REFLEX_LOGGER.removeHandler(self._log_handler)
             self._log_handler = None
