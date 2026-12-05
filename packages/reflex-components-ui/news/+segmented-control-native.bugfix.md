@@ -1,0 +1,1 @@
+`rx.ui.segmented_control` is a group of native radio buttons: an item can be chosen before JavaScript loads, the arrow keys choose as they move, as in any radio group, and a control given a `name` submits the chosen value with its form.

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import collections
+import contextlib
 import dataclasses
 import json
 import logging
+import sys
 from collections.abc import Callable, Iterable, Sequence
 from inspect import getattr_static, getmodule
 from pathlib import Path
+from types import CodeType, FunctionType, ModuleType
 from typing import TYPE_CHECKING, Any, cast
 
 from reflex_base import constants, otel
@@ -31,8 +34,9 @@ from reflex_base.config import get_config
 from reflex_base.constants.compiler import PageNames, ResetStylesheet
 from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.environment import environment
+from reflex_base.event import EventHandler, EventSpec
 from reflex_base.plugins import CompileContext, CompilerHooks, PageContext, Plugin
-from reflex_base.registry import RegistrationContext, _default_bundled_libraries
+from reflex_base.registry import RegistrationContext, _eager_bundled_libraries
 from reflex_base.utils import log, memo_paths
 from reflex_base.utils.exceptions import ReflexError
 from reflex_base.utils.format import to_title_case
@@ -41,11 +45,13 @@ from reflex_base.utils.imports import (
     ImportVar,
     ParsedImportDict,
 )
+from reflex_base.vars import VarData
 from reflex_base.vars.base import LiteralVar, Var
 from reflex_base.vars.sequence import LiteralStringVar
 from reflex_components_core.base.app_wrap import AppWrap
 from reflex_components_core.base.fragment import Fragment
 from reflex_components_radix.plugin import RadixThemesPlugin
+from reflex_components_sonner.toast import ToasterRequest, toast
 from rich.progress import Progress
 
 from reflex.assets import AssetPathStr, _unlinked_shared_assets
@@ -58,6 +64,10 @@ from reflex.utils.exec import get_compile_context, is_prod_mode
 from reflex.utils.prerequisites import get_web_dir
 
 logger = logging.getLogger(__name__)
+
+# The toaster of an app that passes none. An app's toaster is told from one it
+# configured by identity, and this one is bundled only when a toast is sent.
+DEFAULT_TOASTER = toast.provider()
 
 RADIX_THEMES_STYLESHEET = "@radix-ui/themes/styles.css"
 
@@ -166,8 +176,54 @@ def _get_window_libraries() -> list[tuple[str, str]]:
     return window_libraries
 
 
+def _split_window_libraries(
+    dynamic_components: bool,
+    stateful: bool = True,
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """Split the bundled libraries into those root.jsx imports and those it defers.
+
+    A deferred library costs a chunk of its whole namespace, so one the compiler
+    registered is only kept when the app renders a dynamic component. A library
+    the app registered itself is always kept. Emotion is deferred like any
+    other: a dynamic component loads it when it renders a ``css`` prop. The
+    event runtime is left out of the root of an app without state, unless it
+    renders a dynamic component: a page loads it with its event handlers.
+
+    Args:
+        dynamic_components: Whether the app renders a dynamic component.
+        stateful: Whether the app has state.
+
+    Returns:
+        The eagerly imported libraries and the lazily loaded libraries, each
+        as aliases paired with module paths.
+    """
+    window_libraries = _get_window_libraries()
+    if not (stateful or dynamic_components):
+        state = f"$/{constants.Dirs.STATE_PATH}"
+        window_libraries = [
+            library for library in window_libraries if library[1] != state
+        ]
+    if not get_config().frontend_lazy_bundled_libraries:
+        return window_libraries, []
+    core_libraries = set(_eager_bundled_libraries())
+    explicit_libraries = (
+        RegistrationContext.ensure_context()._explicit_bundled_libraries
+    )
+    eager: list[tuple[str, str]] = []
+    lazy: list[tuple[str, str]] = []
+    for library in window_libraries:
+        if library[1] in core_libraries:
+            eager.append(library)
+        elif dynamic_components or library[1] in explicit_libraries:
+            lazy.append(library)
+    return eager, lazy
+
+
 def _compile_app(
-    app_root: Component, hydrate_fallback_export: str | None = None
+    app_root: Component,
+    hydrate_fallback_export: str | None = None,
+    dynamic_components: bool = True,
+    stateful: bool = True,
 ) -> str:
     """Compile the app template component.
 
@@ -175,20 +231,15 @@ def _compile_app(
         app_root: The app root to compile.
         hydrate_fallback_export: The exported name of the hydrate-fallback memo
             component to re-export as ``HydrateFallback``, or None for no fallback.
+        dynamic_components: Whether the app renders a dynamic component.
+        stateful: Whether the app has state.
 
     Returns:
         The compiled app.
     """
-    window_libraries = _get_window_libraries()
-    lazy_window_libraries = []
-    if get_config().frontend_lazy_bundled_libraries:
-        core_libraries = set(_default_bundled_libraries())
-        lazy_window_libraries = [
-            library for library in window_libraries if library[1] not in core_libraries
-        ]
-        window_libraries = [
-            library for library in window_libraries if library[1] in core_libraries
-        ]
+    window_libraries, lazy_window_libraries = _split_window_libraries(
+        dynamic_components, stateful
+    )
 
     app_root_imports = app_root._get_all_imports()
     _apply_common_imports(app_root_imports)
@@ -221,8 +272,9 @@ def _resolve_default_color_mode(theme: Component | None) -> str:
     """Resolve the app's compile-time default color mode.
 
     An explicit theme appearance ("light"/"dark") takes precedence over the
-    ``Config.default_color_mode`` option; "inherit", no appearance, or a
-    non-literal appearance Var falls back to the config value.
+    ``Config.default_color_mode`` option, the one of the Radix theme over the
+    one of the rx.ui theme of a configured ``UIPlugin``; "inherit", no
+    appearance, or a non-literal appearance Var falls back to the config value.
 
     Args:
         theme: The top-level app theme, if any.
@@ -230,6 +282,7 @@ def _resolve_default_color_mode(theme: Component | None) -> str:
     Returns:
         One of "system", "light", or "dark".
     """
+    config = get_config()
     appearance = getattr(theme, "appearance", None)
     if appearance is not None:
         appearance_var = LiteralVar.create(appearance)
@@ -238,7 +291,17 @@ def _resolve_default_color_mode(theme: Component | None) -> str:
             and appearance_var._var_value != "inherit"
         ):
             return appearance_var._var_value
-    return get_config().default_color_mode
+    # A configured UIPlugin has imported its module, which is an optional extra:
+    # without it in sys.modules no plugin of the config can be one.
+    ui_plugin_module = sys.modules.get("reflex_components_ui.plugin")
+    if ui_plugin_module is not None:
+        ui_plugin: type[UIPlugin] = ui_plugin_module.UIPlugin
+        for plugin in config.plugins:
+            if isinstance(plugin, ui_plugin):
+                if plugin.theme.appearance != "inherit":
+                    return plugin.theme.appearance
+                break
+    return config.default_color_mode
 
 
 def _compile_contexts(
@@ -533,14 +596,42 @@ class _MemoGroup:
         _extend_imports_in_place(self.imports, memo_imports)
 
 
-# Imports every memo module needs regardless of its body: ``isTrue`` for prop
-# coercion. The component wrapper import (``memo`` from React by default)
-# rides on each definition's ``wrapper`` var data instead, so a module whose
-# memos swap or drop the default wrapper doesn't import it. Shared by the
-# grouped and un-mirrored compile paths so they can't drift apart.
+# Imports a memo module needs whatever its body: ``isTrue`` for prop
+# coercion, when the module calls it. The component wrapper import (``memo``
+# from React by default) rides on each definition's ``wrapper`` var data
+# instead, so a module whose memos swap or drop the default wrapper doesn't
+# import it. Shared by the grouped and un-mirrored compile paths so they can't
+# drift apart.
 _MEMO_BASE_IMPORTS: dict[str, list[ImportVar]] = {
     f"$/{constants.Dirs.STATE_PATH}": [ImportVar(tag="isTrue")],
 }
+
+
+def _render_memo_module(
+    render: Callable[[dict[str, list[ImportVar]]], str],
+    imports: dict[str, list[ImportVar]],
+) -> tuple[str, dict[str, list[ImportVar]]]:
+    """Render a memo module, importing ``isTrue`` only when it calls it.
+
+    An import of the event runtime the module does not use would load it into
+    the pages of an app without state, so it is added only when the code calls
+    it without the var data of its body having imported it already.
+
+    Args:
+        render: Renders the module from its imports.
+        imports: The imports of its body, with the common imports applied.
+
+    Returns:
+        The code of the module and the imports it was rendered with.
+    """
+    code = render(imports)
+    state = f"$/{constants.Dirs.STATE_PATH}"
+    if "isTrue(" in code and not any(
+        imported.tag == "isTrue" for imported in imports.get(state, ())
+    ):
+        imports = utils.merge_imports(_MEMO_BASE_IMPORTS, imports)
+        code = render(imports)
+    return code, imports
 
 
 def _compile_memo_components(
@@ -627,14 +718,17 @@ def _compile_memo_components(
         # Importing from the same file would shadow the module's own exports.
         self_specifier = memo_paths.mirrored_library_specifier(segments)
         group.imports.pop(self_specifier, None)
-        merged_imports = utils.merge_imports(_MEMO_BASE_IMPORTS, group.imports)
+        merged_imports = utils.merge_imports(group.imports)
         _apply_common_imports(merged_imports)
-        code = templates.memo_components_template(
-            imports=utils.compile_imports(merged_imports),
-            components=group.components,
-            functions=group.functions,
-            dynamic_imports=sorted(set(group.dynamic_imports)),
-            custom_codes=list(dict.fromkeys(group.custom_code)),
+        code, _ = _render_memo_module(
+            lambda imports, group=group: templates.memo_components_template(
+                imports=utils.compile_imports(imports),
+                components=group.components,
+                functions=group.functions,
+                dynamic_imports=sorted(set(group.dynamic_imports)),
+                custom_codes=list(dict.fromkeys(group.custom_code)),
+            ),
+            merged_imports,
         )
         output_files.append((module_path, code))
         _extend_imports_in_place(aggregate_imports, group.imports)
@@ -656,15 +750,17 @@ def _compile_single_memo_component(
     Returns:
         The file contents and the full import dict used to compile it.
     """
-    imports = utils.merge_imports(_MEMO_BASE_IMPORTS, component_imports)
+    imports = utils.merge_imports(component_imports)
     _apply_common_imports(imports)
-    code = templates.memo_single_component_template(
-        imports=utils.compile_imports(imports),
-        component=component_render,
-        dynamic_imports=sorted(component_render.get("dynamic_imports", []) or []),
-        custom_codes=component_render.get("custom_code", []) or [],
+    return _render_memo_module(
+        lambda imports: templates.memo_single_component_template(
+            imports=utils.compile_imports(imports),
+            component=component_render,
+            dynamic_imports=sorted(component_render.get("dynamic_imports", []) or []),
+            custom_codes=component_render.get("custom_code", []) or [],
+        ),
+        imports,
     )
-    return code, imports
 
 
 def _compile_single_memo_function(
@@ -738,7 +834,11 @@ def compile_document_root(
 
 
 def compile_app_root(
-    app_root: Component, hydrate_fallback_export: str | None = None
+    app_root: Component,
+    hydrate_fallback_export: str | None = None,
+    *,
+    dynamic_components: bool = True,
+    stateful: bool = True,
 ) -> tuple[str, str]:
     """Compile the app root.
 
@@ -746,6 +846,11 @@ def compile_app_root(
         app_root: The app root component to compile.
         hydrate_fallback_export: The exported name of the hydrate-fallback memo
             component to re-export as ``HydrateFallback``, or None for no fallback.
+        dynamic_components: Whether the app renders a dynamic component. Without
+            one, only the libraries the app registered itself are made available
+            to load.
+        stateful: Whether the app has state. Without it, and without a dynamic
+            component, the root does not load the event runtime.
 
     Returns:
         The path and code of the compiled app wrapper.
@@ -756,8 +861,29 @@ def compile_app_root(
     )
 
     # Compile the document root.
-    code = _compile_app(app_root, hydrate_fallback_export)
+    code = _compile_app(app_root, hydrate_fallback_export, dynamic_components, stateful)
     return output_path, code
+
+
+def compile_dynamic_libraries(
+    *, dynamic_components: bool = True
+) -> list[tuple[str, str]]:
+    """Compile the modules the app root loads dynamic-component libraries from.
+
+    Args:
+        dynamic_components: Whether the app renders a dynamic component.
+
+    Returns:
+        The path and code of the module of each lazily loaded library.
+    """
+    output_dir = get_web_dir() / constants.Dirs.DYNAMIC_LIBRARIES_PATH
+    return [
+        (
+            str(output_dir / (alias + constants.Ext.JS)),
+            templates.dynamic_library_template(library),
+        )
+        for alias, library in _split_window_libraries(dynamic_components)[1]
+    ]
 
 
 def compile_theme(style: ComponentStyle) -> tuple[str, str]:
@@ -880,6 +1006,8 @@ def purge_web_pages_dir():
 
 
 if TYPE_CHECKING:
+    from reflex_components_ui.plugin import UIPlugin
+
     from reflex.app import App, ComponentCallable, UnevaluatedPage
 
 
@@ -1089,6 +1217,219 @@ def compile_unevaluated_page(
         return component
 
 
+class _PlainToast(Fragment):
+    """App wrap that shows toasts as plain notices, without the toaster.
+
+    It takes the place of the toaster the compiler left out of an app with
+    state, so a toast the backend sends anyway and a connection error still
+    show. A toaster a page mounts itself keeps precedence.
+    """
+
+    def add_hooks(self) -> list[str | Var]:
+        """Install the plain notice unless a toaster already did.
+
+        Returns:
+            The hook installing the plain notice.
+        """
+        return [
+            Var(
+                "refs['__toast'] ??= plainToast",
+                _var_data=VarData(
+                    imports={
+                        f"$/{constants.Dirs.REFS_PATH}": [ImportVar(tag="refs")],
+                        f"$/{constants.Dirs.UTILS}/helpers/plain_toast": [
+                            ImportVar(tag="plainToast", is_default=True)
+                        ],
+                    }
+                ),
+            )
+        ]
+
+
+def _is_reflex_module(name: str) -> bool:
+    """Check whether a module is part of Reflex itself.
+
+    Args:
+        name: The dotted name of the module.
+
+    Returns:
+        Whether the module belongs to one of the packages of this repository.
+    """
+    top_level = name.partition(".")[0]
+    return top_level in ("reflex", "reflex_base") or top_level.startswith(
+        "reflex_components_"
+    )
+
+
+def _is_app_module(name: str) -> bool:
+    """Check whether a module is the app's own code.
+
+    Args:
+        name: The dotted name of the module.
+
+    Returns:
+        False for the standard library, Reflex, and installed distributions.
+    """
+    if name.partition(".")[0] in sys.stdlib_module_names or _is_reflex_module(name):
+        return False
+    file = getattr(sys.modules.get(name), "__file__", None)
+    return file is not None and not {"site-packages", "dist-packages"}.intersection(
+        Path(file).parts
+    )
+
+
+def _references_toast(roots: Iterable[Any]) -> bool:
+    """Check whether code reachable from the given objects refers to ``rx.toast``.
+
+    Follows the names a function refers to: a global, a closure variable or an
+    attribute of a module it imported. A reference counts when its name is
+    ``toast`` or it resolves to something the toast module defines. Functions
+    and classes of the app's own modules are followed in turn; installed
+    distributions are not, which keeps the walk off their call graphs.
+
+    This reads names, it does not run code: a toast reached through a name
+    computed at runtime, or through an object the code is handed rather than
+    names, is not found. Reflex's own functions are not read.
+
+    Args:
+        roots: The functions, event handlers and classes to start from.
+
+    Returns:
+        Whether a reference to ``rx.toast`` was found.
+    """
+    pending = list(roots)
+    seen: set[int] = set()
+    while pending:
+        obj = pending.pop()
+        if isinstance(obj, (staticmethod, classmethod)):
+            obj = obj.__func__
+        elif isinstance(obj, EventHandler):
+            obj = obj.fn
+        if id(obj) in seen:
+            continue
+        seen.add(id(obj))
+        if isinstance(obj, type):
+            pending.extend(vars(obj).values())
+            continue
+        # Reflex's own code is not read: its default handler for a backend
+        # exception falls back to an alert, and to a plain notice here. A
+        # function is judged by its own module, since a state class defined
+        # inside a function is moved to one of Reflex's.
+        if not isinstance(obj, FunctionType) or _is_reflex_module(obj.__module__):
+            continue
+        names: set[str] = set()
+        codes = [obj.__code__]
+        while codes:
+            code = codes.pop()
+            names.update(code.co_names)
+            codes.extend(
+                const for const in code.co_consts if isinstance(const, CodeType)
+            )
+        if "toast" in names:
+            return True
+        referenced = [
+            obj.__globals__[name] for name in names if name in obj.__globals__
+        ]
+        for cell in obj.__closure__ or ():
+            with contextlib.suppress(ValueError):
+                referenced.append(cell.cell_contents)
+        for value in referenced:
+            if isinstance(value, ModuleType):
+                if value.__name__ == ToasterRequest.__module__:
+                    return True
+                if _is_app_module(value.__name__):
+                    pending.extend(
+                        vars(value)[name] for name in names if name in vars(value)
+                    )
+                continue
+            module = getattr(value, "__module__", None)
+            if module == ToasterRequest.__module__:
+                return True
+            if isinstance(module, str) and _is_app_module(module):
+                # An object is as good as its class: its methods are read.
+                pending.append(
+                    value if isinstance(value, (type, FunctionType)) else type(value)
+                )
+    return False
+
+
+def _backend_sends_toast(app: App) -> bool:
+    """Check whether the backend of the app may send a toast.
+
+    The frontend is compiled before any event handler runs, so this looks at
+    what the handlers refer to instead: see ``_references_toast``. An ``on_load``
+    event is sent by the backend too, and its toast call says so itself.
+
+    Args:
+        app: The app being compiled.
+
+    Returns:
+        Whether a toast sent from the backend was found.
+    """
+    roots: list[Any] = [
+        app.backend_exception_handler,
+        app.frontend_exception_handler,
+    ]
+    for events in app._load_events.values():
+        for event in events:
+            if not isinstance(event, EventSpec):
+                roots.append(event)
+                continue
+            for _, arg in event.args:
+                var_data = arg._get_all_var_data()
+                if var_data is not None and any(
+                    isinstance(wrapper, ToasterRequest)
+                    for _, wrapper in var_data.app_wraps
+                ):
+                    return True
+    states = [app._state] if app._state is not None else []
+    while states:
+        state = states.pop()
+        states.extend(state.get_substates())
+        roots.extend(state.__mro__)
+    return _references_toast(roots)
+
+
+def _resolve_toaster(
+    app: App, app_wrappers: dict[tuple[int, str], Component]
+) -> Component | None:
+    """Resolve the toast provider to put in the app wrap, if any.
+
+    A toaster the app configured is always used. The default one costs every
+    page its library, so it is used only when the app sends a toast: from the
+    frontend, where the compiled toast call asks for it with a
+    ``ToasterRequest``, or from the backend, as far as ``_backend_sends_toast``
+    can tell. Where it cannot tell, an app with state gets plain notices in
+    place of the toaster, so no toast is lost.
+
+    Args:
+        app: The app being compiled.
+        app_wrappers: The app wraps collected from the pages and the other wraps.
+
+    Returns:
+        The app wrap providing toasts, or None for an app that gets none.
+    """
+    toaster = app.toaster
+    if toaster is None:
+        return None
+    if (
+        toaster is DEFAULT_TOASTER
+        and not any(
+            isinstance(wrapper, ToasterRequest) for wrapper in app_wrappers.values()
+        )
+        and not _backend_sends_toast(app)
+    ):
+        return _PlainToast.create() if app._state is not None else None
+
+    from reflex_base.components.memo import memo
+
+    @memo
+    def memoized_toast_provider() -> Component:
+        return toaster
+
+    return Fragment.create(memoized_toast_provider())
+
+
 def _resolve_app_wrap_components(
     app: App,
     page_app_wrap_components: dict[tuple[int, str], Component],
@@ -1114,15 +1455,6 @@ def _resolve_app_wrap_components(
 
         app_wrappers[200, "StrictMode"] = StrictMode.create()
 
-    if (toaster := app.toaster) is not None:
-        from reflex_base.components.memo import memo
-
-        @memo
-        def memoized_toast_provider() -> Component:
-            return toaster
-
-        app_wrappers[44, "ToasterProvider"] = Fragment.create(memoized_toast_provider())
-
     for wrap_mapping in (app.app_wraps, app.extra_app_wraps):
         for key, app_wrap in wrap_mapping.items():
             component = app_wrap(app._state is not None)
@@ -1133,16 +1465,31 @@ def _resolve_app_wrap_components(
     # own subtrees (e.g. ``ErrorBoundary``'s fallback render). Surface their
     # Var-declared ``app_wraps`` here, fixpoint-iterating because newly added
     # wraps may themselves contain further declarations.
-    pending: list[Component] = list(app_wrappers.values())
-    while pending:
-        next_pending: list[Component] = []
-        for wrapper in pending:
-            before = set(app_wrappers)
-            collect_var_app_wraps_in_subtree(app_wrappers, wrapper)
-            next_pending.extend(
-                app_wrappers[key] for key in app_wrappers.keys() - before
-            )
-        pending = next_pending
+    def surface_var_app_wraps(pending: list[Component]) -> None:
+        """Collect the app wraps of vars inside app wrappers, to a fixed point.
+
+        An app wrapper can render vars whose own app wraps add more wrappers,
+        so each round walks only the wrappers the previous round added.
+
+        Args:
+            pending: The wrappers whose subtrees are still to be walked.
+        """
+        while pending:
+            next_pending: list[Component] = []
+            for wrapper in pending:
+                before = set(app_wrappers)
+                collect_var_app_wraps_in_subtree(app_wrappers, wrapper)
+                next_pending.extend(
+                    app_wrappers[key] for key in app_wrappers.keys() - before
+                )
+            pending = next_pending
+
+    surface_var_app_wraps(list(app_wrappers.values()))
+
+    # Decided last: only now is every toast call in the frontend accounted for.
+    if (toaster := _resolve_toaster(app, app_wrappers)) is not None:
+        app_wrappers[44, "ToasterProvider"] = toaster
+        surface_var_app_wraps([toaster])
 
     return app_wrappers
 
@@ -1623,7 +1970,22 @@ def compile_app(
     ])
     progress.advance(task)
 
-    compile_results.append(compile_app_root(app_root, hydrate_fallback_export))
+    # A dynamic component is evaluated by evalReactComponent, wherever it renders.
+    dynamic_components = any(
+        field.tag == "evalReactComponent"
+        for field in all_imports.get(f"$/{constants.Dirs.STATE_PATH}", ())
+    )
+    compile_results.extend(
+        compile_dynamic_libraries(dynamic_components=dynamic_components)
+    )
+    compile_results.append(
+        compile_app_root(
+            app_root,
+            hydrate_fallback_export,
+            dynamic_components=dynamic_components,
+            stateful=app._state is not None,
+        )
+    )
     progress.advance(task)
 
     progress.stop()

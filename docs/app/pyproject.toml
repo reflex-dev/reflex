@@ -9,7 +9,7 @@ dependencies = [
     "pandas",
     "plotly",
     "python-frontmatter",
-    "reflex[db]",
+    "reflex[db,ui]",
     "reflex-docgen",
     "reflex-enterprise>=0.9.9",
     "reflex-hosting-cli",

@@ -651,7 +651,7 @@ def test_push_var_is_evaluated_on_the_client() -> None:
     }
     (_, function), _ = spec.args
     assert function._get_all_var_data() == VarData.merge(
-        VarData(imports={f"$/{Dirs.STATE_PATH}": [ImportVar(tag="refs")]}),
+        VarData(imports={f"$/{Dirs.REFS_PATH}": [ImportVar(tag="refs")]}),
         other.global_value._get_all_var_data(),
     )
 

@@ -515,6 +515,33 @@ def test_usage_errors_exit_with_1(home: Path, args: tuple[str, ...], message: st
     assert message in result.output
 
 
+@pytest.mark.parametrize("command", [("run",), ("ab", "--head", "workspace", "--aa")])
+def test_a_repeated_setting_is_a_usage_error(home: Path, command: tuple[str, ...]):
+    """A setting given twice is refused before anything is prepared or printed.
+
+    Args:
+        home: The bench home.
+        command: The command and the options it needs.
+    """
+    result = invoke(
+        *command,
+        "selftest.noise",
+        "--param",
+        "shift=1",
+        "--param",
+        "shift=2",
+        "--no-save",
+    )
+    assert (result.exit_code, result.output.splitlines()[-1]) == (
+        1,
+        (
+            "Error: selftest.noise: --param shift is a setting, which takes one"
+            " value, not 1, 2"
+        ),
+    )
+    assert not result.output.startswith("reflex-bench ")
+
+
 def test_invalid_result_files_are_rejected(home: Path):
     Path("bad.json").write_text("{}", encoding="utf-8")
     result = invoke("show", "bad.json")

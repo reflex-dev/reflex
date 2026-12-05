@@ -49,7 +49,6 @@ from reflex_base.event import (
     IndividualEventType,
     _check_not_undecorated_state_method,
     event_sequence,
-    noop,
 )
 from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
@@ -86,7 +85,7 @@ from reflex_components_core.core.banner import (
 from reflex_components_core.core.breakpoints import set_breakpoints
 from reflex_components_core.core.sticky import sticky
 from reflex_components_core.plugin import UploadPlugin
-from reflex_components_sonner.toast import toast
+from reflex_components_sonner.toast import ToasterRequest
 from socketio import ASGIApp as EngineIOApp
 from socketio import AsyncNamespace, AsyncServer
 from starlette.applications import Starlette
@@ -267,6 +266,15 @@ def extra_overlay_function() -> Component | None:
     if extra_config:
         return _component_from_import_path(extra_config, "extra_overlay_function")
     return None
+
+
+def default_toaster() -> Component:
+    """Default toaster: bundled only when the app sends a toast.
+
+    Returns:
+        The toaster the compiler tells from one the app configured.
+    """
+    return compiler.DEFAULT_TOASTER
 
 
 def default_overlay_component() -> Component:
@@ -492,25 +500,6 @@ class _DrainOversizedBodyMiddleware:
         )[0]
         if socket := self.eio.sockets.get(sid):
             await socket.close(wait=False)
-
-
-def _is_location_specifier(specifier: str) -> bool:
-    """Check whether a dependency specifier points at a location.
-
-    A location specifier names where a package comes from (a local path, a
-    protocol like ``file:``/``github:``/``git+ssh:``, or a git ref) instead of
-    naming a version. Its slashes belong to the location, so it must be kept
-    whole rather than split into a version and a package subpath.
-
-    Args:
-        specifier: The part of an import name following ``package@``.
-
-    Returns:
-        Whether the specifier is a location rather than a version or dist-tag.
-    """
-    return (
-        ":" in specifier or "#" in specifier or specifier.startswith((".", "/", "~/"))
-    )
 
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
@@ -936,7 +925,7 @@ class App(MiddlewareMixin, LifespanMixin):
         admin_dash: Removed. rx.AdminDash raises with a link to the migration guide.
         frontend_exception_handler: Frontend [error handler](https://reflex.dev/docs/utility-methods/exception-handlers/) function.
         backend_exception_handler: Backend [error handler](https://reflex.dev/docs/utility-methods/exception-handlers/) function.
-        toaster: Put the [toast](https://reflex.dev/docs/library/overlay/toast/) provider in the app wrap.
+        toaster: Put the [toast](https://reflex.dev/docs/library/overlay/toast/) provider in the app wrap. The default one is bundled only when the app sends a toast; pass a provider to always bundle it, or None for no provider.
         api_transformer: One or more transforms applied to the backend ASGI app before it runs — mount a FastAPI/Starlette app or wrap it in ASGI middleware. See the [API Transformer docs](https://reflex.dev/docs/api-routes/overview/) for examples.
     """
 
@@ -952,8 +941,12 @@ class App(MiddlewareMixin, LifespanMixin):
         dataclasses.field(
             default_factory=lambda: {
                 (55, "ErrorBoundary"): (
-                    lambda stateful: default_error_boundary(
-                        **({"on_error": noop()} if not stateful else {})
+                    lambda stateful: (
+                        default_error_boundary()
+                        if stateful
+                        # No event of Reflex, so the root loads no event runtime.
+                        # The stub of the component leaves its private members out.
+                        else ErrorBoundary._create_without_state()  # pyright: ignore[reportAttributeAccessIssue]
                     )
                 ),
                 (5, "Overlay"): (
@@ -1039,7 +1032,7 @@ class App(MiddlewareMixin, LifespanMixin):
         [Exception], EventSpec | list[EventSpec] | None
     ] = default_backend_exception_handler
 
-    toaster: Component | None = dataclasses.field(default_factory=toast.provider)
+    toaster: Component | None = dataclasses.field(default_factory=default_toaster)
 
     hydrate_fallback: Component | ComponentCallable | None = None
 
@@ -2137,10 +2130,20 @@ class App(MiddlewareMixin, LifespanMixin):
         else:
             package_name = library_name.split("/", maxsplit=1)[0]
 
-        if import_name.startswith(f"{library_name}@"):
-            specifier = import_name[len(library_name) + 1 :]
+        # The version follows the package (``pkg@1.0/sub``) or its subpath
+        # (``pkg/sub@1.0``).
+        pinned = next(
+            (
+                name
+                for name in (package_name, library_name)
+                if import_name.startswith(f"{name}@")
+            ),
+            None,
+        )
+        if pinned is not None:
+            specifier = import_name[len(pinned) + 1 :]
             version, slash, _ = specifier.partition("/")
-            if slash and not _is_location_specifier(specifier):
+            if slash and not format.is_location_specifier(specifier):
                 return f"{package_name}@{version}"
             return f"{package_name}@{specifier}"
 
@@ -2151,7 +2154,21 @@ class App(MiddlewareMixin, LifespanMixin):
     def _app_root(self, app_wrappers: dict[tuple[int, str], Component]) -> Component:
         for component in tuple(app_wrappers.values()):
             app_wrappers.update(component._get_all_app_wrap_components())
-        order = sorted(app_wrappers, key=operator.itemgetter(0), reverse=True)
+        # With the wraps final, a wrap that stands in for another gives way to it.
+        for key, wrapper in tuple(app_wrappers.items()):
+            if wrapper._app_wrap_yields_to in app_wrappers:
+                del app_wrappers[key]
+        # A toast call asks for the toaster with a marker wrap, which the
+        # compiler answered when it resolved the wraps: it is not rendered.
+        order = sorted(
+            (
+                key
+                for key, wrapper in app_wrappers.items()
+                if not isinstance(wrapper, ToasterRequest)
+            ),
+            key=operator.itemgetter(0),
+            reverse=True,
+        )
         root = copy.deepcopy(app_wrappers[order[0]])
 
         def reducer(parent: Component, key: tuple[int, str]) -> Component:

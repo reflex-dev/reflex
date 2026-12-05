@@ -357,7 +357,127 @@ jobs:
       - name: Run Playwright integration tests
         env:
           REFLEX_REDIS_URL: ${{ matrix.state_manager == 'redis' && 'redis://localhost:6379' || '' }}
-        run: uv run pytest tests/integration/tests_playwright --reruns 3 -rs -v --maxfail=5 --splits 2 --group ${{ matrix.split_index }}
+        # The rx.ui parity harness has jobs of its own below: it compares
+        # pixels, which a rerun must not paper over.
+        run: uv run pytest tests/integration/tests_playwright --ignore=tests/integration/tests_playwright/test_ui_parity.py --reruns 3 -rs -v --maxfail=5 --splits 2 --group ${{ matrix.split_index }}
+
+  # The look of every rx.ui component against the Radix one it replaces:
+  # pixels, computed styles and accessibility tree, cell by cell. The
+  # components are split into shards of about equal run time
+  # (packages/reflex-components-ui/parity/ui_parity/shards.py), each building
+  # the pages of its own components; every matrix runs in exactly one shard.
+  ui-parity:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # shards.COUNT of them: tests/units/test_workflow_gates.py checks.
+        shard: [1, 2, 3]
+    runs-on: ubuntu-22.04
+    env:
+      UI_PARITY_REPORT: ui-parity-report
+      UI_PARITY_SHARD: ${{ matrix.shard }}/3
+      # The build and the matrices of the shard together, in seconds: the run
+      # fails above.
+      UI_PARITY_BUDGET_SECONDS: "900"
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup_build_env
+        with:
+          python-version: "3.14"
+          run-uv-sync: true
+      - name: Install Playwright Chromium
+        run: uv run playwright install chromium --only-shell
+      - name: Compare the shard's matrices with Radix Themes
+        run: uv run pytest tests/integration/tests_playwright/test_ui_parity.py -k "not test_contract" -rs -v
+      - name: Report the run time
+        if: always()
+        run: |
+          if [ -f "$UI_PARITY_REPORT/timings.json" ]; then
+            {
+              echo "### rx.ui parity run time, shard $UI_PARITY_SHARD"
+              echo '```json'
+              cat "$UI_PARITY_REPORT/timings.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload the shard's report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ui-parity-report-${{ matrix.shard }}
+          path: ui-parity-report
+          if-no-files-found: warn
+
+  # The browsable report of every shard as one, also when a shard failed.
+  ui-parity-report:
+    needs: [changes, ui-parity]
+    if: always() && needs.changes.outputs.run == 'true'
+    timeout-minutes: 15
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup_build_env
+        with:
+          python-version: "3.14"
+          run-uv-sync: true
+      # Each artifact in a directory of its name: the shards' results.json
+      # and index.html would overwrite each other.
+      - name: Download the shards' reports
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: ui-parity-report-*
+          path: shards
+      - name: Assemble the report
+        run: uv run python scripts/ui_parity.py --merge shards/* --report ui-parity-report
+      - name: Upload the report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ui-parity-report
+          path: ui-parity-report
+          if-no-files-found: error
+
+  # The behaviour contract of every rx.ui component, and of the Radix one it
+  # replaces, in each browser engine.
+  ui-contracts:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    # WebKit's system packages take about 13 minutes to install and its 913
+    # contracts about 23 to run; Chromium and Firefox finish in 15 to 25.
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup_build_env
+        with:
+          python-version: "3.14"
+          run-uv-sync: true
+      - name: Install Playwright ${{ matrix.engine }}
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: uv run playwright install --with-deps "$ENGINE"
+      - name: Run every contract in ${{ matrix.engine }}
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: uv run pytest tests/integration/tests_playwright/test_ui_parity.py --browser "$ENGINE" -k test_contract -rs -v
 
   bun-only-startup:
     needs: changes
@@ -421,6 +541,9 @@ jobs:
         reflex-docs-macos,
         app-harness,
         app-harness-playwright,
+        ui-parity,
+        ui-parity-report,
+        ui-contracts,
         bun-only-startup,
       ]
     if: always()

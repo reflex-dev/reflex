@@ -1,15 +1,13 @@
 import fs from "node:fs";
+import path from "node:path";
 import { SourceTextModule, SyntheticModule } from "node:vm";
 
-// Dependency-free frontend modules state.js imports, evaluated for real.
-const REAL_MODULES = {
-  "$/utils/event_results": new URL(
-    "../../../packages/reflex-frontend/src/utils/event_results.js",
-    import.meta.url,
-  ),
-};
+// The modules next to utils/state.js that make up the runtime of an app with
+// state: the connection to the backend, what the two share, the registry of
+// refs, and the result streams, which are dependency-free.
+const SIBLINGS = ["event_loop", "socket", "refs", "event_results"];
 
-/** Evaluate the complete frontend module with isolated dependency stubs. */
+/** Evaluate the complete frontend runtime with isolated dependency stubs. */
 export async function createQueueRuntime(
   source,
   {
@@ -88,23 +86,23 @@ export async function createQueueRuntime(
     },
     ...dependencyOverrides,
   };
-  // Let Node parse the unchanged module; only expose private state to tests.
-  const module = new SourceTextModule(
-    `import { window, document, localStorage, sessionStorage } from "test:browser";
-${source}
-export { event_queue };
+  // Let Node parse the unchanged modules, with the browser globals in scope.
+  const browserModule = (text) =>
+    new SourceTextModule(
+      `import { window, document, localStorage, sessionStorage } from "test:browser";
+${text}
 `,
-  );
+    );
+  const utils = path.dirname(process.argv[2]);
+  const modules = { "$/utils/state": browserModule(source) };
+  for (const name of SIBLINGS) {
+    modules[`$/utils/${name}`] = browserModule(
+      fs.readFileSync(path.join(utils, `${name}.js`), "utf8"),
+    );
+  }
   const linked = new Map();
-  await module.link((specifier) => {
-    // state.js imports itself to hand its exports to server-provided scripts.
-    if (specifier === "$/utils/state") return module;
-    if (!linked.has(specifier) && specifier in REAL_MODULES) {
-      linked.set(
-        specifier,
-        new SourceTextModule(fs.readFileSync(REAL_MODULES[specifier], "utf8")),
-      );
-    }
+  await modules["$/utils/socket"].link((specifier) => {
+    if (modules[specifier]) return modules[specifier];
     if (!linked.has(specifier)) {
       const exports = dependencies[specifier];
       if (!exports)
@@ -120,6 +118,10 @@ export { event_queue };
     }
     return linked.get(specifier);
   });
-  await module.evaluate();
-  return module.namespace;
+  await modules["$/utils/socket"].evaluate();
+  // What compiled code imports, and the private queue for the tests to read.
+  return {
+    ...modules["$/utils/state"].namespace,
+    event_queue: modules["$/utils/event_loop"].namespace.event_queue,
+  };
 }
