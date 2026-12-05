@@ -5,8 +5,11 @@ import json
 import pytest
 from reflex_base.event import EventSpec
 from reflex_base.style import Style
+from reflex_base.utils.imports import ImportVar
 from reflex_base.vars import VarData
 from reflex_base.vars.base import LiteralVar, Var
+from reflex_components_lucide.icon import LUCIDE_LIBRARY, Icon
+from reflex_components_sonner import toast
 from reflex_components_sonner.toast import Toaster, ToastProps, toast_ref
 
 import reflex as rx
@@ -96,4 +99,24 @@ def test_toast_dismiss_id_matches_toast_id() -> None:
     )
     assert str(_function(Toaster.toast_dismiss(toast_id))) == (
         f"""(() => (refs['__toast']?.["dismiss"]({id_expr})))"""
+    )
+
+
+def test_toast_accepts_component_icon() -> None:
+    """A compiled toast carries the icon expression and its import."""
+    function = _function(toast.success("Saved", icon=Icon.create(tag="check")))
+    var_data = function._get_all_var_data()
+
+    assert str(function) == (
+        """(() => (refs['__toast']?.["success"]("Saved", """
+        """({ ["icon"] : (jsx(LucideCheck, ({}))) }))))"""
+    )
+    assert var_data is not None
+    assert dict(var_data.imports)[LUCIDE_LIBRARY] == (
+        ImportVar(
+            tag="Check",
+            alias="LucideCheck",
+            is_default=True,
+            package_path="/dist/esm/icons/check.mjs",
+        ),
     )
