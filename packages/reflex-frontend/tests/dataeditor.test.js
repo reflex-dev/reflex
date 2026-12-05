@@ -45,3 +45,31 @@ describe("unsupported DataEditor column types", () => {
     expect(cell.data).toBe(value);
   });
 });
+
+describe("dropdown DataEditor cells", () => {
+  test.each([
+    [0, [0, 1], "0", ["0", "1"]],
+    [false, [false, true], "false", ["false", "true"]],
+    ["", ["", "a"], "", ["", "a"]],
+    ["a", ["a", "b"], "a", ["a", "b"]],
+    [null, ["a", "b"], "", ["a", "b"]],
+    [undefined, ["a", "b"], "", ["a", "b"]],
+  ])("preserves %j as %j", (value, allowedValues, expectedValue, expectedAllowedValues) => {
+    const cell = formatCell(value, {
+      type: "dropdown",
+      allowedValues,
+    });
+    expect(cell).toStrictEqual({
+      kind: "custom",
+      allowOverlay: true,
+      copyData: expectedValue,
+      displayData: expectedValue,
+      readonly: false,
+      data: {
+        kind: "dropdown-cell",
+        allowedValues: expectedAllowedValues,
+        value: expectedValue,
+      },
+    });
+  });
+});
