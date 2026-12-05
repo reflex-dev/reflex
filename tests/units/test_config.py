@@ -1234,9 +1234,9 @@ def test_forked_context_isolates_imported_rxconfig(
 ):
     """Forked contexts get independent copies of a project-imported rxconfig.
 
-    Top-level mutations, persisted overrides, and in-place collection updates
-    on one context must not leak into its fork or into ``rxconfig.config``,
-    while classes and plugin instances defined in ``rxconfig.py`` keep a
+    Top-level mutations, persisted overrides, in-place collection updates, and
+    mutable plugin state on one context must not leak into its fork or into
+    ``rxconfig.config``, while classes defined in ``rxconfig.py`` keep a
     single identity.
 
     Args:
@@ -1248,12 +1248,28 @@ def test_forked_context_isolates_imported_rxconfig(
         tmp_path / "project",
         textwrap.dedent(
             """
+            import dataclasses
+            import threading
+
             from reflex_base.config import Config
+            from reflex_base.plugins.base import Plugin
             from reflex_base.plugins.sitemap import SitemapPlugin
 
 
             class CustomConfig(Config):
                 pass
+
+
+            @dataclasses.dataclass
+            class StatefulPlugin(Plugin):
+                flag: bool = False
+                items: list[str] = dataclasses.field(default_factory=list)
+
+
+            class LockedPlugin(Plugin):
+                def __init__(self) -> None:
+                    self.lock = threading.Lock()
+                    self.label = "initial"
 
 
             config = CustomConfig(
@@ -1262,7 +1278,11 @@ def test_forked_context_isolates_imported_rxconfig(
                 vite_allowed_hosts=["a.local"],
                 frontend_packages=["pkg-a"],
                 frontend_compression_formats=["gzip"],
-                plugins=[SitemapPlugin()],
+                plugins=[
+                    SitemapPlugin(),
+                    StatefulPlugin(items=["initial"]),
+                    LockedPlugin(),
+                ],
                 disable_plugins=[],
             )
             """
@@ -1279,20 +1299,31 @@ def test_forked_context_isolates_imported_rxconfig(
     monkeypatch.syspath_prepend(str(project))
     monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
     rxconfig = importlib.import_module("rxconfig")
-    original_plugin = rxconfig.config.plugins[0]
+    original_sitemap, original_stateful, original_locked = rxconfig.config.plugins
     expected_non_default = set(rxconfig.config._non_default_attributes)
 
     with RegistrationContext() as parent:
         parent_config = reflex_base.config.get_config()
         assert sys.modules["rxconfig"] is rxconfig
         assert type(parent_config) is rxconfig.CustomConfig
-        assert parent_config == rxconfig.config
         assert parent_config is not rxconfig.config
+        assert len(parent_config.plugins) == 3
+        parent_sitemap = parent_config.plugins[0]
+        parent_stateful = cast(Any, parent_config.plugins[1])
+        parent_locked = cast(Any, parent_config.plugins[2])
+        assert type(parent_stateful) is rxconfig.StatefulPlugin
+        assert type(parent_locked) is rxconfig.LockedPlugin
+        assert parent_sitemap is not original_sitemap
+        assert parent_stateful is not original_stateful
+        assert parent_locked is not original_locked
 
         parent_config._set_persistent(api_url="https://parent.example.com")
         parent_config.frontend_port = 3001
         parent_config.frontend_packages.append("pkg-parent")
         parent_config.frontend_compression_formats.append("brotli")
+        parent_stateful.flag = True
+        parent_stateful.items.append("parent")
+        parent_locked.label = "parent"
         parent_config.plugins.append(rxconfig.SitemapPlugin())
         parent_config.disable_plugins.append(rxconfig.SitemapPlugin)
         assert isinstance(parent_config.vite_allowed_hosts, list)
@@ -1310,8 +1341,22 @@ def test_forked_context_isolates_imported_rxconfig(
             assert forked_config.frontend_port is None
             assert forked_config.frontend_packages == ["pkg-a"]
             assert forked_config.frontend_compression_formats == ["gzip"]
-            assert forked_config.plugins == [original_plugin]
-            assert forked_config.plugins[0] is original_plugin
+            assert len(forked_config.plugins) == 3
+            forked_sitemap = forked_config.plugins[0]
+            forked_stateful = cast(Any, forked_config.plugins[1])
+            forked_locked = cast(Any, forked_config.plugins[2])
+            assert forked_sitemap == original_sitemap
+            assert forked_sitemap is not original_sitemap
+            assert forked_sitemap is not parent_sitemap
+            assert type(forked_stateful) is rxconfig.StatefulPlugin
+            assert forked_stateful is not original_stateful
+            assert forked_stateful is not parent_stateful
+            assert forked_stateful.flag is False
+            assert forked_stateful.items == ["initial"]
+            assert type(forked_locked) is rxconfig.LockedPlugin
+            assert forked_locked is not original_locked
+            assert forked_locked is not parent_locked
+            assert forked_locked.label == "initial"
             assert forked_config.disable_plugins == []
             assert forked_config.vite_allowed_hosts == ["a.local"]
             assert forked_config.cors_allowed_origins == ["http://a.example.com"]
@@ -1331,7 +1376,14 @@ def test_forked_context_isolates_imported_rxconfig(
     assert rxconfig.config.frontend_port is None
     assert rxconfig.config.frontend_packages == ["pkg-a"]
     assert rxconfig.config.frontend_compression_formats == ["gzip"]
-    assert rxconfig.config.plugins == [original_plugin]
+    assert rxconfig.config.plugins == [
+        original_sitemap,
+        original_stateful,
+        original_locked,
+    ]
+    assert original_stateful.flag is False
+    assert original_stateful.items == ["initial"]
+    assert original_locked.label == "initial"
     assert rxconfig.config.disable_plugins == []
     assert rxconfig.config.vite_allowed_hosts == ["a.local"]
     assert rxconfig.config.cors_allowed_origins == ["http://a.example.com"]

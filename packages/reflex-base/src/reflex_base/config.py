@@ -6,6 +6,7 @@ import importlib
 import logging
 import math
 import os
+import pickle
 import sys
 import threading
 import urllib.parse
@@ -1144,13 +1145,41 @@ def get_state_explicit_event_handlers() -> bool:
     return _get_state_flag("state_explicit_event_handlers")
 
 
+def _copy_plugin(plugin: Plugin) -> Plugin:
+    """Return an isolated copy of a plugin instance.
+
+    Falls back to a shallow copy when a custom plugin holds un-deepcopyable
+    objects (such as locks or open handles).
+
+    Args:
+        plugin: The plugin instance to copy.
+
+    Returns:
+        An independent copy of ``plugin`` (or ``plugin`` itself if copying is
+        not supported).
+    """
+    try:
+        return copy.deepcopy(plugin)
+    except (copy.Error, TypeError, pickle.PickleError):
+        try:
+            return copy.copy(plugin)
+        except (copy.Error, TypeError, pickle.PickleError):
+            logger.debug(
+                "Could not copy plugin %r when isolating imported rxconfig; "
+                "sharing the original instance.",
+                plugin,
+            )
+            return plugin
+
+
 def _copy_config(config: Config) -> Config:
     """Return a per-context copy of a Config without re-executing rxconfig.py.
 
-    Performs a shallow copy and duplicates Reflex's mutable container fields
-    so per-context mutations (such as ``_set_persistent()`` or list edits) do
-    not leak across contexts or back into ``rxconfig.config``, while classes
-    and plugin instances defined in ``rxconfig.py`` keep a single identity.
+    Performs a shallow copy, duplicates Reflex's mutable container fields, and
+    deep-copies plugin instances so per-context mutations (such as
+    ``_set_persistent()``, list edits, or mutable plugin state) do not leak
+    across contexts or back into ``rxconfig.config``, while classes defined in
+    ``rxconfig.py`` keep a single identity.
 
     Args:
         config: The Config instance to copy.
@@ -1162,7 +1191,7 @@ def _copy_config(config: Config) -> Config:
     copied._non_default_attributes = set(config._non_default_attributes)
     copied.frontend_compression_formats = list(config.frontend_compression_formats)
     copied.frontend_packages = list(config.frontend_packages)
-    copied.plugins = list(config.plugins)
+    copied.plugins = [_copy_plugin(plugin) for plugin in config.plugins]
     copied.disable_plugins = list(config.disable_plugins)
     if isinstance(config.vite_allowed_hosts, list):
         copied.vite_allowed_hosts = list(config.vite_allowed_hosts)
