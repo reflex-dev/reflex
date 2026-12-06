@@ -3103,6 +3103,57 @@ def test_redis_clients_have_no_socket_timeout(
         assert client.connection_pool.connection_kwargs["socket_timeout"] is None
 
 
+@pytest.mark.parametrize(
+    "error_name",
+    ["ConnectionError", "BusyLoadingError", "ReadOnlyError", "TimeoutError"],
+)
+async def test_redis_client_retries_failover_errors(
+    redis_url: str, monkeypatch: pytest.MonkeyPatch, error_name: str
+):
+    """Errors of a failover or a restarting server are retried with a backoff."""
+    import redis.asyncio.retry
+    from redis import exceptions
+
+    sleep = mock.AsyncMock()
+    monkeypatch.setattr(redis.asyncio.retry, "sleep", sleep)
+    client = prerequisites.get_redis()
+    assert client is not None
+    retry = client.connection_pool.connection_kwargs["retry"]
+    error = getattr(exceptions, error_name)
+    command = mock.AsyncMock(side_effect=[error, error, error, "OK"])
+
+    assert await retry.call_with_retry(command, mock.AsyncMock()) == "OK"
+    assert command.await_count == 4
+    delays = [call.args[0] for call in sleep.await_args_list]
+    assert len(delays) == 3
+    assert all(0 < delay <= 1 for delay in delays)
+
+
+async def test_redis_client_raises_other_errors_at_once(redis_url: str):
+    """A deterministic error such as a ResponseError is not retried."""
+    from redis.exceptions import ResponseError
+
+    client = prerequisites.get_redis()
+    assert client is not None
+    retry = client.connection_pool.connection_kwargs["retry"]
+    command = mock.AsyncMock(side_effect=ResponseError)
+
+    with pytest.raises(ResponseError):
+        await retry.call_with_retry(command, mock.AsyncMock())
+    assert command.await_count == 1
+
+
+def test_redis_sync_client_retries_failover_errors(redis_url: str):
+    """The sync client gets the same policy with the sync Retry class."""
+    from redis.retry import Retry
+
+    redis = prerequisites.get_redis_sync()
+    assert redis is not None
+    retry = redis.connection_pool.connection_kwargs["retry"]
+    assert isinstance(retry, Retry)
+    assert retry.get_retries() == 8
+
+
 async def test_redis_client_cancel_mid_send_always_ends_task():
     """A task cancelled while sending a command ends, whatever the loop phase (#7026).
 
@@ -3155,7 +3206,6 @@ def test_get_redis_pool_unbounded_by_default(redis_url: str):
 def test_get_redis_max_connections(redis_url: str, monkeypatch: pytest.MonkeyPatch):
     """REFLEX_REDIS_MAX_CONNECTIONS caps the pool and makes it wait instead of raise."""
     from redis.asyncio import BlockingConnectionPool
-    from redis.exceptions import RedisError
 
     monkeypatch.setenv("REFLEX_REDIS_MAX_CONNECTIONS", "3")
     monkeypatch.setenv("REFLEX_REDIS_POOL_TIMEOUT", "5")
@@ -3167,7 +3217,7 @@ def test_get_redis_max_connections(redis_url: str, monkeypatch: pytest.MonkeyPat
     assert isinstance(pool, BlockingConnectionPool)
     assert pool.max_connections == 3
     assert pool.timeout == 5
-    assert pool.connection_kwargs["retry_on_error"] == [RedisError]
+    assert pool.connection_kwargs["retry"].get_retries() == 8
     assert redis.auto_close_connection_pool
 
 

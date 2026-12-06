@@ -1,0 +1,1 @@
+Reflex's redis clients now retry connection, timeout and `READONLY` errors for a few seconds with a backoff, so a Sentinel failover or a restarting server no longer fails events; other redis errors are raised at once instead of being retried once.
