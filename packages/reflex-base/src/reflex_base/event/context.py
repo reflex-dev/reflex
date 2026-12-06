@@ -419,6 +419,10 @@ class EventContext(BaseContext):
 
         Returns:
             A new EventContext with the specified fields replaced.
+
+        Raises:
+            SessionAuthorizationError: If the new context's session does not
+                authorize its client token, under ``REFLEX_SESSION_TOKEN_MODE=enforce``.
         """
         return type(self)(
             token=self.token if token is None else token,

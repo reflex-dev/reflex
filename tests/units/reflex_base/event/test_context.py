@@ -312,6 +312,8 @@ def test_context_without_session_says_how_to_pass_one(
             create_context()
         assert str(error.value) == message
         assert error.value.__cause__ is None
+        # The explanation replaces the plain rejection, which is not chained to it.
+        assert error.value.__suppress_context__ is (message is no_session)
 
 
 async def test_enqueue_returns_futures(mock_root_event_context: EventContext):

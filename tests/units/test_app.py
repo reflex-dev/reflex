@@ -5015,6 +5015,21 @@ NO_SESSION_ERROR = (
 )
 
 
+def run_outside_any_context(coro: Coroutine[Any, Any, Any]) -> asyncio.Task:
+    """Run a coroutine in an empty contextvars scope.
+
+    A plain thread, an executor, a worker script, or ``loop.call_soon_threadsafe``
+    from another thread runs its coroutine in such a scope.
+
+    Args:
+        coro: The coroutine to run.
+
+    Returns:
+        The task running it.
+    """
+    return asyncio.create_task(coro, context=contextvars.Context())
+
+
 async def test_modify_state_outside_request_or_event_has_no_session(
     monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
 ):
@@ -5055,31 +5070,24 @@ async def test_modify_state_outside_request_or_event_has_no_session(
         async with app.modify_state(token, **kwargs):
             return EventContext.get().session_token
 
-    def outside(coro: Coroutine[Any, Any, Any]) -> asyncio.Task:
-        """Run a coroutine in an empty contextvars scope, as a plain thread does.
-
-        Args:
-            coro: The coroutine to run.
-
-        Returns:
-            The task running it.
-        """
-        return asyncio.create_task(coro, context=contextvars.Context())
-
     async with processor:
         assert await session_in_modify_state() is SessionToken.SYSTEM
         assert modify.call_count == 1
 
         with pytest.raises(exceptions.SessionAuthorizationError) as error:
-            await outside(session_in_modify_state())
+            await run_outside_any_context(session_in_modify_state())
         assert str(error.value) == NO_SESSION_ERROR
         with pytest.raises(exceptions.SessionAuthorizationError) as error:
-            await outside(processor.enqueue(token.ident, Event(name="noop")))
+            await run_outside_any_context(
+                processor.enqueue(token.ident, Event(name="noop"))
+            )
         assert str(error.value) == NO_SESSION_ERROR
         assert modify.call_count == 1
 
         assert (
-            await outside(session_in_modify_state(session_token=SessionToken.SYSTEM))
+            await run_outside_any_context(
+                session_in_modify_state(session_token=SessionToken.SYSTEM)
+            )
             is SessionToken.SYSTEM
         )
         assert modify.call_count == 2
@@ -5129,26 +5137,17 @@ async def test_modify_state_without_event_processor_needs_a_session(
             await modify_state(**kwargs)
         return str(error.value)
 
-    def run(coro: Coroutine[Any, Any, Any]) -> asyncio.Task:
-        """Run a coroutine in an empty contextvars scope, as a worker script does.
-
-        Args:
-            coro: The coroutine to run.
-
-        Returns:
-            The task running it.
-        """
-        return asyncio.create_task(coro, context=contextvars.Context())
-
-    assert await run(rejection()) == NO_SESSION_ERROR
-    assert await run(rejection(session_token=None)) == NO_SESSION_ERROR
+    assert await run_outside_any_context(rejection()) == NO_SESSION_ERROR
     assert (
-        await run(rejection(session_token=manager.create()))
+        await run_outside_any_context(rejection(session_token=None)) == NO_SESSION_ERROR
+    )
+    assert (
+        await run_outside_any_context(rejection(session_token=manager.create()))
         == "The session does not authorize this client token."
     )
     modify.assert_not_called()
-    await run(modify_state(session_token=session))
-    await run(modify_state(session_token=SessionToken.SYSTEM))
+    await run_outside_any_context(modify_state(session_token=session))
+    await run_outside_any_context(modify_state(session_token=SessionToken.SYSTEM))
     assert modify.call_count == 2
 
 
