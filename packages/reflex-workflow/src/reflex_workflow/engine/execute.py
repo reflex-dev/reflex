@@ -13,11 +13,10 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import String, case, func, insert, literal, null, select, update
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import undefer
 
 from reflex_workflow import model, otel
 from reflex_workflow.engine import handles, notify, rows
+from reflex_workflow.engine.database import Transaction
 from reflex_workflow.engine.runtime import Runtime
 from reflex_workflow.model import (
     PARENT_FAN_OUT,
@@ -46,6 +45,23 @@ logger = logging.getLogger(__name__)
 
 # A step that returns another step runs it straight away.
 NO_DELAY = datetime.timedelta()
+
+
+class _Fenced(Exception):  # noqa: N818
+    """Raised to roll back a commit another worker's claim has fenced."""
+
+
+def _fence_unless(landed: bool) -> None:
+    """Roll back the transaction a fenced commit is in.
+
+    Args:
+        landed: Whether the commit landed.
+
+    Raises:
+        _Fenced: If it did not.
+    """
+    if not landed:
+        raise _Fenced
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -324,12 +340,12 @@ def is_finished(values: dict[str, Any]) -> bool:
 
 
 async def start_children(
-    session: AsyncSession, row: Workflow, children: tuple[Child, ...], fan_out: int
+    tx: Transaction, row: Workflow, children: tuple[Child, ...], fan_out: int
 ) -> int:
     """Start a run's children, skipping the ones that are already there.
 
     Args:
-        session: The transaction the parent is committing in.
+        tx: The transaction the parent is committing in.
         row: The parent row.
         children: The runs to start.
         fan_out: The version the parent commits this fan-out at. A child counts
@@ -343,23 +359,23 @@ async def start_children(
     started = 0
     tables: set[str] = set()
     for entry in children:
-        stmt = handles.insertion(entry.row, entry.first, parent)
-        if (await session.execute(stmt)).first() is not None:
+        stmt = handles.child_insertion(entry.row, entry.first, parent)
+        if (await tx.execute(stmt)).first() is not None:
             started += 1
             tables.add(type(entry.row).__tablename__)
     for table in sorted(tables):
-        await notify.announce(session, table)
+        await notify.announce(tx, table)
     return started
 
 
-async def finish_child(session: AsyncSession, parent: dict[str, Any]) -> None:
+async def finish_child(tx: Transaction, parent: dict[str, Any]) -> None:
     """Count one child as done, and wake the parent when it was the last.
 
     The count and the wake-up are one statement, so two children finishing at
     the same moment cannot both read "one left" and leave the parent asleep.
 
     Args:
-        session: The transaction the child is committing in.
+        tx: The transaction the child is committing in.
         parent: The table and primary key the child points at.
 
     Raises:
@@ -370,7 +386,7 @@ async def finish_child(session: AsyncSession, parent: dict[str, Any]) -> None:
         msg = f"{parent['table']!r} is not a workflow table."
         raise LookupError(msg)
     remaining = cls.children_left - 1
-    await session.execute(
+    await tx.execute(
         update(cls)
         .where(
             *rows.pk_filter(cls, parent[PARENT_KEY]),
@@ -395,7 +411,7 @@ async def finish_child(session: AsyncSession, parent: dict[str, Any]) -> None:
 
 
 async def record_attempt(
-    session: AsyncSession,
+    tx: Transaction,
     cls: type[Workflow],
     pk: list[Any],
     attempt: dict[str, Any],
@@ -406,14 +422,14 @@ async def record_attempt(
     did not happen and never misses one that did.
 
     Args:
-        session: The transaction the step is committing in.
+        tx: The transaction the step is committing in.
         cls: The workflow class.
         pk: The row's primary key values.
         attempt: The step, number, outcome, error and duration.
     """
     if model.ATTEMPTS is None:
         return
-    await session.execute(
+    await tx.execute(
         insert(model.ATTEMPTS).values(
             workflow=cls.__tablename__,
             run=rows.json_pk(pk),
@@ -451,9 +467,9 @@ async def release(
         pk: The row's primary key values.
         lease: The lease the step held.
     """
-    async with runtime.session_factory() as session, session.begin():
+    async with runtime.store.writing() as tx:
         released = (
-            await session.execute(
+            await tx.execute(
                 update(cls)
                 .where(*rows.pk_filter(cls, pk), cls.claimed_until == lease.until)
                 .values(claimed_until=None)
@@ -462,7 +478,7 @@ async def release(
             )
         ).first()
         if released is not None:
-            await notify.announce(session, cls.__tablename__)
+            await notify.announce(tx, cls.__tablename__)
     if released is not None:
         runtime.wake.set()
 
@@ -491,8 +507,8 @@ async def keep_lease(
     )
     while True:
         try:
-            async with runtime.session_factory() as session, session.begin():
-                renewed = (await session.execute(stmt)).scalar_one_or_none()
+            async with runtime.store.writing() as tx:
+                renewed = (await tx.execute(stmt)).scalar_one_or_none()
             if renewed is not None:
                 lease.until = renewed
         except Exception:
@@ -518,7 +534,7 @@ def unjoin(cls: type[Workflow]) -> ColumnElement[Any]:
 
 
 async def wake_on_schedule(
-    session: AsyncSession,
+    tx: Transaction,
     repeat: Callable[[datetime.datetime], datetime.datetime],
     values: dict[str, Any],
 ) -> str | None:
@@ -529,7 +545,7 @@ async def wake_on_schedule(
     writes still comes from the database's clock rather than the worker's.
 
     Args:
-        session: The open transaction, which the clock is read through.
+        tx: The open transaction, which the clock is read through.
         repeat: The schedule to ask.
         values: The columns being written, which this fills ``wake_at`` in; a
             schedule that raises stops the run instead.
@@ -537,7 +553,7 @@ async def wake_on_schedule(
     Returns:
         What the schedule raised, or None if it answered.
     """
-    now = (await session.execute(select(func.now()))).scalar_one()
+    now = (await tx.execute(select(func.now()))).scalar_one()
     try:
         values["wake_at"] = repeat(now)
     except Exception as err:
@@ -549,7 +565,7 @@ async def wake_on_schedule(
 
 
 async def commit_attempt(
-    session: AsyncSession,
+    tx: Transaction,
     cls: type[Workflow],
     pk: list[Any],
     version: int,
@@ -563,7 +579,7 @@ async def commit_attempt(
     over is left as that worker left it. The lease goes back with the same write.
 
     Args:
-        session: The open transaction; all of this lands together or not at all.
+        tx: The open transaction; all of this lands together or not at all.
         cls: The workflow class.
         pk: The row's primary key values.
         version: The version the attempt claimed.
@@ -576,7 +592,7 @@ async def commit_attempt(
         Whether the commit landed, or was fenced by another worker's claim.
     """
     committed = (
-        await session.execute(
+        await tx.execute(
             update(cls)
             .where(*rows.pk_filter(cls, pk), cls.wf_version == version)
             .values(**values, claimed_until=None, wf_version=version + 1)
@@ -586,13 +602,13 @@ async def commit_attempt(
     ).first()
     if committed is None:
         return False
-    await record_attempt(session, cls, pk, attempt)
+    await record_attempt(tx, cls, pk, attempt)
     # Being over is what a parent counts, so it is part of the same commit: a
     # child cannot be done without its parent hearing of it. A run that gave up
     # is as done as one that finished.
     if releasing is not None:
-        await finish_child(session, releasing)
-        await notify.announce(session, releasing[PARENT_TABLE])
+        await finish_child(tx, releasing)
+        await notify.announce(tx, releasing[PARENT_TABLE])
     return True
 
 
@@ -647,9 +663,9 @@ async def abandon(
     done = is_finished(values)
     if joining and done:
         values["parent"] = unjoin(cls)
-    async with runtime.session_factory() as session, session.begin():
+    async with runtime.store.writing() as tx:
         landed = await commit_attempt(
-            session,
+            tx,
             cls,
             pk,
             version,
@@ -691,17 +707,15 @@ async def execute(
     Returns:
         The outcome: ok, retry, failed, stale, fenced, or missing.
     """
-    factory = runtime.session_factory
     until = held.until if held is not None else None
     held = held if held is not None else Lease(None)
-    async with factory() as session:
+    async with runtime.store.reading() as tx:
         # Every column, deferred ones too: the step runs on a detached row, which
         # cannot load one it reads later.
-        row = await session.get(
-            cls, tuple(pk) if len(pk) > 1 else pk[0], options=[undefer("*")]
-        )
-        if row is None:
+        loaded = await tx.load(cls, rows.pk_filter(cls, pk), every_column=True)
+        if not loaded:
             return "missing"
+        row = loaded[0]
         moved_on = row.wf_version != version
         columns = rows.user_columns(cls)
         # Nothing for the step's changes to be diffed against where no step of
@@ -709,7 +723,6 @@ async def execute(
         before: dict[str, Any] = {} if moved_on else rows.snapshot(row, columns)
         if not moved_on and until is None:
             held.until = row.claimed_until
-        session.expunge(row)
     if moved_on:
         # Moved on before the step started, so nothing of this claim will run
         # and nothing will come back to give its lease up. Given back out here,
@@ -794,7 +807,6 @@ async def run_attempt(
     Returns:
         The outcome: ok, retry, failed, or fenced.
     """
-    factory = runtime.session_factory
     claimed = attempts = row.attempts
     repeat: Schedule | None = None
     scheduled: Scheduled | None = None
@@ -833,20 +845,20 @@ async def run_attempt(
     parent = row.parent
     joining = parent is not None and parent.get(PARENT_FAN_OUT) is not None
     try:
-        async with factory() as session:
-            try:
+        try:
+            async with runtime.store.writing() as tx:
                 # A schedule the database cannot express is worked out here,
                 # against the database clock, so every time the engine writes
                 # comes from one.
                 if callable(repeat):
-                    refused = await wake_on_schedule(session, repeat, values)
+                    refused = await wake_on_schedule(tx, repeat, values)
                     if refused is not None:
                         outcome, recorded = "failed", refused
                 # The children go in first so the row can record how many of them
                 # it is waiting for; a fenced parent rolls all of it back together.
                 if scheduled is not None and scheduled.children is not None:
                     started = await start_children(
-                        session, row, scheduled.children, version + 1
+                        tx, row, scheduled.children, version + 1
                     )
                     values["children_left"] = started
                     if not started:
@@ -858,7 +870,7 @@ async def run_attempt(
                     # its parent a second time while its siblings are still going.
                     values["parent"] = unjoin(cls)
                 landed = await commit_attempt(
-                    session,
+                    tx,
                     cls,
                     pk,
                     version,
@@ -872,18 +884,15 @@ async def run_attempt(
                     },
                     parent if joining and done else None,
                 )
-                if not landed:
-                    await session.rollback()
-                    await release(runtime, cls, pk, held)
-                    return "fenced"
+                # A fenced commit rolls back the children started for it too.
+                _fence_unless(landed)
                 # A step that asked for the next one now leaves work another
                 # worker could take; one scheduled for later waits for a timer.
                 if scheduled is not None and scheduled.delay == NO_DELAY:
-                    await notify.announce(session, cls.__tablename__)
-                await session.commit()
-            except Exception:
-                await session.rollback()
-                raise
+                    await notify.announce(tx, cls.__tablename__)
+        except _Fenced:
+            await release(runtime, cls, pk, held)
+            return "fenced"
     except Exception as err:
         otel.record_failure(err)
         logger.exception(

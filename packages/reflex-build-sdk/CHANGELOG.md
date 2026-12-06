@@ -2,6 +2,20 @@
 
 <!-- towncrier release notes start -->
 
+## v0.1.5 (2026-12-04)
+
+### Features
+
+- `connections.connect_link` takes optional `scopes`, the OAuth scopes a feature needs (e.g. `["crm.objects.deals.write"]`), to connect at the narrowest permission level covering them instead of the provider's default. ([#8107](https://github.com/reflex-dev/reflex/issues/8107))
+
+
+## v0.1.4 (2026-12-02)
+
+### Features
+
+- `reflex_build_sdk.triggers` can tell the platform why it refused an event: answer `triggers.Invalid(reason)` and format the body with `delivery.reply(results)`, which sends the reason to a platform that asks for reasons (`Delivery.reply_reasons`) and a bare `INVALID` to one that does not. `InvalidPayload.reason` names the fields and pydantic error kinds that failed (`email: missing`), never a value from the payload, so it is safe to pass on. ([#8095](https://github.com/reflex-dev/reflex/issues/8095))
+
+
 ## v0.1.3 (2026-12-02)
 
 ### Breaking Changes

@@ -4,10 +4,10 @@ from typing import Any
 
 import pytest
 from reflex_base.constants.state import FIELD_MARKER
+from reflex_base.state.delta import _DROP_FROM_DELTA, _resolve_delta
+from reflex_base.state.proxy import MutableProxy
 
 import reflex as rx
-from reflex.istate.delta import _DROP_FROM_DELTA, _resolve_delta
-from reflex.istate.proxy import MutableProxy
 from reflex.state import BaseState
 
 

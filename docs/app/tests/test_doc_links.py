@@ -37,6 +37,8 @@ from reflex_docgen.markdown import (
     parse_document,
 )
 
+from reflex_docs import sections
+
 SITEMAP_NS = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
 SKIP_DIRS = {
     ".web",
@@ -166,7 +168,9 @@ def check(md_root: Path, sitemap_path: Path) -> list[str]:
         cursor = 0
         for link in _walk_blocks(doc.blocks):
             target = link.target
-            if not (target == "/docs" or target.startswith("/docs/")):
+            if not (
+                target == "/docs" or target.startswith("/docs/")
+            ) or target.startswith(sections.XY_DOCS_URL):
                 continue
 
             line_no, cursor = _line_for(text, target, cursor)
@@ -306,6 +310,16 @@ def test_check_ignores_docs_prefix_lookalikes(docs_tree):
     md_root, sitemap = docs_tree
     (md_root / "page.md").write_text("[x](/docsfoo/bar)\n")
     assert check(md_root, sitemap) == []
+
+
+def test_check_skips_links_into_the_xy_docs(docs_tree):
+    """XY's docs are a separate app, so its pages are never in this sitemap."""
+    md_root, sitemap = docs_tree
+    page = md_root / "page.md"
+    page.write_text("[xy](/docs/xy/charts/line-chart/)\n\n[bad](/docs/xy-charts/)\n")
+    assert check(md_root, sitemap) == [
+        f"{page}:3: '/docs/xy-charts/' -> '/xy-charts' not found in sitemap"
+    ]
 
 
 def test_check_skips_build_dirs(docs_tree):
