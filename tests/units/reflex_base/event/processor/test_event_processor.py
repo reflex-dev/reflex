@@ -564,6 +564,54 @@ async def test_start_twice(processor: EventProcessor):
         await processor.stop()
 
 
+async def test_start_attaches_the_root_context_as_system(
+    processor: EventProcessor, mocker: MockerFixture
+):
+    """start() attaches a copy of the root context that runs as SessionToken.SYSTEM.
+
+    configure() builds the copy, so starting builds no context, and a root
+    context replaced after configure() gets a copy of its own.
+
+    Args:
+        processor: The event processor fixture.
+        mocker: Mock fixture.
+    """
+
+    def fields_of(ctx: EventContext) -> dict[str, Any]:
+        """Collect the fields that a context is constructed with.
+
+        Args:
+            ctx: The event context.
+
+        Returns:
+            The value of each constructor field, by name.
+        """
+        return {f.name: getattr(ctx, f.name) for f in dataclasses.fields(ctx) if f.init}
+
+    processor.configure()
+    root = processor._root_context
+    assert root is not None
+    assert root.session_token is None
+    replace = mocker.spy(dataclasses, "replace")
+    started = []
+    for _ in range(2):
+        async with processor:
+            started.append(EventContext.get())
+    replace.assert_not_called()
+    assert started[0] is started[1]
+    assert fields_of(started[0]) == {
+        **fields_of(root),
+        "session_token": SessionToken.SYSTEM,
+    }
+
+    processor._root_context = other = dataclasses.replace(root, emit_delta_impl=None)
+    async with processor:
+        assert fields_of(EventContext.get()) == {
+            **fields_of(other),
+            "session_token": SessionToken.SYSTEM,
+        }
+
+
 async def test_blocking_monitor_starts_only_in_development(
     processor: EventProcessor, monkeypatch: pytest.MonkeyPatch
 ):
