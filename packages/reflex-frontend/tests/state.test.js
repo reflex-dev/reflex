@@ -42,6 +42,7 @@ import {
   pyStrSplit,
   pyTitle,
   ReflexEvent,
+  refs,
   spreadArraysOrObjects,
 } from "$/utils/state";
 
@@ -372,6 +373,77 @@ describe("refs", () => {
     ).toEqual(["a", "3", null]);
     expect(getRefValues(undefined)).toBeUndefined();
   });
+
+  test("ref events find a registered ref by its name and an element by its id", async () => {
+    // An id built from a loop variable differs per row, so no ref is
+    // registered under it: the event carries the id each row evaluates to.
+    // Such an id never names a registered ref, even one spelled like it or
+    // like a name every object inherits.
+    document.body.innerHTML =
+      '<input id="row-a"><input id="ref_named"><input id="toString"><input id="null">';
+    const rowA = document.getElementById("row-a");
+    const spelledNull = document.getElementById("null");
+    const sameName = document.getElementById("ref_named");
+    const inherited = document.getElementById("toString");
+    const registered = document.createElement("input");
+    refs.ref_named = { current: registered };
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await applyEvent({
+        name: "_set_value",
+        payload: { ref: "ref_named", value: "by name" },
+      });
+      expect([registered.value, sameName.value]).toEqual(["by name", ""]);
+      await applyEvent({
+        name: "_set_value",
+        payload: { id: "ref_named", value: "by id" },
+      });
+      await applyEvent({
+        name: "_set_value",
+        payload: { id: "toString", value: "inherited name" },
+      });
+      expect([
+        registered.value,
+        rowA.value,
+        sameName.value,
+        inherited.value,
+      ]).toEqual(["by name", "", "by id", "inherited name"]);
+
+      await applyEvent({ name: "_set_focus", payload: { id: "row-a" } });
+      expect(document.activeElement).toBe(rowA);
+      await applyEvent({ name: "_blur_focus", payload: { id: "row-a" } });
+      expect(document.activeElement).toBe(document.body);
+
+      await applyEvent({ name: "_set_focus", payload: { id: "row-c" } });
+      await applyEvent({ name: "_blur_focus", payload: { ref: "ref_gone" } });
+      // An id that evaluates to undefined (a missing key) or null (an unset
+      // state var) finds nothing, not an element whose id is spelled "null".
+      await applyEvent({ name: "_set_focus", payload: { id: undefined } });
+      await applyEvent({
+        name: "_set_value",
+        payload: { id: undefined, value: "lost" },
+      });
+      await applyEvent({ name: "_set_focus", payload: { id: null } });
+      await applyEvent({
+        name: "_set_value",
+        payload: { id: null, value: "lost" },
+      });
+      expect([document.activeElement, spelledNull.value]).toEqual([
+        document.body,
+        "",
+      ]);
+      expect(error.mock.calls).toEqual([
+        ["No element found for row-c in _set_focus"],
+        ["No element found for ref_gone in _blur_focus"],
+        ["No element found for undefined in _set_focus"],
+        ["No element found for undefined in _set_focus"],
+      ]);
+    } finally {
+      error.mockRestore();
+      delete refs.ref_named;
+      document.body.innerHTML = "";
+    }
+  });
 });
 
 describe("form data", () => {
@@ -604,15 +676,19 @@ describe("events", () => {
   test("debounce runs the last call with its own args once the delay passes", () => {
     const target = vi.fn();
     const actions = { debounce: 100 };
-    expect(applyEventActions(target, actions, ["first"], "debounced")).toBe(
-      undefined,
-    );
+    // Every call in the window shares the result of the call that fires.
+    const first = applyEventActions(target, actions, ["first"], "debounced");
+    expect(first.settled).toBe(false);
     vi.advanceTimersByTime(50);
-    applyEventActions(target, actions, ["second"], "debounced");
+    expect(applyEventActions(target, actions, ["second"], "debounced")).toBe(
+      first,
+    );
     vi.advanceTimersByTime(99);
     expect(target).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(target.mock.calls).toEqual([["second"]]);
+    // The target dispatched nothing to wait for, so the shared result is done.
+    expect(first.settled).toBe(true);
   });
 
   test("_download saves a data: url through a blob: url only when it has a comma before the fragment", async () => {

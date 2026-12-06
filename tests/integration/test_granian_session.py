@@ -165,8 +165,9 @@ async def test_granian_session_roundtrip(
                 else:
                     pytest.fail("Disconnected socket retained its client token")
                 await client.connect(
-                    f"{origin}?token={token}",
+                    origin,
                     headers={"Cookie": cookie},
+                    auth={"token": token},
                     namespaces=[namespace],
                     socketio_path=namespace,
                     transports=["websocket"],

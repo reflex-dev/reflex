@@ -1,10 +1,13 @@
 """Tests for reflex_base.utils.serializers."""
 
+import dataclasses
+import datetime
 import gc
 import json
 import subprocess
 import sys
 import weakref
+from unittest import mock
 
 import pytest
 from reflex_base.utils import serializers
@@ -1053,3 +1056,85 @@ def test_serialize_sqlalchemy_transient_unloaded_relationship():
     assert "children" in inspect(parent).unloaded
 
     assert serialize(parent) == {"id": None, "children": []}
+
+
+def test_serializer_caches_do_not_evict_above_128_types():
+    """Live types remain cached past 128 distinct types without re-scanning."""
+    record_types = [
+        dataclasses.make_dataclass(f"ManyRecord{i}", [("x", int)]) for i in range(150)
+    ]
+    date_types = [type(f"ManyDate{i}", (datetime.date,), {}) for i in range(150)]
+    cached_fns = (
+        serializers.get_serializer,
+        serializers.get_serializer_type,
+        serializers._dataclass_serializer,
+    )
+
+    try:
+        for fn in cached_fns:
+            fn.cache_clear()
+
+        for cls in record_types:
+            assert serializers.serialize(cls(1), get_type=True) == ({"x": 1}, dict)
+        for cls in date_types:
+            assert serializers.get_serializer(cls) is serializers.serialize_datetime
+            assert serializers.get_serializer_type(cls) is str
+
+        with (
+            mock.patch.object(
+                serializers, "_find_serializer", wraps=serializers._find_serializer
+            ) as find_spy,
+            mock.patch.object(
+                dataclasses, "fields", wraps=dataclasses.fields
+            ) as fields_spy,
+        ):
+            assert serializers.serialize(record_types[0](1), get_type=True) == (
+                {"x": 1},
+                dict,
+            )
+            assert (
+                serializers.get_serializer(date_types[0])
+                is serializers.serialize_datetime
+            )
+            assert serializers.get_serializer_type(date_types[0]) is str
+
+        assert find_spy.call_count == 0
+        assert fields_spy.call_count == 0
+        assert serializers.get_serializer.cache_info() == (2, 300, 4096, 300)
+        assert serializers.get_serializer_type.cache_info() == (1, 150, 4096, 150)
+        assert serializers._dataclass_serializer.cache_info() == (1, 150, 4096, 150)
+    finally:
+        for fn in cached_fns:
+            fn.cache_clear()
+
+
+def test_serializer_caches_release_classes_past_their_size():
+    """A class made at runtime is freed once 4096 newer types fill the caches."""
+    cached_fns = (
+        serializers.get_serializer,
+        serializers.get_serializer_type,
+        serializers._dataclass_serializer,
+    )
+
+    try:
+        for fn in cached_fns:
+            fn.cache_clear()
+
+        first = dataclasses.make_dataclass("FirstRecord", [("x", int)])
+        assert serializers.serialize(first(1), get_type=True) == ({"x": 1}, dict)
+        assert serializers.get_serializer_type(first) is None
+        first_ref = weakref.ref(first)
+        del first
+
+        for i in range(4096):
+            later = type(f"LaterType{i}", (), {})
+            for fn in cached_fns:
+                assert fn(later) is None
+        gc.collect()
+
+        assert first_ref() is None
+        for fn in cached_fns:
+            assert fn.cache_info() == (0, 4097, 4096, 4096)
+    finally:
+        for fn in cached_fns:
+            fn.cache_clear()
