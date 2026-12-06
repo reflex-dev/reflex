@@ -1249,12 +1249,16 @@ class App(MiddlewareMixin, LifespanMixin):
         """Set Reflex contexts needed for state and event processing.
 
         Pushes RegistrationContext and EventContext into the current
-        contextvars scope, but only if they are not already set.
+        contextvars scope, but only if they are not already set. The
+        EventContext pushed here has no session: pass one to reach the state
+        of a client.
 
         Can be used as a context manager::
 
             with app.set_contexts():
-                async with app.modify_state(token) as state:
+                async with app.modify_state(
+                    token, session_token=SessionToken.SYSTEM
+                ) as state:
                     ...
 
         Returns:
@@ -2424,7 +2428,10 @@ class App(MiddlewareMixin, LifespanMixin):
                 is not supported.
             background: Whether the modification is happening in a background task.
             previous_dirty_vars: Vars that are considered dirty from a previous operation.
-            session_token: The session authorizing access, or omitted to inherit the current context.
+            session_token: The session authorizing access. Omitted, the session
+                of the current request or event applies. Code outside any request
+                or event, such as a plain thread or an executor, has no session,
+                except the lifespan tasks, which run as ``SessionToken.SYSTEM``.
 
         Yields:
             The state to modify.

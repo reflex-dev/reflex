@@ -179,8 +179,8 @@ class EventProcessor:
 
         _queue: The asyncio queue for events to be processed.
         _queue_task: The task responsible for processing the event queue.
-        _root_context: The root event context to use for events enqueued without an explicit context.
-        _attached_root_context_token: The context variable token for the attached root context, used to reset the context variable on shutdown.
+        _root_context: The root event context to use for events enqueued without an explicit context. It has no session.
+        _attached_root_context_token: The context variable token for the root context that start() attached as SessionToken.SYSTEM, used to reset the context variable on shutdown.
         _tasks: A mapping of active transaction ids to their corresponding event handler tasks, used for tracking and cancellation on shutdown.
     """
 
@@ -362,7 +362,10 @@ class EventProcessor:
 
         self._root_context = EventContext(
             token="",
-            session_token=SessionToken.SYSTEM,
+            # Code outside any request or event falls back to this context. It
+            # has no session, so it reaches a client's state only with a
+            # session that it passes.
+            session_token=None,
             # Belongs to no event: the events forked from it are top-level.
             txid="",
             parent_txid=None,
@@ -390,7 +393,11 @@ class EventProcessor:
         await self.stop()
 
     async def start(self) -> None:
-        """Start the event processor."""
+        """Start the event processor.
+
+        The context that starts the processor, and the tasks it starts later,
+        such as the server's lifespan tasks, run as ``SessionToken.SYSTEM``.
+        """
         if self._root_context is None:
             msg = "Event processor is not configured, call .configure(...) first."
             raise RuntimeError(msg)
@@ -400,7 +407,9 @@ class EventProcessor:
         if self._attached_root_context_token is not None:
             msg = "EventProcessor context cannot be nested."
             raise RuntimeError(msg)
-        self._attached_root_context_token = EventContext.set(self._root_context)
+        self._attached_root_context_token = EventContext.set(
+            dataclasses.replace(self._root_context, session_token=SessionToken.SYSTEM)
+        )
         self._queue = asyncio.Queue()
         if (
             self.event_loop_blocking_threshold

@@ -275,6 +275,43 @@ def test_system_session_and_explicit_fanout(
     assert child.fork().session_token is SessionToken.SYSTEM
 
 
+def test_fork_without_session_says_how_to_pass_one(
+    mock_root_event_context: EventContext, monkeypatch: pytest.MonkeyPatch
+):
+    """A fork that ends with no session tells the caller how to name one.
+
+    Code outside any request or event forks the event processor's root
+    context, which has no session. A session that does not own the client
+    token keeps the plain rejection, which an upload response shows the browser.
+
+    Args:
+        mock_root_event_context: The root context fixture.
+        monkeypatch: The environment patch fixture.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
+    manager = SessionTokenManager("test", secrets=(b"a" * 32,))
+    token = manager.create_client_token(manager.create())
+    parent = dataclasses.replace(mock_root_event_context, session_token=None)
+    no_session = (
+        "No session authorizes this client token: the code runs outside any "
+        "request or event, such as in a plain thread or an executor, or its "
+        "request has no valid session cookie. Pass the session that owns the "
+        "client token as session_token, or SessionToken.SYSTEM for trusted "
+        "server-side work."
+    )
+    for kwargs in ({}, {"session_token": None}):
+        with pytest.raises(SessionAuthorizationError) as error:
+            parent.fork(token=token, **kwargs)
+        assert str(error.value) == no_session
+        assert error.value.__suppress_context__
+    with pytest.raises(SessionAuthorizationError) as error:
+        parent.fork(token=token, session_token=manager.create())
+    assert str(error.value) == "The session does not authorize this client token."
+    with pytest.raises(SessionAuthorizationError) as error:
+        dataclasses.replace(parent, token=token)
+    assert str(error.value) == "The session does not authorize this client token."
+
+
 async def test_enqueue_returns_futures(mock_root_event_context: EventContext):
     """Enqueue returns whatever enqueue_impl returns, so callers can await the futures.
 

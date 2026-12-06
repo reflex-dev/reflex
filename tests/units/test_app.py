@@ -19,7 +19,7 @@ import threading
 import traceback
 import unittest.mock
 import uuid
-from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext as does_not_raise
 from pathlib import Path
@@ -5004,6 +5004,83 @@ async def test_modify_state_session_authorization(
                 assert EventContext.get().token == token
             modify.assert_called_once()
         assert EventContext.get() is root
+
+
+async def test_modify_state_outside_request_or_event_has_no_session(
+    monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """Code outside any request or event reaches client state only when it names a session.
+
+    A plain thread, an executor, or ``loop.call_soon_threadsafe`` from another
+    thread schedules its coroutine in an empty contextvars scope, as the tasks
+    below are. There, ``app.modify_state`` and event enqueueing fall back to the
+    event processor's root context, which has no session, so enforcement
+    rejects a client token. The context that started the processor, where the
+    server runs its lifespan tasks, runs as ``SessionToken.SYSTEM``.
+
+    Args:
+        monkeypatch: Environment fixture.
+        mocker: Mock fixture.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
+    app = App(_state=EmptyState)
+    app._state_manager = StateManagerMemory()
+    app._event_namespace = AsyncMock()
+    manager = SessionTokenManager("outside", secrets=(b"s" * 32,))
+    token = BaseStateToken(
+        ident=manager.create_client_token(manager.create()), cls=EmptyState
+    )
+    processor = app._event_processor = EventProcessor()
+    processor.configure(state_manager=app.state_manager)
+    modify = mocker.spy(app.state_manager, "modify_state_with_links")
+
+    async def session_in_modify_state(**kwargs: Any) -> SessionToken | None:
+        """Enter ``app.modify_state`` for the client token.
+
+        Args:
+            **kwargs: The arguments passed to ``app.modify_state``.
+
+        Returns:
+            The session of the event context inside the block.
+        """
+        async with app.modify_state(token, **kwargs):
+            return EventContext.get().session_token
+
+    def outside(coro: Coroutine[Any, Any, Any]) -> asyncio.Task:
+        """Run a coroutine in an empty contextvars scope, as a plain thread does.
+
+        Args:
+            coro: The coroutine to run.
+
+        Returns:
+            The task running it.
+        """
+        return asyncio.create_task(coro, context=contextvars.Context())
+
+    no_session = (
+        "No session authorizes this client token: the code runs outside any "
+        "request or event, such as in a plain thread or an executor, or its "
+        "request has no valid session cookie. Pass the session that owns the "
+        "client token as session_token, or SessionToken.SYSTEM for trusted "
+        "server-side work."
+    )
+    async with processor:
+        assert await session_in_modify_state() is SessionToken.SYSTEM
+        assert modify.call_count == 1
+
+        with pytest.raises(exceptions.SessionAuthorizationError) as error:
+            await outside(session_in_modify_state())
+        assert str(error.value) == no_session
+        with pytest.raises(exceptions.SessionAuthorizationError) as error:
+            await outside(processor.enqueue(token.ident, Event(name="noop")))
+        assert str(error.value) == no_session
+        assert modify.call_count == 1
+
+        assert (
+            await outside(session_in_modify_state(session_token=SessionToken.SYSTEM))
+            is SessionToken.SYSTEM
+        )
+        assert modify.call_count == 2
 
 
 async def test_modify_state_emits_only_to_connected_tokens(

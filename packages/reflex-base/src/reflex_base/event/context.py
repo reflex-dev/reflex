@@ -17,6 +17,7 @@ from reflex_base.context.base import BaseContext
 from reflex_base.session import SessionToken, authorize
 from reflex_base.state.proxy import _tree_lock_of
 from reflex_base.utils.compat import MISSING_TYPE
+from reflex_base.utils.exceptions import SessionAuthorizationError
 from reflex_base.utils.format import to_snake_case
 
 if TYPE_CHECKING:
@@ -389,25 +390,43 @@ class EventContext(BaseContext):
 
         Returns:
             A new EventContext with the specified fields replaced.
+
+        Raises:
+            SessionAuthorizationError: If enforcement rejects the client token.
         """
-        return type(self)(
-            token=self.token if token is None else token,
-            session_token=self.session_token
+        session = (
+            self.session_token
             if session_token is dataclasses.MISSING
-            else session_token,
-            # Forks of a context without a txid are top-level events.
-            parent_txid=self.txid or None,
-            state_manager=self.state_manager,
-            enqueue_impl=self.enqueue_impl,
-            emit_delta_impl=self.emit_delta_impl,
-            emit_event_impl=self.emit_event_impl,
-            emit_result_impl=self.emit_result_impl,
-            request_id=request_id,
-            call_frontend_impl=self.call_frontend_impl,
-            middleware=self.middleware,
-            router_data=router_data or self.router_data,
-            otel_context=otel.capture_context(),
+            else session_token
         )
+        try:
+            return type(self)(
+                token=self.token if token is None else token,
+                session_token=session,
+                # Forks of a context without a txid are top-level events.
+                parent_txid=self.txid or None,
+                state_manager=self.state_manager,
+                enqueue_impl=self.enqueue_impl,
+                emit_delta_impl=self.emit_delta_impl,
+                emit_event_impl=self.emit_event_impl,
+                emit_result_impl=self.emit_result_impl,
+                request_id=request_id,
+                call_frontend_impl=self.call_frontend_impl,
+                middleware=self.middleware,
+                router_data=router_data or self.router_data,
+                otel_context=otel.capture_context(),
+            )
+        except SessionAuthorizationError:
+            if session is not None:
+                raise
+            msg = (
+                "No session authorizes this client token: the code runs outside "
+                "any request or event, such as in a plain thread or an executor, "
+                "or its request has no valid session cookie. Pass the session "
+                "that owns the client token as session_token, or "
+                "SessionToken.SYSTEM for trusted server-side work."
+            )
+            raise SessionAuthorizationError(msg) from None
 
     def mark_result_sent(self) -> None:
         """Record that the request's completion record went out with the final delta."""
