@@ -6818,8 +6818,9 @@ async def test_on_event_uses_frontend_traceparent(otel_exporter):
     }
     seen: list = []
 
-    async def enqueue(token, event, *, session_token):
+    async def enqueue(token, event, *, session_token, from_client):
         assert session_token is None
+        assert from_client is True
         await asyncio.sleep(0)
         seen.append(trace.get_current_span().get_span_context())
         return Mock()

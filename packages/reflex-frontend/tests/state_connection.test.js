@@ -241,6 +241,27 @@ test("a connection lost while the mounted loop drains leaves the rest queued", a
   await loop.unmount();
 });
 
+test("a _rehydrate from the backend sends the connect event again, ahead of the events behind it", async () => {
+  const hydrate = {
+    name: "reflex___state____state.hydrate_and_load",
+    payload: { vars: { "other.stored_rx_state_": "browser" } },
+  };
+  registry.registerApp({ initialEvents: () => [hydrate] });
+  const socketRef = await connectSocket();
+  const socket = socketRef.current;
+  socket.connected = true;
+  await socket.trigger("connect");
+
+  socket.trigger("event", { events: [{ name: "_rehydrate" }, stateful] });
+  await new Promise((done) => setTimeout(done, 0));
+
+  expect(sent(socket)).toEqual([hydrate.name, stateful.name]);
+  const [, sentHydrate] = socket.emit.mock.calls.find(
+    ([name, event]) => name === "event" && event.name === hydrate.name,
+  );
+  expect(sentHydrate.payload).toEqual(hydrate.payload);
+});
+
 test("an unmounted event loop is not reconnected when the page becomes visible", async () => {
   const loop = await mountEventLoop();
   expect(io).toHaveBeenCalledTimes(1);

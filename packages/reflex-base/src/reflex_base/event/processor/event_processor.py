@@ -94,6 +94,14 @@ class EventQueueEntry:
 
     event: Event
     ctx: EventContext
+    # Sent by the connected client of ctx.token, so the processor can ask that
+    # client for something only it has before the event runs.
+    from_client: bool = False
+
+
+# Returned by _execute_event for an entry it set aside to queue again later:
+# the entry's future stays pending until the entry runs.
+_REQUEUED = object()
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)
@@ -418,6 +426,7 @@ class EventProcessor:
         ev_ctx: EventContext | None = None,
         *,
         session_token: SessionToken | MISSING_TYPE | None = dataclasses.MISSING,
+        from_client: bool = False,
     ) -> EventFuture:
         """Enqueue an event to be processed.
 
@@ -426,6 +435,7 @@ class EventProcessor:
             event: The event to be enqueued.
             ev_ctx: The event context to use for this event.
             session_token: The session authorizing the event, or omitted to inherit it.
+            from_client: Whether the connected client of ``token`` sent the event.
 
         Returns:
             An EventFuture that resolves to the result of the associated task.
@@ -495,7 +505,9 @@ class EventProcessor:
                 parent_future.add_child(tracked)
         if not self._supersede_previous(token=token, event=event, tracked=tracked):
             return tracked
-        await queue.put(EventQueueEntry(event=event, ctx=ev_ctx))
+        await queue.put(
+            EventQueueEntry(event=event, ctx=ev_ctx, from_client=from_client)
+        )
         return tracked
 
     def _on_disconnect(self, token: str) -> None:
@@ -1065,7 +1077,7 @@ class EventProcessor:
                 return True
             logger.exception(f"Error in {task.get_name()} [txid={task_ctx.txid}]:")
         else:
-            if future is not None and not future.done():
+            if future is not None and not future.done() and result is not _REQUEUED:
                 future.set_result(result)
         return False
 

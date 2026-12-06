@@ -1,0 +1,1 @@
+An event from a connected client whose backend state had expired ran with the defaults of its `rx.Cookie`, `rx.LocalStorage` and `rx.SessionStorage` vars, and the page showed those defaults. The backend now asks the client to send its browser storage again and runs the event once it has it.

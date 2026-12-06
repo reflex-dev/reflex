@@ -3119,12 +3119,12 @@ class EventNamespace(AsyncNamespace):
         ).removeprefix("/")
         if not otel.enabled:
             future = await self.app.event_processor.enqueue(
-                token, event, session_token=session
+                token, event, session_token=session, from_client=True
             )
         else:
             with otel.remote_context(fields):
                 future = await self.app.event_processor.enqueue(
-                    token, event, session_token=session
+                    token, event, session_token=session, from_client=True
                 )
         if self._warn_dropped_results:
             future.add_done_callback(
