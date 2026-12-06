@@ -994,6 +994,13 @@ export const applyEvent = async (event, socket, navigate, params) => {
     return;
   }
 
+  // The backend lost this client's state and holds its events until it has
+  // the browser storage again (CompileVars.REHYDRATE).
+  if (event.name === "_rehydrate") {
+    void queueEvents(app.initialEvents(), socket, true, navigate, params);
+    return;
+  }
+
   if (event.name === "_remove_cookie") {
     cookies.remove(event.payload.key, { ...event.payload.options });
     void queueEventIfSocketExists(

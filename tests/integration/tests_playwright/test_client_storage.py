@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from playwright.sync_api import Page, expect
 from reflex_base.constants.state import FIELD_MARKER
+from socketio.packet import Packet
 
 from reflex.testing import AppHarness
 from tests.integration.utils import CLIENT_TOKEN_KEY_JS, SESSION_REFRESH_KEY_JS
@@ -57,11 +58,18 @@ def ClientSide():
         s1: str = rx.SessionStorage()
         s2: str = rx.SessionStorage("s2 default")
         s3: str = rx.SessionStorage(name="s3")
+        seen: str = ""
+        seen_count: int = 0
 
         @rx.event
         def set_var(self):
             setattr(self, self.state_var, self.input_value)
             self.state_var = self.input_value = ""
+
+        @rx.event
+        def record_seen(self):
+            self.seen_count += 1
+            self.seen = f"{self.c1}|{self.l1}|{self.l5}|{self.s1}"
 
     class ClientSideSubSubState(ClientSideSubState):
         c1s: str = rx.Cookie()
@@ -107,6 +115,13 @@ def ClientSide():
                 on_click=ClientSideSubSubState.set_var,
                 id="set_sub_sub_state",
             ),
+            rx.button(
+                "Record seen",
+                on_click=ClientSideSubState.record_seen,
+                id="record_seen",
+            ),
+            rx.box(ClientSideSubState.seen, id="seen"),
+            rx.box(ClientSideSubState.seen_count, id="seen_count"),
             *(
                 rx.box(getattr(ClientSideSubState, name), id=name)
                 for name in (
@@ -158,6 +173,27 @@ def client_side(tmp_path_factory) -> Generator[AppHarness, None, None]:
         app_source=ClientSide,
     ) as harness:
         yield harness
+
+
+@pytest.fixture(scope="module")
+def expiring_client_side(tmp_path_factory) -> Generator[AppHarness, None, None]:
+    """Start the client-storage app with states that expire after a short idle time.
+
+    Args:
+        tmp_path_factory: pytest tmp_path_factory fixture.
+
+    Yields:
+        The running app harness.
+    """
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        # Every state manager expires its states after this many idle seconds.
+        monkeypatch.setenv("REFLEX_REDIS_TOKEN_EXPIRATION", "2")
+        with AppHarness.create(
+            root=tmp_path_factory.mktemp("expiring_client_side"),
+            app_source=ClientSide,
+            app_name="expiring_client_side",
+        ) as harness:
+            yield harness
 
 
 @pytest.fixture
@@ -278,6 +314,66 @@ def _wait_for_token(page: Page) -> str:
     token = page.locator("#token")
     expect(token).to_have_value(re.compile(r".+"), timeout=30_000)
     return token.input_value()
+
+
+def _wait_for_state_expiry(harness: AppHarness, token: str) -> None:
+    """Wait until the backend dropped the root state of a token.
+
+    Args:
+        harness: The running app harness.
+        token: The client token.
+    """
+    from reflex.istate.manager.disk import StateManagerDisk
+    from reflex.istate.manager.memory import StateManagerMemory
+    from reflex.istate.manager.redis import StateManagerRedis
+    from reflex.istate.manager.token import BaseStateToken
+    from reflex.state import State
+    from reflex.utils.prerequisites import get_redis_sync
+
+    assert harness.app_instance is not None
+    manager = harness.app_instance.state_manager
+    root_token = BaseStateToken(ident=token, cls=State)
+    if isinstance(manager, StateManagerRedis):
+        redis = get_redis_sync()
+        assert redis is not None
+        try:
+            AppHarness.expect(lambda: not redis.exists(str(root_token)), timeout=15)
+        finally:
+            redis.close()
+    elif isinstance(manager, StateManagerDisk):
+        AppHarness.expect(
+            lambda: (
+                token not in manager.states
+                and not manager.token_path(root_token).exists()
+            ),
+            timeout=15,
+        )
+    else:
+        assert isinstance(manager, StateManagerMemory)
+        AppHarness.expect(lambda: token not in manager.states, timeout=15)
+
+
+def _record_sent_events(page: Page) -> list[str]:
+    """Record the names of the events the page sends from now on.
+
+    Args:
+        page: Playwright page, before it connects.
+
+    Returns:
+        The list the names are appended to.
+    """
+    names: list[str] = []
+
+    def on_frame(frame: str | bytes) -> None:
+        # Socket.IO event packets use the Engine.IO message and event prefixes, 42.
+        if not isinstance(frame, str) or not frame.startswith("42"):
+            return
+        packet = Packet(encoded_packet=frame[1:])
+        if isinstance(packet.data, list) and packet.data[0] == "event":
+            names.append(packet.data[1]["name"])
+
+    page.on("websocket", lambda socket: socket.on("framesent", on_frame))
+    return names
 
 
 def test_client_side_state(client_side: AppHarness, opened_page: Page):
@@ -568,3 +664,64 @@ def test_json_cookie_values(client_side: AppHarness, opened_page: Page):
     )
     assert_cookie_after_refresh("c1", "{}")
     assert_cookie_after_refresh("c2", "[]")
+
+
+def test_client_storage_survives_backend_state_expiry(
+    expiring_client_side: AppHarness, page: Page
+):
+    """Events after the state expired see the browser storage of the connected tab.
+
+    Args:
+        expiring_client_side: harness for the client-storage app with short-lived states.
+        page: Playwright page.
+    """
+    assert expiring_client_side.frontend_url is not None
+    sent = _record_sent_events(page)
+    page.goto(expiring_client_side.frontend_url)
+    token = _wait_for_token(page)
+    stored = {
+        "c1": "c1 value",
+        "l1": "l1 value",
+        "l5": "l5 value",
+        "s1": "s1 value",
+    }
+    for name, value in stored.items():
+        _set_state_value(page, name, value)
+    _expect_displayed_values(page, stored)
+    sub_state = expiring_client_side.get_full_state_name([
+        "_client_side_state",
+        "_client_side_sub_state",
+    ])
+    browser_storage = {
+        "cookie": _cookie_map(page)[f"{sub_state}.c1{FIELD_MARKER}"]["value"],
+        "local": _storage(page, "localStorage"),
+        "session": _storage(page, "sessionStorage"),
+    }
+
+    _wait_for_state_expiry(expiring_client_side, token)
+    del sent[:]
+    # Both clicks are sent before the backend can answer the first.
+    page.evaluate(
+        "() => { const button = document.getElementById('record_seen');"
+        " button.click(); button.click(); }"
+    )
+    _expect_displayed_values(
+        page,
+        {
+            "seen": "c1 value|l1 value|l5 value|s1 value",
+            "seen_count": "2",
+        }
+        | stored,
+    )
+    record_seen = f"{sub_state}.record_seen"
+    hydrate = f"{expiring_client_side.get_full_state_name([])}.hydrate_and_load"
+    assert sent == [record_seen, record_seen, hydrate]
+    assert {
+        "cookie": _cookie_map(page)[f"{sub_state}.c1{FIELD_MARKER}"]["value"],
+        "local": _storage(page, "localStorage"),
+        "session": _storage(page, "sessionStorage"),
+    } == browser_storage
+
+    page.locator("#record_seen").click()
+    expect(page.locator("#seen_count")).to_have_text("3")
+    assert sent == [record_seen, record_seen, hydrate, record_seen]
