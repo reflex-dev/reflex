@@ -1,6 +1,9 @@
 """Tests for reflex_base.vars.sequence."""
 
+import json
 import operator
+import shutil
+import subprocess
 from collections.abc import Callable
 from datetime import date, datetime
 from typing import Any
@@ -98,7 +101,7 @@ _STRING_OPERATIONS: list[tuple[Callable[[StringVar], Var], str]] = [
     (lambda string: string.split(_SEP), "pyStrSplit({}, state.sep)"),
     (lambda string: string.startswith("x"), '{}.startsWith("x")'),
     (lambda string: string.endswith("x"), '{}.endsWith("x")'),
-    (lambda string: string.replace("x", "y"), '{}.replaceAll("x", "y")'),
+    (lambda string: string.replace("x", "y"), '{}.replaceAll("x", () => ("y"))'),
     (lambda string: string * 2, "{}.repeat(Math.max(0, 2))"),
     (lambda string: 2 * string, "{}.repeat(Math.max(0, 2))"),
 ]
@@ -143,6 +146,35 @@ def test_optional_string_operation_results():
     assert str(maybe.reversed()) == 'pyStrChars(state.maybe).slice().reverse().join("")'
     # The var itself still reads as None.
     assert str(maybe.is_none()) == "!(isNotNullOrUndefined(state.maybe))"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.mark.parametrize("as_var", [False, True])
+@pytest.mark.parametrize("new_value", ["y", "$", "$$5", "[$&]", "$`", "$'", "$1", ""])
+def test_string_replace_matches_python(new_value: str, as_var: bool):
+    """The new value is inserted literally, like Python's ``str.replace``.
+
+    Args:
+        new_value: The replacement text.
+        as_var: Whether to pass the replacement as a Var instead of a str.
+    """
+    text = "a {p} b {p} c"
+    replaced = _string(str, "text").replace(
+        "{p}", _string(str, "newValue") if as_var else new_value
+    )
+    script = (
+        f"const text = {json.dumps(text)};\n"
+        f"const newValue = {json.dumps(new_value)};\n"
+        f"process.stdout.write({replaced!s});\n"
+    )
+    result = subprocess.run(
+        ["node", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert result.stdout == text.replace("{p}", new_value)
 
 
 _COMPARE_ARRAYS = ImportVar(tag="compareArrays", is_default=True, install=False)
