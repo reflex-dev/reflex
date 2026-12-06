@@ -5,7 +5,7 @@ from unittest import mock
 
 import pytest
 from reflex_base.event.context import EventContext, StateLocks
-from reflex_base.session import SessionToken, SessionTokenManager
+from reflex_base.session import SessionToken, SessionTokenManager, authorize
 from reflex_base.utils.exceptions import SessionAuthorizationError
 
 
@@ -275,14 +275,15 @@ def test_system_session_and_explicit_fanout(
     assert child.fork().session_token is SessionToken.SYSTEM
 
 
-def test_fork_without_session_says_how_to_pass_one(
+def test_context_without_session_says_how_to_pass_one(
     mock_root_event_context: EventContext, monkeypatch: pytest.MonkeyPatch
 ):
-    """A fork that ends with no session tells the caller how to name one.
+    """A context that ends with no session tells the caller how to name one.
 
     Code outside any request or event forks the event processor's root
     context, which has no session. A session that does not own the client
-    token keeps the plain rejection, which an upload response shows the browser.
+    token keeps the plain rejection, and so does ``authorize`` itself, which
+    an upload's response shows the browser.
 
     Args:
         mock_root_event_context: The root context fixture.
@@ -299,17 +300,18 @@ def test_fork_without_session_says_how_to_pass_one(
         "client token as session_token, or SessionToken.SYSTEM for trusted "
         "server-side work."
     )
-    for kwargs in ({}, {"session_token": None}):
+    plain = "The session does not authorize this client token."
+    for create_context, message in (
+        (lambda: parent.fork(token=token), no_session),
+        (lambda: parent.fork(token=token, session_token=None), no_session),
+        (lambda: dataclasses.replace(parent, token=token), no_session),
+        (lambda: parent.fork(token=token, session_token=manager.create()), plain),
+        (lambda: authorize(None, token), plain),
+    ):
         with pytest.raises(SessionAuthorizationError) as error:
-            parent.fork(token=token, **kwargs)
-        assert str(error.value) == no_session
-        assert error.value.__suppress_context__
-    with pytest.raises(SessionAuthorizationError) as error:
-        parent.fork(token=token, session_token=manager.create())
-    assert str(error.value) == "The session does not authorize this client token."
-    with pytest.raises(SessionAuthorizationError) as error:
-        dataclasses.replace(parent, token=token)
-    assert str(error.value) == "The session does not authorize this client token."
+            create_context()
+        assert str(error.value) == message
+        assert error.value.__cause__ is None
 
 
 async def test_enqueue_returns_futures(mock_root_event_context: EventContext):

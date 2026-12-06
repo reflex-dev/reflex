@@ -161,6 +161,11 @@ that such a thread schedules with `asyncio.run_coroutine_threadsafe` or
 thread that runs in `contextvars.copy_context()` keep the session of the code
 that started them.
 
+On a free-threaded Python build, a new thread starts with a copy of the context
+that starts it, and an executor's worker thread keeps the context of the call
+that created the worker, which can belong to another request. Hand work to a
+thread with `asyncio.to_thread`, or pass `session_token` explicitly.
+
 Lifespan tasks run with `SessionToken.SYSTEM`, and so do the tasks they start
 with `asyncio.create_task` or `asyncio.to_thread`. For other trusted
 server-side work, pass it explicitly:

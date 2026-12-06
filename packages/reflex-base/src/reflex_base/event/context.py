@@ -231,6 +231,35 @@ class StateLocks:
             self.held_roots[id(new)] = token
 
 
+def _authorize_server_access(session: SessionToken | None, client_token: str) -> None:
+    """Check that server code may access the state of a client token.
+
+    Like ``authorize``, but when no session is in scope the error says how to
+    pass one. An upload checks with ``authorize`` itself, so the rejection it
+    shows the browser stays plain.
+
+    Args:
+        session: The session in scope, or None if there is none.
+        client_token: The client token whose state is requested.
+
+    Raises:
+        SessionAuthorizationError: If enforcement rejects the client token.
+    """
+    try:
+        authorize(session, client_token)
+    except SessionAuthorizationError:
+        if session is not None:
+            raise
+        msg = (
+            "No session authorizes this client token: the code runs outside any "
+            "request or event, such as in a plain thread or an executor, or its "
+            "request has no valid session cookie. Pass the session that owns the "
+            "client token as session_token, or SessionToken.SYSTEM for trusted "
+            "server-side work."
+        )
+        raise SessionAuthorizationError(msg) from None
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True, slots=True, eq=False)
 class EventContext(BaseContext):
     """The context for an event."""
@@ -370,7 +399,7 @@ class EventContext(BaseContext):
         Raises:
             SessionAuthorizationError: If enforcement rejects the client token.
         """
-        authorize(self.session_token, self.token)
+        _authorize_server_access(self.session_token, self.token)
 
     def fork(
         self,
@@ -390,43 +419,25 @@ class EventContext(BaseContext):
 
         Returns:
             A new EventContext with the specified fields replaced.
-
-        Raises:
-            SessionAuthorizationError: If enforcement rejects the client token.
         """
-        session = (
-            self.session_token
+        return type(self)(
+            token=self.token if token is None else token,
+            session_token=self.session_token
             if session_token is dataclasses.MISSING
-            else session_token
+            else session_token,
+            # Forks of a context without a txid are top-level events.
+            parent_txid=self.txid or None,
+            state_manager=self.state_manager,
+            enqueue_impl=self.enqueue_impl,
+            emit_delta_impl=self.emit_delta_impl,
+            emit_event_impl=self.emit_event_impl,
+            emit_result_impl=self.emit_result_impl,
+            request_id=request_id,
+            call_frontend_impl=self.call_frontend_impl,
+            middleware=self.middleware,
+            router_data=router_data or self.router_data,
+            otel_context=otel.capture_context(),
         )
-        try:
-            return type(self)(
-                token=self.token if token is None else token,
-                session_token=session,
-                # Forks of a context without a txid are top-level events.
-                parent_txid=self.txid or None,
-                state_manager=self.state_manager,
-                enqueue_impl=self.enqueue_impl,
-                emit_delta_impl=self.emit_delta_impl,
-                emit_event_impl=self.emit_event_impl,
-                emit_result_impl=self.emit_result_impl,
-                request_id=request_id,
-                call_frontend_impl=self.call_frontend_impl,
-                middleware=self.middleware,
-                router_data=router_data or self.router_data,
-                otel_context=otel.capture_context(),
-            )
-        except SessionAuthorizationError:
-            if session is not None:
-                raise
-            msg = (
-                "No session authorizes this client token: the code runs outside "
-                "any request or event, such as in a plain thread or an executor, "
-                "or its request has no valid session cookie. Pass the session "
-                "that owns the client token as session_token, or "
-                "SessionToken.SYSTEM for trusted server-side work."
-            )
-            raise SessionAuthorizationError(msg) from None
 
     def mark_result_sent(self) -> None:
         """Record that the request's completion record went out with the final delta."""
