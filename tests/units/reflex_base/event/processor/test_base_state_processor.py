@@ -2077,6 +2077,7 @@ async def test_client_events_on_a_new_state_wait_for_the_clients_hydrate(
     wired_app.add_page(lambda: rx.text("index"), route="/")
     stored_key = f"{WaitingStorageState.get_full_name()}.stored{FIELD_MARKER}"
 
+    real_base_state_processor._connected_clients.add(token)
     held = _held_for_hydrate(monkeypatch, real_base_state_processor, 2)
     async with real_base_state_processor as processor:
         futures = [
@@ -2201,6 +2202,7 @@ async def test_client_event_waits_for_a_hydrate_only_once(
 
     wired_app.add_page(lambda: rx.text("index"), route="/")
 
+    real_base_state_processor._connected_clients.add(token)
     held = _held_for_hydrate(monkeypatch, real_base_state_processor, 1)
     async with real_base_state_processor as processor:
         future = await processor.enqueue(
@@ -2244,6 +2246,7 @@ async def test_client_that_sends_the_rehydrate_request_back_gets_its_events_run(
 
     wired_app.add_page(lambda: rx.text("index"), route="/")
 
+    real_base_state_processor._connected_clients.add(token)
     held = _held_for_hydrate(monkeypatch, real_base_state_processor, 1)
     async with real_base_state_processor as processor:
         future = await processor.enqueue(
@@ -2291,6 +2294,7 @@ async def test_disconnect_runs_the_events_waiting_for_the_clients_hydrate(
 
     wired_app.add_page(lambda: rx.text("index"), route="/")
 
+    real_base_state_processor._connected_clients.add(token)
     held = _held_for_hydrate(monkeypatch, real_base_state_processor, 1)
     async with real_base_state_processor as processor:
         future = await processor.enqueue(
@@ -2305,6 +2309,136 @@ async def test_disconnect_runs_the_events_waiting_for_the_clients_hydrate(
     assert not real_base_state_processor._awaiting_hydrate
     async with _read_back(real_base_state_processor, token) as root:
         assert (await root.get_state(DisconnectWaitState)).runs == 1
+
+
+@pytest.mark.parametrize("sent_after_disconnect", [False, True])
+async def test_client_event_running_after_its_client_disconnected_rehydrates_at_once(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_events: list[tuple[str, tuple[Event, ...]]],
+    token: str,
+    sent_after_disconnect: bool,
+):
+    """A client event that finds a new state after its client disconnected does not wait for a hydrate.
+
+    The event was still queued when the client disconnected, or its socket
+    delivered it after the disconnect. No hydrate will come for it.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_events: List to capture emitted events.
+        token: The client token.
+        sent_after_disconnect: Whether the event arrives after the disconnect.
+    """
+
+    class LateStorageState(State):
+        stored: str = rx.LocalStorage("default")
+        seen: list[str] = []
+
+        @event
+        def record(self):
+            self.seen = [*self.seen, self.stored]
+
+    wired_app.add_page(lambda: rx.text("index"), route="/")
+    real_base_state_processor._connected_clients.add(token)
+
+    async with real_base_state_processor as processor:
+        if sent_after_disconnect:
+            processor._on_disconnect(token)
+        future = await processor.enqueue(
+            token,
+            _client_event(LateStorageState.record(), _view("/")),
+            from_client=True,
+        )
+        if not sent_after_disconnect:
+            processor._on_disconnect(token)
+        await asyncio.wait_for(future.wait_all(), timeout=5)
+
+    assert emitted_events == []
+    assert not real_base_state_processor._awaiting_hydrate
+    async with _read_back(real_base_state_processor, token) as root:
+        assert (await root.get_state(LateStorageState)).seen == ["default"]
+
+
+@pytest.mark.parametrize("background", [False, True])
+async def test_disconnect_while_asking_for_the_hydrate_runs_the_event_once(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_events: list[tuple[str, tuple[Event, ...]]],
+    token: str,
+    background: bool,
+):
+    """An event whose client disconnects while it asks for the hydrate runs once, as a task the processor can cancel.
+
+    The disconnect resumes the event while the task that set it aside is still
+    finishing, and both share the event's txid.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_events: List to capture emitted events.
+        token: The client token.
+        background: Whether the event's handler is a background task.
+    """
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    class GatedState(State):
+        runs: int = 0
+
+        @event
+        async def bump(self):
+            started.set()
+            await release.wait()
+            self.runs += 1
+
+        @event(background=True)
+        async def bump_in_background(self):
+            started.set()
+            await release.wait()
+            async with self:
+                self.runs += 1
+
+    wired_app.add_page(lambda: rx.text("index"), route="/")
+    processor = real_base_state_processor
+    processor._connected_clients.add(token)
+    root_ctx = processor._root_context
+    assert root_ctx is not None
+    emit_event_impl = root_ctx.emit_event_impl
+    assert emit_event_impl is not None
+    holding_tasks: list[asyncio.Task] = []
+
+    async def disconnecting_emit_event(client_token: str, *events: Event) -> None:
+        task = asyncio.current_task()
+        assert task is not None
+        holding_tasks.append(task)
+        await emit_event_impl(client_token, *events)
+        processor._on_disconnect(client_token)
+
+    processor._root_context = dataclasses.replace(
+        root_ctx, emit_event_impl=disconnecting_emit_event
+    )
+    handler = GatedState.bump_in_background if background else GatedState.bump
+
+    async with processor:
+        future = await processor.enqueue(
+            token, _client_event(handler(), _view("/")), from_client=True
+        )
+        await asyncio.wait_for(started.wait(), timeout=5)
+        [holding] = holding_tasks
+        await asyncio.wait_for(holding, timeout=5)
+        resumed = processor._tasks.get(future.txid)
+        assert resumed is not None
+        assert resumed is not holding
+        assert not resumed.done()
+        release.set()
+        await asyncio.wait_for(future, timeout=5)
+
+    assert emitted_events == [(token, (Event(name=CompileVars.REHYDRATE),))]
+    assert not processor._awaiting_hydrate
+    async with _read_back(processor, token) as root:
+        assert (await root.get_state(GatedState)).runs == 1
 
 
 async def test_request_waiting_for_the_clients_hydrate_completes_once_its_event_ran(
@@ -2332,6 +2466,7 @@ async def test_request_waiting_for_the_clients_hydrate_completes_once_its_event_
             return "answered"
 
     wired_app.add_page(lambda: rx.text("index"), route="/")
+    real_base_state_processor._connected_clients.add(token)
     held = _held_for_hydrate(monkeypatch, real_base_state_processor, 1)
     async with real_base_state_processor as processor:
         future = await processor.enqueue(
