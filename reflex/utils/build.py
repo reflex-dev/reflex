@@ -114,29 +114,31 @@ def _zip(
     # Traverse the root directory in a top-down manner. In this traversal order,
     # we can modify the dirs list in-place to remove directories we don't want to include.
     for directory_path, subdirectories_names, subfiles_names in os.walk(
-        root_directory, topdown=True, followlinks=True
+        root_directory, topdown=True, followlinks=False
     ):
         directory_path = Path(directory_path).resolve()
-        # Modify the dirs in-place so excluded and hidden directories are skipped in next traversal.
+        # Modify the dirs in-place so excluded, symlinked, and hidden directories are skipped.
         subdirectories_names[:] = [
             subdirectory_name
             for subdirectory_name in subdirectories_names
             if subdirectory_name not in directory_names_to_exclude
+            and not subdirectory_name.startswith(".")
+            and not (directory_path / subdirectory_name).is_symlink()
             and not _is_excluded_archive_path(
                 directory_path / subdirectory_name, excluded_file_ids
             )
-            and not subdirectory_name.startswith(".")
             and (
                 not exclude_venv_directories
                 or not _looks_like_venv_directory(directory_path / subdirectory_name)
             )
         ]
-        # Modify the files in-place so the hidden files and db files are excluded.
+        # Modify the files in-place so hidden, symlinked, and db files are excluded.
         subfiles_names[:] = [
             subfile_name
             for subfile_name in subfiles_names
             if not subfile_name.startswith(".")
             and (include_db_file or not subfile_name.endswith(".db"))
+            and not (directory_path / subfile_name).is_symlink()
         ]
         files_to_zip += [
             directory_path / subfile_name
@@ -150,7 +152,8 @@ def _zip(
             files_to_zip += [
                 file
                 for file in root_directory.glob(glob)
-                if not _is_excluded_archive_path(file, excluded_file_ids)
+                if not file.is_symlink()
+                and not _is_excluded_archive_path(file, excluded_file_ids)
             ]
     # Create a progress bar for zipping the component.
     progress = console.progress()

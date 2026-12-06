@@ -76,13 +76,17 @@ def _zip_app_source(directory: Path) -> bytes:
     file_count = 0
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for root, dirs, files in os.walk(directory):
-            # Prune skip dirs in place so os.walk never descends into them —
-            # node_modules/.web alone hold tens of thousands of files.
-            dirs[:] = [name for name in dirs if name not in _SKIP_DIRS]
             root_path = Path(root)
+            # Prune skip dirs and symlinked directories in place so os.walk never
+            # descends into them — node_modules/.web alone hold tens of thousands of files.
+            dirs[:] = [
+                name
+                for name in dirs
+                if name not in _SKIP_DIRS and not (root_path / name).is_symlink()
+            ]
             for name in files:
                 path = root_path / name
-                if not path.is_file():
+                if path.is_symlink() or not path.is_file():
                     continue
                 if path.stat().st_size > _MAX_FILE_BYTES:
                     continue

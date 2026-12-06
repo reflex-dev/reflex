@@ -474,3 +474,40 @@ def test_set_env_json_later_plugin_wins(tmp_path: Path, mocker: MockerFixture):
     assert env["SHARED"] == "second"
     assert env["ONLY_FIRST"] == 1
     assert env["ONLY_SECOND"] == 2
+
+
+@pytest.mark.skipif(constants.IS_WINDOWS, reason="Requires symlinks")
+def test_zip_skips_file_dir_broken_and_glob_symlinks(tmp_path: Path):
+    """Archive creation must skip file, directory, broken, and globbed symlinks."""
+    outside_dir = tmp_path / "outside"
+    outside_dir.mkdir()
+    outside_file = outside_dir / "secret.txt"
+    outside_file.write_text("secret")
+
+    root = tmp_path / "app"
+    root.mkdir()
+    (root / "app.py").write_text("print('ok')\n")
+    (root / "link.txt").symlink_to(outside_file)
+    (root / "dir_link").symlink_to(outside_dir, target_is_directory=True)
+    (root / "broken.txt").symlink_to(tmp_path / "does_not_exist")
+    included_dir = root / ".web" / "backend"
+    included_dir.mkdir(parents=True)
+    (included_dir / "real.txt").write_text("real")
+    (included_dir / "glob_link.txt").symlink_to(outside_file)
+
+    target = tmp_path / "backend.zip"
+    build._zip(
+        component_name=constants.ComponentName.BACKEND,
+        target=target,
+        root_directory=root,
+        exclude_venv_directories=True,
+        globs_to_include=[".web/backend/*"],
+    )
+
+    with zipfile.ZipFile(target) as archive:
+        assert sorted(archive.namelist()) == [
+            ".web/backend/real.txt",
+            "app.py",
+        ]
+        assert archive.read("app.py") == b"print('ok')\n"
+        assert archive.read(".web/backend/real.txt") == b"real"
