@@ -5006,6 +5006,15 @@ async def test_modify_state_session_authorization(
         assert EventContext.get() is root
 
 
+NO_SESSION_ERROR = (
+    "No session authorizes this client token: the code runs outside any "
+    "request or event, such as in a plain thread or an executor, or its "
+    "request has no valid session cookie. Pass the session that owns the "
+    "client token as session_token, or SessionToken.SYSTEM for trusted "
+    "server-side work."
+)
+
+
 async def test_modify_state_outside_request_or_event_has_no_session(
     monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
 ):
@@ -5057,23 +5066,16 @@ async def test_modify_state_outside_request_or_event_has_no_session(
         """
         return asyncio.create_task(coro, context=contextvars.Context())
 
-    no_session = (
-        "No session authorizes this client token: the code runs outside any "
-        "request or event, such as in a plain thread or an executor, or its "
-        "request has no valid session cookie. Pass the session that owns the "
-        "client token as session_token, or SessionToken.SYSTEM for trusted "
-        "server-side work."
-    )
     async with processor:
         assert await session_in_modify_state() is SessionToken.SYSTEM
         assert modify.call_count == 1
 
         with pytest.raises(exceptions.SessionAuthorizationError) as error:
             await outside(session_in_modify_state())
-        assert str(error.value) == no_session
+        assert str(error.value) == NO_SESSION_ERROR
         with pytest.raises(exceptions.SessionAuthorizationError) as error:
             await outside(processor.enqueue(token.ident, Event(name="noop")))
-        assert str(error.value) == no_session
+        assert str(error.value) == NO_SESSION_ERROR
         assert modify.call_count == 1
 
         assert (
@@ -5081,6 +5083,73 @@ async def test_modify_state_outside_request_or_event_has_no_session(
             is SessionToken.SYSTEM
         )
         assert modify.call_count == 2
+
+
+async def test_modify_state_without_event_processor_needs_a_session(
+    monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """A process that never started the server checks the session too.
+
+    Without an event processor there is no context to fork, so
+    ``app.modify_state`` checks the session itself, before it loads the state.
+
+    Args:
+        monkeypatch: Environment fixture.
+        mocker: Mock fixture.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
+    app = App(_state=EmptyState)
+    app._state_manager = StateManagerMemory()
+    app._event_namespace = AsyncMock()
+    assert app._event_processor is None
+    manager = SessionTokenManager("no-processor", secrets=(b"s" * 32,))
+    session = manager.create()
+    token = BaseStateToken(ident=manager.create_client_token(session), cls=EmptyState)
+    modify = mocker.spy(app.state_manager, "modify_state_with_links")
+
+    async def modify_state(**kwargs: Any) -> None:
+        """Enter ``app.modify_state`` for the client token.
+
+        Args:
+            **kwargs: The arguments passed to ``app.modify_state``.
+        """
+        async with app.modify_state(token, **kwargs):
+            pass
+
+    async def rejection(**kwargs: Any) -> str:
+        """Enter ``app.modify_state`` and return the rejection.
+
+        Args:
+            **kwargs: The arguments passed to ``app.modify_state``.
+
+        Returns:
+            The message of the SessionAuthorizationError.
+        """
+        with pytest.raises(exceptions.SessionAuthorizationError) as error:
+            await modify_state(**kwargs)
+        return str(error.value)
+
+    def run(coro: Coroutine[Any, Any, Any]) -> asyncio.Task:
+        """Run a coroutine in an empty contextvars scope, as a worker script does.
+
+        Args:
+            coro: The coroutine to run.
+
+        Returns:
+            The task running it.
+        """
+        return asyncio.create_task(coro, context=contextvars.Context())
+
+    assert await run(rejection()) == NO_SESSION_ERROR
+    assert await run(rejection(session_token=None)) == NO_SESSION_ERROR
+    assert (
+        await run(rejection(session_token=manager.create()))
+        == "The session does not authorize this client token."
+    )
+    modify.assert_not_called()
+    await run(modify_state(session_token=session))
+    await run(modify_state(session_token=SessionToken.SYSTEM))
+    assert modify.call_count == 2
 
 
 async def test_modify_state_emits_only_to_connected_tokens(
