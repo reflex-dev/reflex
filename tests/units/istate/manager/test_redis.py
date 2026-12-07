@@ -2707,13 +2707,24 @@ async def test_dev_unwritten_state_keeps_recomputing_cached_vars(
 
 
 @pytest.mark.asyncio
-async def test_oplock_contention_breaks_lease_when_ident_contains_colon() -> None:
+@pytest.mark.parametrize(
+    ("target_ident", "unrelated_ident"),
+    [
+        ("room:1", "1"),
+        ("a:b:c", "c"),
+        ("user:abc:session", "session"),
+    ],
+)
+async def test_oplock_contention_breaks_lease_when_ident_contains_colon(
+    target_ident: str,
+    unrelated_ident: str,
+) -> None:
     """Contention notifications must parse token idents containing ':' without truncation."""
     manager = StateManagerRedis(redis=mock_redis())
     manager._oplock_enabled = True
 
-    target_token = BaseStateToken(ident="room:1", cls=RedisTestState)
-    unrelated_token = BaseStateToken(ident="1", cls=RedisTestState)
+    target_token = BaseStateToken(ident=target_ident, cls=RedisTestState)
+    unrelated_token = BaseStateToken(ident=unrelated_ident, cls=RedisTestState)
 
     target_lease = asyncio.create_task(asyncio.sleep(60))
     unrelated_lease = asyncio.create_task(asyncio.sleep(60))
