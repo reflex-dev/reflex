@@ -556,6 +556,45 @@ async def test_each_handle_is_a_producer_span_carrying_what_it_returned(
 @needs_postgres
 @in_module_loop
 @pytest.mark.usefixtures("workflows")
+async def test_identifiers_name_the_started_run_and_the_delivered_event(
+    telemetry: tuple[InMemorySpanExporter, InMemoryMetricReader],
+):
+    exporter, reader = telemetry
+    otel.enable(identifiers=True)
+    key = uuid.uuid4().hex
+    row = _onboarding(trigger_key=key)
+    assert await row.start(Onboarding.welcome, **KEYED) is True
+    assert (
+        await _onboarding(trigger_key=key).start(Onboarding.welcome, **KEYED) is False
+    )
+    this = Onboarding.by(Onboarding.id == row.id)
+    assert await this.deliver(Onboarding.answer("yes"), key="evt-1") == 1
+    assert await this.deliver(Onboarding.answer("no")) == 0
+    assert await this.cancel() == 1
+
+    identified = [
+        (
+            span.name.split()[0],
+            (span.attributes or {}).get(otel.ATTR_RUN),
+            (span.attributes or {}).get(otel.ATTR_EVENT_KEY),
+        )
+        for span in _operation_spans(exporter)
+    ]
+    assert identified == [
+        ("start", f"[{row.id}]", None),
+        # A run that already existed is not the one this call would have made.
+        ("start", None, None),
+        ("deliver", None, "evt-1"),
+        ("deliver", None, None),
+        ("cancel", None, None),
+    ]
+    # Keys are unbounded, so the counter never carries them.
+    assert all(len(key) <= 4 for key in _counted(reader))
+
+
+@needs_postgres
+@in_module_loop
+@pytest.mark.usefixtures("workflows")
 async def test_the_stored_traceparent_names_the_operation_span(
     telemetry: tuple[InMemorySpanExporter, InMemoryMetricReader],
 ):
