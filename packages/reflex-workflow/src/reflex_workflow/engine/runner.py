@@ -100,10 +100,11 @@ class Runner:
             DEFAULT_MAX_IDLE, poll_interval
         )
         self.inflight: set[asyncio.Task[str]] = set()
-        # The row and lease behind each running step, so one this worker
-        # cancels on the way out can be given back rather than left held.
+        # The row, claimed version and lease behind each running step, so one
+        # this worker cancels on the way out can be given back rather than
+        # left held.
         self.holding: dict[
-            asyncio.Task[str], tuple[type[Workflow], list[Any], Lease]
+            asyncio.Task[str], tuple[type[Workflow], list[Any], int, Lease]
         ] = {}
         self.on_idle = on_idle
         # The last instant handed to on_idle, so the same answer asked again is
@@ -141,11 +142,17 @@ class Runner:
             held = Lease(taken.until)
             task = asyncio.create_task(
                 execute(
-                    self.runtime, cls, taken.pk, taken.version, held, late=taken.late
+                    self.runtime,
+                    cls,
+                    taken.pk,
+                    taken.version,
+                    held,
+                    late=taken.late,
+                    reclaimed=taken.reclaimed,
                 )
             )
             self.inflight.add(task)
-            self.holding[task] = (cls, taken.pk, held)
+            self.holding[task] = (cls, taken.pk, taken.version, held)
             task.add_done_callback(self._finished)
         return len(claimed)
 
@@ -289,7 +296,7 @@ class Runner:
             Each running step's primary key, under its workflow class.
         """
         mine: dict[type[Workflow], list[list[Any]]] = {}
-        for cls, pk, _ in self.holding.values():
+        for cls, pk, _, _ in self.holding.values():
             mine.setdefault(cls, []).append(pk)
         return mine
 
@@ -326,7 +333,9 @@ class Runner:
         """Let running steps finish, then cancel the rest and give their rows back.
 
         Call it once the loop has stopped, so no step starts after it looked. A
-        step that is cancelled has its lease given back, so the run carries on
+        step that is cancelled has its lease ended at once (not cleared, so the
+        next claim marks the repeat as reclaimed, unless the row moved on
+        meanwhile and there is nothing to repeat), so the run carries on
         under the next worker rather than waiting out a lease nobody holds --
         which is what a deploy in the middle of a long step would otherwise cost
         it. The lease is given back after the step is finished with, and only
@@ -358,7 +367,7 @@ class Runner:
             await asyncio.to_thread(otel.flush)
 
     async def _give_back(
-        self, holding: list[tuple[type[Workflow], list[Any], Lease]]
+        self, holding: list[tuple[type[Workflow], list[Any], int, Lease]]
     ) -> None:
         """Hand back the rows of the steps this worker cancelled.
 
@@ -368,14 +377,15 @@ class Runner:
         worker that stopped less politely does anyway.
 
         Args:
-            holding: The row and lease behind each cancelled step.
+            holding: The row, claimed version and lease behind each cancelled
+                step.
         """
 
         async def hand_back() -> None:
             """Give every lease back, in turn, whatever any one of them does."""
-            for cls, pk, held in holding:
+            for cls, pk, version, held in holding:
                 try:
-                    await release(self.runtime, cls, pk, held)
+                    await release(self.runtime, cls, pk, held, interrupted=version)
                 except asyncio.CancelledError:  # once per cancelled row, at shutdown
                     raise
                 except Exception:

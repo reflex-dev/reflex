@@ -116,7 +116,8 @@ A span carries these attributes:
 | `reflex.workflow.attempt` | Which attempt of that step it was, starting at 1. |
 | `reflex.workflow.lane` | The step's [lane](/docs/workflows/concurrency/#route-steps-to-dedicated-workers), if it has one. |
 | `reflex.workflow.outcome` | `ok`, `retry`, or `failed`, as in the attempt history, or `fenced` if the result was discarded because the run had moved on. |
-| `reflex.workflow.claim.delay` | Seconds the row had been due before a worker claimed it. A row claimed for an event it held reads 0. |
+| `reflex.workflow.claim.delay` | Seconds the row had been due with no worker holding it before this claim: from the later of its due time and the end of the lease the claim replaced. A row claimed for an event it held reads 0. |
+| `reflex.workflow.reclaimed` | `true` when the claim took the row over from a lease whose step did not finish: the worker died, overran its lease, or cancelled the step while shutting down. The step usually runs again under the same attempt number, though a `run`, `deliver`, or `cancel` while that lease was still live can also set it on a step's first run. |
 | `error.type` | The exception's type, for an attempt that raised. |
 | `reflex.workflow.next.kind` | What the attempt left the run to do next: `step` (runs now), `wake` (runs after a delay), `wait` (for an event), `repeat` (on a schedule), `fan_out` (waits for children), `retry`, or `stop`. A wait whose event was already held is `step`, since the run is due at once and runs the event's step. |
 | `reflex.workflow.next.step` | The step that runs next: the one returned, the event's step for a wait that already has its event, the timeout step of a wait, the step that joins a fan-out, or the step being retried. |

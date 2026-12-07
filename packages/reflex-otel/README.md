@@ -79,11 +79,20 @@ Traces:
   the attributes.
 - With `reflex-workflow` installed, the `reflex.workflow.claim.delay` histogram
   (seconds, by `reflex.workflow.table`, also set on the attempt's span): how
-  long a claimed row had been due, counted from its `wake_at`. A row claimed
-  for an event it held reads zero. A lease given back at shutdown or left to
-  expire by a dead worker does not move `wake_at`, so the claim after it reads
-  the time since the row first came due, the earlier attempt's run included.
-  And the `reflex.workflow.claims` counter, by table and
+  long a claimed row had been due with no worker holding it, from the later of
+  its `wake_at` and the end of the lease the claim replaced. A row claimed for
+  an event it held reads zero.
+- `reflex.workflow.reclaimed=true` on an attempt whose claim took the row over
+  from a lease whose step did not finish: it expired (the worker died or
+  overran it) or the worker cancelled the step while shutting down on a row
+  nothing had moved on. The step usually runs again under the same attempt
+  number. `run`, `cancel`, and a `deliver` that runs its step now or restarts
+  a finished run drop a lease that has already ended, since the step it
+  covered is replaced. A `deliver` that holds its event for a wait not yet
+  armed keeps it, since that step still repeats. A live lease is kept, and the
+  running step stops renewing it: a step that outlives that lease marks the
+  next claim while it still runs, and is fenced when it commits.
+- The `reflex.workflow.claims` counter, by table and
   `reflex.workflow.result`: `executed` when the claim was still valid and its
   step started (counted before the step runs, so an attempt fenced at commit
   is `executed` too), `stale` when `run`, `deliver` or `cancel` moved the row on
