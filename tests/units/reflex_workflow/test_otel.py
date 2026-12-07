@@ -77,24 +77,6 @@ def tracer(exporter: InMemorySpanExporter) -> trace.Tracer:
     return otel._tracer
 
 
-@pytest.fixture
-def reader() -> Generator[InMemoryMetricReader, None, None]:
-    """Enable the metrics against an in-memory reader.
-
-    Yields:
-        The reader.
-    """
-    reader = InMemoryMetricReader()
-    otel.enable(
-        tracer_provider=TracerProvider(),
-        meter_provider=MeterProvider(metric_readers=[reader]),
-    )
-    try:
-        yield reader
-    finally:
-        otel.disable()
-
-
 async def _noop(self) -> None:
     """A step body that does nothing."""
 
@@ -442,14 +424,16 @@ def measure(
         attempt.outcome, attempt.error_type = outcome, error_type
 
 
-def test_each_attempt_is_one_point_under_how_it_ended(reader: InMemoryMetricReader):
+def test_each_attempt_is_one_point_under_how_it_ended(
+    metric_reader: InMemoryMetricReader,
+):
     measure("submit", "media", "retry", "ConnectionError", 0.5)
     measure("submit", None, "ok", None, 2.0)
     measure("submit", None, "ok", None, 4000.0)
     by_outcome = {
         point.attributes[otel.ATTR_OUTCOME]: point
         for point in metric_points(
-            reader, otel.METRIC_STEP_DURATION, otel.INSTRUMENTATION_NAME
+            metric_reader, otel.METRIC_STEP_DURATION, otel.INSTRUMENTATION_NAME
         )
     }
     assert sorted(by_outcome) == ["ok", "retry"]
@@ -482,7 +466,7 @@ def test_each_attempt_is_one_point_under_how_it_ended(reader: InMemoryMetricRead
     ],
 )
 def test_an_attempt_that_raises_is_measured_under_what_failed_it(
-    reader: InMemoryMetricReader,
+    metric_reader: InMemoryMetricReader,
     raised: BaseException,
     named: str | None,
     outcome: str,
@@ -496,7 +480,7 @@ def test_an_attempt_that_raises_is_measured_under_what_failed_it(
         attempt.outcome, attempt.error_type = "retry", named
         raise raised
     (point,) = metric_points(
-        reader, otel.METRIC_STEP_DURATION, otel.INSTRUMENTATION_NAME
+        metric_reader, otel.METRIC_STEP_DURATION, otel.INSTRUMENTATION_NAME
     )
     assert dict(point.attributes) == {
         otel.ATTR_TABLE: "expense",
@@ -507,12 +491,14 @@ def test_an_attempt_that_raises_is_measured_under_what_failed_it(
     assert point.count == 1
 
 
-def test_an_active_attempt_is_counted_until_it_ends(reader: InMemoryMetricReader):
+def test_an_active_attempt_is_counted_until_it_ends(
+    metric_reader: InMemoryMetricReader,
+):
     def active() -> dict[tuple, int]:
         return {
             tuple(sorted(point.attributes.items())): point.value
             for point in metric_points(
-                reader, otel.METRIC_STEP_ACTIVE, otel.INSTRUMENTATION_NAME
+                metric_reader, otel.METRIC_STEP_ACTIVE, otel.INSTRUMENTATION_NAME
             )
         }
 
@@ -530,7 +516,7 @@ def test_an_active_attempt_is_counted_until_it_ends(reader: InMemoryMetricReader
 
 
 def test_an_attempt_measured_before_a_disable_ends_on_the_same_instruments(
-    reader: InMemoryMetricReader,
+    metric_reader: InMemoryMetricReader,
 ):
     added, recorded = [], []
     with (
@@ -571,39 +557,55 @@ def frozen_clock() -> Generator[None]:
 
 @pytest.mark.usefixtures("frozen_clock")
 def test_next_due_reports_the_seconds_left_clamped_at_zero(
-    reader: InMemoryMetricReader,
+    metric_reader: InMemoryMetricReader,
 ):
     worker = object()
-    assert metric_points(reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME) == []
+    assert (
+        metric_points(metric_reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME)
+        == []
+    )
     otel.set_next_due(worker, datetime.timedelta(minutes=1))
-    (point,) = metric_points(reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME)
+    (point,) = metric_points(
+        metric_reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME
+    )
     assert point.value == 60
     assert dict(point.attributes or {}) == {}
     otel.set_next_due(worker, -datetime.timedelta(hours=1))
-    (point,) = metric_points(reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME)
+    (point,) = metric_points(
+        metric_reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME
+    )
     assert point.value == 0
     otel.set_next_due(worker, None)
-    assert metric_points(reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME) == []
+    assert (
+        metric_points(metric_reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME)
+        == []
+    )
 
 
 @pytest.mark.usefixtures("frozen_clock")
 def test_next_due_is_the_soonest_of_the_workers_and_each_clears_only_its_own(
-    reader: InMemoryMetricReader,
+    metric_reader: InMemoryMetricReader,
 ):
     soon, later = object(), object()
     otel.set_next_due(later, datetime.timedelta(minutes=10))
     otel.set_next_due(soon, datetime.timedelta(minutes=1))
-    (point,) = metric_points(reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME)
+    (point,) = metric_points(
+        metric_reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME
+    )
     assert point.value == 60
     otel.set_next_due(soon, None)
-    (point,) = metric_points(reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME)
+    (point,) = metric_points(
+        metric_reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME
+    )
     assert point.value == 600
     otel.set_next_due(soon, None)
-    (point,) = metric_points(reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME)
+    (point,) = metric_points(
+        metric_reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME
+    )
     assert point.value == 600
 
 
-def test_disable_forgets_the_next_due_instants(reader: InMemoryMetricReader):
+def test_disable_forgets_the_next_due_instants(metric_reader: InMemoryMetricReader):
     otel.set_next_due(object(), datetime.timedelta())
     otel.disable()
     assert otel._next_due_at == {}
