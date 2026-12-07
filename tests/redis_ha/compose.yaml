@@ -109,10 +109,17 @@ services:
   cluster-5:
     <<: *cluster-node
     environment: {PORT: "7405"}
+  # Stays up once the cluster is created, so that up --wait waits for it to be
+  # healthy: it does not wait for a container to exit.
   cluster-create:
     <<: *node
     profiles: [cluster]
     restart: "no"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -p 7400 -a datapass --no-auth-warning cluster info | grep -q cluster_state:ok"]
+      interval: 1s
+      timeout: 1s
+      retries: 60
     depends_on:
       cluster-0: {condition: service_healthy}
       cluster-1: {condition: service_healthy}
@@ -128,4 +135,4 @@ services:
         127.0.0.1:7400 127.0.0.1:7401 127.0.0.1:7402
         127.0.0.1:7403 127.0.0.1:7404 127.0.0.1:7405
         --cluster-replicas 1 --cluster-yes
-        && until redis-cli -p 7400 -a datapass --no-auth-warning cluster info | grep -q cluster_state:ok; do sleep 0.2; done
+        && exec sleep infinity
