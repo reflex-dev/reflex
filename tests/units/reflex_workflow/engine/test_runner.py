@@ -29,6 +29,7 @@ from sqlalchemy import (
     insert,
     literal,
     select,
+    text,
     update,
 )
 from sqlalchemy import event as sa_event
@@ -3786,6 +3787,56 @@ async def test_a_row_moved_on_after_a_drain_drops_the_ended_lease(
     assert row.claimed_until is None
     if moved_by == "cancel":
         return
+    [taken] = await claim.claim(runtime.current(), Lingering, 1)
+    assert taken.pk == await pk_of(Lingering, key)
+    assert taken.reclaimed is False
+
+
+async def test_a_lease_ended_while_a_run_waits_on_the_row_is_dropped(
+    session_factory,
+):
+    key = uuid.uuid4().hex
+    async with sessions()() as session, session.begin():
+        await session.execute(
+            update(Lingering)
+            .values(next_step=None, wake_at=None)
+            .execution_options(synchronize_session=False)
+        )
+    await Lingering(key=key).start(Lingering.work)
+    handle = Lingering.by(Lingering.key == key)
+
+    # A drain that commits while the run waits for the row: the lease it ends
+    # is later than the run's transaction began.
+    holder = create_async_engine(ASYNC_URL)
+    async with holder.connect() as held:
+        await held.execute(
+            select(Lingering.id).where(Lingering.key == key).with_for_update()
+        )
+        running = asyncio.create_task(handle.run(Lingering.work))
+
+        async def blocked() -> bool:
+            async with sessions()() as session:
+                waiting = await session.execute(
+                    text(
+                        "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = "
+                        "'Lock' AND query ILIKE '%UPDATE wf_test_lingering %'"
+                    )
+                )
+                return waiting.first() is not None
+
+        await wait_until(blocked)
+        await held.execute(
+            update(Lingering)
+            .where(Lingering.key == key)
+            .values(claimed_until=func.clock_timestamp())
+        )
+        await held.commit()
+    await holder.dispose()
+    assert await running == 1
+
+    row = await handle.get()
+    assert row is not None
+    assert row.claimed_until is None
     [taken] = await claim.claim(runtime.current(), Lingering, 1)
     assert taken.pk == await pk_of(Lingering, key)
     assert taken.reclaimed is False

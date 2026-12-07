@@ -102,13 +102,21 @@ def _unended_lease(cls: type[Workflow]) -> ColumnElement[Any]:
     goes: the step it covered was replaced rather than left to repeat, so the
     next claim does not read it as taken over.
 
+    Judged by ``clock_timestamp()`` rather than ``now()``, which is when the
+    transaction began: an update that waited on the row while a drain ended
+    its lease reads that lease after the drain committed, so a later one than
+    its own ``now()``.
+
     Args:
         cls: The workflow class.
 
     Returns:
         The value to write to ``claimed_until``.
     """
-    return case((cls.claimed_until <= func.now(), null()), else_=cls.claimed_until)
+    return case(
+        (cls.claimed_until <= func.clock_timestamp(), null()),
+        else_=cls.claimed_until,
+    )
 
 
 def _unique_violation(error: Exception) -> tuple[bool, str | None]:
