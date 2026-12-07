@@ -64,6 +64,9 @@ URL = f"redis+cluster://:{PASSWORD}@" + ",".join(
 MIGRATE_BATCH = 1
 MIGRATE_PAUSE = 0.01
 
+# Written on a primary to wait until its replica has everything before it.
+REPLICATED_KEY = "reflex-test:replicated"
+
 
 @dataclasses.dataclass(frozen=True)
 class Shard:
@@ -267,6 +270,26 @@ def _slot(token: BaseStateToken) -> int:
     return key_slot(hash_tag(token.ident).encode())
 
 
+def _wait_for_replica(shard: Shard) -> None:
+    """Wait until the shard's replica has every write its primary took so far.
+
+    Args:
+        shard: The shard.
+    """
+    key = next(
+        key
+        for key in (f"{REPLICATED_KEY}:{i}" for i in itertools.count())
+        if key_slot(key.encode()) in shard.slots
+    )
+    deadline = time.monotonic() + 10
+    with _client(shard.primary) as client:
+        # WAIT counts the replicas that have this client's last write, which
+        # the replication stream carries after every earlier write.
+        client.set(key, 1)
+        while client.wait(1, 500) != 1:
+            assert time.monotonic() < deadline, "The replica did not catch up."
+
+
 def _move_slots(slots: list[int], source: int, target: int) -> None:
     """Move slots between primaries with their keys, as a reshard does.
 
@@ -466,68 +489,74 @@ async def _change_under_load(
     kwargs = prerequisites._redis_client_kwargs()
     if retry_window:
         kwargs["retry"] = RETRY_WINDOW
-    managers = [
-        StateManagerRedis(redis=create_cluster_client(URL, kwargs)) for _ in range(3)
-    ]
-    for manager in managers:
-        manager._oplock_enabled = oplock
-        await manager._ensure_lock_task_subscribed()
     # Every token is on the shard that changes, each in a slot of its own.
     tokens = []
     while len(tokens) < 4:
         token = _tokens_in(shard.slots, 1)[0]
         if _slot(token) not in {_slot(t) for t in tokens}:
             tokens.append(token)
-    load = Load(managers, tokens)
     restart = None
     timeline = Timeline(started=0)
     try:
-        async with load.running():
-            await asyncio.sleep(2)
-            before = Counter(load.increments)
-            triggered = time.monotonic()
-            timeline = Timeline(started=triggered)
-            if scenario == "reshard":
-                await asyncio.to_thread(
-                    _move_slots,
-                    [_slot(token) for token in tokens],
-                    shard.primary,
-                    other.primary,
-                )
-                timeline.stopped = timeline.now()
-            else:
-                if scenario == "cluster-failover":
-                    with _client(shard.replica) as client:
-                        await asyncio.to_thread(
-                            client.execute_command, "CLUSTER FAILOVER"
-                        )
+        async with contextlib.AsyncExitStack() as open_managers:
+            managers = []
+            for _ in range(3):
+                manager = StateManagerRedis(redis=create_cluster_client(URL, kwargs))
+                open_managers.push_async_callback(manager.close)
+                manager._oplock_enabled = oplock
+                await manager._ensure_lock_task_subscribed()
+                managers.append(manager)
+            load = Load(managers, tokens)
+            async with load.running():
+                await asyncio.sleep(2)
+                before = Counter(load.increments)
+                replicated = time.monotonic()
+                await asyncio.to_thread(_wait_for_replica, shard)
+                triggered = time.monotonic()
+                timeline = Timeline(started=triggered)
+                if scenario == "reshard":
+                    await asyncio.to_thread(
+                        _move_slots,
+                        [_slot(token) for token in tokens],
+                        shard.primary,
+                        other.primary,
+                    )
+                    timeline.stopped = timeline.now()
                 else:
-                    restart = await _stop_primary(shard.primary, scenario)
-                timeline.stopped = timeline.now()
-                await asyncio.wait_for(
-                    timeline.observe_promotion(shard.replica), timeout=60
-                )
-            changed = timeline.promoted or timeline.stopped
-            # Carry on until the clients had their chance to reach the new primary.
-            while time.monotonic() - triggered < changed + 3 or (
-                load.errors and time.monotonic() - load.errors[-1][0] < 2
-            ):
-                assert time.monotonic() - triggered < 60, "The load did not recover."
-                await asyncio.sleep(0.1)
-        errors_after_change = [name for t, _, name in load.errors if t >= triggered]
-        lock_wake = await _lock_wake_latency(managers[0], managers[1], shard.slots)
-        for manager in managers:
-            await manager.close()
+                    if scenario == "cluster-failover":
+                        with _client(shard.replica) as client:
+                            await asyncio.to_thread(
+                                client.execute_command, "CLUSTER FAILOVER"
+                            )
+                    else:
+                        restart = await _stop_primary(shard.primary, scenario)
+                    timeline.stopped = timeline.now()
+                    await asyncio.wait_for(
+                        timeline.observe_promotion(shard.replica), timeout=60
+                    )
+                changed = timeline.promoted or timeline.stopped
+                # Carry on until the clients had their chance to reach the new primary.
+                while time.monotonic() - triggered < changed + 3 or (
+                    load.errors and time.monotonic() - load.errors[-1][0] < 2
+                ):
+                    assert time.monotonic() - triggered < 60, (
+                        "The load did not recover."
+                    )
+                    await asyncio.sleep(0.1)
+            errors_after_change = [name for t, _, name in load.errors if t >= triggered]
+            lock_wake = await _lock_wake_latency(managers[0], managers[1], shard.slots)
 
         verifier = StateManagerRedis(
             redis=create_cluster_client(URL, prerequisites._redis_client_kwargs())
         )
-        counts = {}
-        for token in load.tokens:
-            state = await verifier.get_state(token)
-            assert isinstance(state, FailoverState)
-            counts[token.ident] = state.count
-        await verifier.close()
+        try:
+            counts = {}
+            for token in load.tokens:
+                state = await verifier.get_state(token)
+                assert isinstance(state, FailoverState)
+                counts[token.ident] = state.count
+        finally:
+            await verifier.close()
         keyspace_events = None
         if timeline.new_primary is not None:
             with _client(timeline.new_primary) as client:
@@ -560,7 +589,7 @@ async def _change_under_load(
         "lock_wake_s": round(lock_wake, 3),
     })
 
-    # Nothing acknowledged before the change is lost, and nothing is counted
+    # Nothing the replica had before the change is lost, and nothing is counted
     # twice: a handler that failed may still have saved its state, but only once.
     failures = Counter(ident for _, ident, _ in load.errors)
     for token in load.tokens:
@@ -571,9 +600,9 @@ async def _change_under_load(
         )
     assert load.successes[-1][0] > triggered + (timeline.promoted or timeline.stopped)
     if scenario in ("kill-primary", "pause-primary"):
-        # Lost are at most the writes not yet replicated when the primary went.
+        # Lost are at most the writes after the replica caught up.
         assert lost <= load.completed_between(
-            triggered - 1, triggered + timeline.stopped + PRIMARY_CHECK_INTERVAL
+            replicated, triggered + timeline.stopped + PRIMARY_CHECK_INTERVAL
         )
     else:
         # A manual failover waits for the replica to catch up, and a reshard
