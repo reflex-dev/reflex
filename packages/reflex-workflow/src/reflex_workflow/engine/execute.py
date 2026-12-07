@@ -560,7 +560,7 @@ async def wake_on_schedule(
     tx: Transaction,
     repeat: Callable[[datetime.datetime], datetime.datetime],
     values: dict[str, Any],
-) -> str | None:
+) -> Exception | None:
     """Fill in a wake time only Python can work out, against the database clock.
 
     A schedule the database cannot express -- a cron, or anything else that
@@ -574,7 +574,8 @@ async def wake_on_schedule(
             schedule that raises stops the run instead.
 
     Returns:
-        What the schedule raised, or None if it answered.
+        What the schedule raised, recorded in ``values["last_error"]``, or None
+        if it answered.
     """
     now = (await tx.execute(select(func.now()))).scalar_one()
     try:
@@ -583,7 +584,7 @@ async def wake_on_schedule(
         otel.record_failure(err)
         error = f"{type(err).__name__}: {err}"[:2000]
         values |= stop() | {"last_error": error, "pending_event": null()}
-        return error
+        return err
     return None
 
 
@@ -790,18 +791,22 @@ async def execute(
             otel.stamp_event(stored, taken)
     event_key = taken if taken is not None else (stored or {}).get(otel.EVENT_KEY)
     spec = cls.__workflow_steps__.get(current)
+    lane = spec.lane if spec is not None else None
     otel.record_claim(table, otel.CLAIM_EXECUTED)
-    with otel.step_span(
-        table,
-        current,
-        row.attempts + 1,
-        spec.lane if spec is not None else None,
-        traceparent,
-        pk,
-        row.parent,
-        event_key,
-        claim_delay=late,
-        reclaimed=reclaimed,
+    with (
+        otel.step_span(
+            table,
+            current,
+            row.attempts + 1,
+            lane,
+            traceparent,
+            pk,
+            row.parent,
+            event_key,
+            claim_delay=late,
+            reclaimed=reclaimed,
+        ),
+        otel.measuring(table, current, lane) as measured,
     ):
         outcome = await run_attempt(
             runtime,
@@ -816,7 +821,9 @@ async def execute(
             taken=taken,
             before=before,
             columns=columns,
+            measured=measured,
         )
+        measured.outcome = outcome
         otel.record_outcome(outcome)
         return outcome
 
@@ -835,6 +842,7 @@ async def run_attempt(
     taken: str | None,
     before: dict[str, Any],
     columns: list[str],
+    measured: otel.Attempt,
 ) -> str:
     """Run the claimed row's step and commit its result if the row hasn't moved.
 
@@ -851,6 +859,7 @@ async def run_attempt(
         taken: The key of the event this attempt runs, if it runs one with a key.
         before: The row's user columns before the step ran.
         columns: The names of the row's user columns.
+        measured: Where the attempt's duration point learns what failed it.
 
     Returns:
         The outcome: ok, retry, failed, or fenced.
@@ -879,6 +888,7 @@ async def run_attempt(
         attempt = attempts + 1
     except Exception as err:
         otel.record_failure(err)
+        measured.error_type = type(err).__qualname__
         # Nothing the step asked for stands, so nothing it asked for is done.
         repeat, scheduled = None, None
         attempts += 1
@@ -903,7 +913,8 @@ async def run_attempt(
                 if callable(repeat):
                     refused = await wake_on_schedule(tx, repeat, values)
                     if refused is not None:
-                        outcome, recorded = "failed", refused
+                        outcome, recorded = "failed", values["last_error"]
+                        measured.error_type = type(refused).__qualname__
                 # The children go in first so the row can record how many of them
                 # it is waiting for; a fenced parent rolls all of it back together.
                 if scheduled is not None and scheduled.children is not None:
@@ -945,6 +956,7 @@ async def run_attempt(
             return "fenced"
     except Exception as err:
         otel.record_failure(err)
+        measured.error_type = type(err).__qualname__
         logger.exception(
             "reflex_workflow could not commit a step of %s", cls.__qualname__
         )
