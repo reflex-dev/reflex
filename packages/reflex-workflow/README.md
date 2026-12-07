@@ -495,8 +495,8 @@ ones. Where most runs are finished Postgres finds the unfinished ones through th
 finished); where many are unfinished it scans the table (about 40 ms with 300,000 of
 each). That is paid per table, per worker, per count, and the count is rare: once per
 `max_idle_interval`, or ten seconds after the last count when a step started or finished
-since, and only in a pass that claims anyway. That second case wakes a worker: one that
-goes idle after running steps, with no count since, sleeps at most until ten seconds after
+since (ten seconds clamped to at least `poll_interval` and at most `max_idle_interval`), and only in a pass that claims anyway. That second case wakes a worker: one that
+goes idle after running steps, with no count since, sleeps at most until that delay after
 the last count, then makes one more pass (a claim and a count) before it sleeps until
 something is due or `max_idle_interval`. A database that suspends when idle stays awake
 that much longer after each burst of work, and only while telemetry is enabled; a worker
