@@ -276,18 +276,10 @@ class ObjectVar(Var[OBJECT_TYPE], python_types=PYTHON_TYPES):
         Returns:
             The item from the object.
         """
-        from reflex_components_core.core.cond import cond
-
-        if default is None:
-            default = Var.create(None)
-
         value = self.__getitem__(key)  # pyright: ignore[reportUnknownVariableType,reportAttributeAccessIssue,reportUnknownMemberType]
+        default_var = Var.create(default)
 
-        return cond(  # pyright: ignore[reportUnknownVariableType]
-            value,
-            value,
-            default,
-        )
+        return nullish_coalesce_operation(value, default_var)
 
     # NoReturn is used here to catch when key value is Any
     @overload
@@ -707,4 +699,24 @@ def object_has_own_property_operation(object: ObjectVar, key: Var):
     return var_operation_return(
         js_expression=f"{object!s}.hasOwnProperty({key!s})",
         var_type=bool,
+    )
+
+
+@var_operation
+def nullish_coalesce_operation(value: Var, default: Var):
+    """Return value if it is not null or undefined, otherwise default.
+
+    Args:
+        value: The value to check.
+        default: The default value.
+
+    Returns:
+        The value if not nullish, otherwise the default.
+    """
+    return var_operation_return(
+        js_expression=f"({value!s} ?? {default!s})",
+        var_type=unionize(
+            types.value_inside_optional(value._var_type),
+            default._var_type,
+        ),
     )

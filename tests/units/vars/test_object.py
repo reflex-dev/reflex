@@ -612,3 +612,57 @@ def test_plain_property_on_typing_union_raises() -> None:
 
     with pytest.raises(VarAttributeError, match="union type"):
         _ = UnionState.item.label
+
+
+def test_object_var_get_uses_nullish_coalescing() -> None:
+    """ObjectVar.get falls back to default only when key is missing or nullish."""
+
+    class DictState(rx.State):
+        scores: dict[str, int] = {"alice": 0}
+        flags: dict[str, bool] = {"beta": False}
+        texts: dict[str, str] = {"empty": ""}
+        items: dict[str, list[int]] = {"empty": []}
+        nested: dict[str, dict[str, int]] = {"empty": {}}
+        optional_dict: dict[str, int | None] | None = None
+        key: str = "alice"
+        fallback: str = "missing"
+
+    scores_expr = str(DictState.scores)
+    flags_expr = str(DictState.flags)
+    texts_expr = str(DictState.texts)
+    items_expr = str(DictState.items)
+    nested_expr = str(DictState.nested)
+    optional_expr = str(DictState.optional_dict)
+    key_expr = str(DictState.key)
+    fallback_expr = str(DictState.fallback)
+
+    zero_get = DictState.scores.get("alice", "no score")
+    assert str(zero_get) == f'({scores_expr}?.["alice"] ?? "no score")'
+    assert zero_get._var_type == (int | str)
+
+    false_get = DictState.flags.get("beta", True)
+    assert str(false_get) == f'({flags_expr}?.["beta"] ?? true)'
+    assert false_get._var_type is bool
+
+    empty_str_get = DictState.texts.get("empty", "fallback")
+    assert str(empty_str_get) == f'({texts_expr}?.["empty"] ?? "fallback")'
+    assert empty_str_get._var_type is str
+
+    empty_list_get = DictState.items.get("empty", [1])
+    assert str(empty_list_get) == f'({items_expr}?.["empty"] ?? [1])'
+
+    empty_dict_get = DictState.nested.get("empty", {"a": 1})
+    assert str(empty_dict_get) == f'({nested_expr}?.["empty"] ?? ({{ ["a"] : 1 }}))'
+
+    default_none_get = DictState.scores.get("alice")
+    assert str(default_none_get) == f'({scores_expr}?.["alice"] ?? null)'
+    assert default_none_get._var_type == (int | None)
+
+    optional_get = DictState.optional_dict.get("alice", 5)
+    assert str(optional_get) == f'({optional_expr}?.["alice"] ?? 5)'
+    assert optional_get._var_type is int
+
+    dynamic_get = DictState.scores.get(DictState.key, DictState.fallback)
+    assert str(dynamic_get) == f"({scores_expr}?.[{key_expr}] ?? {fallback_expr})"
+    assert dynamic_get._var_type == (int | str)
+    assert dynamic_get._get_all_var_data() is not None
