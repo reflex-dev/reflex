@@ -4191,7 +4191,7 @@ triggers = [
 [package.metadata]
 requires-dist = [
     { name = "aiohttp", marker = "extra == 'aiohttp'", specifier = ">=3.10.0,<4.0" },
-    { name = "cryptography", marker = "extra == 'triggers'", specifier = ">=43.0" },
+    { name = "cryptography", marker = "extra == 'triggers'", specifier = ">=48.0" },
     { name = "httpx", marker = "extra == 'httpx'", specifier = ">=0.25.1,<1.0" },
     { name = "httpx2", marker = "extra == 'httpx2'", specifier = ">=2.0.0,<3.0" },
 ]
