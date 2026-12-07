@@ -28,6 +28,7 @@ from sqlalchemy import (
     ForeignKey,
     LargeBinary,
     String,
+    delete,
     func,
     insert,
     literal,
@@ -81,6 +82,8 @@ from reflex_workflow.engine import (  # noqa: E402
     runtime,
 )
 from reflex_workflow.model import REGISTRY, as_call  # noqa: E402
+
+from tests.units.conftest import metric_points  # noqa: E402
 
 from .psycopg_database import PsycopgDatabase  # noqa: E402
 
@@ -830,6 +833,42 @@ class Parting(Base, Workflow):
     async def work(self):
         """Record that the step ran."""
         self.status = "done"
+
+
+class Claimant(Base, Workflow):
+    """A step a test claims and executes by hand; no worker runs it."""
+
+    __tablename__ = "wf_test_claimant"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    status: Mapped[str] = mapped_column(String, default="new")
+
+    @step
+    async def work(self):
+        """Record that the step ran."""
+        self.status = "done"
+
+
+async def only_claimant(
+    factory: async_sessionmaker[AsyncSession], **values: object
+) -> None:
+    """Leave one due Claimant row, so the test's claim takes that one.
+
+    Args:
+        factory: Session factory.
+        **values: Columns to write beyond a due step.
+    """
+    async with factory() as session, session.begin():
+        await session.execute(delete(Claimant))
+        await session.execute(
+            insert(Claimant).values(**{
+                "next_step": "work",
+                "wake_at": func.now(),
+                "attempts": 0,
+                "wf_version": 0,
+                **values,
+            })
+        )
 
 
 class Budgeted(Base, Workflow):
@@ -5376,6 +5415,59 @@ async def test_steps_are_traced_as_linked_root_spans(session_factory):
     # A retry links to the attempt that failed, not back to the start.
     assert linked_to(attempts[1]) == [span_ids(attempts[0].get_span_context())]
     assert linked_to(attempts[2]) == [span_ids(attempts[1].get_span_context())]
+
+
+async def test_claims_are_counted_by_what_became_of_them(session_factory):
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+    from reflex_workflow import otel
+
+    rt = runtime.current()
+    await only_claimant(
+        session_factory, wake_at=func.now() - datetime.timedelta(seconds=3)
+    )
+    exporter = InMemorySpanExporter()
+    tracer_provider = TracerProvider()
+    tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
+    reader = InMemoryMetricReader()
+    otel.enable(
+        tracer_provider=tracer_provider,
+        meter_provider=MeterProvider(metric_readers=[reader]),
+    )
+    try:
+        [taken] = await claim.claim(rt, Claimant, 1)
+        held = execute.Lease(taken.until)
+        assert (
+            await execute.execute(
+                rt, Claimant, taken.pk, taken.version, held, late=taken.late
+            )
+            == "ok"
+        )
+        # The same claim again, after its step committed and moved the row on.
+        assert await execute.execute(rt, Claimant, taken.pk, taken.version) == "stale"
+        assert await execute.execute(rt, Claimant, [-1], 1) == "missing"
+    finally:
+        otel.disable()
+
+    counts = {
+        point.attributes[otel.ATTR_RESULT]: point.value
+        for point in metric_points(reader, otel.METRIC_CLAIMS)
+        if point.attributes[otel.ATTR_TABLE] == Claimant.__tablename__
+    }
+    assert counts == {"executed": 1, "stale": 1, "missing": 1}
+    [span] = [
+        span
+        for span in exporter.get_finished_spans()
+        if span.name == f"{Claimant.__tablename__}.work"
+    ]
+    assert span.attributes is not None
+    assert taken.late is not None
+    assert span.attributes[otel.ATTR_CLAIM_DELAY] == taken.late.total_seconds()
 
 
 async def test_spans_name_their_run_parent_and_event_when_asked(session_factory):
