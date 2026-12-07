@@ -291,6 +291,11 @@ class Load:
             else:
                 self.increments[token.ident] += 1
                 self.successes.append((time.monotonic(), token.ident))
+                # An oplock lease serves the state from memory without
+                # suspending, so back-to-back handlers on a leased token would
+                # starve the event loop, the lease's own end included. Real
+                # handlers wait for their next event in between.
+                await asyncio.sleep(0)
 
     @contextlib.asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
