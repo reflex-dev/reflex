@@ -1925,6 +1925,14 @@ async def assert_records_match_spans(
     landed, records = _landed_and_records(caplog, exporter)
 
     def order(attributes: dict) -> str:
+        """Sort key for an attribute dict.
+
+        Args:
+            attributes: A span's attributes or a record's extras.
+
+        Returns:
+            The dict as canonical JSON.
+        """
         return json.dumps(attributes, sort_keys=True, default=str)
 
     assert landed

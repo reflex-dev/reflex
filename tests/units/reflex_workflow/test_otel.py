@@ -204,6 +204,14 @@ def test_record_landed_builds_nothing_above_info(
     """Above INFO and with tracing off, record_landed builds no attributes."""
 
     def fail(*args: object) -> None:
+        """Stand in for attempt_attributes, which must not be called.
+
+        Args:
+            *args: Whatever it was called with.
+
+        Raises:
+            AssertionError: Always.
+        """
         raise AssertionError
 
     monkeypatch.setattr(otel, "attempt_attributes", fail)
@@ -877,6 +885,11 @@ def test_record_landed_builds_no_transition_with_nothing_recording(
     """With tracing off and the attempt logger above INFO, the transition is never built."""
 
     def fail() -> dict[str, Any]:
+        """Stand in for the transition builder, which must not be called.
+
+        Raises:
+            AssertionError: Always.
+        """
         raise AssertionError
 
     otel.attempt_logger.setLevel(logging.WARNING)
