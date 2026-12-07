@@ -9,7 +9,7 @@ from unittest import mock
 import pytest
 from redis.asyncio.connection import BlockingConnectionPool
 from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import ResponseError
+from redis.exceptions import NoPermissionError, ResponseError
 from redis.sentinel import MasterNotFoundError
 
 from reflex.utils import redis_client
@@ -125,6 +125,10 @@ def test_parse_sentinel_url_tls():
         (
             "redis+sentinel://s1:port/mymaster",
             "REFLEX_REDIS_URL has an invalid Sentinel address 's1:port'.",
+        ),
+        (
+            "redis+sentinel://s1:0/mymaster",
+            "REFLEX_REDIS_URL has a Sentinel address with port 0: 's1:0'.",
         ),
         (
             "redis+sentinel://s1",
@@ -474,7 +478,7 @@ async def test_discover_master_not_found(
     sentinel_class: type[_Sentinel | _SyncSentinel],
     fake_class: type[FakeSentinelClient],
 ):
-    """Without a Sentinel naming a master, the error says which ones failed."""
+    """Without a Sentinel naming a master, the error says which ones failed and why."""
     sentinel = sentinel_class([("s1", 26379)])
     monkeypatch.setattr(
         sentinel,
@@ -483,6 +487,9 @@ async def test_discover_master_not_found(
             fake_class("s1", RedisConnectionError("Connection refused")),
             fake_class("s2", ResponseError("No such master with that name")),
             fake_class("s3", (_sentinel_state(is_odown=True), ("10.0.0.1", "6379"))),
+            fake_class(
+                "s4", NoPermissionError("no permissions to run 'sentinel|master'")
+            ),
         ],
     )
 
@@ -490,7 +497,10 @@ async def test_discover_master_not_found(
         await _discover(sentinel)
 
     assert str(error.value) == (
-        "No master found for 'mymaster' : s1:26379 - ConnectionError: Connection refused"
+        "No master found for 'mymaster' : "
+        "s1:26379 - ConnectionError: Connection refused, "
+        "s2:26379 - ResponseError: No such master with that name, "
+        "s4:26379 - NoPermissionError: no permissions to run 'sentinel|master'"
     )
 
 

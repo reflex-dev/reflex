@@ -432,8 +432,20 @@ class TopologyPubSub:
                     continue
                 moved = wanted and found != wanted
                 wanted = found
-                for address in [address for address in nodes if address not in wanted]:
-                    await nodes.pop(address).stop()
+                if stopped := [address for address in nodes if address not in wanted]:
+                    for address in stopped:
+                        await nodes.pop(address).stop()
+                    # What the stopped nodes sent while the topology was asked
+                    # happened before the subscription lapsed.
+                    changes = []
+                    while not events.empty():
+                        event = events.get_nowait()
+                        if isinstance(event, (_NodeConfirmed, _NodeEnded)):
+                            changes.append(event)
+                        else:
+                            yield event
+                    for event in changes:
+                        events.put_nowait(event)
                 for address in sorted(wanted - nodes.keys()):
                     host, port = address
                     task = asyncio.create_task(

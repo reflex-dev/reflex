@@ -120,6 +120,10 @@ def test_parse_cluster_url_tls():
             "REFLEX_REDIS_URL has an invalid cluster node address 'n1:port'.",
         ),
         (
+            "redis+cluster://n1:0",
+            "REFLEX_REDIS_URL has a cluster node address with port 0: 'n1:0'.",
+        ),
+        (
             "redis+cluster://n1/1",
             "REFLEX_REDIS_URL must not name a database other than 0: a cluster only has database 0.",
         ),

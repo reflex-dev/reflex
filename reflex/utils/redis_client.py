@@ -94,7 +94,10 @@ def _parse_host(
     if not host:
         msg = f"REFLEX_REDIS_URL has a {role} address without a host: {address!r}."
         raise ValueError(msg)
-    return unquote(host), port or default_port
+    if port == 0:
+        msg = f"REFLEX_REDIS_URL has a {role} address with port 0: {address!r}."
+        raise ValueError(msg)
+    return unquote(host), default_port if port is None else port
 
 
 def _split_host_list(rest: str) -> tuple[str, str, str]:
@@ -268,7 +271,7 @@ def _master_address(
 
 
 def _sentinel_error(pool: Any, error: Exception) -> str:
-    """Describe the error of a Sentinel that did not answer.
+    """Describe the error a Sentinel gave instead of the master.
 
     Args:
         pool: The connection pool of the Sentinel's client.
@@ -286,7 +289,7 @@ def _master_not_found(service_name: str, errors: list[str]) -> MasterNotFoundErr
 
     Args:
         service_name: The name of the master set.
-        errors: The errors of the Sentinels that did not answer.
+        errors: The errors the Sentinels gave instead of the master.
 
     Returns:
         The error.
@@ -325,11 +328,8 @@ class _Sentinel(Sentinel):
                     pipeline.sentinel_master(service_name)
                     pipeline.sentinel_get_master_addr_by_name(service_name)
                     state, address = await pipeline.execute()
-            except (RedisConnectionError, RedisTimeoutError) as err:
+            except (RedisConnectionError, RedisTimeoutError, ResponseError) as err:
                 errors.append(_sentinel_error(sentinel.connection_pool, err))
-                continue
-            except ResponseError:
-                # The Sentinel does not monitor the master set.
                 continue
             master = _master_address(state, address, self.min_other_sentinels)
             if master is not None:
@@ -361,10 +361,8 @@ class _SyncSentinel(SyncSentinel):
                     pipeline.sentinel_master(service_name)
                     pipeline.sentinel_get_master_addr_by_name(service_name)
                     state, address = pipeline.execute()
-            except (RedisConnectionError, RedisTimeoutError) as err:
+            except (RedisConnectionError, RedisTimeoutError, ResponseError) as err:
                 errors.append(_sentinel_error(sentinel.connection_pool, err))
-                continue
-            except ResponseError:
                 continue
             master = _master_address(state, address, self.min_other_sentinels)
             if master is not None:

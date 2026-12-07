@@ -76,6 +76,9 @@ SCENARIO_TIMEOUT = 150
 # well before it would look at the lock again on its own (after a second).
 LOCK_WAKE_LIMIT = 0.5
 
+# Written on the master to wait until the replicas have everything before it.
+REPLICATED_KEY = "reflex-test:replicated"
+
 
 class FailoverState(BaseState):
     """A counter that the load increments."""
@@ -254,6 +257,21 @@ class FailoverTimeline:
             if await asyncio.to_thread(_role, self.old_master) != "master":
                 self.demoted = self._now()
             await asyncio.sleep(0.02)
+
+
+def _wait_for_replicas(master: int) -> None:
+    """Wait until both replicas have every write the master took so far.
+
+    Args:
+        master: The master's port.
+    """
+    deadline = time.monotonic() + 10
+    with _client(master) as client:
+        # WAIT counts the replicas that have this client's last write, which
+        # the replication stream carries after every earlier write.
+        client.set(REPLICATED_KEY, 1)
+        while (replicas := client.wait(2, 500)) != 2:
+            assert time.monotonic() < deadline, f"Only {replicas} replicas caught up."
 
 
 def _is_valkey(port: int) -> bool:
@@ -510,62 +528,74 @@ async def _failover_under_load(
     kwargs = prerequisites._redis_client_kwargs()
     if retry_window:
         kwargs["retry"] = RETRY_WINDOW
-    managers = [
-        StateManagerRedis(redis=create_sentinel_client(URL, kwargs, None))
-        for _ in range(3)
-    ]
-    for manager in managers:
-        manager._oplock_enabled = oplock
-        await manager._ensure_lock_task_subscribed()
-    load = Load(
-        managers,
-        [BaseStateToken(ident=str(uuid.uuid4()), cls=FailoverState) for _ in range(4)],
-    )
     restart = None
     try:
-        async with load.running():
-            await asyncio.sleep(2)
-            before = Counter(load.increments)
-            triggered = time.monotonic()
-            _last_failover = triggered
-            timeline = FailoverTimeline(master, triggered)
-            if scenario in ("kill-master", "pause-master"):
-                restart = await _stop_master(master, scenario)
-            else:
-                await _sentinel_failover(
-                    *(["COORDINATED"] if scenario == "coordinated" else [])
+        async with contextlib.AsyncExitStack() as open_managers:
+            managers = []
+            for _ in range(3):
+                manager = StateManagerRedis(
+                    redis=create_sentinel_client(URL, kwargs, None)
                 )
-            await asyncio.wait_for(timeline.observe(), timeout=60)
-            assert timeline.discovered is not None
-            assert timeline.demoted is not None
-            assert timeline.new_master is not None
-            # Carry on until the clients had their chance to reach the new master.
-            while time.monotonic() - triggered < timeline.discovered + 3 or (
-                load.errors and time.monotonic() - load.errors[-1][0] < 2
-            ):
-                assert time.monotonic() - triggered < 60, "The load did not recover."
-                await asyncio.sleep(0.1)
-        errors_after_failover = [name for t, _, name in load.errors if t >= triggered]
-        lock_wake = await _lock_wake_latency(managers[0], managers[1])
-        for manager in managers:
-            await manager.close()
+                open_managers.push_async_callback(manager.close)
+                manager._oplock_enabled = oplock
+                await manager._ensure_lock_task_subscribed()
+                managers.append(manager)
+            load = Load(
+                managers,
+                [
+                    BaseStateToken(ident=str(uuid.uuid4()), cls=FailoverState)
+                    for _ in range(4)
+                ],
+            )
+            async with load.running():
+                await asyncio.sleep(2)
+                before = Counter(load.increments)
+                replicated = time.monotonic()
+                await asyncio.to_thread(_wait_for_replicas, master)
+                triggered = time.monotonic()
+                _last_failover = triggered
+                timeline = FailoverTimeline(master, triggered)
+                if scenario in ("kill-master", "pause-master"):
+                    restart = await _stop_master(master, scenario)
+                else:
+                    await _sentinel_failover(
+                        *(["COORDINATED"] if scenario == "coordinated" else [])
+                    )
+                await asyncio.wait_for(timeline.observe(), timeout=60)
+                assert timeline.discovered is not None
+                assert timeline.demoted is not None
+                assert timeline.new_master is not None
+                # Carry on until the clients had their chance to reach the new master.
+                while time.monotonic() - triggered < timeline.discovered + 3 or (
+                    load.errors and time.monotonic() - load.errors[-1][0] < 2
+                ):
+                    assert time.monotonic() - triggered < 60, (
+                        "The load did not recover."
+                    )
+                    await asyncio.sleep(0.1)
+            errors_after_failover = [
+                name for t, _, name in load.errors if t >= triggered
+            ]
+            lock_wake = await _lock_wake_latency(managers[0], managers[1])
 
         verifier = StateManagerRedis(
             redis=create_sentinel_client(
                 URL, prerequisites._redis_client_kwargs(), None
             )
         )
-        counts = {}
-        for token in load.tokens:
-            state = await verifier.get_state(token)
-            assert isinstance(state, FailoverState)
-            counts[token.ident] = state.count
+        try:
+            counts = {}
+            for token in load.tokens:
+                state = await verifier.get_state(token)
+                assert isinstance(state, FailoverState)
+                counts[token.ident] = state.count
+        finally:
+            await verifier.close()
         with _client(timeline.new_master) as client:
             config = client.config_get("notify-keyspace-events")
         assert isinstance(config, dict)
         keyspace_events = config["notify-keyspace-events"]
         assert isinstance(keyspace_events, str)
-        await verifier.close()
     finally:
         if restart is not None:
             await restart()
@@ -589,7 +619,7 @@ async def _failover_under_load(
         "lock_wake_s": round(lock_wake, 3),
     })
 
-    # Nothing acknowledged before the failover is lost, and nothing is counted
+    # Nothing the replicas had before the failover is lost, and nothing is counted
     # twice: a handler that failed may still have saved its state, but only once.
     failures = Counter(ident for _, ident, _ in load.errors)
     for token in load.tokens:
@@ -599,10 +629,10 @@ async def _failover_under_load(
             <= load.increments[token.ident] + failures[token.ident]
         )
     assert load.successes[-1][0] > triggered + timeline.discovered
-    # Lost are at most the writes not yet replicated when the master failed and
-    # those that went to an old master still running until the clients moved.
+    # Lost are at most the writes after the replicas caught up and those that
+    # went to an old master still running until the clients moved.
     assert lost <= load.completed_between(
-        triggered - 1, triggered + timeline.discovered + MASTER_CHECK_INTERVAL + 1
+        replicated, triggered + timeline.discovered + MASTER_CHECK_INTERVAL + 1
     )
     # The subscriptions followed the master: releases still wake the waiters,
     # and the new master was configured for the notifications.
