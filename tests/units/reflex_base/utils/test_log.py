@@ -300,16 +300,11 @@ def test_json_handler_writes_extras_of_reflex_loggers_only(
     log.JsonHandler().emit(record)
     out, _ = capsys.readouterr()
     line = json.loads(out)
-    assert list(line)[:6] == [
-        "timestamp",
-        "level",
-        "logger",
-        "message",
-        "location",
-        "pid",
-    ]
+    standard = ["timestamp", "level", "logger", "message", "location", "pid"]
+    assert list(line) == [*standard, "order.id"] if kept else standard
     assert (line["logger"], line["message"]) == (name, "hello")
-    assert ("order.id" in line) is kept
+    if kept:
+        assert line["order.id"] == 7
 
 
 def test_json_mode_adds_trace_ids(monkeypatch, capsys, otel_sdk):
