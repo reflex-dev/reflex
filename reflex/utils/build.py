@@ -76,6 +76,24 @@ def _is_excluded_archive_path(
     return (stat.st_dev, stat.st_ino) in excluded_file_ids
 
 
+def _has_symlink_in_relative_path(path: Path, root: Path) -> bool:
+    """Return whether ``path`` or any intermediate component under ``root`` is a symlink.
+
+    Args:
+        path: Matched path under ``root``.
+        root: Archive root directory.
+
+    Returns:
+        Whether any path segment below ``root`` is a symlink.
+    """
+    current = root
+    for part in path.relative_to(root).parts:
+        current = current / part
+        if current.is_symlink():
+            return True
+    return False
+
+
 def _zip(
     *,
     component_name: constants.ComponentName,
@@ -152,7 +170,7 @@ def _zip(
             files_to_zip += [
                 file
                 for file in root_directory.glob(glob)
-                if not file.is_symlink()
+                if not _has_symlink_in_relative_path(file, root_directory)
                 and not _is_excluded_archive_path(file, excluded_file_ids)
             ]
     # Create a progress bar for zipping the component.

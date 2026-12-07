@@ -511,3 +511,30 @@ def test_zip_skips_file_dir_broken_and_glob_symlinks(tmp_path: Path):
         ]
         assert archive.read("app.py") == b"print('ok')\n"
         assert archive.read(".web/backend/real.txt") == b"real"
+
+
+@pytest.mark.skipif(constants.IS_WINDOWS, reason="Requires symlinks")
+def test_zip_skips_glob_matches_under_symlinked_parent_dir(tmp_path: Path):
+    """Globbed files reached through a symlinked parent directory must be skipped."""
+    outside_dir = tmp_path / "outside"
+    outside_dir.mkdir()
+    (outside_dir / "secret.txt").write_text("secret")
+
+    root = tmp_path / "app"
+    root.mkdir()
+    (root / "app.py").write_text("print('ok')\n")
+    web_dir = root / ".web"
+    web_dir.mkdir()
+    (web_dir / "backend").symlink_to(outside_dir, target_is_directory=True)
+
+    target = tmp_path / "backend.zip"
+    build._zip(
+        component_name=constants.ComponentName.BACKEND,
+        target=target,
+        root_directory=root,
+        exclude_venv_directories=True,
+        globs_to_include=[".web/backend/*"],
+    )
+
+    with zipfile.ZipFile(target) as archive:
+        assert archive.namelist() == ["app.py"]
