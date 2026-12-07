@@ -142,6 +142,22 @@ def test_statements():
     assert str(js.function(lambda x: js.do(x.focus()))) == "(x) => { x.focus(); }"
 
 
+def test_a_name_javascript_reserves_is_bound_with_a_dollar():
+    """A parameter or a constant named as a word JavaScript reserves still parses.
+
+    ``$`` is in no Python name, so the name it ends is no other parameter's.
+    """
+
+    def handler(new, this, value):
+        default = js.const("default", new.value)
+        return js.function(lambda new: [new, this, value, default])
+
+    assert str(js.function(handler)) == (
+        "(new$, this$, value) => { const default$ = new$.value; "
+        "return (new$) => ([new$, this$, value, default$]); }"
+    )
+
+
 def test_statement_errors():
     """A statement outside a function being written, or a name declared twice, is an error."""
     with pytest.raises(js.JSError) as error:

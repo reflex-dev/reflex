@@ -32,9 +32,75 @@ from reflex_base.utils.imports import ImportVar
 from reflex_base.vars.base import Var, VarData
 from reflex_base.vars.function import FunctionStringVar, FunctionVar
 
+# The words a module's code cannot bind a name to: its reserved words, and
+# the two names strict mode keeps.
+_RESERVED = frozenset({
+    "arguments",
+    "await",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "debugger",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "enum",
+    "eval",
+    "export",
+    "extends",
+    "false",
+    "finally",
+    "for",
+    "function",
+    "if",
+    "implements",
+    "import",
+    "in",
+    "instanceof",
+    "interface",
+    "let",
+    "new",
+    "null",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "return",
+    "static",
+    "super",
+    "switch",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "typeof",
+    "var",
+    "void",
+    "while",
+    "with",
+    "yield",
+})
+
 
 class JSError(TypeError):
     """A value or a function that cannot be written as JavaScript."""
+
+
+def _binding(name: str) -> str:
+    """Get the JavaScript name a parameter or a constant is bound to.
+
+    Args:
+        name: Its name in Python.
+
+    Returns:
+        The name, ending in ``$`` for a word JavaScript reserves. No Python
+        name has a ``$``, so it is no other parameter's.
+    """
+    return f"{name}$" if name in _RESERVED else name
 
 
 @dataclasses.dataclass(eq=False, frozen=True)
@@ -534,7 +600,7 @@ def function(fn: Callable[..., Any]) -> FunctionVar:
                 "in order."
             )
             raise JSError(msg)
-    names = [parameter.name for parameter in parameters]
+    names = [_binding(parameter.name) for parameter in parameters]
     head = f"({', '.join(names)}) =>"
     with _body() as body:
         returned = fn(*(Expr(_js_expr=name) for name in names))
@@ -595,8 +661,9 @@ def const(name: str, value: Any) -> Expr:
         raise JSError(msg)
     body.names.add(name)
     value = to_expr(value)
-    body.add(f"const {name} = {value!s};", value)
-    return Expr(_js_expr=name)
+    binding = _binding(name)
+    body.add(f"const {binding} = {value!s};", value)
+    return Expr(_js_expr=binding)
 
 
 def do(*expressions: Any) -> None:
