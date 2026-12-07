@@ -871,14 +871,14 @@ def record_landed(
             attributes[ATTR_ERROR_TYPE] = error_type
         if transition is not None:
             attributes |= transition()
-    except Exception:
-        _could_not_record(attempt)
+    except Exception as err:
+        _could_not_record(attempt, err)
         return
     if enabled:
         try:
             trace.get_current_span().set_attributes(attributes)
-        except Exception:
-            _could_not_record(attempt)
+        except Exception as err:
+            _could_not_record(attempt, err)
     if logged:
         try:
             attempt_logger.info(
@@ -889,22 +889,24 @@ def record_landed(
                 outcome,
                 extra={**attributes, EVENT_NAME_KEY: ATTEMPT_EVENT_NAME},
             )
-        except Exception:
-            _could_not_record(attempt)
+        except Exception as err:
+            _could_not_record(attempt, err)
 
 
-def _could_not_record(attempt: Attempt) -> None:
-    """Log, from inside an ``except`` block, that an attempt was not fully recorded.
+def _could_not_record(attempt: Attempt, err: Exception) -> None:
+    """Log that an attempt was not fully recorded.
 
     Args:
         attempt: The attempt.
+        err: What went wrong.
     """
     with suppress(Exception):
-        logger.exception(
+        logger.error(
             "reflex_workflow could not record attempt %d of %s.%s",
             attempt.number,
             attempt.table,
             attempt.step,
+            exc_info=err,
         )
 
 
