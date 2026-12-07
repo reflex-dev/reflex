@@ -287,6 +287,7 @@ class ReviewSteps(Workflow):
         pause_s: float = 0,
         expire_pause_s: float = 0,
         arm: bool = True,
+        hold: bool = False,
     ):
         """Arm a wait for a decision.
 
@@ -295,11 +296,15 @@ class ReviewSteps(Workflow):
             pause_s: Seconds to stall before arming the wait.
             expire_pause_s: Seconds the expiry itself takes.
             arm: Whether to wait at all, rather than stopping.
+            hold: Whether to stay in the step until the test opens ``HOLDING``.
 
         Returns:
             The wait for a decision, or None when the run just stops.
         """
         await asyncio.sleep(pause_s)
+        if hold:
+            EVENTS.append(f"holding:{self.key}")
+            await HOLDING.wait()
         if not arm:
             self.status = "withdrawn"
             return None
@@ -1076,6 +1081,9 @@ class Joined(Base, Workflow):
 
 # Held shut while a test needs its step to still be running at shutdown.
 LINGERING = asyncio.Event()
+
+# Held shut while a test acts on a run whose submit step is still running.
+HOLDING = asyncio.Event()
 
 
 class Lingering(Base, Workflow):
@@ -3152,19 +3160,23 @@ async def test_an_event_held_while_a_step_ran_is_dropped_when_nothing_can_take_i
     session_factory,
 ):
     ending, elsewhere = uuid.uuid4().hex, uuid.uuid4().hex
-    await RaceReview(key=ending).start(RaceReview.submit(pause_s=0.5, arm=False))
-    await RaceReview(key=elsewhere).start(RaceReview.submit(pause_s=0.5))
+    await RaceReview(key=ending).start(RaceReview.submit(arm=False, hold=True))
+    await RaceReview(key=elsewhere).start(RaceReview.submit(hold=True))
 
     for key, event in (
         (ending, RaceReview.decide("approve")),
         (elsewhere, RaceReview.expire()),
     ):
+        HOLDING.clear()
         running = asyncio.create_task(
             step_row(RaceReview, await pk_of(RaceReview, key))
         )
-        await asyncio.sleep(0.2)
-        # Lands while the step runs, after it read the row.
-        assert await RaceReview.by(RaceReview.key == key).deliver(event) == 1
+        try:
+            await wait_until(lambda key=key: f"holding:{key}" in EVENTS)
+            # Lands while the step runs, after it read the row.
+            assert await RaceReview.by(RaceReview.key == key).deliver(event) == 1
+        finally:
+            HOLDING.set()
         assert await running == "ok"
         row = await RaceReview.by(RaceReview.key == key).get()
         assert row is not None
