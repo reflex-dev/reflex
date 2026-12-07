@@ -203,6 +203,8 @@ async def start(
     with otel.operation("start", type(row).__tablename__, first.step.name) as op:
         started = await _start(row, first, key=key)
         op.record("started" if started else "exists", otel.ATTR_STARTED, started)
+        if started:
+            op.identify(row=row)
     return started
 
 
@@ -373,6 +375,7 @@ class RunHandle(Generic[W]):
         ) as op:
             accepted = await self._deliver(call, key=key, restart=restart)
             op.record("accepted" if accepted else "refused", otel.ATTR_ROWS, accepted)
+            op.identify(event_key=key)
         return accepted
 
     async def _deliver(self, call: Call[W], *, key: str | None, restart: bool) -> int:
@@ -415,6 +418,10 @@ class RunHandle(Generic[W]):
         # held for a wait the run never arms is discarded, and remembering its
         # key here would refuse the resend that is the caller's only way back.
         buffering = {"step": call.step.name, "args": call.encode()}
+        # Applied straight to a run, the event's key travels with the step for
+        # its span when this process records identifiers. A held one is named
+        # by the claim that takes it, whatever this process records.
+        delivered = otel.stamp_event(call.encode(), key)
         if key is not None:
             buffering["key"] = key
         # Buffering must not bump the version: the step that is about to arm the
@@ -465,7 +472,7 @@ class RunHandle(Generic[W]):
             )
             .values(
                 next_step=call.step.name,
-                next_args=call.encode(),
+                next_args=delivered,
                 wake_at=func.now(),
                 waiting_for=None,
                 pending_event=None,
@@ -497,7 +504,7 @@ class RunHandle(Generic[W]):
                     )
                     .values(
                         next_step=call.step.name,
-                        next_args=call.encode(),
+                        next_args=delivered,
                         wake_at=func.now(),
                         pending_event=None,
                         children_left=None,
