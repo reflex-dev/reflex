@@ -849,3 +849,87 @@ def test_a_cryptography_without_mldsa_says_what_to_install(monkeypatch):
     assert triggers.verify(
         WIRE_BODY, WIRE_HEADERS, public_keys=PUBLIC_KEY, now=NOW
     ) == ("dlv_7b1f0c1e", NOW)
+
+
+def test_an_app_holding_old_and_new_mldsa_keys_accepts_either_signature():
+    held = [
+        PUBLIC_KEY,
+        _mldsa_public_key(OTHER_MLDSA_SIGNING_KEY),
+        _mldsa_public_key(),
+    ]
+    for mldsa_signing_key in (OTHER_MLDSA_SIGNING_KEY, MLDSA_SIGNING_KEY):
+        headers = triggers.sign(
+            WIRE_BODY,
+            [SIGNING_KEY, mldsa_signing_key],
+            msg_id="dlv_1",
+            timestamp=NOW,
+        )
+        assert _versions(headers) == ["v1a", "v1m65"]
+        assert triggers.verify(WIRE_BODY, headers, public_keys=held, now=NOW) == (
+            "dlv_1",
+            NOW,
+        )
+
+
+def test_with_only_the_mldsa_variable_set_an_mldsa_signature_is_required(
+    monkeypatch,
+):
+    monkeypatch.delenv(triggers.PUBLIC_KEY_ENV, raising=False)
+    monkeypatch.setenv(triggers.MLDSA_PUBLIC_KEY_ENV, _mldsa_public_key())
+    assert (
+        _refusal(WIRE_BODY, WIRE_HEADERS)
+        == "InvalidSignature: no ML-DSA-65 signature matches"
+    )
+    headers = triggers.sign(WIRE_BODY, MLDSA_SIGNING_KEY, msg_id="dlv_1", timestamp=NOW)
+    assert triggers.verify(WIRE_BODY, headers, now=NOW) == ("dlv_1", NOW)
+
+
+def test_an_ed25519_key_in_the_mldsa_variable_is_refused(monkeypatch):
+    other_ed25519 = triggers.public_key(OLD_SIGNING_KEY)
+    monkeypatch.setenv(triggers.PUBLIC_KEY_ENV, PUBLIC_KEY)
+    monkeypatch.setenv(triggers.MLDSA_PUBLIC_KEY_ENV, other_ed25519)
+    # Read by its prefix, it would turn the ML-DSA-65 requirement into a
+    # second Ed25519 one, and a v1a-only delivery would be accepted.
+    assert _refusal(WIRE_BODY, WIRE_HEADERS) == (
+        "InvalidSignature: REFLEX_TRIGGER_MLDSA_PUBLIC_KEY holds a key that is"
+        " not a whpk_mldsa65_ key"
+    )
+
+
+def test_an_mldsa_key_in_the_ed25519_variable_is_refused(monkeypatch):
+    monkeypatch.setenv(triggers.PUBLIC_KEY_ENV, f"{PUBLIC_KEY} {_mldsa_public_key()}")
+    monkeypatch.delenv(triggers.MLDSA_PUBLIC_KEY_ENV, raising=False)
+    assert _refusal(WIRE_BODY, WIRE_HEADERS) == (
+        "InvalidSignature: REFLEX_TRIGGER_PUBLIC_KEY holds a whpk_mldsa65_ key,"
+        " which belongs in REFLEX_TRIGGER_MLDSA_PUBLIC_KEY"
+    )
+
+
+def test_a_cryptography_without_an_mldsa_backend_says_what_to_install(monkeypatch):
+    from cryptography.exceptions import UnsupportedAlgorithm
+
+    class _NoBackend:
+        @classmethod
+        def from_seed_bytes(cls, data: bytes):
+            raise UnsupportedAlgorithm("ML-DSA-65 is not supported by this backend.")
+
+        from_public_bytes = from_seed_bytes
+
+    monkeypatch.setattr(
+        triggers, "_mldsa", lambda: triggers._MLDSA(_NoBackend, _NoBackend)
+    )
+    needs = (
+        "ML-DSA-65 trigger signatures need cryptography 48 or later: install"
+        " reflex-build-sdk[triggers]"
+    )
+    with pytest.raises(ImportError) as raised:
+        triggers.sign(WIRE_BODY, MLDSA_SIGNING_KEY, msg_id="x")
+    assert str(raised.value) == needs
+    with pytest.raises(ImportError) as raised:
+        triggers.verify(
+            WIRE_BODY,
+            WIRE_HEADERS,
+            public_keys=[PUBLIC_KEY, MLDSA_PUBLIC_KEY],
+            now=NOW,
+        )
+    assert str(raised.value) == needs

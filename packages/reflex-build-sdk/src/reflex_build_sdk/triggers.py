@@ -6,9 +6,9 @@ signed in the Standard Webhooks format, and reads one result per event from the
 reply. It signs with an Ed25519 key of the app's own (``v1a``) and ships the app
 only the public half, in ``REFLEX_TRIGGER_PUBLIC_KEY``, so nothing the app holds
 can sign a delivery. It also signs with an ML-DSA-65 key (FIPS 204, ``v1m65``),
-which a quantum computer cannot forge, and ships that public half in
-``REFLEX_TRIGGER_MLDSA_PUBLIC_KEY``; once that is set, a delivery must carry
-both signatures::
+designed to resist quantum attacks, and ships that public half in
+``REFLEX_TRIGGER_MLDSA_PUBLIC_KEY``. Each kind of key the app holds must match:
+with both variables set, a delivery must carry both signatures::
 
     entry_points = triggers.EntryPoints()
 
@@ -562,12 +562,28 @@ def _verifier(value: str) -> _Verifier:
 def _environment_keys() -> list[str]:
     """The public keys the platform shipped the app, Ed25519 and ML-DSA-65.
 
+    Each variable holds keys of its own kind only. The kind of a key is read
+    from its prefix, so an Ed25519 key in the ML-DSA-65 variable would
+    silently drop the ML-DSA-65 requirement the variable exists to impose.
+
     Returns:
         The keys from both environment variables.
+
+    Raises:
+        ValueError: If a variable holds a key of the other kind.
     """
-    return _keys(os.environ.get(PUBLIC_KEY_ENV, "")) + _keys(
-        os.environ.get(MLDSA_PUBLIC_KEY_ENV, "")
-    )
+    ed25519 = _keys(os.environ.get(PUBLIC_KEY_ENV, ""))
+    mldsa = _keys(os.environ.get(MLDSA_PUBLIC_KEY_ENV, ""))
+    if any(key.startswith(_MLDSA_PUBLIC_KEY_PREFIX) for key in ed25519):
+        msg = (
+            f"{PUBLIC_KEY_ENV} holds a {_MLDSA_PUBLIC_KEY_PREFIX} key, which belongs"
+            f" in {MLDSA_PUBLIC_KEY_ENV}"
+        )
+        raise ValueError(msg)
+    if any(not key.startswith(_MLDSA_PUBLIC_KEY_PREFIX) for key in mldsa):
+        msg = f"{MLDSA_PUBLIC_KEY_ENV} holds a key that is not a {_MLDSA_PUBLIC_KEY_PREFIX} key"
+        raise ValueError(msg)
+    return ed25519 + mldsa
 
 
 def verify(
@@ -609,11 +625,11 @@ def verify(
             key given matches no signature.
         ImportError: If cryptography is not installed, or too old for ML-DSA-65.
     """
-    values = _environment_keys() if public_keys is None else _keys(public_keys)
-    if not values:
-        msg = f"no trigger key: {PUBLIC_KEY_ENV} is not set"
-        raise InvalidSignature(msg)
     try:
+        values = _environment_keys() if public_keys is None else _keys(public_keys)
+        if not values:
+            msg = f"no trigger key: {PUBLIC_KEY_ENV} is not set"
+            raise InvalidSignature(msg)
         verifiers = [_verifier(value) for value in values]
     except ValueError as error:
         raise InvalidSignature(str(error)) from None
