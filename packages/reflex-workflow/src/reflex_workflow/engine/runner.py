@@ -139,7 +139,9 @@ class Runner:
         for taken in claimed:
             held = Lease(taken.until)
             task = asyncio.create_task(
-                execute(self.runtime, cls, taken.pk, taken.version, held)
+                execute(
+                    self.runtime, cls, taken.pk, taken.version, held, late=taken.late
+                )
             )
             self.inflight.add(task)
             self.holding[task] = (cls, taken.pk, held)

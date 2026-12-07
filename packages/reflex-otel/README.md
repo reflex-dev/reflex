@@ -65,10 +65,31 @@ Traces:
   `.lane`, `.outcome` (`ok`, `retry`, `failed`, `fenced`) and, on a failed
   attempt, `error.type` and the exception. A step runs on whichever worker
   claims it, possibly long after it was scheduled, so its span is a trace root
-  that *links* to the span that scheduled it — the event handler or request
-  that called `start`, `run` or `deliver`, or the step that returned it — and
-  a retry links to the attempt that failed. The `traceparent` travels in the
-  row's `next_args` and is stripped before the step sees its arguments.
+  that *links* to the span that scheduled it — the `start`, `run` or
+  `deliver` call, or the step that returned it — and a retry links to the
+  attempt that failed. The `traceparent` travels in the row's `next_args` and
+  is stripped before the step sees its arguments.
+- With `reflex-workflow` installed, one span per `start`, `run`, `deliver` and
+  `cancel` call, inside the caller's span, named `<operation> <table>` after
+  the OpenTelemetry messaging conventions (`PRODUCER` for the three that
+  schedule a step, `CLIENT` for `cancel`), and a `reflex.workflow.operations`
+  counter of those calls by operation, table, step and result (`error`, with
+  `error.type`, for a call that raised). The counter records through the
+  `meter_provider` passed to `instrument()`. See the reflex-workflow README for
+  the attributes.
+- With `reflex-workflow` installed, the `reflex.workflow.claim.delay` histogram
+  (seconds, by `reflex.workflow.table`, also set on the attempt's span): how
+  long a claimed row had been due, counted from its `wake_at`. A row claimed
+  for an event it held reads zero. A lease given back at shutdown or left to
+  expire by a dead worker does not move `wake_at`, so the claim after it reads
+  the time since the row first came due, the earlier attempt's run included.
+  And the `reflex.workflow.claims` counter, by table and
+  `reflex.workflow.result`: `executed` when the claim was still valid and its
+  step started (counted before the step runs, so an attempt fenced at commit
+  is `executed` too), `stale` when `run`, `deliver` or `cancel` moved the row on
+  after the claim, `missing` when the row was deleted. Workers competing for
+  rows do not produce `stale`, since a claim skips rows another holds; that
+  contention shows only in the delay.
 
 What leaves the process: event and handler names, a pseudonymous
 `session.id` (a truncated SHA-256 of the client token, never the token
@@ -76,7 +97,9 @@ itself), exception types, messages and stack traces of failed handlers and step 
 the ASGI middleware's request attributes with the `token` query parameter of
 the websocket URL redacted, and workflow table, step and lane names. Event
 payloads, state, step arguments and row columns are never recorded as such,
-though an exception message that quotes them leaves with the exception.
+though an exception message that quotes them leaves with the exception. The one
+opt-in exception is `workflow_identifiers`, which records a workflow run's
+primary key, its parent's, and the key of the event it runs.
 
 Metrics:
 
@@ -132,7 +155,10 @@ app origin.
 `OTEL_PYTHON_REFLEX_EXCLUDED_URLS`, else `OTEL_PYTHON_EXCLUDED_URLS`, else
 `/ping` plus the compiled frontend's `/assets/` when the backend serves it,
 as `reflex run --env prod` does on one port; pass `""`, or set the variable
-to an empty string, to exclude nothing) and the ASGI hooks
+to an empty string, to exclude nothing), `workflow_identifiers` (record each
+reflex-workflow attempt's run, parent and event keys on its span; defaults to
+`OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS`, true when it is `true`; with neither set,
+reflex-workflow keeps its own setting, off unless turned on) and the ASGI hooks
 `server_request_hook`, `client_request_hook`, `client_response_hook`.
 Call `instrument()` before the app is served: `uninstrument()` turns the
 framework trace points off again, but an ASGI middleware that was already
