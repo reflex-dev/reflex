@@ -19,6 +19,8 @@ from reflex_base import otel
 from reflex_base.environment import environment
 from reflex_otel import ReflexInstrumentor
 
+from tests.units.conftest import metric_points
+
 
 @pytest.fixture
 def instrumentor() -> Generator[ReflexInstrumentor, None, None]:
@@ -415,6 +417,26 @@ def test_instrument_toggles_the_workflow_trace_points(instrumentor: ReflexInstru
     assert workflow_otel._meter_provider is meter_provider
     instrumentor.uninstrument()
     assert workflow_otel.enabled is False
+
+
+def test_instrument_records_workflow_metrics_through_its_meter_provider(
+    instrumentor: ReflexInstrumentor,
+):
+    """The workflow engine's metrics go to the meter provider given, not the global one."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    reader = InMemoryMetricReader()
+    instrumentor.instrument(
+        tracer_provider=TracerProvider(),
+        meter_provider=MeterProvider(metric_readers=[reader]),
+    )
+    workflow_otel.record_claim("expense", "executed")
+    instrumentor.uninstrument()
+    [point] = metric_points(reader, workflow_otel.METRIC_CLAIMS)
+    assert point.attributes == {
+        workflow_otel.ATTR_TABLE: "expense",
+        workflow_otel.ATTR_RESULT: "executed",
+    }
+    assert point.value == 1
 
 
 @pytest.mark.parametrize(

@@ -1,7 +1,8 @@
-"""OpenTelemetry trace points for the workflow engine.
+"""OpenTelemetry trace points and metrics for the workflow engine.
 
-The engine calls into this module where a step is scheduled and where one runs,
-and where application code starts, runs, delivers to or cancels runs.
+The engine calls into this module where a step is scheduled, where one is
+claimed and where one runs, and where application code starts, runs, delivers
+to or cancels runs.
 Every entry point checks the module-level ``enabled`` flag first, so with no
 instrumentation installed the cost is one attribute read and nothing from
 ``opentelemetry`` is imported. ``reflex-otel`` flips the flag through
@@ -63,8 +64,43 @@ ATTR_RESULT = "reflex.workflow.result"
 ATTR_STARTED = "reflex.workflow.started"
 ATTR_ROWS = "reflex.workflow.rows"
 ATTR_RESTART = "reflex.workflow.restart"
+ATTR_CLAIM_DELAY = "reflex.workflow.claim.delay"
+ATTR_RECLAIMED = "reflex.workflow.reclaimed"
 
 OPERATIONS_METRIC = "reflex.workflow.operations"
+METRIC_CLAIM_DELAY = "reflex.workflow.claim.delay"
+METRIC_CLAIMS = "reflex.workflow.claims"
+
+# What became of a claimed row, as the claims counter records it.
+CLAIM_EXECUTED = "executed"
+CLAIM_STALE = "stale"
+CLAIM_MISSING = "missing"
+
+# Seconds: the semconv HTTP duration buckets, extended to an hour since a row
+# can sit due that long behind a busy lane or a stopped fleet.
+_CLAIM_DELAY_BUCKETS = (
+    0.005,
+    0.01,
+    0.025,
+    0.05,
+    0.075,
+    0.1,
+    0.25,
+    0.5,
+    0.75,
+    1,
+    2.5,
+    5,
+    7.5,
+    10,
+    30,
+    60,
+    120,
+    300,
+    600,
+    1800,
+    3600,
+)
 
 # The messaging.system the producer spans name.
 MESSAGING_SYSTEM = "reflex_workflow"
@@ -148,6 +184,8 @@ _identifiers: bool = False
 _tracer: trace.Tracer
 _propagator: TextMapPropagator
 _operations: metrics.Counter
+_claim_delay: metrics.Histogram
+_claims: metrics.Counter
 _tracer_provider: trace.TracerProvider | None = None
 _meter_provider: metrics.MeterProvider | None = None
 
@@ -158,11 +196,22 @@ def _create_instruments(meter: metrics.Meter) -> None:
     Args:
         meter: The ``reflex_workflow`` meter.
     """
-    global _operations
+    global _operations, _claim_delay, _claims
     _operations = meter.create_counter(
         OPERATIONS_METRIC,
         unit="{operation}",  # noqa: RUF027
         description="Runs started, run, delivered to or cancelled from application code.",
+    )
+    _claim_delay = meter.create_histogram(
+        METRIC_CLAIM_DELAY,
+        unit="s",
+        description="How long a claimed step was due before a worker took it.",
+        explicit_bucket_boundaries_advisory=_CLAIM_DELAY_BUCKETS,
+    )
+    _claims = meter.create_counter(
+        METRIC_CLAIMS,
+        unit="{claim}",
+        description="Claimed steps, by whether they started, the row had moved on, or the row was gone.",
     )
 
 
@@ -279,6 +328,8 @@ def step_span(
     pk: Sequence[Any] = (),
     parent: Mapping[str, Any] | None = None,
     event_key: str | None = None,
+    claim_delay: datetime.timedelta | None = None,
+    reclaimed: bool = False,
 ) -> AbstractContextManager[trace.Span | None]:
     """Open the span for one attempt of a step.
 
@@ -298,6 +349,10 @@ def step_span(
             it; recorded only with identifiers on.
         event_key: The key of the event this attempt runs, if it has one;
             recorded only with identifiers on.
+        claim_delay: How long the row was due before it was claimed, when the
+            claim said.
+        reclaimed: Whether the claim took the row over from a lease whose step
+            did not finish under it.
 
     Returns:
         A context manager yielding the span (or None when tracing is off).
@@ -313,6 +368,10 @@ def step_span(
         attributes[ATTR_LANE] = lane
     if _identifiers:
         _add_identifiers(attributes, pk, parent, event_key)
+    if claim_delay is not None:
+        attributes[ATTR_CLAIM_DELAY] = claim_delay.total_seconds()
+    if reclaimed:
+        attributes[ATTR_RECLAIMED] = True
     links = []
     if isinstance(traceparent, str):
         producer = trace.get_current_span(
@@ -327,6 +386,41 @@ def step_span(
         attributes=attributes,
         links=links,
     )
+
+
+def record_claim_delay(table: str, delay: datetime.timedelta | None) -> None:
+    """Record how long a row was due before a worker claimed it.
+
+    The delay is how long the row was due with no worker holding it: from the
+    later of its ``wake_at`` and the end of the lease the claim replaced, so a
+    row claimed again after a dead worker's lease reads the time since that
+    lease ran out, not the earlier attempt's run. A row claimed to run an event
+    it held is made due by the claim, so its delay is zero however long the
+    event waited.
+
+    Args:
+        table: The workflow's table name.
+        delay: The claim's delay as :class:`~reflex_workflow.engine.claim.Claimed`
+            reads it, or None when the row had no ``wake_at``.
+    """
+    if not enabled or delay is None:
+        return
+    _claim_delay.record(delay.total_seconds(), {ATTR_TABLE: table})
+
+
+def record_claim(table: str, result: str) -> None:
+    """Count a claimed row by what became of it.
+
+    Args:
+        table: The workflow's table name.
+        result: executed when the claim was still valid and its step
+            started, recorded before the step runs, so an attempt whose commit
+            is fenced later counts here too; stale when the row had moved on
+            since the claim, so nothing ran; missing when it was gone.
+    """
+    if not enabled:
+        return
+    _claims.add(1, {ATTR_TABLE: table, ATTR_RESULT: result})
 
 
 def _run_id(pk: Sequence[Any]) -> str:
@@ -710,6 +804,7 @@ def record_transition(
 __all__ = [
     "ATTR_ATTEMPT",
     "ATTR_CHILDREN",
+    "ATTR_CLAIM_DELAY",
     "ATTR_ERROR_TYPE",
     "ATTR_EVENT_KEY",
     "ATTR_LANE",
@@ -724,6 +819,7 @@ __all__ = [
     "ATTR_OUTCOME",
     "ATTR_PARENT_RUN",
     "ATTR_PARENT_TABLE",
+    "ATTR_RECLAIMED",
     "ATTR_RESTART",
     "ATTR_RESULT",
     "ATTR_ROWS",
@@ -734,9 +830,14 @@ __all__ = [
     "ATTR_STEP",
     "ATTR_TABLE",
     "ATTR_WAIT_STEP",
+    "CLAIM_EXECUTED",
+    "CLAIM_MISSING",
+    "CLAIM_STALE",
     "EVENT_KEY",
     "INSTRUMENTATION_NAME",
     "MESSAGING_SYSTEM",
+    "METRIC_CLAIMS",
+    "METRIC_CLAIM_DELAY",
     "OPERATIONS_METRIC",
     "RESULT_ERROR",
     "TRACE_KEY",
@@ -744,6 +845,8 @@ __all__ = [
     "enable",
     "enabled",
     "operation",
+    "record_claim",
+    "record_claim_delay",
     "record_failure",
     "record_outcome",
     "record_transition",
