@@ -429,6 +429,19 @@ def test_sub_second_claim_delays_land_in_distinct_buckets(
     assert sum(point.bucket_counts) == 3
 
 
+def test_step_span_marks_an_attempt_that_took_over_an_expired_lease(
+    exporter: InMemorySpanExporter,
+):
+    with otel.step_span("expense", "submit", 1, None, None, reclaimed=True):
+        pass
+    with otel.step_span("expense", "submit", 1, None, None):
+        pass
+    reclaimed, fresh = exporter.get_finished_spans()
+    assert reclaimed.attributes is not None
+    assert reclaimed.attributes[otel.ATTR_RECLAIMED] is True
+    assert otel.ATTR_RECLAIMED not in (fresh.attributes or {})
+
+
 @pytest.mark.parametrize(
     ("outcome", "scheduled", "values", "started", "holding", "expected"),
     [
