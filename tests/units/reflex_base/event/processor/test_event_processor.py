@@ -524,7 +524,7 @@ def _record_root_deltas(ep: EventProcessor) -> list[tuple[str, Mapping[str, Any]
 
     ep.configure()
     assert ep._root_context is not None
-    ep._root_context = dataclasses.replace(ep._root_context, emit_delta_impl=_emit)
+    ep._set_root_context(dataclasses.replace(ep._root_context, emit_delta_impl=_emit))
     return emitted
 
 
@@ -564,17 +564,14 @@ async def test_start_twice(processor: EventProcessor):
         await processor.stop()
 
 
-async def test_start_attaches_the_root_context_as_system(
-    processor: EventProcessor, mocker: MockerFixture
-):
-    """start() attaches a copy of the root context that runs as SessionToken.SYSTEM.
+async def test_start_attaches_the_root_context_as_system(processor: EventProcessor):
+    """start() attaches the copy of the root context that runs as SessionToken.SYSTEM.
 
-    configure() builds the copy, so starting builds no context, and a root
-    context replaced after configure() gets a copy of its own.
+    configure() builds the copy, so every start attaches the same one, and a
+    root context set after configure() gets a copy of its own.
 
     Args:
         processor: The event processor fixture.
-        mocker: Mock fixture.
     """
 
     def fields_of(ctx: EventContext) -> dict[str, Any]:
@@ -590,22 +587,22 @@ async def test_start_attaches_the_root_context_as_system(
 
     processor.configure()
     root = processor._root_context
+    system_root = processor._system_root_context
     assert root is not None
+    assert system_root is not None
     assert root.session_token is None
-    replace = mocker.spy(dataclasses, "replace")
-    started = []
-    for _ in range(2):
-        async with processor:
-            started.append(EventContext.get())
-    replace.assert_not_called()
-    assert started[0] is started[1]
-    assert fields_of(started[0]) == {
+    assert fields_of(system_root) == {
         **fields_of(root),
         "session_token": SessionToken.SYSTEM,
     }
+    for _ in range(2):
+        async with processor:
+            assert EventContext.get() is system_root
 
-    processor._root_context = other = dataclasses.replace(root, emit_delta_impl=None)
+    other = dataclasses.replace(root, emit_delta_impl=None)
+    processor._set_root_context(other)
     async with processor:
+        assert processor._root_context is other
         assert fields_of(EventContext.get()) == {
             **fields_of(other),
             "session_token": SessionToken.SYSTEM,
