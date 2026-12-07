@@ -2,12 +2,18 @@
 
 from reflex_workflow.cron import Cron
 from reflex_workflow.engine import (
+    Connection,
+    Database,
+    Listening,
     OnIdle,
     RunHandle,
     connect_workflows,
     run_workflows,
     wake,
 )
+from reflex_workflow.engine.database import execute
+from reflex_workflow.engine.handles import insertion
+from reflex_workflow.engine.notify import announce
 from reflex_workflow.model import (
     DEFAULT_LANE,
     AttemptLog,
@@ -23,6 +29,7 @@ from reflex_workflow.model import (
     Wait,
     WakeIn,
     Workflow,
+    as_call,
     child,
     every,
     fan_out,
@@ -36,10 +43,13 @@ __all__ = [
     "AttemptLog",
     "Call",
     "Child",
+    "Connection",
     "Cron",
+    "Database",
     "Every",
     "FanOut",
     "Limit",
+    "Listening",
     "OnIdle",
     "RateBucket",
     "RunConflict",
@@ -49,10 +59,14 @@ __all__ = [
     "Wait",
     "WakeIn",
     "Workflow",
+    "announce",
+    "as_call",
     "child",
     "connect_workflows",
     "every",
+    "execute",
     "fan_out",
+    "insertion",
     "run_workflows",
     "step",
     "wait_for",

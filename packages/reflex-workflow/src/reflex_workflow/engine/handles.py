@@ -17,8 +17,9 @@ from sqlalchemy import (
 )
 from sqlalchemy import true as sqlalchemy_true
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError
 
+from reflex_workflow import otel
 from reflex_workflow.engine import execute, notify, rows
 from reflex_workflow.engine.runtime import current
 from reflex_workflow.model import (
@@ -92,39 +93,58 @@ def key_column(cls: type[Workflow], key: QueryableAttribute[Any]) -> Column[Any]
     raise ValueError(msg)
 
 
-def _unique_violation(error: IntegrityError) -> tuple[bool, str | None]:
+def _unique_violation(error: Exception) -> tuple[bool, str | None]:
     """Tell whether a failed insert broke a unique constraint, and which.
 
     Args:
-        error: What the insert raised.
+        error: What the insert raised: SQLAlchemy's wrapper of the driver's
+            error, or the driver's own, from a ``Database``.
 
     Returns:
         Whether it was a unique violation, and the constraint's name when the
         driver reported one.
     """
-    orig = error.orig
+    orig = error.orig if isinstance(error, DBAPIError) else error
     if orig is None or getattr(orig, "sqlstate", None) != _UNIQUE_VIOLATION:
         return False, None
-    # psycopg names it on diag; SQLAlchemy's asyncpg adapter chains asyncpg's error.
+    # psycopg names it on diag, asyncpg on the error itself, and SQLAlchemy's
+    # asyncpg adapter chains asyncpg's error.
     return True, (
         getattr(getattr(orig, "diag", None), "constraint_name", None)
+        or getattr(orig, "constraint_name", None)
         or getattr(orig.__cause__, "constraint_name", None)
     )
 
 
 def insertion(
-    row: Workflow,
-    first: Call[Any],
-    parent: dict[str, Any] | None = None,
-    *,
-    key: QueryableAttribute[Any] | None = None,
+    row: Workflow, first: Call[Any], *, key: QueryableAttribute[Any] | None = None
 ):
     """Build the statement that starts one run.
 
     Args:
         row: A transient instance of a workflow class.
         first: The first step call.
-        parent: The run fanning this one out, when it has one.
+        key: The unique column whose clash alone means the run already exists.
+
+    Returns:
+        An insert that does nothing if the row is already there, returning its key.
+    """
+    return child_insertion(row, first, None, key=key)
+
+
+def child_insertion(
+    row: Workflow,
+    first: Call[Any],
+    parent: dict[str, Any] | None,
+    *,
+    key: QueryableAttribute[Any] | None = None,
+):
+    """Build the statement that starts one run, fanned out by another.
+
+    Args:
+        row: A transient instance of a workflow class.
+        first: The first step call.
+        parent: The run fanning this one out, or None for a run of its own.
         key: The unique column whose clash alone means the run already exists.
 
     Returns:
@@ -180,6 +200,28 @@ async def start(
     Raises:
         RunConflict: With ``key``, if the row clashes on another unique column.
     """
+    with otel.operation("start", type(row).__tablename__, first.step.name) as op:
+        started = await _start(row, first, key=key)
+        op.record("started" if started else "exists", otel.ATTR_STARTED, started)
+    return started
+
+
+async def _start(
+    row: W, first: Call[W], *, key: QueryableAttribute[Any] | None
+) -> bool:
+    """Insert a row and schedule its first step, inside :func:`start`'s span.
+
+    Args:
+        row: A transient instance of a workflow class.
+        first: The first step call.
+        key: The unique column whose clash alone means the run already exists.
+
+    Returns:
+        Whether a new run was started.
+
+    Raises:
+        RunConflict: With ``key``, if the row clashes on another unique column.
+    """
     runtime = current()
     stmt = insertion(row, first, key=key)
     # Postgres checks only the key's index before inserting, so a copy of this
@@ -188,12 +230,12 @@ async def start(
     inserted = None
     for last in (False, True):
         try:
-            async with runtime.session_factory() as session, session.begin():
-                inserted = (await session.execute(stmt)).first()
+            async with runtime.store.writing() as tx:
+                inserted = (await tx.execute(stmt)).first()
                 if inserted is not None:
-                    await notify.announce(session, type(row).__tablename__)
+                    await notify.announce(tx, type(row).__tablename__)
             break
-        except IntegrityError as error:
+        except Exception as error:
             unique, constraint = _unique_violation(error)
             if key is None or not unique:
                 raise
@@ -220,12 +262,9 @@ class RunHandle(Generic[W]):
         Returns:
             The row, or None when nothing matches.
         """
-        async with current().session_factory() as session:
-            return (
-                (await session.execute(select(self.cls).where(*self.where)))
-                .scalars()
-                .first()
-            )
+        async with current().store.reading() as tx:
+            found = await tx.load(self.cls, self.where, limit=1)
+        return found[0] if found else None
 
     async def all(self) -> list[W]:
         """Load every matching row.
@@ -233,12 +272,8 @@ class RunHandle(Generic[W]):
         Returns:
             The rows, in no particular order.
         """
-        async with current().session_factory() as session:
-            return list(
-                (await session.execute(select(self.cls).where(*self.where)))
-                .scalars()
-                .all()
-            )
+        async with current().store.reading() as tx:
+            return await tx.load(self.cls, self.where)
 
     async def run(self, call: StepRef[W]) -> int:
         """Run a step now on every matching row.
@@ -256,6 +291,21 @@ class RunHandle(Generic[W]):
         Args:
             call: The step call, e.g. ``Expense.decide("approve")``, or a step
                 that takes no arguments.
+
+        Returns:
+            How many runs were scheduled.
+        """
+        call = as_call(call)
+        with otel.operation("run", self.cls.__tablename__, call.step.name) as op:
+            updated = await self._run(call)
+            op.record("matched" if updated else "none", otel.ATTR_ROWS, updated)
+        return updated
+
+    async def _run(self, call: Call[W]) -> int:
+        """Run a step now on every matching row, inside :meth:`run`'s span.
+
+        Args:
+            call: The step call.
 
         Returns:
             How many runs were scheduled.
@@ -281,10 +331,10 @@ class RunHandle(Generic[W]):
             .returning(cls.wf_version)
             .execution_options(synchronize_session=False)
         )
-        async with runtime.session_factory() as session, session.begin():
-            updated = len((await session.execute(stmt)).all())
+        async with runtime.store.writing() as tx:
+            updated = len((await tx.execute(stmt)).all())
             if updated:
-                await notify.announce(session, cls.__tablename__)
+                await notify.announce(tx, cls.__tablename__)
         if updated:
             runtime.wake.set()
         return updated
@@ -314,6 +364,24 @@ class RunHandle(Generic[W]):
                 starting again with this step: for a run that lives as long as
                 its events keep coming, such as a conversation that closed when
                 it went quiet.
+
+        Returns:
+            How many runs accepted the event.
+        """
+        with otel.operation(
+            "deliver", self.cls.__tablename__, call.step.name, restart=restart
+        ) as op:
+            accepted = await self._deliver(call, key=key, restart=restart)
+            op.record("accepted" if accepted else "refused", otel.ATTR_ROWS, accepted)
+        return accepted
+
+    async def _deliver(self, call: Call[W], *, key: str | None, restart: bool) -> int:
+        """Deliver an event to matching runs, inside :meth:`deliver`'s span.
+
+        Args:
+            call: The step call the event carries.
+            key: The event's idempotency key, if any.
+            restart: Whether to restart finished runs.
 
         Returns:
             How many runs accepted the event.
@@ -413,9 +481,9 @@ class RunHandle(Generic[W]):
             .returning(cls.wf_version)
             .execution_options(synchronize_session=False)
         )
-        async with runtime.session_factory() as session, session.begin():
-            accepted = len((await session.execute(buffered)).all())
-            accepted += len((await session.execute(applied)).all())
+        async with runtime.store.writing() as tx:
+            accepted = len((await tx.execute(buffered)).all())
+            accepted += len((await tx.execute(applied)).all())
             if restart:
                 # A finished run matches neither of the above: nothing is
                 # scheduled and it waits for nothing.
@@ -445,9 +513,9 @@ class RunHandle(Generic[W]):
                     .returning(cls.wf_version)
                     .execution_options(synchronize_session=False)
                 )
-                accepted += len((await session.execute(restarted)).all())
+                accepted += len((await tx.execute(restarted)).all())
             if accepted:
-                await notify.announce(session, cls.__tablename__)
+                await notify.announce(tx, cls.__tablename__)
         if accepted:
             runtime.wake.set()
         return accepted
@@ -467,6 +535,17 @@ class RunHandle(Generic[W]):
         A cancelled run counts as finished to the run that fanned it out, as one
         that gave up does, so a parent waiting on it carries on rather than
         waiting for a child that will never report.
+
+        Returns:
+            How many runs were cancelled.
+        """
+        with otel.operation("cancel", self.cls.__tablename__, None) as op:
+            stopped = await self._cancel()
+            op.record("matched" if stopped else "none", otel.ATTR_ROWS, stopped)
+        return stopped
+
+    async def _cancel(self) -> int:
+        """Stop every matching run where it stands, inside :meth:`cancel`'s span.
 
         Returns:
             How many runs were cancelled.
@@ -497,9 +576,9 @@ class RunHandle(Generic[W]):
             .cte("stopping")
             .prefix_with("MATERIALIZED")
         )
-        async with runtime.session_factory() as session, session.begin():
+        async with runtime.store.writing() as tx:
             stopped = (
-                await session.execute(
+                await tx.execute(
                     update(cls)
                     .where(
                         *(
@@ -532,10 +611,10 @@ class RunHandle(Generic[W]):
             for (parent,) in stopped:
                 if parent is None or parent.get(PARENT_FAN_OUT) is None:
                     continue
-                await execute.finish_child(session, parent)
+                await execute.finish_child(tx, parent)
                 woken.add(parent[PARENT_TABLE])
             for table in sorted(woken):
-                await notify.announce(session, table)
+                await notify.announce(tx, table)
         if stopped:
             runtime.wake.set()
         return len(stopped)

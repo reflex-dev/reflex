@@ -1,4 +1,13 @@
+import fs from "node:fs";
 import { SourceTextModule, SyntheticModule } from "node:vm";
+
+// Dependency-free frontend modules state.js imports, evaluated for real.
+const REAL_MODULES = {
+  "$/utils/event_results": new URL(
+    "../../../packages/reflex-frontend/src/utils/event_results.js",
+    import.meta.url,
+  ),
+};
 
 /** Evaluate the complete frontend module with isolated dependency stubs. */
 export async function createQueueRuntime(
@@ -6,6 +15,7 @@ export async function createQueueRuntime(
   {
     uploadFiles,
     throttle,
+    dispatch,
     dependencies: dependencyOverrides,
     io,
     env,
@@ -68,7 +78,7 @@ export async function createQueueRuntime(
     },
     "$/utils/context-registry": {
       app,
-      eventLoop: { addEvents: unused },
+      eventLoop: { addEvents: unused, dispatch },
     },
     "$/utils/helpers/debounce": { default: unused },
     "$/utils/helpers/json": { parseJson: unused },
@@ -89,6 +99,12 @@ export { event_queue };
   await module.link((specifier) => {
     // state.js imports itself to hand its exports to server-provided scripts.
     if (specifier === "$/utils/state") return module;
+    if (!linked.has(specifier) && specifier in REAL_MODULES) {
+      linked.set(
+        specifier,
+        new SourceTextModule(fs.readFileSync(REAL_MODULES[specifier], "utf8")),
+      );
+    }
     if (!linked.has(specifier)) {
       const exports = dependencies[specifier];
       if (!exports)
