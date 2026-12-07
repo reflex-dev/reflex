@@ -1258,17 +1258,25 @@ async def test_redis_token_manager_resync_socket_records():
     """A new subscription restores this instance's lost records and drops cached ones.
 
     A failover can lose the latest writes, and the notifications sent while
-    the subscription was lapsed are lost.
+    the subscription was lapsed are lost. A record another instance stored
+    meanwhile is adopted, and one that survived is kept as it is.
     """
     redis = mock_redis()
     manager = RedisTokenManager(redis)
     own = SocketRecord(instance_id=manager.instance_id, sid="sid-own")
+    kept = SocketRecord(instance_id=manager.instance_id, sid="sid-kept")
     claimed = SocketRecord(instance_id=manager.instance_id, sid="sid-claimed")
     newer = SocketRecord(instance_id="other", sid="sid-newer")
     foreign = SocketRecord(instance_id="other", sid="sid-foreign")
-    for token, record in {"own": own, "claimed": claimed, "foreign": foreign}.items():
+    for token, record in {
+        "own": own,
+        "kept": kept,
+        "claimed": claimed,
+        "foreign": foreign,
+    }.items():
         manager.token_to_socket[token] = record
         manager.sid_to_token[record.sid] = token
+    await redis.set(manager._get_redis_key("kept"), pickle.dumps(kept))
     await redis.set(manager._get_redis_key("claimed"), pickle.dumps(newer))
 
     await manager._resync_socket_records()
@@ -1276,13 +1284,19 @@ async def test_redis_token_manager_resync_socket_records():
     keys = redis._internals["keys"]  # pyright: ignore[reportAttributeAccessIssue]
     assert {key: pickle.loads(value) for key, value in keys.items()} == {
         manager._get_redis_key("own").encode(): own,
+        manager._get_redis_key("kept").encode(): kept,
         manager._get_redis_key("claimed").encode(): newer,
     }
     assert redis._internals["expire_times"].keys() == {  # pyright: ignore[reportAttributeAccessIssue]
         manager._get_redis_key("own").encode()
     }
-    assert manager.token_to_socket == {"own": own, "claimed": claimed}
-    assert manager.sid_to_token == {"sid-own": "own", "sid-claimed": "claimed"}
+    assert manager.token_to_socket == {"own": own, "kept": kept, "claimed": newer}
+    assert manager.token_to_socket["kept"] is kept
+    assert manager.sid_to_token == {
+        "sid-own": "own",
+        "sid-kept": "kept",
+        "sid-newer": "claimed",
+    }
 
 
 async def test_redis_token_manager_resync_keeps_disconnected_tokens_gone(

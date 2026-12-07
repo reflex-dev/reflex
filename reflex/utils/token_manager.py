@@ -299,8 +299,9 @@ class RedisTokenManager(LocalTokenManager):
         """Catch up on the socket record changes a subscription may have missed.
 
         This instance's records are stored again where redis lost them (a
-        failover can drop the latest writes), and cached records of other
-        instances are dropped to be refetched on demand.
+        failover can drop the latest writes), newer records that replaced them
+        are adopted, and cached records of other instances are dropped to be
+        refetched on demand.
         """
         own_records: list[tuple[str, SocketRecord]] = []
         for token, socket_record in list(self.token_to_socket.items()):
@@ -328,13 +329,28 @@ class RedisTokenManager(LocalTokenManager):
             delete_if_holds = cast(
                 "Callable[..., Coroutine[None, None, bytes | None]]", self.redis.eval
             )
+            kept: list[tuple[str, bytes]] = []
             for (token, socket_record), value, was_stored in zip(
                 own_records, values, stored, strict=True
             ):
-                if was_stored and self.token_to_socket.get(token) is not socket_record:
+                if not was_stored:
+                    kept.append((token, value))
+                elif self.token_to_socket.get(token) is not socket_record:
                     await delete_if_holds(
                         _RELEASE_LOCK_SCRIPT, 1, self._get_redis_key(token), value
                     )
+            if kept:
+                # Redis already holds a record: this one, which survived, or a
+                # newer one (a claim by another instance or a relink here),
+                # which is adopted as in _handle_socket_record_del.
+                fetch = self.redis.pipeline(transaction=False)
+                for token, _ in kept:
+                    fetch.get(self._get_redis_key(token))
+                for (token, value), record_pkl in zip(
+                    kept, await fetch.execute(), strict=True
+                ):
+                    if record_pkl != value:
+                        self._cache_socket_record(token, record_pkl)
         except Exception as e:
             logger.error(f"Redis error restoring socket records: {e}")
 
@@ -602,10 +618,7 @@ class RedisTokenManager(LocalTokenManager):
         """Fetch the socket record for a token from redis and cache it.
 
         Redis errors propagate to the caller so it can distinguish a lookup
-        failure from an absent record. This instance is authoritative for its
-        own sockets: a record claiming this instance without a live local
-        link is a stale leftover of a disconnected socket (its delete is
-        still in flight or failed) and is treated as absent.
+        failure from an absent record.
 
         Args:
             token: The client token.
@@ -616,6 +629,25 @@ class RedisTokenManager(LocalTokenManager):
         record_pkl = cast(
             "bytes | None", await self.redis.get(self._get_redis_key(token))
         )
+        return self._cache_socket_record(token, record_pkl)
+
+    def _cache_socket_record(
+        self, token: str, record_pkl: bytes | None
+    ) -> SocketRecord | None:
+        """Cache the socket record redis holds for a token.
+
+        This instance is authoritative for its own sockets: a record claiming
+        this instance without a live local link is a stale leftover of a
+        disconnected socket (its delete is still in flight or failed) and is
+        treated as absent.
+
+        Args:
+            token: The client token.
+            record_pkl: The pickled record redis holds, or None if it holds none.
+
+        Returns:
+            The cached socket record, or None if the token has no live socket.
+        """
         if not record_pkl:
             return None
         socket_record = pickle.loads(record_pkl)
