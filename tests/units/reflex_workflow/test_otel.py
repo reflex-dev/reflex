@@ -26,6 +26,8 @@ from reflex_workflow import Cron, otel, step
 from reflex_workflow.engine.execute import Scheduled
 from reflex_workflow.model import Call
 
+from tests.units.conftest import metric_points
+
 
 @pytest.fixture
 def exporter() -> Generator[InMemorySpanExporter, None, None]:
@@ -40,6 +42,24 @@ def exporter() -> Generator[InMemorySpanExporter, None, None]:
     otel.enable(tracer_provider=provider)
     try:
         yield exporter
+    finally:
+        otel.disable()
+
+
+@pytest.fixture
+def metric_reader() -> Generator[InMemoryMetricReader, None, None]:
+    """Enable the trace points with an in-memory metric reader.
+
+    Yields:
+        The reader.
+    """
+    reader = InMemoryMetricReader()
+    otel.enable(
+        tracer_provider=TracerProvider(),
+        meter_provider=MeterProvider(metric_readers=[reader]),
+    )
+    try:
+        yield reader
     finally:
         otel.disable()
 
@@ -168,6 +188,8 @@ def test_disabled_trace_points_change_nothing():
         otel.record_transition("failed", None, _columns(), None, False, None)
     with otel.step_span("t", "s", 1, None, None, [1], None, "evt") as span:
         assert span is None
+    otel.record_claim("t", "stale")
+    otel.record_claim_delay("t", datetime.timedelta(seconds=1))
     with otel.operation("deliver", "t", "s", restart=True) as operation:
         operation.record("accepted", otel.ATTR_ROWS, 1)
         operation.identify(event_key="evt")
@@ -684,6 +706,48 @@ def test_a_provider_that_cannot_flush_does_not_stop_the_other(
     assert [record.getMessage() for record in caplog.records] == [
         "reflex_workflow could not flush its telemetry"
     ]
+
+
+def test_step_span_carries_how_late_its_claim_was(exporter: InMemorySpanExporter):
+    with otel.step_span(
+        "expense", "submit", 1, None, None, claim_delay=datetime.timedelta(seconds=2.5)
+    ):
+        pass
+    (step,) = exporter.get_finished_spans()
+    assert step.attributes is not None
+    assert step.attributes[otel.ATTR_CLAIM_DELAY] == pytest.approx(2.5)
+
+
+def test_claims_are_counted_by_table_and_result(metric_reader: InMemoryMetricReader):
+    for result in ("executed", "executed", "stale", "missing"):
+        otel.record_claim("expense", result)
+    counts = {
+        point.attributes[otel.ATTR_RESULT]: point.value
+        for point in metric_points(metric_reader, otel.METRIC_CLAIMS)
+    }
+    assert counts == {"executed": 2, "stale": 1, "missing": 1}
+
+
+def test_claim_delay_is_recorded_in_seconds(metric_reader: InMemoryMetricReader):
+    otel.record_claim_delay("expense", datetime.timedelta(milliseconds=1500))
+    otel.record_claim_delay("expense", None)
+    (point,) = metric_points(metric_reader, otel.METRIC_CLAIM_DELAY)
+    assert point.attributes == {otel.ATTR_TABLE: "expense"}
+    assert point.count == 1
+    assert point.sum == pytest.approx(1.5)
+
+
+def test_sub_second_claim_delays_land_in_distinct_buckets(
+    metric_reader: InMemoryMetricReader,
+):
+    for millis in (20, 200, 2000):
+        otel.record_claim_delay("expense", datetime.timedelta(milliseconds=millis))
+    (point,) = metric_points(metric_reader, otel.METRIC_CLAIM_DELAY)
+    assert tuple(point.explicit_bounds) == otel._CLAIM_DELAY_BUCKETS
+    filled = {index for index, count in enumerate(point.bucket_counts) if count}
+    # (0.01, 0.025], (0.1, 0.25] and (1, 2.5].
+    assert filled == {2, 6, 10}
+    assert sum(point.bucket_counts) == 3
 
 
 @pytest.mark.parametrize(

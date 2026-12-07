@@ -702,6 +702,8 @@ async def execute(
     pk: list[Any],
     version: int,
     held: Lease | None = None,
+    *,
+    late: datetime.timedelta | None = None,
 ) -> str:
     """Run a claimed row's step and commit its result if the row hasn't moved.
 
@@ -714,10 +716,13 @@ async def execute(
             it, a claim moved on before its step started gives that lease back
             at once rather than leaving the row held until it runs out, and
             whoever holds this can give it back on the step's behalf.
+        late: How long the row had been due when it was claimed, for the
+            attempt's span.
 
     Returns:
         The outcome: ok, retry, failed, stale, fenced, or missing.
     """
+    table = cls.__tablename__
     until = held.until if held is not None else None
     held = held if held is not None else Lease(None)
     async with runtime.store.reading() as tx:
@@ -725,6 +730,7 @@ async def execute(
         # cannot load one it reads later.
         loaded = await tx.load(cls, rows.pk_filter(cls, pk), every_column=True)
         if not loaded:
+            otel.record_claim(table, otel.CLAIM_MISSING)
             return "missing"
         row = loaded[0]
         moved_on = row.wf_version != version
@@ -743,11 +749,13 @@ async def execute(
         # own, which this leaves alone.
         if until is not None:
             await release(runtime, cls, pk, held)
+        otel.record_claim(table, otel.CLAIM_STALE)
         return "stale"
 
     # An event held for the row's wait was moved into next_step by the claim.
     current = row.next_step
     if current is None:
+        otel.record_claim(table, otel.CLAIM_STALE)
         return "stale"
     # A claim that took a held event left its key among the arguments, and the
     # scheduling that stored them may have left its trace context; neither is
@@ -765,9 +773,10 @@ async def execute(
     event_key = taken if taken is not None else (stored or {}).get(otel.EVENT_KEY)
     spec = cls.__workflow_steps__.get(current)
     lane = spec.lane if spec is not None else None
+    otel.record_claim(table, otel.CLAIM_EXECUTED)
     with (
         otel.step_span(
-            cls.__tablename__,
+            table,
             current,
             row.attempts + 1,
             lane,
@@ -775,8 +784,9 @@ async def execute(
             pk,
             row.parent,
             event_key,
+            claim_delay=late,
         ),
-        otel.measuring(cls.__tablename__, current, lane) as measured,
+        otel.measuring(table, current, lane) as measured,
     ):
         outcome = await run_attempt(
             runtime,
