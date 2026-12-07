@@ -459,6 +459,23 @@ def test_flush_flushes_the_reflex_logger_handlers(mocker):
     flush.assert_called_once_with()
 
 
+@pytest.mark.usefixtures("otel_exporter")
+def test_flush_passes_its_timeout_to_handlers_that_take_one(mocker):
+    """A handler with ``force_flush`` waits as long as the caller allows."""
+    handler = logging.Handler()
+    force_flush = mocker.Mock()
+    handler.force_flush = force_flush  # pyright: ignore[reportAttributeAccessIssue]
+    flush = mocker.patch.object(handler, "flush")
+    reflex_logger = logging.getLogger("reflex")
+    reflex_logger.addHandler(handler)
+    try:
+        otel.flush(timeout_millis=250)
+    finally:
+        reflex_logger.removeHandler(handler)
+    force_flush.assert_called_once_with(timeout_millis=250)
+    flush.assert_not_called()
+
+
 def test_flush_resolves_provider_configured_after_enable(
     monkeypatch: pytest.MonkeyPatch,
 ):

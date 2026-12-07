@@ -260,7 +260,11 @@ def flush(timeout_millis: int = 5000) -> None:
         logger.debug("OpenTelemetry span flush timed out after %d ms", timeout_millis)
     for handler in logging.getLogger("reflex").handlers:
         try:
-            handler.flush()
+            force_flush = getattr(handler, "force_flush", None)
+            if force_flush is not None:
+                force_flush(timeout_millis=timeout_millis)
+            else:
+                handler.flush()
         except Exception:
             logger.debug("Flushing log handler %r failed", handler, exc_info=True)
 
