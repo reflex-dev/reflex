@@ -1,0 +1,1 @@
+With OpenTelemetry enabled, workers record how long each claimed step had been due (the `reflex.workflow.claim.delay` histogram, also on the attempt's span) and count claims by outcome (`reflex.workflow.claims`); `reflex_workflow.otel.enable()` takes a `meter_provider`. See the reflex-otel README for details.
