@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import enum
 import json
 import logging
 from contextlib import nullcontext
@@ -24,9 +25,43 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The scope key where SessionMiddleware tells the session endpoint whether the
-# request may set a Secure cookie.
-_SECURE_COOKIE_SCOPE_KEY = "reflex.session_cookie_secure"
+# The scope key where SessionMiddleware tells the session endpoint which
+# session cookies the request's transport can keep.
+_COOKIE_TRANSPORT_SCOPE_KEY = "reflex.session_cookie_transport"
+
+
+class _CookieTransport(enum.Enum):
+    """How the browser reaches the backend, which decides its session cookies.
+
+    Each value lists the cookies that the session endpoint sets, by whether each
+    is the Secure __Host- cookie.
+    """
+
+    SECURE = (True,)
+    # Safari refuses Secure cookies over plain HTTP even on a local host.
+    LOOPBACK_HTTP = (True, False)
+    PLAIN_HTTP = (False,)
+
+    def credentials(self, secure: list[str], plain: list[str]) -> list[str]:
+        """Pick the session cookie values that a request may authenticate with.
+
+        A request over HTTPS reads only the __Host- cookie, so a cookie tossed
+        over plain HTTP cannot fixate the session of an HTTPS page. A local plain
+        HTTP request falls back to the plain cookie only without a __Host-
+        cookie.
+
+        Args:
+            secure: The values of the request's __Host- session cookies.
+            plain: The values of the request's plain HTTP session cookies.
+
+        Returns:
+            The values to authenticate with.
+        """
+        if self is _CookieTransport.PLAIN_HTTP:
+            return plain
+        if secure or self is _CookieTransport.SECURE:
+            return secure
+        return plain
 
 
 def _origin(url: str) -> str:
@@ -197,8 +232,10 @@ class SessionMiddleware:
         self._secure_cookie_name = _cookie_name(manager, secure=True)
         self._warned = False
 
-    def _plain_http(self, scope: Scope, origin: str, forwarded_proto: str) -> bool:
-        """Whether a page on a non-local host calls the backend over plain HTTP.
+    def _transport(
+        self, scope: Scope, origin: str, forwarded_proto: str
+    ) -> _CookieTransport:
+        """Decide how the page that sent a request reaches the backend.
 
         An https page cannot call a plain HTTP backend, so the Origin shows the
         browser's scheme even behind a TLS proxy that sends no
@@ -213,20 +250,24 @@ class SessionMiddleware:
                 string.
 
         Returns:
-            Whether the browser drops a Secure cookie that this request sets.
+            The transport, which decides the request's session cookies.
         """
         if self._https_api or not origin.startswith("http://"):
-            return False
+            return _CookieTransport.SECURE
         scheme = _trusted_forwarded_value(
             forwarded_proto, self._trusted_proxy_hops, appended=False
         ) or scope.get("scheme", "")
         if scheme.lower() in {"https", "wss"}:
-            return False
+            return _CookieTransport.SECURE
         try:
             hostname = urlsplit(origin).hostname
         except ValueError:
-            return False
-        return hostname is not None and not _is_loopback(hostname)
+            return _CookieTransport.SECURE
+        if hostname is None:
+            return _CookieTransport.SECURE
+        if _is_loopback(hostname):
+            return _CookieTransport.LOOPBACK_HTTP
+        return _CookieTransport.PLAIN_HTTP
 
     def _split_session_headers(
         self, scope: Scope
@@ -290,8 +331,8 @@ class SessionMiddleware:
         headers, origin, forwarded_proto, secure_credentials, plain_credentials = (
             self._split_session_headers(scope)
         )
-        secure = not self._plain_http(scope, origin, forwarded_proto)
-        if not secure and not self._warned:
+        transport = self._transport(scope, origin, forwarded_proto)
+        if transport is _CookieTransport.PLAIN_HTTP and not self._warned:
             self._warned = True
             logger.warning(
                 f"Session cookies for the page at {_clip(origin)} are not Secure, "
@@ -301,12 +342,9 @@ class SessionMiddleware:
                 "or set trusted_proxy_hops so that X-Forwarded-Proto counts. This "
                 "warning is logged once per worker."
             )
-        # A plain HTTP request reads only the cookie that plain HTTP can set, and
-        # any other request only the __Host- cookie, so a cookie tossed over plain
-        # HTTP cannot fixate the session of an HTTPS page.
-        credentials = secure_credentials if secure else plain_credentials
+        credentials = transport.credentials(secure_credentials, plain_credentials)
         scope["headers"] = headers
-        scope[_SECURE_COOKIE_SCOPE_KEY] = secure
+        scope[_COOKIE_TRANSPORT_SCOPE_KEY] = transport
         session = self.manager.decode(credentials[0]) if len(credentials) == 1 else None
         scope["reflex.session"] = session
         response_started = False
@@ -472,8 +510,8 @@ async def session_endpoint(
         },
         headers={"Cache-Control": "no-store"},
     )
-    response.raw_headers.append((
-        b"set-cookie",
-        _session_cookie(manager, session, request.scope[_SECURE_COOKIE_SCOPE_KEY]),
-    ))
+    response.raw_headers.extend(
+        (b"set-cookie", _session_cookie(manager, session, secure))
+        for secure in request.scope[_COOKIE_TRANSPORT_SCOPE_KEY].value
+    )
     return response
