@@ -26,6 +26,7 @@ from reflex_base.config import get_config
 
 from reflex.testing import AppHarness, AppHarnessProd
 from reflex.utils.token_manager import TokenManager
+from tests.integration.utils import assert_loopback_session_cookies
 
 
 def BackendPathApp():
@@ -255,16 +256,10 @@ def test_session_exchange_does_not_block_hydration(
         for route in held:
             route.continue_()
     assert exchanged.value.status == 200
-    cookies = [
-        cookie
-        for cookie in page.context.cookies()
-        if "reflex_session_" in cookie.get("name", "")
-    ]
-    assert len(cookies) == 1
-    assert cookies[0].get("httpOnly")
-    assert cookies[0].get("secure")
-    assert cookies[0].get("sameSite") == "None"
-    assert cookies[0].get("value", "") not in page.evaluate("document.cookie")
+    assert backend_path_app.app_instance is not None
+    assert_loopback_session_cookies(
+        page, backend_path_app.app_instance._session_token_manager.cookie_name
+    )
     page.unroute("**/_reflex/session")
     page.reload()
     expect(page.locator("#token")).to_have_value(token)
@@ -307,15 +302,9 @@ def test_session_tabs_and_duplicated_tab(backend_path_app: AppHarness, page: Pag
         }
         assert len(tokens) == 3
         expect(duplicate.locator("#counter")).to_have_text("0")
-        cookies = [
-            cookie
-            for cookie in page.context.cookies()
-            if "reflex_session_" in cookie.get("name", "")
-        ]
-        assert len(cookies) == 1
         assert backend_path_app.app_instance is not None
         session = backend_path_app.app_instance._session_token_manager.decode(
-            cookies[0].get("value", "")
+            _session_cookie(page)
         )
         assert session is not None
         assert all(session.authorizes(token) for token in tokens)
@@ -427,10 +416,7 @@ def test_session_refresh(backend_path_app: AppHarness, page: Page):
             page.goto(backend_path_app.frontend_url)
         expect(page.locator("#token")).not_to_have_value("")
         token = page.locator("#token").input_value()
-        before = next(
-            c for c in page.context.cookies() if "reflex_session_" in c.get("name", "")
-        )
-        session = manager.decode(before.get("value", ""))
+        session = manager.decode(_session_cookie(page))
         assert session is not None
         # The browser timer renews an idle session without an application event.
         with page.expect_response(lambda r: r.url.endswith("/_reflex/session")):
@@ -438,10 +424,7 @@ def test_session_refresh(backend_path_app: AppHarness, page: Page):
                 "Object.values(localStorage).some(value => Number(value) > Date.now())"
             )
         expect(page.locator("#counter")).to_have_text("0")
-        after = next(
-            c for c in page.context.cookies() if "reflex_session_" in c.get("name", "")
-        )
-        renewed = manager.decode(after.get("value", ""))
+        renewed = manager.decode(_session_cookie(page))
         assert renewed is not None
         assert renewed.id == session.id
         assert renewed.expires_at > session.expires_at
@@ -525,18 +508,18 @@ def test_session_cross_site_iframe(
 
 
 def _session_cookie(page: Page) -> str:
-    """Get the value of the page's session cookie.
+    """Get the value of the page's Secure session cookie.
 
     Args:
         page: The browser page.
 
     Returns:
-        The value of the one session cookie of the page's context.
+        The value of the one __Host- session cookie of the page's context.
     """
     (cookie,) = [
         cookie
         for cookie in page.context.cookies()
-        if "reflex_session_" in cookie.get("name", "")
+        if cookie.get("name", "").startswith("__Host-reflex_session_")
     ]
     return cookie.get("value", "")
 

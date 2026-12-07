@@ -6575,9 +6575,7 @@ async def test_connect_session_authorization(
         """Pass the validated handshake into Socket.IO."""
         await namespace.on_connect("sid", {"asgi.scope": scope}, {"token": incoming})
 
-    await SessionMiddleware(connect, manager, "https://api.test")(
-        scope, AsyncMock(), AsyncMock()
-    )
+    await SessionMiddleware(connect, manager)(scope, AsyncMock(), AsyncMock())
     emitted = {
         call.args[0]: call.args[1]
         for call in cast(AsyncMock, namespace.emit).call_args_list
