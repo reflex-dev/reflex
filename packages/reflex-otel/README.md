@@ -77,6 +77,28 @@ Traces:
   `error.type`, for a call that raised). The counter records through the
   `meter_provider` passed to `instrument()`. See the reflex-workflow README for
   the attributes.
+- With `reflex-workflow` installed, the `reflex.workflow.claim.delay` histogram
+  (seconds, by `reflex.workflow.table`, also set on the attempt's span): how
+  long a claimed row had been due with no worker holding it, from the later of
+  its `wake_at` and the end of the lease the claim replaced. A row claimed for
+  an event it held reads zero.
+- `reflex.workflow.reclaimed=true` on an attempt whose claim took the row over
+  from a lease whose step did not finish: it expired (the worker died or
+  overran it) or the worker cancelled the step while shutting down on a row
+  nothing had moved on. The step usually runs again under the same attempt
+  number. `run`, `cancel`, and a `deliver` that runs its step now or restarts
+  a finished run drop a lease that has already ended, since the step it
+  covered is replaced. A `deliver` that holds its event for a wait not yet
+  armed keeps it, since that step still repeats. A live lease is kept, and the
+  running step stops renewing it: a step that outlives that lease marks the
+  next claim while it still runs, and is fenced when it commits.
+- The `reflex.workflow.claims` counter, by table and
+  `reflex.workflow.result`: `executed` when the claim was still valid and its
+  step started (counted before the step runs, so an attempt fenced at commit
+  is `executed` too), `stale` when `run`, `deliver` or `cancel` moved the row on
+  after the claim, `missing` when the row was deleted. Workers competing for
+  rows do not produce `stale`, since a claim skips rows another holds; that
+  contention shows only in the delay.
 
 What leaves the process: event and handler names, a pseudonymous
 `session.id` (a truncated SHA-256 of the client token, never the token
@@ -84,7 +106,9 @@ itself), exception types, messages and stack traces of failed handlers and step 
 the ASGI middleware's request attributes with the `token` query parameter of
 the websocket URL redacted, and workflow table, step and lane names. Event
 payloads, state, step arguments and row columns are never recorded as such,
-though an exception message that quotes them leaves with the exception.
+though an exception message that quotes them leaves with the exception. The one
+opt-in exception is `workflow_identifiers`, which records a workflow run's
+primary key, its parent's, and the key of the event it runs.
 
 Metrics:
 
@@ -140,7 +164,10 @@ app origin.
 `OTEL_PYTHON_REFLEX_EXCLUDED_URLS`, else `OTEL_PYTHON_EXCLUDED_URLS`, else
 `/ping` plus the compiled frontend's `/assets/` when the backend serves it,
 as `reflex run --env prod` does on one port; pass `""`, or set the variable
-to an empty string, to exclude nothing) and the ASGI hooks
+to an empty string, to exclude nothing), `workflow_identifiers` (record each
+reflex-workflow attempt's run, parent and event keys on its span; defaults to
+`OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS`, true when it is `true`; with neither set,
+reflex-workflow keeps its own setting, off unless turned on) and the ASGI hooks
 `server_request_hook`, `client_request_hook`, `client_response_hook`.
 Call `instrument()` before the app is served: `uninstrument()` turns the
 framework trace points off again, but an ASGI middleware that was already
