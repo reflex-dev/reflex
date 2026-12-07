@@ -34,6 +34,11 @@ NOTIFY_KEYSPACE_EVENTS = (
     "e"  # For evicted events (i.e. maxmemory exceeded)
 )
 
+# The types of the messages listen() yields that subscribers act on.
+PMESSAGE = "pmessage"
+PSUBSCRIBE = "psubscribe"
+PUNSUBSCRIBE = "punsubscribe"
+
 # How often a subscription asks the Sentinels for the master, or a cluster for
 # its nodes. A subscription on a master that went silent receives nothing,
 # without its connection failing.
@@ -290,7 +295,7 @@ class TopologyPubSub:
         try:
             async with contextlib.aclosing(self._subscribe(client)) as messages:
                 async for message in messages:
-                    if message["type"] != "psubscribe":
+                    if message["type"] != PSUBSCRIBE:
                         events.put_nowait(message)
                     elif message["data"] == len(self._patterns):
                         # Each pattern is confirmed with the number subscribed so far.
@@ -390,7 +395,7 @@ class TopologyPubSub:
                                     f"Redis pub/sub subscribed again on {_describe(wanted)}"
                                 )
                                 failures = 0
-                            yield _subscription_change("psubscribe")
+                            yield _subscription_change(PSUBSCRIBE)
                         continue
                     del nodes[node.address]
                     error = None if node.task.cancelled() else node.task.exception()
@@ -398,7 +403,7 @@ class TopologyPubSub:
                         raise error
                     if subscribed:
                         subscribed = False
-                        yield _subscription_change("punsubscribe")
+                        yield _subscription_change(PUNSUBSCRIBE)
                     failures += 1
                     if failures == 1:
                         logger.warning(
@@ -441,7 +446,7 @@ class TopologyPubSub:
                     logger.info(f"Redis pub/sub moves to {_describe(wanted)}")
                 if subscribed and not _covers(nodes, wanted):
                     subscribed = False
-                    yield _subscription_change("punsubscribe")
+                    yield _subscription_change(PUNSUBSCRIBE)
         finally:
             await asyncio.gather(*(node.stop() for node in nodes.values()))
 
@@ -520,7 +525,7 @@ def _subscription_change(kind: str) -> dict[str, Any]:
     """Build the message announcing that a subscription took effect or lapsed.
 
     Args:
-        kind: ``psubscribe`` or ``punsubscribe``.
+        kind: PSUBSCRIBE or PUNSUBSCRIBE.
 
     Returns:
         The message.

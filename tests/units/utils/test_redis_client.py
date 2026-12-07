@@ -218,7 +218,7 @@ async def test_blocking_sentinel_pool_waits_for_release(
     """At the cap, a caller waits for a free connection to the master."""
     pool = create_sentinel_client(URL, {}, (3, 5.0)).connection_pool
     monkeypatch.setattr(pool, "ensure_connection", mock.AsyncMock())
-    monkeypatch.setattr(pool, "_check_master", mock.AsyncMock())
+    monkeypatch.setattr(pool, "_watch_master", mock.AsyncMock())
 
     connections = [await pool.get_connection() for _ in range(3)]
     waiter = asyncio.create_task(pool.get_connection())
@@ -553,7 +553,7 @@ async def test_sentinel_pool_release_closes_connections_to_an_old_master(
     pool = create_sentinel_client(URL, {}, None).connection_pool
     assert isinstance(pool, _SentinelConnectionPool)
     monkeypatch.setattr(pool, "ensure_connection", mock.AsyncMock())
-    monkeypatch.setattr(pool, "_check_master", mock.AsyncMock())
+    monkeypatch.setattr(pool, "_watch_master", mock.AsyncMock())
     old, current = await pool.get_connection(), await pool.get_connection()
     assert isinstance(old, _SentinelManagedConnection)
     assert isinstance(current, _SentinelManagedConnection)
@@ -573,25 +573,90 @@ async def test_sentinel_pool_release_closes_connections_to_an_old_master(
     assert pool._available_connections == [old, current]
 
 
+async def _awaited(awaitable_mock: mock.AsyncMock, count: int) -> None:
+    """Wait until a mock has been awaited a number of times.
+
+    Args:
+        awaitable_mock: The mock.
+        count: The number of awaits.
+    """
+    while awaitable_mock.await_count < count:  # noqa: ASYNC110
+        await asyncio.sleep(0.01)
+
+
 async def test_sentinel_pool_checks_the_master_in_the_background(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Taking connections asks the Sentinels at most once per interval."""
+    """The Sentinels are asked once per interval while a connection is in use, and not after."""
+    monkeypatch.setattr(redis_client, "MASTER_CHECK_INTERVAL", 0.01)
     pool = create_sentinel_client(URL, {}, None).connection_pool
+    assert isinstance(pool, _SentinelConnectionPool)
     monkeypatch.setattr(pool, "ensure_connection", mock.AsyncMock())
-    check = mock.AsyncMock()
-    monkeypatch.setattr(pool, "_check_master", check)
+    discover = mock.AsyncMock(return_value=("master", 6379))
+    monkeypatch.setattr(pool.sentinel_manager, "discover_master", discover)
 
     connections = [await pool.get_connection() for _ in range(3)]
     await asyncio.sleep(0)
-    assert check.await_count == 1
+    assert discover.await_count == 1
+    await asyncio.wait_for(_awaited(discover, 3), timeout=1)
 
-    monkeypatch.setattr(redis_client, "MASTER_CHECK_INTERVAL", 0)
-    connections.append(await pool.get_connection())
-    await asyncio.sleep(0)
-    assert check.await_count == 2
     for connection in connections:
         await pool.release(connection)
+    check = pool._master_check
+    assert check is not None
+    await asyncio.wait_for(check, timeout=1)
+    checks = discover.await_count
+    await asyncio.sleep(0.05)
+    assert discover.await_count == checks
+
+
+async def test_sentinel_pool_check_counts_other_lookups(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A lookup made for another reason, such as a subscription's, puts off the next check."""
+    pool = create_sentinel_client(URL, {}, None).connection_pool
+    assert isinstance(pool, _SentinelConnectionPool)
+    monkeypatch.setattr(pool, "ensure_connection", mock.AsyncMock())
+    discover = mock.AsyncMock(return_value=("master", 6379))
+    monkeypatch.setattr(pool.sentinel_manager, "discover_master", discover)
+
+    await pool.get_master_address()
+    connection = await pool.get_connection()
+    for _ in range(10):
+        await asyncio.sleep(0)
+
+    assert discover.await_count == 1
+    await pool.release(connection)
+    await pool.disconnect()
+
+
+async def test_sentinel_pool_releases_a_command_waiting_on_an_old_master(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A command waiting on an old master is failed over once the Sentinels name a new one.
+
+    No other connection is taken meanwhile, as with the health check client.
+    """
+    monkeypatch.setattr(redis_client, "MASTER_CHECK_INTERVAL", 0.01)
+    pool = create_sentinel_client(URL, {}, None).connection_pool
+    assert isinstance(pool, _SentinelConnectionPool)
+    monkeypatch.setattr(pool, "ensure_connection", mock.AsyncMock())
+    discover = mock.AsyncMock(return_value=("old-master", 6379))
+    monkeypatch.setattr(pool.sentinel_manager, "discover_master", discover)
+    waiting = await pool.get_connection()
+    assert isinstance(waiting, _SentinelManagedConnection)
+    waiting.host, waiting.port = "old-master", 6379
+    disconnect = mock.AsyncMock()
+    monkeypatch.setattr(waiting, "disconnect", disconnect)
+    await asyncio.wait_for(_awaited(discover, 2), timeout=1)
+    disconnect.assert_not_awaited()
+
+    discover.return_value = ("new-master", 6380)
+    await asyncio.wait_for(_awaited(disconnect, 1), timeout=1)
+    disconnect.assert_awaited_once_with(nowait=True)
+
+    await pool.release(waiting)
+    await pool.disconnect()
 
 
 async def test_sentinel_pool_check_moves_idle_connections(
@@ -653,7 +718,7 @@ async def test_sentinel_pool_new_master_closes_connections_in_use(
     pool = create_sentinel_client(URL, {}, None).connection_pool
     assert isinstance(pool, _SentinelConnectionPool)
     monkeypatch.setattr(pool, "ensure_connection", mock.AsyncMock())
-    monkeypatch.setattr(pool, "_check_master", mock.AsyncMock())
+    monkeypatch.setattr(pool, "_watch_master", mock.AsyncMock())
     discover = mock.AsyncMock(return_value=("old-master", 6379))
     monkeypatch.setattr(pool.sentinel_manager, "discover_master", discover)
     on_old, on_new = await pool.get_connection(), await pool.get_connection()

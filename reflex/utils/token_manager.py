@@ -306,8 +306,9 @@ class RedisTokenManager(LocalTokenManager):
         """Catch up on the socket record changes a subscription may have missed.
 
         This instance's records are stored again where redis lost them (a
-        failover can drop the latest writes), and cached records of other
-        instances are dropped to be refetched on demand.
+        failover can drop the latest writes), newer records that replaced them
+        are adopted, and cached records of other instances are dropped to be
+        refetched on demand.
         """
         own_records: list[tuple[str, SocketRecord]] = []
         for token, socket_record in list(self.token_to_socket.items()):
@@ -335,13 +336,28 @@ class RedisTokenManager(LocalTokenManager):
             delete_if_holds = cast(
                 "Callable[..., Coroutine[None, None, bytes | None]]", self.redis.eval
             )
+            kept: list[tuple[str, bytes]] = []
             for (token, socket_record), value, was_stored in zip(
                 own_records, values, stored, strict=True
             ):
-                if was_stored and self.token_to_socket.get(token) is not socket_record:
+                if not was_stored:
+                    kept.append((token, value))
+                elif self.token_to_socket.get(token) is not socket_record:
                     await delete_if_holds(
                         _RELEASE_LOCK_SCRIPT, 1, self._get_redis_key(token), value
                     )
+            if kept:
+                # Redis already holds a record: this one, which survived, or a
+                # newer one (a claim by another instance or a relink here),
+                # which is adopted as in _handle_socket_record_del.
+                fetch = self.redis.pipeline(transaction=False)
+                for token, _ in kept:
+                    fetch.get(self._get_redis_key(token))
+                for (token, value), record_pkl in zip(
+                    kept, await fetch.execute(), strict=True
+                ):
+                    if record_pkl != value:
+                        self._cache_socket_record(token, record_pkl)
         except Exception as e:
             logger.error(f"Redis error restoring socket records: {e}")
 
@@ -356,11 +372,11 @@ class RedisTokenManager(LocalTokenManager):
                 f"__keyspace@{redis_db}__:{self._get_redis_key('*')}"
             )
             async for message in pubsub.listen():
-                if message["type"] == "psubscribe":
+                if message["type"] == redis_pubsub.PSUBSCRIBE:
                     if self._socket_records_subscribed_before:
                         await self._resync_socket_records()
                     self._socket_records_subscribed_before = True
-                elif message["type"] == "pmessage":
+                elif message["type"] == redis_pubsub.PMESSAGE:
                     key = message["channel"].split(b":", 1)[1].decode()
                     token = key.replace(self._token_socket_record_prefix, "")
 
@@ -504,9 +520,7 @@ class RedisTokenManager(LocalTokenManager):
         """
         # Every attempt, including a retry after a failure, gets connects to
         # wait for its subscription.
-        self._lost_and_found_wait_deadline = (
-            asyncio.get_running_loop().time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
-        )
+        self._start_lost_and_found_wait()
         async with redis_pubsub.pubsub(self.redis) as pubsub:
             await pubsub.psubscribe(
                 f"channel:{self._get_lost_and_found_key(self.instance_id)}"
@@ -514,15 +528,26 @@ class RedisTokenManager(LocalTokenManager):
             try:
                 # Messages are only delivered once redis confirms the subscription.
                 async for message in pubsub.listen():
-                    if message["type"] == "pmessage":
+                    if message["type"] == redis_pubsub.PMESSAGE:
                         record = pickle.loads(message["data"])
                         await emit_update(record.update, record.token)
-                    elif message["type"] == "psubscribe":
+                    elif message["type"] == redis_pubsub.PSUBSCRIBE:
                         self._lost_and_found_subscribed.set()
-                    elif message["type"] == "punsubscribe":
+                    elif message["type"] == redis_pubsub.PUNSUBSCRIBE:
                         self._lost_and_found_subscribed.clear()
+                        # Subscribing again is a new attempt to wait for.
+                        self._start_lost_and_found_wait()
             finally:
                 self._lost_and_found_subscribed.clear()
+
+    def _start_lost_and_found_wait(self) -> None:
+        """Restart the time connects wait for the lost and found subscription.
+
+        They wait up to ``LOST_AND_FOUND_SUBSCRIBE_TIMEOUT`` seconds from now.
+        """
+        self._lost_and_found_wait_deadline = (
+            asyncio.get_running_loop().time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
+        )
 
     def ensure_lost_and_found_task(
         self,
@@ -562,9 +587,7 @@ class RedisTokenManager(LocalTokenManager):
         loop = asyncio.get_running_loop()
         if self._lost_and_found_task is None or self._lost_and_found_task.done():
             self.ensure_lost_and_found_task(emit_update)
-            self._lost_and_found_wait_deadline = (
-                loop.time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
-            )
+            self._start_lost_and_found_wait()
         waited = False
         while not self._lost_and_found_subscribed.is_set():
             # Re-read each time: a timeout can fire up to a clock tick early,
@@ -609,10 +632,7 @@ class RedisTokenManager(LocalTokenManager):
         """Fetch the socket record for a token from redis and cache it.
 
         Redis errors propagate to the caller so it can distinguish a lookup
-        failure from an absent record. This instance is authoritative for its
-        own sockets: a record claiming this instance without a live local
-        link is a stale leftover of a disconnected socket (its delete is
-        still in flight or failed) and is treated as absent.
+        failure from an absent record.
 
         Args:
             token: The client token.
@@ -623,6 +643,25 @@ class RedisTokenManager(LocalTokenManager):
         record_pkl = cast(
             "bytes | None", await self.redis.get(self._get_redis_key(token))
         )
+        return self._cache_socket_record(token, record_pkl)
+
+    def _cache_socket_record(
+        self, token: str, record_pkl: bytes | None
+    ) -> SocketRecord | None:
+        """Cache the socket record redis holds for a token.
+
+        This instance is authoritative for its own sockets: a record claiming
+        this instance without a live local link is a stale leftover of a
+        disconnected socket (its delete is still in flight or failed) and is
+        treated as absent.
+
+        Args:
+            token: The client token.
+            record_pkl: The pickled record redis holds, or None if it holds none.
+
+        Returns:
+            The cached socket record, or None if the token has no live socket.
+        """
         if not record_pkl:
             return None
         socket_record = pickle.loads(record_pkl)

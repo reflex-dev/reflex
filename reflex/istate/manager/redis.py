@@ -1112,12 +1112,12 @@ class StateManagerRedis(StateManager):
             try:
                 # Notifications are only delivered once redis confirms the subscription.
                 async for message in pubsub.listen():
-                    if message["type"] == "psubscribe":
+                    if message["type"] == redis_pubsub.PSUBSCRIBE:
                         self._lock_updates_subscribed.set()
                         # Releases while the subscription was lapsed went unnoticed.
                         for lock_key in list(self._lock_waiters):
                             self._notify_next_waiter(lock_key)
-                    elif message["type"] == "punsubscribe":
+                    elif message["type"] == redis_pubsub.PUNSUBSCRIBE:
                         self._lock_updates_lapsed()
             except Exception:
                 self._lock_updates_lapsed()

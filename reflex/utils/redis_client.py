@@ -378,7 +378,8 @@ class _SentinelManagedConnection(SentinelManagedConnection):
 
     redis-py's connection reconnects a command it retries to the address it
     had, which after a failover is the old master: every retry then fails on
-    the demoted replica. Here the reconnect asks the Sentinels.
+    the demoted replica (https://github.com/redis/redis-py/issues/3874). Here
+    the reconnect asks the Sentinels.
     """
 
     async def send_packed_command(
@@ -425,16 +426,17 @@ class _SentinelConnectionPool(SentinelConnectionPool):
 
     redis-py's pool asks the Sentinels only when it opens a connection, so its
     open connections stay with an old master that still takes writes until
-    the failover demotes it, which can take many seconds. While in use, this
-    pool asks the Sentinels at most once per MASTER_CHECK_INTERVAL, in the
-    background, and moves its connections when they name a new master.
+    the failover demotes it, which can take many seconds. While a connection
+    is in use, this pool asks the Sentinels in the background once per
+    MASTER_CHECK_INTERVAL, unless another lookup just did, and moves its
+    connections when they name a new master.
     """
 
     _master_check: asyncio.Task[None] | None = None
     _master_checked_at: float = float("-inf")
 
     async def get_connection(self, *args: Any, **kwargs: Any) -> Any:
-        """Take a connection, checking on the master in the background if due.
+        """Take a connection, keeping track of the master while it is in use.
 
         Args:
             args: The arguments of the pool's get_connection.
@@ -444,13 +446,12 @@ class _SentinelConnectionPool(SentinelConnectionPool):
             The connection.
         """
         loop = asyncio.get_running_loop()
-        if loop.time() - self._master_checked_at >= MASTER_CHECK_INTERVAL and (
+        if (
             self._master_check is None
             or self._master_check.done()
             or self._master_check.get_loop() is not loop
         ):
-            self._master_checked_at = loop.time()
-            self._master_check = loop.create_task(self._check_master())
+            self._master_check = loop.create_task(self._watch_master())
         return await super().get_connection(*args, **kwargs)
 
     async def release(self, connection: Any) -> None:
@@ -460,7 +461,8 @@ class _SentinelConnectionPool(SentinelConnectionPool):
             connection: The connection.
         """
         # Not owns_connection, which raises AttributeError in redis-py's
-        # asynchronous Sentinel pool.
+        # asynchronous Sentinel pool until https://github.com/redis/redis-py/pull/4652,
+        # which also has the pool close these connections on release.
         if self.master_address not in (None, (connection.host, connection.port)):
             await connection.disconnect()
         await super().release(connection)
@@ -476,6 +478,7 @@ class _SentinelConnectionPool(SentinelConnectionPool):
         Returns:
             The master's host and port.
         """
+        self._master_checked_at = asyncio.get_running_loop().time()
         old = self.master_address
         address = await super().get_master_address()
         if old is not None and address != old:
@@ -494,6 +497,21 @@ class _SentinelConnectionPool(SentinelConnectionPool):
         # Without an answer the connections stay; the next one opened finds out.
         with contextlib.suppress(RedisConnectionError, RedisTimeoutError):
             await self.get_master_address()
+
+    async def _watch_master(self) -> None:
+        """Check on the master once per MASTER_CHECK_INTERVAL while a connection is in use.
+
+        Commands have no socket timeout, so a command waiting on an old master
+        that hangs is released only by a check that finds the new master.
+        """
+        loop = asyncio.get_running_loop()
+        while self._in_use_connections:
+            if (
+                wait := self._master_checked_at + MASTER_CHECK_INTERVAL - loop.time()
+            ) <= 0:
+                await self._check_master()
+                wait = MASTER_CHECK_INTERVAL
+            await asyncio.sleep(wait)
 
     async def disconnect(self, inuse_connections: bool = True) -> None:
         """Disconnect the pool's connections, and the Sentinels' when closing all of them.
