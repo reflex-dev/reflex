@@ -202,21 +202,26 @@ def test_record_landed_builds_nothing_above_info(
     attempt_records: list[logging.LogRecord], monkeypatch: pytest.MonkeyPatch
 ):
     """Above INFO and with tracing off, record_landed builds no attributes."""
+    called: list[tuple[object, ...]] = []
 
-    def fail(*args: object) -> None:
-        """Stand in for attempt_attributes, which must not be called.
+    def record_call(*args: object) -> dict[str, Any]:
+        """Stand in for attempt_attributes, noting each call.
+
+        record_landed swallows exceptions, so a raising stand-in could not fail the test.
 
         Args:
             *args: Whatever it was called with.
 
-        Raises:
-            AssertionError: Always.
+        Returns:
+            No attributes.
         """
-        raise AssertionError
+        called.append(args)
+        return {}
 
-    monkeypatch.setattr(otel, "attempt_attributes", fail)
+    monkeypatch.setattr(otel, "attempt_attributes", record_call)
     otel.attempt_logger.setLevel(logging.WARNING)
     otel.record_landed("expense", "submit", 1, None, "ok")
+    assert called == []
     assert attempt_records == []
 
 
@@ -883,15 +888,20 @@ def test_record_landed_builds_no_transition_with_nothing_recording(
     attempt_records: list[logging.LogRecord], monkeypatch: pytest.MonkeyPatch
 ):
     """With tracing off and the attempt logger above INFO, the transition is never built."""
+    called: list[None] = []
 
-    def fail() -> dict[str, Any]:
-        """Stand in for the transition builder, which must not be called.
+    def build() -> dict[str, Any]:
+        """Stand in for the transition builder, noting each call.
 
-        Raises:
-            AssertionError: Always.
+        record_landed swallows exceptions, so a raising stand-in could not fail the test.
+
+        Returns:
+            No attributes.
         """
-        raise AssertionError
+        called.append(None)
+        return {}
 
     otel.attempt_logger.setLevel(logging.WARNING)
-    otel.record_landed("expense", "submit", 1, None, "ok", transition=fail)
+    otel.record_landed("expense", "submit", 1, None, "ok", transition=build)
+    assert called == []
     assert attempt_records == []
