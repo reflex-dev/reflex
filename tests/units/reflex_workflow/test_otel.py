@@ -95,30 +95,6 @@ def reader() -> Generator[InMemoryMetricReader, None, None]:
         otel.disable()
 
 
-def points(reader: InMemoryMetricReader, name: str) -> list:
-    """Collect the data points of one metric.
-
-    Args:
-        reader: The reader to collect from.
-        name: The metric's name.
-
-    Returns:
-        Its data points.
-    """
-    data = reader.get_metrics_data()
-    if data is None:
-        return []
-    return [
-        point
-        for resource in data.resource_metrics
-        for scope in resource.scope_metrics
-        if scope.scope.name == otel.INSTRUMENTATION_NAME
-        for metric in scope.metrics
-        if metric.name == name
-        for point in metric.data.data_points
-    ]
-
-
 async def _noop(self) -> None:
     """A step body that does nothing."""
 
@@ -472,7 +448,9 @@ def test_each_attempt_is_one_point_under_how_it_ended(reader: InMemoryMetricRead
     measure("submit", None, "ok", None, 4000.0)
     by_outcome = {
         point.attributes[otel.ATTR_OUTCOME]: point
-        for point in points(reader, otel.METRIC_STEP_DURATION)
+        for point in metric_points(
+            reader, otel.METRIC_STEP_DURATION, otel.INSTRUMENTATION_NAME
+        )
     }
     assert sorted(by_outcome) == ["ok", "retry"]
     retry, ok = by_outcome["retry"], by_outcome["ok"]
@@ -517,7 +495,9 @@ def test_an_attempt_that_raises_is_measured_under_what_failed_it(
         # The outcome is overruled by what escapes the block.
         attempt.outcome, attempt.error_type = "retry", named
         raise raised
-    (point,) = points(reader, otel.METRIC_STEP_DURATION)
+    (point,) = metric_points(
+        reader, otel.METRIC_STEP_DURATION, otel.INSTRUMENTATION_NAME
+    )
     assert dict(point.attributes) == {
         otel.ATTR_TABLE: "expense",
         otel.ATTR_STEP: "submit",
@@ -531,7 +511,9 @@ def test_an_active_attempt_is_counted_until_it_ends(reader: InMemoryMetricReader
     def active() -> dict[tuple, int]:
         return {
             tuple(sorted(point.attributes.items())): point.value
-            for point in points(reader, otel.METRIC_STEP_ACTIVE)
+            for point in metric_points(
+                reader, otel.METRIC_STEP_ACTIVE, otel.INSTRUMENTATION_NAME
+            )
         }
 
     media = ((otel.ATTR_LANE, "media"), (otel.ATTR_TABLE, "expense"))
@@ -592,16 +574,16 @@ def test_next_due_reports_the_seconds_left_clamped_at_zero(
     reader: InMemoryMetricReader,
 ):
     worker = object()
-    assert points(reader, otel.METRIC_NEXT_DUE) == []
+    assert metric_points(reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME) == []
     otel.set_next_due(worker, datetime.timedelta(minutes=1))
-    (point,) = points(reader, otel.METRIC_NEXT_DUE)
+    (point,) = metric_points(reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME)
     assert point.value == 60
     assert dict(point.attributes or {}) == {}
     otel.set_next_due(worker, -datetime.timedelta(hours=1))
-    (point,) = points(reader, otel.METRIC_NEXT_DUE)
+    (point,) = metric_points(reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME)
     assert point.value == 0
     otel.set_next_due(worker, None)
-    assert points(reader, otel.METRIC_NEXT_DUE) == []
+    assert metric_points(reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME) == []
 
 
 @pytest.mark.usefixtures("frozen_clock")
@@ -611,13 +593,13 @@ def test_next_due_is_the_soonest_of_the_workers_and_each_clears_only_its_own(
     soon, later = object(), object()
     otel.set_next_due(later, datetime.timedelta(minutes=10))
     otel.set_next_due(soon, datetime.timedelta(minutes=1))
-    (point,) = points(reader, otel.METRIC_NEXT_DUE)
+    (point,) = metric_points(reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME)
     assert point.value == 60
     otel.set_next_due(soon, None)
-    (point,) = points(reader, otel.METRIC_NEXT_DUE)
+    (point,) = metric_points(reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME)
     assert point.value == 600
     otel.set_next_due(soon, None)
-    (point,) = points(reader, otel.METRIC_NEXT_DUE)
+    (point,) = metric_points(reader, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME)
     assert point.value == 600
 
 
@@ -723,7 +705,9 @@ def test_claims_are_counted_by_table_and_result(metric_reader: InMemoryMetricRea
         otel.record_claim("expense", result)
     counts = {
         point.attributes[otel.ATTR_RESULT]: point.value
-        for point in metric_points(metric_reader, otel.METRIC_CLAIMS)
+        for point in metric_points(
+            metric_reader, otel.METRIC_CLAIMS, otel.INSTRUMENTATION_NAME
+        )
     }
     assert counts == {"executed": 2, "stale": 1, "missing": 1}
 
@@ -731,7 +715,9 @@ def test_claims_are_counted_by_table_and_result(metric_reader: InMemoryMetricRea
 def test_claim_delay_is_recorded_in_seconds(metric_reader: InMemoryMetricReader):
     otel.record_claim_delay("expense", datetime.timedelta(milliseconds=1500))
     otel.record_claim_delay("expense", None)
-    (point,) = metric_points(metric_reader, otel.METRIC_CLAIM_DELAY)
+    (point,) = metric_points(
+        metric_reader, otel.METRIC_CLAIM_DELAY, otel.INSTRUMENTATION_NAME
+    )
     assert point.attributes == {otel.ATTR_TABLE: "expense"}
     assert point.count == 1
     assert point.sum == pytest.approx(1.5)
@@ -742,7 +728,9 @@ def test_sub_second_claim_delays_land_in_distinct_buckets(
 ):
     for millis in (20, 200, 2000):
         otel.record_claim_delay("expense", datetime.timedelta(milliseconds=millis))
-    (point,) = metric_points(metric_reader, otel.METRIC_CLAIM_DELAY)
+    (point,) = metric_points(
+        metric_reader, otel.METRIC_CLAIM_DELAY, otel.INSTRUMENTATION_NAME
+    )
     assert tuple(point.explicit_bounds) == otel._CLAIM_DELAY_BUCKETS
     filled = {index for index, count in enumerate(point.bucket_counts) if count}
     # (0.01, 0.025], (0.1, 0.25] and (1, 2.5].

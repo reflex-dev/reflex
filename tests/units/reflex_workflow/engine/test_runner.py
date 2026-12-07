@@ -86,6 +86,8 @@ from reflex_workflow.engine import (  # noqa: E402
 )
 from reflex_workflow.model import REGISTRY, as_call  # noqa: E402
 
+from tests.units.conftest import metric_points  # noqa: E402
+
 from .psycopg_database import PsycopgDatabase  # noqa: E402
 
 LEASE = datetime.timedelta(seconds=2)
@@ -5465,30 +5467,6 @@ def workflow_metrics() -> Iterator[InMemoryMetricReader]:
         otel.disable()
 
 
-def metric_points(reader: InMemoryMetricReader, name: str) -> list:
-    """Collect the data points of one of the engine's metrics.
-
-    Args:
-        reader: The reader to collect from.
-        name: The metric's name.
-
-    Returns:
-        Its data points.
-    """
-    data = reader.get_metrics_data()
-    if data is None:
-        return []
-    return [
-        point
-        for resource in data.resource_metrics
-        for scope in resource.scope_metrics
-        if scope.scope.name == otel.INSTRUMENTATION_NAME
-        for metric in scope.metrics
-        if metric.name == name
-        for point in metric.data.data_points
-    ]
-
-
 async def test_each_attempt_is_measured_and_counted_while_it_runs(
     session_factory, workflow_metrics: InMemoryMetricReader
 ):
@@ -5500,7 +5478,9 @@ async def test_each_attempt_is_measured_and_counted_while_it_runs(
     def active() -> list[int]:
         return [
             point.value
-            for point in metric_points(workflow_metrics, otel.METRIC_STEP_ACTIVE)
+            for point in metric_points(
+                workflow_metrics, otel.METRIC_STEP_ACTIVE, otel.INSTRUMENTATION_NAME
+            )
             if dict(point.attributes) == counted
         ]
 
@@ -5514,7 +5494,9 @@ async def test_each_attempt_is_measured_and_counted_while_it_runs(
     attempts = sorted(
         (
             dict(point.attributes)
-            for point in metric_points(workflow_metrics, otel.METRIC_STEP_DURATION)
+            for point in metric_points(
+                workflow_metrics, otel.METRIC_STEP_DURATION, otel.INSTRUMENTATION_NAME
+            )
             if point.attributes[otel.ATTR_TABLE] == table
             for _ in range(point.count)
         ),
@@ -5556,11 +5538,16 @@ async def test_next_due_reports_what_the_worker_last_learned(
         poll_interval=datetime.timedelta(milliseconds=100),
     )
     await worker.until_something_is_due()
-    assert metric_points(workflow_metrics, otel.METRIC_NEXT_DUE) == []
+    assert (
+        metric_points(workflow_metrics, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME)
+        == []
+    )
     at = datetime.datetime.now(datetime.UTC) + MINUTE
     answer[0] = claim.Due(at, MINUTE)
     await worker.until_something_is_due()
-    (point,) = metric_points(workflow_metrics, otel.METRIC_NEXT_DUE)
+    (point,) = metric_points(
+        workflow_metrics, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME
+    )
     assert 59 < point.value <= 60
     # Only what this worker says: the shared one keeps reporting its own.
     told: list[datetime.timedelta | None] = []
@@ -5594,11 +5581,21 @@ async def test_next_due_is_absent_while_the_database_cannot_say(
     )
     answer[0] = claim.Due(datetime.datetime.now(datetime.UTC) + MINUTE, MINUTE)
     await worker.until_something_is_due()
-    assert len(metric_points(workflow_metrics, otel.METRIC_NEXT_DUE)) == 1
+    assert (
+        len(
+            metric_points(
+                workflow_metrics, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME
+            )
+        )
+        == 1
+    )
     # Not the last answer counting down to zero, which reads as work due now.
     answer[0] = None
     await worker.until_something_is_due()
-    assert metric_points(workflow_metrics, otel.METRIC_NEXT_DUE) == []
+    assert (
+        metric_points(workflow_metrics, otel.METRIC_NEXT_DUE, otel.INSTRUMENTATION_NAME)
+        == []
+    )
 
 
 async def test_a_step_cancelled_on_the_way_out_is_still_measured(
@@ -5608,7 +5605,9 @@ async def test_a_step_cancelled_on_the_way_out_is_still_measured(
     await worker.drain(datetime.timedelta(milliseconds=100))
     (point,) = [
         point
-        for point in metric_points(workflow_metrics, otel.METRIC_STEP_DURATION)
+        for point in metric_points(
+            workflow_metrics, otel.METRIC_STEP_DURATION, otel.INSTRUMENTATION_NAME
+        )
         if point.attributes[otel.ATTR_TABLE] == Lingering.__tablename__
     ]
     assert point.count == 1
@@ -5638,7 +5637,11 @@ async def test_an_attempt_whose_giving_up_raises_is_still_measured(
         def measured() -> list:
             return [
                 point
-                for point in metric_points(workflow_metrics, otel.METRIC_STEP_DURATION)
+                for point in metric_points(
+                    workflow_metrics,
+                    otel.METRIC_STEP_DURATION,
+                    otel.INSTRUMENTATION_NAME,
+                )
                 if point.attributes[otel.ATTR_TABLE] == Cramped.__tablename__
             ]
 
@@ -5675,7 +5678,9 @@ async def test_an_attempt_failed_by_its_schedule_is_measured_with_its_error(
     assert await step_row(Repeating, pk) == "failed"
     (point,) = [
         point
-        for point in metric_points(workflow_metrics, otel.METRIC_STEP_DURATION)
+        for point in metric_points(
+            workflow_metrics, otel.METRIC_STEP_DURATION, otel.INSTRUMENTATION_NAME
+        )
         if point.attributes[otel.ATTR_TABLE] == Repeating.__tablename__
     ]
     assert point.count == 1
@@ -5727,7 +5732,9 @@ async def test_claims_are_counted_by_what_became_of_them(session_factory):
 
     counts = {
         point.attributes[otel.ATTR_RESULT]: point.value
-        for point in metric_points(reader, otel.METRIC_CLAIMS)
+        for point in metric_points(
+            reader, otel.METRIC_CLAIMS, otel.INSTRUMENTATION_NAME
+        )
         if point.attributes[otel.ATTR_TABLE] == Claimant.__tablename__
     }
     assert counts == {"executed": 1, "stale": 1, "missing": 1}
