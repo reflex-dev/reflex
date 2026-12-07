@@ -223,8 +223,12 @@ def test_stamp_event_writes_the_key_only_with_identifiers_on(
 @pytest.mark.parametrize(
     ("target", "parent", "expected"),
     [
-        ("reflex_workflow.engine.rows.json_pk", None, {}),
-        (None, {"table": "batch"}, {otel.ATTR_RUN: "[42]"}),
+        ("reflex_workflow.engine.rows.json_pk", None, {otel.ATTR_EVENT_KEY: "evt-1"}),
+        (
+            None,
+            {"table": "batch"},
+            {otel.ATTR_RUN: "[42]", otel.ATTR_EVENT_KEY: "evt-1"},
+        ),
     ],
     ids=["key-encoder-raises", "parent-without-a-key"],
 )
@@ -244,7 +248,7 @@ def test_identifiers_that_cannot_be_read_never_fail_the_attempt(
 
         monkeypatch.setattr(target, broken)
     ran = False
-    with otel.step_span("expense", "submit", 1, None, None, [42], parent, None):
+    with otel.step_span("expense", "submit", 1, None, None, [42], parent, "evt-1"):
         ran = True
     assert ran
     (span,) = identifying.get_finished_spans()

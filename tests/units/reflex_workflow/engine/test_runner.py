@@ -18,6 +18,8 @@ import time
 import uuid
 import zoneinfo
 from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Any
+from unittest.mock import ANY
 
 import pytest
 import pytest_asyncio
@@ -5484,9 +5486,17 @@ async def test_the_event_key_reaches_the_workers_span_only_as_the_deliverer_allo
     row = await RaceReview.by(RaceReview.key == key).get()
     assert row is not None
     stamped = not held and deliverer == "identifying"
+    # A held event waits in pending_events and leaves the stored arguments
+    # alone; an applied one stores the step's, with the deliverer's trace
+    # context when it traces, and the key only when it records identifiers.
+    expected: dict[str, Any] = {"args": [], "kwargs": {}}
     if not held:
-        # Only a deliverer recording identifiers stores the key with the step.
-        assert (otel.EVENT_KEY in (row.next_args or {})) is stamped
+        expected["args"] = ["approve"]
+        if deliverer != "untraced":
+            expected[otel.TRACE_KEY] = ANY
+    if stamped:
+        expected[otel.EVENT_KEY] = "evt-1"
+    assert row.next_args == expected
     with tracing(identifiers=True) as (exporter, _):
         if held:
             assert await step_row(RaceReview, pk) == "ok"

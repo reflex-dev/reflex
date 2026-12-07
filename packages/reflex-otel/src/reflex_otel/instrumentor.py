@@ -94,6 +94,25 @@ def _configure_sdk_from_environment() -> None:
         )
 
 
+def _workflow_identifiers(kwargs: dict[str, Any]) -> bool | None:
+    """Read whether reflex-workflow spans should record run, parent and event keys.
+
+    Args:
+        kwargs: The arguments ``instrument()`` was called with.
+
+    Returns:
+        The ``workflow_identifiers`` argument if given, else whether
+        OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS is ``true`` when it is set, else
+        None, which leaves whatever reflex-workflow was set to.
+    """
+    identifiers = kwargs.get("workflow_identifiers")
+    if identifiers is None and (
+        env := os.environ.get(_WORKFLOW_IDENTIFIERS_ENV_VAR, "").strip().lower()
+    ):
+        identifiers = env == "true"
+    return identifiers
+
+
 def _set_workflow_tracing(
     enabled: bool,
     tracer_provider: TracerProvider | None = None,
@@ -289,13 +308,8 @@ class ReflexInstrumentor(BaseInstrumentor):
             meter_provider=meter_provider,
             asgi_middleware_factory=asgi_middleware,
         )
-        workflow_identifiers = kwargs.get("workflow_identifiers")
-        if workflow_identifiers is None and (
-            env := os.environ.get(_WORKFLOW_IDENTIFIERS_ENV_VAR, "").strip().lower()
-        ):
-            workflow_identifiers = env == "true"
         _set_workflow_tracing(
-            True, tracer_provider, meter_provider, workflow_identifiers
+            True, tracer_provider, meter_provider, _workflow_identifiers(kwargs)
         )
 
     def _uninstrument(self, **kwargs: Any) -> None:

@@ -362,6 +362,9 @@ def _add_identifiers(
     from reflex_workflow.engine.rows import json_pk
     from reflex_workflow.model import PARENT_KEY, PARENT_TABLE
 
+    # First: it needs no encoding, so a key or parent that fails keeps it.
+    if event_key is not None:
+        attributes[ATTR_EVENT_KEY] = event_key
     # A key json cannot hold fails the attempt's commit, not its span.
     with suppress(TypeError):
         attributes[ATTR_RUN] = _run_id(json_pk(pk))
@@ -370,8 +373,6 @@ def _add_identifiers(
             ATTR_PARENT_TABLE: parent[PARENT_TABLE],
             ATTR_PARENT_RUN: _run_id(parent[PARENT_KEY]),
         }
-    if event_key is not None:
-        attributes[ATTR_EVENT_KEY] = event_key
 
 
 @_harmless
