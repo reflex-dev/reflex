@@ -1194,6 +1194,7 @@ class BaseState(StateNode, state_root=True):
         """
         _validate_state_name(cls._reflex_state_root, name)
         super().add_field(name, var, default_value)
+        cls._reflex_internal_class_cache.pop("_owned_field_names", None)
 
     @classmethod
     def add_var(cls, name: str, type_: Any, default_value: Any = None):

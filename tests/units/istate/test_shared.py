@@ -3,7 +3,9 @@
 import asyncio
 import contextlib
 import dataclasses
+import gc
 import pickle
+import weakref
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import cast
@@ -28,6 +30,7 @@ from reflex.istate.shared import (
     SharedState,
     SharedStateBaseInternal,
     _do_update_other_tokens,
+    _owned_field_names,
     _patch_state,
 )
 from reflex.state import BaseState, OnLoadInternalState, State
@@ -1547,3 +1550,59 @@ async def test_multiple_linked_states_preserve_private_computed_var_in_memory(
             }
     finally:
         await sm.close()
+
+
+def test_owned_field_names_per_class_cache_avoids_eviction_and_leaks(
+    clean_registration_context: RegistrationContext,
+):
+    """Cached owned field names scale past 256 classes, follow GC, and refresh on add_var.
+
+    Args:
+        clean_registration_context: Isolate dynamically registered states for this test.
+    """
+
+    class ManyBase(BaseState):
+        base_field: int = 0
+
+    states = [
+        type(
+            f"DynamicOwnedState{i}",
+            (ManyBase,),
+            {
+                "__module__": __name__,
+                "__annotations__": {f"field_{i}": int},
+                f"field_{i}": i,
+            },
+        )
+        for i in range(300)
+    ]
+
+    for i, state_cls in enumerate(states):
+        assert _owned_field_names(state_cls) == (f"field_{i}",)
+
+    orig_get_fields = states[0].get_fields
+    get_fields_calls = 0
+
+    def spy_get_fields():
+        nonlocal get_fields_calls
+        get_fields_calls += 1
+        return orig_get_fields()
+
+    with patch.object(states[0], "get_fields", side_effect=spy_get_fields):
+        assert _owned_field_names(states[0]) == ("field_0",)
+    assert get_fields_calls == 0
+
+    states[0].add_var("added_var", int, 1)
+    assert _owned_field_names(states[0]) == ("field_0", "added_var")
+
+    with clean_registration_context.fork():
+        temp_cls = type(
+            "EphemeralOwnedState",
+            (ManyBase,),
+            {"__module__": __name__, "__annotations__": {"x": int}, "x": 1},
+        )
+        assert _owned_field_names(temp_cls) == ("x",)
+        temp_ref = weakref.ref(temp_cls)
+        del temp_cls
+    gc.collect()
+    assert temp_ref() is None

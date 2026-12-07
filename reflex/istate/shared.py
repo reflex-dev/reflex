@@ -3,7 +3,6 @@
 import asyncio
 import contextlib
 import dataclasses
-import functools
 import logging
 from collections.abc import Iterable
 from dataclasses import MISSING
@@ -17,6 +16,7 @@ from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionToken, authorize, is_client_token
 from reflex_base.state.delta import _suppress_delta_recording
+from reflex_base.state.node import StateNode, _cache_per_class
 from reflex_base.state.proxy import _forget_tree_lock
 from reflex_base.state.token import BaseStateToken
 from reflex_base.utils.exceptions import ReflexRuntimeError
@@ -104,8 +104,8 @@ async def _refresh_patched_tree(root_state: BaseState) -> None:
         await root_state._get_resolved_delta()
 
 
-@functools.lru_cache(maxsize=256)
-def _owned_field_names(state_cls: type[BaseState]) -> tuple[str, ...]:
+@_cache_per_class
+def _owned_field_names(state_cls: type[StateNode]) -> tuple[str, ...]:
     """Return the field names declared directly on ``state_cls``.
 
     Args:
