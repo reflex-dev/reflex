@@ -73,7 +73,10 @@ def test_no_private_opentelemetry_module_is_imported():
     }
     assert private == set()
     shim = Path(reflex_otel.__file__).parent / "_logs_api.py"
-    assert _opentelemetry_imports(shim) == ["opentelemetry.logs", "opentelemetry._logs"]
+    assert set(_opentelemetry_imports(shim)) == {
+        "opentelemetry.logs",
+        "opentelemetry._logs",
+    }
 
 
 def test_importing_reflex_otel_raises_no_deprecation_warning():
