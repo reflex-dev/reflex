@@ -10,16 +10,20 @@ from collections.abc import Callable, Generator
 import pytest
 from opentelemetry._logs import NoOpLoggerProvider, SeverityNumber
 from opentelemetry.sdk._logs import LoggerProvider
-from opentelemetry.sdk._logs.export import (
-    InMemoryLogRecordExporter,
-    SimpleLogRecordProcessor,
-)
+from opentelemetry.sdk._logs.export import SimpleLogRecordProcessor
 from opentelemetry.sdk.trace import TracerProvider
 from reflex_base.constants import LogLevel
 from reflex_base.utils import log
 from reflex_otel import ReflexInstrumentor
 from reflex_otel import instrumentor as instrumentor_module
 from reflex_otel.logs import ReflexLogHandler, severity_number
+
+try:
+    from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
+except ImportError:  # opentelemetry-sdk 1.37 names it InMemoryLogExporter.
+    from opentelemetry.sdk._logs.export import (
+        InMemoryLogExporter as InMemoryLogRecordExporter,
+    )
 
 REFLEX_LOGGER = logging.getLogger("reflex")
 

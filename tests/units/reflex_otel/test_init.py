@@ -158,7 +158,11 @@ _LOGS_EXPORTER_PROBE = """
 import json, logging
 from opentelemetry import trace
 from opentelemetry._logs import get_logger_provider
-from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter, SimpleLogRecordProcessor
+from opentelemetry.sdk._logs.export import SimpleLogRecordProcessor
+try:
+    from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
+except ImportError:  # opentelemetry-sdk 1.37 names it InMemoryLogExporter.
+    from opentelemetry.sdk._logs.export import InMemoryLogExporter as InMemoryLogRecordExporter
 from reflex_base.utils import log
 from reflex_otel import ReflexInstrumentor
 
