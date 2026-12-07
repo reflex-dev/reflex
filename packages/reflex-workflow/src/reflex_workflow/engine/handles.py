@@ -10,7 +10,9 @@ from sqlalchemy import (
     Table,
     UniqueConstraint,
     and_,
+    case,
     func,
+    null,
     or_,
     select,
     update,
@@ -91,6 +93,22 @@ def key_column(cls: type[Workflow], key: QueryableAttribute[Any]) -> Column[Any]
         "own; give it unique=True."
     )
     raise ValueError(msg)
+
+
+def _unended_lease(cls: type[Workflow]) -> ColumnElement[Any]:
+    """The lease a row keeps when ``run``, ``deliver`` or ``cancel`` moves it on.
+
+    A live lease stays, so the step it covers is not run beside. An ended one
+    goes: the step it covered was replaced rather than left to repeat, so the
+    next claim does not read it as taken over.
+
+    Args:
+        cls: The workflow class.
+
+    Returns:
+        The value to write to ``claimed_until``.
+    """
+    return case((cls.claimed_until <= func.now(), null()), else_=cls.claimed_until)
 
 
 def _unique_violation(error: Exception) -> tuple[bool, str | None]:
@@ -326,6 +344,7 @@ class RunHandle(Generic[W]):
                 children_left=None,
                 attempts=0,
                 last_error=None,
+                claimed_until=_unended_lease(cls),
                 wf_version=cls.wf_version + 1,
             )
             .returning(cls.wf_version)
@@ -475,6 +494,7 @@ class RunHandle(Generic[W]):
                 # version fences its commit, and its lease stays, so the event's
                 # step does not run beside it. It gives the lease back as soon
                 # as it is done.
+                claimed_until=_unended_lease(cls),
                 wf_version=cls.wf_version + 1,
                 **remembered,
             )
@@ -503,10 +523,11 @@ class RunHandle(Generic[W]):
                         children_left=None,
                         attempts=0,
                         last_error=None,
-                        # The lease is left alone, as ``run`` leaves it: a run
-                        # finished here has none, and one whose step was
-                        # cancelled mid-flight still holds the lease that keeps
-                        # the step started here from running beside it.
+                        # The lease is kept while it lasts, as ``run`` keeps
+                        # it: a run whose step was cancelled mid-flight still
+                        # holds the lease that keeps the step started here
+                        # from running beside it.
+                        claimed_until=_unended_lease(cls),
                         wf_version=cls.wf_version + 1,
                         **remembered,
                     )
@@ -599,6 +620,7 @@ class RunHandle(Generic[W]):
                         # The parent stops being named, so a child cancelled
                         # here cannot also be counted when its step lands.
                         parent=execute.unjoin(cls),
+                        claimed_until=_unended_lease(cls),
                         wf_version=cls.wf_version + 1,
                     )
                     # The pointer as it was before this cleared it, which is who

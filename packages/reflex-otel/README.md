@@ -86,13 +86,10 @@ Traces:
   from a lease whose step did not finish: it expired (the worker died or
   overran it) or the worker cancelled the step while shutting down on a row
   nothing had moved on. The step usually runs again under the same attempt
-  number. It is also set without either: `run`, `deliver` and `cancel` move a
-  row on without touching its lease and stop its running step renewing it, so
-  a step outliving its lease after that marks the next claim while it still
-  runs. And a lease ended at shutdown or left by a dead worker stays until a
-  claim replaces it, so a `run` in between (a drain with no worker left to
-  claim the row, as during a deploy) marks the first claim after it, which
-  runs its step for the first time.
+  number. `run`, `deliver` and `cancel` drop a lease that has already ended,
+  since the step it covered is replaced, but keep a live one, and the running
+  step stops renewing it: a step that outlives that lease marks the next claim
+  while it still runs, and is fenced when it commits.
 - The `reflex.workflow.claims` counter, by table and
   `reflex.workflow.result`: `executed` when the claim was still valid and its
   step started (counted before the step runs, so an attempt fenced at commit

@@ -56,16 +56,11 @@ class Claimed(NamedTuple):
             step did not finish under it: one that expired, because the
             worker died or overran it, or one a worker ended when it cancelled
             the step on its way out. Usually the step runs again under the
-            same attempt number. It does not prove that a step repeats:
-            ``run``, ``deliver`` and ``cancel`` move a row on without touching
-            its lease, and a running step renews its lease only while the row
-            has not moved. A step that outlives its lease after that marks the
-            next claim as reclaimed while it is still running (it is fenced
-            when it commits), and a lease ended on the way out or left by a
-            dead worker stays until a claim replaces it, so a ``run`` in
-            between (a drain with no worker left to claim the row, during a
-            deploy) marks the first claim after it too, which runs its step
-            for the first time.
+            same attempt number. ``run``, ``deliver`` and ``cancel`` drop a
+            lease that has already ended, but keep a live one, which the
+            running step then stops renewing: a step that outlives it marks
+            the next claim as reclaimed while it is still running, and is
+            fenced when it commits.
     """
 
     pk: list[Any]

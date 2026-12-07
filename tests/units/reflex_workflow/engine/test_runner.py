@@ -3738,6 +3738,73 @@ async def test_a_row_moved_on_mid_step_is_not_reclaimed_after_a_drain(
     assert taken.reclaimed is False
 
 
+@pytest.mark.parametrize("moved_by", ["run", "deliver", "restart", "cancel"])
+async def test_a_row_moved_on_after_a_drain_drops_the_ended_lease(
+    session_factory, moved_by
+):
+    key = uuid.uuid4().hex
+    worker = await stopped_mid_step(key)
+    await worker.drain(datetime.timedelta(milliseconds=100))
+    rows_ = Lingering.by(Lingering.key == key)
+    # The shapes a drained row takes before it is moved on: waiting on an
+    # event, or finished by a cancel whose lease ran out before the drain.
+    if moved_by == "deliver":
+        async with sessions()() as session, session.begin():
+            await session.execute(
+                update(Lingering)
+                .where(Lingering.key == key)
+                .values(
+                    waiting_for="work",
+                    wake_at=func.now() + datetime.timedelta(hours=1),
+                )
+            )
+    elif moved_by == "restart":
+        async with sessions()() as session, session.begin():
+            await session.execute(
+                update(Lingering)
+                .where(Lingering.key == key)
+                .values(next_step=None, wake_at=None)
+            )
+    row = await rows_.get()
+    assert row is not None
+    assert row.claimed_until is not None
+
+    if moved_by == "run":
+        assert await rows_.run(Lingering.work) == 1
+    elif moved_by == "cancel":
+        assert await rows_.cancel() == 1
+    else:
+        assert (
+            await rows_.deliver(as_call(Lingering.work), restart=moved_by == "restart")
+            == 1
+        )
+
+    row = await rows_.get()
+    assert row is not None
+    # The step the ended lease covered was replaced, so the lease goes with it,
+    # and a finished row leaves the lease index.
+    assert row.claimed_until is None
+    if moved_by == "cancel":
+        return
+    [taken] = await claim.claim(runtime.current(), Lingering, 1)
+    assert taken.pk == await pk_of(Lingering, key)
+    assert taken.reclaimed is False
+
+
+async def test_a_live_lease_survives_a_run(session_factory):
+    key = uuid.uuid4().hex
+    worker = await stopped_mid_step(key)
+    try:
+        assert await Lingering.by(Lingering.key == key).run(Lingering.work) == 1
+        row = await Lingering.by(Lingering.key == key).get()
+        assert row is not None
+        # Still held by the running step, so the new one does not run beside it.
+        assert row.claimed_until is not None
+        assert await claim.claim(runtime.current(), Lingering, 1) == []
+    finally:
+        await worker.drain(datetime.timedelta(milliseconds=100))
+
+
 async def test_a_lease_taken_over_by_another_worker_is_not_given_back(session_factory):
     key = uuid.uuid4().hex
     worker = await stopped_mid_step(key)
