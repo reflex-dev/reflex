@@ -54,13 +54,12 @@ def _opentelemetry_imports(source: Path) -> list[str]:
 def test_no_private_opentelemetry_module_is_imported():
     """reflex-otel imports no private OpenTelemetry module, which a release can drop.
 
-    ``opentelemetry._logs`` and ``opentelemetry.sdk._logs`` are the logs API and
-    SDK themselves before opentelemetry 1.46, so they are allowed; anything
-    below an underscored segment is not (``_logs._internal`` is gone in 1.46).
+    ``opentelemetry._logs`` is the logs API's name before opentelemetry 1.46,
+    so ``_logs_api.py`` falls back to it, and nothing else imports it; anything
+    below it is private (``_logs._internal`` is gone in 1.46).
     ``opentelemetry.sdk._configuration`` is the configurator
     ``opentelemetry-instrument`` runs, imported lazily under ``ImportError``.
     """
-    allowed = {"_logs"}
     exempt = {"opentelemetry.sdk._configuration"}
     sources = sorted(Path(reflex_otel.__file__).parent.rglob("*.py"))
     assert sources
@@ -69,12 +68,32 @@ def test_no_private_opentelemetry_module_is_imported():
         for source in sources
         for module in _opentelemetry_imports(source)
         if module not in exempt
-        and any(
-            segment.startswith("_") and segment not in allowed
-            for segment in module.split(".")[1:]
-        )
+        and not (source.name == "_logs_api.py" and module == "opentelemetry._logs")
+        and any(segment.startswith("_") for segment in module.split(".")[1:])
     }
     assert private == set()
+    shim = Path(reflex_otel.__file__).parent / "_logs_api.py"
+    assert set(_opentelemetry_imports(shim)) == {
+        "opentelemetry.logs",
+        "opentelemetry._logs",
+    }
+
+
+def test_importing_reflex_otel_raises_no_deprecation_warning():
+    """No module of the package uses a name the installed OpenTelemetry deprecates."""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-W",
+            "error::DeprecationWarning",
+            "-c",
+            "import reflex_otel.instrumentor, reflex_otel.logs, reflex_otel.plugin",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_plugin_import_does_not_load_the_instrumentor():

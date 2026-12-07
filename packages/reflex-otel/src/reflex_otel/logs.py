@@ -14,12 +14,6 @@ import time
 import traceback
 from typing import TYPE_CHECKING, Any
 
-from opentelemetry._logs import (
-    LogRecord,
-    SeverityNumber,
-    get_logger,
-    get_logger_provider,
-)
 from opentelemetry.context import get_current
 from reflex_base.utils.log import (
     EVENT_NAME_EXTRA,
@@ -29,8 +23,15 @@ from reflex_base.utils.log import (
     strip_markup,
 )
 
+from reflex_otel._logs_api import (
+    LogRecord,
+    SeverityNumber,
+    get_logger,
+    get_logger_provider,
+)
+
 if TYPE_CHECKING:
-    from opentelemetry._logs import Logger, LoggerProvider
+    from reflex_otel._logs_api import Logger, LoggerProvider
 
 # Extras Reflex itself attaches, renamed into its own attribute namespace.
 _RENAMED_FIELDS = {
