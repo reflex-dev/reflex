@@ -526,7 +526,7 @@ def mock_event_processor(
     Returns:
         An un-started event processor with a mock root context.
     """
-    mock_event_processor_obj._root_context = mock_root_event_context
+    mock_event_processor_obj._set_root_context(mock_root_event_context)
     return mock_event_processor_obj
 
 
@@ -555,7 +555,7 @@ def mock_base_state_event_processor(
     Returns:
         An un-started event processor with a mock root context.
     """
-    mock_base_state_event_processor_obj._root_context = mock_root_event_context
+    mock_base_state_event_processor_obj._set_root_context(mock_root_event_context)
     return mock_base_state_event_processor_obj
 
 
