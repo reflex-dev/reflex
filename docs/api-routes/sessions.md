@@ -70,7 +70,8 @@ After the upgrade:
   or a webhook that calls `app.modify_state`, raises
   `SessionAuthorizationError`. Pass `session_token=SessionToken.SYSTEM` (see
   [Server-side state access](#server-side-state-access)). This includes
-  `app.modify_state` with the token of an `rx.SharedState`.
+  `app.modify_state` with the token of an `rx.SharedState`, and code that
+  runs in a plain thread or an executor.
 - A client that is not a browser must use the client token that the backend
   sends (see [Clients that are not browsers](#clients-that-are-not-browsers)).
 
@@ -161,8 +162,22 @@ the current event or request. Under `enforce`, a handler cannot change the
 state of another session, or link an `rx.SharedState` to a client token that
 another session owns.
 
-Lifespan tasks run with `SessionToken.SYSTEM`. For trusted server-side
-fan-out, pass it explicitly:
+In the server process, code outside any request or event has no session, so
+under `enforce` it raises `SessionAuthorizationError` for a client token. That
+is code in a plain `threading.Thread` or in `loop.run_in_executor`, including
+a coroutine that such a thread schedules with
+`asyncio.run_coroutine_threadsafe` or `loop.call_soon_threadsafe`.
+`asyncio.create_task`, `asyncio.to_thread`, and a thread that runs in
+`contextvars.copy_context()` keep the session of the code that started them.
+
+On a free-threaded Python build, a new thread starts with a copy of the context
+that starts it, and an executor's worker thread keeps the context of the call
+that created the worker, which can belong to another request. Hand work to a
+thread with `asyncio.to_thread`, or pass `session_token` explicitly.
+
+Lifespan tasks run with `SessionToken.SYSTEM`, and so do the tasks they start
+with `asyncio.create_task` or `asyncio.to_thread`. For other trusted
+server-side work, pass it explicitly:
 
 ```python
 from reflex_base.session import SessionToken
@@ -221,5 +236,6 @@ origin to `deploy_url` or `cors_allowed_origins`.
 cookie. Reload the page; if that does not help, see the first item.
 
 **Server code raises `SessionAuthorizationError`.** It changes the state of
-another session. Pass `session_token=SessionToken.SYSTEM` if the code is
+another session, or it runs outside any request or event, such as in a plain
+thread or an executor. Pass `session_token=SessionToken.SYSTEM` if the code is
 trusted.
