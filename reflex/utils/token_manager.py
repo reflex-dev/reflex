@@ -513,9 +513,7 @@ class RedisTokenManager(LocalTokenManager):
         """
         # Every attempt, including a retry after a failure, gets connects to
         # wait for its subscription.
-        self._lost_and_found_wait_deadline = (
-            asyncio.get_running_loop().time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
-        )
+        self._start_lost_and_found_wait()
         async with redis_pubsub.pubsub(self.redis) as pubsub:
             await pubsub.psubscribe(
                 f"channel:{self._get_lost_and_found_key(self.instance_id)}"
@@ -530,8 +528,19 @@ class RedisTokenManager(LocalTokenManager):
                         self._lost_and_found_subscribed.set()
                     elif message["type"] == redis_pubsub.PUNSUBSCRIBE:
                         self._lost_and_found_subscribed.clear()
+                        # Subscribing again is a new attempt to wait for.
+                        self._start_lost_and_found_wait()
             finally:
                 self._lost_and_found_subscribed.clear()
+
+    def _start_lost_and_found_wait(self) -> None:
+        """Restart the time connects wait for the lost and found subscription.
+
+        They wait up to ``LOST_AND_FOUND_SUBSCRIBE_TIMEOUT`` seconds from now.
+        """
+        self._lost_and_found_wait_deadline = (
+            asyncio.get_running_loop().time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
+        )
 
     def ensure_lost_and_found_task(
         self,
@@ -571,9 +580,7 @@ class RedisTokenManager(LocalTokenManager):
         loop = asyncio.get_running_loop()
         if self._lost_and_found_task is None or self._lost_and_found_task.done():
             self.ensure_lost_and_found_task(emit_update)
-            self._lost_and_found_wait_deadline = (
-                loop.time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
-            )
+            self._start_lost_and_found_wait()
         waited = False
         while not self._lost_and_found_subscribed.is_set():
             # Re-read each time: a timeout can fire up to a clock tick early,
