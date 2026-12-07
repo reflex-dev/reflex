@@ -1,0 +1,1 @@
+A worker no longer counts the leases on the steps it is running when it works out how long to sleep, so it stops waking early for a lease it renews itself and `on_idle` no longer reports that lease's expiry. Other workers still wait for it.

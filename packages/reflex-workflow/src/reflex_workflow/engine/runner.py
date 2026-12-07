@@ -19,6 +19,7 @@ from typing import Any, TypeAlias, overload
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from reflex_workflow import otel
 from reflex_workflow.engine.claim import claim, next_due
 from reflex_workflow.engine.database import Database
 from reflex_workflow.engine.execute import Lease, execute, release
@@ -260,7 +261,9 @@ class Runner:
         floor = self.poll_interval
         cap = self.max_idle_interval
         try:
-            due = await next_due(self.runtime, self.workflows, self.runnable)
+            due = await next_due(
+                self.runtime, self.workflows, self.runnable, self._mine()
+            )
         except Exception:
             # Asking failed, which is not the same answer as nothing being due,
             # so the first of these looks again at once: a database coming back
@@ -270,6 +273,9 @@ class Runner:
             # would otherwise be asked after every second for as long as the
             # process lives, and logged each time.
             logger.exception("reflex_workflow could not ask when work is next due")
+            # Unknown rather than the last answer counting down to zero, which
+            # would read as work due now for as long as the database is away.
+            otel.set_next_due(self, None)
             self.unanswered = (
                 min(floor, cap)
                 if self.unanswered is None
@@ -277,10 +283,22 @@ class Runner:
             )
             return self.unanswered.total_seconds()
         self.unanswered = None
+        otel.set_next_due(self, due.away if due is not None else None)
         await self.report(due.at if due is not None else None)
         if due is None:
             return cap.total_seconds()
         return min(max(due.away, floor), cap).total_seconds()
+
+    def _mine(self) -> dict[type[Workflow], list[list[Any]]]:
+        """Return the rows this worker is running, by class.
+
+        Returns:
+            Each running step's primary key, under its workflow class.
+        """
+        mine: dict[type[Workflow], list[list[Any]]] = {}
+        for cls, pk, _, _ in self.holding.values():
+            mine.setdefault(cls, []).append(pk)
+        return mine
 
     async def report(self, at: datetime.datetime | None) -> None:
         """Tell ``on_idle`` when the instant this worker waits for has changed.
@@ -324,6 +342,8 @@ class Runner:
         ever the value this worker last wrote, so a row another worker has since
         taken over is left alone.
 
+        Then exports the telemetry recorded so far, when it is on.
+
         Args:
             timeout: How long to wait for running steps.
         """
@@ -340,6 +360,11 @@ class Runner:
         ]
         if holding:
             await self._give_back(holding)
+        if otel.enabled:
+            # So the last attempts' spans and points leave before the process
+            # does, rather than with the next export interval it will not see.
+            otel.set_next_due(self, None)
+            await asyncio.to_thread(otel.flush)
 
     async def _give_back(
         self, holding: list[tuple[type[Workflow], list[Any], int, Lease]]
