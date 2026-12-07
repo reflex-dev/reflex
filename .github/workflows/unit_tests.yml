@@ -157,6 +157,46 @@ jobs:
           name: coverage-html
           path: coverage_html_report/
 
+  # The Sentinel deployment of tests/redis_ha/compose.yaml: the unit tests that
+  # use redis, through the Sentinels, and failovers under event load.
+  redis-sentinel-tests:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["valkey/valkey:9.0", "redis:8.4"]
+    runs-on: ubuntu-latest
+    env:
+      PYTHONUNBUFFERED: 1
+      REDIS_HA_IMAGE: ${{ matrix.image }}
+      COMPOSE: docker compose -p reflex-redis-ha -f tests/redis_ha/compose.yaml --profile sentinel
+      SENTINEL_URL: redis+sentinel://:datapass@127.0.0.1:26400,127.0.0.1:26401,127.0.0.1:26402/mymaster/1?sentinel_password=sentinelpass
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup_build_env
+        with:
+          python-version: "3.14"
+          run-uv-sync: true
+      - name: Start the Sentinel deployment
+        run: $COMPOSE up -d --wait
+      - name: Run unit tests w/ redis through Sentinel
+        run: REFLEX_REDIS_URL=$SENTINEL_URL uv run pytest tests/units
+      - name: Run state manager unit tests w/ redis through Sentinel and OPLOCK_ENABLED
+        run: |
+          REFLEX_REDIS_URL=$SENTINEL_URL REFLEX_OPLOCK_ENABLED=true \
+            uv run pytest tests/units/istate tests/units/utils/test_token_manager.py
+      - name: Run failover tests
+        run: REFLEX_TEST_REDIS_HA_PROJECT=reflex-redis-ha uv run pytest tests/redis_ha -s
+      - name: Stop the Sentinel deployment
+        if: always()
+        run: $COMPOSE down -v
+
   js-unit-tests:
     # Tests and packs the frontend package: the javascript reflex-base embeds as
     # its web template, which the python suites can only reach through compiled
@@ -224,7 +264,7 @@ jobs:
   # jobs above directly does not survive: check names follow the matrix and the
   # display names, and a job that a filter skips must not block the merge.
   unit-tests-gate:
-    needs: [changes, unit-tests, js-unit-tests, unit-tests-macos]
+    needs: [changes, unit-tests, redis-sentinel-tests, js-unit-tests, unit-tests-macos]
     if: always()
     runs-on: ubuntu-latest
     steps:
