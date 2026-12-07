@@ -437,13 +437,40 @@ class State(rx.State):
         await Expense(amount=amount).start(Expense.submit)
 ```
 
-## Tracing
+## Telemetry
 
 With [`reflex-otel`](../reflex-otel) instrumented, every step attempt is an OpenTelemetry
 span named `<table>.<step>`, linked to the span that scheduled it: the `start`, `run` or
 `deliver` call that scheduled it, or the step that returned it. Nothing to configure
 here; `ReflexInstrumentor().instrument()` turns it on, and without it the engine imports
 nothing from `opentelemetry`.
+
+Each span carries `reflex.workflow.table`, `.step`, `.attempt`, `.lane` and `.outcome`
+(`ok`, `retry`, `failed` or `fenced`). Once an attempt's commit has landed, the span also
+says what the run was left to do next:
+
+| Attribute | Value |
+| --- | --- |
+| `reflex.workflow.next.kind` | `step` (runs now), `wake` (runs after a delay), `wait` (for an event), `repeat` (on a schedule), `fan_out` (waits for children), `retry` or `stop`; a wait whose event is already held is `step`, since the run is due at once and runs the event's step |
+| `reflex.workflow.next.step` | The step that runs next: the one returned, the event's step for a wait that already has its event, the timeout step of a wait, the step that joins a fan-out, or the step being retried |
+| `reflex.workflow.next.delay` | Seconds until it runs: the delay, the wait's timeout, the schedule's interval, or the retry's backoff |
+| `reflex.workflow.next.at` | When a cron or custom schedule runs next, in ISO 8601 and in UTC; a custom schedule's naive time is given as returned, and a value that is not a time as its string |
+| `reflex.workflow.wait.step` | The step a delivered event runs, for an attempt that returned a wait, including one whose event was already held |
+| `reflex.workflow.schedule.kind` | `interval`, `cron` or `custom`, for a repeat |
+| `reflex.workflow.schedule.expression` | The cron expression, for a cron schedule |
+| `reflex.workflow.children` | How many children a fan-out started |
+
+A `fenced` attempt has none of these, since what it asked for did not stand. These
+attributes hold only what the code declares: step names, counts, durations and
+schedules, never arguments or row columns. A failed attempt's span also records its
+exception, whose message can quote the values that caused it. Recording these never
+changes what the engine does: an error while recording is logged and the attempt's
+result stands.
+
+Attempt spans are trace roots, so there is no sampled parent for a ratio sampler
+(`traceidratio`, `parentbased_traceidratio`) to follow, and it drops a share of attempts
+outright. Workers whose spans feed anything that reconstructs runs from them should run
+with `OTEL_TRACES_SAMPLER=always_on`.
 
 Each `start`, `run`, `deliver` and `cancel` is a span of its own, inside the caller's
 span, named after the OpenTelemetry messaging conventions as `<operation> <table>`, such
