@@ -911,12 +911,14 @@ def test_a_cryptography_without_an_mldsa_backend_says_what_to_install(monkeypatc
     class _NoBackend:
         @classmethod
         def from_seed_bytes(cls, data: bytes):
-            raise UnsupportedAlgorithm("ML-DSA-65 is not supported by this backend.")
+            msg = "ML-DSA-65 is not supported by this backend."
+            raise UnsupportedAlgorithm(msg)
 
         from_public_bytes = from_seed_bytes
 
+    no_backend: Any = _NoBackend
     monkeypatch.setattr(
-        triggers, "_mldsa", lambda: triggers._MLDSA(_NoBackend, _NoBackend)
+        triggers, "_mldsa", lambda: triggers._MLDSA(no_backend, no_backend)
     )
     needs = (
         "ML-DSA-65 trigger signatures need cryptography 48 or later: install"
