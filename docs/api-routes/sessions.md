@@ -153,13 +153,13 @@ the current event or request. Under `enforce`, a handler cannot change the
 state of another session, or link an `rx.SharedState` to a client token that
 another session owns.
 
-Code outside any request or event has no session, so under `enforce` it
-raises `SessionAuthorizationError` for a client token. That is code in a
-plain `threading.Thread` or in `loop.run_in_executor`, including a coroutine
-that such a thread schedules with `asyncio.run_coroutine_threadsafe` or
-`loop.call_soon_threadsafe`. `asyncio.create_task`, `asyncio.to_thread`, and a
-thread that runs in `contextvars.copy_context()` keep the session of the code
-that started them.
+In the server process, code outside any request or event has no session, so
+under `enforce` it raises `SessionAuthorizationError` for a client token. That
+is code in a plain `threading.Thread` or in `loop.run_in_executor`, including
+a coroutine that such a thread schedules with
+`asyncio.run_coroutine_threadsafe` or `loop.call_soon_threadsafe`.
+`asyncio.create_task`, `asyncio.to_thread`, and a thread that runs in
+`contextvars.copy_context()` keep the session of the code that started them.
 
 On a free-threaded Python build, a new thread starts with a copy of the context
 that starts it, and an executor's worker thread keeps the context of the call
