@@ -3,6 +3,7 @@
 import asyncio
 import dis
 import inspect
+import logging
 import subprocess
 import sys
 from contextlib import nullcontext
@@ -442,6 +443,20 @@ def test_flushes_finished_spans(mocker, otel_exporter: InMemorySpanExporter):
     otel.flush()
     force_flush.assert_called_once_with(timeout_millis=5000)
     assert len(otel_exporter.get_finished_spans()) == 1
+
+
+@pytest.mark.usefixtures("otel_exporter")
+def test_flush_flushes_the_reflex_logger_handlers(mocker):
+    """A log bridge on the reflex logger is flushed with the spans."""
+    handler = logging.Handler()
+    flush = mocker.patch.object(handler, "flush")
+    reflex_logger = logging.getLogger("reflex")
+    reflex_logger.addHandler(handler)
+    try:
+        otel.flush()
+    finally:
+        reflex_logger.removeHandler(handler)
+    flush.assert_called_once_with()
 
 
 def test_flush_resolves_provider_configured_after_enable(

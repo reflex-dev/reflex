@@ -112,6 +112,10 @@ is created with `hide_parameters=True`. `OTEL_LOGRECORD_ATTRIBUTE_VALUE_LENGTH_L
 caps the length of every exported log attribute, `exception.stacktrace` included.
 The one opt-in exception is `workflow_identifiers`, which records a workflow run's
 primary key, its parent's, and the key of the event it runs.
+The log bridge exports Reflex's log messages as written, and a few of them
+(an unfinished event's task name, a lock or stale-event warning) name the
+client token. Under the default `enforce` session mode a token alone does not
+give access to the tab's state; detach the bridge where `warn` or `off` is set.
 
 Metrics:
 

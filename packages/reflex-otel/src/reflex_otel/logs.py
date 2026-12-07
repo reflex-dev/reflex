@@ -14,7 +14,12 @@ import time
 import traceback
 from typing import TYPE_CHECKING, Any
 
-from opentelemetry._logs import LogRecord, SeverityNumber, get_logger
+from opentelemetry._logs import (
+    LogRecord,
+    SeverityNumber,
+    get_logger,
+    get_logger_provider,
+)
 from opentelemetry.context import get_current
 from reflex_base.utils.log import (
     EVENT_NAME_EXTRA,
@@ -38,6 +43,8 @@ _RENAMED_FIELDS = {
 # OTel's severity text where it differs from the stdlib level name.
 _SEVERITY_TEXT = {"WARNING": "WARN", "CRITICAL": "FATAL"}
 _PRIMITIVES = (str, bool, int, float)
+# How long a flush waits for the logger provider to export.
+_FLUSH_TIMEOUT_MILLIS = 5000
 
 
 def severity_number(levelno: int) -> SeverityNumber:
@@ -179,6 +186,17 @@ class ReflexLogHandler(logging.Handler):
             True under the reflex CLI while the source logger does not propagate.
         """
         return not self._source.propagate and is_managed_mode()
+
+    def flush(self) -> None:
+        """Export the records the logger provider still holds.
+
+        ``reflex_base.otel.flush`` calls it before a worker exits without
+        running ``atexit``, where a batch processor would drop what it queues.
+        """
+        provider = self._logger_provider or get_logger_provider()
+        force_flush = getattr(provider, "force_flush", None)
+        if force_flush is not None:
+            force_flush(timeout_millis=_FLUSH_TIMEOUT_MILLIS)
 
     def _logger(self, name: str) -> Logger:
         """Get the OTel logger for a stdlib logger name, created once.
