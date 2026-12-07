@@ -6891,3 +6891,159 @@ async def test_await_browser_call_without_a_frontend_raises(
             "catch BrowserDisconnectedError where no page may be connected."
         )
     ]
+
+
+async def test_rehydrate_after_expiry_preserves_client_storage_vars(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    emitted_deltas: list[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    token: str,
+):
+    """An event after backend state expiry runs with the browser's client storage.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        emitted_deltas: Captured deltas emitted by the processor.
+        token: The client token.
+    """
+
+    class StorageExpiryState(State):
+        cookie_val: str = rx.Cookie("default_cookie")
+        local_val: str = rx.LocalStorage("default_local")
+        session_val: str = rx.SessionStorage("default_session")
+        seen: dict[str, str] = {}
+
+        @event
+        def check(self):
+            self.seen = {
+                "cookie": self.cookie_val,
+                "local": self.local_val,
+                "session": self.session_val,
+            }
+
+    wired_app.add_page(lambda: rx.text("index"), route="/")
+
+    state_name = StorageExpiryState.get_full_name()
+    browser_storage = {
+        f"{state_name}.cookie_val": "browser_cookie",
+        f"{state_name}.local_val": "browser_local",
+        f"{state_name}.session_val": "browser_session",
+    }
+    frontend_calls: list[str] = []
+
+    async def call_frontend_impl(  # noqa: RUF029
+        _token: str, frontend_event: Event, _timeout: float | None
+    ) -> Any:
+        frontend_calls.append(frontend_event.name)
+        if frontend_event.name == "_get_client_storage":
+            return browser_storage
+        return None
+
+    root_ctx = real_base_state_processor._root_context
+    assert root_ctx is not None
+    state_manager = root_ctx.state_manager
+    assert isinstance(state_manager, StateManagerMemory)
+
+    real_base_state_processor._set_root_context(
+        dataclasses.replace(root_ctx, call_frontend_impl=call_frontend_impl)
+    )
+
+    async with real_base_state_processor as processor:
+        # Initial hydrate_and_load seeds the backend state with browser storage.
+        await _send(
+            processor,
+            token,
+            _client_event(
+                State.event_handlers["hydrate_and_load"](vars=browser_storage),
+                _view("/"),
+            ),
+        )
+        assert frontend_calls == []
+
+        # Normal event while state is alive does not query the browser again.
+        await _send(
+            processor, token, _client_event(StorageExpiryState.check(), _view("/"))
+        )
+        assert frontend_calls == []
+
+        # Expire the backend state while the tab stays connected.
+        state_manager.states.pop(token)
+        emitted_deltas.clear()
+
+        # Next event triggers inline rehydrate, which fetches client storage.
+        await _send(
+            processor, token, _client_event(StorageExpiryState.check(), _view("/"))
+        )
+
+    assert frontend_calls == ["_get_client_storage"]
+    async with _read_back(real_base_state_processor, token) as root:
+        substate = await root.get_state(StorageExpiryState)
+        assert substate.seen == {
+            "cookie": "browser_cookie",
+            "local": "browser_local",
+            "session": "browser_session",
+        }
+        assert substate.cookie_val == "browser_cookie"
+        assert substate.local_val == "browser_local"
+        assert substate.session_val == "browser_session"
+        assert (await root.get_state(State)).is_hydrated is True
+
+    # The snapshot emitted during rehydrate already carried the browser values.
+    root_name = State.get_full_name()
+    snapshots = [
+        delta
+        for _, delta in emitted_deltas
+        if delta.get(root_name, {}).get("is_hydrated_rx_state_") is False
+    ]
+    assert snapshots
+    assert snapshots[0][state_name]["cookie_val_rx_state_"] == "browser_cookie"
+    assert snapshots[0][state_name]["local_val_rx_state_"] == "browser_local"
+    assert snapshots[0][state_name]["session_val_rx_state_"] == "browser_session"
+
+
+async def test_rehydrate_after_expiry_falls_back_when_browser_disconnected(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+):
+    """If the tab disconnects before answering _get_client_storage, defaults apply.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+    """
+
+    class DisconnectedStorageState(State):
+        local_val: str = rx.LocalStorage("default_local")
+        seen: str = ""
+
+        @event
+        def check(self):
+            self.seen = self.local_val
+
+    wired_app.add_page(lambda: rx.text("index"), route="/")
+
+    async def call_frontend_impl(  # noqa: RUF029
+        _token: str, _frontend_event: Event, _timeout: float | None
+    ) -> Any:
+        msg = "tab disconnected"
+        raise BrowserDisconnectedError(msg)
+
+    root_ctx = real_base_state_processor._root_context
+    assert root_ctx is not None
+    real_base_state_processor._set_root_context(
+        dataclasses.replace(root_ctx, call_frontend_impl=call_frontend_impl)
+    )
+
+    async with real_base_state_processor as processor:
+        await _send(
+            processor,
+            token,
+            _client_event(DisconnectedStorageState.check(), _view("/")),
+        )
+
+    async with _read_back(real_base_state_processor, token) as root:
+        substate = await root.get_state(DisconnectedStorageState)
+        assert substate.seen == "default_local"

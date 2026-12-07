@@ -1152,6 +1152,15 @@ export const applyEvent = async (event, socket, navigate, params) => {
     return;
   }
 
+  if (event.name === "_get_client_storage") {
+    if (event.payload?.rid) {
+      void sendScriptResult(socket, event.payload.rid, () =>
+        hydrateClientStorage(app.clientStorage ?? {}),
+      );
+    }
+    return;
+  }
+
   if (event.name === "_call_script" || event.name === "_call_function") {
     if (event.payload.rid) {
       // The backend awaits the result: an error is its to handle.

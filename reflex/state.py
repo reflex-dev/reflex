@@ -1505,6 +1505,20 @@ class BaseState(StateNode, state_root=True):
             )
         )
 
+    @classmethod
+    def _has_client_storage(cls) -> bool:
+        """Whether this state or any substate defines client storage vars.
+
+        Returns:
+            True if any client storage var is defined in the subtree.
+        """
+        fields = cls.get_fields()
+        if any(
+            cls._is_client_storage(fields[prop_name]) for prop_name in cls.base_vars
+        ):
+            return True
+        return any(substate._has_client_storage() for substate in cls.get_substates())
+
     def _reset_client_storage(self):
         """Reset client storage base vars to their default values."""
         # Client-side storage is reset during hydrate so that clearing cookies
@@ -1950,10 +1964,17 @@ class State(BaseState):
         return await super()._get_state_from_redis(state_cls)
 
     @event
-    async def hydrate(self) -> None:
-        """Send the full state to the frontend to synchronize it with the backend."""
+    async def hydrate(self, vars: dict[str, Any] | None = None) -> None:
+        """Send the full state to the frontend to synchronize it with the backend.
+
+        Args:
+            vars: Optional client storage vars from the browser, keyed by
+                fully qualified var name.
+        """
         # Clear client storage, to respect clearing cookies
         self._reset_client_storage()
+        applied = await _apply_client_storage_vars(self, vars) if vars else []
+        self._clean()
 
         # Mark state as not hydrated (until on_loads are complete)
         self.is_hydrated = False
@@ -1962,6 +1983,10 @@ class State(BaseState):
         ctx = EventContext.get()
         if ctx.emit_delta_impl is not None:
             await ctx.emit_delta(delta=await _resolve_delta(self.dict()))
+            # Follow-up corrections must be allowed to write browser storage.
+            self.dirty_vars.discard(constants.CompileVars.IS_HYDRATED)
+            if applied:
+                await ctx.emit_delta(delta=await _get_client_storage_delta(self, applied))
 
         # since a full dict was captured, clean any dirtiness
         self._clean()

@@ -10,6 +10,7 @@ import logging
 import sys
 import warnings
 from collections.abc import Mapping, Sequence
+from contextvars import ContextVar
 from enum import Enum
 from importlib.util import find_spec
 from time import perf_counter
@@ -47,6 +48,12 @@ from reflex_base.utils.serializers import deserializers
 from reflex_base.utils.types import Unset, is_non_string_sequence
 
 logger = logging.getLogger(__name__)
+
+# Client storage values fetched from the browser for an expired state's
+# inline rehydrate; bound around _rehydrate so its signature stays unchanged.
+_rehydrate_client_storage: ContextVar[dict[str, Any] | None] = ContextVar(
+    "_rehydrate_client_storage", default=None
+)
 
 if TYPE_CHECKING:
     from reflex.state import BaseState, State
@@ -945,9 +952,12 @@ class BaseStateEventProcessor(EventProcessor):
         routeless = not root_state.router_data
         if routeless and root_state.is_hydrated:
             return
+        client_storage_vars = _rehydrate_client_storage.get()
         await process_event(
             handler=State.event_handlers["hydrate"],
-            payload={},
+            payload=(
+                {"vars": client_storage_vars} if client_storage_vars is not None else {}
+            ),
             state=root_state,
             root_state=root_state,
         )
@@ -1070,6 +1080,29 @@ class BaseStateEventProcessor(EventProcessor):
         for future in self._superseded.pop((on_load_name, token), {}).values():
             future.cancel()
 
+    @staticmethod
+    async def _fetch_client_storage(ctx: EventContext) -> dict[str, Any] | None:
+        """Fetch current client storage values from a connected browser tab.
+
+        Args:
+            ctx: The event context for the client token.
+
+        Returns:
+            Client storage values keyed by fully qualified var name, or None
+            if no browser tab is reachable or the request times out.
+        """
+        if ctx.call_frontend_impl is None:
+            return None
+        try:
+            result = await ctx.call_frontend_impl(
+                ClientToken(ctx.token),
+                Event(name="_get_client_storage"),
+                get_config().browser_call_timeout,
+            )
+        except (BrowserDisconnectedError, TimeoutError):
+            return None
+        return result if isinstance(result, dict) else None
+
     async def _execute_event(
         self, *, entry: EventQueueEntry, registered_handler: RegisteredEventHandler
     ) -> Any:
@@ -1085,66 +1118,88 @@ class BaseStateEventProcessor(EventProcessor):
         Returns:
             The handler's return value, which resolves the event's future.
         """
+        from reflex.state import State
+
         ctx = entry.ctx
         event = entry.event
         # The context, not the event: a chained event carries none of its own
         # and inherits the producing view's through fork().
         router_data = ctx.router_data
         acquire_start = perf_counter() if otel.enabled else 0.0
-        # Get the state for the session exclusively.
-        async with ctx.modify_state(
-            BaseStateToken(
-                ident=ctx.token,
-                cls=registered_handler.states[0],
-            ),
-            event=entry.event,
-        ) as state:
-            if otel.enabled:
-                otel.record_state_acquired(acquire_start, event)
-            previous_router_data = state.router_data
-            # Compatibility hack rehydrate the state before processing this event.
-            needs_to_rehydrate = bool(
-                not previous_router_data and event.name not in _hydrate_event_names()
-            )
-
-            # re-assign only when the value is set and different
-            if router_data and previous_router_data != router_data:
-                # only the router vars whose backing keys changed are rebuilt
-                # and re-sent; session/headers stay put across navigations.
-                merged_router_data = state._update_router_vars(
-                    router_data, previous_router_data
+        client_storage_vars: dict[str, Any] | None = None
+        for attempt in range(2):
+            # Get the state for the session exclusively.
+            async with ctx.modify_state(
+                BaseStateToken(
+                    ident=ctx.token,
+                    cls=registered_handler.states[0],
+                ),
+                event=entry.event,
+            ) as state:
+                if otel.enabled:
+                    otel.record_state_acquired(acquire_start, event)
+                previous_router_data = state.router_data
+                # Compatibility hack rehydrate the state before processing this event.
+                needs_to_rehydrate = bool(
+                    not previous_router_data
+                    and event.name not in _hydrate_event_names()
                 )
-                # Store what it merged, not the payload, so a partial payload
-                # does not drop the keys it omits. Only on a real change: the
-                # assignment dirties router_data and marks the state touched.
-                if merged_router_data != previous_router_data:
-                    state.router_data = merged_router_data
+                if (
+                    attempt == 0
+                    and needs_to_rehydrate
+                    and ctx.call_frontend_impl is not None
+                    and type(state._get_root_state()) is State
+                    and State._has_client_storage()
+                ):
+                    pass  # Release the state lock before querying the browser.
+                else:
+                    # re-assign only when the value is set and different
+                    if router_data and previous_router_data != router_data:
+                        # only the router vars whose backing keys changed are rebuilt
+                        # and re-sent; session/headers stay put across navigations.
+                        merged_router_data = state._update_router_vars(
+                            router_data, previous_router_data
+                        )
+                        # Store what it merged, not the payload, so a partial payload
+                        # does not drop the keys it omits. Only on a real change: the
+                        # assignment dirties router_data and marks the state touched.
+                        if merged_router_data != previous_router_data:
+                            state.router_data = merged_router_data
 
-            if await _process_middleware(ctx, state, event):
-                return None
+                    if await _process_middleware(ctx, state, event):
+                        return None
 
-            # Get the event's substate.
-            substate = await state.get_state(registered_handler.states[0])
-            root_state = state._get_root_state()
+                    # Get the event's substate.
+                    substate = await state.get_state(registered_handler.states[0])
+                    root_state = state._get_root_state()
 
-            if needs_to_rehydrate:
-                await self._rehydrate(root_state)
+                    if needs_to_rehydrate:
+                        storage_token = _rehydrate_client_storage.set(
+                            client_storage_vars
+                        )
+                        try:
+                            await self._rehydrate(root_state)
+                        finally:
+                            _rehydrate_client_storage.reset(storage_token)
 
-            # Process non-background events while holding the lock.
-            if not registered_handler.handler.is_background:
-                try:
-                    return await process_event(
-                        handler=registered_handler.handler,
-                        payload=event.payload,
-                        state=substate,
-                        root_state=root_state,
-                        request_id=ctx.request_id,
-                    )
-                except (Exception, asyncio.CancelledError):
-                    await _flush_failed_handler(
-                        root_state, registered_handler.handler.fn.__qualname__
-                    )
-                    raise
+                    # Process non-background events while holding the lock.
+                    if not registered_handler.handler.is_background:
+                        try:
+                            return await process_event(
+                                handler=registered_handler.handler,
+                                payload=event.payload,
+                                state=substate,
+                                root_state=root_state,
+                                request_id=ctx.request_id,
+                            )
+                        except (Exception, asyncio.CancelledError):
+                            await _flush_failed_handler(
+                                root_state,
+                                registered_handler.handler.fn.__qualname__,
+                            )
+                            raise
+                    break
+            client_storage_vars = await self._fetch_client_storage(ctx)
         # Otherwise drop the state lock and start processing the background task,
         # whose state is read-only until entered. No root_state: the lock is no
         # longer held, and
