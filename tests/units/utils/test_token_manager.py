@@ -20,6 +20,7 @@ from reflex import config
 from reflex.app import EventNamespace
 from reflex.istate.data import RouterData
 from reflex.state import StateUpdate
+from reflex.utils import redis_pubsub
 from reflex.utils.tasks import ensure_task
 from reflex.utils.token_manager import (
     LocalTokenManager,
@@ -1192,3 +1193,162 @@ async def test_redis_token_manager_lost_and_found_router_data(
     assert isinstance(emit1_mock.call_args[0][1].delta["state"]["router"], RouterData)
     assert emit1_mock.call_args[0][1].delta["state"]["router"] == router
     emit1_mock.reset_mock()
+
+
+class FakeSubscription:
+    """A subscription whose messages a test sends."""
+
+    def __init__(self, messages: asyncio.Queue[dict[str, Any]]):
+        """Create the subscription.
+
+        Args:
+            messages: The queue the test puts the messages in.
+        """
+        self.messages = messages
+
+    async def __aenter__(self) -> "FakeSubscription":
+        """Enter the subscription.
+
+        Returns:
+            The subscription.
+        """
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        """Leave the subscription.
+
+        Args:
+            exc_info: The exception raised in the block, if any.
+        """
+
+    async def psubscribe(self, *patterns: str) -> None:
+        """Take the patterns, which the tests do not need.
+
+        Args:
+            patterns: The patterns.
+        """
+
+    async def listen(self):
+        """Pass on the messages the test sends.
+
+        Yields:
+            The messages.
+        """
+        while True:
+            yield await self.messages.get()
+
+
+async def test_redis_token_manager_resync_socket_records():
+    """A new subscription restores this instance's lost records and drops cached ones.
+
+    A failover can lose the latest writes, and the notifications sent while
+    the subscription was lapsed are lost.
+    """
+    redis = mock_redis()
+    manager = RedisTokenManager(redis)
+    own = SocketRecord(instance_id=manager.instance_id, sid="sid-own")
+    claimed = SocketRecord(instance_id=manager.instance_id, sid="sid-claimed")
+    newer = SocketRecord(instance_id="other", sid="sid-newer")
+    foreign = SocketRecord(instance_id="other", sid="sid-foreign")
+    for token, record in {"own": own, "claimed": claimed, "foreign": foreign}.items():
+        manager.token_to_socket[token] = record
+        manager.sid_to_token[record.sid] = token
+    await redis.set(manager._get_redis_key("claimed"), pickle.dumps(newer))
+
+    await manager._resync_socket_records()
+
+    keys = redis._internals["keys"]  # pyright: ignore[reportAttributeAccessIssue]
+    assert {key: pickle.loads(value) for key, value in keys.items()} == {
+        manager._get_redis_key("own").encode(): own,
+        manager._get_redis_key("claimed").encode(): newer,
+    }
+    assert redis._internals["expire_times"].keys() == {  # pyright: ignore[reportAttributeAccessIssue]
+        manager._get_redis_key("own").encode()
+    }
+    assert manager.token_to_socket == {"own": own, "claimed": claimed}
+    assert manager.sid_to_token == {"sid-own": "own", "sid-claimed": "claimed"}
+
+
+async def test_redis_token_manager_resync_keeps_disconnected_tokens_gone(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A token disconnected while its record is stored again does not come back."""
+    redis = mock_redis()
+    manager = RedisTokenManager(redis)
+    record = SocketRecord(instance_id=manager.instance_id, sid="sid-own")
+    manager.token_to_socket["own"] = record
+    manager.sid_to_token["sid-own"] = "own"
+    pipeline = redis.pipeline
+
+    def pipeline_disconnecting_first(transaction: bool = True) -> Any:
+        restore = pipeline(transaction)
+        execute = restore.execute
+
+        async def disconnect_then_execute() -> list[Any]:
+            await manager.disconnect_token("own", "sid-own")
+            return await execute()
+
+        monkeypatch.setattr(restore, "execute", disconnect_then_execute)
+        return restore
+
+    monkeypatch.setattr(redis, "pipeline", pipeline_disconnecting_first)
+
+    await manager._resync_socket_records()
+
+    assert redis._internals["keys"] == {}  # pyright: ignore[reportAttributeAccessIssue]
+    assert manager.token_to_socket == {}
+
+
+async def test_redis_token_manager_lost_and_found_lapse(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Connects wait for the lost and found subscription again while it lapses."""
+    messages: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    monkeypatch.setattr(
+        redis_pubsub, "pubsub", lambda redis: FakeSubscription(messages)
+    )
+    manager = RedisTokenManager(Mock(aclose=AsyncMock()))
+    try:
+        manager.ensure_lost_and_found_task(AsyncMock())
+        messages.put_nowait({"type": "psubscribe"})
+        await asyncio.wait_for(manager._lost_and_found_subscribed.wait(), timeout=1)
+
+        messages.put_nowait({"type": "punsubscribe"})
+        while manager._lost_and_found_subscribed.is_set():  # noqa: ASYNC110
+            await asyncio.sleep(0)
+
+        assert manager._lost_and_found_task is not None
+        assert not manager._lost_and_found_task.done()
+    finally:
+        await manager.close()
+
+
+async def test_redis_token_manager_resyncs_after_a_lapse_only(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Socket records are stored again when the subscription comes back, not at first."""
+    messages: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    monkeypatch.setattr(
+        redis_pubsub,
+        "pubsub",
+        lambda redis, keyspace_events: FakeSubscription(messages),
+    )
+    manager = RedisTokenManager(
+        Mock(aclose=AsyncMock(), get_connection_kwargs=Mock(return_value={"db": 0}))
+    )
+    resync = AsyncMock()
+    monkeypatch.setattr(manager, "_resync_socket_records", resync)
+    try:
+        manager._ensure_socket_record_task()
+        messages.put_nowait({"type": "psubscribe"})
+        while not manager._socket_records_subscribed_before:  # noqa: ASYNC110
+            await asyncio.sleep(0)
+        resync.assert_not_awaited()
+
+        messages.put_nowait({"type": "punsubscribe"})
+        messages.put_nowait({"type": "psubscribe"})
+        while not resync.await_count:  # noqa: ASYNC110
+            await asyncio.sleep(0)
+        resync.assert_awaited_once_with()
+    finally:
+        await manager.close()

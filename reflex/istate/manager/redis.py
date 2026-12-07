@@ -9,9 +9,8 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import timedelta
-from typing import Any, TypedDict, cast
+from typing import Any, cast
 
-from redis import ResponseError
 from redis.asyncio import Redis
 from reflex_base.config import get_config
 from reflex_base.environment import environment, oplock_hold_time
@@ -33,18 +32,14 @@ from reflex.istate.manager import (
 )
 from reflex.istate.manager.token import TOKEN_TYPE, BaseStateToken, StateToken
 from reflex.state import BaseState
+from reflex.utils import redis_pubsub
+from reflex.utils.redis_pubsub import NOTIFY_KEYSPACE_EVENTS, RedisPubSubMessage
+from reflex.utils.redis_pubsub import (
+    enable_keyspace_notifications as enable_keyspace_notifications,
+)
 from reflex.utils.tasks import ensure_task
 
 logger = logging.getLogger(__name__)
-
-NOTIFY_KEYSPACE_EVENTS = (
-    "K"  # Enable keyspace notifications (target a particular key)
-    "$"  # For String commands (like setting keys)
-    "s"  # For Set commands (SADD, SREM, etc)
-    "g"  # For generic commands (DEL, EXPIRE, etc)
-    "x"  # For expired events
-    "e"  # For evicted events (i.e. maxmemory exceeded)
-)
 
 # Deletes a lock only while it holds the releasing ID, so a release that comes
 # after the lock expired leaves the next holder's lock alone. Replies with the
@@ -71,26 +66,6 @@ return 0
 _COUNT_OTHER_CONTENDERS_SCRIPT = """
 return redis.call("scard", KEYS[1]) - redis.call("sismember", KEYS[1], ARGV[1])
 """
-
-
-async def enable_keyspace_notifications(
-    redis: Redis, events: str = NOTIFY_KEYSPACE_EVENTS
-) -> None:
-    """Enable keyspace notifications for the redis server.
-
-    Args:
-        redis: The redis client to configure.
-        events: The keyspace notification flags to set.
-
-    Raises:
-        ResponseError: when the keyspace config cannot be set.
-    """
-    try:
-        await redis.config_set("notify-keyspace-events", events)
-    except ResponseError:
-        # Some redis servers only allow out-of-band configuration, so ignore errors here.
-        if not environment.REFLEX_IGNORE_REDIS_CONFIG_ERROR.get():
-            raise
 
 
 async def _wait_unless_cancelled(
@@ -160,15 +135,6 @@ LOCK_SUBSCRIBE_TASK_TIMEOUT = 2  # seconds
 
 SMR = f"[SMR:{os.getpid()}]"
 start = time.monotonic()
-
-
-class RedisPubSubMessage(TypedDict):
-    """A Redis Pub/Sub message."""
-
-    type: str
-    pattern: bytes | None
-    channel: bytes
-    data: bytes | int
 
 
 class OplockFound(Exception):  # noqa: N818
@@ -265,9 +231,6 @@ class StateManagerRedis(StateManager):
             b"evicted",
         }
     )
-
-    # Whether keyspace notifications have been enabled.
-    _redis_notify_keyspace_events_enabled: bool = dataclasses.field(default=False)
 
     # Protects updates to the Redis lock waiter registry.
     _state_manager_lock: asyncio.Lock = dataclasses.field(
@@ -1043,9 +1006,19 @@ class StateManagerRedis(StateManager):
                             f"{SMR} [{time.monotonic() - start:.3f}] {token} OPLOCK CONTEND - lease break task cancelled {lease_task=}"
                         )
 
+    def _lock_updates_lapsed(self) -> None:
+        """Stop relying on lock notifications, which may be missed from now on.
+
+        New leases wait for the subscription to be back, and the current ones
+        are broken, as a contender's notification may not reach them.
+        """
+        self._lock_updates_subscribed.clear()
+        for lease_task in list(self._local_leases.values()):
+            if not lease_task.done() and not lease_task.cancelling():
+                lease_task.cancel()
+
     async def _subscribe_lock_updates(self):
         """Subscribe to redis keyspace notifications for lock updates."""
-        await self._enable_keyspace_notifications()
         redis_db = self.redis.get_connection_kwargs().get("db", 0)
 
         lock_key_pattern = f"__keyspace@{redis_db}__:*_lock"
@@ -1054,13 +1027,23 @@ class StateManagerRedis(StateManager):
             lock_key_pattern: self._handle_lock_release,
             lock_waiter_key_pattern: self._handle_lock_contention,
         }
-        async with self.redis.pubsub() as pubsub:
-            await pubsub.psubscribe(**handlers)  # pyright: ignore[reportArgumentType]
+        async with redis_pubsub.pubsub(
+            self.redis, keyspace_events=self._redis_notify_keyspace_events
+        ) as pubsub:
+            await pubsub.psubscribe(**handlers)
             try:
                 # Notifications are only delivered once redis confirms the subscription.
                 async for message in pubsub.listen():
                     if message["type"] == "psubscribe":
                         self._lock_updates_subscribed.set()
+                        # Releases while the subscription was lapsed went unnoticed.
+                        for lock_key in list(self._lock_waiters):
+                            self._notify_next_waiter(lock_key)
+                    elif message["type"] == "punsubscribe":
+                        self._lock_updates_lapsed()
+            except Exception:
+                self._lock_updates_lapsed()
+                raise
             finally:
                 self._lock_updates_subscribed.clear()
 
@@ -1098,20 +1081,6 @@ class StateManagerRedis(StateManager):
             self._lock_updates_subscribed.wait(),
             timeout=timeout,
         )
-
-    async def _enable_keyspace_notifications(self):
-        """Enable keyspace notifications for the redis server.
-
-        Raises:
-            ResponseError: when the keyspace config cannot be set.
-        """
-        if self._redis_notify_keyspace_events_enabled:
-            return
-
-        await enable_keyspace_notifications(
-            self.redis, self._redis_notify_keyspace_events
-        )
-        self._redis_notify_keyspace_events_enabled = True
 
     @contextlib.asynccontextmanager
     async def _lock_waiter(self, lock_key: bytes) -> AsyncIterator[asyncio.Event]:

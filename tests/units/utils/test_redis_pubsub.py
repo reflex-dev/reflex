@@ -1,0 +1,344 @@
+"""Tests for the pub/sub subscriptions that follow a Sentinel-monitored master."""
+
+import asyncio
+import contextlib
+from collections.abc import AsyncGenerator
+from typing import Any
+from unittest import mock
+
+import pytest
+from redis.asyncio.sentinel import MasterNotFoundError, Sentinel
+from redis.exceptions import AuthenticationError
+from redis.exceptions import ConnectionError as RedisConnectionError
+
+from reflex.utils import redis_pubsub
+from reflex.utils.redis_pubsub import NOTIFY_KEYSPACE_EVENTS, TopologyPubSub
+from tests.units.mock_redis import mock_redis
+
+
+class FakeNode:
+    """A Redis server whose subscriptions a test feeds and breaks."""
+
+    def __init__(self, address: tuple[str, int]):
+        """Create the node.
+
+        Args:
+            address: The node's host and port.
+        """
+        self.address = address
+        self.config_set = mock.AsyncMock()
+        self.patterns: list[str] = []
+        self.handlers: dict[str, Any] = {}
+        self.subscriptions = 0
+        self.closed = 0
+        self.queue: asyncio.Queue[dict[str, Any] | BaseException] = asyncio.Queue()
+        # Confirmations beyond this many patterns are held back until a test sends them.
+        self.confirm_up_to: int | None = None
+        self.held: list[dict[str, Any]] = []
+
+    def publish(self, channel: bytes, data: bytes) -> None:
+        """Deliver a message to the node's subscription.
+
+        Args:
+            channel: The channel.
+            data: The message.
+        """
+        self.queue.put_nowait({
+            "type": "pmessage",
+            "pattern": b"*",
+            "channel": channel,
+            "data": data,
+        })
+
+    def fail(self, error: BaseException) -> None:
+        """Make the node's subscription fail.
+
+        Args:
+            error: The error the subscription raises.
+        """
+        self.queue.put_nowait(error)
+
+    @contextlib.asynccontextmanager
+    async def pubsub(self) -> AsyncGenerator[mock.Mock]:
+        """Open a subscription on the node.
+
+        Yields:
+            The subscription.
+        """
+
+        async def psubscribe(*patterns: str, **handlers: Any) -> None:  # noqa: RUF029
+            self.subscriptions += 1
+            self.patterns = [*patterns, *handlers]
+            self.handlers = handlers
+            for count, pattern in enumerate(self.patterns, start=1):
+                confirmation = {
+                    "type": "psubscribe",
+                    "pattern": None,
+                    "channel": pattern.encode(),
+                    "data": count,
+                }
+                if self.confirm_up_to is not None and count > self.confirm_up_to:
+                    self.held.append(confirmation)
+                else:
+                    self.queue.put_nowait(confirmation)
+
+        async def listen() -> AsyncGenerator[dict[str, Any]]:
+            while True:
+                message = await self.queue.get()
+                if isinstance(message, BaseException):
+                    raise message
+                if message["type"] == "pmessage" and self.handlers:
+                    for handler in self.handlers.values():
+                        await handler(message)
+                    continue
+                yield message
+
+        yield mock.Mock(psubscribe=psubscribe, listen=listen)
+
+    async def aclose(self) -> None:
+        """Close the node's client."""
+        self.closed += 1
+
+
+class FakeTopology:
+    """A Sentinel client whose master a test moves between fake nodes."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch):
+        """Create the topology with its first master at node:1.
+
+        Args:
+            monkeypatch: Pytest monkeypatch fixture.
+        """
+        self.redis = Sentinel([("sentinel", 26379)]).master_for("mymaster")
+        self.nodes: dict[tuple[str, int], FakeNode] = {}
+        self.master: tuple[str, int] | BaseException = ("node", 1)
+        monkeypatch.setattr(
+            self.redis.connection_pool, "get_master_address", self.get_master_address
+        )
+        monkeypatch.setattr(TopologyPubSub, "_node_client", self.node_client)
+        monkeypatch.setattr(redis_pubsub, "TOPOLOGY_CHECK_INTERVAL", 0.01)
+        monkeypatch.setattr(redis_pubsub, "RESUBSCRIBE_DELAY_MAX", 0.01)
+
+    async def get_master_address(self) -> tuple[str, int]:
+        """Name the current master, as the Sentinels would.
+
+        Returns:
+            The master's host and port.
+
+        Raises:
+            BaseException: The error set as the master.
+        """
+        if isinstance(self.master, BaseException):
+            raise self.master
+        return self.master
+
+    def node(self, address: tuple[str, int]) -> FakeNode:
+        """Get the node at an address, creating it on first use.
+
+        Args:
+            address: The node's host and port.
+
+        Returns:
+            The node.
+        """
+        return self.nodes.setdefault(address, FakeNode(address))
+
+    def node_client(self, _pool: Any, host: str, port: int) -> FakeNode:
+        """Stand in for the client of one node.
+
+        Args:
+            _pool: The Sentinel client's connection pool.
+            host: The node's host.
+            port: The node's port.
+
+        Returns:
+            The fake node.
+        """
+        return self.node((host, port))
+
+
+async def _next(messages: AsyncGenerator[dict[str, Any]]) -> dict[str, Any]:
+    """Get the next message within a second.
+
+    Args:
+        messages: The listener.
+
+    Returns:
+        The message.
+    """
+    return await asyncio.wait_for(anext(messages), timeout=1)
+
+
+def _change(kind: str) -> dict[str, Any]:
+    return {"type": kind, "pattern": None, "channel": b"", "data": 0}
+
+
+async def test_single_server_subscribes_once():
+    """With a single server the client's own pub/sub listens, after setting the config."""
+    redis = mock_redis()
+    async with redis_pubsub.pubsub(redis, keyspace_events="Kg") as pubsub:
+        await pubsub.psubscribe("__keyspace@1__:*")
+        messages = pubsub.listen()
+
+        assert (await _next(messages))["type"] == "psubscribe"
+        await redis.set("key", "value")
+        assert await _next(messages) == {
+            "type": "pmessage",
+            "pattern": b"__keyspace@1__:*",
+            "channel": b"__keyspace@1__:key",
+            "data": b"set",
+        }
+    config_set = redis.config_set
+    assert isinstance(config_set, mock.AsyncMock)
+    config_set.assert_awaited_once_with("notify-keyspace-events", "Kg")
+
+
+async def test_follows_the_master(monkeypatch: pytest.MonkeyPatch):
+    """The subscription moves to the master the Sentinels name, configuring each."""
+    topology = FakeTopology(monkeypatch)
+    async with redis_pubsub.pubsub(
+        topology.redis, keyspace_events=NOTIFY_KEYSPACE_EVENTS
+    ) as pubsub:
+        await pubsub.psubscribe("a*", "b*")
+        messages = pubsub.listen()
+
+        assert await _next(messages) == _change("psubscribe")
+        first = topology.node(("node", 1))
+        first.publish(b"a1", b"one")
+        assert (await _next(messages))["data"] == b"one"
+
+        topology.master = ("node", 2)
+        assert await _next(messages) == _change("punsubscribe")
+        assert await _next(messages) == _change("psubscribe")
+        second = topology.node(("node", 2))
+        second.publish(b"b2", b"two")
+        assert (await _next(messages))["data"] == b"two"
+
+        assert first.closed == 1
+        assert second.patterns == ["a*", "b*"]
+        for node in (first, second):
+            node.config_set.assert_awaited_once_with(
+                "notify-keyspace-events", NOTIFY_KEYSPACE_EVENTS
+            )
+    assert second.closed == 1
+
+
+async def test_confirms_once_every_pattern_is(monkeypatch: pytest.MonkeyPatch):
+    """The subscription takes effect only when the node confirmed all patterns."""
+    topology = FakeTopology(monkeypatch)
+    node = topology.node(("node", 1))
+    node.confirm_up_to = 1
+    async with redis_pubsub.pubsub(topology.redis) as pubsub:
+        await pubsub.psubscribe("a*", "b*")
+        messages = pubsub.listen()
+        pending = asyncio.ensure_future(anext(messages))
+        await asyncio.sleep(0.05)
+        assert not pending.done()
+
+        node.queue.put_nowait(node.held.pop())
+        assert await asyncio.wait_for(pending, timeout=1) == _change("psubscribe")
+
+
+async def test_resubscribes_after_node_failure(monkeypatch: pytest.MonkeyPatch):
+    """A failed node subscription lapses and is made again, without raising."""
+    topology = FakeTopology(monkeypatch)
+    async with redis_pubsub.pubsub(topology.redis) as pubsub:
+        await pubsub.psubscribe("*")
+        messages = pubsub.listen()
+        assert await _next(messages) == _change("psubscribe")
+
+        node = topology.node(("node", 1))
+        node.fail(RedisConnectionError("Connection closed by server."))
+        assert await _next(messages) == _change("punsubscribe")
+        assert await _next(messages) == _change("psubscribe")
+        assert node.subscriptions == 2
+
+        node.publish(b"channel", b"after")
+        assert (await _next(messages))["data"] == b"after"
+
+
+async def test_retries_until_a_master_is_found(monkeypatch: pytest.MonkeyPatch):
+    """Without a master the subscription waits for one instead of raising."""
+    topology = FakeTopology(monkeypatch)
+    topology.master = MasterNotFoundError("No master found for 'mymaster'")
+    async with redis_pubsub.pubsub(topology.redis) as pubsub:
+        await pubsub.psubscribe("*")
+        messages = pubsub.listen()
+        pending = asyncio.ensure_future(anext(messages))
+        await asyncio.sleep(0.05)
+        assert not pending.done()
+        assert not topology.nodes
+
+        topology.master = ("node", 3)
+        assert await asyncio.wait_for(pending, timeout=1) == _change("psubscribe")
+
+
+async def test_keeps_the_subscription_without_sentinels(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Unreachable Sentinels leave a working subscription alone."""
+    topology = FakeTopology(monkeypatch)
+    async with redis_pubsub.pubsub(topology.redis) as pubsub:
+        await pubsub.psubscribe("*")
+        messages = pubsub.listen()
+        assert await _next(messages) == _change("psubscribe")
+
+        topology.master = MasterNotFoundError("No master found for 'mymaster'")
+        await asyncio.sleep(0.05)
+        node = topology.node(("node", 1))
+        node.publish(b"channel", b"still")
+        assert (await _next(messages))["data"] == b"still"
+        assert node.subscriptions == 1
+        assert node.closed == 0
+
+
+async def test_raises_errors_other_than_node_failures(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Refused credentials are a fault to report, not a failover to wait out."""
+    topology = FakeTopology(monkeypatch)
+    async with redis_pubsub.pubsub(topology.redis) as pubsub:
+        await pubsub.psubscribe("*")
+        messages = pubsub.listen()
+        assert await _next(messages) == _change("psubscribe")
+
+        topology.node(("node", 1)).fail(AuthenticationError("invalid password"))
+        with pytest.raises(AuthenticationError):
+            await _next(messages)
+
+
+async def test_calls_handlers(monkeypatch: pytest.MonkeyPatch):
+    """Patterns subscribed with a handler pass their messages to it."""
+    topology = FakeTopology(monkeypatch)
+    received = asyncio.Queue()
+
+    async def handler(message: Any) -> None:  # noqa: RUF029
+        received.put_nowait(message["data"])
+
+    async with redis_pubsub.pubsub(topology.redis) as pubsub:
+        await pubsub.psubscribe(**{"lock*": handler})
+        messages = pubsub.listen()
+        assert await _next(messages) == _change("psubscribe")
+
+        topology.node(("node", 1)).publish(b"lock1", b"del")
+        assert await asyncio.wait_for(received.get(), timeout=1) == b"del"
+
+
+async def test_close_stops_the_node_subscription(monkeypatch: pytest.MonkeyPatch):
+    """Closing the subscription cancels and closes the node's."""
+    topology = FakeTopology(monkeypatch)
+    pubsub = redis_pubsub.pubsub(topology.redis)
+    await pubsub.psubscribe("*")
+    messages = pubsub.listen()
+    assert await _next(messages) == _change("psubscribe")
+    node_tasks = [
+        task
+        for task in asyncio.all_tasks()
+        if task.get_name() == "reflex_redis_pubsub|node:1"
+    ]
+
+    await pubsub.aclose()
+
+    assert len(node_tasks) == 1
+    assert node_tasks[0].cancelled()
+    assert topology.node(("node", 1)).closed == 1

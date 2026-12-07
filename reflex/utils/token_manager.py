@@ -13,9 +13,9 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, cast
 
-from reflex.istate.manager.redis import enable_keyspace_notifications
+from reflex.istate.manager.redis import _RELEASE_LOCK_SCRIPT
 from reflex.state import StateUpdate
-from reflex.utils import prerequisites
+from reflex.utils import prerequisites, redis_pubsub
 from reflex.utils.tasks import ensure_task
 
 logger = logging.getLogger(__name__)
@@ -236,6 +236,9 @@ class RedisTokenManager(LocalTokenManager):
 
         # Pub/sub tasks for handling sockets owned by other instances.
         self._socket_record_task: asyncio.Task | None = None
+        # Whether the socket record subscription took effect before, so that
+        # it may have missed changes while it was lapsed.
+        self._socket_records_subscribed_before = False
         self._lost_and_found_task: asyncio.Task | None = None
         self._lost_and_found_subscribed = asyncio.Event()
         # Event loop time until which connects wait for the subscription.
@@ -292,17 +295,65 @@ class RedisTokenManager(LocalTokenManager):
         else:
             self.token_to_socket.pop(token, None)
 
+    async def _resync_socket_records(self) -> None:
+        """Catch up on the socket record changes a subscription may have missed.
+
+        This instance's records are stored again where redis lost them (a
+        failover can drop the latest writes), and cached records of other
+        instances are dropped to be refetched on demand.
+        """
+        own_records: list[tuple[str, SocketRecord]] = []
+        for token, socket_record in list(self.token_to_socket.items()):
+            if socket_record.instance_id == self.instance_id:
+                own_records.append((token, socket_record))
+            else:
+                self.token_to_socket.pop(token, None)
+                if self.sid_to_token.get(socket_record.sid) == token:
+                    self.sid_to_token.pop(socket_record.sid, None)
+        if not own_records:
+            return
+        values = [pickle.dumps(socket_record) for _, socket_record in own_records]
+        pipeline = self.redis.pipeline(transaction=False)
+        for (token, _), value in zip(own_records, values, strict=True):
+            pipeline.set(
+                self._get_redis_key(token),
+                value,
+                ex=self.token_expiration,
+                nx=True,
+            )
+        try:
+            stored = await pipeline.execute()
+            # A token disconnected meanwhile may have had its record deleted
+            # before it was stored again here, which would bring it back.
+            delete_if_holds = cast(
+                "Callable[..., Coroutine[None, None, bytes | None]]", self.redis.eval
+            )
+            for (token, socket_record), value, was_stored in zip(
+                own_records, values, stored, strict=True
+            ):
+                if was_stored and self.token_to_socket.get(token) is not socket_record:
+                    await delete_if_holds(
+                        _RELEASE_LOCK_SCRIPT, 1, self._get_redis_key(token), value
+                    )
+        except Exception as e:
+            logger.error(f"Redis error restoring socket records: {e}")
+
     async def _subscribe_socket_record_updates(self) -> None:
         """Subscribe to Redis keyspace notifications for socket record updates."""
-        await enable_keyspace_notifications(self.redis)
         redis_db = self.redis.get_connection_kwargs().get("db", 0)
 
-        async with self.redis.pubsub() as pubsub:
+        async with redis_pubsub.pubsub(
+            self.redis, keyspace_events=redis_pubsub.NOTIFY_KEYSPACE_EVENTS
+        ) as pubsub:
             await pubsub.psubscribe(
                 f"__keyspace@{redis_db}__:{self._get_redis_key('*')}"
             )
             async for message in pubsub.listen():
-                if message["type"] == "pmessage":
+                if message["type"] == "psubscribe":
+                    if self._socket_records_subscribed_before:
+                        await self._resync_socket_records()
+                    self._socket_records_subscribed_before = True
+                elif message["type"] == "pmessage":
                     key = message["channel"].split(b":", 1)[1].decode()
                     token = key.replace(self._token_socket_record_prefix, "")
 
@@ -449,7 +500,7 @@ class RedisTokenManager(LocalTokenManager):
         self._lost_and_found_wait_deadline = (
             asyncio.get_running_loop().time() + LOST_AND_FOUND_SUBSCRIBE_TIMEOUT
         )
-        async with self.redis.pubsub() as pubsub:
+        async with redis_pubsub.pubsub(self.redis) as pubsub:
             await pubsub.psubscribe(
                 f"channel:{self._get_lost_and_found_key(self.instance_id)}"
             )
@@ -461,6 +512,8 @@ class RedisTokenManager(LocalTokenManager):
                         await emit_update(record.update, record.token)
                     elif message["type"] == "psubscribe":
                         self._lost_and_found_subscribed.set()
+                    elif message["type"] == "punsubscribe":
+                        self._lost_and_found_subscribed.clear()
             finally:
                 self._lost_and_found_subscribed.clear()
 
