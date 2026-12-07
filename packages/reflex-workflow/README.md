@@ -523,6 +523,29 @@ The `reflex.workflow.operations` counter counts every call by `messaging.operati
 `refused`, or `error` for a call that raised, which also carries `error.type`. Divide the
 `error` count by the total for an error rate.
 
+The same switch turns on metrics, on the `reflex_workflow` meter:
+
+| Metric | Type | Unit | Attributes |
+| --- | --- | --- | --- |
+| `reflex.workflow.step.duration` | histogram, buckets up to 3600 s | `s` | `reflex.workflow.table`, `reflex.workflow.step`, `reflex.workflow.lane`, `reflex.workflow.outcome`, `error.type` |
+| `reflex.workflow.step.active` | up-down counter | `{step}` | `reflex.workflow.table`, `reflex.workflow.lane` |
+| `reflex.workflow.next_due` | gauge | `s` | none |
+
+`step.duration` has one point per attempt, from the step starting to its commit, under the
+outcome it ended with (`ok`, `retry`, `failed` or `fenced`, or `cancelled` for one stopped
+by the worker shutting down). `step.active` counts the step attempts this process is
+running. `next_due` is how long until the soonest run a worker in this process could take
+comes due, as of the last time each worker asked the database; a worker with nothing
+scheduled, or whose database could not say, leaves it to the others, and it is absent when
+none has an answer. A run a worker is itself running is not one it could take.
+
+A worker exporting through the batch span processor keeps at most
+`OTEL_BSP_MAX_QUEUE_SIZE` spans (2048 by default) between exports, every
+`OTEL_BSP_SCHEDULE_DELAY` milliseconds (5000 by default), and drops what does not fit. A
+busy worker can run past that between two exports: raise the queue size, or lower the
+delay. On the way out the worker exports whatever it has before `run_workflows` returns,
+waiting at most five seconds for the exporters.
+
 ## Running
 
 Enter `run_workflows` from the app's lifespan. Every process that does so is a worker;

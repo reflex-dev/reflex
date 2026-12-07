@@ -6,7 +6,8 @@ to or cancels runs.
 Every entry point checks the module-level ``enabled`` flag first, so with no
 instrumentation installed the cost is one attribute read and nothing from
 ``opentelemetry`` is imported. ``reflex-otel`` flips the flag through
-:func:`enable`, which also binds the API modules the trace points use.
+:func:`enable`, which also binds the API modules the trace points use and
+creates the metric instruments on the ``reflex_workflow`` meter.
 
 Row identifiers -- the run's primary key, its parent's, the key of the event it
 runs -- are recorded only when :func:`enable` is told to, since a key can be a
@@ -15,17 +16,27 @@ value the app would not want to leave the process.
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import functools
 import json
 import logging
-from contextlib import nullcontext, suppress
+import threading
+import time
+from contextlib import contextmanager, nullcontext, suppress
 from typing import TYPE_CHECKING, Any, ParamSpec
 
 from reflex_workflow.cron import Cron
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, MutableMapping, Sequence
+    from collections.abc import (
+        Callable,
+        Iterable,
+        Iterator,
+        Mapping,
+        MutableMapping,
+        Sequence,
+    )
     from contextlib import AbstractContextManager
     from types import TracebackType
 
@@ -108,6 +119,36 @@ MESSAGING_SYSTEM = "reflex_workflow"
 # The result counted for a call that raised.
 RESULT_ERROR = "error"
 
+METRIC_STEP_DURATION = "reflex.workflow.step.duration"
+METRIC_STEP_ACTIVE = "reflex.workflow.step.active"
+METRIC_NEXT_DUE = "reflex.workflow.next_due"
+
+# Seconds: the semconv HTTP duration buckets, extended to an hour since a step
+# may call a slow provider or render media.
+_DURATION_BUCKETS = (
+    0.005,
+    0.01,
+    0.025,
+    0.05,
+    0.075,
+    0.1,
+    0.25,
+    0.5,
+    0.75,
+    1,
+    2.5,
+    5,
+    7.5,
+    10,
+    30,
+    60,
+    120,
+    300,
+    600,
+    1800,
+    3600,
+)
+
 # Where a scheduled step's producer context is kept, among the arguments stored
 # in ``next_args``. Written only while enabled; stripped before the step runs.
 TRACE_KEY = "traceparent"
@@ -188,6 +229,16 @@ _claim_delay: metrics.Histogram
 _claims: metrics.Counter
 _tracer_provider: trace.TracerProvider | None = None
 _meter_provider: metrics.MeterProvider | None = None
+_step_duration: metrics.Histogram
+_step_active: metrics.UpDownCounter
+
+# When each worker's next run comes due, on this process's monotonic clock, read
+# by the next_due gauge; a worker with nothing scheduled, or that could not
+# ask, has no entry. Placed by the wait the database measured on its own clock,
+# so skew between the two clocks cannot show up in the gauge. Replaced whole
+# rather than changed in place, since the gauge reads it on the exporter's
+# thread.
+_next_due_at: dict[object, float] = {}
 
 
 def _create_instruments(meter: metrics.Meter) -> None:
@@ -196,7 +247,7 @@ def _create_instruments(meter: metrics.Meter) -> None:
     Args:
         meter: The ``reflex_workflow`` meter.
     """
-    global _operations, _claim_delay, _claims
+    global _operations, _claim_delay, _claims, _step_duration, _step_active
     _operations = meter.create_counter(
         OPERATIONS_METRIC,
         unit="{operation}",  # noqa: RUF027
@@ -213,6 +264,25 @@ def _create_instruments(meter: metrics.Meter) -> None:
         unit="{claim}",
         description="Claimed steps, by whether they started, the row had moved on, or the row was gone.",
     )
+    _step_duration = meter.create_histogram(
+        METRIC_STEP_DURATION,
+        unit="s",
+        description="Duration of step attempts, from the step starting to its commit.",
+        explicit_bucket_boundaries_advisory=_DURATION_BUCKETS,
+    )
+    _step_active = meter.create_up_down_counter(
+        METRIC_STEP_ACTIVE,
+        unit="{step}",
+        description="Step attempts this process is running.",
+    )
+    meter.create_observable_gauge(
+        METRIC_NEXT_DUE,
+        callbacks=[_observe_next_due],
+        unit="s",
+        description=(
+            "Seconds until the soonest run a worker in this process could take comes due."
+        ),
+    )
 
 
 def enable(
@@ -220,7 +290,10 @@ def enable(
     meter_provider: metrics.MeterProvider | None = None,
     identifiers: bool | None = None,
 ) -> None:
-    """Turn the trace points on.
+    """Turn the trace points and metrics on.
+
+    A second call while enabled changes only ``identifiers``: call
+    :func:`disable` first to switch providers.
 
     Args:
         tracer_provider: The provider to obtain the tracer from. Defaults to
@@ -274,10 +347,79 @@ def enable(
 
 
 def disable() -> None:
-    """Turn the trace points off, identifiers with them."""
-    global enabled, _identifiers
+    """Turn the trace points off, identifiers with them, and reset the metrics."""
+    global enabled, _identifiers, _next_due_at
     enabled = False
     _identifiers = False
+    _next_due_at = {}
+
+
+def flush(timeout_millis: int = 5000) -> None:
+    """Export the spans and metrics recorded so far, for at most ``timeout_millis``.
+
+    Each provider is flushed on a daemon thread of its own, and this stops
+    waiting for them at the deadline: not every exporter honours the timeout it
+    is handed (the SDK's batch span processor does not), and one stuck on a
+    collector that is not answering must hold up neither a stopping worker nor
+    the other provider. A thread abandoned that way stays inside the exporter,
+    where the SDK's own ``shutdown()`` at exit may wait on it in turn. Blocks
+    until the deadline, so call it off the event loop.
+
+    Args:
+        timeout_millis: The longest to wait for both providers, which flush
+            side by side.
+    """
+    if not enabled:
+        return
+    flushes = [
+        force_flush
+        for provider in (
+            _tracer_provider or trace.get_tracer_provider(),
+            _meter_provider or metrics.get_meter_provider(),
+        )
+        if (force_flush := getattr(provider, "force_flush", None)) is not None
+    ]
+    if not flushes:
+        return
+    deadline = time.monotonic() + timeout_millis / 1000
+
+    def flush_one(force_flush: Callable[..., Any]) -> None:
+        """Flush one provider with the time there is.
+
+        Args:
+            force_flush: The provider's flush.
+        """
+        try:
+            flushed = force_flush(timeout_millis=timeout_millis)
+        except Exception:
+            # Telemetry that cannot leave is no reason to stop a worker's
+            # shutdown short of the cleanup that follows it.
+            logger.exception("reflex_workflow could not flush its telemetry")
+            return
+        if flushed is False:
+            logger.debug(
+                "reflex_workflow telemetry flush timed out after %d ms",
+                timeout_millis,
+            )
+
+    threads = [
+        threading.Thread(
+            target=flush_one,
+            args=(force_flush,),
+            name="reflex_workflow-flush",
+            daemon=True,
+        )
+        for force_flush in flushes
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(max(0.0, deadline - time.monotonic()))
+    if any(thread.is_alive() for thread in threads):
+        logger.warning(
+            "reflex_workflow gave up waiting for its telemetry to export after %d ms",
+            timeout_millis,
+        )
 
 
 def stamp(payload: dict[str, Any]) -> dict[str, Any]:
@@ -697,6 +839,132 @@ def record_outcome(outcome: str) -> None:
         span.set_status(trace.StatusCode.ERROR, outcome)
 
 
+class Attempt:
+    """How one attempt of a step ended, filled in by the caller for its point."""
+
+    __slots__ = ("error_type", "outcome")
+
+    def __init__(self) -> None:
+        """Start as an attempt that has not ended."""
+        self.outcome: str | None = None
+        self.error_type: str | None = None
+
+
+@contextmanager
+def _measuring(
+    duration: metrics.Histogram,
+    active: metrics.UpDownCounter,
+    table: str,
+    step: str,
+    lane: str | None,
+) -> Iterator[Attempt]:
+    """Count one active attempt while the block runs, and record its duration.
+
+    Args:
+        duration: The histogram current when the attempt started.
+        active: The counter current when it started, so a disable meanwhile
+            cannot leave the count unbalanced.
+        table: The workflow's table name.
+        step: The step's name.
+        lane: The lane the step runs in, when its class still declares it.
+
+    Yields:
+        The attempt, whose outcome and error type the block fills in.
+
+    Raises:
+        BaseException: Whatever the block raised, once it is recorded.
+    """
+    attempt = Attempt()
+    attributes = {ATTR_TABLE: table}
+    if lane is not None:
+        attributes[ATTR_LANE] = lane
+    began = time.monotonic()
+    active.add(1, attributes)
+    try:
+        yield attempt
+    except BaseException as err:
+        # An attempt cancelled on the way out, or whose giving up raised, ran
+        # all the same.
+        attempt.outcome = (
+            "cancelled" if isinstance(err, asyncio.CancelledError) else "failed"
+        )
+        # Under what failed it, if that came first: what went wrong giving it
+        # up afterwards is not what failed it.
+        attempt.error_type = attempt.error_type or type(err).__qualname__
+        raise
+    finally:
+        active.add(-1, attributes)
+        point = {
+            **attributes,
+            ATTR_STEP: step,
+            ATTR_OUTCOME: attempt.outcome or "failed",
+        }
+        if attempt.error_type is not None:
+            point[ATTR_ERROR_TYPE] = attempt.error_type
+        duration.record(time.monotonic() - began, point)
+
+
+def measuring(
+    table: str, step: str, lane: str | None
+) -> AbstractContextManager[Attempt]:
+    """Count a step attempt as active while the block runs, and record how long it took.
+
+    The block fills in the attempt's outcome, and the qualified name of the
+    exception that failed it if any; one that raises is recorded as
+    ``cancelled`` or ``failed``, under the exception's name unless the block
+    named one first.
+
+    Args:
+        table: The workflow's table name.
+        step: The step's name.
+        lane: The lane the step runs in, when its class still declares it.
+
+    Returns:
+        A context manager yielding the attempt to fill in.
+    """
+    if not enabled:
+        return nullcontext(Attempt())
+    return _measuring(_step_duration, _step_active, table, step, lane)
+
+
+def set_next_due(worker: object, away: datetime.timedelta | None) -> None:
+    """Remember when a worker's next run comes due, for the next_due gauge.
+
+    Args:
+        worker: The worker it is for; each worker in the process keeps its own.
+        away: How long until then, as the database measured it just now, or
+            None when nothing is scheduled or the worker could not ask.
+    """
+    global _next_due_at
+    if away is None:
+        if worker in _next_due_at:
+            remaining = dict(_next_due_at)
+            del remaining[worker]
+            _next_due_at = remaining
+    elif enabled:
+        _next_due_at = {
+            **_next_due_at,
+            worker: time.monotonic() + away.total_seconds(),
+        }
+
+
+def _observe_next_due(
+    options: metrics.CallbackOptions,
+) -> Iterable[metrics.Observation]:
+    """Report the seconds until the soonest of the workers' next runs, clamped at zero.
+
+    Args:
+        options: The collection's options; unused.
+
+    Returns:
+        One observation, or none when no worker has anything scheduled.
+    """
+    at = _next_due_at
+    if not at:
+        return []
+    return [metrics.Observation(max(0.0, min(at.values()) - time.monotonic()))]
+
+
 def _repeat_attributes(repeat: object, wake_at: object) -> dict[str, Any]:
     """Describe the schedule a repeating step runs on.
 
@@ -838,18 +1106,25 @@ __all__ = [
     "MESSAGING_SYSTEM",
     "METRIC_CLAIMS",
     "METRIC_CLAIM_DELAY",
+    "METRIC_NEXT_DUE",
+    "METRIC_STEP_ACTIVE",
+    "METRIC_STEP_DURATION",
     "OPERATIONS_METRIC",
     "RESULT_ERROR",
     "TRACE_KEY",
+    "Attempt",
     "disable",
     "enable",
     "enabled",
+    "flush",
+    "measuring",
     "operation",
     "record_claim",
     "record_claim_delay",
     "record_failure",
     "record_outcome",
     "record_transition",
+    "set_next_due",
     "stamp",
     "stamp_event",
     "step_span",
