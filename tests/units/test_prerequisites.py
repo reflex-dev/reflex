@@ -3192,6 +3192,74 @@ def test_get_redis_rejects_pool_wait_outside_state_lock(
         prerequisites.get_redis()
 
 
+def test_get_redis_sentinel(monkeypatch: pytest.MonkeyPatch):
+    """A Sentinel URL gives clients of its master, built like the others."""
+    from redis.exceptions import RedisError
+
+    from reflex.utils.redis_client import (
+        _BlockingSentinelConnectionPool,
+        _SentinelConnectionPool,
+        _SyncSentinelConnectionPool,
+    )
+
+    monkeypatch.setattr(
+        prerequisites, "parse_redis_url", lambda: "redis+sentinel://s1/mymaster"
+    )
+    monkeypatch.delenv("REFLEX_REDIS_MAX_CONNECTIONS", raising=False)
+    unbounded = prerequisites.get_redis()
+    monkeypatch.setenv("REFLEX_REDIS_MAX_CONNECTIONS", "3")
+    monkeypatch.setenv("REFLEX_REDIS_POOL_TIMEOUT", "5")
+    capped = prerequisites.get_redis()
+    sync = prerequisites.get_redis_sync()
+
+    assert unbounded is not None
+    assert capped is not None
+    assert sync is not None
+    assert type(unbounded.connection_pool) is _SentinelConnectionPool
+    assert type(capped.connection_pool) is _BlockingSentinelConnectionPool
+    assert (capped.connection_pool.max_connections, capped.connection_pool.timeout) == (
+        3,
+        5,
+    )
+    assert type(sync.connection_pool) is _SyncSentinelConnectionPool
+    for client in (unbounded, capped, sync):
+        kwargs = client.connection_pool.connection_kwargs
+        assert kwargs["socket_timeout"] is None
+        assert kwargs["retry_on_error"] == [RedisError]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "redis://localhost",
+        "rediss://localhost",
+        "unix:///tmp/redis.sock",
+        "redis+sentinel://s1/mymaster",
+        "rediss+sentinel://s1/mymaster",
+    ],
+)
+def test_parse_redis_url_accepts(url: str, monkeypatch: pytest.MonkeyPatch):
+    """Single servers and masters monitored by Sentinel are accepted."""
+    monkeypatch.setattr(prerequisites, "get_config", lambda: mock.Mock(redis_url=url))
+
+    assert prerequisites.parse_redis_url() == url
+
+
+def test_parse_redis_url_rejects_other_schemes(monkeypatch: pytest.MonkeyPatch):
+    """An unsupported scheme is rejected with the supported ones."""
+    monkeypatch.setattr(
+        prerequisites, "get_config", lambda: mock.Mock(redis_url="http://localhost")
+    )
+
+    with pytest.raises(ValueError) as error:
+        prerequisites.parse_redis_url()
+
+    assert str(error.value) == (
+        "REFLEX_REDIS_URL must start with 'redis://', 'rediss://', 'unix://', "
+        "'redis+sentinel://' or 'rediss+sentinel://'."
+    )
+
+
 async def test_get_redis_max_connections_waits_for_release(
     redis_url: str, monkeypatch: pytest.MonkeyPatch
 ):
