@@ -349,11 +349,11 @@ class RedisTokenManager(LocalTokenManager):
                 f"__keyspace@{redis_db}__:{self._get_redis_key('*')}"
             )
             async for message in pubsub.listen():
-                if message["type"] == "psubscribe":
+                if message["type"] == redis_pubsub.PSUBSCRIBE:
                     if self._socket_records_subscribed_before:
                         await self._resync_socket_records()
                     self._socket_records_subscribed_before = True
-                elif message["type"] == "pmessage":
+                elif message["type"] == redis_pubsub.PMESSAGE:
                     key = message["channel"].split(b":", 1)[1].decode()
                     token = key.replace(self._token_socket_record_prefix, "")
 
@@ -507,12 +507,12 @@ class RedisTokenManager(LocalTokenManager):
             try:
                 # Messages are only delivered once redis confirms the subscription.
                 async for message in pubsub.listen():
-                    if message["type"] == "pmessage":
+                    if message["type"] == redis_pubsub.PMESSAGE:
                         record = pickle.loads(message["data"])
                         await emit_update(record.update, record.token)
-                    elif message["type"] == "psubscribe":
+                    elif message["type"] == redis_pubsub.PSUBSCRIBE:
                         self._lost_and_found_subscribed.set()
-                    elif message["type"] == "punsubscribe":
+                    elif message["type"] == redis_pubsub.PUNSUBSCRIBE:
                         self._lost_and_found_subscribed.clear()
             finally:
                 self._lost_and_found_subscribed.clear()
