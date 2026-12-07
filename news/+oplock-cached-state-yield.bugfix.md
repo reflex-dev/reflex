@@ -1,0 +1,1 @@
+With `REFLEX_OPLOCK_ENABLED`, modifying a state that an opportunistic lock serves from memory now lets other tasks run. A loop that modifies the state back to back, such as a background task entering `async with self` repeatedly, no longer stalls everything else in the process: other clients' events, the release of the lock, and other app instances waiting for it.
