@@ -158,7 +158,7 @@ Reflex's records go wherever the application's logging sends them: while the
 anywhere, to stderr as Python's last-resort output.
 
 With `reflex-workflow`, every step attempt whose result landed is one record on
-the `reflex_workflow.attempts` logger at `INFO`, with the event name
+the `reflex_workflow.attempts` logger at `INFO`, with `otel.event.name` set to
 `reflex.workflow.attempt` and the attempt span's attributes
 (`reflex.workflow.table`, `.step`, `.attempt`, `.lane`, `.outcome` and, on a
 failure, `error.type`) as extras of its own, so a log pipeline can follow a
@@ -168,8 +168,10 @@ line with the attributes and `otel.event.name` as keys).
 
 Your own records' extras reach both the same way: `extra={"order.id": 7}` is a
 key of the `--json` line (the standard keys win over an extra of the same name)
-and an attribute of the exported record, and `extra={"otel.event.name": "..."}`
-is also the exported record's event name.
+and an attribute of the exported record. Under the reflex CLI, whose bridge
+does the export, `otel.event.name` (the attempt record's, or your own
+`extra={"otel.event.name": "..."}`) also becomes the exported record's event
+name; outside the CLI it stays an ordinary attribute.
 
 Your application's own loggers go through the root logger, where the SDK
 installs no handler by default: set
