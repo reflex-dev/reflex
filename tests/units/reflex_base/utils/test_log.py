@@ -301,7 +301,7 @@ def test_json_handler_writes_extras_of_reflex_loggers_only(
     out, _ = capsys.readouterr()
     line = json.loads(out)
     standard = ["timestamp", "level", "logger", "message", "location", "pid"]
-    assert list(line) == [*standard, "order.id"] if kept else standard
+    assert list(line) == ([*standard, "order.id"] if kept else standard)
     assert (line["logger"], line["message"]) == (name, "hello")
     if kept:
         assert line["order.id"] == 7
