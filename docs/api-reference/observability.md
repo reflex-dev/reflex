@@ -161,17 +161,15 @@ With `reflex-workflow`, every step attempt whose result landed is one record on
 the `reflex_workflow.attempts` logger at `INFO`, with the event name
 `reflex.workflow.attempt` and the attempt span's attributes
 (`reflex.workflow.table`, `.step`, `.attempt`, `.lane`, `.outcome` and, on a
-failure, `error.type`) as its own attributes, so a log pipeline can follow a workflow
-without sampling. The bridge exports it at `INFO`, but the terminal treats it as
-`DEBUG`, so it is printed (and, in `--json` mode, written as a line with the same
-attributes and `otel.event.name` as keys) only at `--loglevel debug`.
+failure, `error.type`) as extras of its own, so a log pipeline can follow a
+workflow without sampling. The bridge exports it at `INFO`, but the terminal
+shows that logger's records only at `--loglevel debug` (in `--json` mode, as a
+line with the attributes and `otel.event.name` as keys).
 
-Your own records can use the same extras: `extra={"fields": {...}}` puts each entry
-of the dict in the `--json` line as a key of its own (the standard keys win over a
-field of the same name) and in the exported record as an attribute;
-`extra={"otel.event.name": "..."}` sets the event name of both; and
-`extra={"console_level": logging.DEBUG}` has the terminal treat the record as that
-level, while the bridge and any other handler see its own.
+Your own records' extras reach both the same way: `extra={"order.id": 7}` is a
+key of the `--json` line (the standard keys win over an extra of the same name)
+and an attribute of the exported record, and `extra={"otel.event.name": "..."}`
+is also the exported record's event name.
 
 Your application's own loggers go through the root logger, where the SDK
 installs no handler by default: set

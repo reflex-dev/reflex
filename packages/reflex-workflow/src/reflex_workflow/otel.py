@@ -8,7 +8,7 @@ instrumentation installed the cost is one attribute read and nothing from
 :func:`enable`, which also binds the API modules the trace points use.
 
 Each landed attempt is also one record on the ``reflex_workflow.attempts``
-logger (:func:`log_attempt`), whether or not tracing is on, for consumers that
+logger (:func:`record_landed`), whether or not tracing is on, for consumers that
 read an event stream rather than spans.
 """
 
@@ -60,13 +60,9 @@ TRACE_KEY = "traceparent"
 # The attempt record's event name, which the reflex-otel log bridge exports as
 # the OTLP event_name.
 ATTEMPT_EVENT_NAME = "reflex.workflow.attempt"
-# The log record extras the attempt record sets: its attributes, its event name,
-# and the level Reflex's terminal sinks treat it as. They are
-# reflex_base.utils.log's FIELDS_EXTRA, EVENT_NAME_EXTRA and CONSOLE_LEVEL_EXTRA,
-# restated because this package depends on no Reflex package.
-FIELDS_KEY = "fields"
+# The log record extra that names its event: reflex_base.utils.log's
+# EVENT_NAME_EXTRA, restated because this package depends on no Reflex package.
 EVENT_NAME_KEY = "otel.event.name"
-CONSOLE_LEVEL_KEY = "console_level"
 
 attempt_logger = logging.getLogger("reflex_workflow.attempts")
 logger = logging.getLogger(__name__)
@@ -425,7 +421,7 @@ def record_outcome(outcome: str) -> None:
         span.set_status(trace.StatusCode.ERROR, outcome)
 
 
-def log_attempt(
+def record_landed(
     table: str,
     step: str,
     attempt: int,
@@ -433,14 +429,15 @@ def log_attempt(
     outcome: str,
     error_type: str | None = None,
 ) -> None:
-    """Write the record of an attempt whose result landed.
+    """Record an attempt whose result landed, on its span and as a log record.
 
-    One INFO record on ``reflex_workflow.attempts``, carrying the attempt span's
-    attributes under the ``fields`` extra and ``otel.event.name``. Reflex's
-    terminal sinks treat it as DEBUG, so the reflex CLI prints it only at
-    ``--loglevel debug`` while the log bridge exports it at INFO. Written
-    inside the attempt's span when tracing is on, so it carries that span's ids.
-    It runs after the attempt's commit landed, so whatever a filter or handler
+    The attributes are built once: set on the attempt's span when tracing is on,
+    and the extras of one INFO record on ``reflex_workflow.attempts``, whose
+    event name is ``reflex.workflow.attempt``. As plain extras, any handler
+    that exports a record's extras as attributes (Reflex's log bridge, or the
+    OpenTelemetry SDK's own) exports them as the span has them. Written inside
+    the attempt's span, so a bridged record carries that span's ids. It runs
+    after the attempt's commit landed, so whatever a span, filter or handler
     raises is logged here rather than failing the attempt.
 
     Args:
@@ -451,29 +448,29 @@ def log_attempt(
         outcome: ok, retry, or failed.
         error_type: The type of the exception that failed the attempt, if one did.
     """
-    if not attempt_logger.isEnabledFor(logging.INFO):
+    logged = attempt_logger.isEnabledFor(logging.INFO)
+    if not (enabled or logged):
         return
-    fields = attempt_attributes(table, step, attempt, lane)
-    fields[ATTR_OUTCOME] = outcome
-    if error_type is not None:
-        fields[ATTR_ERROR_TYPE] = error_type
     try:
-        attempt_logger.info(
-            "%s.%s attempt %d: %s",
-            table,
-            step,
-            attempt,
-            outcome,
-            extra={
-                FIELDS_KEY: fields,
-                EVENT_NAME_KEY: ATTEMPT_EVENT_NAME,
-                CONSOLE_LEVEL_KEY: logging.DEBUG,
-            },
-        )
+        attributes = attempt_attributes(table, step, attempt, lane)
+        attributes[ATTR_OUTCOME] = outcome
+        if error_type is not None:
+            attributes[ATTR_ERROR_TYPE] = error_type
+        if enabled:
+            trace.get_current_span().set_attributes(attributes)
+        if logged:
+            attempt_logger.info(
+                "%s.%s attempt %d: %s",
+                table,
+                step,
+                attempt,
+                outcome,
+                extra={**attributes, EVENT_NAME_KEY: ATTEMPT_EVENT_NAME},
+            )
     except Exception:
         with contextlib.suppress(Exception):
             logger.exception(
-                "reflex_workflow could not log attempt %d of %s.%s",
+                "reflex_workflow could not record attempt %d of %s.%s",
                 attempt,
                 table,
                 step,
@@ -496,9 +493,7 @@ __all__ = [
     "ATTR_STARTED",
     "ATTR_STEP",
     "ATTR_TABLE",
-    "CONSOLE_LEVEL_KEY",
     "EVENT_NAME_KEY",
-    "FIELDS_KEY",
     "INSTRUMENTATION_NAME",
     "MESSAGING_SYSTEM",
     "OPERATIONS_METRIC",
@@ -509,9 +504,9 @@ __all__ = [
     "disable",
     "enable",
     "enabled",
-    "log_attempt",
     "operation",
     "record_failure",
+    "record_landed",
     "record_outcome",
     "stamp",
     "step_span",

@@ -1735,6 +1735,17 @@ async def step_row(
     )
 
 
+# Every attribute an attempt record can carry.
+_ATTEMPT_ATTRIBUTES = (
+    otel.ATTR_TABLE,
+    otel.ATTR_STEP,
+    otel.ATTR_ATTEMPT,
+    otel.ATTR_LANE,
+    otel.ATTR_OUTCOME,
+    otel.ATTR_ERROR_TYPE,
+)
+
+
 def attempt_records(
     caplog: pytest.LogCaptureFixture, table: str
 ) -> list[tuple[str, int, str, dict, str]]:
@@ -1745,19 +1756,23 @@ def attempt_records(
         table: The workflow's table name.
 
     Returns:
-        Each record's logger, level, message, fields and event name.
+        Each record's logger, level, message, attributes and event name.
     """
     return [
         (
             record.name,
             record.levelno,
             record.getMessage(),
-            getattr(record, otel.FIELDS_KEY),
+            {
+                key: getattr(record, key)
+                for key in _ATTEMPT_ATTRIBUTES
+                if hasattr(record, key)
+            },
             getattr(record, otel.EVENT_NAME_KEY),
         )
         for record in caplog.records
         if record.name == "reflex_workflow.attempts"
-        and getattr(record, otel.FIELDS_KEY)[otel.ATTR_TABLE] == table
+        and getattr(record, otel.ATTR_TABLE) == table
     ]
 
 
@@ -5270,7 +5285,7 @@ async def test_an_attempt_record_that_cannot_be_written_leaves_the_attempt_lande
     ] == [
         (
             logging.ERROR,
-            "reflex_workflow could not log attempt 1 of wf_test_race_review.submit",
+            "reflex_workflow could not record attempt 1 of wf_test_race_review.submit",
         )
     ]
     row = await RaceReview.by(RaceReview.key == key).get()

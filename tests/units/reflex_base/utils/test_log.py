@@ -159,31 +159,36 @@ def test_dedupe(capsys):
 
 
 @pytest.mark.parametrize("json_mode", [False, True])
-def test_console_level_hides_a_record_above_the_cli_level(
+def test_attempt_records_reach_the_terminal_only_at_debug(
     monkeypatch, capsys, json_mode: bool
 ):
-    """A record's ``console_level`` is the level the terminal sinks treat it as."""
+    """The terminal sinks hide the workflow attempt logger's records above DEBUG.
+
+    Other handlers still get them at their own level, and the terminal prints
+    them at it.
+    """
     if json_mode:
         monkeypatch.setenv("REFLEX_LOG_JSON", "true")
         log.configure()
+    attempts = logging.getLogger("reflex_workflow.attempts")
     collect = _Collect(logging.INFO)
-    logging.getLogger("reflex").addHandler(collect)
+    attempts.addHandler(collect)
     try:
-        hint = {"console_level": logging.DEBUG, "dedupe_key": "attempt"}
-        logger.info("attempt", extra=hint)
+        hint = {"dedupe_key": "attempt"}
+        attempts.info("attempt", extra=hint)
         assert capsys.readouterr().out == ""
         log.set_log_level(LogLevel.DEBUG)
         line = sys._getframe().f_lineno + 1
-        logger.info("attempt", extra=hint)
+        attempts.info("attempt", extra=hint)
     finally:
-        logging.getLogger("reflex").removeHandler(collect)
+        attempts.removeHandler(collect)
     out = capsys.readouterr().out
     if json_mode:
         record = json.loads(out)
         assert record == {
             "timestamp": record["timestamp"],
             "level": "info",
-            "logger": logger.name,
+            "logger": attempts.name,
             "message": "attempt",
             "location": f"{__file__}:{line}",
             "pid": os.getpid(),
@@ -238,16 +243,20 @@ def test_json_mode_success_level(monkeypatch, capsys):
     assert json.loads(out)["level"] == "success"
 
 
-def test_json_mode_merges_fields(monkeypatch, capsys):
-    """A record's ``fields`` dict lands in its JSON object; canonical keys win."""
+def test_json_mode_writes_the_extras(monkeypatch, capsys):
+    """A record's extras follow the canonical keys; the canonical keys win, hints are left out."""
     monkeypatch.setenv("REFLEX_LOG_JSON", "true")
     log.configure()
     line = sys._getframe().f_lineno + 1
     logger.info(
         "wf.step attempt 1: ok",
         extra={
-            "fields": {"reflex.workflow.attempt": 1, "level": "shadowed"},
+            "reflex.workflow.attempt": 1,
+            "level": "shadowed",
             "otel.event.name": "reflex.workflow.attempt",
+            "unset": None,
+            "rich": False,
+            "dedupe_key": "k",
         },
     )
     out, _ = capsys.readouterr()
@@ -259,8 +268,8 @@ def test_json_mode_merges_fields(monkeypatch, capsys):
         ("message", "wf.step attempt 1: ok"),
         ("location", f"{__file__}:{line}"),
         ("pid", os.getpid()),
-        ("otel.event.name", "reflex.workflow.attempt"),
         ("reflex.workflow.attempt", 1),
+        ("otel.event.name", "reflex.workflow.attempt"),
     ]
 
 

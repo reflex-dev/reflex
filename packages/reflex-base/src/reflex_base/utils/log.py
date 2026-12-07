@@ -32,7 +32,7 @@ import time
 from collections.abc import Generator
 from pathlib import Path
 from types import FrameType, ModuleType
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from rich.console import Console
 from rich.errors import MarkupError
@@ -68,16 +68,15 @@ PACKAGE_LOGGER_NAMES = (
     "reflex_workflow",
 )
 
-# Record extras the sinks read. FIELDS_EXTRA is a dict of structured fields: the
-# JSON sink merges it into the line and the reflex-otel log bridge flattens it
-# into attributes. EVENT_NAME_EXTRA names the event: a key of the JSON line and
-# the OTLP event_name. CONSOLE_LEVEL_EXTRA is the level the terminal sinks treat
-# the record as instead of its own, so a record can reach the log bridge at its
-# level and print only when the CLI log level is at or below this one.
-# reflex-workflow, which depends on no Reflex package, restates them.
-FIELDS_EXTRA = "fields"
+# The extra that names a record's event: the OTLP event_name of the record the
+# reflex-otel log bridge exports. Like any other extra, it is also a key of the
+# --json line and an attribute of the exported record.
 EVENT_NAME_EXTRA = "otel.event.name"
-CONSOLE_LEVEL_EXTRA = "console_level"
+
+# Loggers whose records the terminal sinks show only at --loglevel debug,
+# whatever their level: each writes one record per unit of work, for a log
+# pipeline (which sees it at its own level) more than for a terminal.
+_TERMINAL_DEBUG_LOGGERS = frozenset({"reflex_workflow.attempts"})
 
 # The single logger the reflex sinks attach to; parent of every package logger.
 _REFLEX_LOGGER = logging.getLogger("reflex")
@@ -86,6 +85,21 @@ _REFLEX_LOGGER = logging.getLogger("reflex")
 # under the reflex CLI. Read with os.environ so bootstrap stays import-light.
 _MANAGED_ENV_VAR = "REFLEX_MANAGED_LOGGING"
 _RICH_KWARGS_FIELD = "rich_kwargs"
+
+# Fields every stdlib record carries, plus the ones a Formatter adds.
+_STDLIB_FIELDS = frozenset(
+    vars(logging.LogRecord("", logging.NOTSET, "", 0, "", (), None))
+) | {"message", "asctime"}
+# Rendering hints for the terminal sinks, meaningless anywhere else.
+_RENDERING_FIELDS = frozenset({
+    "rich",
+    _RICH_KWARGS_FIELD,
+    "progress",
+    "end",
+    "dedupe",
+    "dedupe_key",
+})
+_NOT_EXTRAS = _STDLIB_FIELDS | _RENDERING_FIELDS
 
 # Consoles for pretty printing (shared with reflex_base.utils.console).
 _console = Console(highlight=False)
@@ -277,20 +291,27 @@ def _write_json(payload: dict, *, stderr: bool):
     stream.flush()
 
 
+def record_extras(record: logging.LogRecord) -> Iterator[tuple[str, Any]]:
+    """Iterate over the extras a record carries for whoever reads it.
+
+    Args:
+        record: The log record.
+
+    Yields:
+        Each extra that is set, as a (name, value) pair, leaving out the fields
+        every record has and the terminal sinks' rendering hints.
+    """
+    for key, value in vars(record).items():
+        if key not in _NOT_EXTRAS and value is not None:
+            yield key, value
+
+
 class JsonHandler(logging.Handler):
     """Emit one JSON object per record for machine consumption.
 
-    A record's ``fields`` extra (:data:`FIELDS_EXTRA`), a dict, is merged into
-    the object; the canonical keys win over a field of the same name.
+    The record's extras (:func:`record_extras`) follow the canonical keys,
+    which win over an extra of the same name.
     """
-
-    extra_fields = (
-        "feature_name",
-        "deprecation_version",
-        "removal_version",
-        "kind",
-        EVENT_NAME_EXTRA,
-    )
 
     def emit(self, record: logging.LogRecord):
         """Write a record as a JSON line to stdout or stderr.
@@ -315,12 +336,8 @@ class JsonHandler(logging.Handler):
                 or f"{record.pathname}:{record.lineno}",
                 "pid": record.process,
             }
-            for field in self.extra_fields:
-                value = getattr(record, field, None)
-                if value is not None:
-                    payload[field] = value
-            if isinstance(fields := getattr(record, FIELDS_EXTRA, None), dict):
-                payload |= {k: v for k, v in fields.items() if k not in payload}
+            for key, value in record_extras(record):
+                payload.setdefault(key, value)
             if record.exc_info and record.exc_info[0] is not None:
                 payload["exception"] = _EXC_FORMATTER.formatException(
                     record.exc_info  # pyright: ignore[reportArgumentType]
@@ -464,17 +481,20 @@ def log_file_proxy() -> TextIO:
     return cast("TextIO", _LOG_FILE_PROXY)
 
 
-def _at_console_level(record: logging.LogRecord) -> bool:
-    """Check a record's :data:`CONSOLE_LEVEL_EXTRA` against the CLI log level.
+def _shown_on_terminal(record: logging.LogRecord) -> bool:
+    """Check whether the terminal sinks show a record at the CLI log level.
 
     Args:
-        record: The log record.
+        record: The log record, which already passed the handler's level.
 
     Returns:
-        Whether the record has no console level, or one the CLI log level shows.
+        False for a record of a logger in ``_TERMINAL_DEBUG_LOGGERS`` unless the
+        CLI log level is DEBUG or below; True for any other record.
     """
-    level = getattr(record, CONSOLE_LEVEL_EXTRA, None)
-    return level is None or level >= _log_level.to_logging_level()
+    return (
+        record.name not in _TERMINAL_DEBUG_LOGGERS
+        or _log_level.to_logging_level() <= logging.DEBUG
+    )
 
 
 @once
@@ -482,11 +502,11 @@ def _console_handler() -> RichConsoleHandler:
     """Create the rich console handler.
 
     Returns:
-        The handler, with the console-level and dedupe filters attached.
+        The handler, with the terminal and dedupe filters attached.
     """
     handler = RichConsoleHandler()
     # Ahead of the dedupe filter, so a hidden record never marks its key seen.
-    handler.addFilter(_at_console_level)
+    handler.addFilter(_shown_on_terminal)
     handler.addFilter(_dedupe_filter())
     return handler
 
@@ -496,10 +516,10 @@ def _json_handler() -> JsonHandler:
     """Create the JSON-lines handler.
 
     Returns:
-        The handler, with the console-level and dedupe filters attached.
+        The handler, with the terminal and dedupe filters attached.
     """
     handler = JsonHandler()
-    handler.addFilter(_at_console_level)
+    handler.addFilter(_shown_on_terminal)
     handler.addFilter(_dedupe_filter())
     return handler
 

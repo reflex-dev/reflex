@@ -34,6 +34,25 @@ def exporter() -> Generator[InMemorySpanExporter, None, None]:
         otel.disable()
 
 
+# Fields every record has, plus the one a Formatter adds.
+_STANDARD_FIELDS = {
+    *vars(logging.LogRecord("", logging.NOTSET, "", 0, "", (), None)),
+    "message",
+}
+
+
+def _extras(record: logging.LogRecord) -> dict[str, object]:
+    """The extras a record was written with.
+
+    Args:
+        record: The log record.
+
+    Returns:
+        Its fields other than the standard ones.
+    """
+    return {k: v for k, v in vars(record).items() if k not in _STANDARD_FIELDS}
+
+
 @pytest.fixture
 def attempt_records() -> Generator[list[logging.LogRecord], None, None]:
     """Collect the records of the attempt logger, at INFO.
@@ -120,7 +139,7 @@ def test_disabled_trace_points_change_nothing():
         (None, "failed", "Boom", {otel.ATTR_ERROR_TYPE: "Boom"}),
     ],
 )
-def test_log_attempt_carries_the_attempt_attributes(
+def test_record_landed_carries_the_attempt_attributes(
     attempt_records: list[logging.LogRecord],
     lane: str | None,
     outcome: str,
@@ -129,36 +148,35 @@ def test_log_attempt_carries_the_attempt_attributes(
 ):
     """The attempt record carries its message, event name and attributes with tracing off."""
     assert otel.enabled is False
-    otel.log_attempt("expense", "submit", 2, lane, outcome, error_type)
+    otel.record_landed("expense", "submit", 2, lane, outcome, error_type)
     (record,) = attempt_records
     assert record.levelno == logging.INFO
     assert record.getMessage() == f"expense.submit attempt 2: {outcome}"
-    assert getattr(record, otel.EVENT_NAME_KEY) == otel.ATTEMPT_EVENT_NAME
-    assert getattr(record, otel.CONSOLE_LEVEL_KEY) == logging.DEBUG
-    assert getattr(record, otel.FIELDS_KEY) == {
+    assert _extras(record) == {
         otel.ATTR_TABLE: "expense",
         otel.ATTR_STEP: "submit",
         otel.ATTR_ATTEMPT: 2,
         otel.ATTR_OUTCOME: outcome,
         **extra,
+        otel.EVENT_NAME_KEY: otel.ATTEMPT_EVENT_NAME,
     }
 
 
-def test_log_attempt_builds_nothing_above_info(
+def test_record_landed_builds_nothing_above_info(
     attempt_records: list[logging.LogRecord], monkeypatch: pytest.MonkeyPatch
 ):
-    """Above INFO, log_attempt returns before building any attributes."""
+    """Above INFO and with tracing off, record_landed builds no attributes."""
 
     def fail(*args: object) -> None:
         raise AssertionError
 
     monkeypatch.setattr(otel, "attempt_attributes", fail)
     otel.attempt_logger.setLevel(logging.WARNING)
-    otel.log_attempt("expense", "submit", 1, None, "ok")
+    otel.record_landed("expense", "submit", 1, None, "ok")
     assert attempt_records == []
 
 
-def test_log_attempt_survives_a_handler_that_raises_on_every_record(
+def test_record_landed_survives_a_handler_that_raises_on_every_record(
     attempt_records: list[logging.LogRecord],
 ):
     """A handler that also refuses the fallback error record still leaves the attempt alone."""
@@ -183,13 +201,13 @@ def test_log_attempt_survives_a_handler_that_raises_on_every_record(
     parent = logging.getLogger("reflex_workflow")
     parent.addHandler(handler)
     try:
-        otel.log_attempt("expense", "submit", 1, None, "ok")
+        otel.record_landed("expense", "submit", 1, None, "ok")
     finally:
         parent.removeHandler(handler)
     assert seen == [otel.attempt_logger.name, otel.logger.name]
 
 
-def test_log_attempt_survives_a_raising_filter(
+def test_record_landed_survives_a_raising_filter(
     attempt_records: list[logging.LogRecord], caplog: pytest.LogCaptureFixture
 ):
     """A filter that raises on the record is logged instead of raised."""
@@ -209,7 +227,7 @@ def test_log_attempt_survives_a_raising_filter(
     otel.attempt_logger.addFilter(refuse)
     try:
         with caplog.at_level(logging.ERROR, logger=otel.logger.name):
-            otel.log_attempt("expense", "submit", 1, None, "ok")
+            otel.record_landed("expense", "submit", 1, None, "ok")
     finally:
         otel.attempt_logger.removeFilter(refuse)
     assert attempt_records == []
@@ -219,21 +237,17 @@ def test_log_attempt_survives_a_raising_filter(
     ] == [
         (
             otel.logger.name,
-            "reflex_workflow could not log attempt 1 of expense.submit",
+            "reflex_workflow could not record attempt 1 of expense.submit",
             RuntimeError,
         )
     ]
 
 
-def test_log_record_extras_match_the_ones_reflex_reads():
-    """The extras reflex-workflow restates are the ones Reflex's sinks and log bridge read."""
+def test_the_event_name_extra_is_the_one_reflex_reads():
+    """The event name extra reflex-workflow restates is the one Reflex's log bridge reads."""
     from reflex_base.utils import log
 
-    assert (otel.FIELDS_KEY, otel.EVENT_NAME_KEY, otel.CONSOLE_LEVEL_KEY) == (
-        log.FIELDS_EXTRA,
-        log.EVENT_NAME_EXTRA,
-        log.CONSOLE_LEVEL_EXTRA,
-    )
+    assert otel.EVENT_NAME_KEY == log.EVENT_NAME_EXTRA
 
 
 def test_enable_twice_keeps_the_first_tracer(exporter: InMemorySpanExporter):
@@ -313,3 +327,34 @@ def test_failed_attempt_records_the_error(exporter: InMemorySpanExporter, outcom
     assert event.name == "exception"
     assert event.attributes is not None
     assert event.attributes["exception.type"] == "ConnectionError"
+
+
+@pytest.mark.parametrize("logged", [True, False])
+def test_record_landed_gives_the_span_and_the_record_one_set_of_attributes(
+    exporter: InMemorySpanExporter,
+    attempt_records: list[logging.LogRecord],
+    logged: bool,
+):
+    """With tracing on, the span gets the attributes the record carries, logged or not."""
+    if not logged:
+        otel.attempt_logger.setLevel(logging.WARNING)
+    with otel.step_span("expense", "submit", 2, "default", None):
+        otel.record_landed("expense", "submit", 2, "default", "failed", "Boom")
+    (step,) = exporter.get_finished_spans()
+    expected = {
+        otel.ATTR_TABLE: "expense",
+        otel.ATTR_STEP: "submit",
+        otel.ATTR_ATTEMPT: 2,
+        otel.ATTR_LANE: "default",
+        otel.ATTR_OUTCOME: "failed",
+        otel.ATTR_ERROR_TYPE: "Boom",
+    }
+    assert dict(step.attributes or {}) == expected
+    if logged:
+        (record,) = attempt_records
+        assert _extras(record) == {
+            **expected,
+            otel.EVENT_NAME_KEY: otel.ATTEMPT_EVENT_NAME,
+        }
+    else:
+        assert attempt_records == []

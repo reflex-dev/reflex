@@ -453,17 +453,22 @@ tracing, for consumers that read an event stream rather than spans:
 expense.submit attempt 2: retry
 ```
 
-The record carries the attempt span's attributes (`reflex.workflow.table`, `.step`,
-`.attempt`, `.lane`, `.outcome` and, on a failure, `error.type`) under the `fields` extra,
-and `otel.event.name` is `reflex.workflow.attempt`. Through the `reflex-otel` log bridge
-the fields are attributes of the OTLP record and `reflex.workflow.attempt` is its event
-name; the bridge exports `INFO` whatever the CLI log level. The record also sets the
-`console_level` extra to `DEBUG`, so the reflex CLI's terminal (and its `--json` lines,
-where the fields and the event name are keys of the line) shows it only at
-`--loglevel debug`: a plain `reflex run` prints no line per attempt. To stop the record
-altogether, set `logging.getLogger("reflex_workflow.attempts").setLevel(logging.WARNING)`;
-that stops the export too. Outside the reflex CLI it is an ordinary `INFO` record for the
-application's logging to handle.
+The record's extras are the attributes the attempt's span gets (`reflex.workflow.table`,
+`.step`, `.attempt`, `.lane`, `.outcome` and, on a failure, `error.type`), built once for
+both, and `otel.event.name` is `reflex.workflow.attempt`. A handler that exports a record's
+extras as attributes, such as the `reflex-otel` log bridge or the OpenTelemetry SDK's own
+`LoggingHandler`, exports the same attributes either way; only the bridge also makes
+`reflex.workflow.attempt` the OTLP record's event name. The bridge exports `INFO` whatever
+the CLI log level, while the reflex CLI's terminal (and its `--json` lines, where the
+attributes and the event name are keys of the line) shows this logger's records only at
+`--loglevel debug`: a plain `reflex run` prints no line per attempt.
+
+Outside the reflex CLI it is an ordinary `INFO` record for the application's logging, so
+`logging.basicConfig(level=logging.INFO)` prints a line per attempt. To keep it off a
+handler without stopping its export, add a filter to that handler, such as
+`handler.addFilter(lambda record: record.name != "reflex_workflow.attempts")`. To stop the
+record altogether, set `logging.getLogger("reflex_workflow.attempts").setLevel(logging.WARNING)`;
+that stops the export too.
 
 The record carries no run identifier. With tracing on it is written inside the attempt's
 span, so the span's trace and span ids tie it to its run.

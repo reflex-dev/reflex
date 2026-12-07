@@ -682,7 +682,7 @@ async def abandon(
         if not landed:
             return "fenced"
     runtime.wake.set()
-    otel.log_attempt(
+    otel.record_landed(
         cls.__tablename__,
         current,
         attempts,
@@ -924,7 +924,7 @@ async def run_attempt(
             err=err,
         )
     runtime.wake.set()
-    otel.log_attempt(
+    otel.record_landed(
         cls.__tablename__,
         current,
         attempt,
