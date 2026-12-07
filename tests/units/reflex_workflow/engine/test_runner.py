@@ -11,6 +11,7 @@ import contextlib
 import datetime
 import inspect
 import json
+import logging
 import math
 import operator
 import os
@@ -5691,13 +5692,15 @@ async def test_a_count_blocked_on_the_only_connection_holds_up_no_claim_for_long
 
 
 async def test_a_table_that_cannot_be_counted_drops_out_of_the_run_count_gauge(
-    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch
+    session_factory, workflow_metrics: InMemoryMetricReader, monkeypatch, caplog
 ):
     # Tables the shared worker does not run, so only this test counts them.
     failing, stuck, last = Counted, Resting, Lingering
 
+    broken = {failing}
+
     async def count_runs(runtime, cls, deadline=None) -> dict[str, int]:
-        if cls is failing:
+        if cls in broken:
             msg = "table gone"
             raise ConnectionError(msg)
         if cls is stuck:
@@ -5712,19 +5715,57 @@ async def test_a_table_that_cannot_be_counted_drops_out_of_the_run_count_gauge(
 
     for cls in (failing, stuck, last):
         otel.set_run_counts(cls.__tablename__, dict.fromkeys(otel.RUN_STATES, 7))
+
+    def warning(cls: type[Workflow]) -> str:
+        return (
+            f"reflex_workflow could not count the runs of {cls.__qualname__}, which "
+            "is left out of the run count gauge until it can be counted"
+        )
+
+    def warned() -> list[str]:
+        # Only these tables': the shared worker counts its own beside the test.
+        ours = {warning(cls) for cls in (failing, stuck, last)}
+        records = [
+            record.getMessage()
+            for record in caplog.records
+            if record.name == backlog.__name__
+            and record.levelno == logging.WARNING
+            and record.getMessage() in ours
+        ]
+        caplog.clear()
+        return records
+
     monkeypatch.setattr(backlog, "count_runs", count_runs)
+    monkeypatch.setattr(backlog, "_failing", set())
+    caplog.set_level(logging.DEBUG, logger=backlog.__name__)
     began = time.monotonic()
     await backlog.sample_runs(
         runtime.current(), [failing, stuck, last], datetime.timedelta(milliseconds=200)
     )
     assert time.monotonic() - began < 2
     # Not their last counts, for good: the failing one, the one past the budget,
-    # and the one the budget ran out before.
+    # and the one the budget ran out before, which is not a failure of its own.
     assert tables() == set()
+    assert warned() == [warning(failing), warning(stuck)]
     await backlog.sample_runs(
-        runtime.current(), [last], datetime.timedelta(milliseconds=200)
+        runtime.current(), [last, failing], datetime.timedelta(milliseconds=200)
     )
     assert tables() == {last.__tablename__}
+    # Once per table while it keeps failing.
+    assert warned() == []
+    broken.clear()
+    await backlog.sample_runs(
+        runtime.current(), [failing], datetime.timedelta(milliseconds=200)
+    )
+    assert tables() == {last.__tablename__, failing.__tablename__}
+    assert warned() == []
+    broken.add(failing)
+    await backlog.sample_runs(
+        runtime.current(), [failing], datetime.timedelta(milliseconds=200)
+    )
+    # Counted since its last failure, so a new one warns again.
+    assert tables() == {last.__tablename__}
+    assert warned() == [warning(failing)]
     otel.forget_run_counts(last.__tablename__)
 
 

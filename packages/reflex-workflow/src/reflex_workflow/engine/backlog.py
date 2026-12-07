@@ -20,6 +20,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Tables whose last count failed, so a table that keeps failing warns once.
+_failing: set[str] = set()
+
 # The share of what is left of the budget the server may spend on the count, so
 # its own timeout ends the statement before the asyncio one cancels it.
 _SERVER_SHARE = 0.8
@@ -90,7 +93,9 @@ async def sample_runs(
 
     A table that cannot be counted, or is not counted within the budget, drops
     out of the gauge rather than keep reporting a count that may be long out of
-    date, and does not stop the others from being counted.
+    date, and does not stop the others from being counted. A failed count is
+    logged as a warning the first time, and again only after the table has
+    been counted since.
 
     Args:
         runtime: The running engine.
@@ -103,16 +108,22 @@ async def sample_runs(
         if loop.time() >= deadline:
             otel.forget_run_counts(cls.__tablename__)
             continue
+        table = cls.__tablename__
         try:
             async with asyncio.timeout_at(deadline):
                 counts = await count_runs(runtime, cls, deadline)
         except Exception:
-            # The claim says so on every pass already, louder.
-            logger.debug(
-                "reflex_workflow could not count the runs of %s",
+            # Nothing else says so: a count can fail, on its statement timeout
+            # say, where the claims, which use the indexes, go on succeeding.
+            logger.log(
+                logging.DEBUG if table in _failing else logging.WARNING,
+                "reflex_workflow could not count the runs of %s, which is left "
+                "out of the run count gauge until it can be counted",
                 cls.__qualname__,
                 exc_info=True,
             )
-            otel.forget_run_counts(cls.__tablename__)
+            _failing.add(table)
+            otel.forget_run_counts(table)
             continue
-        otel.set_run_counts(cls.__tablename__, counts)
+        _failing.discard(table)
+        otel.set_run_counts(table, counts)
