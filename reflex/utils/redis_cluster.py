@@ -195,7 +195,7 @@ class _RedisCluster(RedisCluster):
         self._watch_primaries_if_due()
         retry = copy.copy(self.retry)
         # SlotNotCoveredError, which redis-py retries too, is no RedisError.
-        retry.update_supported_errors(self.ERRORS_ALLOW_RETRY)  # pyright: ignore[reportArgumentType]
+        retry.update_supported_errors(self.ERRORS_ALLOW_RETRY)  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
         return await retry.call_with_retry(
             functools.partial(super().execute_command, *args, **kwargs),
             self._after_failure,
@@ -342,14 +342,15 @@ def create_cluster_client(url: str, kwargs: dict[str, Any]) -> RedisCluster:
         The client.
     """
     parsed = parse_cluster_url(url)
+    options: dict[str, Any] = {
+        "socket_connect_timeout": DEFAULT_CLUSTER_CONNECT_TIMEOUT,
+        **kwargs,
+        **parsed.connection_kwargs,
+    }
     return _RedisCluster(
         startup_nodes=[ClusterNode(host, port) for host, port in parsed.nodes],
         max_connections=_UNBOUNDED_CONNECTIONS,
-        **{
-            "socket_connect_timeout": DEFAULT_CLUSTER_CONNECT_TIMEOUT,
-            **kwargs,
-            **parsed.connection_kwargs,
-        },
+        **options,
     )
 
 
@@ -366,13 +367,14 @@ def create_cluster_client_sync(url: str, kwargs: dict[str, Any]) -> SyncRedisClu
         The client.
     """
     parsed = parse_cluster_url(url)
+    options: dict[str, Any] = {
+        "socket_connect_timeout": DEFAULT_CLUSTER_CONNECT_TIMEOUT,
+        **kwargs,
+        **parsed.connection_kwargs,
+    }
     return SyncRedisCluster(
         startup_nodes=[SyncClusterNode(host, port) for host, port in parsed.nodes],
-        **{
-            "socket_connect_timeout": DEFAULT_CLUSTER_CONNECT_TIMEOUT,
-            **kwargs,
-            **parsed.connection_kwargs,
-        },
+        **options,
     )
 
 
@@ -486,9 +488,7 @@ def node_client(cluster: RedisCluster, host: str, port: int) -> Redis:
     # connections and its own, which differ between redis-py versions.
     kwargs: dict[str, Any] = dict(cluster.get_connection_kwargs())
     node = ClusterNode(host, port, **kwargs)
+    options: dict[str, Any] = {**node.connection_kwargs, "retry": Retry(NoBackoff(), 0)}
     return Redis.from_pool(
-        ConnectionPool(
-            connection_class=node.connection_class,
-            **{**node.connection_kwargs, "retry": Retry(NoBackoff(), 0)},
-        )
+        ConnectionPool(connection_class=node.connection_class, **options)
     )
