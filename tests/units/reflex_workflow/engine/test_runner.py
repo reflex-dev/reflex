@@ -9,6 +9,7 @@ import asyncio
 import collections
 import contextlib
 import datetime
+import functools
 import inspect
 import json
 import operator
@@ -16,7 +17,10 @@ import os
 import re
 import time
 import uuid
+import zoneinfo
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from typing import Any
+from unittest.mock import ANY
 
 import pytest
 import pytest_asyncio
@@ -372,6 +376,39 @@ class RaceReview(Base, ReviewSteps):
     __tablename__ = "wf_test_race_review"
 
 
+class Fumbled(Base, Workflow):
+    """A run whose decision fails once before it takes, driven step by step."""
+
+    __tablename__ = "wf_test_fumbled"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String, unique=True)
+    status: Mapped[str] = mapped_column(String, default="new")
+
+    @step
+    async def submit(self):
+        """Wait for a decision.
+
+        Returns:
+            The wait.
+        """
+        self.status = "waiting"
+        return wait_for(Fumbled.decide)
+
+    @step(retries=1, backoff=datetime.timedelta(milliseconds=1))
+    async def decide(self, decision: str):
+        """Fail the first attempt, then record the decision.
+
+        Args:
+            decision: The decision.
+        """
+        EVENTS.append(f"fumble:{self.key}")
+        if EVENTS.count(f"fumble:{self.key}") < 2:
+            msg = "flaked"
+            raise ConnectionError(msg)
+        self.status = f"decided:{decision}"
+
+
 class Ticker(Base, Workflow):
     """A step that repeats on a fixed interval until it has run enough."""
 
@@ -408,6 +445,40 @@ def unschedulable(now: datetime.datetime) -> datetime.datetime:
     """
     msg = "no idea when"
     raise RuntimeError(msg)
+
+
+def in_los_angeles(now: datetime.datetime) -> datetime.datetime:
+    """Stand in for a schedule that answers in a timezone other than UTC.
+
+    Args:
+        now: The current time.
+
+    Returns:
+        An hour from now, on Los Angeles time.
+    """
+    return (now + datetime.timedelta(hours=1)).astimezone(
+        zoneinfo.ZoneInfo("America/Los_Angeles")
+    )
+
+
+def as_text(now: datetime.datetime) -> str:
+    """Stand in for a schedule that answers with a string the database casts.
+
+    Args:
+        now: The current time.
+
+    Returns:
+        An hour from now, in ISO 8601.
+    """
+    return (now + datetime.timedelta(hours=1)).isoformat()
+
+
+def as_nothing(now: datetime.datetime) -> None:
+    """Stand in for a schedule that answers with no time at all.
+
+    Args:
+        now: The current time.
+    """
 
 
 class Noted(Base, Workflow):
@@ -447,6 +518,12 @@ class Repeating(Base, Workflow):
         self.ticks += 1
         if mode == "cron":
             return every(Repeating.tick("cron"), Cron("0 * * * *"))
+        if mode == "zoned":
+            return every(Repeating.tick("zoned"), in_los_angeles)
+        if mode == "text":
+            return every(Repeating.tick("text"), as_text)  # pyright: ignore[reportArgumentType]
+        if mode == "nothing":
+            return every(Repeating.tick("nothing"), as_nothing)  # pyright: ignore[reportArgumentType]
         if mode == "broken":
             return every(Repeating.tick("broken"), unschedulable)
         return every(Repeating.tick("interval"), datetime.timedelta(minutes=1))
@@ -1699,6 +1776,7 @@ async def claim_row(
         | Lingering
         | Order
         | Animal
+        | Fumbled
     ],
     pk: list[int],
 ) -> claim.Claimed:
@@ -1726,7 +1804,15 @@ async def claim_row(
 
 async def pk_of(
     cls: type[
-        RaceReview | Repeating | Batch | Parked | Piece | Joined | Leaf | Lingering
+        RaceReview
+        | Repeating
+        | Batch
+        | Parked
+        | Piece
+        | Joined
+        | Leaf
+        | Lingering
+        | Fumbled
     ],
     key: str,
 ) -> list[int]:
@@ -1745,7 +1831,9 @@ async def pk_of(
 
 
 async def step_row(
-    cls: type[RaceReview | Repeating | Batch | Parked | Piece | Joined | Leaf],
+    cls: type[
+        RaceReview | Repeating | Batch | Parked | Piece | Joined | Leaf | Fumbled
+    ],
     pk: list[int],
 ) -> str:
     """Claim and run one step of a row.
@@ -1793,6 +1881,53 @@ async def test_one_delivery_reaches_waiting_and_unstarted_runs_alike(session_fac
     assert held is not None
     assert held.pending_event is not None
     assert held.pending_event["step"] == "decide"
+
+
+async def test_a_wait_whose_event_is_already_held_is_traced_as_running_it(
+    session_factory,
+):
+    answered, unanswered = uuid.uuid4().hex, uuid.uuid4().hex
+    await RaceReview(key=answered).start(RaceReview.submit())
+    await RaceReview(key=unanswered).start(RaceReview.submit())
+    # Held: the event arrives before the step that arms its wait has run.
+    assert (
+        await RaceReview.by(RaceReview.key == answered).deliver(
+            RaceReview.decide("approve")
+        )
+        == 1
+    )
+
+    with tracing() as (exporter, _):
+        await arm_wait(answered)
+        await arm_wait(unanswered)
+
+    spans = {
+        span.attributes[otel.ATTR_NEXT_KIND]: span.attributes
+        for span in exporter.get_finished_spans()
+        if span.attributes is not None
+    }
+    transition = {
+        k: v
+        for k, v in spans["step"].items()
+        if ".next." in k or k.endswith(".wait.step")
+    }
+    # The row is due now, and its claim runs the step the event carries.
+    assert transition == {
+        otel.ATTR_NEXT_KIND: "step",
+        otel.ATTR_NEXT_STEP: "decide",
+        otel.ATTR_WAIT_STEP: "decide",
+    }
+    row = await RaceReview.by(RaceReview.key == answered).get()
+    assert row is not None
+    assert row.wake_at is not None
+    assert row.wake_at <= datetime.datetime.now(datetime.UTC)
+    assert await step_row(RaceReview, await pk_of(RaceReview, answered)) == "ok"
+    row = await RaceReview.by(RaceReview.key == answered).get()
+    assert row is not None
+    assert row.status == "decided:approve:manager"
+    # With nothing held, the wait is a wait, timing out into its timeout step.
+    assert spans["wait"][otel.ATTR_NEXT_STEP] == "expire"
+    assert spans["wait"][otel.ATTR_NEXT_DELAY] == pytest.approx(60)
 
 
 async def test_an_event_no_wait_takes_is_discarded_when_the_run_moves_on(
@@ -1906,7 +2041,8 @@ async def test_an_interval_keeps_its_grid_and_skips_what_was_missed(session_fact
 async def test_a_cron_schedule_sets_the_next_time_it_names(session_factory):
     key = uuid.uuid4().hex
     pk = await insert_repeating(key, "cron", datetime.timedelta(seconds=1))
-    assert await step_row(Repeating, pk) == "ok"
+    with tracing() as (exporter, _):
+        assert await step_row(Repeating, pk) == "ok"
 
     row = await Repeating.by(Repeating.key == key).get()
     assert row is not None
@@ -1915,6 +2051,64 @@ async def test_a_cron_schedule_sets_the_next_time_it_names(session_factory):
     now = datetime.datetime.now(datetime.UTC)
     assert (wake_at.minute, wake_at.second) == (0, 0)
     assert now < wake_at <= now + datetime.timedelta(hours=1)
+    # The span names the schedule and the time it worked out.
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes is not None
+    assert {
+        k: v for k, v in span.attributes.items() if ".next." in k or ".schedule." in k
+    } == {
+        "reflex.workflow.next.kind": "repeat",
+        "reflex.workflow.next.step": "tick",
+        "reflex.workflow.next.at": wake_at.isoformat(),
+        "reflex.workflow.schedule.kind": "cron",
+        "reflex.workflow.schedule.expression": "0 * * * *",
+    }
+    at = span.attributes["reflex.workflow.next.at"]
+    assert isinstance(at, str)
+    assert datetime.datetime.fromisoformat(at) == row.wake_at
+
+
+async def test_a_zoned_schedule_records_its_next_time_in_utc(session_factory):
+    key = uuid.uuid4().hex
+    pk = await insert_repeating(key, "zoned", datetime.timedelta(seconds=1))
+    with tracing() as (exporter, _):
+        assert await step_row(Repeating, pk) == "ok"
+
+    row = await Repeating.by(Repeating.key == key).get()
+    assert row is not None
+    assert row.wake_at is not None
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes is not None
+    at = span.attributes["reflex.workflow.next.at"]
+    assert at == row.wake_at.astimezone(datetime.UTC).isoformat()
+    assert isinstance(at, str)
+
+
+@pytest.mark.parametrize("mode", ["text", "nothing"])
+async def test_a_schedule_answering_with_no_datetime_still_commits_under_tracing(
+    session_factory, mode
+):
+    key = uuid.uuid4().hex
+    pk = await insert_repeating(key, mode, datetime.timedelta(seconds=1))
+    with tracing() as (exporter, _):
+        assert await step_row(Repeating, pk) == "ok"
+
+    row = await Repeating.by(Repeating.key == key).get()
+    assert row is not None
+    assert row.ticks == 1
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes is not None
+    assert span.attributes["reflex.workflow.outcome"] == "ok"
+    assert span.attributes["reflex.workflow.next.kind"] == "repeat"
+    assert span.attributes["reflex.workflow.schedule.kind"] == "custom"
+    if mode == "text":
+        assert row.wake_at is not None
+        at = span.attributes["reflex.workflow.next.at"]
+        assert isinstance(at, str)
+        assert datetime.datetime.fromisoformat(at) == row.wake_at
+    else:
+        assert row.wake_at is None
+        assert "reflex.workflow.next.at" not in span.attributes
 
 
 async def test_a_schedule_that_cannot_say_when_stops_the_run(session_factory):
@@ -1932,6 +2126,7 @@ async def test_a_schedule_that_cannot_say_when_stops_the_run(session_factory):
     assert span.attributes is not None
     assert span.attributes["reflex.workflow.outcome"] == "failed"
     assert span.attributes["error.type"] == "RuntimeError"
+    assert span.attributes["reflex.workflow.next.kind"] == "stop"
     assert [event.name for event in span.events] == ["exception"]
     # The attempt's history says why, as the row does.
     async with sessions()() as session:
@@ -2781,19 +2976,25 @@ async def test_an_attempt_whose_commit_was_refused_is_not_recorded(session_facto
 
     # The row is taken over while the step runs, so its commit is refused.
     claimed = await claim_row(RaceReview, pk)
-    running = asyncio.create_task(
-        execute.execute(
-            rt, RaceReview, pk, claimed.version, execute.Lease(claimed.until)
+    with tracing() as (exporter, _):
+        running = asyncio.create_task(
+            execute.execute(
+                rt, RaceReview, pk, claimed.version, execute.Lease(claimed.until)
+            )
         )
-    )
-    await asyncio.sleep(0.2)
-    await claim_row(RaceReview, pk)
-    assert await running == "fenced"
+        await asyncio.sleep(0.2)
+        await claim_row(RaceReview, pk)
+        assert await running == "fenced"
 
     row = await RaceReview.by(RaceReview.key == key).get()
     assert row is not None
     # It ran, but nothing it did was kept, so there is nothing to record.
     assert await row.history() == []
+    # Nor does its span say what it asked for, since that did not stand.
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes is not None
+    assert span.attributes["reflex.workflow.outcome"] == "fenced"
+    assert [k for k in span.attributes if ".next." in k] == []
 
 
 async def test_history_is_only_written_when_a_table_is_mapped(
@@ -3342,7 +3543,6 @@ async def test_a_commit_that_cannot_land_counts_as_the_attempt_failing(
     session_factory,
 ):
     key = uuid.uuid4().hex
-    await Cramped(key=key).start(Cramped.work)
 
     async def gave_up() -> bool:
         """Tell whether the run has stopped trying.
@@ -3353,7 +3553,19 @@ async def test_a_commit_that_cannot_land_counts_as_the_attempt_failing(
         row = await Cramped.by(Cramped.key == key).get()
         return row is not None and row.next_step is None and row.last_error is not None
 
-    await wait_until(gave_up)
+    with tracing() as (exporter, _):
+        await Cramped(key=key).start(Cramped.work)
+        await wait_until(gave_up)
+    # Each span records the failure that was written in place of the commit.
+    assert sorted(
+        (
+            span.attributes["reflex.workflow.attempt"],
+            span.attributes["reflex.workflow.next.kind"],
+            span.attributes.get("reflex.workflow.next.delay"),
+        )
+        for span in exporter.get_finished_spans()
+        if span.name == "wf_test_cramped.work" and span.attributes is not None
+    ) == [(1, "retry", 0.05), (2, "stop", None)]
     row = await Cramped.by(Cramped.key == key).get()
     assert row is not None
     # Counted, so the step's own retry limit applies to it: without that the row
@@ -5105,8 +5317,11 @@ async def test_a_listener_that_keeps_failing_wakes_the_worker_once():
 
 
 @contextlib.contextmanager
-def tracing():
+def tracing(identifiers: bool = False):
     """Enable the engine's trace points against an in-memory exporter.
+
+    Args:
+        identifiers: Whether spans record run, parent and event keys.
 
     Yields:
         The exporter and the provider the spans go through.
@@ -5116,12 +5331,11 @@ def tracing():
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
         InMemorySpanExporter,
     )
-    from reflex_workflow import otel
 
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
-    otel.enable(tracer_provider=provider)
+    otel.enable(tracer_provider=provider, identifiers=identifiers)
     try:
         yield exporter, provider
     finally:
@@ -5131,7 +5345,6 @@ def tracing():
 async def test_steps_are_traced_as_linked_root_spans(session_factory):
     from opentelemetry import trace
     from opentelemetry.trace import SpanKind, StatusCode
-    from reflex_workflow import otel
 
     def span_ids(context):
         return context.trace_id, context.span_id
@@ -5165,6 +5378,10 @@ async def test_steps_are_traced_as_linked_root_spans(session_factory):
     assert linked_to(second[0]) == [span_ids(first[0].get_span_context())]
     assert first[0].attributes[otel.ATTR_OUTCOME] == "ok"
     assert first[0].attributes[otel.ATTR_ATTEMPT] == 1
+    # Each span says what the attempt scheduled next.
+    assert first[0].attributes[otel.ATTR_NEXT_KIND] == "step"
+    assert first[0].attributes[otel.ATTR_NEXT_STEP] == "second"
+    assert second[0].attributes[otel.ATTR_NEXT_KIND] == "stop"
     # The traceparent travels in next_args and never reaches the step.
     row = await Chain.by(Chain.key == chain_key).get()
     assert row is not None
@@ -5183,6 +5400,13 @@ async def test_steps_are_traced_as_linked_root_spans(session_factory):
         StatusCode.UNSET,
     ]
     assert attempts[0].attributes[otel.ATTR_ERROR_TYPE] == "ConnectionError"
+    assert [
+        (
+            s.attributes[otel.ATTR_NEXT_KIND],
+            s.attributes.get(otel.ATTR_NEXT_DELAY),
+        )
+        for s in attempts
+    ] == [("retry", 0.2), ("retry", 0.4), ("stop", None)]
     assert linked_to(attempts[0]) == [span_ids(flaky_start.get_span_context())]
     # A retry links to the attempt that failed, not back to the start.
     assert linked_to(attempts[1]) == [span_ids(attempts[0].get_span_context())]
@@ -5425,3 +5649,195 @@ async def test_an_attempt_failed_by_its_schedule_is_measured_with_its_error(
         otel.ATTR_OUTCOME: "failed",
         otel.ATTR_ERROR_TYPE: "RuntimeError",
     }
+
+
+async def test_spans_name_their_run_parent_and_event_when_asked(session_factory):
+    applied, held, batch = uuid.uuid4().hex, uuid.uuid4().hex, uuid.uuid4().hex
+    await RaceReview(key=applied).start(RaceReview.submit())
+    await RaceReview(key=held).start(RaceReview.submit())
+    applied_pk = await arm_wait(applied)
+    held_pk = await pk_of(RaceReview, held)
+    with tracing(identifiers=True) as (exporter, _):
+        # One event reaches a run already waiting; the other is held until the
+        # run arms its wait, and the claim takes it from there.
+        assert (
+            await RaceReview.by(RaceReview.key == applied).deliver(
+                RaceReview.decide("approve"), key="evt-applied"
+            )
+            == 1
+        )
+        assert (
+            await RaceReview.by(RaceReview.key == held).deliver(
+                RaceReview.decide("approve"), key="evt-held"
+            )
+            == 1
+        )
+        assert await step_row(RaceReview, applied_pk) == "ok"
+        assert await step_row(RaceReview, held_pk) == "ok"
+        assert await step_row(RaceReview, held_pk) == "ok"
+        await Batch(key=batch, size=2).start(Batch.split())
+        await wait_until(status_is(Batch, batch, "reported"))
+    spans: dict[str, list] = {}
+    for span in exporter.get_finished_spans():
+        spans.setdefault(span.name, []).append(span)
+
+    def identifiers(span) -> dict[str, object]:
+        return {
+            k: v
+            for k, v in (span.attributes or {}).items()
+            if k in ("reflex.workflow.run", "reflex.workflow.event.key")
+            or k.startswith("reflex.workflow.parent.")
+        }
+
+    assert sorted(
+        (identifiers(span) for span in spans["wf_test_race_review.decide"]),
+        key=str,
+    ) == sorted(
+        [
+            {
+                "reflex.workflow.run": json.dumps(applied_pk),
+                "reflex.workflow.event.key": "evt-applied",
+            },
+            {
+                "reflex.workflow.run": json.dumps(held_pk),
+                "reflex.workflow.event.key": "evt-held",
+            },
+        ],
+        key=str,
+    )
+    (submit,) = spans["wf_test_race_review.submit"]
+    assert identifiers(submit) == {"reflex.workflow.run": json.dumps(held_pk)}
+    # The step never sees the key it was delivered with.
+    row = await RaceReview.by(RaceReview.key == applied).get()
+    assert row is not None
+    assert row.status == "decided:approve:manager"
+
+    parent = await pk_of(Batch, batch)
+    (split,) = spans["wf_test_batch.split"]
+    assert identifiers(split) == {"reflex.workflow.run": json.dumps(parent)}
+    items = await Batch.by(Batch.key == batch).get()
+    assert items is not None
+    children = sorted(item.id for item in await items.children(Item).all())
+    assert len(children) == 2
+    assert sorted(
+        (identifiers(span) for span in spans["wf_test_item.work"]), key=str
+    ) == sorted(
+        (
+            {
+                "reflex.workflow.run": json.dumps([child_id]),
+                "reflex.workflow.parent.table": "wf_test_batch",
+                "reflex.workflow.parent.run": json.dumps(parent),
+            }
+            for child_id in children
+        ),
+        key=str,
+    )
+
+
+@pytest.mark.parametrize("deliverer", ["untraced", "traced", "identifying"])
+@pytest.mark.parametrize("held", [False, True])
+async def test_the_event_key_reaches_the_workers_span_only_as_the_deliverer_allows(
+    session_factory, deliverer, held
+):
+    key = uuid.uuid4().hex
+    await RaceReview(key=key).start(RaceReview.submit())
+    pk = await pk_of(RaceReview, key)
+    if not held:
+        await arm_wait(key)
+    contexts = {
+        "untraced": contextlib.nullcontext,
+        "traced": tracing,
+        "identifying": functools.partial(tracing, identifiers=True),
+    }
+    with contexts[deliverer]():
+        assert (
+            await RaceReview.by(RaceReview.key == key).deliver(
+                RaceReview.decide("approve"), key="evt-1"
+            )
+            == 1
+        )
+    row = await RaceReview.by(RaceReview.key == key).get()
+    assert row is not None
+    stamped = not held and deliverer == "identifying"
+    # A held event waits in pending_events and leaves the stored arguments
+    # alone; an applied one stores the step's, with the deliverer's trace
+    # context when it traces, and the key only when it records identifiers.
+    expected: dict[str, Any] = {"args": [], "kwargs": {}}
+    if not held:
+        expected["args"] = ["approve"]
+        if deliverer != "untraced":
+            expected[otel.TRACE_KEY] = ANY
+    if stamped:
+        expected[otel.EVENT_KEY] = "evt-1"
+    assert row.next_args == expected
+    with tracing(identifiers=True) as (exporter, _):
+        if held:
+            assert await step_row(RaceReview, pk) == "ok"
+        assert await step_row(RaceReview, pk) == "ok"
+    (span,) = [
+        span
+        for span in exporter.get_finished_spans()
+        if span.name == "wf_test_race_review.decide"
+    ]
+    assert span.attributes is not None
+    # A held event is named by the claim that takes it, whoever delivered it.
+    assert span.attributes.get("reflex.workflow.event.key") == (
+        "evt-1" if held or stamped else None
+    )
+    row = await RaceReview.by(RaceReview.key == key).get()
+    assert row is not None
+    assert row.status == "decided:approve:manager"
+    assert row.recent_event_keys == ["evt-1"]
+    # A resend is still refused.
+    assert (
+        await RaceReview.by(RaceReview.key == key).deliver(
+            RaceReview.decide("approve"), key="evt-1"
+        )
+        == 0
+    )
+
+
+async def test_a_retried_event_step_keeps_naming_its_event(session_factory):
+    applied, held = uuid.uuid4().hex, uuid.uuid4().hex
+    await Fumbled(key=applied).start(Fumbled.submit())
+    await Fumbled(key=held).start(Fumbled.submit())
+    applied_pk = await pk_of(Fumbled, applied)
+    held_pk = await pk_of(Fumbled, held)
+    assert await step_row(Fumbled, applied_pk) == "ok"
+    with tracing(identifiers=True) as (exporter, _):
+        # One event reaches the run already waiting; the other is held until
+        # its run arms the wait, and the claim takes it from there.
+        assert (
+            await Fumbled.by(Fumbled.key == applied).deliver(
+                Fumbled.decide("approve"), key="evt-applied"
+            )
+            == 1
+        )
+        assert (
+            await Fumbled.by(Fumbled.key == held).deliver(
+                Fumbled.decide("approve"), key="evt-held"
+            )
+            == 1
+        )
+        assert await step_row(Fumbled, held_pk) == "ok"
+        for pk in (applied_pk, held_pk):
+            assert await step_row(Fumbled, pk) == "retry"
+            assert await step_row(Fumbled, pk) == "ok"
+    decided = sorted(
+        (
+            span.attributes["reflex.workflow.run"],
+            span.attributes["reflex.workflow.attempt"],
+            span.attributes.get("reflex.workflow.event.key"),
+        )
+        for span in exporter.get_finished_spans()
+        if span.name == "wf_test_fumbled.decide" and span.attributes is not None
+    )
+    assert decided == sorted(
+        (json.dumps(pk), attempt, key)
+        for pk, key in ((applied_pk, "evt-applied"), (held_pk, "evt-held"))
+        for attempt in (1, 2)
+    )
+    for key in (applied, held):
+        row = await Fumbled.by(Fumbled.key == key).get()
+        assert row is not None
+        assert row.status == "decided:approve"
