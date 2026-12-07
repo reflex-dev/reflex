@@ -850,7 +850,8 @@ def record_landed(
     or the OpenTelemetry SDK's own) exports them as the span has them. Written
     inside the attempt's span, so a bridged record carries that span's ids. It
     runs after the attempt's commit landed, so whatever a span, filter or
-    handler raises is logged here rather than failing the attempt.
+    handler raises is logged here rather than failing the attempt, and a span
+    that raises does not keep the record from being written.
 
     Args:
         attempt: The attempt.
@@ -870,9 +871,16 @@ def record_landed(
             attributes[ATTR_ERROR_TYPE] = error_type
         if transition is not None:
             attributes |= transition()
-        if enabled:
+    except Exception:
+        _could_not_record(attempt)
+        return
+    if enabled:
+        try:
             trace.get_current_span().set_attributes(attributes)
-        if logged:
+        except Exception:
+            _could_not_record(attempt)
+    if logged:
+        try:
             attempt_logger.info(
                 "%s.%s attempt %d: %s",
                 attempt.table,
@@ -881,14 +889,23 @@ def record_landed(
                 outcome,
                 extra={**attributes, EVENT_NAME_KEY: ATTEMPT_EVENT_NAME},
             )
-    except Exception:
-        with suppress(Exception):
-            logger.exception(
-                "reflex_workflow could not record attempt %d of %s.%s",
-                attempt.number,
-                attempt.table,
-                attempt.step,
-            )
+        except Exception:
+            _could_not_record(attempt)
+
+
+def _could_not_record(attempt: Attempt) -> None:
+    """Log, from inside an ``except`` block, that an attempt was not fully recorded.
+
+    Args:
+        attempt: The attempt.
+    """
+    with suppress(Exception):
+        logger.exception(
+            "reflex_workflow could not record attempt %d of %s.%s",
+            attempt.number,
+            attempt.table,
+            attempt.step,
+        )
 
 
 __all__ = [

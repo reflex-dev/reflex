@@ -922,6 +922,35 @@ def test_a_raising_trace_point_logs_instead_of_raising(
     assert isinstance(record.exc_info[1], RuntimeError)
 
 
+def test_a_raising_span_still_lets_the_attempt_record_through(
+    exporter: InMemorySpanExporter,
+    attempt_records: list[logging.LogRecord],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """The span and the record are guarded apart, so a broken span loses only itself."""
+
+    class Broken:
+        def set_attributes(self, attributes: dict[str, Any]) -> None:
+            msg = "exporter is down"
+            raise RuntimeError(msg)
+
+    monkeypatch.setattr(otel.trace, "get_current_span", Broken)
+    with caplog.at_level("ERROR", logger=otel.logger.name):
+        otel.record_landed(otel.Attempt("expense", "submit", 1, None), "failed")
+    assert [record.getMessage() for record in caplog.records] == [
+        "reflex_workflow could not record attempt 1 of expense.submit"
+    ]
+    (record,) = attempt_records
+    assert _extras(record) == {
+        otel.ATTR_TABLE: "expense",
+        otel.ATTR_STEP: "submit",
+        otel.ATTR_ATTEMPT: 1,
+        otel.ATTR_OUTCOME: "failed",
+        otel.EVENT_NAME_KEY: otel.ATTEMPT_EVENT_NAME,
+    }
+
+
 def test_record_landed_shares_the_identifiers_with_the_span(
     identifying: InMemorySpanExporter, attempt_records: list[logging.LogRecord]
 ):
