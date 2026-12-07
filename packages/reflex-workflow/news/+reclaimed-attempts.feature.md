@@ -1,0 +1,1 @@
+With OpenTelemetry enabled, an attempt whose claim took the row over from a lease whose step did not finish (an expired lease, or a step cancelled at shutdown, which now ends its lease instead of clearing it) carries `reflex.workflow.reclaimed=true` on its span, and the claim delay counts from when that lease ended. See the reflex-otel README for the cases it also marks.
