@@ -1,13 +1,16 @@
 """Tests for the reflex_otel instrumentor."""
 
+import ast
 import json
 import os
 import subprocess
 import sys
 from collections.abc import Generator
 from importlib.metadata import entry_points
+from pathlib import Path
 
 import pytest
+import reflex_otel
 from opentelemetry.instrumentation.asgi import OpenTelemetryMiddleware
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
@@ -19,6 +22,8 @@ from reflex_base import otel
 from reflex_base.environment import environment
 from reflex_otel import ReflexInstrumentor
 
+from tests.units.conftest import metric_points
+
 
 @pytest.fixture
 def instrumentor() -> Generator[ReflexInstrumentor, None, None]:
@@ -26,6 +31,50 @@ def instrumentor() -> Generator[ReflexInstrumentor, None, None]:
     yield inst
     if inst._is_instrumented_by_opentelemetry:
         inst.uninstrument()
+
+
+def _opentelemetry_imports(source: Path) -> list[str]:
+    """List the ``opentelemetry`` modules a source file imports.
+
+    Args:
+        source: The Python file.
+
+    Returns:
+        Each imported module's dotted name.
+    """
+    modules: list[str] = []
+    for node in ast.walk(ast.parse(source.read_text())):
+        if isinstance(node, ast.Import):
+            modules.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            modules.append(node.module)
+    return [module for module in modules if module.split(".")[0] == "opentelemetry"]
+
+
+def test_no_private_opentelemetry_module_is_imported():
+    """reflex-otel imports no private OpenTelemetry module, which a release can drop.
+
+    ``opentelemetry._logs`` and ``opentelemetry.sdk._logs`` are the logs API and
+    SDK themselves before opentelemetry 1.46, so they are allowed; anything
+    below an underscored segment is not (``_logs._internal`` is gone in 1.46).
+    ``opentelemetry.sdk._configuration`` is the configurator
+    ``opentelemetry-instrument`` runs, imported lazily under ``ImportError``.
+    """
+    allowed = {"_logs"}
+    exempt = {"opentelemetry.sdk._configuration"}
+    sources = sorted(Path(reflex_otel.__file__).parent.rglob("*.py"))
+    assert sources
+    private = {
+        f"{source.name}: {module}"
+        for source in sources
+        for module in _opentelemetry_imports(source)
+        if module not in exempt
+        and any(
+            segment.startswith("_") and segment not in allowed
+            for segment in module.split(".")[1:]
+        )
+    }
+    assert private == set()
 
 
 def test_plugin_import_does_not_load_the_instrumentor():
@@ -109,7 +158,11 @@ _LOGS_EXPORTER_PROBE = """
 import json, logging
 from opentelemetry import trace
 from opentelemetry._logs import get_logger_provider
-from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter, SimpleLogRecordProcessor
+from opentelemetry.sdk._logs.export import SimpleLogRecordProcessor
+try:
+    from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
+except ImportError:  # opentelemetry-sdk 1.37 names it InMemoryLogExporter.
+    from opentelemetry.sdk._logs.export import InMemoryLogExporter as InMemoryLogRecordExporter
 from reflex_base.utils import log
 from reflex_otel import ReflexInstrumentor
 
@@ -415,6 +468,26 @@ def test_instrument_toggles_the_workflow_trace_points(instrumentor: ReflexInstru
     assert workflow_otel._meter_provider is meter_provider
     instrumentor.uninstrument()
     assert workflow_otel.enabled is False
+
+
+def test_instrument_records_workflow_metrics_through_its_meter_provider(
+    instrumentor: ReflexInstrumentor,
+):
+    """The workflow engine's metrics go to the meter provider given, not the global one."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    reader = InMemoryMetricReader()
+    instrumentor.instrument(
+        tracer_provider=TracerProvider(),
+        meter_provider=MeterProvider(metric_readers=[reader]),
+    )
+    workflow_otel.record_claim("expense", "executed")
+    instrumentor.uninstrument()
+    [point] = metric_points(reader, workflow_otel.METRIC_CLAIMS)
+    assert point.attributes == {
+        workflow_otel.ATTR_TABLE: "expense",
+        workflow_otel.ATTR_RESULT: "executed",
+    }
+    assert point.value == 1
 
 
 @pytest.mark.parametrize(

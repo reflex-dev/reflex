@@ -8,19 +8,22 @@ import traceback
 from collections.abc import Callable, Generator
 
 import pytest
-from opentelemetry._logs import SeverityNumber
-from opentelemetry._logs._internal import ProxyLoggerProvider
+from opentelemetry._logs import NoOpLoggerProvider, SeverityNumber
 from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-from opentelemetry.sdk._logs.export import (
-    InMemoryLogRecordExporter,
-    SimpleLogRecordProcessor,
-)
+from opentelemetry.sdk._logs.export import SimpleLogRecordProcessor
 from opentelemetry.sdk.trace import TracerProvider
 from reflex_base.constants import LogLevel
 from reflex_base.utils import log
 from reflex_otel import ReflexInstrumentor
 from reflex_otel import instrumentor as instrumentor_module
 from reflex_otel.logs import ReflexLogHandler, severity_number
+
+try:
+    from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
+except ImportError:  # opentelemetry-sdk 1.37 names it InMemoryLogExporter.
+    from opentelemetry.sdk._logs.export import (
+        InMemoryLogExporter as InMemoryLogRecordExporter,
+    )
 
 REFLEX_LOGGER = logging.getLogger("reflex")
 
@@ -223,7 +226,9 @@ def test_an_attempt_record_exports_the_same_attributes_through_the_sdk_handler(
     attempts = workflow_otel.attempt_logger
     attempts.addHandler(sdk_handler)
     try:
-        workflow_otel.record_landed("expense", "submit", 2, "default", "retry", "Boom")
+        workflow_otel.record_landed(
+            workflow_otel.Attempt("expense", "submit", 2, "default"), "retry", "Boom"
+        )
     finally:
         attempts.removeHandler(sdk_handler)
     bridged, direct = sorted(
@@ -489,7 +494,7 @@ def test_bridge_without_a_logger_provider_warns_when_none_is_set(
 ):
     """A tracer provider alone skips the SDK setup, so OTEL_LOGS_EXPORTER alone sets up no logs."""
     monkeypatch.setenv("OTEL_LOGS_EXPORTER", "otlp")
-    global_provider = LoggerProvider() if configured else ProxyLoggerProvider()
+    global_provider = LoggerProvider() if configured else NoOpLoggerProvider()
     monkeypatch.setattr(
         instrumentor_module, "get_logger_provider", lambda: global_provider
     )

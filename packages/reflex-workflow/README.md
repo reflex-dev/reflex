@@ -512,8 +512,8 @@ expense.submit attempt 2: retry
 
 The record's extras are the attributes the attempt's span ends with, built once for both:
 `reflex.workflow.table`, `.step`, `.attempt`, `.lane`, `.outcome`, `error.type` on a
-failure, the `reflex.workflow.next.*` attributes above, and with identifiers on, the run,
-parent and event key. `otel.event.name` is `reflex.workflow.attempt`. A handler that exports a record's
+failure, the `reflex.workflow.next.*` attributes above, the claim's delay and a takeover
+when the span has them, and with identifiers on, the run, parent and event key. `otel.event.name` is `reflex.workflow.attempt`. A handler that exports a record's
 extras as attributes, such as the `reflex-otel` log bridge or the OpenTelemetry SDK's own
 `LoggingHandler`, exports the same attributes either way; only the bridge also makes
 `reflex.workflow.attempt` the OTLP record's event name. The bridge exports `INFO` whatever

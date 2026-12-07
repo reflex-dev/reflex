@@ -1,7 +1,8 @@
-"""OpenTelemetry trace points for the workflow engine.
+"""OpenTelemetry trace points and metrics for the workflow engine.
 
-The engine calls into this module where a step is scheduled and where one runs,
-and where application code starts, runs, delivers to or cancels runs.
+The engine calls into this module where a step is scheduled, where one is
+claimed and where one runs, and where application code starts, runs, delivers
+to or cancels runs.
 Every entry point checks the module-level ``enabled`` flag first, so with no
 instrumentation installed the cost is one attribute read and nothing from
 ``opentelemetry`` is imported. ``reflex-otel`` flips the flag through
@@ -18,6 +19,7 @@ value the app would not want to leave the process.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import functools
 import json
@@ -67,8 +69,43 @@ ATTR_RESULT = "reflex.workflow.result"
 ATTR_STARTED = "reflex.workflow.started"
 ATTR_ROWS = "reflex.workflow.rows"
 ATTR_RESTART = "reflex.workflow.restart"
+ATTR_CLAIM_DELAY = "reflex.workflow.claim.delay"
+ATTR_RECLAIMED = "reflex.workflow.reclaimed"
 
 OPERATIONS_METRIC = "reflex.workflow.operations"
+METRIC_CLAIM_DELAY = "reflex.workflow.claim.delay"
+METRIC_CLAIMS = "reflex.workflow.claims"
+
+# What became of a claimed row, as the claims counter records it.
+CLAIM_EXECUTED = "executed"
+CLAIM_STALE = "stale"
+CLAIM_MISSING = "missing"
+
+# Seconds: the semconv HTTP duration buckets, extended to an hour since a row
+# can sit due that long behind a busy lane or a stopped fleet.
+_CLAIM_DELAY_BUCKETS = (
+    0.005,
+    0.01,
+    0.025,
+    0.05,
+    0.075,
+    0.1,
+    0.25,
+    0.5,
+    0.75,
+    1,
+    2.5,
+    5,
+    7.5,
+    10,
+    30,
+    60,
+    120,
+    300,
+    600,
+    1800,
+    3600,
+)
 
 # The messaging.system the producer spans name.
 MESSAGING_SYSTEM = "reflex_workflow"
@@ -160,6 +197,8 @@ _identifiers: bool = False
 _tracer: trace.Tracer
 _propagator: TextMapPropagator
 _operations: metrics.Counter
+_claim_delay: metrics.Histogram
+_claims: metrics.Counter
 _tracer_provider: trace.TracerProvider | None = None
 _meter_provider: metrics.MeterProvider | None = None
 
@@ -170,11 +209,22 @@ def _create_instruments(meter: metrics.Meter) -> None:
     Args:
         meter: The ``reflex_workflow`` meter.
     """
-    global _operations
+    global _operations, _claim_delay, _claims
     _operations = meter.create_counter(
         OPERATIONS_METRIC,
         unit="{operation}",  # noqa: RUF027
         description="Runs started, run, delivered to or cancelled from application code.",
+    )
+    _claim_delay = meter.create_histogram(
+        METRIC_CLAIM_DELAY,
+        unit="s",
+        description="How long a claimed step was due before a worker took it.",
+        explicit_bucket_boundaries_advisory=_CLAIM_DELAY_BUCKETS,
+    )
+    _claims = meter.create_counter(
+        METRIC_CLAIMS,
+        unit="{claim}",
+        description="Claimed steps, by whether they started, the row had moved on, or the row was gone.",
     )
 
 
@@ -282,52 +332,62 @@ def stamp_event(payload: dict[str, Any], key: str | None) -> dict[str, Any]:
     return payload
 
 
-def attempt_attributes(
-    table: str,
-    step: str,
-    attempt: int,
-    lane: str | None,
-    pk: Sequence[Any] = (),
-    parent: Mapping[str, Any] | None = None,
-    event_key: str | None = None,
-) -> dict[str, Any]:
-    """Build the attributes that identify one attempt of a step.
+@dataclasses.dataclass
+class Attempt:
+    """One attempt of a step, as its span and its log record identify it.
 
-    Args:
+    Attributes:
         table: The workflow's table name.
         step: The step's name.
-        attempt: Which attempt this is, counting from 1.
+        number: Which attempt this is, counting from 1.
         lane: The lane the step runs in, when its class still declares it.
-        pk: The row's primary key values, included only with identifiers on.
+        pk: The row's primary key values, recorded only with identifiers on.
         parent: The run that fanned this one out, if any, as the row points at
-            it; included only with identifiers on.
+            it; recorded only with identifiers on.
         event_key: The key of the event this attempt runs, if it has one;
-            included only with identifiers on.
-
-    Returns:
-        The attributes, shared by the attempt's span and its log record.
+            recorded only with identifiers on.
+        claim_delay: How long the row was due before it was claimed, when the
+            claim said.
+        reclaimed: Whether the claim took the row over from a lease whose step
+            did not finish under it.
     """
-    attributes: dict[str, Any] = {
-        ATTR_TABLE: table,
-        ATTR_STEP: step,
-        ATTR_ATTEMPT: attempt,
-    }
-    if lane is not None:
-        attributes[ATTR_LANE] = lane
-    if _identifiers:
-        _add_identifiers(attributes, pk, parent, event_key)
-    return attributes
+
+    table: str
+    step: str
+    number: int
+    lane: str | None = None
+    pk: Sequence[Any] = ()
+    parent: Mapping[str, Any] | None = None
+    event_key: str | None = None
+    claim_delay: datetime.timedelta | None = None
+    reclaimed: bool = False
+
+    @functools.cached_property
+    def attributes(self) -> dict[str, Any]:
+        """Build the attempt's attributes, once for its span and its log record.
+
+        Returns:
+            The attributes; callers copy them rather than add to them.
+        """
+        attributes: dict[str, Any] = {
+            ATTR_TABLE: self.table,
+            ATTR_STEP: self.step,
+            ATTR_ATTEMPT: self.number,
+        }
+        if self.lane is not None:
+            attributes[ATTR_LANE] = self.lane
+        if _identifiers:
+            _add_identifiers(attributes, self.pk, self.parent, self.event_key)
+        if self.claim_delay is not None:
+            attributes[ATTR_CLAIM_DELAY] = self.claim_delay.total_seconds()
+        if self.reclaimed:
+            attributes[ATTR_RECLAIMED] = True
+        return attributes
 
 
 def step_span(
-    table: str,
-    step: str,
-    attempt: int,
-    lane: str | None,
+    attempt: Attempt,
     traceparent: object,
-    pk: Sequence[Any] = (),
-    parent: Mapping[str, Any] | None = None,
-    event_key: str | None = None,
 ) -> AbstractContextManager[trace.Span | None]:
     """Open the span for one attempt of a step.
 
@@ -337,23 +397,14 @@ def step_span(
     happened to inherit.
 
     Args:
-        table: The workflow's table name.
-        step: The step's name.
-        attempt: Which attempt this is, counting from 1.
-        lane: The lane the step runs in, when its class still declares it.
+        attempt: The attempt, whose attributes the span starts with.
         traceparent: The ``traceparent`` stored with the step, if any.
-        pk: The row's primary key values, recorded only with identifiers on.
-        parent: The run that fanned this one out, if any, as the row points at
-            it; recorded only with identifiers on.
-        event_key: The key of the event this attempt runs, if it has one;
-            recorded only with identifiers on.
 
     Returns:
         A context manager yielding the span (or None when tracing is off).
     """
     if not enabled:
         return nullcontext()
-    attributes = attempt_attributes(table, step, attempt, lane, pk, parent, event_key)
     links = []
     if isinstance(traceparent, str):
         producer = trace.get_current_span(
@@ -362,12 +413,47 @@ def step_span(
         if producer.is_valid:
             links.append(trace.Link(producer))
     return _tracer.start_as_current_span(
-        f"{table}.{step}",
+        f"{attempt.table}.{attempt.step}",
         context=context_api.Context(),
         kind=trace.SpanKind.CONSUMER,
-        attributes=attributes,
+        attributes=attempt.attributes,
         links=links,
     )
+
+
+def record_claim_delay(table: str, delay: datetime.timedelta | None) -> None:
+    """Record how long a row was due before a worker claimed it.
+
+    The delay is how long the row was due with no worker holding it: from the
+    later of its ``wake_at`` and the end of the lease the claim replaced, so a
+    row claimed again after a dead worker's lease reads the time since that
+    lease ran out, not the earlier attempt's run. A row claimed to run an event
+    it held is made due by the claim, so its delay is zero however long the
+    event waited.
+
+    Args:
+        table: The workflow's table name.
+        delay: The claim's delay as :class:`~reflex_workflow.engine.claim.Claimed`
+            reads it, or None when the row had no ``wake_at``.
+    """
+    if not enabled or delay is None:
+        return
+    _claim_delay.record(delay.total_seconds(), {ATTR_TABLE: table})
+
+
+def record_claim(table: str, result: str) -> None:
+    """Count a claimed row by what became of it.
+
+    Args:
+        table: The workflow's table name.
+        result: executed when the claim was still valid and its step
+            started, recorded before the step runs, so an attempt whose commit
+            is fenced later counts here too; stale when the row had moved on
+            since the claim, so nothing ran; missing when it was gone.
+    """
+    if not enabled:
+        return
+    _claims.add(1, {ATTR_TABLE: table, ATTR_RESULT: result})
 
 
 def _run_id(pk: Sequence[Any]) -> str:
@@ -747,24 +833,18 @@ def transition_attributes(
 
 
 def record_landed(
-    table: str,
-    step: str,
-    attempt: int,
-    lane: str | None,
+    attempt: Attempt,
     outcome: str,
     error_type: str | None = None,
     *,
-    pk: Sequence[Any] = (),
-    parent: Mapping[str, Any] | None = None,
-    event_key: str | None = None,
     transition: Callable[[], dict[str, Any]] | None = None,
 ) -> None:
     """Record an attempt whose result landed, on its span and as a log record.
 
-    The attributes are built once -- the attempt's identity (its identifiers
-    too, while those are on), its outcome, ``error.type`` and what it left the
-    run to do next -- then set on the attempt's span when tracing is on, and
-    passed as the extras of one INFO record on ``reflex_workflow.attempts``,
+    The attributes are built once -- the attempt's own (:attr:`Attempt.attributes`,
+    which its span started with), its outcome, ``error.type`` and what it left
+    the run to do next -- then set on the attempt's span when tracing is on,
+    and passed as the extras of one INFO record on ``reflex_workflow.attempts``,
     whose event name is ``reflex.workflow.attempt``. As plain extras, any
     handler that exports a record's extras as attributes (Reflex's log bridge,
     or the OpenTelemetry SDK's own) exports them as the span has them. Written
@@ -773,17 +853,9 @@ def record_landed(
     handler raises is logged here rather than failing the attempt.
 
     Args:
-        table: The workflow's table name.
-        step: The step's name.
-        attempt: Which attempt this was, counting from 1.
-        lane: The lane the step ran in, when its class still declares it.
+        attempt: The attempt.
         outcome: ok, retry, or failed.
         error_type: The type of the exception that failed the attempt, if one did.
-        pk: The row's primary key values, recorded only with identifiers on.
-        parent: The run that fanned this one out, if any; recorded only with
-            identifiers on.
-        event_key: The key of the event the attempt ran, if it had one;
-            recorded only with identifiers on.
         transition: Builds what the attempt left the run to do next
             (:func:`transition_attributes`); called only when something
             records it.
@@ -792,9 +864,7 @@ def record_landed(
     if not (enabled or logged):
         return
     try:
-        attributes = attempt_attributes(
-            table, step, attempt, lane, pk, parent, event_key
-        )
+        attributes = dict(attempt.attributes)
         attributes[ATTR_OUTCOME] = outcome
         if error_type is not None:
             attributes[ATTR_ERROR_TYPE] = error_type
@@ -805,9 +875,9 @@ def record_landed(
         if logged:
             attempt_logger.info(
                 "%s.%s attempt %d: %s",
-                table,
-                step,
-                attempt,
+                attempt.table,
+                attempt.step,
+                attempt.number,
                 outcome,
                 extra={**attributes, EVENT_NAME_KEY: ATTEMPT_EVENT_NAME},
             )
@@ -815,9 +885,9 @@ def record_landed(
         with suppress(Exception):
             logger.exception(
                 "reflex_workflow could not record attempt %d of %s.%s",
-                attempt,
-                table,
-                step,
+                attempt.number,
+                attempt.table,
+                attempt.step,
             )
 
 
@@ -825,6 +895,7 @@ __all__ = [
     "ATTEMPT_EVENT_NAME",
     "ATTR_ATTEMPT",
     "ATTR_CHILDREN",
+    "ATTR_CLAIM_DELAY",
     "ATTR_ERROR_TYPE",
     "ATTR_EVENT_KEY",
     "ATTR_LANE",
@@ -839,6 +910,7 @@ __all__ = [
     "ATTR_OUTCOME",
     "ATTR_PARENT_RUN",
     "ATTR_PARENT_TABLE",
+    "ATTR_RECLAIMED",
     "ATTR_RESTART",
     "ATTR_RESULT",
     "ATTR_ROWS",
@@ -849,19 +921,26 @@ __all__ = [
     "ATTR_STEP",
     "ATTR_TABLE",
     "ATTR_WAIT_STEP",
+    "CLAIM_EXECUTED",
+    "CLAIM_MISSING",
+    "CLAIM_STALE",
     "EVENT_KEY",
     "EVENT_NAME_KEY",
     "INSTRUMENTATION_NAME",
     "MESSAGING_SYSTEM",
+    "METRIC_CLAIMS",
+    "METRIC_CLAIM_DELAY",
     "OPERATIONS_METRIC",
     "RESULT_ERROR",
     "TRACE_KEY",
-    "attempt_attributes",
+    "Attempt",
     "attempt_logger",
     "disable",
     "enable",
     "enabled",
     "operation",
+    "record_claim",
+    "record_claim_delay",
     "record_failure",
     "record_landed",
     "record_outcome",

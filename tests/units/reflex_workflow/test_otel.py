@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 from opentelemetry import trace
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -20,6 +22,8 @@ from opentelemetry.trace import SpanKind, StatusCode
 from reflex_workflow import Cron, otel, step
 from reflex_workflow.engine.execute import Scheduled
 from reflex_workflow.model import Call
+
+from tests.units.conftest import metric_points
 
 
 @pytest.fixture
@@ -77,6 +81,24 @@ def attempt_records() -> Generator[list[logging.LogRecord], None, None]:
     finally:
         logger.removeHandler(handler)
         logger.setLevel(level)
+
+
+@pytest.fixture
+def metric_reader() -> Generator[InMemoryMetricReader, None, None]:
+    """Enable the trace points with an in-memory metric reader.
+
+    Yields:
+        The reader.
+    """
+    reader = InMemoryMetricReader()
+    otel.enable(
+        tracer_provider=TracerProvider(),
+        meter_provider=MeterProvider(metric_readers=[reader]),
+    )
+    try:
+        yield reader
+    finally:
+        otel.disable()
 
 
 @pytest.fixture
@@ -154,13 +176,17 @@ def test_disabled_trace_points_change_nothing():
     payload = {"args": [1], "kwargs": {}}
     assert otel.stamp(payload) is payload
     assert payload == {"args": [1], "kwargs": {}}
-    with otel.step_span("t", "s", 1, "default", None) as span:
+    with otel.step_span(otel.Attempt("t", "s", 1, "default"), None) as span:
         assert span is None
         otel.record_failure(ValueError("x"))
         otel.record_outcome("failed")
-        otel.record_landed("t", "s", 1, "default", "failed")
-    with otel.step_span("t", "s", 1, None, None, [1], None, "evt") as span:
+        otel.record_landed(otel.Attempt("t", "s", 1, "default"), "failed")
+    with otel.step_span(
+        otel.Attempt("t", "s", 1, None, [1], None, "evt"), None
+    ) as span:
         assert span is None
+    otel.record_claim("t", "stale")
+    otel.record_claim_delay("t", datetime.timedelta(seconds=1))
     with otel.operation("deliver", "t", "s", restart=True) as operation:
         operation.record("accepted", otel.ATTR_ROWS, 1)
         operation.identify(event_key="evt")
@@ -184,7 +210,7 @@ def test_record_landed_carries_the_attempt_attributes(
 ):
     """The attempt record carries its message, event name and attributes with tracing off."""
     assert otel.enabled is False
-    otel.record_landed("expense", "submit", 2, lane, outcome, error_type)
+    otel.record_landed(otel.Attempt("expense", "submit", 2, lane), outcome, error_type)
     (record,) = attempt_records
     assert record.levelno == logging.INFO
     assert record.getMessage() == f"expense.submit attempt 2: {outcome}"
@@ -199,29 +225,14 @@ def test_record_landed_carries_the_attempt_attributes(
 
 
 def test_record_landed_builds_nothing_above_info(
-    attempt_records: list[logging.LogRecord], monkeypatch: pytest.MonkeyPatch
+    attempt_records: list[logging.LogRecord],
 ):
     """Above INFO and with tracing off, record_landed builds no attributes."""
-    called: list[tuple[object, ...]] = []
-
-    def record_call(*args: object) -> dict[str, Any]:
-        """Stand in for attempt_attributes, noting each call.
-
-        record_landed swallows exceptions, so a raising stand-in could not fail the test.
-
-        Args:
-            *args: Whatever it was called with.
-
-        Returns:
-            No attributes.
-        """
-        called.append(args)
-        return {}
-
-    monkeypatch.setattr(otel, "attempt_attributes", record_call)
+    attempt = otel.Attempt("expense", "submit", 1, None)
     otel.attempt_logger.setLevel(logging.WARNING)
-    otel.record_landed("expense", "submit", 1, None, "ok")
-    assert called == []
+    otel.record_landed(attempt, "ok")
+    # Attempt.attributes is a cached property: built, it would be in the instance.
+    assert "attributes" not in vars(attempt)
     assert attempt_records == []
 
 
@@ -250,7 +261,7 @@ def test_record_landed_survives_a_handler_that_raises_on_every_record(
     parent = logging.getLogger("reflex_workflow")
     parent.addHandler(handler)
     try:
-        otel.record_landed("expense", "submit", 1, None, "ok")
+        otel.record_landed(otel.Attempt("expense", "submit", 1, None), "ok")
     finally:
         parent.removeHandler(handler)
     assert seen == [otel.attempt_logger.name, otel.logger.name]
@@ -276,7 +287,7 @@ def test_record_landed_survives_a_raising_filter(
     otel.attempt_logger.addFilter(refuse)
     try:
         with caplog.at_level(logging.ERROR, logger=otel.logger.name):
-            otel.record_landed("expense", "submit", 1, None, "ok")
+            otel.record_landed(otel.Attempt("expense", "submit", 1, None), "ok")
     finally:
         otel.attempt_logger.removeFilter(refuse)
     assert attempt_records == []
@@ -325,7 +336,9 @@ BASE_ATTRIBUTES = {
 
 def test_identifiers_are_off_by_default(exporter: InMemorySpanExporter):
     parent = {"table": "batch", "pk": [7], "fan_out": 3}
-    with otel.step_span("expense", "submit", 1, None, None, [42], parent, "evt-1"):
+    with otel.step_span(
+        otel.Attempt("expense", "submit", 1, None, [42], parent, "evt-1"), None
+    ):
         pass
     (span,) = exporter.get_finished_spans()
     assert span.attributes == BASE_ATTRIBUTES
@@ -372,7 +385,9 @@ def test_identifiers_name_the_run_when_enabled(
     event_key: str | None,
     expected: dict[str, Any],
 ):
-    with otel.step_span("expense", "submit", 1, None, None, pk, parent, event_key):
+    with otel.step_span(
+        otel.Attempt("expense", "submit", 1, None, pk, parent, event_key), None
+    ):
         pass
     (span,) = identifying.get_finished_spans()
     assert span.attributes == {**BASE_ATTRIBUTES, **expected}
@@ -421,7 +436,9 @@ def test_identifiers_that_cannot_be_read_never_fail_the_attempt(
 
         monkeypatch.setattr(target, broken)
     ran = False
-    with otel.step_span("expense", "submit", 1, None, None, [42], parent, "evt-1"):
+    with otel.step_span(
+        otel.Attempt("expense", "submit", 1, None, [42], parent, "evt-1"), None
+    ):
         ran = True
     assert ran
     (span,) = identifying.get_finished_spans()
@@ -485,7 +502,9 @@ def test_step_span_is_a_root_linked_to_its_producer(
     # Entered under an unrelated span, as a worker inherits one from its lifespan.
     with (
         tracer.start_as_current_span("inherited") as inherited,
-        otel.step_span("expense", "submit", 2, "media", traceparent) as span,
+        otel.step_span(
+            otel.Attempt("expense", "submit", 2, "media"), traceparent
+        ) as span,
     ):
         assert span is not None
         assert trace.get_current_span() is span
@@ -512,7 +531,7 @@ def test_step_span_is_a_root_linked_to_its_producer(
 def test_step_span_without_a_usable_producer_has_no_link(
     exporter: InMemorySpanExporter, traceparent: object
 ):
-    with otel.step_span("expense", "submit", 1, None, traceparent):
+    with otel.step_span(otel.Attempt("expense", "submit", 1, None), traceparent):
         pass
     (step,) = exporter.get_finished_spans()
     assert step.links == ()
@@ -521,7 +540,7 @@ def test_step_span_without_a_usable_producer_has_no_link(
 
 @pytest.mark.parametrize("outcome", ["retry", "failed"])
 def test_failed_attempt_records_the_error(exporter: InMemorySpanExporter, outcome: str):
-    with otel.step_span("expense", "submit", 1, "default", None):
+    with otel.step_span(otel.Attempt("expense", "submit", 1, "default"), None):
         otel.record_failure(ConnectionError("provider timed out"))
         otel.record_outcome(outcome)
     (step,) = exporter.get_finished_spans()
@@ -545,8 +564,10 @@ def test_record_landed_gives_the_span_and_the_record_one_set_of_attributes(
     """With tracing on, the span gets the attributes the record carries, logged or not."""
     if not logged:
         otel.attempt_logger.setLevel(logging.WARNING)
-    with otel.step_span("expense", "submit", 2, "default", None):
-        otel.record_landed("expense", "submit", 2, "default", "failed", "Boom")
+    with otel.step_span(otel.Attempt("expense", "submit", 2, "default"), None):
+        otel.record_landed(
+            otel.Attempt("expense", "submit", 2, "default"), "failed", "Boom"
+        )
     (step,) = exporter.get_finished_spans()
     expected = {
         otel.ATTR_TABLE: "expense",
@@ -565,6 +586,66 @@ def test_record_landed_gives_the_span_and_the_record_one_set_of_attributes(
         }
     else:
         assert attempt_records == []
+
+
+def test_step_span_carries_how_late_its_claim_was(exporter: InMemorySpanExporter):
+    with otel.step_span(
+        otel.Attempt(
+            "expense", "submit", 1, None, claim_delay=datetime.timedelta(seconds=2.5)
+        ),
+        None,
+    ):
+        pass
+    (step,) = exporter.get_finished_spans()
+    assert step.attributes is not None
+    assert step.attributes[otel.ATTR_CLAIM_DELAY] == pytest.approx(2.5)
+
+
+def test_claims_are_counted_by_table_and_result(metric_reader: InMemoryMetricReader):
+    for result in ("executed", "executed", "stale", "missing"):
+        otel.record_claim("expense", result)
+    counts = {
+        point.attributes[otel.ATTR_RESULT]: point.value
+        for point in metric_points(metric_reader, otel.METRIC_CLAIMS)
+    }
+    assert counts == {"executed": 2, "stale": 1, "missing": 1}
+
+
+def test_claim_delay_is_recorded_in_seconds(metric_reader: InMemoryMetricReader):
+    otel.record_claim_delay("expense", datetime.timedelta(milliseconds=1500))
+    otel.record_claim_delay("expense", None)
+    (point,) = metric_points(metric_reader, otel.METRIC_CLAIM_DELAY)
+    assert point.attributes == {otel.ATTR_TABLE: "expense"}
+    assert point.count == 1
+    assert point.sum == pytest.approx(1.5)
+
+
+def test_sub_second_claim_delays_land_in_distinct_buckets(
+    metric_reader: InMemoryMetricReader,
+):
+    for millis in (20, 200, 2000):
+        otel.record_claim_delay("expense", datetime.timedelta(milliseconds=millis))
+    (point,) = metric_points(metric_reader, otel.METRIC_CLAIM_DELAY)
+    assert tuple(point.explicit_bounds) == otel._CLAIM_DELAY_BUCKETS
+    filled = {index for index, count in enumerate(point.bucket_counts) if count}
+    # (0.01, 0.025], (0.1, 0.25] and (1, 2.5].
+    assert filled == {2, 6, 10}
+    assert sum(point.bucket_counts) == 3
+
+
+def test_step_span_marks_an_attempt_that_took_over_an_expired_lease(
+    exporter: InMemorySpanExporter,
+):
+    with otel.step_span(
+        otel.Attempt("expense", "submit", 1, None, reclaimed=True), None
+    ):
+        pass
+    with otel.step_span(otel.Attempt("expense", "submit", 1, None), None):
+        pass
+    reclaimed, fresh = exporter.get_finished_spans()
+    assert reclaimed.attributes is not None
+    assert reclaimed.attributes[otel.ATTR_RECLAIMED] is True
+    assert otel.ATTR_RECLAIMED not in (fresh.attributes or {})
 
 
 @pytest.mark.parametrize(
@@ -734,12 +815,9 @@ def test_landed_attempt_records_its_transition(
     expected: dict[str, Any],
 ):
     """The span and the record both carry the transition, as one set of attributes."""
-    with otel.step_span("expense", "submit", 1, None, None):
+    with otel.step_span(otel.Attempt("expense", "submit", 1, None), None):
         otel.record_landed(
-            "expense",
-            "submit",
-            1,
-            None,
+            otel.Attempt("expense", "submit", 1, None),
             outcome,
             transition=functools.partial(
                 otel.transition_attributes,
@@ -791,12 +869,9 @@ def test_failed_attempt_records_its_retry_or_stop(
 ):
     """A failed attempt's span and record both say whether it retries or stops."""
     next_step = "_noop" if outcome == "retry" else None
-    with otel.step_span("expense", "_noop", attempts, None, None):
+    with otel.step_span(otel.Attempt("expense", "_noop", attempts, None), None):
         otel.record_landed(
-            "expense",
-            "_noop",
-            attempts,
-            None,
+            otel.Attempt("expense", "_noop", attempts, None),
             outcome,
             "Boom",
             transition=functools.partial(
@@ -838,7 +913,7 @@ def test_a_raising_trace_point_logs_instead_of_raising(
 
     monkeypatch.setattr(otel.trace, "get_current_span", Broken)
     with caplog.at_level("ERROR", logger=otel.logger.name):
-        otel.record_landed("expense", "submit", 1, None, "failed")
+        otel.record_landed(otel.Attempt("expense", "submit", 1, None), "failed")
     (record,) = caplog.records
     assert record.getMessage() == (
         "reflex_workflow could not record attempt 1 of expense.submit"
@@ -850,18 +925,26 @@ def test_a_raising_trace_point_logs_instead_of_raising(
 def test_record_landed_shares_the_identifiers_with_the_span(
     identifying: InMemorySpanExporter, attempt_records: list[logging.LogRecord]
 ):
-    """With identifiers on, the record names the run, parent and event as its span does."""
+    """With identifiers on, the record names the run, parent and event as its span does.
+
+    The claim's delay and a takeover are the attempt's own attributes too.
+    """
     parent = {"table": "batch", "pk": [7], "fan_out": 3}
-    with otel.step_span("expense", "submit", 1, None, None, [42], parent, "evt-1"):
+    attempt = otel.Attempt(
+        "expense",
+        "submit",
+        1,
+        None,
+        [42],
+        parent,
+        "evt-1",
+        claim_delay=datetime.timedelta(seconds=2.5),
+        reclaimed=True,
+    )
+    with otel.step_span(attempt, None):
         otel.record_landed(
-            "expense",
-            "submit",
-            1,
-            None,
+            attempt,
             "ok",
-            pk=[42],
-            parent=parent,
-            event_key="evt-1",
             transition=functools.partial(
                 otel.transition_attributes, "ok", None, _columns(), None, False, None
             ),
@@ -873,6 +956,8 @@ def test_record_landed_shares_the_identifiers_with_the_span(
         otel.ATTR_PARENT_TABLE: "batch",
         otel.ATTR_PARENT_RUN: "[7]",
         otel.ATTR_EVENT_KEY: "evt-1",
+        otel.ATTR_CLAIM_DELAY: 2.5,
+        otel.ATTR_RECLAIMED: True,
         otel.ATTR_OUTCOME: "ok",
         otel.ATTR_NEXT_KIND: "stop",
     }
@@ -902,6 +987,8 @@ def test_record_landed_builds_no_transition_with_nothing_recording(
         return {}
 
     otel.attempt_logger.setLevel(logging.WARNING)
-    otel.record_landed("expense", "submit", 1, None, "ok", transition=build)
+    otel.record_landed(
+        otel.Attempt("expense", "submit", 1, None), "ok", transition=build
+    )
     assert called == []
     assert attempt_records == []
