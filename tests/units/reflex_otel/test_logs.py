@@ -3,14 +3,20 @@
 import atexit
 import importlib.util
 import logging
+import os
+import subprocess
 import sys
 import traceback
 from collections.abc import Callable, Generator
 
 import pytest
+from opentelemetry._logs import LoggerProvider as APILoggerProvider
 from opentelemetry._logs import NoOpLoggerProvider, SeverityNumber
 from opentelemetry.sdk._logs import LoggerProvider
-from opentelemetry.sdk._logs.export import SimpleLogRecordProcessor
+from opentelemetry.sdk._logs.export import (
+    BatchLogRecordProcessor,
+    SimpleLogRecordProcessor,
+)
 from opentelemetry.sdk.trace import TracerProvider
 from reflex_base.constants import LogLevel
 from reflex_base.utils import log
@@ -412,16 +418,42 @@ def test_bridge_under_a_notset_last_resort_still_lowers_the_logger(
     assert [r.log_record.body for r in exporter.get_finished_logs()] == ["debug"]
 
 
-@pytest.mark.parametrize("configured", [False, True])
+class _CustomLoggerProvider(APILoggerProvider):
+    """A logger provider that is neither the SDK's nor the API's placeholder."""
+
+    def get_logger(self, name, version=None, schema_url=None, attributes=None):
+        """Hand out a logger that drops what it is given.
+
+        Args:
+            name: The logger's name.
+            version: The instrumentation version.
+            schema_url: The schema URL.
+            attributes: The instrumentation scope's attributes.
+
+        Returns:
+            The logger.
+        """
+        return NoOpLoggerProvider().get_logger(name)
+
+
+@pytest.mark.parametrize(
+    ("make_provider", "configured"),
+    [
+        (NoOpLoggerProvider, False),
+        (LoggerProvider, True),
+        (_CustomLoggerProvider, True),
+    ],
+)
 def test_bridge_without_a_logger_provider_warns_when_none_is_set(
     instrumentor: ReflexInstrumentor,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
+    make_provider: Callable[[], APILoggerProvider],
     configured: bool,
 ):
     """A tracer provider alone skips the SDK setup, so OTEL_LOGS_EXPORTER alone sets up no logs."""
     monkeypatch.setenv("OTEL_LOGS_EXPORTER", "otlp")
-    global_provider = LoggerProvider() if configured else NoOpLoggerProvider()
+    global_provider = make_provider()
     monkeypatch.setattr(
         instrumentor_module, "get_logger_provider", lambda: global_provider
     )
@@ -441,6 +473,49 @@ def test_bridge_without_a_logger_provider_warns_when_none_is_set(
             )
         ]
     )
+
+
+def test_the_api_default_logger_provider_counts_as_unset():
+    """The API's own placeholder, recognized by name, is what a fresh process has."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("OTEL_")}
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "from reflex_otel.instrumentor import _logger_provider_unset;"
+                "print(_logger_provider_unset())"
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    )
+    assert result.stdout.strip() == "True"
+
+
+@pytest.mark.usefixtures("managed")
+def test_bridge_flush_exports_what_the_batch_holds(
+    instrumentor: ReflexInstrumentor,
+    exporter: InMemoryLogRecordExporter,
+):
+    """A worker exiting without atexit flushes the bridge, not only the tracer."""
+    provider = LoggerProvider()
+    provider.add_log_record_processor(
+        BatchLogRecordProcessor(exporter, schedule_delay_millis=60_000)
+    )
+    try:
+        instrumentor.instrument(
+            tracer_provider=TracerProvider(), logger_provider=provider
+        )
+        logging.getLogger("reflex.state").warning("held")
+        assert exporter.get_finished_logs() == ()
+        for handler in _bridges():
+            handler.flush()
+        assert [r.log_record.body for r in exporter.get_finished_logs()] == ["held"]
+    finally:
+        provider.shutdown()
 
 
 @pytest.mark.usefixtures("managed")
