@@ -109,6 +109,7 @@ from reflex.route import (
 )
 from reflex.session_middleware import (
     SessionMiddleware,
+    _clip,
     session_authorization_error,
     session_endpoint,
     trusted_session_origins,
@@ -626,21 +627,6 @@ def _host_authority(host: str, default_port: int) -> tuple[str | None, int] | No
     except ValueError:
         return None
     return parts.hostname, port or default_port
-
-
-_MAX_LOGGED_HEADER = 200
-
-
-def _clip(value: str | None) -> str:
-    """Quote a request header value for a log line, cut to a bounded length.
-
-    Args:
-        value: The header value, if any.
-
-    Returns:
-        The quoted, possibly shortened value.
-    """
-    return repr(value if value is None else value[:_MAX_LOGGED_HEADER])
 
 
 def _trusted_forwarded_value(
@@ -1339,8 +1325,6 @@ class App(MiddlewareMixin, LifespanMixin):
             # must fail hard rather than pretend to serve a frontend.
             build.build()
 
-        config = get_config()
-
         for plugin in self._lifecycle_plugins():
             plugin.post_compile(app=self)
 
@@ -1394,9 +1378,7 @@ class App(MiddlewareMixin, LifespanMixin):
                 lifespan_apps.append(asgi_app)
 
         cors_options = App._cors_options()
-        asgi_app = SessionMiddleware(
-            asgi_app, manager=self._session_token_manager, api_url=config.api_url
-        )
+        asgi_app = SessionMiddleware(asgi_app, manager=self._session_token_manager)
         top_asgi_app = _RootMiddleware(
             # Covers the routes a callable transformer adds and the 500 responses
             # that the outermost Starlette app's error handler sends.
@@ -1457,7 +1439,6 @@ class App(MiddlewareMixin, LifespanMixin):
         return await session_endpoint(
             request,
             manager=self._session_token_manager,
-            api_url=config.api_url,
             allowed_origins=trusted_session_origins(config),
         )
 
