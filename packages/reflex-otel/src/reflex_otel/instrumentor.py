@@ -12,8 +12,7 @@ from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING, Any, Literal
 
 from opentelemetry import trace
-from opentelemetry._logs import NoOpLoggerProvider, get_logger_provider
-from opentelemetry._logs._internal import ProxyLoggerProvider
+from opentelemetry._logs import get_logger_provider
 from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
 from reflex_base import otel
 from reflex_base.config import get_config
@@ -223,6 +222,23 @@ def _bridge_log_level(level: int | str | None) -> int:
     return max(resolved, 1)
 
 
+def _sdk_logger_provider_set() -> bool:
+    """Check whether the global logger provider is one that exports.
+
+    Asked only once ``opentelemetry-sdk`` is known to be installed. Until one is
+    set, the API hands out its own placeholder (a proxy, or a no-op), which
+    exports nothing; the check names only the SDK's public ``LoggerProvider``
+    so it holds across API versions.
+
+    Returns:
+        Whether the global provider is the SDK's.
+    """
+    # Imported here: the SDK is an optional dependency.
+    from opentelemetry.sdk._logs import LoggerProvider as SdkLoggerProvider
+
+    return isinstance(get_logger_provider(), SdkLoggerProvider)
+
+
 def _attach_log_bridge(
     logger_provider: LoggerProvider | None,
     level: int | str | None = None,
@@ -255,9 +271,7 @@ def _attach_log_bridge(
         or importlib.util.find_spec("opentelemetry.sdk") is None
     ):
         return None
-    if logger_provider is None and isinstance(
-        get_logger_provider(), (ProxyLoggerProvider, NoOpLoggerProvider)
-    ):
+    if logger_provider is None and not _sdk_logger_provider_set():
         logger.warning(
             "OTEL_LOGS_EXPORTER is set but no OpenTelemetry logger provider is; "
             "Reflex log records are not exported until one is. instrument() "

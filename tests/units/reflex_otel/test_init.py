@@ -1,13 +1,16 @@
 """Tests for the reflex_otel instrumentor."""
 
+import ast
 import json
 import os
 import subprocess
 import sys
 from collections.abc import Generator
 from importlib.metadata import entry_points
+from pathlib import Path
 
 import pytest
+import reflex_otel
 from opentelemetry.instrumentation.asgi import OpenTelemetryMiddleware
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
@@ -28,6 +31,50 @@ def instrumentor() -> Generator[ReflexInstrumentor, None, None]:
     yield inst
     if inst._is_instrumented_by_opentelemetry:
         inst.uninstrument()
+
+
+def _opentelemetry_imports(source: Path) -> list[str]:
+    """List the ``opentelemetry`` modules a source file imports.
+
+    Args:
+        source: The Python file.
+
+    Returns:
+        Each imported module's dotted name.
+    """
+    modules: list[str] = []
+    for node in ast.walk(ast.parse(source.read_text())):
+        if isinstance(node, ast.Import):
+            modules.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            modules.append(node.module)
+    return [module for module in modules if module.split(".")[0] == "opentelemetry"]
+
+
+def test_no_private_opentelemetry_module_is_imported():
+    """reflex-otel imports no private OpenTelemetry module, which a release can drop.
+
+    ``opentelemetry._logs`` and ``opentelemetry.sdk._logs`` are the logs API and
+    SDK themselves before opentelemetry 1.46, so they are allowed; anything
+    below an underscored segment is not (``_logs._internal`` is gone in 1.46).
+    ``opentelemetry.sdk._configuration`` is the configurator
+    ``opentelemetry-instrument`` runs, imported lazily under ``ImportError``.
+    """
+    allowed = {"_logs"}
+    exempt = {"opentelemetry.sdk._configuration"}
+    sources = sorted(Path(reflex_otel.__file__).parent.rglob("*.py"))
+    assert sources
+    private = {
+        f"{source.name}: {module}"
+        for source in sources
+        for module in _opentelemetry_imports(source)
+        if module not in exempt
+        and any(
+            segment.startswith("_") and segment not in allowed
+            for segment in module.split(".")[1:]
+        )
+    }
+    assert private == set()
 
 
 def test_plugin_import_does_not_load_the_instrumentor():

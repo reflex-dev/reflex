@@ -8,8 +8,7 @@ import traceback
 from collections.abc import Callable, Generator
 
 import pytest
-from opentelemetry._logs import SeverityNumber
-from opentelemetry._logs._internal import ProxyLoggerProvider
+from opentelemetry._logs import NoOpLoggerProvider, SeverityNumber
 from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk._logs.export import (
     InMemoryLogRecordExporter,
@@ -418,7 +417,7 @@ def test_bridge_without_a_logger_provider_warns_when_none_is_set(
 ):
     """A tracer provider alone skips the SDK setup, so OTEL_LOGS_EXPORTER alone sets up no logs."""
     monkeypatch.setenv("OTEL_LOGS_EXPORTER", "otlp")
-    global_provider = LoggerProvider() if configured else ProxyLoggerProvider()
+    global_provider = LoggerProvider() if configured else NoOpLoggerProvider()
     monkeypatch.setattr(
         instrumentor_module, "get_logger_provider", lambda: global_provider
     )
