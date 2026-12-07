@@ -158,6 +158,7 @@ class AsyncConnections:
         *,
         end_user: str | None = None,
         return_to: str | None = None,
+        scopes: builtins.list[str] | None = None,
     ) -> ConnectLink:
         """Start connecting a provider, and get the page to send someone to.
 
@@ -167,11 +168,17 @@ class AsyncConnections:
             end_user: The user connecting their own account. Defaults to connecting
                 the app's own.
             return_to: Where to send the browser once the provider is connected.
+            scopes: The OAuth scopes the feature needs, e.g.
+                ``["crm.objects.deals.write"]``; the narrowest permission level
+                covering them is asked for. Defaults to the provider's default level.
 
         Returns:
             The link, which expires.
         """
         body: dict[str, Any] = {"return_to": return_to}
+        # Left out rather than sent as null, so the request is unchanged without it.
+        if scopes is not None:
+            body["scopes"] = scopes
         # Two routes, one for the app's own connection and one for a user's.
         suffix = "/authorize" if end_user is None else "/session"
         return await self._client._request(

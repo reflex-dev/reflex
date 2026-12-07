@@ -8,6 +8,8 @@ from importlib.metadata import entry_points
 
 import pytest
 from opentelemetry.instrumentation.asgi import OpenTelemetryMiddleware
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -356,7 +358,225 @@ def test_instrument_toggles_the_workflow_trace_points(instrumentor: ReflexInstru
     workflow_otel = pytest.importorskip("reflex_workflow.otel")
 
     assert workflow_otel.enabled is False
-    instrumentor.instrument(tracer_provider=TracerProvider())
+    tracer_provider, meter_provider = TracerProvider(), MeterProvider()
+    instrumentor.instrument(
+        tracer_provider=tracer_provider, meter_provider=meter_provider
+    )
     assert workflow_otel.enabled is True
+    assert workflow_otel._tracer_provider is tracer_provider
+    assert workflow_otel._meter_provider is meter_provider
     instrumentor.uninstrument()
     assert workflow_otel.enabled is False
+
+
+@pytest.mark.parametrize(
+    ("kwarg", "env", "expected"),
+    [
+        (None, None, False),
+        (None, "true", True),
+        (None, " TRUE ", True),
+        (None, "1", False),
+        (True, None, True),
+        (False, "true", False),
+    ],
+)
+def test_workflow_identifiers_reach_the_workflow_trace_points(
+    instrumentor: ReflexInstrumentor,
+    monkeypatch: pytest.MonkeyPatch,
+    kwarg: bool | None,
+    env: str | None,
+    expected: bool,
+):
+    """The opt-in, from the keyword or the variable, reaches reflex-workflow."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    if env is None:
+        monkeypatch.delenv("OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS", raising=False)
+    else:
+        monkeypatch.setenv("OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS", env)
+    options = {} if kwarg is None else {"workflow_identifiers": kwarg}
+    instrumentor.instrument(tracer_provider=TracerProvider(), **options)
+    assert workflow_otel._identifiers is expected
+    instrumentor.uninstrument()
+    assert workflow_otel._identifiers is False
+
+
+def test_instrument_keeps_identifiers_turned_on_directly(
+    instrumentor: ReflexInstrumentor,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Without the opt-in, ``instrument()`` leaves reflex-workflow's setting alone."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    monkeypatch.delenv("OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS", raising=False)
+    workflow_otel.enable(identifiers=True)
+    try:
+        instrumentor.instrument(tracer_provider=TracerProvider())
+        assert workflow_otel._identifiers is True
+    finally:
+        instrumentor.uninstrument()
+    assert workflow_otel._identifiers is False
+
+
+@pytest.mark.parametrize(
+    ("kwarg", "env"), [(None, None), (False, None), (None, "false"), (True, None)]
+)
+def test_identifiers_work_with_a_workflow_release_without_them(
+    instrumentor: ReflexInstrumentor,
+    monkeypatch: pytest.MonkeyPatch,
+    kwarg: bool | None,
+    env: str | None,
+):
+    """An ``enable`` that predates identifiers is called without the keyword."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    if env is None:
+        monkeypatch.delenv("OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS", raising=False)
+    else:
+        monkeypatch.setenv("OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS", env)
+    calls: list[dict] = []
+
+    def enable(*, tracer_provider=None):
+        calls.append({"tracer_provider": tracer_provider})
+
+    monkeypatch.setattr(workflow_otel, "enable", enable)
+    provider = TracerProvider()
+    options = {} if kwarg is None else {"workflow_identifiers": kwarg}
+    instrumentor.instrument(tracer_provider=provider, **options)
+    assert calls == [{"tracer_provider": provider}]
+
+
+@pytest.mark.parametrize(
+    ("kwarg", "warned"), [(True, True), (False, False), (None, False)]
+)
+def test_identifiers_asked_of_a_workflow_release_without_them_warn(
+    instrumentor: ReflexInstrumentor,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    kwarg: bool | None,
+    warned: bool,
+):
+    """Asking an old reflex-workflow for identifiers says it cannot give them."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    monkeypatch.delenv("OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS", raising=False)
+
+    def enable(*, tracer_provider=None):
+        pass
+
+    monkeypatch.setattr(workflow_otel, "enable", enable)
+    options = {} if kwarg is None else {"workflow_identifiers": kwarg}
+    with caplog.at_level("WARNING", logger="reflex_otel"):
+        instrumentor.instrument(tracer_provider=TracerProvider(), **options)
+    warning = (
+        "workflow_identifiers needs a newer reflex-workflow; "
+        "workflow spans carry no identifiers."
+    )
+    assert caplog.messages == ([warning] if warned else [])
+
+
+def test_identifiers_asked_of_a_workflow_release_with_metrics_keep_its_meter(
+    instrumentor: ReflexInstrumentor,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """A reflex-workflow with metrics but no identifiers still gets its meter provider."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    monkeypatch.delenv("OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS", raising=False)
+    calls: list[dict] = []
+
+    def enable(*, tracer_provider=None, meter_provider=None):
+        calls.append({
+            "tracer_provider": tracer_provider,
+            "meter_provider": meter_provider,
+        })
+
+    monkeypatch.setattr(workflow_otel, "enable", enable)
+    tracer_provider, meter_provider = TracerProvider(), MeterProvider()
+    with caplog.at_level("WARNING", logger="reflex_otel"):
+        instrumentor.instrument(
+            tracer_provider=tracer_provider,
+            meter_provider=meter_provider,
+            workflow_identifiers=True,
+        )
+    assert calls == [
+        {"tracer_provider": tracer_provider, "meter_provider": meter_provider}
+    ]
+    assert caplog.messages == [
+        (
+            "workflow_identifiers needs a newer reflex-workflow; "
+            "workflow spans carry no identifiers."
+        )
+    ]
+
+
+def test_instrument_counts_workflow_operations_on_its_meter_provider(
+    instrumentor: ReflexInstrumentor,
+):
+    """The workflow operations counter records through the instrumentor's meter provider."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    reader = InMemoryMetricReader()
+    instrumentor.instrument(
+        tracer_provider=TracerProvider(),
+        meter_provider=MeterProvider(metric_readers=[reader]),
+    )
+    try:
+        with workflow_otel.operation("cancel", "orders", None) as op:
+            op.record("none", workflow_otel.ATTR_ROWS, 0)
+    finally:
+        instrumentor.uninstrument()
+    data = reader.get_metrics_data()
+    assert data is not None
+    names = [
+        metric.name
+        for resource in data.resource_metrics
+        for scope in resource.scope_metrics
+        for metric in scope.metrics
+    ]
+    assert workflow_otel.OPERATIONS_METRIC in names
+
+
+def test_instrument_enables_a_workflow_engine_without_metrics(
+    instrumentor: ReflexInstrumentor, monkeypatch: pytest.MonkeyPatch
+):
+    """A reflex-workflow whose enable takes no meter provider is enabled without one."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    enabled_with = []
+
+    def enable(tracer_provider=None):
+        enabled_with.append(tracer_provider)
+
+    monkeypatch.setattr(workflow_otel, "enable", enable)
+    tracer_provider = TracerProvider()
+    instrumentor.instrument(
+        tracer_provider=tracer_provider, meter_provider=MeterProvider()
+    )
+    instrumentor.uninstrument()
+    assert enabled_with == [tracer_provider]
+
+
+def test_instrument_does_not_retry_a_type_error_raised_inside_enable(
+    instrumentor: ReflexInstrumentor, monkeypatch: pytest.MonkeyPatch
+):
+    """A TypeError from inside enable() propagates instead of dropping its arguments."""
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    monkeypatch.delenv("OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS", raising=False)
+    calls = []
+
+    def enable(tracer_provider=None, meter_provider=None, identifiers=None):
+        calls.append((meter_provider, identifiers))
+        msg = "broken"
+        raise TypeError(msg)
+
+    monkeypatch.setattr(workflow_otel, "enable", enable)
+    meter_provider = MeterProvider()
+    try:
+        with pytest.raises(TypeError) as raised:
+            instrumentor.instrument(
+                tracer_provider=TracerProvider(),
+                meter_provider=meter_provider,
+                workflow_identifiers=True,
+            )
+    finally:
+        # A raising _instrument() leaves the instrumentor unmarked, so neither
+        # uninstrument() nor the fixture would turn off what it enabled.
+        instrumentor._uninstrument()
+    assert str(raised.value) == "broken"
+    assert calls == [(meter_provider, True)]
+    assert otel.enabled is False

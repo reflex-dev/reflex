@@ -142,12 +142,14 @@ def get_ai_builder_integrations():
                 ai_builder.integrations.circleback,
                 ai_builder.integrations.resend,
                 ai_builder.integrations.twilio,
+                ai_builder.integrations.zoom,
             ],
         ),
         create_item(
             "Developer Tools",
             children=[
                 ai_builder.integrations.github,
+                ai_builder.integrations.jira,
                 ai_builder.integrations.linear,
             ],
         ),

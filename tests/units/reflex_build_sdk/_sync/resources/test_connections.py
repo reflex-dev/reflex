@@ -211,6 +211,28 @@ def test_connect_link_for_a_user(client: ReflexBuild, mock_api: MockAPI):
     assert request.headers["X-End-User"] == END_USER
 
 
+@pytest.mark.parametrize("end_user", [None, END_USER])
+def test_connect_link_with_scopes(
+    client: ReflexBuild, mock_api: MockAPI, end_user: str | None
+):
+    # Both routes take scopes; leaving them out keeps the bodies above unchanged.
+    suffix = "/authorize" if end_user is None else "/session"
+    mock_api.add(
+        "POST",
+        f"{PROVIDER_PATH}{suffix}",
+        reply(200, json={"url": "https://connect.example.com/abc"}),
+    )
+    link = client.apps.connections.connect_link(
+        APP_ID, "openai", end_user=end_user, scopes=["crm.objects.deals.write"]
+    )
+    assert link == ConnectLink(url="https://connect.example.com/abc")
+    (request,) = mock_api.requests
+    assert json_body(request) == {
+        "return_to": None,
+        "scopes": ["crm.objects.deals.write"],
+    }
+
+
 def test_disconnect_the_app(client: ReflexBuild, mock_api: MockAPI):
     mock_api.add("DELETE", PROVIDER_PATH, reply(200, json={"disconnected": True}))
     assert client.apps.connections.disconnect(APP_ID, "openai") is None
