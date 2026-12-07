@@ -4,7 +4,7 @@ import dataclasses
 from unittest import mock
 
 import pytest
-from reflex_base.event.context import EventContext
+from reflex_base.event.context import EventContext, StateLocks
 from reflex_base.session import SessionToken, SessionTokenManager
 from reflex_base.utils.exceptions import SessionAuthorizationError
 
@@ -46,6 +46,48 @@ def test_fork_inherits_token(mock_root_event_context: EventContext):
     """
     child = mock_root_event_context.fork()
     assert child.token == mock_root_event_context.token
+
+
+def test_fork_does_not_inherit_request_id(mock_root_event_context: EventContext):
+    """A request id belongs to the forked event only; events it chains report nothing.
+
+    Args:
+        mock_root_event_context: The root event context fixture.
+    """
+    child = mock_root_event_context.fork(request_id="ab:1")
+    assert child.request_id == "ab:1"
+    assert child.fork().request_id is None
+    assert not child.result_sent
+    child.mark_result_sent()
+    assert child.result_sent
+    assert not child.fork().result_sent
+
+
+async def test_emit_result_sends_records_after_the_delta(
+    mock_root_event_context: EventContext, emitted_deltas: list
+):
+    """emit_result hands records and the preceding delta to emit_result_impl.
+
+    Without a result channel the records are dropped and the delta still goes out.
+
+    Args:
+        mock_root_event_context: The root event context fixture.
+        emitted_deltas: List to capture emitted deltas.
+    """
+    emit_result_impl = mock.AsyncMock()
+    ctx = dataclasses.replace(
+        mock_root_event_context, emit_result_impl=emit_result_impl
+    ).fork(token="tok")
+    delta = {"state": {"x": 1}}
+    await ctx.emit_result({"id": "a", "value": 1}, delta=delta)
+    emit_result_impl.assert_awaited_once_with("tok", ({"id": "a", "value": 1},), delta)
+    assert not emitted_deltas
+
+    bare = mock_root_event_context.fork(token="tok")
+    assert bare.emit_result_impl is None
+    await bare.emit_result({"id": "a", "value": 1}, delta=delta)
+    await bare.emit_result({"id": "a", "done": True})
+    assert emitted_deltas == [("tok", delta)]
 
 
 async def test_emit_delta(mock_root_event_context: EventContext, emitted_deltas: list):
@@ -101,6 +143,47 @@ async def test_emit_event_noop_when_no_impl():
         emit_event_impl=None,
     )
     await ctx.emit_event()
+
+
+def test_state_locks_index_held_roots():
+    """The held roots are indexed by identity through nested holds, releases and replacements."""
+    locks = StateLocks()
+    outer, inner, replacement = object(), object(), object()
+
+    previous = locks.hold("token", outer, None)
+    assert previous is None
+    assert locks.holds(outer)
+
+    # A nested hold of the token covers its new root until released.
+    nested = locks.hold("token", inner, None)
+    assert nested == (outer, None)
+    assert locks.holds(inner)
+    assert not locks.holds(outer)
+
+    locks.replace_root(inner, replacement)
+    assert locks.holds(replacement)
+    assert not locks.holds(inner)
+    assert locks.held["token"] == (replacement, None)
+
+    locks.release("token", nested)
+    assert locks.holds(outer)
+    assert not locks.holds(replacement)
+
+    locks.release("token", previous)
+    assert not locks.held
+    assert not locks.held_roots
+
+
+def test_state_locks_nested_hold_of_the_same_root():
+    """Releasing a nested hold of the same root keeps the outer hold."""
+    locks = StateLocks()
+    root = object()
+    previous = locks.hold("token", root, None)
+    nested = locks.hold("token", root, None)
+    locks.release("token", nested)
+    assert locks.holds(root)
+    locks.release("token", previous)
+    assert not locks.holds(root)
 
 
 @pytest.mark.parametrize("operation", ["constructor", "fork", "replace"])
