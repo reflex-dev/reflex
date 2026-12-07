@@ -17,6 +17,7 @@ import itertools
 import json
 import os
 import subprocess
+import sys
 import time
 import uuid
 from collections import Counter
@@ -66,6 +67,10 @@ FAILOVER_TIMEOUT = 4.0
 # A retry policy like the one REFLEX_REDIS_URL clients get with retries
 # configured: it outlasts a failover, which takes the Sentinels a few seconds.
 RETRY_WINDOW = Retry(ExponentialBackoff(cap=0.5, base=0.05), 40)
+
+# Far longer than a scenario takes: a scenario that hangs fails with the stacks
+# of its tasks instead of running into the CI job's timeout.
+SCENARIO_TIMEOUT = 150
 
 # Within this a waiter for a lock must be woken by the release notification,
 # well before it would look at the lock again on its own (after a second).
@@ -452,6 +457,33 @@ async def test_failover_under_load(
     master: int, scenario: str, retry_window: bool, oplock: bool
 ):
     """Event handlers carry on through a failover, and only lose what it implies.
+
+    Args:
+        master: The master's port.
+        scenario: How the master goes away.
+        retry_window: Whether the clients retry for longer than a failover takes.
+        oplock: Whether the instances hold opportunistic locks.
+    """
+    # The stacks are printed before the timeout cancels the tasks and unwinds them.
+    dump = asyncio.get_running_loop().call_later(SCENARIO_TIMEOUT, _print_task_stacks)
+    try:
+        async with asyncio.timeout(SCENARIO_TIMEOUT + 1):
+            await _failover_under_load(master, scenario, retry_window, oplock)
+    finally:
+        dump.cancel()
+
+
+def _print_task_stacks() -> None:
+    """Print where every task of the event loop waits."""
+    for task in asyncio.all_tasks():
+        print(f"\n{task!r}")
+        task.print_stack(file=sys.stdout)
+
+
+async def _failover_under_load(
+    master: int, scenario: str, retry_window: bool, oplock: bool
+) -> None:
+    """Run a failover scenario under event load and check what it cost.
 
     Args:
         master: The master's port.
