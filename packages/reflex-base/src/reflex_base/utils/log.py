@@ -306,11 +306,27 @@ def record_extras(record: logging.LogRecord) -> Iterator[tuple[str, Any]]:
             yield key, value
 
 
+def is_reflex_logger(name: str) -> bool:
+    """Check whether a logger is one of Reflex's own.
+
+    Args:
+        name: The logger's name.
+
+    Returns:
+        Whether it is ``reflex`` or below it, or below one of the package roots
+        reparented under it (:data:`PACKAGE_LOGGER_NAMES`).
+    """
+    root = name.partition(".")[0]
+    return root == "reflex" or root in PACKAGE_LOGGER_NAMES
+
+
 class JsonHandler(logging.Handler):
     """Emit one JSON object per record for machine consumption.
 
-    The record's extras (:func:`record_extras`) follow the canonical keys,
-    which win over an extra of the same name.
+    A record of one of Reflex's own loggers (:func:`is_reflex_logger`) also
+    carries its extras (:func:`record_extras`) after the canonical keys, which
+    win over an extra of the same name. Records of other loggers routed here,
+    such as Granian's, keep the canonical keys only.
     """
 
     def emit(self, record: logging.LogRecord):
@@ -336,8 +352,9 @@ class JsonHandler(logging.Handler):
                 or f"{record.pathname}:{record.lineno}",
                 "pid": record.process,
             }
-            for key, value in record_extras(record):
-                payload.setdefault(key, value)
+            if is_reflex_logger(record.name):
+                for key, value in record_extras(record):
+                    payload.setdefault(key, value)
             if record.exc_info and record.exc_info[0] is not None:
                 payload["exception"] = _EXC_FORMATTER.formatException(
                     record.exc_info  # pyright: ignore[reportArgumentType]

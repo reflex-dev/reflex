@@ -166,9 +166,12 @@ workflow without sampling. The bridge exports it at `INFO`, but the terminal
 shows that logger's records only at `--loglevel debug` (in `--json` mode, as a
 line with the attributes and `otel.event.name` as keys).
 
-Your own records' extras reach both the same way: `extra={"order.id": 7}` is a
-key of the `--json` line (the standard keys win over an extra of the same name)
-and an attribute of the exported record. Under the reflex CLI, whose bridge
+Extras of any record on a Reflex logger reach both the same way:
+`extra={"order.id": 7}` is a key of the `--json` line (the standard keys win
+over an extra of the same name) and an attribute of the exported record. Only
+Reflex's own loggers (`reflex` and the packages under it, `reflex_workflow` and
+`reflex_otel` included) add their extras to the `--json` line; other loggers
+routed to it, such as Granian's, keep the standard keys only. Under the reflex CLI, whose bridge
 does the export, `otel.event.name` (the attempt record's, or your own
 `extra={"otel.event.name": "..."}`) also becomes the exported record's event
 name; outside the CLI it stays an ordinary attribute.

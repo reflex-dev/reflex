@@ -273,6 +273,45 @@ def test_json_mode_writes_the_extras(monkeypatch, capsys):
     ]
 
 
+@pytest.mark.parametrize(
+    ("name", "kept"),
+    [
+        ("reflex", True),
+        ("reflex.state", True),
+        ("reflex_workflow.attempts", True),
+        ("reflex_otel.instrumentor", True),
+        ("granian.access", False),
+        ("sqlalchemy.engine", False),
+        ("reflexive", False),
+        ("reflex_thirdparty", False),
+    ],
+)
+def test_json_handler_writes_extras_of_reflex_loggers_only(
+    capsys, name: str, kept: bool
+):
+    """A logger outside Reflex's own keeps the standard keys only."""
+    record = logging.makeLogRecord({
+        "name": name,
+        "levelno": logging.INFO,
+        "levelname": "INFO",
+        "msg": "hello",
+        "order.id": 7,
+    })
+    log.JsonHandler().emit(record)
+    out, _ = capsys.readouterr()
+    line = json.loads(out)
+    assert list(line)[:6] == [
+        "timestamp",
+        "level",
+        "logger",
+        "message",
+        "location",
+        "pid",
+    ]
+    assert (line["logger"], line["message"]) == (name, "hello")
+    assert ("order.id" in line) is kept
+
+
 def test_json_mode_adds_trace_ids(monkeypatch, capsys, otel_sdk):
     """Records emitted inside a span carry the span's W3C trace and span ids."""
     monkeypatch.setenv("REFLEX_LOG_JSON", "true")
