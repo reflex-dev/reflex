@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import subprocess
 import sys
+import uuid
 from collections.abc import Generator
 from typing import Any
 
@@ -116,10 +117,171 @@ def test_disabled_trace_points_change_nothing():
         otel.record_failure(ValueError("x"))
         otel.record_outcome("failed")
         otel.record_transition("failed", None, _columns(), None, False, None)
+    with otel.step_span("t", "s", 1, None, None, [1], None, "evt") as span:
+        assert span is None
     with otel.operation("deliver", "t", "s", restart=True) as operation:
         operation.record("accepted", otel.ATTR_ROWS, 1)
+        operation.identify(event_key="evt")
         assert trace.get_current_span().get_span_context().is_valid is False
     assert trace.get_current_span().get_span_context().is_valid is False
+
+
+@pytest.fixture
+def identifying() -> Generator[InMemorySpanExporter, None, None]:
+    """Enable the trace points with identifiers on, against an in-memory exporter.
+
+    Yields:
+        The exporter.
+    """
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    otel.enable(tracer_provider=provider, identifiers=True)
+    try:
+        yield exporter
+    finally:
+        otel.disable()
+
+
+BASE_ATTRIBUTES = {
+    otel.ATTR_TABLE: "expense",
+    otel.ATTR_STEP: "submit",
+    otel.ATTR_ATTEMPT: 1,
+}
+
+
+def test_identifiers_are_off_by_default(exporter: InMemorySpanExporter):
+    parent = {"table": "batch", "pk": [7], "fan_out": 3}
+    with otel.step_span("expense", "submit", 1, None, None, [42], parent, "evt-1"):
+        pass
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes == BASE_ATTRIBUTES
+
+
+@pytest.mark.parametrize(
+    ("pk", "parent", "event_key", "expected"),
+    [
+        pytest.param([42], None, None, {otel.ATTR_RUN: "[42]"}, id="one-column"),
+        pytest.param(
+            ["acme", uuid.UUID(int=1), 3],
+            None,
+            None,
+            {otel.ATTR_RUN: '["acme", "00000000-0000-0000-0000-000000000001", 3]'},
+            id="several-columns",
+        ),
+        pytest.param(
+            [uuid.UUID(int=2)],
+            {"table": "batch", "pk": ["acme", 7], "fan_out": 3},
+            None,
+            {
+                otel.ATTR_RUN: '["00000000-0000-0000-0000-000000000002"]',
+                otel.ATTR_PARENT_TABLE: "batch",
+                otel.ATTR_PARENT_RUN: '["acme", 7]',
+            },
+            id="child",
+        ),
+        pytest.param(
+            [42],
+            None,
+            "evt-1",
+            {otel.ATTR_RUN: "[42]", otel.ATTR_EVENT_KEY: "evt-1"},
+            id="keyed-event",
+        ),
+        pytest.param(["café"], None, None, {otel.ATTR_RUN: '["café"]'}, id="non-ascii"),
+        pytest.param([object()], None, None, {}, id="key-json-cannot-hold"),
+        pytest.param([float("nan")], None, None, {}, id="key-json-has-no-form-of"),
+    ],
+)
+def test_identifiers_name_the_run_when_enabled(
+    identifying: InMemorySpanExporter,
+    pk: list[Any],
+    parent: dict[str, Any] | None,
+    event_key: str | None,
+    expected: dict[str, Any],
+):
+    with otel.step_span("expense", "submit", 1, None, None, pk, parent, event_key):
+        pass
+    (span,) = identifying.get_finished_spans()
+    assert span.attributes == {**BASE_ATTRIBUTES, **expected}
+
+
+def test_stamp_event_writes_the_key_only_with_identifiers_on(
+    exporter: InMemorySpanExporter,
+):
+    # Tracing without identifiers stores no key.
+    assert otel.stamp_event({"args": []}, "evt-1") == {"args": []}
+    otel.disable()
+    assert otel.stamp_event({"args": []}, "evt-1") == {"args": []}
+    otel.enable(identifiers=True)
+    assert otel.stamp_event({"args": []}, "evt-1") == {
+        "args": [],
+        otel.EVENT_KEY: "evt-1",
+    }
+    assert otel.stamp_event({"args": []}, None) == {"args": []}
+
+
+@pytest.mark.parametrize(
+    ("target", "parent", "expected"),
+    [
+        ("reflex_workflow.engine.rows.json_pk", None, {otel.ATTR_EVENT_KEY: "evt-1"}),
+        (
+            None,
+            {"table": "batch"},
+            {otel.ATTR_RUN: "[42]", otel.ATTR_EVENT_KEY: "evt-1"},
+        ),
+    ],
+    ids=["key-encoder-raises", "parent-without-a-key"],
+)
+def test_identifiers_that_cannot_be_read_never_fail_the_attempt(
+    identifying: InMemorySpanExporter,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    target: str | None,
+    parent: dict[str, Any] | None,
+    expected: dict[str, Any],
+):
+    if target is not None:
+
+        def broken(pk: Any) -> Any:
+            msg = "boom"
+            raise RuntimeError(msg)
+
+        monkeypatch.setattr(target, broken)
+    ran = False
+    with otel.step_span("expense", "submit", 1, None, None, [42], parent, "evt-1"):
+        ran = True
+    assert ran
+    (span,) = identifying.get_finished_spans()
+    assert span.attributes is not None
+    assert span.attributes == {**BASE_ATTRIBUTES, **expected}
+    assert caplog.messages == ["reflex_workflow could not record _add_identifiers"]
+
+
+def test_disable_turns_identifiers_off(identifying: InMemorySpanExporter):
+    assert otel._identifiers is True
+    otel.disable()
+    assert otel._identifiers is False
+    otel.enable()
+    assert otel._identifiers is False
+
+
+def test_enable_without_identifiers_keeps_them(identifying: InMemorySpanExporter):
+    otel.enable()
+    assert otel._identifiers is True
+    otel.enable(identifiers=False)
+    assert otel._identifiers is False
+
+
+def test_enable_that_cannot_import_leaves_identifiers_off(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setitem(
+        sys.modules, "opentelemetry.trace.propagation.tracecontext", None
+    )
+    with pytest.raises(ImportError):
+        otel.enable(identifiers=True)
+    assert otel.enabled is False
+    assert otel._identifiers is False
 
 
 def test_enable_twice_keeps_the_first_tracer(exporter: InMemorySpanExporter):

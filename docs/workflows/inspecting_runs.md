@@ -125,8 +125,11 @@ A span carries these attributes:
 | `reflex.workflow.schedule.kind` | `interval`, `cron`, or `custom`, for a repeat. |
 | `reflex.workflow.schedule.expression` | The cron expression, for a cron schedule. |
 | `reflex.workflow.children` | How many children a fan-out started. |
+| `reflex.workflow.run` | The run's primary key as a JSON array in column order, with identifiers on. |
+| `reflex.workflow.parent.table`, `reflex.workflow.parent.run` | The run that fanned this one out, with identifiers on: its table name as a string, and its primary key as a JSON array in column order. |
+| `reflex.workflow.event.key` | The key of the event the attempt runs, when it was delivered with one, with identifiers on. |
 
-The `next.*`, `wait.step`, `schedule.*` and `children` attributes are recorded once the attempt's result has been committed, so a `fenced` attempt has none of them. An attempt that raised also records the exception on its span, and a `retry` or `failed` outcome marks the span as an error. Unlike the attempt history, spans also cover attempts whose result was discarded. Step arguments and row columns are never recorded, beyond what an exception's message quotes.
+The `next.*`, `wait.step`, `schedule.*` and `children` attributes are recorded once the attempt's result has been committed, so a `fenced` attempt has none of them. An attempt that raised also records the exception on its span, and a `retry` or `failed` outcome marks the span as an error. Unlike the attempt history, spans also cover attempts whose result was discarded. Step arguments and row columns are never recorded, beyond what an exception's message quotes, unless you turn on identifiers with `ReflexInstrumentor().instrument(workflow_identifiers=True)` or `OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS=true`, which adds the `run`, `parent.*` and `event.key` attributes above. With identifiers on in the process that calls `deliver`, an event applied to a waiting run keeps its key with the step's stored arguments, so the worker's span can name it.
 
 ## Trace and count starts, deliveries and cancels
 
@@ -142,6 +145,8 @@ Each call to `start`, `run`, `deliver`, or `cancel` is also a span, inside the s
 | `reflex.workflow.started` | For `start`, whether a new run was started, or false if it already existed. |
 | `reflex.workflow.rows` | For `run`, `deliver`, and `cancel`, how many runs matched or accepted the event. |
 | `reflex.workflow.restart` | For `deliver`, its `restart` argument. |
+| `reflex.workflow.run` | For a `start` that created its run, the run's primary key, with identifiers on in the calling process. |
+| `reflex.workflow.event.key` | For a `deliver` given a `key`, that key, with identifiers on in the calling process. |
 | `error.type` | The exception's type, for a call that raised. |
 
 The `reflex.workflow.operations` counter counts every call by `messaging.operation.name`, `reflex.workflow.table`, `reflex.workflow.step`, and `reflex.workflow.result`: `started` or `exists`, `matched` or `none`, `accepted` or `refused`, or `error` for a call that raised, which also carries `error.type`. It records through the `meter_provider` you pass to `ReflexInstrumentor().instrument()`.

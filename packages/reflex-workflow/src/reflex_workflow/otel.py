@@ -6,20 +6,25 @@ Every entry point checks the module-level ``enabled`` flag first, so with no
 instrumentation installed the cost is one attribute read and nothing from
 ``opentelemetry`` is imported. ``reflex-otel`` flips the flag through
 :func:`enable`, which also binds the API modules the trace points use.
+
+Row identifiers -- the run's primary key, its parent's, the key of the event it
+runs -- are recorded only when :func:`enable` is told to, since a key can be a
+value the app would not want to leave the process.
 """
 
 from __future__ import annotations
 
 import datetime
 import functools
+import json
 import logging
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from typing import TYPE_CHECKING, Any, ParamSpec
 
 from reflex_workflow.cron import Cron
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, MutableMapping
+    from collections.abc import Callable, Mapping, MutableMapping, Sequence
     from contextlib import AbstractContextManager
     from types import TracebackType
 
@@ -46,6 +51,10 @@ ATTR_WAIT_STEP = "reflex.workflow.wait.step"
 ATTR_SCHEDULE_KIND = "reflex.workflow.schedule.kind"
 ATTR_SCHEDULE_EXPRESSION = "reflex.workflow.schedule.expression"
 ATTR_CHILDREN = "reflex.workflow.children"
+ATTR_RUN = "reflex.workflow.run"
+ATTR_PARENT_TABLE = "reflex.workflow.parent.table"
+ATTR_PARENT_RUN = "reflex.workflow.parent.run"
+ATTR_EVENT_KEY = "reflex.workflow.event.key"
 ATTR_MESSAGING_SYSTEM = "messaging.system"
 ATTR_MESSAGING_DESTINATION = "messaging.destination.name"
 ATTR_MESSAGING_OPERATION_TYPE = "messaging.operation.type"
@@ -67,6 +76,12 @@ RESULT_ERROR = "error"
 # in ``next_args``. Written only while enabled; stripped before the step runs.
 TRACE_KEY = "traceparent"
 
+# Where a delivered event's key is kept among the arguments of the step it
+# runs, for that step's span and its retries'. Written only by a process with
+# identifiers on; the step itself is called with only the arguments' args and
+# kwargs.
+EVENT_KEY = "delivered_key"
+
 # Outcomes that mark the attempt's span as failed.
 _ERROR_OUTCOMES = frozenset({"retry", "failed"})
 
@@ -78,8 +93,9 @@ _P = ParamSpec("_P")
 def _harmless(record: Callable[_P, None]) -> Callable[_P, None]:
     """Keep a recording trace point from raising into the engine.
 
-    These run after an attempt's commit has landed, so an exception escaping
-    one would turn a committed attempt into a failed ``execute()``.
+    Most run after an attempt's commit has landed, so an exception escaping
+    one would turn a committed attempt into a failed ``execute()``; the rest run
+    as the attempt's span opens, where one would fail it before its step ran.
 
     Args:
         record: The trace point to guard.
@@ -125,6 +141,9 @@ def _instant(wake_at: object) -> str | None:
 # Read at every trace point; True only after enable() ran.
 enabled: bool = False
 
+# Whether attempt spans carry the run, parent and event key identifiers.
+_identifiers: bool = False
+
 # Bound by enable().
 _tracer: trace.Tracer
 _propagator: TextMapPropagator
@@ -150,6 +169,7 @@ def _create_instruments(meter: metrics.Meter) -> None:
 def enable(
     tracer_provider: trace.TracerProvider | None = None,
     meter_provider: metrics.MeterProvider | None = None,
+    identifiers: bool | None = None,
 ) -> None:
     """Turn the trace points on.
 
@@ -158,17 +178,23 @@ def enable(
             the global provider.
         meter_provider: The provider to obtain the meter from. Defaults to the
             global provider.
+        identifiers: Whether attempt spans record the run's primary key, its
+            parent's, and the key of the event it runs. Left as it was when
+            not given.
     """
     global \
         _tracer, \
         _propagator, \
         _tracer_provider, \
         _meter_provider, \
+        _identifiers, \
         enabled, \
         context_api, \
         trace, \
         metrics
     if enabled:
+        if identifiers is not None:
+            _identifiers = identifiers
         return
     from importlib.metadata import PackageNotFoundError, version
 
@@ -193,13 +219,16 @@ def enable(
             INSTRUMENTATION_NAME, package_version or "", meter_provider=meter_provider
         )
     )
+    if identifiers is not None:
+        _identifiers = identifiers
     enabled = True
 
 
 def disable() -> None:
-    """Turn the trace points off."""
-    global enabled
+    """Turn the trace points off, identifiers with them."""
+    global enabled, _identifiers
     enabled = False
+    _identifiers = False
 
 
 def stamp(payload: dict[str, Any]) -> dict[str, Any]:
@@ -221,12 +250,35 @@ def stamp(payload: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def stamp_event(payload: dict[str, Any], key: str | None) -> dict[str, Any]:
+    """Add a delivered event's key to the arguments of the step it runs.
+
+    Written only while this process records identifiers, so an app that never
+    turns them on stores no event key beyond what the engine already keeps.
+    Steps are called with only the payload's args and kwargs, so it never
+    reaches one.
+
+    Args:
+        payload: The arguments about to be written to ``next_args``.
+        key: The event's key, if it has one.
+
+    Returns:
+        The payload, carrying the key when there is one and identifiers are on.
+    """
+    if key is not None and enabled and _identifiers:
+        payload[EVENT_KEY] = key
+    return payload
+
+
 def step_span(
     table: str,
     step: str,
     attempt: int,
     lane: str | None,
     traceparent: object,
+    pk: Sequence[Any] = (),
+    parent: Mapping[str, Any] | None = None,
+    event_key: str | None = None,
 ) -> AbstractContextManager[trace.Span | None]:
     """Open the span for one attempt of a step.
 
@@ -241,6 +293,11 @@ def step_span(
         attempt: Which attempt this is, counting from 1.
         lane: The lane the step runs in, when its class still declares it.
         traceparent: The ``traceparent`` stored with the step, if any.
+        pk: The row's primary key values, recorded only with identifiers on.
+        parent: The run that fanned this one out, if any, as the row points at
+            it; recorded only with identifiers on.
+        event_key: The key of the event this attempt runs, if it has one;
+            recorded only with identifiers on.
 
     Returns:
         A context manager yielding the span (or None when tracing is off).
@@ -254,6 +311,8 @@ def step_span(
     }
     if lane is not None:
         attributes[ATTR_LANE] = lane
+    if _identifiers:
+        _add_identifiers(attributes, pk, parent, event_key)
     links = []
     if isinstance(traceparent, str):
         producer = trace.get_current_span(
@@ -268,6 +327,72 @@ def step_span(
         attributes=attributes,
         links=links,
     )
+
+
+def _run_id(pk: Sequence[Any]) -> str:
+    """Name a run by its primary key, the way its span records it.
+
+    Args:
+        pk: The key's values in column order, in the form the engine's json
+            columns hold them.
+
+    Returns:
+        The key as a json array in column order, even for one column: the text
+        of the attempt history's jsonb ``run`` column, so the two join.
+    """
+    return json.dumps(list(pk), ensure_ascii=False)
+
+
+@_harmless
+def _add_identifiers(
+    attributes: dict[str, Any],
+    pk: Sequence[Any],
+    parent: Mapping[str, Any] | None,
+    event_key: str | None,
+) -> None:
+    """Add the run, parent and event key identifiers to an attempt's attributes.
+
+    Args:
+        attributes: The span's attributes, which this adds to.
+        pk: The row's primary key values.
+        parent: The run that fanned this one out, if any.
+        event_key: The key of the event the attempt runs, if it has one.
+    """
+    # Imported here: the engine imports this module.
+    from reflex_workflow.engine.rows import json_pk
+    from reflex_workflow.model import PARENT_KEY, PARENT_TABLE
+
+    # First: it needs no encoding, so a key or parent that fails keeps it.
+    if event_key is not None:
+        attributes[ATTR_EVENT_KEY] = event_key
+    # A key json cannot hold fails the attempt's commit, not its span.
+    with suppress(TypeError):
+        attributes[ATTR_RUN] = _run_id(json_pk(pk))
+    if parent is not None:
+        attributes |= {
+            ATTR_PARENT_TABLE: parent[PARENT_TABLE],
+            ATTR_PARENT_RUN: _run_id(parent[PARENT_KEY]),
+        }
+
+
+@_harmless
+def _identify(span: trace.Span, row: Any, event_key: str | None) -> None:
+    """Set the run and event key identifiers on an operation's span.
+
+    Args:
+        span: The operation's span.
+        row: The run it started, if any.
+        event_key: The key of the event it delivered, if any.
+    """
+    # Imported here: the engine imports this module.
+    from reflex_workflow.engine.rows import pk_of
+
+    attributes: dict[str, Any] = {}
+    if row is not None:
+        _add_identifiers(attributes, pk_of(row), None, None)
+    if event_key is not None:
+        attributes[ATTR_EVENT_KEY] = event_key
+    span.set_attributes(attributes)
 
 
 class _Operation:
@@ -373,6 +498,19 @@ class _Operation:
         self._span.set_attribute(attribute, value)
         self._result = result
 
+    def identify(self, row: Any = None, event_key: str | None = None) -> None:
+        """Name the run a start created, or the event a delivery carried, on the span.
+
+        Recorded only while identifiers are on, and never counted, since keys
+        are unbounded.
+
+        Args:
+            row: The run a start inserted, once its key is set.
+            event_key: The key of the event a delivery carried, if it has one.
+        """
+        if _identifiers:
+            _identify(self._span, row, event_key)
+
 
 class _NoOperation:
     """What :func:`operation` returns while the trace points are off."""
@@ -401,6 +539,14 @@ class _NoOperation:
             result: Ignored.
             attribute: Ignored.
             value: Ignored.
+        """
+
+    def identify(self, row: Any = None, event_key: str | None = None) -> None:
+        """Record nothing.
+
+        Args:
+            row: Ignored.
+            event_key: Ignored.
         """
 
 
@@ -565,6 +711,7 @@ __all__ = [
     "ATTR_ATTEMPT",
     "ATTR_CHILDREN",
     "ATTR_ERROR_TYPE",
+    "ATTR_EVENT_KEY",
     "ATTR_LANE",
     "ATTR_MESSAGING_DESTINATION",
     "ATTR_MESSAGING_OPERATION_TYPE",
@@ -575,15 +722,19 @@ __all__ = [
     "ATTR_NEXT_STEP",
     "ATTR_OPERATION",
     "ATTR_OUTCOME",
+    "ATTR_PARENT_RUN",
+    "ATTR_PARENT_TABLE",
     "ATTR_RESTART",
     "ATTR_RESULT",
     "ATTR_ROWS",
+    "ATTR_RUN",
     "ATTR_SCHEDULE_EXPRESSION",
     "ATTR_SCHEDULE_KIND",
     "ATTR_STARTED",
     "ATTR_STEP",
     "ATTR_TABLE",
     "ATTR_WAIT_STEP",
+    "EVENT_KEY",
     "INSTRUMENTATION_NAME",
     "MESSAGING_SYSTEM",
     "OPERATIONS_METRIC",
@@ -597,5 +748,6 @@ __all__ = [
     "record_outcome",
     "record_transition",
     "stamp",
+    "stamp_event",
     "step_span",
 ]

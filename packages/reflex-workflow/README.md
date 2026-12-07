@@ -467,6 +467,36 @@ exception, whose message can quote the values that caused it. Recording these ne
 changes what the engine does: an error while recording is logged and the attempt's
 result stands.
 
+Row columns stay out of spans unless you opt in. With identifiers on, each span also
+names its run, so the attempts of one run can be put together and two runs of the same
+step told apart:
+
+| Attribute | Value |
+| --- | --- |
+| `reflex.workflow.run` | The run's primary key as a JSON array in column order, even for one column: the text of `AttemptLog.run`, so `run = '<attribute>'::jsonb` joins a span to its attempts |
+| `reflex.workflow.parent.table`, `reflex.workflow.parent.run` | The run that fanned this one out, in the same form |
+| `reflex.workflow.event.key` | The key of the event the attempt runs, when it was delivered with one, on every attempt of it |
+
+A key the engine cannot write as JSON (a NaN or infinite float, a type it has no stored
+form for) leaves `reflex.workflow.run` off the span; that attempt's commit fails on the
+same key. `reflex_workflow.otel.enable(identifiers=True)` turns them on without the
+instrumentor; `enable()` without the argument keeps the current setting, and `disable()`
+turns them off with the trace points.
+
+The worker running the step needs identifiers on to record any of them. For an event key
+there is one more condition. An event held until its run arms the wait is named by the claim
+that takes it, from what the engine already stores for the event, so only the worker's setting
+counts. An event applied to a run that is already waiting goes straight into the step's
+stored arguments, and its key goes with them only when the process that called `deliver` has
+identifiers on too: with them off, nothing beyond what the engine keeps for deduplication is
+written, so an app that never opts in stores no extra copy of its event keys. Turn identifiers on
+in every process that delivers events, not only in the workers, when spans should name every
+event.
+
+Turn them on when your keys are surrogate ids, with
+`ReflexInstrumentor().instrument(workflow_identifiers=True)` or
+`OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS=true`.
+
 Attempt spans are trace roots, so there is no sampled parent for a ratio sampler
 (`traceidratio`, `parentbased_traceidratio`) to follow, and it drops a share of attempts
 outright. Workers whose spans feed anything that reconstructs runs from them should run
@@ -483,7 +513,9 @@ for the step it schedules, and what the call returned: `reflex.workflow.started`
 start (false when the run already existed), and `reflex.workflow.rows` for the runs a
 `run` or `cancel` matched or that accepted a delivery. A delivery also carries its
 `restart` argument as `reflex.workflow.restart`. A call that raises ends its span as an
-error carrying `error.type` and the exception.
+error carrying `error.type` and the exception. With identifiers on in the calling process,
+a `start` that created its run also carries `reflex.workflow.run`, and a `deliver` given a
+`key` carries it as `reflex.workflow.event.key`, so the call joins the attempts it caused.
 
 The `reflex.workflow.operations` counter counts every call by `messaging.operation.name`,
 `reflex.workflow.table`, `reflex.workflow.step` (where there is one) and

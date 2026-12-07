@@ -751,12 +751,17 @@ async def execute(
     # A claim that took a held event left its key among the arguments, and the
     # scheduling that stored them may have left its trace context; neither is
     # one of the step's, and a retry of the step does not take the event again.
+    # The key of the event the step runs stays for its retries' spans: a step is
+    # called with only the arguments' args and kwargs.
     stored = row.next_args
     taken = traceparent = None
     if stored is not None and (TAKEN_KEY in stored or otel.TRACE_KEY in stored):
         stored = dict(stored)
         taken = stored.pop(TAKEN_KEY, None)
         traceparent = stored.pop(otel.TRACE_KEY, None)
+        if taken is not None:
+            otel.stamp_event(stored, taken)
+    event_key = taken if taken is not None else (stored or {}).get(otel.EVENT_KEY)
     spec = cls.__workflow_steps__.get(current)
     with otel.step_span(
         cls.__tablename__,
@@ -764,6 +769,9 @@ async def execute(
         row.attempts + 1,
         spec.lane if spec is not None else None,
         traceparent,
+        pk,
+        row.parent,
+        event_key,
     ):
         outcome = await run_attempt(
             runtime,
