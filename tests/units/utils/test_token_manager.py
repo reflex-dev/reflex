@@ -1254,6 +1254,26 @@ class FakeSubscription:
             yield await self.messages.get()
 
 
+async def test_redis_token_manager_enumerates_the_tokens_of_a_cluster():
+    """A cluster's tokens are scanned on every primary, through the cluster client."""
+    from redis.asyncio import RedisCluster
+
+    redis = Mock(spec=RedisCluster)
+    redis.get_connection_kwargs = Mock(return_value={})
+    manager = RedisTokenManager(redis)
+    keys = [manager._get_redis_key(token).encode() for token in ("a", "b")]
+
+    async def scan_iter(match: str):  # noqa: RUF029
+        assert match == manager._get_redis_key("*")
+        for key in keys:
+            yield key
+
+    redis.scan_iter = scan_iter
+
+    assert [token async for token in manager.enumerate_tokens()] == ["a", "b"]
+    redis.scan.assert_not_called()
+
+
 async def test_redis_token_manager_resync_socket_records():
     """A new subscription restores this instance's lost records and drops cached ones.
 

@@ -1,4 +1,4 @@
-"""Redis pub/sub subscriptions that follow the master through a Sentinel failover."""
+"""Redis pub/sub subscriptions that follow the nodes of a Sentinel or Cluster deployment."""
 
 from __future__ import annotations
 
@@ -7,10 +7,11 @@ import contextlib
 import dataclasses
 import functools
 import logging
-from collections.abc import AsyncGenerator, Awaitable, Callable
+import random
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable
 from typing import Any, Self, TypedDict
 
-from redis.asyncio import Redis
+from redis.asyncio import Redis, RedisCluster
 from redis.asyncio.connection import Connection, ConnectionPool, SSLConnection
 from redis.asyncio.retry import Retry
 from redis.asyncio.sentinel import SentinelConnectionPool
@@ -19,6 +20,8 @@ from redis.exceptions import AuthenticationError, AuthorizationError, ResponseEr
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from reflex_base.environment import environment
+
+from reflex.utils import redis_cluster
 
 logger = logging.getLogger(__name__)
 
@@ -31,9 +34,15 @@ NOTIFY_KEYSPACE_EVENTS = (
     "e"  # For evicted events (i.e. maxmemory exceeded)
 )
 
-# How often a subscription asks the Sentinels for the master. A subscription on
-# a master that went silent receives nothing, without its connection failing.
+# How often a subscription asks the Sentinels for the master, or a cluster for
+# its nodes. A subscription on a master that went silent receives nothing,
+# without its connection failing.
 TOPOLOGY_CHECK_INTERVAL = 1.0
+
+# The channels a node publishes its keyspace notifications on. A cluster node
+# only notifies of its own keys, while it forwards other published messages to
+# every node.
+KEYSPACE_CHANNEL_PREFIXES = ("__keyspace@", "__keyevent@")
 
 # The first and the longest pause before subscribing again after a node failed.
 RESUBSCRIBE_DELAY_MIN = 0.05
@@ -50,6 +59,12 @@ class RedisPubSubMessage(TypedDict):
 
 
 PubSubHandler = Callable[[RedisPubSubMessage], Awaitable[None]]
+
+Address = tuple[str, int]
+
+# Names the nodes to subscribe on, given the ones subscribed on. Raises a
+# connection error or timeout when it cannot tell.
+FindNodes = Callable[[frozenset[Address]], Awaitable[frozenset[Address]]]
 
 
 async def enable_keyspace_notifications(
@@ -104,8 +119,10 @@ class _NodeEnded:
 class _NodeSubscription:
     """The subscription on one node, run by a task of its own."""
 
-    address: tuple[str, int]
+    address: Address
     task: asyncio.Task[None]
+    # Whether the node confirmed all patterns.
+    confirmed: bool = False
 
     async def stop(self) -> None:
         """Cancel the subscription and wait for it to end."""
@@ -117,19 +134,23 @@ class _NodeSubscription:
 
 @dataclasses.dataclass(eq=False)
 class TopologyPubSub:
-    """A pattern subscription on the node that publishes what it subscribes to.
+    """A pattern subscription on the nodes that publish what it subscribes to.
 
     With a single server it is the client's own pub/sub. With the master of a
     Sentinel deployment it subscribes on the master the Sentinels name, and
-    on the new master after a failover. It then retries until a master is
-    reachable again instead of raising its connection errors.
+    on the new master after a failover. With a cluster, it subscribes to
+    keyspace notifications on every primary, as each publishes those of its
+    own keys only, and to other channels on one node, as the cluster forwards
+    published messages to every node; it follows failovers and nodes joining
+    or leaving. It then retries until the nodes are reachable again instead of
+    raising their connection errors.
 
     ``listen()`` yields a ``psubscribe`` message each time the subscription
-    takes effect, and a ``punsubscribe`` message when it stopped receiving
-    messages and subscribes again.
+    takes effect on every node it needs, and a ``punsubscribe`` message when
+    it stopped receiving messages from one of them and subscribes again.
     """
 
-    redis: Redis
+    redis: Redis | RedisCluster
 
     # The keyspace notification flags to set on the node each time before it
     # subscribes there, as a restarted server or promoted replica may lack them.
@@ -175,8 +196,16 @@ class TopologyPubSub:
         Returns:
             The messages of patterns without a handler, and the subscription changes.
         """
-        if isinstance(self.redis.connection_pool, SentinelConnectionPool):
-            self._listener = self._listen_following(self.redis.connection_pool)
+        if isinstance(self.redis, RedisCluster):
+            self._listener = self._listen_following(
+                functools.partial(self._find_cluster_nodes, self.redis),
+                functools.partial(redis_cluster.node_client, self.redis),
+            )
+        elif isinstance(pool := self.redis.connection_pool, SentinelConnectionPool):
+            self._listener = self._listen_following(
+                functools.partial(_find_master, pool),
+                functools.partial(self._node_client, pool),
+            )
         else:
             self._listener = self._subscribe(self.redis)
         return self._listener
@@ -269,13 +298,55 @@ class TopologyPubSub:
         finally:
             await client.aclose()
 
-    async def _listen_following(
-        self, pool: SentinelConnectionPool
-    ) -> AsyncGenerator[dict[str, Any]]:
-        """Subscribe on the master the Sentinels name and follow it to a new one.
+    def _keyspace_only(self) -> bool:
+        """Whether every pattern is one of keyspace notifications.
+
+        Returns:
+            True if all patterns are on keyspace notification channels.
+
+        Raises:
+            ValueError: If the patterns mix keyspace notifications and other channels.
+        """
+        keyspace = {
+            pattern.startswith(KEYSPACE_CHANNEL_PREFIXES) for pattern in self._patterns
+        }
+        if len(keyspace) > 1:
+            msg = (
+                "A cluster subscription cannot mix keyspace notifications, which "
+                "each node publishes, with other channels, which one node does."
+            )
+            raise ValueError(msg)
+        return keyspace == {True}
+
+    async def _find_cluster_nodes(
+        self, cluster: RedisCluster, subscribed: frozenset[Address]
+    ) -> frozenset[Address]:
+        """Name the cluster nodes to subscribe on.
 
         Args:
-            pool: The Sentinel client's connection pool.
+            cluster: The cluster client.
+            subscribed: The nodes subscribed on.
+
+        Returns:
+            Every primary for keyspace notifications; for other channels a
+            node subscribed on while it is part of the cluster, else a random one.
+        """
+        keyspace_only = self._keyspace_only()
+        topology = await redis_cluster.discover_topology(cluster, prefer=subscribed)
+        if keyspace_only:
+            return topology.primaries
+        if subscribed and subscribed <= topology.nodes:
+            return subscribed
+        return frozenset({random.choice(sorted(topology.nodes))})
+
+    async def _listen_following(
+        self, find_nodes: FindNodes, node_client: Callable[[str, int], Redis]
+    ) -> AsyncGenerator[dict[str, Any]]:
+        """Subscribe on the nodes a topology names and follow them as it changes.
+
+        Args:
+            find_nodes: Names the nodes to subscribe on.
+            node_client: Creates the client of a node from its host and port.
 
         Yields:
             The messages of patterns without a handler and the subscription changes.
@@ -287,73 +358,42 @@ class TopologyPubSub:
         events: asyncio.Queue[dict[str, Any] | _NodeConfirmed | _NodeEnded] = (
             asyncio.Queue()
         )
-        node: _NodeSubscription | None = None
+        nodes: dict[Address, _NodeSubscription] = {}
+        wanted: frozenset[Address] = frozenset()
         subscribed = False
         failures = 0
+        next_check = loop.time()
         try:
             while True:
-                if failures and node is None:
-                    await asyncio.sleep(
-                        min(
-                            RESUBSCRIBE_DELAY_MIN * 2 ** (failures - 1),
-                            RESUBSCRIBE_DELAY_MAX,
-                        )
-                    )
-                try:
-                    # This also points the client's own connections at a new master.
-                    host, port = await pool.get_master_address()
-                except (RedisConnectionError, RedisTimeoutError) as err:
-                    # Without an answer from the Sentinels, the subscription
-                    # stays where it is: the master may well be fine.
-                    if node is None:
-                        failures += 1
-                        if failures == 1:
-                            logger.warning(
-                                f"Redis pub/sub found no master and retries until it does: {err!r}"
-                            )
-                        continue
-                else:
-                    if node is not None and node.address != (host, port):
-                        await node.stop()
-                        node = None
-                        if subscribed:
-                            subscribed = False
-                            yield _subscription_change("punsubscribe")
-                        logger.info(f"Redis pub/sub moves to the master {host}:{port}")
-                    if node is None:
-                        task = asyncio.create_task(
-                            self._subscribe_node(
-                                self._node_client(pool, host, port), events
-                            ),
-                            name=f"reflex_redis_pubsub|{host}:{port}",
-                        )
-                        task.add_done_callback(functools.partial(_put_ended, events))
-                        node = _NodeSubscription((host, port), task)
-
-                deadline = loop.time() + TOPOLOGY_CHECK_INTERVAL
-                while True:
+                if (timeout := next_check - loop.time()) > 0:
                     try:
-                        async with asyncio.timeout_at(deadline):
+                        async with asyncio.timeout(timeout):
                             event = await events.get()
                     except TimeoutError:
-                        break
+                        continue
                     if not isinstance(event, (_NodeConfirmed, _NodeEnded)):
                         yield event
                         continue
-                    if node is None or event.task is not node.task:
+                    node = next(
+                        (node for node in nodes.values() if node.task is event.task),
+                        None,
+                    )
+                    if node is None:
                         # From a subscription already stopped.
                         continue
                     if isinstance(event, _NodeConfirmed):
-                        subscribed = True
-                        if failures:
-                            logger.info(
-                                f"Redis pub/sub subscribed again on {node.address[0]}:{node.address[1]}"
-                            )
-                            failures = 0
-                        yield _subscription_change("psubscribe")
+                        node.confirmed = True
+                        if not subscribed and _covers(nodes, wanted):
+                            subscribed = True
+                            if failures:
+                                logger.info(
+                                    f"Redis pub/sub subscribed again on {_describe(wanted)}"
+                                )
+                                failures = 0
+                            yield _subscription_change("psubscribe")
                         continue
+                    del nodes[node.address]
                     error = None if node.task.cancelled() else node.task.exception()
-                    node = None
                     if error is not None and not _is_node_failure(error):
                         raise error
                     if subscribed:
@@ -362,12 +402,105 @@ class TopologyPubSub:
                     failures += 1
                     if failures == 1:
                         logger.warning(
-                            f"Redis pub/sub lost its node and subscribes again: {error!r}"
+                            f"Redis pub/sub lost its node {_describe([node.address])} and subscribes again: {error!r}"
                         )
-                    break
+                    next_check = min(
+                        next_check, loop.time() + _resubscribe_delay(failures)
+                    )
+                    continue
+
+                next_check = loop.time() + TOPOLOGY_CHECK_INTERVAL
+                try:
+                    # For Sentinel, this also points the client's own
+                    # connections at a new master.
+                    found = await find_nodes(frozenset(nodes))
+                except (RedisConnectionError, RedisTimeoutError) as err:
+                    # Without an answer, the subscriptions stay where they
+                    # are: the nodes may well be fine.
+                    if not nodes:
+                        failures += 1
+                        if failures == 1:
+                            logger.warning(
+                                f"Redis pub/sub found no node to subscribe on and retries until it does: {err!r}"
+                            )
+                        next_check = loop.time() + _resubscribe_delay(failures)
+                    continue
+                moved = wanted and found != wanted
+                wanted = found
+                for address in [address for address in nodes if address not in wanted]:
+                    await nodes.pop(address).stop()
+                for address in sorted(wanted - nodes.keys()):
+                    host, port = address
+                    task = asyncio.create_task(
+                        self._subscribe_node(node_client(host, port), events),
+                        name=f"reflex_redis_pubsub|{host}:{port}",
+                    )
+                    task.add_done_callback(functools.partial(_put_ended, events))
+                    nodes[address] = _NodeSubscription(address, task)
+                if moved:
+                    logger.info(f"Redis pub/sub moves to {_describe(wanted)}")
+                if subscribed and not _covers(nodes, wanted):
+                    subscribed = False
+                    yield _subscription_change("punsubscribe")
         finally:
-            if node is not None:
-                await node.stop()
+            await asyncio.gather(*(node.stop() for node in nodes.values()))
+
+
+async def _find_master(
+    pool: SentinelConnectionPool, _subscribed: frozenset[Address]
+) -> frozenset[Address]:
+    """Name the master the Sentinels name.
+
+    Args:
+        pool: The Sentinel client's connection pool.
+        _subscribed: The nodes subscribed on.
+
+    Returns:
+        The master's address.
+    """
+    return frozenset({await pool.get_master_address()})
+
+
+def _covers(
+    nodes: dict[Address, _NodeSubscription], wanted: frozenset[Address]
+) -> bool:
+    """Whether every wanted node confirmed its subscription.
+
+    Args:
+        nodes: The node subscriptions.
+        wanted: The nodes to subscribe on.
+
+    Returns:
+        True if there are wanted nodes and all of them are subscribed.
+    """
+    return bool(wanted) and all(
+        (node := nodes.get(address)) is not None and node.confirmed
+        for address in wanted
+    )
+
+
+def _resubscribe_delay(failures: int) -> float:
+    """The pause before subscribing again after successive failures.
+
+    Args:
+        failures: The number of failures in a row.
+
+    Returns:
+        The pause in seconds.
+    """
+    return min(RESUBSCRIBE_DELAY_MIN * 2 ** (failures - 1), RESUBSCRIBE_DELAY_MAX)
+
+
+def _describe(addresses: Iterable[Address]) -> str:
+    """List node addresses for a log message.
+
+    Args:
+        addresses: The addresses.
+
+    Returns:
+        The addresses as host:port, separated by commas.
+    """
+    return ", ".join(f"{host}:{port}" for host, port in sorted(addresses))
 
 
 def _put_ended(
@@ -395,13 +528,15 @@ def _subscription_change(kind: str) -> dict[str, Any]:
     return {"type": kind, "pattern": None, "channel": b"", "data": 0}
 
 
-def pubsub(redis: Redis, keyspace_events: str | None = None) -> TopologyPubSub:
-    """Create a pattern subscription that follows the master of a client.
+def pubsub(
+    redis: Redis | RedisCluster, keyspace_events: str | None = None
+) -> TopologyPubSub:
+    """Create a pattern subscription that follows the nodes of a client.
 
     Args:
         redis: The client.
-        keyspace_events: The keyspace notification flags to set on the node
-            subscribed on, or None to leave its configuration alone.
+        keyspace_events: The keyspace notification flags to set on the nodes
+            subscribed on, or None to leave their configuration alone.
 
     Returns:
         The subscription.

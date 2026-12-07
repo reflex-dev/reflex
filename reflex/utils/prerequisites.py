@@ -42,7 +42,8 @@ WEB_TEMPLATE_HASH_KEY = "web_template_hash"
 
 if typing.TYPE_CHECKING:
     from redis import Redis as RedisSync
-    from redis.asyncio import Redis
+    from redis.asyncio import Redis, RedisCluster
+    from redis.cluster import RedisCluster as RedisClusterSync
     from reflex_base.telemetry_context import CompileTrigger
 
     from reflex.app import App
@@ -492,14 +493,17 @@ def _redis_client_kwargs() -> dict[str, Any]:
     return {"retry_on_error": [RedisError], "socket_timeout": None}
 
 
-def get_redis() -> Redis | None:
+def get_redis() -> Redis | RedisCluster | None:
     """Get the asynchronous redis client.
 
     When REFLEX_REDIS_MAX_CONNECTIONS is set, the client uses a blocking pool of
     that size, so callers wait for a free connection instead of opening more.
 
     Returns:
-        The asynchronous redis client.
+        The asynchronous redis client, a cluster client for a redis+cluster:// URL.
+
+    Raises:
+        EnvironmentVarValueError: If REFLEX_REDIS_MAX_CONNECTIONS is set for a cluster.
     """
     try:
         from redis.asyncio import BlockingConnectionPool, Redis
@@ -513,6 +517,17 @@ def get_redis() -> Redis | None:
         from reflex.utils.redis_client import create_sentinel_client
 
         return create_sentinel_client(redis_url, kwargs, _redis_pool_limits())
+    if redis_url.startswith(_redis_cluster_schemes()):
+        if environment.REFLEX_REDIS_MAX_CONNECTIONS.get() is not None:
+            msg = (
+                "REFLEX_REDIS_MAX_CONNECTIONS is not supported with a redis+cluster:// "
+                "URL: the cluster client fails commands beyond its cap instead of "
+                "waiting for a free connection."
+            )
+            raise EnvironmentVarValueError(msg)
+        from reflex.utils.redis_cluster import create_cluster_client
+
+        return create_cluster_client(redis_url, kwargs)
     if (limits := _redis_pool_limits()) is None:
         return Redis.from_url(redis_url, **kwargs)
     max_connections, timeout = limits
@@ -522,11 +537,11 @@ def get_redis() -> Redis | None:
     return Redis.from_pool(pool)
 
 
-def get_redis_sync() -> RedisSync | None:
+def get_redis_sync() -> RedisSync | RedisClusterSync | None:
     """Get the synchronous redis client.
 
     Returns:
-        The synchronous redis client.
+        The synchronous redis client, a cluster client for a redis+cluster:// URL.
     """
     try:
         from redis import Redis as RedisSync
@@ -539,6 +554,10 @@ def get_redis_sync() -> RedisSync | None:
         from reflex.utils.redis_client import create_sentinel_client_sync
 
         return create_sentinel_client_sync(redis_url, _redis_client_kwargs())
+    if redis_url.startswith(_redis_cluster_schemes()):
+        from reflex.utils.redis_cluster import create_cluster_client_sync
+
+        return create_cluster_client_sync(redis_url, _redis_client_kwargs())
     return RedisSync.from_url(redis_url, **_redis_client_kwargs())
 
 
@@ -551,6 +570,17 @@ def _redis_sentinel_schemes() -> tuple[str, ...]:
     from reflex.utils.redis_client import SENTINEL_SCHEMES
 
     return tuple(f"{scheme}://" for scheme in SENTINEL_SCHEMES)
+
+
+def _redis_cluster_schemes() -> tuple[str, ...]:
+    """The URL prefixes of a Redis Cluster.
+
+    Returns:
+        The prefixes.
+    """
+    from reflex.utils.redis_cluster import CLUSTER_SCHEMES
+
+    return tuple(f"{scheme}://" for scheme in CLUSTER_SCHEMES)
 
 
 def parse_redis_url() -> str | None:
@@ -570,20 +600,22 @@ def parse_redis_url() -> str | None:
         "rediss://",
         "unix://",
         *_redis_sentinel_schemes(),
+        *_redis_cluster_schemes(),
     )):
         msg = (
             "REFLEX_REDIS_URL must start with 'redis://', 'rediss://', 'unix://', "
-            "'redis+sentinel://' or 'rediss+sentinel://'."
+            "'redis+sentinel://', 'rediss+sentinel://', 'redis+cluster://' or "
+            "'rediss+cluster://'."
         )
         raise ValueError(msg)
     return config.redis_url
 
 
 # The long-lived redis client shared by health checks, closed on app shutdown.
-_health_redis: Redis | None = None
+_health_redis: Redis | RedisCluster | None = None
 
 
-def _get_health_redis() -> Redis | None:
+def _get_health_redis() -> Redis | RedisCluster | None:
     """Get the long-lived redis client used by health checks.
 
     Each health probe pings this one client so it reuses an established
@@ -602,7 +634,9 @@ async def close_health_redis() -> None:
     """Close the cached health-check redis client, if one was created."""
     global _health_redis
     if _health_redis is not None:
-        await _health_redis.aclose(close_connection_pool=True)
+        from reflex.utils.redis_cluster import close_client
+
+        await close_client(_health_redis)
         _health_redis = None
 
 

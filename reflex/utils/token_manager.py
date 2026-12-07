@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 LOST_AND_FOUND_SUBSCRIBE_TIMEOUT = 5
 
 if TYPE_CHECKING:
-    from redis.asyncio import Redis
+    from redis.asyncio import Redis, RedisCluster
 
 
 def _get_new_token() -> str:
@@ -217,7 +217,7 @@ class RedisTokenManager(LocalTokenManager):
 
     _token_socket_record_prefix: ClassVar[str] = "token_manager_socket_record_"
 
-    def __init__(self, redis: Redis):
+    def __init__(self, redis: Redis | RedisCluster):
         """Initialize the Redis token manager.
 
         Args:
@@ -261,6 +261,13 @@ class RedisTokenManager(LocalTokenManager):
         Yields:
             All client tokens known to the RedisTokenManager.
         """
+        from redis.asyncio import RedisCluster
+
+        if isinstance(self.redis, RedisCluster):
+            # A cluster client scans every primary, with a cursor for each.
+            async for key in self.redis.scan_iter(match=self._get_redis_key("*")):
+                yield key.decode().replace(self._token_socket_record_prefix, "")
+            return
         cursor = 0
         while scan_result := await self.redis.scan(
             cursor=cursor, match=self._get_redis_key("*")

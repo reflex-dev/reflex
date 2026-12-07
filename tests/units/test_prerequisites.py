@@ -16,6 +16,8 @@ from unittest import mock
 import pytest
 from click.testing import CliRunner
 from pytest_mock import MockerFixture
+from redis import Redis as RedisSync
+from redis.asyncio import Redis
 from reflex_base import constants
 from reflex_base.config import Config
 from reflex_base.environment import environment
@@ -3099,7 +3101,7 @@ def test_redis_clients_have_no_socket_timeout(
     monkeypatch.setenv("REFLEX_REDIS_MAX_CONNECTIONS", "3")
     capped = prerequisites.get_redis()
     for client in (unbounded, capped, prerequisites.get_redis_sync()):
-        assert client is not None
+        assert isinstance(client, (Redis, RedisSync))
         assert client.connection_pool.connection_kwargs["socket_timeout"] is None
 
 
@@ -3111,6 +3113,10 @@ async def test_redis_client_cancel_mid_send_always_ends_task():
     would run on and anything awaiting it (such as `StateManagerRedis.close`)
     hangs. Needs a real server, so it runs in the redis CI legs.
     """
+    from redis.asyncio import RedisCluster
+
+    from reflex.utils.redis_cluster import close_client
+
     redis = prerequisites.get_redis()
     if redis is None:
         pytest.skip("REFLEX_REDIS_URL is not set.")
@@ -3120,9 +3126,24 @@ async def test_redis_client_cancel_mid_send_always_ends_task():
             await connection.send_packed_command(connection.pack_command("PING"))
             await connection.read_response()
 
+    async def get_connection():
+        if not isinstance(redis, RedisCluster):
+            return await redis.connection_pool.get_connection()
+        await redis.initialize()
+        return redis.get_default_node().acquire_connection()
+
+    async def release(connection):
+        if not isinstance(redis, RedisCluster):
+            await redis.connection_pool.release(connection)
+            return
+        # A cluster node hands out a released connection without checking it
+        # for the rest of an interrupted reply.
+        await connection.disconnect()
+        redis.get_default_node().release(connection)
+
     try:
         for offset in range(40):
-            connection = await redis.connection_pool.get_connection()
+            connection = await get_connection()
             task = asyncio.create_task(ping_forever(connection))
             for _ in range(offset):
                 await asyncio.sleep(0)
@@ -3132,14 +3153,14 @@ async def test_redis_client_cancel_mid_send_always_ends_task():
             while not task.done():
                 task.cancel()
                 await asyncio.sleep(0.01)
-            await redis.connection_pool.release(connection)
+            await release(connection)
             assert done, f"cancellation lost at loop offset {offset}"
             assert task.cancelled(), (
                 f"task failed instead of being cancelled at loop offset {offset}: "
                 f"{task.exception()!r}"
             )
     finally:
-        await redis.aclose(close_connection_pool=True)
+        await close_client(redis)
 
 
 def test_get_redis_pool_unbounded_by_default(redis_url: str):
@@ -3148,7 +3169,7 @@ def test_get_redis_pool_unbounded_by_default(redis_url: str):
 
     redis = prerequisites.get_redis()
 
-    assert redis is not None
+    assert isinstance(redis, Redis)
     assert not isinstance(redis.connection_pool, BlockingConnectionPool)
 
 
@@ -3162,7 +3183,7 @@ def test_get_redis_max_connections(redis_url: str, monkeypatch: pytest.MonkeyPat
 
     redis = prerequisites.get_redis()
 
-    assert redis is not None
+    assert isinstance(redis, Redis)
     pool = redis.connection_pool
     assert isinstance(pool, BlockingConnectionPool)
     assert pool.max_connections == 3
@@ -3212,9 +3233,9 @@ def test_get_redis_sentinel(monkeypatch: pytest.MonkeyPatch):
     capped = prerequisites.get_redis()
     sync = prerequisites.get_redis_sync()
 
-    assert unbounded is not None
-    assert capped is not None
-    assert sync is not None
+    assert isinstance(unbounded, Redis)
+    assert isinstance(capped, Redis)
+    assert isinstance(sync, RedisSync)
     assert type(unbounded.connection_pool) is _SentinelConnectionPool
     assert type(capped.connection_pool) is _BlockingSentinelConnectionPool
     assert (capped.connection_pool.max_connections, capped.connection_pool.timeout) == (
@@ -3228,6 +3249,54 @@ def test_get_redis_sentinel(monkeypatch: pytest.MonkeyPatch):
         assert kwargs["retry_on_error"] == [RedisError]
 
 
+def test_get_redis_cluster(monkeypatch: pytest.MonkeyPatch):
+    """A cluster URL gives an asynchronous cluster client, built like the others."""
+    from redis.asyncio import RedisCluster
+
+    monkeypatch.setattr(
+        prerequisites, "parse_redis_url", lambda: "redis+cluster://:pw@n1:7000,n2"
+    )
+    monkeypatch.delenv("REFLEX_REDIS_MAX_CONNECTIONS", raising=False)
+
+    client = prerequisites.get_redis()
+
+    assert isinstance(client, RedisCluster)
+    assert sorted(client.nodes_manager.startup_nodes) == ["n1:7000", "n2:6379"]
+    kwargs = client.get_connection_kwargs()
+    assert kwargs["socket_timeout"] is None
+    assert kwargs["password"] == "pw"
+
+
+def test_get_redis_sync_cluster(monkeypatch: pytest.MonkeyPatch):
+    """A cluster URL gives a synchronous cluster client, which connects as it is created."""
+    from redis.cluster import RedisCluster as SyncRedisCluster
+
+    monkeypatch.setattr(
+        prerequisites, "parse_redis_url", lambda: "redis+cluster://:pw@n1:7000,n2"
+    )
+    created = mock.Mock(spec=SyncRedisCluster)
+    cluster_class = mock.Mock(return_value=created)
+    monkeypatch.setattr("reflex.utils.redis_cluster.SyncRedisCluster", cluster_class)
+
+    assert prerequisites.get_redis_sync() is created
+    kwargs = cluster_class.call_args.kwargs
+    assert [(n.host, n.port) for n in kwargs["startup_nodes"]] == [
+        ("n1", 7000),
+        ("n2", 6379),
+    ]
+    assert kwargs["password"] == "pw"
+    assert kwargs["socket_timeout"] is None
+
+
+def test_get_redis_cluster_rejects_max_connections(monkeypatch: pytest.MonkeyPatch):
+    """A cluster client cannot wait for a free connection, so a cap is refused."""
+    monkeypatch.setattr(prerequisites, "parse_redis_url", lambda: "redis+cluster://n1")
+    monkeypatch.setenv("REFLEX_REDIS_MAX_CONNECTIONS", "3")
+
+    with pytest.raises(EnvironmentVarValueError, match="REFLEX_REDIS_MAX_CONNECTIONS"):
+        prerequisites.get_redis()
+
+
 @pytest.mark.parametrize(
     "url",
     [
@@ -3236,10 +3305,12 @@ def test_get_redis_sentinel(monkeypatch: pytest.MonkeyPatch):
         "unix:///tmp/redis.sock",
         "redis+sentinel://s1/mymaster",
         "rediss+sentinel://s1/mymaster",
+        "redis+cluster://n1,n2",
+        "rediss+cluster://n1,n2",
     ],
 )
 def test_parse_redis_url_accepts(url: str, monkeypatch: pytest.MonkeyPatch):
-    """Single servers and masters monitored by Sentinel are accepted."""
+    """Single servers, masters monitored by Sentinel and clusters are accepted."""
     monkeypatch.setattr(prerequisites, "get_config", lambda: mock.Mock(redis_url=url))
 
     assert prerequisites.parse_redis_url() == url
@@ -3256,7 +3327,8 @@ def test_parse_redis_url_rejects_other_schemes(monkeypatch: pytest.MonkeyPatch):
 
     assert str(error.value) == (
         "REFLEX_REDIS_URL must start with 'redis://', 'rediss://', 'unix://', "
-        "'redis+sentinel://' or 'rediss+sentinel://'."
+        "'redis+sentinel://', 'rediss+sentinel://', 'redis+cluster://' or "
+        "'rediss+cluster://'."
     )
 
 
@@ -3266,7 +3338,7 @@ async def test_get_redis_max_connections_waits_for_release(
     """At the cap, a caller waits for a free connection rather than failing."""
     monkeypatch.setenv("REFLEX_REDIS_MAX_CONNECTIONS", "3")
     redis = prerequisites.get_redis()
-    assert redis is not None
+    assert isinstance(redis, Redis)
     pool = redis.connection_pool
     monkeypatch.setattr(pool, "ensure_connection", mock.AsyncMock())
 

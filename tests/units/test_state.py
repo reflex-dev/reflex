@@ -2793,7 +2793,9 @@ async def test_state_manager_modify_state(
     """
     async with state_manager.modify_state(substate_token) as state:
         if isinstance(state_manager, StateManagerRedis):
-            assert await state_manager.redis.get(f"{token}_lock")
+            assert await state_manager.redis.get(
+                state_manager._lock_key(substate_token)
+            )
         elif isinstance(state_manager, (StateManagerMemory, StateManagerDisk)):
             assert token in state_manager._states_locks
             assert state_manager._states_locks[token].locked()
@@ -2808,7 +2810,9 @@ async def test_state_manager_modify_state(
 
     # lock should be dropped after exiting the context
     if isinstance(state_manager, StateManagerRedis):
-        assert (await state_manager.redis.get(f"{token}_lock")) is None
+        assert (
+            await state_manager.redis.get(state_manager._lock_key(substate_token))
+        ) is None
     elif isinstance(state_manager, (StateManagerMemory, StateManagerDisk)):
         lock = state_manager._states_locks.get(token)
         assert lock is None or not lock.locked()
@@ -2859,7 +2863,9 @@ async def test_state_manager_contend(
     assert test_state.num1 == exp_num1
 
     if isinstance(state_manager, StateManagerRedis):
-        assert (await state_manager.redis.get(f"{token}_lock")) is None
+        assert (
+            await state_manager.redis.get(state_manager._lock_key(substate_token))
+        ) is None
     elif isinstance(state_manager, (StateManagerMemory, StateManagerDisk)):
         lock = state_manager._states_locks.get(token)
         assert lock is None or not lock.locked()

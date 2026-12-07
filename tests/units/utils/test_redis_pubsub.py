@@ -1,4 +1,4 @@
-"""Tests for the pub/sub subscriptions that follow a Sentinel-monitored master."""
+"""Tests for the pub/sub subscriptions that follow a Sentinel-monitored master or a cluster."""
 
 import asyncio
 import contextlib
@@ -7,11 +7,13 @@ from typing import Any
 from unittest import mock
 
 import pytest
+from redis.asyncio import RedisCluster
 from redis.asyncio.sentinel import MasterNotFoundError, Sentinel
 from redis.exceptions import AuthenticationError
 from redis.exceptions import ConnectionError as RedisConnectionError
 
-from reflex.utils import redis_pubsub
+from reflex.utils import redis_cluster, redis_pubsub
+from reflex.utils.redis_cluster import ClusterTopology
 from reflex.utils.redis_pubsub import NOTIFY_KEYSPACE_EVENTS, TopologyPubSub
 from tests.units.mock_redis import mock_redis
 
@@ -342,3 +344,235 @@ async def test_close_stops_the_node_subscription(monkeypatch: pytest.MonkeyPatch
     assert len(node_tasks) == 1
     assert node_tasks[0].cancelled()
     assert topology.node(("node", 1)).closed == 1
+
+
+class FakeCluster:
+    """A cluster client whose primaries and replicas a test moves between fake nodes."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch):
+        """Create the cluster with primaries node:1 to node:3 and replicas node:4 to node:6.
+
+        Args:
+            monkeypatch: Pytest monkeypatch fixture.
+        """
+        self.redis = RedisCluster(host="node", port=1)
+        self.nodes: dict[tuple[str, int], FakeNode] = {}
+        self.primaries: list[tuple[str, int]] | BaseException = [
+            ("node", port) for port in (1, 2, 3)
+        ]
+        self.replicas = [("node", port) for port in (4, 5, 6)]
+        monkeypatch.setattr(redis_cluster, "discover_topology", self.discover_topology)
+        monkeypatch.setattr(redis_cluster, "node_client", self.node_client)
+        monkeypatch.setattr(redis_pubsub, "TOPOLOGY_CHECK_INTERVAL", 0.01)
+        monkeypatch.setattr(redis_pubsub, "RESUBSCRIBE_DELAY_MAX", 0.01)
+
+    async def discover_topology(
+        self, _cluster: RedisCluster, prefer: Any = ()
+    ) -> ClusterTopology:
+        """Describe the cluster, as one of its nodes would.
+
+        Args:
+            _cluster: The cluster client.
+            prefer: The nodes to ask first.
+
+        Returns:
+            The topology.
+
+        Raises:
+            BaseException: The error set as the primaries.
+        """
+        if isinstance(self.primaries, BaseException):
+            raise self.primaries
+        return ClusterTopology(
+            primaries=frozenset(self.primaries),
+            nodes=frozenset([*self.primaries, *self.replicas]),
+        )
+
+    def node(self, address: tuple[str, int]) -> FakeNode:
+        """Get the node at an address, creating it on first use.
+
+        Args:
+            address: The node's host and port.
+
+        Returns:
+            The node.
+        """
+        return self.nodes.setdefault(address, FakeNode(address))
+
+    def node_client(self, _cluster: RedisCluster, host: str, port: int) -> FakeNode:
+        """Stand in for the client of one node.
+
+        Args:
+            _cluster: The cluster client.
+            host: The node's host.
+            port: The node's port.
+
+        Returns:
+            The fake node.
+        """
+        return self.node((host, port))
+
+
+KEYSPACE = "__keyspace@0__:*"
+
+
+async def test_cluster_keyspace_subscribes_on_every_primary(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Keyspace notifications are received from every primary, each configured for them."""
+    cluster = FakeCluster(monkeypatch)
+    async with redis_pubsub.pubsub(
+        cluster.redis, keyspace_events=NOTIFY_KEYSPACE_EVENTS
+    ) as pubsub:
+        await pubsub.psubscribe(KEYSPACE)
+        messages = pubsub.listen()
+
+        assert await _next(messages) == _change("psubscribe")
+        assert sorted(cluster.nodes) == [("node", 1), ("node", 2), ("node", 3)]
+        cluster.node(("node", 2)).publish(b"__keyspace@0__:key", b"set")
+        assert (await _next(messages))["data"] == b"set"
+        for node in cluster.nodes.values():
+            assert node.patterns == [KEYSPACE]
+            node.config_set.assert_awaited_once_with(
+                "notify-keyspace-events", NOTIFY_KEYSPACE_EVENTS
+            )
+
+
+async def test_cluster_keyspace_waits_for_every_primary(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The subscription takes effect only once every primary confirmed it."""
+    cluster = FakeCluster(monkeypatch)
+    late = cluster.node(("node", 3))
+    late.confirm_up_to = 0
+    async with redis_pubsub.pubsub(cluster.redis) as pubsub:
+        await pubsub.psubscribe(KEYSPACE)
+        messages = pubsub.listen()
+        pending = asyncio.ensure_future(anext(messages))
+        await asyncio.sleep(0.05)
+        assert not pending.done()
+
+        late.queue.put_nowait(late.held.pop())
+        assert await asyncio.wait_for(pending, timeout=1) == _change("psubscribe")
+
+
+async def test_cluster_keyspace_follows_a_failover(monkeypatch: pytest.MonkeyPatch):
+    """A promoted replica replaces its primary, with a lapse in between."""
+    cluster = FakeCluster(monkeypatch)
+    async with redis_pubsub.pubsub(
+        cluster.redis, keyspace_events=NOTIFY_KEYSPACE_EVENTS
+    ) as pubsub:
+        await pubsub.psubscribe(KEYSPACE)
+        messages = pubsub.listen()
+        assert await _next(messages) == _change("psubscribe")
+
+        cluster.primaries = [("node", 4), ("node", 2), ("node", 3)]
+        cluster.replicas = [("node", 1), ("node", 5), ("node", 6)]
+        assert await _next(messages) == _change("punsubscribe")
+        assert await _next(messages) == _change("psubscribe")
+        promoted = cluster.node(("node", 4))
+        promoted.publish(b"__keyspace@0__:key", b"del")
+        assert (await _next(messages))["data"] == b"del"
+
+        assert cluster.node(("node", 1)).closed == 1
+        promoted.config_set.assert_awaited_once_with(
+            "notify-keyspace-events", NOTIFY_KEYSPACE_EVENTS
+        )
+        assert [cluster.node(("node", port)).subscriptions for port in (2, 3)] == [
+            1,
+            1,
+        ]
+
+
+async def test_cluster_keyspace_lapses_for_a_new_primary(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A primary that joins may take over keys, so the subscription lapses until it is subscribed."""
+    cluster = FakeCluster(monkeypatch)
+    async with redis_pubsub.pubsub(cluster.redis) as pubsub:
+        await pubsub.psubscribe(KEYSPACE)
+        messages = pubsub.listen()
+        assert await _next(messages) == _change("psubscribe")
+
+        assert isinstance(cluster.primaries, list)
+        cluster.primaries = [*cluster.primaries, ("node", 7)]
+        assert await _next(messages) == _change("punsubscribe")
+        assert await _next(messages) == _change("psubscribe")
+
+        assert cluster.node(("node", 7)).subscriptions == 1
+        assert [cluster.node(("node", port)).subscriptions for port in (1, 2, 3)] == [
+            1,
+            1,
+            1,
+        ]
+
+
+async def test_cluster_keyspace_resubscribes_after_node_failure(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A primary's failed subscription lapses and is made again on it."""
+    cluster = FakeCluster(monkeypatch)
+    async with redis_pubsub.pubsub(cluster.redis) as pubsub:
+        await pubsub.psubscribe(KEYSPACE)
+        messages = pubsub.listen()
+        assert await _next(messages) == _change("psubscribe")
+
+        node = cluster.node(("node", 2))
+        node.fail(RedisConnectionError("Connection closed by server."))
+        assert await _next(messages) == _change("punsubscribe")
+        assert await _next(messages) == _change("psubscribe")
+
+        assert node.subscriptions == 2
+        assert cluster.node(("node", 1)).subscriptions == 1
+
+
+async def test_cluster_channels_subscribe_on_one_node(monkeypatch: pytest.MonkeyPatch):
+    """Other channels are subscribed on one node, which stays until it leaves the cluster."""
+    cluster = FakeCluster(monkeypatch)
+    async with redis_pubsub.pubsub(cluster.redis) as pubsub:
+        await pubsub.psubscribe("channel*")
+        messages = pubsub.listen()
+        assert await _next(messages) == _change("psubscribe")
+        ((address, node),) = cluster.nodes.items()
+        node.publish(b"channel1", b"one")
+        assert (await _next(messages))["data"] == b"one"
+
+        cluster.replicas = [*cluster.replicas, ("node", 8)]
+        await asyncio.sleep(0.05)
+        assert len(cluster.nodes) == 1
+
+        assert isinstance(cluster.primaries, list)
+        cluster.primaries = [a for a in cluster.primaries if a != address]
+        cluster.replicas = [a for a in cluster.replicas if a != address]
+        assert await _next(messages) == _change("punsubscribe")
+        assert await _next(messages) == _change("psubscribe")
+        assert node.closed == 1
+        assert len(cluster.nodes) == 2
+        assert node.subscriptions == 1
+
+
+async def test_cluster_rejects_mixed_patterns(monkeypatch: pytest.MonkeyPatch):
+    """Keyspace notifications come from every primary, other channels from one node."""
+    cluster = FakeCluster(monkeypatch)
+    async with redis_pubsub.pubsub(cluster.redis) as pubsub:
+        await pubsub.psubscribe(KEYSPACE, "channel*")
+        messages = pubsub.listen()
+
+        with pytest.raises(ValueError, match="cannot mix keyspace notifications"):
+            await _next(messages)
+
+
+async def test_cluster_waits_for_a_topology(monkeypatch: pytest.MonkeyPatch):
+    """Without a node describing the cluster, the subscription waits instead of raising."""
+    cluster = FakeCluster(monkeypatch)
+    cluster.primaries = RedisConnectionError("No cluster node described the cluster")
+    async with redis_pubsub.pubsub(cluster.redis) as pubsub:
+        await pubsub.psubscribe(KEYSPACE)
+        messages = pubsub.listen()
+        pending = asyncio.ensure_future(anext(messages))
+        await asyncio.sleep(0.05)
+        assert not pending.done()
+        assert not cluster.nodes
+
+        cluster.primaries = [("node", 1)]
+        assert await asyncio.wait_for(pending, timeout=1) == _change("psubscribe")

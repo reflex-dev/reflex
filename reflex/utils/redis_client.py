@@ -69,14 +69,18 @@ class SentinelUrl:
     connection_kwargs: dict[str, Any]
 
 
-def _parse_host(address: str) -> tuple[str, int]:
+def _parse_host(
+    address: str, default_port: int = DEFAULT_SENTINEL_PORT, role: str = "Sentinel"
+) -> tuple[str, int]:
     """Parse a host with an optional port, an IPv6 address in brackets.
 
     Args:
         address: The host and port, e.g. ``sentinel-1:26379`` or ``[::1]``.
+        default_port: The port if none is given.
+        role: What the host is, for the error messages.
 
     Returns:
-        The host and the port, the Sentinel default if none is given.
+        The host and the port.
 
     Raises:
         ValueError: If the host is empty or the port is not a valid number.
@@ -85,12 +89,30 @@ def _parse_host(address: str) -> tuple[str, int]:
         split = urlsplit(f"//{address}")
         host, port = split.hostname, split.port
     except ValueError as err:
-        msg = f"REFLEX_REDIS_URL has an invalid Sentinel address {address!r}."
+        msg = f"REFLEX_REDIS_URL has an invalid {role} address {address!r}."
         raise ValueError(msg) from err
     if not host:
-        msg = f"REFLEX_REDIS_URL has a Sentinel address without a host: {address!r}."
+        msg = f"REFLEX_REDIS_URL has a {role} address without a host: {address!r}."
         raise ValueError(msg)
-    return unquote(host), port or DEFAULT_SENTINEL_PORT
+    return unquote(host), port or default_port
+
+
+def _split_host_list(rest: str) -> tuple[str, str, str]:
+    """Split a URL after its scheme into the credentials, the host list and the rest.
+
+    The host list is not a valid URL authority (urlsplit rejects an IPv6
+    address in it), so it is split off by hand.
+
+    Args:
+        rest: The URL without its scheme and ``://``.
+
+    Returns:
+        The credentials, the comma-separated hosts, and the path with the query.
+    """
+    end = min((i for i in map(rest.find, "/?#") if i != -1), default=len(rest))
+    netloc, remainder = rest[:end], rest[end:]
+    userinfo, _, hosts = netloc.rpartition("@")
+    return userinfo, hosts, remainder
 
 
 def _parse_number(
@@ -147,11 +169,7 @@ def parse_sentinel_url(url: str) -> SentinelUrl:
         msg = f"REFLEX_REDIS_URL must start with {' or '.join(f'{s}://' for s in SENTINEL_SCHEMES)}."
         raise ValueError(msg)
     tls = scheme == "rediss+sentinel"
-    # The host list is not a valid URL authority (urlsplit rejects an IPv6
-    # address in it), so it is split off by hand.
-    end = min((i for i in map(rest.find, "/?#") if i != -1), default=len(rest))
-    netloc, remainder = rest[:end], rest[end:]
-    userinfo, _, hosts = netloc.rpartition("@")
+    userinfo, hosts, remainder = _split_host_list(rest)
     if not hosts:
         msg = f"REFLEX_REDIS_URL must name at least one Sentinel, e.g. {_SENTINEL_URL_EXAMPLE}."
         raise ValueError(msg)

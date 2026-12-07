@@ -11,7 +11,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import timedelta
 from typing import Any, cast
 
-from redis.asyncio import Redis
+from redis.asyncio import Redis, RedisCluster
 from reflex_base.config import get_config
 from reflex_base.environment import environment, oplock_hold_time
 from reflex_base.state.token import TOKEN_TYPE, BaseStateToken, StateToken
@@ -32,7 +32,7 @@ from reflex.istate.manager import (
     _save_after_failure,
 )
 from reflex.state import BaseState
-from reflex.utils import redis_pubsub
+from reflex.utils import redis_cluster, redis_pubsub
 from reflex.utils.redis_pubsub import NOTIFY_KEYSPACE_EVENTS, RedisPubSubMessage
 from reflex.utils.redis_pubsub import (
     enable_keyspace_notifications as enable_keyspace_notifications,
@@ -197,10 +197,15 @@ class _CachedStateLock:
 
 @dataclasses.dataclass
 class StateManagerRedis(StateManager):
-    """A state manager that stores states in redis."""
+    """A state manager that stores states in redis.
+
+    With a cluster, every key of a token starts with the token in a hash tag
+    (``{token}_<state>``, ``{token}_lock``) instead of the bare token, so that
+    the commands and scripts that touch several of them run on one slot.
+    """
 
     # The redis client to use.
-    redis: Redis
+    redis: Redis | RedisCluster
 
     # The token expiration time (s).
     token_expiration: int = dataclasses.field(default_factory=_default_token_expiration)
@@ -293,6 +298,9 @@ class StateManagerRedis(StateManager):
         init=False,
     )
 
+    # Whether the keys of a token carry it as a hash tag, for a cluster.
+    _hash_tagged: bool = dataclasses.field(default=False, init=False)
+
     def __post_init__(self):
         """Validate the lock warning threshold.
 
@@ -305,6 +313,7 @@ class StateManagerRedis(StateManager):
         if self._oplock_enabled and self.oplock_hold_time_ms >= lock_expiration:
             msg = f"The opportunistic lock hold time({self.oplock_hold_time_ms}) must be less than the lock expiration time({lock_expiration})."
             raise InvalidLockWarningThresholdError(msg)
+        self._hash_tagged = isinstance(self.redis, RedisCluster)
 
     @override
     def _reset_instance_id(self) -> None:
@@ -314,6 +323,62 @@ class StateManagerRedis(StateManager):
         would otherwise register as one contender for every lock.
         """
         self._instance_id = str(uuid.uuid4())
+
+    def _key_prefix(self, token: StateToken[Any]) -> str:
+        """Get the start of every key of a token.
+
+        Args:
+            token: The token.
+
+        Returns:
+            The token's lock key, in a hash tag for a cluster.
+        """
+        if self._hash_tagged:
+            return redis_cluster.hash_tag(token.lock_key)
+        return token.lock_key
+
+    def _state_key(self, token: BaseStateToken, state_cls: type[BaseState]) -> str:
+        """Get the key a state of a token's tree is stored under.
+
+        Args:
+            token: The token.
+            state_cls: The class of the state.
+
+        Returns:
+            The key.
+        """
+        if self._hash_tagged:
+            return f"{self._key_prefix(token)}_{state_cls.get_full_name()}"
+        return token._state_key(state_cls)
+
+    def _token_key(self, token: StateToken[Any]) -> str:
+        """Get the key the state of a token other than a BaseStateToken is stored under.
+
+        Args:
+            token: The token.
+
+        Returns:
+            The key.
+        """
+        if self._hash_tagged:
+            # The token's string escapes the slashes in its ident, so the
+            # first one starts the class name.
+            return f"{self._key_prefix(token)}/{str(token).partition('/')[2]}"
+        return str(token)
+
+    def _lock_ident(self, lock_key: bytes) -> str:
+        """Get the token whose lock a redis key is.
+
+        Args:
+            lock_key: The redis key of the lock.
+
+        Returns:
+            The token's lock key.
+        """
+        prefix = lock_key.decode().rsplit("_lock", 1)[0]
+        if self._hash_tagged:
+            return redis_cluster.ident_from_hash_tag(prefix)
+        return prefix
 
     def _get_required_state_classes(
         self,
@@ -405,7 +470,7 @@ class StateManagerRedis(StateManager):
         """
         if (
             self._dev_written_keys is not None
-            and token._state_key(type(state)) not in self._dev_written_keys
+            and self._state_key(token, type(state)) not in self._dev_written_keys
         ):
             _drop_cached_var_values(state)
 
@@ -441,7 +506,9 @@ class StateManagerRedis(StateManager):
         token = self._coerce_token(token)
         if not isinstance(token, BaseStateToken):
             # Non-BaseState token: simple single-key fetch.
-            redis_data = cast("bytes | None", await self.redis.get(str(token)))
+            redis_data = cast(
+                "bytes | None", await self.redis.get(self._token_key(token))
+            )
             if redis_data is not None:
                 return token.deserialize(data=redis_data)
             return token.cls()
@@ -466,7 +533,8 @@ class StateManagerRedis(StateManager):
             cast(
                 "list[bytes | None]",
                 await self.redis.mget([
-                    token._state_key(state_cls) for state_cls in required_state_classes
+                    self._state_key(token, state_cls)
+                    for state_cls in required_state_classes
                 ]),
             )
             if required_state_classes
@@ -553,7 +621,7 @@ class StateManagerRedis(StateManager):
         else:
             # Non-BaseState token: simple single-key write.
             pickle_state = token.serialize(state)
-            writes = [(str(token), pickle_state)] if pickle_state else []
+            writes = [(self._token_key(token), pickle_state)] if pickle_state else []
 
         if lock_id is None:
             if writes:
@@ -630,7 +698,7 @@ class StateManagerRedis(StateManager):
             # Persist only the given state (parents or substates are excluded by
             # BaseState.__getstate__).
             if state._was_touched and (pickle_state := state._serialize()):
-                writes.append((token._state_key(type(state)), pickle_state))
+                writes.append((self._state_key(token, type(state)), pickle_state))
             stack.extend(state.substates.values())
         return writes
 
@@ -936,8 +1004,7 @@ class StateManagerRedis(StateManager):
         if (handoff := self._cached_state_handoffs.get(lock_key)) is not None:
             handoff.set()
 
-    @staticmethod
-    def _lock_key(token: StateToken[Any]) -> bytes:
+    def _lock_key(self, token: StateToken[Any]) -> bytes:
         """Get the redis key for a token's lock.
 
         Args:
@@ -946,7 +1013,7 @@ class StateManagerRedis(StateManager):
         Returns:
             The redis lock key for the token.
         """
-        return f"{token.lock_key}_lock".encode()
+        return f"{self._key_prefix(token)}_lock".encode()
 
     async def _extend_lock(self, lock_key: bytes, lock_id: bytes, px: int) -> bool:
         """Set the lock's expiration, if it is still held by the given ID.
@@ -1002,7 +1069,8 @@ class StateManagerRedis(StateManager):
             message: The redis message.
         """
         # Opportunistic lock contention notification.
-        token = message["channel"].rsplit(b":", 1)[1][: -len(b"_lock_waiters")].decode()
+        waiters_key = message["channel"].split(b":", 1)[1]
+        token = self._lock_ident(waiters_key[: -len(b"_waiters")])
         if (
             message["data"] == b"sadd"
             and (state_lock := self._cached_states_locks.get(token)) is not None
@@ -1245,7 +1313,7 @@ class StateManagerRedis(StateManager):
             lock_key: The redis key for the lock.
             lock_id: The ID of the lock.
         """
-        token = lock_key.decode().rsplit("_lock", 1)[0]
+        token = self._lock_ident(lock_key)
         if (
             # If there's not a line, try to get the lock immediately.
             not self._n_lock_waiters(lock_key)
@@ -1403,7 +1471,7 @@ class StateManagerRedis(StateManager):
             # Leases cancelled before they started flush in their own tasks.
             await asyncio.gather(*self._lease_cleanups, return_exceptions=True)
         finally:
-            await self.redis.aclose(close_connection_pool=True)
+            await redis_cluster.close_client(self.redis)
 
 
 @dataclasses.dataclass(eq=False)

@@ -1331,7 +1331,7 @@ async def test_set_state_saves_tree_in_one_round_trip(
 
     # One command for a tree of three states, all of them touched by the load.
     assert len(evals) == 1
-    assert str(token) in evals[0]
+    assert state_manager_redis._state_key(token, root_state) in evals[0]
     saved = await state_manager_redis.get_state(token)
     assert isinstance(saved, root_state)
     assert saved.count == 1
@@ -2457,7 +2457,10 @@ async def _stored_tree_states(
     return {
         state_cls
         for state_cls in (TreeRoot, TreeFirst, TreeSecond)
-        if await state_manager_redis.redis.get(token._state_key(state_cls)) is not None
+        if await state_manager_redis.redis.get(
+            state_manager_redis._state_key(token, state_cls)
+        )
+        is not None
     }
 
 
@@ -2550,7 +2553,7 @@ async def test_set_state_writes_the_touched_states_in_one_fenced_save(
     await state_manager_redis.set_state(token, state, lock_id=lock_id)
 
     assert not calls
-    assert saved_keys == [(lock_key, token._state_key(TreeFirst))]
+    assert saved_keys == [(lock_key, state_manager_redis._state_key(token, TreeFirst))]
     assert await _stored_tree_states(state_manager_redis, token) == {TreeFirst}
     await redis.delete(lock_key)
 
