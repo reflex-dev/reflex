@@ -43,7 +43,7 @@ mark their account as paid, and send them a receipt with Resend.
 If the customer doesn't exist, don't retry.
 ```
 
-The agent writes the workflow, its steps, and an entry point for the event. After it writes an entry point, a card titled **Start this workflow from a trigger** appears under its reply. Use it to attach one of the project's triggers, or create a new one in place. If you create a trigger there, the card shows its signing secret. See [Secrets](#secrets).
+The agent writes the workflow, its steps, and an entry point for the event. After it writes an entry point, a card titled **Start this workflow from a trigger** appears under its reply. Use it to attach one of the project's triggers, or create a new one in place. If you create a trigger there and Reflex Build makes its signing secret, the card shows it. For senders that issue their own secret, such as Stripe and Slack, paste the sender's secret into the trigger instead. See [Secrets](#secrets).
 
 ### Use the Create workflow button
 
@@ -194,10 +194,10 @@ A workflow's **Runs** tab has one row per event a trigger delivered to it. Open 
 - The app's answer, the sender's event ID, and the run key.
 - The payload and headers, if you are allowed to see them.
 
-In the builder, the runs panel under the canvas shows each run's state, its current step, when it next wakes, and what it is waiting for. Open a run to see **Step timing**: when each step ran, and for how long. Step timing needs an attempt history table in the app. To add one, ask the agent:
+In the builder, the runs panel under the canvas shows each run's state, its current step, when it next wakes, and what it is waiting for. Open a run to see **Step timing**: when each step ran, and for how long. Step timing needs an attempt history table in the app. It records each step attempt whose result was saved; an attempt whose result was discarded, for example because its worker stopped first, leaves no row. To add one, ask the agent:
 
 ```text
-Add an attempt history table to the app so every workflow step is recorded.
+Add an attempt history table to the app so each saved workflow step attempt is recorded.
 ```
 
 ### A trigger's events
@@ -320,7 +320,7 @@ The link's **Which events start it** filter turned the event away. Check the eve
 
 - **Waiting for the preview to start…** The sandbox is starting. Wait a moment.
 - **No row in the workflow's table holds its run key** The run started, but the app stores its run key in another form, so the canvas can't find it. See [Events show Duplicate](#events-show-duplicate).
-- **The app keeps no step history, so only the steps this run was seen on are marked** Ask the agent: "Add an attempt history table to the app so every workflow step is recorded." See [Keep an attempt history](/docs/workflows/inspecting-runs/#keep-an-attempt-history).
+- **The app keeps no step history, so only the steps this run was seen on are marked** Ask the agent: "Add an attempt history table to the app so each saved workflow step attempt is recorded." See [Keep an attempt history](/docs/workflows/inspecting-runs/#keep-an-attempt-history).
 - **The workflow changed while it ran** You or the agent edited the workflow during the run. Open **Runs** to see it, or start a new test run.
 - **Link a trigger to test this workflow: a test event reaches an entry point through a trigger.** Attach a trigger to the workflow first.
 - **A schedule is tried with Run now on the trigger.** Open the schedule trigger and click **Run now**.
