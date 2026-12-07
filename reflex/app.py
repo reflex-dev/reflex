@@ -51,7 +51,7 @@ from reflex_base.event import (
     event_sequence,
     noop,
 )
-from reflex_base.event.context import EventContext
+from reflex_base.event.context import EventContext, _authorize_server_access
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
 from reflex_base.event.processor.browser_calls import (
     RID_KEY,
@@ -109,6 +109,7 @@ from reflex.route import (
 )
 from reflex.session_middleware import (
     SessionMiddleware,
+    _clip,
     session_authorization_error,
     session_endpoint,
     trusted_session_origins,
@@ -626,21 +627,6 @@ def _host_authority(host: str, default_port: int) -> tuple[str | None, int] | No
     except ValueError:
         return None
     return parts.hostname, port or default_port
-
-
-_MAX_LOGGED_HEADER = 200
-
-
-def _clip(value: str | None) -> str:
-    """Quote a request header value for a log line, cut to a bounded length.
-
-    Args:
-        value: The header value, if any.
-
-    Returns:
-        The quoted, possibly shortened value.
-    """
-    return repr(value if value is None else value[:_MAX_LOGGED_HEADER])
 
 
 def _trusted_forwarded_value(
@@ -1249,12 +1235,16 @@ class App(MiddlewareMixin, LifespanMixin):
         """Set Reflex contexts needed for state and event processing.
 
         Pushes RegistrationContext and EventContext into the current
-        contextvars scope, but only if they are not already set.
+        contextvars scope, but only if they are not already set. The
+        EventContext pushed here has no session: pass one to reach the state
+        of a client.
 
         Can be used as a context manager::
 
             with app.set_contexts():
-                async with app.modify_state(token) as state:
+                async with app.modify_state(
+                    token, session_token=SessionToken.SYSTEM
+                ) as state:
                     ...
 
         Returns:
@@ -1339,8 +1329,6 @@ class App(MiddlewareMixin, LifespanMixin):
             # must fail hard rather than pretend to serve a frontend.
             build.build()
 
-        config = get_config()
-
         for plugin in self._lifecycle_plugins():
             plugin.post_compile(app=self)
 
@@ -1394,9 +1382,7 @@ class App(MiddlewareMixin, LifespanMixin):
                 lifespan_apps.append(asgi_app)
 
         cors_options = App._cors_options()
-        asgi_app = SessionMiddleware(
-            asgi_app, manager=self._session_token_manager, api_url=config.api_url
-        )
+        asgi_app = SessionMiddleware(asgi_app, manager=self._session_token_manager)
         top_asgi_app = _RootMiddleware(
             # Covers the routes a callable transformer adds and the 500 responses
             # that the outermost Starlette app's error handler sends.
@@ -1457,7 +1443,6 @@ class App(MiddlewareMixin, LifespanMixin):
         return await session_endpoint(
             request,
             manager=self._session_token_manager,
-            api_url=config.api_url,
             allowed_origins=trusted_session_origins(config),
         )
 
@@ -2424,7 +2409,10 @@ class App(MiddlewareMixin, LifespanMixin):
                 is not supported.
             background: Whether the modification is happening in a background task.
             previous_dirty_vars: Vars that are considered dirty from a previous operation.
-            session_token: The session authorizing access, or omitted to inherit the current context.
+            session_token: The session authorizing access. Omitted, the session
+                of the current request or event applies. Code outside any request
+                or event, such as a plain thread or an executor, has no session,
+                except the lifespan tasks, which run as ``SessionToken.SYSTEM``.
 
         Yields:
             The state to modify.
@@ -2453,6 +2441,12 @@ class App(MiddlewareMixin, LifespanMixin):
                     token=token.ident, session_token=session_token
                 )
             except LookupError:
+                # Without an event processor there is no context to fork, so
+                # check the session here, as a fork would.
+                _authorize_server_access(
+                    None if session_token is dataclasses.MISSING else session_token,
+                    token.ident,
+                )
                 modify_state = self.state_manager.modify_state_with_links
             else:
                 reset_token = EventContext.set(forked_context)

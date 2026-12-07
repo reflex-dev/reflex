@@ -24,6 +24,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# The scope key where SessionMiddleware tells the session endpoint whether the
+# page that sent the request is served over plain HTTP.
+_HTTP_PAGE_SCOPE_KEY = "reflex.session_http_page"
+
 
 def _origin(url: str) -> str:
     """Extract a normalized HTTP origin from a configured URL.
@@ -65,19 +69,34 @@ def trusted_session_origins(config: Config) -> tuple[str, ...]:
     return tuple(dict.fromkeys(origin for url in urls if (origin := _origin(url))))
 
 
-def _secure_cookie(api_url: str) -> bool:
-    """Choose cookie security from the public API URL, including behind proxies.
+_MAX_LOGGED_HEADER = 200
+
+
+def _clip(value: str | None) -> str:
+    """Quote a request header value for a log line, cut to a bounded length.
 
     Args:
-        api_url: The configured externally reachable backend URL.
+        value: The header value, if any.
 
     Returns:
-        False only for development HTTP on a non-loopback host.
+        The quoted, possibly shortened value.
     """
-    url = urlsplit(api_url)
-    if url.scheme != "http" or environment.REFLEX_ENV_MODE.get() != constants.Env.DEV:
-        return True
-    hostname = url.hostname or ""
+    return repr(value if value is None else value[:_MAX_LOGGED_HEADER])
+
+
+def _is_loopback(origin: str) -> bool:
+    """Whether a page origin is on a host that browsers treat as local.
+
+    Args:
+        origin: The page's Origin header.
+
+    Returns:
+        Whether the host is localhost, a subdomain of it, or a loopback address.
+    """
+    try:
+        hostname = urlsplit(origin).hostname or ""
+    except ValueError:
+        return False
     if hostname == "localhost" or hostname.endswith(".localhost"):
         return True
     try:
@@ -121,26 +140,64 @@ def _session_cookie(
 
 
 class SessionMiddleware:
-    """Validate sessions, hide their credentials, and scope request state access."""
+    """Validate sessions, hide their credentials, and scope request state access.
 
-    def __init__(self, app: ASGIApp, manager: SessionTokenManager, api_url: str):
+    Browsers drop a Secure cookie over plain HTTP, and Safari even on localhost,
+    so a page served over plain HTTP also gets a plain cookie. Only such a page
+    may authenticate with it, and only without a __Host- cookie, so a cookie
+    tossed over plain HTTP cannot fixate the session of an HTTPS page.
+    """
+
+    def __init__(self, app: ASGIApp, manager: SessionTokenManager):
         """Wrap an ASGI app with browser session handling.
 
         Args:
             app: The next ASGI application.
             manager: The app's session manager.
-            api_url: The configured externally reachable backend URL.
         """
         self.app = app
         self.manager = manager
-        self.secure = _secure_cookie(api_url)
-        self.cookie_name = _cookie_name(manager, self.secure)
-        self._cookie_names = {manager.cookie_name, f"__Host-{manager.cookie_name}"}
-        if not self.secure:
-            logger.warning(
-                "Session cookies use insecure SameSite=Lax on this development HTTP "
-                "API URL. Use HTTPS for secure, cross-site session cookies."
-            )
+        # Each session cookie name, mapped to whether it is the Secure one.
+        self._cookie_names = {
+            _cookie_name(manager, secure=True): True,
+            _cookie_name(manager, secure=False): False,
+        }
+        self._warned = False
+
+    def _split_session_headers(
+        self, scope: Scope
+    ) -> tuple[list[tuple[bytes, bytes]], str, dict[bool, list[str]]]:
+        """Take the session cookies out of a request's headers in one pass.
+
+        Args:
+            scope: The incoming ASGI scope.
+
+        Returns:
+            The headers without the session cookies, the Origin header (an empty
+            string when absent), and the session cookie values, keyed by whether
+            each is the Secure __Host- cookie.
+        """
+        origin = ""
+        found: dict[bool, list[str]] = {True: [], False: []}
+        headers = []
+        for name, value in scope.get("headers", []):
+            lowered = name.lower()
+            if lowered == b"origin":
+                origin = value.decode("latin-1")
+            if lowered != b"cookie":
+                headers.append((name, value))
+                continue
+            remaining = []
+            for part in value.decode("latin-1").split(";"):
+                cookie_name, _, cookie_value = part.strip().partition("=")
+                secure = self._cookie_names.get(cookie_name)
+                if secure is None:
+                    remaining.append(part)
+                else:
+                    found[secure].append(cookie_value)
+            if remaining:
+                headers.append((name, ";".join(remaining).strip().encode("latin-1")))
+        return headers, origin, found
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Validate credentials before invoking HTTP or WebSocket handlers.
@@ -157,24 +214,23 @@ class SessionMiddleware:
             await self.app(scope, receive, send)
             return
 
-        credentials = []
-        headers = []
-        for name, value in scope.get("headers", []):
-            if name.lower() != b"cookie":
-                headers.append((name, value))
-                continue
-            remaining = []
-            for part in value.decode("latin-1").split(";"):
-                cookie_name, _, cookie_value = part.strip().partition("=")
-                if cookie_name in self._cookie_names:
-                    if cookie_name == self.cookie_name:
-                        credentials.append(cookie_value)
-                else:
-                    remaining.append(part)
-            if remaining:
-                headers.append((name, ";".join(remaining).strip().encode("latin-1")))
-
+        headers, origin, found = self._split_session_headers(scope)
+        http_page = origin.startswith("http://")
+        credentials = found[True]
+        if not credentials and http_page:
+            credentials = found[False]
+            # Only the plain cookie came back, so the browser dropped the Secure
+            # one, which Safari does even on a local host.
+            if credentials and not self._warned and not _is_loopback(origin):
+                self._warned = True
+                logger.warning(
+                    f"Session cookies for the page at {_clip(origin)} are not "
+                    "Secure, because the page is served over plain HTTP, where "
+                    "browsers drop Secure cookies. Serve the app over HTTPS. This "
+                    "warning is logged once per worker."
+                )
         scope["headers"] = headers
+        scope[_HTTP_PAGE_SCOPE_KEY] = http_page
         session = self.manager.decode(credentials[0]) if len(credentials) == 1 else None
         scope["reflex.session"] = session
         response_started = False
@@ -271,7 +327,6 @@ async def session_endpoint(
     request: Request,
     *,
     manager: SessionTokenManager,
-    api_url: str,
     allowed_origins: tuple[str, ...] = (),
 ) -> JSONResponse:
     """Create or renew a browser session and return a bound client token.
@@ -284,7 +339,6 @@ async def session_endpoint(
     Args:
         request: The incoming POST request, after SessionMiddleware.
         manager: The app's session manager.
-        api_url: The configured externally reachable backend URL.
         allowed_origins: Explicit browser origins trusted to exchange credentials.
 
     Returns:
@@ -342,8 +396,10 @@ async def session_endpoint(
         },
         headers={"Cache-Control": "no-store"},
     )
-    response.raw_headers.append((
-        b"set-cookie",
-        _session_cookie(manager, session, _secure_cookie(api_url)),
-    ))
+    response.raw_headers.extend(
+        (b"set-cookie", _session_cookie(manager, session, secure))
+        for secure in (
+            (True, False) if request.scope[_HTTP_PAGE_SCOPE_KEY] else (True,)
+        )
+    )
     return response

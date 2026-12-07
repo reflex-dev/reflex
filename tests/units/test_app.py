@@ -19,7 +19,7 @@ import threading
 import traceback
 import unittest.mock
 import uuid
-from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext as does_not_raise
 from pathlib import Path
@@ -5006,6 +5006,151 @@ async def test_modify_state_session_authorization(
         assert EventContext.get() is root
 
 
+NO_SESSION_ERROR = (
+    "No session authorizes this client token: the code runs outside any "
+    "request or event, such as in a plain thread or an executor, or its "
+    "request has no valid session cookie. Pass the session that owns the "
+    "client token as session_token, or SessionToken.SYSTEM for trusted "
+    "server-side work."
+)
+
+
+def run_outside_any_context(coro: Coroutine[Any, Any, Any]) -> asyncio.Task:
+    """Run a coroutine in an empty contextvars scope.
+
+    A plain thread, an executor, a worker script, or ``loop.call_soon_threadsafe``
+    from another thread runs its coroutine in such a scope.
+
+    Args:
+        coro: The coroutine to run.
+
+    Returns:
+        The task running it.
+    """
+    return asyncio.create_task(coro, context=contextvars.Context())
+
+
+async def test_modify_state_outside_request_or_event_has_no_session(
+    monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """Code outside any request or event reaches client state only when it names a session.
+
+    A plain thread, an executor, or ``loop.call_soon_threadsafe`` from another
+    thread schedules its coroutine in an empty contextvars scope, as the tasks
+    below are. There, ``app.modify_state`` and event enqueueing fall back to the
+    event processor's root context, which has no session, so enforcement
+    rejects a client token. The context that started the processor, where the
+    server runs its lifespan tasks, runs as ``SessionToken.SYSTEM``.
+
+    Args:
+        monkeypatch: Environment fixture.
+        mocker: Mock fixture.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
+    app = App(_state=EmptyState)
+    app._state_manager = StateManagerMemory()
+    app._event_namespace = AsyncMock()
+    manager = SessionTokenManager("outside", secrets=(b"s" * 32,))
+    token = BaseStateToken(
+        ident=manager.create_client_token(manager.create()), cls=EmptyState
+    )
+    processor = app._event_processor = EventProcessor()
+    processor.configure(state_manager=app.state_manager)
+    modify = mocker.spy(app.state_manager, "modify_state_with_links")
+
+    async def session_in_modify_state(**kwargs: Any) -> SessionToken | None:
+        """Enter ``app.modify_state`` for the client token.
+
+        Args:
+            **kwargs: The arguments passed to ``app.modify_state``.
+
+        Returns:
+            The session of the event context inside the block.
+        """
+        async with app.modify_state(token, **kwargs):
+            return EventContext.get().session_token
+
+    async with processor:
+        assert await session_in_modify_state() is SessionToken.SYSTEM
+        assert modify.call_count == 1
+
+        with pytest.raises(exceptions.SessionAuthorizationError) as error:
+            await run_outside_any_context(session_in_modify_state())
+        assert str(error.value) == NO_SESSION_ERROR
+        with pytest.raises(exceptions.SessionAuthorizationError) as error:
+            await run_outside_any_context(
+                processor.enqueue(token.ident, Event(name="noop"))
+            )
+        assert str(error.value) == NO_SESSION_ERROR
+        assert modify.call_count == 1
+
+        assert (
+            await run_outside_any_context(
+                session_in_modify_state(session_token=SessionToken.SYSTEM)
+            )
+            is SessionToken.SYSTEM
+        )
+        assert modify.call_count == 2
+
+
+async def test_modify_state_without_event_processor_needs_a_session(
+    monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    """A process that never started the server checks the session too.
+
+    Without an event processor there is no context to fork, so
+    ``app.modify_state`` checks the session itself, before it loads the state.
+
+    Args:
+        monkeypatch: Environment fixture.
+        mocker: Mock fixture.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", "enforce")
+    app = App(_state=EmptyState)
+    app._state_manager = StateManagerMemory()
+    app._event_namespace = AsyncMock()
+    assert app._event_processor is None
+    manager = SessionTokenManager("no-processor", secrets=(b"s" * 32,))
+    session = manager.create()
+    token = BaseStateToken(ident=manager.create_client_token(session), cls=EmptyState)
+    modify = mocker.spy(app.state_manager, "modify_state_with_links")
+
+    async def modify_state(**kwargs: Any) -> None:
+        """Enter ``app.modify_state`` for the client token.
+
+        Args:
+            **kwargs: The arguments passed to ``app.modify_state``.
+        """
+        async with app.modify_state(token, **kwargs):
+            pass
+
+    async def rejection(**kwargs: Any) -> str:
+        """Enter ``app.modify_state`` and return the rejection.
+
+        Args:
+            **kwargs: The arguments passed to ``app.modify_state``.
+
+        Returns:
+            The message of the SessionAuthorizationError.
+        """
+        with pytest.raises(exceptions.SessionAuthorizationError) as error:
+            await modify_state(**kwargs)
+        return str(error.value)
+
+    assert await run_outside_any_context(rejection()) == NO_SESSION_ERROR
+    assert (
+        await run_outside_any_context(rejection(session_token=None)) == NO_SESSION_ERROR
+    )
+    assert (
+        await run_outside_any_context(rejection(session_token=manager.create()))
+        == "The session does not authorize this client token."
+    )
+    modify.assert_not_called()
+    await run_outside_any_context(modify_state(session_token=session))
+    await run_outside_any_context(modify_state(session_token=SessionToken.SYSTEM))
+    assert modify.call_count == 2
+
+
 async def test_modify_state_emits_only_to_connected_tokens(
     monkeypatch: pytest.MonkeyPatch,
     clean_registration_context: RegistrationContext,
@@ -6575,9 +6720,7 @@ async def test_connect_session_authorization(
         """Pass the validated handshake into Socket.IO."""
         await namespace.on_connect("sid", {"asgi.scope": scope}, {"token": incoming})
 
-    await SessionMiddleware(connect, manager, "https://api.test")(
-        scope, AsyncMock(), AsyncMock()
-    )
+    await SessionMiddleware(connect, manager)(scope, AsyncMock(), AsyncMock())
     emitted = {
         call.args[0]: call.args[1]
         for call in cast(AsyncMock, namespace.emit).call_args_list
