@@ -3364,30 +3364,33 @@ async def test_disconnect_cancels_page_load_chain(
     wired_app.add_page(lambda: rx.text("load"), route="/", on_load=DisconnectState.load)
     wired_app._event_processor = real_base_state_processor
     namespace = EventNamespace("/_event", wired_app)
-    await namespace._token_manager.link_token_to_sid(token, "sid")
+    try:
+        await namespace._token_manager.link_token_to_sid(token, "sid")
 
-    async with real_base_state_processor as processor:
-        stale = await processor.enqueue(
-            token,
-            _client_event(
-                DisconnectState.ordinary()
-                if rehydrate
-                else OnLoadInternalState.on_load_internal(),
-                _view("/"),
-            ),
-        )
-        await asyncio.wait_for(started.wait(), timeout=5)
-        cleanup = namespace.on_disconnect("sid")
-        assert cleanup is not None
-        await cleanup
-        await asyncio.wait_for(cancelled.wait(), timeout=1)
-        await asyncio.wait_for(stale.wait_all(), timeout=5)
-        assert invocations == (2 if self_chain else 1)
-        # Cancellation releases the lock so a later connection can use the state.
-        async with _read_back(processor, token) as root:
-            assert await root.get_state(DisconnectState) is not None
-        await asyncio.sleep(0)
-        assert not processor._superseded
+        async with real_base_state_processor as processor:
+            stale = await processor.enqueue(
+                token,
+                _client_event(
+                    DisconnectState.ordinary()
+                    if rehydrate
+                    else OnLoadInternalState.on_load_internal(),
+                    _view("/"),
+                ),
+            )
+            await asyncio.wait_for(started.wait(), timeout=5)
+            cleanup = namespace.on_disconnect("sid")
+            assert cleanup is not None
+            await cleanup
+            await asyncio.wait_for(cancelled.wait(), timeout=1)
+            await asyncio.wait_for(stale.wait_all(), timeout=5)
+            assert invocations == (2 if self_chain else 1)
+            # Cancellation releases the lock so a later connection can use the state.
+            async with _read_back(processor, token) as root:
+                assert await root.get_state(DisconnectState) is not None
+            await asyncio.sleep(0)
+            assert not processor._superseded
+    finally:
+        await namespace._token_manager.close()
 
 
 @pytest.mark.parametrize(
@@ -3496,21 +3499,24 @@ async def test_disconnect_cancels_queued_hydrate(
     wired_app.add_page(lambda: rx.text("load"), route="/", on_load=DisconnectState.load)
     wired_app._event_processor = real_base_state_processor
     namespace = EventNamespace("/_event", wired_app)
-    await namespace._token_manager.link_token_to_sid(token, "sid")
-    async with real_base_state_processor as processor:
-        future = await processor.enqueue(
-            token, _client_event(State.hydrate_and_load(), _view("/"))
-        )
-        if disconnect:
-            cleanup = namespace.on_disconnect("sid")
-            assert cleanup is not None
-            await cleanup
-            assert future.cancelled()
-        else:
-            await asyncio.wait_for(future.wait_all(), timeout=5)
-            await namespace._token_manager.disconnect_all()
-    assert loads == ([] if disconnect else ["loaded"])
-    assert not processor._pending_hydrates
+    try:
+        await namespace._token_manager.link_token_to_sid(token, "sid")
+        async with real_base_state_processor as processor:
+            future = await processor.enqueue(
+                token, _client_event(State.hydrate_and_load(), _view("/"))
+            )
+            if disconnect:
+                cleanup = namespace.on_disconnect("sid")
+                assert cleanup is not None
+                await cleanup
+                assert future.cancelled()
+            else:
+                await asyncio.wait_for(future.wait_all(), timeout=5)
+                await namespace._token_manager.disconnect_all()
+        assert loads == ([] if disconnect else ["loaded"])
+        assert not processor._pending_hydrates
+    finally:
+        await namespace._token_manager.close()
 
 
 @pytest.mark.parametrize("routed", [False, True])

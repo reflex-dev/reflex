@@ -5932,7 +5932,10 @@ async def event_namespace_with_processor_mock(
     # tokens these tests link so they do not show up in another test's
     # enumeration of the shared instance. Awaited rather than run in a fresh
     # loop via asyncio.run: the redis client is bound to the test's loop.
-    await token_manager.disconnect_all()
+    try:
+        await token_manager.disconnect_all()
+    finally:
+        await token_manager.close()
 
 
 @pytest.mark.parametrize("owner", ["current", "replacement", "remote", "missing"])
