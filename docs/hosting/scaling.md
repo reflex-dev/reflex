@@ -233,10 +233,11 @@ For example, cache an expensive, repeatable lookup when bounded staleness is acc
 
 ### Fail over Redis
 
-Point `REFLEX_REDIS_URL` at a highly available Redis in one of two ways:
+Point `REFLEX_REDIS_URL` at a highly available Redis in one of three ways:
 
 - **A failover endpoint:** an ordinary `redis://` or `rediss://` URL for a provider-managed endpoint or proxy that routes to the current primary.
 - **Redis Sentinel:** a `redis+sentinel://` URL naming the Sentinels that monitor the primary. Reflex asks them for the primary and follows it through a failover, without a proxy in between. This works the same with Valkey.
+- **Redis Cluster:** a `redis+cluster://` URL naming nodes of the cluster, described [below](#use-redis-cluster). This works the same with Valkey Cluster.
 
 ```bash
 REFLEX_REDIS_URL='redis+sentinel://:data-password@sentinel-0:26379,sentinel-1:26379,sentinel-2:26379/mymaster/0?sentinel_password=sentinel-password'
@@ -260,6 +261,26 @@ During a failover:
 For planned switchovers, such as rolling updates of the Redis nodes, use a coordinated failover (`SENTINEL FAILOVER <master-set> COORDINATED` in Valkey 9 and later): the primary stops taking writes until a replica has caught up and taken over, so no writes are lost. It still closes its client connections as it steps down, so commands can fail as described above, though only for about a second. In an uncoordinated failover, such as a plain `SENTINEL FAILOVER` or a network partition, the old primary keeps taking writes until the Sentinels demote it. Writes that Reflex sends there before it learns of the new primary are lost, about one to two seconds of them, and a state locked on the old primary at the time stays locked on the new one until its lock expires. `min-replicas-to-write` on the primary limits how long a primary cut off from its replicas accepts writes.
 
 `REFLEX_REDIS_MAX_CONNECTIONS` caps the connections for commands. Each subscription holds one more connection to the primary, and each Sentinel client keeps connections to the Sentinels.
+
+### Use Redis Cluster
+
+A Redis Cluster or Valkey Cluster spreads the keys over several primaries, each with its own replicas, and fails a primary over to one of them.
+
+```bash
+REFLEX_REDIS_URL='redis+cluster://:data-password@redis-0:6379,redis-1:6379,redis-2:6379'
+```
+
+The URL has the form `redis+cluster://[[username]:password@]host[:port][,host[:port]...][/0][?options]`; `rediss+cluster://` reaches the nodes over TLS. A host without a port uses 6379. Any listed node is enough to discover the cluster; list several so that Reflex can start while one is down. The credentials and options apply to every node, as in a `redis://` URL. A cluster has only database 0, and `REFLEX_REDIS_MAX_CONNECTIONS` is not supported: the cluster client cannot wait for a free connection, it would fail the commands beyond the cap. Reflex connects to the addresses the nodes announce (`cluster-announce-ip` or `cluster-announce-hostname`), so they must be reachable from the backends.
+
+Every key of a client token starts with the token in braces, a hash tag (`{token}_state.name`, `{token}_lock`), so that all of them are in one slot and the scripts and transactions that touch several of them run on one node. With a single server or Sentinel, the keys keep their names; moving an app between those and a cluster starts every session anew.
+
+During a failover:
+
+- Commands for the failed primary's slots fail until the cluster promotes a replica: its `cluster-node-timeout` plus about a second to elect one. A failed command is retried with the backoff of the client's retry policy, so event handlers running in that window can fail, and the states they had locked stay locked until `REFLEX_REDIS_LOCK_EXPIRATION` runs out.
+- While commands are in flight, Reflex asks the cluster for its primaries about once a second. Commands waiting on a node that is no longer a primary and does not answer, such as one that hangs or dropped off the network, are retried on the new primary.
+- The subscriptions that wake waiting event handlers listen on every primary, since each publishes the notifications of its own keys only, and follow failovers and primaries that join or leave. Reflex sets `notify-keyspace-events` on each primary it subscribes on; where `CONFIG SET` is disabled, set it to include `K$sgxe` on every node and `REFLEX_IGNORE_REDIS_CONFIG_ERROR=true`.
+
+For planned switchovers, such as rolling updates of the nodes, run `CLUSTER FAILOVER` on a replica: its primary stops taking writes until the replica has caught up and taken over, so no writes are lost. Resharding moves the keys of a token with its slot; commands follow the redirects while the slot moves.
 
 ## Keep builds and state versions compatible
 
@@ -301,7 +322,7 @@ Here are example validation tasks for the components you choose to deploy. Run r
 - Remove the backend that accepted a report; reconnect elsewhere and retrieve the job/result.
 - Restart a worker mid-job; verify redelivery/retry behavior and absence of duplicate side effects.
 - Repeat a submission and interrupt queue publication; verify idempotency and recovery of pending outbox entries.
-- Fail over Redis, through the provider-managed endpoint or Sentinel; exercise locks, active sessions and reconnects, and check which writes survive under its persistence policy.
+- Fail over Redis, through the provider-managed endpoint, Sentinel or Cluster; exercise locks, active sessions and reconnects, and check which writes survive under its persistence policy.
 - Move a user between regions; verify session reset, authorization and recovery of durable jobs.
 - Delay or disable a read replica; verify primary routing for fresh reads and bounded fallback.
 
