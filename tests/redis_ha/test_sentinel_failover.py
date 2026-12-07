@@ -134,8 +134,15 @@ def _healthy_master() -> int | None:
     for port in SENTINEL_PORTS:
         with _client(port, SENTINEL_PASSWORD) as sentinel:
             state = sentinel.sentinel_master(SERVICE)
+            replicas = sentinel.sentinel_slaves(SERVICE)
             assert isinstance(state, dict)
+            assert isinstance(replicas, list)
             if state["flags"] != "master" or state["num-slaves"] != 2:
+                return None
+            # A Sentinel that has not seen a replica as one since the last
+            # failover demotes it again when the next failover promotes it,
+            # leaving no primary (valkey-io/valkey#5557).
+            if any(replica["role-reported"] != "slave" for replica in replicas):
                 return None
             masters.add(state["port"])
     if len(masters) != 1:
