@@ -576,6 +576,9 @@ _PLAIN_HTTP_WARNING = (
         # Without an Origin, the request is not a page script's.
         ("http://192.0.2.2:8000", {}, "secure"),
         ("http://192.0.2.2:3000", {"Origin": "null"}, "secure"),
+        # Only a client other than a browser sends a malformed Origin, and it
+        # gains nothing from the plain cookie, since it can send any cookie.
+        ("http://192.0.2.2:3000", {"Origin": "http://["}, "both"),
     ],
 )
 def test_cookie_policy(
@@ -591,7 +594,8 @@ def test_cookie_policy(
 
     Browsers drop a Secure cookie over plain HTTP, and Safari even on
     localhost, so a plain HTTP page also gets a cookie without Secure and
-    without the __Host- prefix, which requires Secure.
+    without the __Host- prefix, which requires Secure. Issuing cookies logs
+    nothing, because the browser may still keep the Secure one.
 
     Args:
         manager: The session manager.
@@ -615,8 +619,7 @@ def test_cookie_policy(
     plain = f"{manager.cookie_name}={{}}; Path=/; Max-Age=100; HttpOnly; SameSite=Lax"
     expected = {"secure": [secure], "both": [secure, plain]}[cookies]
     assert set_cookies == [template.format(credential) for template in expected]
-    warned = headers.get("Origin") == "http://192.0.2.2:3000"
-    assert caplog.messages == ([_PLAIN_HTTP_WARNING] if warned else [])
+    assert caplog.messages == []
 
 
 def test_plain_http_warning_is_logged_once(
@@ -628,6 +631,7 @@ def test_plain_http_warning_is_logged_once(
         manager: The session manager.
         caplog: Captured log fixture.
     """
+    cookie = f"{manager.cookie_name}={manager.encode(manager.create())}"
     app = _app(manager)
     with TestClient(app, base_url="http://192.0.2.2:3000") as client:
         for origin in (
@@ -635,42 +639,51 @@ def test_plain_http_warning_is_logged_once(
             "http://192.0.2.2:3000",
             "http://lan.test",
         ):
-            client.post("/_reflex/session", json={}, headers={"Origin": origin})
+            client.get("/", headers={"Origin": origin, "cookie": cookie})
     assert caplog.messages == [_PLAIN_HTTP_WARNING]
 
 
 @pytest.mark.parametrize(
-    ("origin", "sent", "read"),
+    ("origin", "sent", "read", "warned"),
     [
         # A plain HTTP page keeps a __Host- cookie only when the backend is https.
-        ("http://192.0.2.2:3000", ("__Host-", ""), "__Host-"),
-        ("http://192.0.2.2:3000", ("",), ""),
-        ("https://app.test", ("__Host-", ""), "__Host-"),
-        (None, ("__Host-", ""), "__Host-"),
-        ("http://localhost:3000", ("__Host-", ""), "__Host-"),
+        ("http://192.0.2.2:3000", ("__Host-", ""), "__Host-", False),
+        # Its browser dropped the Secure cookie.
+        ("http://192.0.2.2:3000", ("",), "", True),
+        # A first visit, or a client such as a scanner that sends any Origin.
+        ("http://192.0.2.2:3000", (), None, False),
+        ("https://app.test", ("__Host-", ""), "__Host-", False),
+        (None, ("__Host-", ""), "__Host-", False),
+        ("http://localhost:3000", ("__Host-", ""), "__Host-", False),
         # Safari keeps only the plain cookie over plain HTTP on a local host.
-        ("http://localhost:3000", ("",), ""),
-        ("https://app.test", ("",), None),
-        (None, ("",), None),
+        ("http://localhost:3000", ("",), "", False),
+        ("https://app.test", ("",), None, False),
+        (None, ("",), None, False),
     ],
 )
 def test_transport_selects_session_cookie(
     manager: SessionTokenManager,
+    caplog: pytest.LogCaptureFixture,
     origin: str | None,
     sent: tuple[str, ...],
     read: str | None,
+    warned: bool,
 ):
     """A plain HTTP page alone may read the plain cookie, and only without __Host-.
 
     A cookie without the __Host- prefix can be set over plain HTTP, or by a
     sibling subdomain, so it must not authenticate a request from an https
-    page or without an Origin.
+    page or without an Origin. A worker warns only when a page on a host other
+    than a loopback address sends the plain cookie alone, which shows that its
+    browser dropped the Secure one.
 
     Args:
         manager: The session manager.
+        caplog: Captured log fixture.
         origin: The request Origin.
         sent: The prefixes of the session cookies that the request sends.
         read: The prefix of the cookie expected to be read, or None for none.
+        warned: Whether the plain HTTP warning is expected.
     """
     sessions = {prefix: manager.create() for prefix in ("__Host-", "")}
     cookies = [
@@ -687,6 +700,7 @@ def test_transport_selects_session_cookie(
         "cookies": ["preference=dark"],
         "session": None if read is None else sessions[read].id,
     }
+    assert caplog.messages == ([_PLAIN_HTTP_WARNING] if warned else [])
 
 
 @pytest.mark.asyncio

@@ -69,6 +69,21 @@ def trusted_session_origins(config: Config) -> tuple[str, ...]:
     return tuple(dict.fromkeys(origin for url in urls if (origin := _origin(url))))
 
 
+_MAX_LOGGED_HEADER = 200
+
+
+def _clip(value: str | None) -> str:
+    """Quote a request header value for a log line, cut to a bounded length.
+
+    Args:
+        value: The header value, if any.
+
+    Returns:
+        The quoted, possibly shortened value.
+    """
+    return repr(value if value is None else value[:_MAX_LOGGED_HEADER])
+
+
 def _is_loopback(origin: str) -> bool:
     """Whether a page origin is on a host that browsers treat as local.
 
@@ -201,15 +216,19 @@ class SessionMiddleware:
 
         headers, origin, found = self._split_session_headers(scope)
         http_page = origin.startswith("http://")
-        if http_page and not self._warned and not _is_loopback(origin):
-            self._warned = True
-            logger.warning(
-                f"Session cookies for the page at {origin[:200]!r} are not Secure, "
-                "because the page is served over plain HTTP, where browsers drop "
-                "Secure cookies. Serve the app over HTTPS. This warning is logged "
-                "once per worker."
-            )
-        credentials = found[True] or (found[False] if http_page else [])
+        credentials = found[True]
+        if not credentials and http_page:
+            credentials = found[False]
+            # Only the plain cookie came back, so the browser dropped the Secure
+            # one, which Safari does even on a local host.
+            if credentials and not self._warned and not _is_loopback(origin):
+                self._warned = True
+                logger.warning(
+                    f"Session cookies for the page at {_clip(origin)} are not "
+                    "Secure, because the page is served over plain HTTP, where "
+                    "browsers drop Secure cookies. Serve the app over HTTPS. This "
+                    "warning is logged once per worker."
+                )
         scope["headers"] = headers
         scope[_HTTP_PAGE_SCOPE_KEY] = http_page
         session = self.manager.decode(credentials[0]) if len(credentials) == 1 else None

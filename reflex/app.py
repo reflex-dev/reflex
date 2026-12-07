@@ -109,6 +109,7 @@ from reflex.route import (
 )
 from reflex.session_middleware import (
     SessionMiddleware,
+    _clip,
     session_authorization_error,
     session_endpoint,
     trusted_session_origins,
@@ -626,21 +627,6 @@ def _host_authority(host: str, default_port: int) -> tuple[str | None, int] | No
     except ValueError:
         return None
     return parts.hostname, port or default_port
-
-
-_MAX_LOGGED_HEADER = 200
-
-
-def _clip(value: str | None) -> str:
-    """Quote a request header value for a log line, cut to a bounded length.
-
-    Args:
-        value: The header value, if any.
-
-    Returns:
-        The quoted, possibly shortened value.
-    """
-    return repr(value if value is None else value[:_MAX_LOGGED_HEADER])
 
 
 def _trusted_forwarded_value(

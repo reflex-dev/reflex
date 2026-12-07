@@ -134,15 +134,15 @@ cookies signed with the leaked key stop working.
 - Browsers keep a `Secure` cookie only over HTTPS, or on `localhost` in
   browsers other than Safari. So a page served over plain HTTP gets two
   session cookies: the `Secure` one, and a plain one without `Secure` or the
-  `__Host-` prefix, with `SameSite=Lax`. The browser keeps the ones it can;
-  Firefox logs that it rejected the `__Host-` cookie on a host other than
-  `localhost`. The backend reads the plain cookie only when the `Secure` one
-  is missing, and only on requests with an `http://` `Origin` header, such as
-  the event WebSocket, uploads, and cross-origin or non-`GET` fetches, so a
-  cookie set over plain HTTP never takes over the session of an HTTPS page.
-  On a host other than a loopback address, such as a LAN address, each
-  backend worker logs a warning the first time. Serve production apps over
-  HTTPS.
+  `__Host-` prefix, with `SameSite=Lax`. The browser keeps the ones it can,
+  and on a host other than `localhost` its developer tools report that it
+  rejected the `__Host-` cookie. The backend reads the plain cookie only when
+  the `Secure` one is missing, and only on requests with an `http://`
+  `Origin` header, such as the event WebSocket, uploads, and cross-origin or
+  non-`GET` fetches, so a cookie set over plain HTTP never takes over the
+  session of an HTTPS page. The first time a page on a host other than a
+  loopback address, such as a LAN address, sends only the plain cookie, each
+  backend worker logs a warning. Serve production apps over HTTPS.
 - Cross-site iframes served over HTTPS keep their session in browsers that
   support partitioned cookies. The session belongs to the top-level site.
   Browsers do not send the plain HTTP cookie to cross-site iframes.
@@ -209,7 +209,7 @@ When the cookie exchange fails, the browser console logs the reason, such as
 until the exchange succeeds`.
 Check that your proxy forwards `/_reflex/session` and that the frontend origin
 is trusted (see
-[Origins, cookies, and embedding](#origins-cookies-and-embedding)).
+[Origins, cookies, and embedding](#origins,-cookies,-and-embedding)).
 
 **All tabs lose their state after a restart or deploy.** `REFLEX_SECRET_KEY`
 is not set, or the backends do not share it.
