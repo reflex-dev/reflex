@@ -12,7 +12,7 @@ from sqlalchemy import Update, and_, case, func, null, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import aliased
 
-from reflex_workflow import model
+from reflex_workflow import model, otel
 from reflex_workflow.engine import rows
 from reflex_workflow.engine.database import Transaction
 from reflex_workflow.engine.runtime import Runtime
@@ -44,11 +44,34 @@ class Claimed(NamedTuple):
         version: The version the claim wrote, which fences the step's commit.
         until: The lease the claim wrote. It identifies the claim as well as
             timing it, so a step can give back its own lease and no other.
+        late: How long the row had been due when it was claimed, by the
+            database clock, or None when it had no ``wake_at``. A row claimed
+            for an event it held is made due by the claim, so it reads zero.
+            Counted from ``wake_at``, which a lease given back or run out does
+            not move: a row claimed again after its step was cancelled or its
+            worker died reads the time since it first came due, the earlier
+            attempt's run included.
     """
 
     pk: list[Any]
     version: int
     until: datetime.datetime
+    late: datetime.timedelta | None = None
+
+    @classmethod
+    def from_row(cls, row: Any) -> Claimed:
+        """Read one row the lease update returned.
+
+        Args:
+            row: The primary key values, then the version, the lease, the
+                row's ``wake_at`` and the time the claim ran at.
+
+        Returns:
+            The claim.
+        """
+        *pk, version, until, wake_at, claimed_at = row
+        late = claimed_at - wake_at if wake_at is not None else None
+        return cls(list(pk), version, until, late)
 
 
 def claimable(
@@ -179,8 +202,10 @@ def taking(cls: type[Workflow], lease_for: datetime.timedelta) -> dict[str, Any]
         "next_step": case((held, cls.waiting_for), else_=cls.next_step),
         "next_args": case((held, taken), else_=cls.next_args),
         # Due now, so a worker that dies mid-step leaves the row to be claimed
-        # again once its lease is up, rather than at the wait's deadline.
-        "wake_at": case((held, func.now()), else_=cls.wake_at),
+        # again once its lease is up, rather than at the wait's deadline. The
+        # statement's clock rather than the transaction's, which is the one a
+        # claim's delay is read on: a held event's delay is then zero.
+        "wake_at": case((held, func.statement_timestamp()), else_=cls.wake_at),
         "waiting_for": case((held, null()), else_=cls.waiting_for),
         "pending_event": case((held, null()), else_=cls.pending_event),
     }
@@ -201,7 +226,8 @@ def lease(
         steps: The steps this worker may run, or None for all of them.
 
     Returns:
-        The update, returning each claimed key, its new version and its lease.
+        The update, returning each claimed key, its new version, its lease,
+        its wake_at and the time it was claimed at.
     """
     pk_cols = rows.mapper(cls).primary_key
     # Materialized so the pick runs exactly once. Inlined as `pk IN (...)`, the
@@ -218,7 +244,15 @@ def lease(
             *claimable(cls, steps),
         )
         .values(taking(cls, runtime.lease))
-        .returning(*pk_cols, cls.wf_version, cls.claimed_until)
+        # When the claim ran: now() is when its transaction began, which for a
+        # group claim is before it waited on the group's lock.
+        .returning(
+            *pk_cols,
+            cls.wf_version,
+            cls.claimed_until,
+            cls.wake_at,
+            func.statement_timestamp(),
+        )
         .execution_options(synchronize_session=False)
     )
 
@@ -455,7 +489,7 @@ async def claim_group(
         # the ones it could not use go back rather than throttling later work.
         if spec.rate is not None and len(claimed) < free:
             await refund_tokens(tx, cls, value, free - len(claimed))
-    return [Claimed(list(pk), version, until) for *pk, version, until in claimed]
+    return [Claimed.from_row(row) for row in claimed]
 
 
 async def claim(
@@ -487,13 +521,40 @@ async def claim(
     Raises:
         TypeError: If the workflow's limit names a column it does not have.
     """
+    taken = await _claim(runtime, cls, limit, steps)
+    if otel.enabled:
+        for claimed in taken:
+            otel.record_claim_delay(cls.__tablename__, claimed.late)
+    return taken
+
+
+async def _claim(
+    runtime: Runtime,
+    cls: type[Workflow],
+    limit: int,
+    steps: Collection[str] | None,
+) -> list[Claimed]:
+    """Claim up to ``limit`` due rows of one workflow table; see :func:`claim`.
+
+    Args:
+        runtime: The running engine.
+        cls: The workflow class.
+        limit: Most rows to claim.
+        steps: The steps this worker may run, when it serves only some lanes.
+
+    Returns:
+        What was claimed.
+
+    Raises:
+        TypeError: If the workflow's limit names a column it does not have.
+    """
     spec = cls.__workflow_limit__
     if spec is None:
         async with runtime.store.writing() as tx:
             claimed = (
                 await tx.execute(lease(runtime, cls, due(cls, limit, steps), steps))
             ).all()
-        return [Claimed(list(pk), version, until) for *pk, version, until in claimed]
+        return [Claimed.from_row(row) for row in claimed]
 
     group = getattr(cls, spec.by, None)
     if group is None:
