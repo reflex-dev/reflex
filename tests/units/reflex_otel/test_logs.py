@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import traceback
+import warnings
 from collections.abc import Callable, Generator
 
 import pytest
@@ -23,6 +24,11 @@ from reflex_base.utils import log
 from reflex_otel import ReflexInstrumentor
 from reflex_otel import instrumentor as instrumentor_module
 from reflex_otel.logs import ReflexLogHandler, severity_number
+
+try:
+    from opentelemetry.sdk._logs import LoggingHandler
+except ImportError:  # opentelemetry-sdk 1.46 removed the SDK's own handler.
+    LoggingHandler = None
 
 try:
     from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
@@ -186,6 +192,82 @@ def test_exception_is_exported_as_attributes(
         "exception.message": "boom",
         "exception.stacktrace": "".join(traceback.format_exception(exc)),
     }
+
+
+@pytest.mark.usefixtures("managed")
+def test_the_event_name_is_exported(
+    instrumentor: ReflexInstrumentor,
+    logger_provider: LoggerProvider,
+    exporter: InMemoryLogRecordExporter,
+):
+    """A record's ``otel.event.name`` extra is its event_name, and an attribute too."""
+    instrumentor.instrument(
+        tracer_provider=TracerProvider(), logger_provider=logger_provider
+    )
+    line = sys._getframe().f_lineno + 1
+    logging.getLogger("reflex.app").info(
+        "placed", extra={"otel.event.name": "order.placed", "order.id": 7}
+    )
+    (record,) = exporter.get_finished_logs()
+    assert record.log_record.event_name == "order.placed"
+    assert dict(record.log_record.attributes or {}) == {
+        "code.file.path": __file__,
+        "code.function.name": "test_the_event_name_is_exported",
+        "code.line.number": line,
+        "otel.event.name": "order.placed",
+        "order.id": 7,
+    }
+
+
+@pytest.mark.usefixtures("managed")
+def test_an_attempt_record_exports_the_same_attributes_through_the_sdk_handler(
+    instrumentor: ReflexInstrumentor,
+    logger_provider: LoggerProvider,
+    exporter: InMemoryLogRecordExporter,
+):
+    """The bridge and the SDK's own handler export a workflow attempt's attributes alike.
+
+    Only the bridge also sets the event name.
+    """
+    workflow_otel = pytest.importorskip("reflex_workflow.otel")
+    if LoggingHandler is None:
+        pytest.skip("this opentelemetry-sdk has no LoggingHandler")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        sdk_handler = LoggingHandler(logger_provider=logger_provider)
+    instrumentor.instrument(
+        tracer_provider=TracerProvider(), logger_provider=logger_provider
+    )
+    attempts = workflow_otel.attempt_logger
+    attempts.addHandler(sdk_handler)
+    try:
+        workflow_otel.record_landed(
+            workflow_otel.Attempt("expense", "submit", 2, "default"), "retry", "Boom"
+        )
+    finally:
+        attempts.removeHandler(sdk_handler)
+    bridged, direct = sorted(
+        exporter.get_finished_logs(),
+        key=lambda data: data.log_record.event_name is None,
+    )
+    assert bridged.log_record.event_name == workflow_otel.ATTEMPT_EVENT_NAME
+    assert direct.log_record.event_name is None
+    expected = {
+        "code.file.path": workflow_otel.__file__,
+        "code.function.name": "record_landed",
+        "code.line.number": dict(direct.log_record.attributes or {})[
+            "code.line.number"
+        ],
+        "reflex.workflow.table": "expense",
+        "reflex.workflow.step": "submit",
+        "reflex.workflow.attempt": 2,
+        "reflex.workflow.lane": "default",
+        "reflex.workflow.outcome": "retry",
+        "error.type": "Boom",
+        "otel.event.name": workflow_otel.ATTEMPT_EVENT_NAME,
+    }
+    assert dict(bridged.log_record.attributes or {}) == expected
+    assert dict(direct.log_record.attributes or {}) == expected
 
 
 @pytest.mark.usefixtures("managed")

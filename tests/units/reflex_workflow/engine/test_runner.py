@@ -1916,6 +1916,160 @@ async def step_row(
     )
 
 
+# Every attribute an attempt record can carry.
+_ATTEMPT_ATTRIBUTES = (
+    otel.ATTR_TABLE,
+    otel.ATTR_STEP,
+    otel.ATTR_ATTEMPT,
+    otel.ATTR_LANE,
+    otel.ATTR_OUTCOME,
+    otel.ATTR_ERROR_TYPE,
+)
+
+
+def attempt_records(
+    caplog: pytest.LogCaptureFixture, table: str
+) -> list[tuple[str, int, str, dict, str]]:
+    """The attempt records the engine wrote for a table's runs.
+
+    Args:
+        caplog: The captured records.
+        table: The workflow's table name.
+
+    Returns:
+        Each record's logger, level, message, attributes and event name.
+    """
+    return [
+        (
+            record.name,
+            record.levelno,
+            record.getMessage(),
+            {
+                key: getattr(record, key)
+                for key in _ATTEMPT_ATTRIBUTES
+                if hasattr(record, key)
+            },
+            getattr(record, otel.EVENT_NAME_KEY),
+        )
+        for record in caplog.records
+        if record.name == "reflex_workflow.attempts"
+        and getattr(record, otel.ATTR_TABLE) == table
+    ]
+
+
+# Fields every record has, plus the one a Formatter adds.
+_STANDARD_FIELDS = {
+    *vars(logging.LogRecord("", logging.NOTSET, "", 0, "", (), None)),
+    "message",
+}
+
+
+def _landed_and_records(
+    caplog: pytest.LogCaptureFixture, exporter
+) -> tuple[list, list]:
+    """Collect the landed attempts' span attributes and their records' extras.
+
+    Args:
+        caplog: The captured records.
+        exporter: The span exporter.
+
+    Returns:
+        The attributes of each landed attempt's span, and the extras of each
+        attempt record of the same tables, without the event name.
+    """
+    landed = [
+        dict(span.attributes)
+        for span in exporter.get_finished_spans()
+        if span.attributes is not None
+        and span.attributes.get(otel.ATTR_OUTCOME) in ("ok", "retry", "failed")
+    ]
+    tables = {attributes[otel.ATTR_TABLE] for attributes in landed}
+    records = [
+        {
+            k: v
+            for k, v in vars(record).items()
+            if k not in _STANDARD_FIELDS and k != otel.EVENT_NAME_KEY
+        }
+        for record in caplog.records
+        if record.name == "reflex_workflow.attempts"
+        and getattr(record, otel.ATTR_TABLE) in tables
+    ]
+    return landed, records
+
+
+async def assert_records_match_spans(
+    caplog: pytest.LogCaptureFixture, exporter
+) -> None:
+    """Check each landed attempt's record carries exactly its span's attributes.
+
+    A record is written inside its span, just before the span ends, so this
+    waits for the two counts to agree before comparing.
+
+    Args:
+        caplog: The captured records.
+        exporter: The span exporter.
+    """
+    await wait_until(
+        lambda: (
+            len(_landed_and_records(caplog, exporter)[0])
+            == len(_landed_and_records(caplog, exporter)[1])
+        )
+    )
+    landed, records = _landed_and_records(caplog, exporter)
+
+    def order(attributes: dict) -> str:
+        """Sort key for an attribute dict.
+
+        Args:
+            attributes: A span's attributes or a record's extras.
+
+        Returns:
+            The dict as canonical JSON.
+        """
+        return json.dumps(attributes, sort_keys=True, default=str)
+
+    assert landed
+    assert sorted(records, key=order) == sorted(landed, key=order)
+    assert all(
+        record.name != "reflex_workflow.attempts"
+        or getattr(record, otel.EVENT_NAME_KEY) == otel.ATTEMPT_EVENT_NAME
+        for record in caplog.records
+    )
+
+
+def attempt_record(
+    table: str, step: str, attempt: int, outcome: str, error_type: str | None = None
+) -> tuple[str, int, str, dict, str]:
+    """The record an attempt in the default lane is expected to write.
+
+    Args:
+        table: The workflow's table name.
+        step: The step's name.
+        attempt: Which attempt it was.
+        outcome: How it ended.
+        error_type: The type of what failed it, if anything did.
+
+    Returns:
+        The logger, level, message, fields and event name.
+    """
+    fields = {
+        "reflex.workflow.table": table,
+        "reflex.workflow.step": step,
+        "reflex.workflow.attempt": attempt,
+        "reflex.workflow.lane": "default",
+        "reflex.workflow.outcome": outcome,
+    }
+    if error_type is not None:
+        fields["error.type"] = error_type
+    return (
+        "reflex_workflow.attempts",
+        logging.INFO,
+        f"{table}.{step} attempt {attempt}: {outcome}",
+        fields,
+        "reflex.workflow.attempt",
+    )
+
+
 async def arm_wait(key: str) -> list[int]:
     """Run a RaceReview's first step, so the row is waiting for a decision.
 
@@ -2176,11 +2330,18 @@ async def test_a_schedule_answering_with_no_datetime_still_commits_under_tracing
         assert "reflex.workflow.next.at" not in span.attributes
 
 
-async def test_a_schedule_that_cannot_say_when_stops_the_run(session_factory):
+async def test_a_schedule_that_cannot_say_when_stops_the_run(session_factory, caplog):
     key = uuid.uuid4().hex
     pk = await insert_repeating(key, "broken", datetime.timedelta(seconds=1))
-    with tracing() as (exporter, _):
+    with (
+        tracing() as (exporter, _),
+        caplog.at_level(logging.INFO, logger="reflex_workflow.attempts"),
+    ):
         assert await step_row(Repeating, pk) == "failed"
+    # The attempt's record carries the same type as its span.
+    assert attempt_records(caplog, "wf_test_repeating") == [
+        attempt_record("wf_test_repeating", "tick", 1, "failed", "RuntimeError")
+    ]
 
     row = await Repeating.by(Repeating.key == key).get()
     assert row is not None
@@ -3033,7 +3194,9 @@ async def test_history_records_a_run_that_gave_up(session_factory):
     assert all(a.error == "ValueError: card declined" for a in history)
 
 
-async def test_an_attempt_whose_commit_was_refused_is_not_recorded(session_factory):
+async def test_an_attempt_whose_commit_was_refused_is_not_recorded(
+    session_factory, caplog
+):
     key = uuid.uuid4().hex
     rt = runtime.current()
     await RaceReview(key=key).start(RaceReview.submit(pause_s=0.5))
@@ -3041,7 +3204,10 @@ async def test_an_attempt_whose_commit_was_refused_is_not_recorded(session_facto
 
     # The row is taken over while the step runs, so its commit is refused.
     claimed = await claim_row(RaceReview, pk)
-    with tracing() as (exporter, _):
+    with (
+        caplog.at_level(logging.INFO, logger="reflex_workflow.attempts"),
+        tracing() as (exporter, _),
+    ):
         running = asyncio.create_task(
             execute.execute(
                 rt, RaceReview, pk, claimed.version, execute.Lease(claimed.until)
@@ -3050,6 +3216,8 @@ async def test_an_attempt_whose_commit_was_refused_is_not_recorded(session_facto
         await asyncio.sleep(0.2)
         await claim_row(RaceReview, pk)
         assert await running == "fenced"
+    # Nothing of the attempt landed, so it writes no attempt record either.
+    assert attempt_records(caplog, "wf_test_race_review") == []
 
     row = await RaceReview.by(RaceReview.key == key).get()
     assert row is not None
@@ -3609,9 +3777,10 @@ async def test_a_child_that_does_not_name_its_fan_out_counts_toward_none(
 
 
 async def test_a_commit_that_cannot_land_counts_as_the_attempt_failing(
-    session_factory,
+    session_factory, caplog
 ):
     key = uuid.uuid4().hex
+    caplog.set_level(logging.INFO, logger="reflex_workflow.attempts")
 
     async def gave_up() -> bool:
         """Tell whether the run has stopped trying.
@@ -3655,6 +3824,14 @@ async def test_a_commit_that_cannot_land_counts_as_the_attempt_failing(
     assert [(a.attempt, a.outcome) for a in await row.history()] == [
         (2, "failed"),
         (1, "retry"),
+    ]
+    # Each failure the engine wrote in its place is an attempt record, written
+    # just after the history row landed.
+    refused_type = refused.partition(":")[0]
+    await wait_until(lambda: len(attempt_records(caplog, "wf_test_cramped")) == 2)
+    assert attempt_records(caplog, "wf_test_cramped") == [
+        attempt_record("wf_test_cramped", "work", 1, "retry", refused_type),
+        attempt_record("wf_test_cramped", "work", 2, "failed", refused_type),
     ]
 
 
@@ -5593,6 +5770,112 @@ def tracing(identifiers: bool = False):
         otel.disable()
 
 
+async def test_each_landed_attempt_writes_one_log_record(session_factory, caplog):
+    """A retried step writes one log record per attempt that lands, with its fields and event name."""
+    key = uuid.uuid4().hex
+    with caplog.at_level(logging.INFO, logger="reflex_workflow.attempts"):
+        assert await Flaky(key=key).start(Flaky.call)
+        await wait_until(status_is(Flaky, key, "done"), timeout=5)
+        # Written just after each commit lands, so the last can trail the row.
+        await wait_until(lambda: len(attempt_records(caplog, "wf_test_flaky")) == 3)
+    assert attempt_records(caplog, "wf_test_flaky") == [
+        attempt_record("wf_test_flaky", "call", 1, "retry", "ConnectionError"),
+        attempt_record("wf_test_flaky", "call", 2, "retry", "ConnectionError"),
+        attempt_record("wf_test_flaky", "call", 3, "ok"),
+    ]
+
+
+class _SpanIds(logging.Handler):
+    """Keep each record's message with the ids of the span current as it is written."""
+
+    def __init__(self):
+        """Create the handler with nothing kept."""
+        super().__init__()
+        self.seen: list[tuple[str, int, int]] = []
+
+    def emit(self, record: logging.LogRecord):
+        """Keep a record's message and the current span's ids.
+
+        Args:
+            record: The log record.
+        """
+        from opentelemetry import trace
+
+        context = trace.get_current_span().get_span_context()
+        self.seen.append((record.getMessage(), context.trace_id, context.span_id))
+
+
+async def test_the_attempt_record_carries_the_attempt_spans_ids(session_factory):
+    """With tracing on, the attempt record is written inside the attempt's span."""
+    key = uuid.uuid4().hex
+    await RaceReview(key=key).start(RaceReview.submit())
+    pk = await pk_of(RaceReview, key)
+    handler = _SpanIds()
+    level = otel.attempt_logger.level
+    otel.attempt_logger.addHandler(handler)
+    otel.attempt_logger.setLevel(logging.INFO)
+    try:
+        with tracing() as (exporter, _):
+            assert await step_row(RaceReview, pk) == "ok"
+    finally:
+        otel.attempt_logger.removeHandler(handler)
+        otel.attempt_logger.setLevel(level)
+    (span,) = [
+        span
+        for span in exporter.get_finished_spans()
+        if span.name == "wf_test_race_review.submit"
+    ]
+    context = span.get_span_context()
+    assert context is not None
+    assert context.is_valid
+    assert handler.seen == [
+        ("wf_test_race_review.submit attempt 1: ok", context.trace_id, context.span_id)
+    ]
+
+
+async def test_an_attempt_record_that_cannot_be_written_leaves_the_attempt_landed(
+    session_factory, caplog
+):
+    """A logging filter that raises on the attempt record is logged; the step still succeeds."""
+    key = uuid.uuid4().hex
+    await RaceReview(key=key).start(RaceReview.submit())
+    pk = await pk_of(RaceReview, key)
+
+    def refuse(record: logging.LogRecord) -> bool:
+        """Raise on any record, as a broken filter would.
+
+        Args:
+            record: The record being filtered.
+
+        Raises:
+            RuntimeError: Always.
+        """
+        msg = "filter broke"
+        raise RuntimeError(msg)
+
+    otel.attempt_logger.addFilter(refuse)
+    try:
+        with caplog.at_level(logging.INFO, logger="reflex_workflow"):
+            assert await step_row(RaceReview, pk) == "ok"
+    finally:
+        otel.attempt_logger.removeFilter(refuse)
+    assert [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if record.name == otel.logger.name
+    ] == [
+        (
+            logging.ERROR,
+            "reflex_workflow could not record attempt 1 of wf_test_race_review.submit",
+        )
+    ]
+    row = await RaceReview.by(RaceReview.key == key).get()
+    assert row is not None
+    assert [(a.step, a.attempt, a.outcome) for a in await row.history()] == [
+        ("submit", 1, "ok")
+    ]
+
+
 async def test_steps_are_traced_as_linked_root_spans(session_factory):
     from opentelemetry import trace
     from opentelemetry.trace import SpanKind, StatusCode
@@ -6497,13 +6780,18 @@ async def test_an_attempt_after_an_expired_lease_is_marked_reclaimed(session_fac
     assert span.attributes[otel.ATTR_RECLAIMED] is True
 
 
-async def test_spans_name_their_run_parent_and_event_when_asked(session_factory):
+async def test_spans_name_their_run_parent_and_event_when_asked(
+    session_factory, caplog
+):
     applied, held, batch = uuid.uuid4().hex, uuid.uuid4().hex, uuid.uuid4().hex
     await RaceReview(key=applied).start(RaceReview.submit())
     await RaceReview(key=held).start(RaceReview.submit())
     applied_pk = await arm_wait(applied)
     held_pk = await pk_of(RaceReview, held)
-    with tracing(identifiers=True) as (exporter, _):
+    with (
+        tracing(identifiers=True) as (exporter, _),
+        caplog.at_level(logging.INFO, logger="reflex_workflow.attempts"),
+    ):
         # One event reaches a run already waiting; the other is held until the
         # run arms its wait, and the claim takes it from there.
         assert (
@@ -6553,6 +6841,9 @@ async def test_spans_name_their_run_parent_and_event_when_asked(session_factory)
     )
     (submit,) = spans["wf_test_race_review.submit"]
     assert identifiers(submit) == {"reflex.workflow.run": json.dumps(held_pk)}
+    # Each attempt's record carries what its span ends with: identifiers and
+    # transitions (a wait, a fan-out, its join) included.
+    await assert_records_match_spans(caplog, exporter)
     # The step never sees the key it was delivered with.
     row = await RaceReview.by(RaceReview.key == applied).get()
     assert row is not None
@@ -6643,14 +6934,17 @@ async def test_the_event_key_reaches_the_workers_span_only_as_the_deliverer_allo
     )
 
 
-async def test_a_retried_event_step_keeps_naming_its_event(session_factory):
+async def test_a_retried_event_step_keeps_naming_its_event(session_factory, caplog):
     applied, held = uuid.uuid4().hex, uuid.uuid4().hex
     await Fumbled(key=applied).start(Fumbled.submit())
     await Fumbled(key=held).start(Fumbled.submit())
     applied_pk = await pk_of(Fumbled, applied)
     held_pk = await pk_of(Fumbled, held)
     assert await step_row(Fumbled, applied_pk) == "ok"
-    with tracing(identifiers=True) as (exporter, _):
+    with (
+        tracing(identifiers=True) as (exporter, _),
+        caplog.at_level(logging.INFO, logger="reflex_workflow.attempts"),
+    ):
         # One event reaches the run already waiting; the other is held until
         # its run arms the wait, and the claim takes it from there.
         assert (
@@ -6683,6 +6977,8 @@ async def test_a_retried_event_step_keeps_naming_its_event(session_factory):
         for pk, key in ((applied_pk, "evt-applied"), (held_pk, "evt-held"))
         for attempt in (1, 2)
     )
+    # A retry's record names its event and its backoff, as its span does.
+    await assert_records_match_spans(caplog, exporter)
     for key in (applied, held):
         row = await Fumbled.by(Fumbled.key == key).get()
         assert row is not None

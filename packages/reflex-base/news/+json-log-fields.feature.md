@@ -1,0 +1,1 @@
+`--json` log lines include a record's extras as keys of their own, the standard keys winning over an extra of the same name. The terminal and `--json` sinks show records of the `reflex_workflow.attempts` logger only at `--loglevel debug`.

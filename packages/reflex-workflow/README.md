@@ -502,6 +502,36 @@ Attempt spans are trace roots, so there is no sampled parent for a ratio sampler
 outright. Workers whose spans feed anything that reconstructs runs from them should run
 with `OTEL_TRACES_SAMPLER=always_on`.
 
+Each attempt whose result landed (`ok`, `retry` or `failed`; a fenced attempt left nothing)
+is also one `INFO` record on the `reflex_workflow.attempts` logger, with or without
+tracing, for consumers that read an event stream rather than spans:
+
+```text
+expense.submit attempt 2: retry
+```
+
+The record's extras are the attributes the attempt's span ends with, built once for both:
+`reflex.workflow.table`, `.step`, `.attempt`, `.lane`, `.outcome`, `error.type` on a
+failure, the `reflex.workflow.next.*` attributes above, the claim's delay and a takeover
+when the span has them, and with identifiers on, the run, parent and event key. `otel.event.name` is `reflex.workflow.attempt`. A handler that exports a record's
+extras as attributes, such as the `reflex-otel` log bridge or the OpenTelemetry SDK's own
+`LoggingHandler`, exports the same attributes either way; only the bridge also makes
+`reflex.workflow.attempt` the OTLP record's event name. The bridge exports `INFO` whatever
+the CLI log level, while the reflex CLI's terminal (and its `--json` lines, where the
+attributes and the event name are keys of the line) shows this logger's records only at
+`--loglevel debug`: a plain `reflex run` prints no line per attempt.
+
+Outside the reflex CLI it is an ordinary `INFO` record for the application's logging, so
+`logging.basicConfig(level=logging.INFO)` prints a line per attempt. To keep it off a
+handler without stopping its export, add a filter to that handler, such as
+`handler.addFilter(lambda record: record.name != "reflex_workflow.attempts")`. To stop the
+record altogether, set `logging.getLogger("reflex_workflow.attempts").setLevel(logging.WARNING)`;
+that stops the export too.
+
+With tracing on it is written inside the attempt's span, so a bridged record also carries
+the span's trace and span ids. Identifiers follow the same opt-in as the spans: off, the
+record names no run, only the table, step and attempt.
+
 Each `start`, `run`, `deliver` and `cancel` is a span of its own, inside the caller's
 span, named after the OpenTelemetry messaging conventions as `<operation> <table>`, such
 as `start invoice`. A step is the message: `start`, `run` and `deliver` schedule one and

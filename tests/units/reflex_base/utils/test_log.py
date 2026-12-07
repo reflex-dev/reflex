@@ -158,6 +158,46 @@ def test_dedupe(capsys):
     assert out == "Info: once\nInfo: twice\nInfo: twice\n"
 
 
+@pytest.mark.parametrize("json_mode", [False, True])
+def test_attempt_records_reach_the_terminal_only_at_debug(
+    monkeypatch, capsys, json_mode: bool
+):
+    """The terminal sinks hide the workflow attempt logger's records above DEBUG.
+
+    Other handlers still get them at their own level, and the terminal prints
+    them at it.
+    """
+    if json_mode:
+        monkeypatch.setenv("REFLEX_LOG_JSON", "true")
+        log.configure()
+    attempts = logging.getLogger("reflex_workflow.attempts")
+    collect = _Collect(logging.INFO)
+    attempts.addHandler(collect)
+    try:
+        hint = {"dedupe_key": "attempt"}
+        attempts.info("attempt", extra=hint)
+        assert capsys.readouterr().out == ""
+        log.set_log_level(LogLevel.DEBUG)
+        line = sys._getframe().f_lineno + 1
+        attempts.info("attempt", extra=hint)
+    finally:
+        attempts.removeHandler(collect)
+    out = capsys.readouterr().out
+    if json_mode:
+        record = json.loads(out)
+        assert record == {
+            "timestamp": record["timestamp"],
+            "level": "info",
+            "logger": attempts.name,
+            "message": "attempt",
+            "location": f"{__file__}:{line}",
+            "pid": os.getpid(),
+        }
+    else:
+        assert out == "Info: attempt\n"
+    assert collect.messages == ["attempt", "attempt"]
+
+
 def test_dedupe_filter_stores_hashes_not_messages():
     """The seen-set retains hashes only, never the deduped messages."""
     logger.info("sensitive message contents", extra={"dedupe": True})
@@ -201,6 +241,36 @@ def test_json_mode_success_level(monkeypatch, capsys):
     logger.log(log.SUCCESS, "done")
     out, _ = capsys.readouterr()
     assert json.loads(out)["level"] == "success"
+
+
+def test_json_mode_writes_the_extras(monkeypatch, capsys):
+    """A record's extras follow the canonical keys; the canonical keys win, hints are left out."""
+    monkeypatch.setenv("REFLEX_LOG_JSON", "true")
+    log.configure()
+    line = sys._getframe().f_lineno + 1
+    logger.info(
+        "wf.step attempt 1: ok",
+        extra={
+            "reflex.workflow.attempt": 1,
+            "level": "shadowed",
+            "otel.event.name": "reflex.workflow.attempt",
+            "unset": None,
+            "rich": False,
+            "dedupe_key": "k",
+        },
+    )
+    out, _ = capsys.readouterr()
+    record = json.loads(out)
+    assert list(record.items()) == [
+        ("timestamp", record["timestamp"]),
+        ("level", "info"),
+        ("logger", logger.name),
+        ("message", "wf.step attempt 1: ok"),
+        ("location", f"{__file__}:{line}"),
+        ("pid", os.getpid()),
+        ("reflex.workflow.attempt", 1),
+        ("otel.event.name", "reflex.workflow.attempt"),
+    ]
 
 
 def test_json_mode_adds_trace_ids(monkeypatch, capsys, otel_sdk):
