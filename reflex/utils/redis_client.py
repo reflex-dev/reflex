@@ -360,7 +360,8 @@ class _SentinelManagedConnection(SentinelManagedConnection):
 
     redis-py's connection reconnects a command it retries to the address it
     had, which after a failover is the old master: every retry then fails on
-    the demoted replica. Here the reconnect asks the Sentinels.
+    the demoted replica (https://github.com/redis/redis-py/issues/3874). Here
+    the reconnect asks the Sentinels.
     """
 
     async def send_packed_command(
@@ -442,7 +443,8 @@ class _SentinelConnectionPool(SentinelConnectionPool):
             connection: The connection.
         """
         # Not owns_connection, which raises AttributeError in redis-py's
-        # asynchronous Sentinel pool.
+        # asynchronous Sentinel pool until https://github.com/redis/redis-py/pull/4652,
+        # which also has the pool close these connections on release.
         if self.master_address not in (None, (connection.host, connection.port)):
             await connection.disconnect()
         await super().release(connection)
