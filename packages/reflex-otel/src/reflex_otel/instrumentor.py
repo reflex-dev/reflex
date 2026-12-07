@@ -12,18 +12,19 @@ from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING, Any, Literal
 
 from opentelemetry import trace
-from opentelemetry._logs import NoOpLoggerProvider, get_logger_provider
 from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
 from reflex_base import otel
 from reflex_base.config import get_config
 from reflex_base.environment import environment
 
+from reflex_otel._logs_api import NoOpLoggerProvider, get_logger_provider
 from reflex_otel.logs import ReflexLogHandler
 
 if TYPE_CHECKING:
-    from opentelemetry._logs import LoggerProvider
     from opentelemetry.metrics import MeterProvider
     from opentelemetry.trace import Span, TracerProvider
+
+    from reflex_otel._logs_api import LoggerProvider
 
 logger = logging.getLogger(__name__)
 # Parent of every Reflex package logger; the log bridge attaches here.

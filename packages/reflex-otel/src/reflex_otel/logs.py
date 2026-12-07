@@ -14,17 +14,18 @@ import time
 import traceback
 from typing import TYPE_CHECKING, Any
 
-from opentelemetry._logs import (
+from opentelemetry.context import get_current
+from reflex_base.utils.log import DedupeFilter, is_managed_mode, strip_markup
+
+from reflex_otel._logs_api import (
     LogRecord,
     SeverityNumber,
     get_logger,
     get_logger_provider,
 )
-from opentelemetry.context import get_current
-from reflex_base.utils.log import DedupeFilter, is_managed_mode, strip_markup
 
 if TYPE_CHECKING:
-    from opentelemetry._logs import Logger, LoggerProvider
+    from reflex_otel._logs_api import Logger, LoggerProvider
 
 # Fields every stdlib record carries, plus the ones a Formatter adds; the
 # bridge maps the useful ones (message, level, code location, exception).
