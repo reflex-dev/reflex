@@ -90,8 +90,10 @@ class FakeNode:
                 if message["type"] == "pmessage" and self.handlers:
                     for handler in self.handlers.values():
                         await handler(message)
-                    continue
-                yield message
+                else:
+                    yield message
+                # Asking for the next message means this one was passed on.
+                self.queue.task_done()
 
         yield mock.Mock(psubscribe=psubscribe, listen=listen)
 
@@ -221,6 +223,37 @@ async def test_follows_the_master(monkeypatch: pytest.MonkeyPatch):
                 "notify-keyspace-events", NOTIFY_KEYSPACE_EVENTS
             )
     assert second.closed == 1
+
+
+async def test_passes_on_the_old_masters_messages_before_moving(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Messages the old master sent while the Sentinels were asked come before the lapse."""
+    topology = FakeTopology(monkeypatch)
+    first = topology.node(("node", 1))
+    lookups_after_the_move = 0
+
+    async def get_master_address() -> tuple[str, int]:
+        nonlocal lookups_after_the_move
+        if topology.master == ("node", 2):
+            lookups_after_the_move += 1
+            if lookups_after_the_move == 1:
+                first.publish(b"a1", b"late")
+                await first.queue.join()
+        return await topology.get_master_address()
+
+    monkeypatch.setattr(
+        topology.redis.connection_pool, "get_master_address", get_master_address
+    )
+    async with redis_pubsub.pubsub(topology.redis) as pubsub:
+        await pubsub.psubscribe("a*")
+        messages = pubsub.listen()
+        assert await _next(messages) == _change("psubscribe")
+
+        topology.master = ("node", 2)
+        assert (await _next(messages))["data"] == b"late"
+        assert await _next(messages) == _change("punsubscribe")
+        assert await _next(messages) == _change("psubscribe")
 
 
 async def test_confirms_once_every_pattern_is(monkeypatch: pytest.MonkeyPatch):

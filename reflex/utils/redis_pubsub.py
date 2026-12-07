@@ -321,6 +321,12 @@ class TopologyPubSub:
                     if node is not None and node.address != (host, port):
                         await node.stop()
                         node = None
+                        # What the old master sent while the Sentinels were asked
+                        # happened before the subscription lapsed.
+                        while not events.empty():
+                            event = events.get_nowait()
+                            if not isinstance(event, (_NodeConfirmed, _NodeEnded)):
+                                yield event
                         if subscribed:
                             subscribed = False
                             yield _subscription_change(PUNSUBSCRIBE)
