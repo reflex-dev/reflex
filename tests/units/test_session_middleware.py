@@ -53,17 +53,13 @@ def _inspect(request: Request) -> JSONResponse:
 
 def _app(
     manager: SessionTokenManager,
-    api_url: str = "https://api.test",
     allowed_origins: tuple[str, ...] = ("https://api.test",),
-    trusted_proxy_hops: int = 0,
 ) -> SessionMiddleware:
     """Build the session routes without Reflex application state.
 
     Args:
         manager: The session manager.
-        api_url: The configured public backend URL.
         allowed_origins: Origins allowed to exchange a session credential.
-        trusted_proxy_hops: The number of trusted reverse proxies.
 
     Returns:
         A minimal ASGI app with session middleware.
@@ -84,8 +80,6 @@ def _app(
             ]
         ),
         manager=manager,
-        api_url=api_url,
-        trusted_proxy_hops=trusted_proxy_hops,
     )
 
 
@@ -553,116 +547,35 @@ def test_only_the_session_endpoint_refreshes_the_cookie(
 
 _PLAIN_HTTP_WARNING = (
     "Session cookies for the page at 'http://192.0.2.2:3000' are not Secure, "
-    "because it calls the backend over plain HTTP, where browsers drop Secure "
-    "cookies. Serve the app over HTTPS. If browsers already use HTTPS through a "
-    "reverse proxy, set api_url to the public https URL or set trusted_proxy_hops "
-    "so that X-Forwarded-Proto counts. This warning is logged once per worker."
+    "because the page is served over plain HTTP, where browsers drop Secure "
+    "cookies. Serve the app over HTTPS. This warning is logged once per worker."
 )
 
 
 @pytest.mark.parametrize("mode", ["dev", "prod"])
 @pytest.mark.parametrize(
-    ("api_url", "base_url", "headers", "trusted_proxy_hops", "cookies"),
+    ("base_url", "headers", "cookies"),
     [
-        # The frontend rewrites a loopback api_url to the page host.
+        # A plain HTTP page gets both cookies and the browser keeps what it can,
+        # whatever scheme the backend or a proxy in front of it uses.
+        ("http://192.0.2.2:3000", {"Origin": "http://192.0.2.2:3000"}, "both"),
         (
-            "http://localhost:8000",
-            "http://192.0.2.2:3000",
-            {"Origin": "http://192.0.2.2:3000"},
-            0,
-            "plain",
-        ),
-        (
-            "http://192.0.2.2:8000",
-            "http://192.0.2.2:8000",
-            {"Origin": "http://192.0.2.2:3000"},
-            0,
-            "plain",
-        ),
-        # An X-Forwarded-Proto counts only through trusted proxies.
-        (
-            "http://localhost:8000",
             "http://internal-proxy",
             {"Origin": "http://192.0.2.2:3000", "X-Forwarded-Proto": "https"},
-            0,
-            "plain",
+            "both",
         ),
-        (
-            "http://localhost:8000",
-            "https://internal-proxy",
-            {"Origin": "http://192.0.2.2:3000", "X-Forwarded-Proto": "http"},
-            1,
-            "plain",
-        ),
-        (
-            "http://localhost:8000",
-            "http://internal-proxy",
-            {"Origin": "http://192.0.2.2:3000", "X-Forwarded-Proto": "https"},
-            1,
-            "secure",
-        ),
+        ("https://api.test", {"Origin": "http://192.0.2.2:3000"}, "both"),
         # Safari refuses Secure cookies over plain HTTP even on local hosts.
-        (
-            "http://localhost:8000",
-            "http://localhost:8000",
-            {"Origin": "http://localhost:3000"},
-            0,
-            "both",
-        ),
-        (
-            "http://localhost:8000",
-            "http://app.localhost:8000",
-            {"Origin": "http://app.localhost:3000"},
-            0,
-            "both",
-        ),
-        (
-            "http://localhost:8000",
-            "http://127.0.0.2:8000",
-            {"Origin": "http://127.0.0.2:3000"},
-            0,
-            "both",
-        ),
-        (
-            "http://localhost:8000",
-            "http://[::1]:8000",
-            {"Origin": "http://[::1]:3000"},
-            0,
-            "both",
-        ),
-        # An https page cannot call a plain HTTP backend, so a TLS proxy
-        # without X-Forwarded-Proto still gets the secure cookie.
-        (
-            "http://localhost:8000",
-            "http://internal-proxy",
-            {"Origin": "https://app.test"},
-            0,
-            "secure",
-        ),
-        # The frontend keeps an https api_url on a plain HTTP page.
-        (
-            "https://api.test",
-            "http://internal-proxy",
-            {"Origin": "http://192.0.2.2:3000"},
-            0,
-            "secure",
-        ),
-        (
-            "http://localhost:8000",
-            "https://api.test",
-            {"Origin": "http://192.0.2.2:3000"},
-            0,
-            "secure",
-        ),
+        ("http://localhost:8000", {"Origin": "http://localhost:3000"}, "both"),
+        ("http://app.localhost:8000", {"Origin": "http://app.localhost:3000"}, "both"),
+        ("http://127.0.0.2:8000", {"Origin": "http://127.0.0.2:3000"}, "both"),
+        ("http://[::1]:8000", {"Origin": "http://[::1]:3000"}, "both"),
+        # An https page gets only the Secure cookie, also behind a TLS proxy that
+        # sends no X-Forwarded-Proto.
+        ("http://internal-proxy", {"Origin": "https://app.test"}, "secure"),
         # Without an Origin, the request is not a page script's.
-        ("http://192.0.2.2:8000", "http://192.0.2.2:8000", {}, 0, "secure"),
-        (
-            "http://localhost:8000",
-            "http://192.0.2.2:3000",
-            {"Origin": "http://["},
-            0,
-            "secure",
-        ),
+        ("http://192.0.2.2:8000", {}, "secure"),
+        ("http://192.0.2.2:3000", {"Origin": "null"}, "secure"),
     ],
 )
 def test_cookie_policy(
@@ -670,33 +583,27 @@ def test_cookie_policy(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     mode: str,
-    api_url: str,
     base_url: str,
     headers: dict[str, str],
-    trusted_proxy_hops: int,
     cookies: str,
 ):
-    """Each request's transport decides which session cookies it gets.
+    """The scheme of the page that sent a request decides its session cookies.
 
-    Browsers drop a Secure cookie that plain HTTP sets on a host other than
-    localhost, so such a page gets a cookie without Secure and without the
-    __Host- prefix, which requires Secure. Safari also drops it on localhost,
-    so a local plain HTTP page gets both cookies.
+    Browsers drop a Secure cookie over plain HTTP, and Safari even on
+    localhost, so a plain HTTP page also gets a cookie without Secure and
+    without the __Host- prefix, which requires Secure.
 
     Args:
         manager: The session manager.
         monkeypatch: Environment fixture.
         caplog: Captured log fixture.
         mode: The app runtime mode.
-        api_url: The configured public backend URL.
         base_url: The URL that the backend receives the request on.
         headers: The request's Origin and forwarding headers.
-        trusted_proxy_hops: The number of trusted reverse proxies.
-        cookies: The expected cookies: secure, plain, or both.
+        cookies: The expected cookies: secure or both.
     """
     monkeypatch.setenv("REFLEX_ENV_MODE", mode)
-    app = _app(manager, api_url, trusted_proxy_hops=trusted_proxy_hops)
-    with TestClient(app, base_url=base_url) as client:
+    with TestClient(_app(manager), base_url=base_url) as client:
         response = client.post("/_reflex/session", json={}, headers=headers)
     set_cookies = response.headers.get_list("set-cookie")
     credential = set_cookies[0].partition("=")[2].partition(";")[0]
@@ -706,9 +613,10 @@ def test_cookie_policy(
         "SameSite=None; Secure; Partitioned"
     )
     plain = f"{manager.cookie_name}={{}}; Path=/; Max-Age=100; HttpOnly; SameSite=Lax"
-    expected = {"secure": [secure], "plain": [plain], "both": [secure, plain]}[cookies]
+    expected = {"secure": [secure], "both": [secure, plain]}[cookies]
     assert set_cookies == [template.format(credential) for template in expected]
-    assert caplog.messages == ([_PLAIN_HTTP_WARNING] if cookies == "plain" else [])
+    warned = headers.get("Origin") == "http://192.0.2.2:3000"
+    assert caplog.messages == ([_PLAIN_HTTP_WARNING] if warned else [])
 
 
 def test_plain_http_warning_is_logged_once(
@@ -720,7 +628,7 @@ def test_plain_http_warning_is_logged_once(
         manager: The session manager.
         caplog: Captured log fixture.
     """
-    app = _app(manager, "http://localhost:8000")
+    app = _app(manager)
     with TestClient(app, base_url="http://192.0.2.2:3000") as client:
         for origin in (
             "http://192.0.2.2:3000",
@@ -734,7 +642,9 @@ def test_plain_http_warning_is_logged_once(
 @pytest.mark.parametrize(
     ("origin", "sent", "read"),
     [
-        ("http://192.0.2.2:3000", ("__Host-", ""), ""),
+        # A plain HTTP page keeps a __Host- cookie only when the backend is https.
+        ("http://192.0.2.2:3000", ("__Host-", ""), "__Host-"),
+        ("http://192.0.2.2:3000", ("",), ""),
         ("https://app.test", ("__Host-", ""), "__Host-"),
         (None, ("__Host-", ""), "__Host-"),
         ("http://localhost:3000", ("__Host-", ""), "__Host-"),
@@ -750,12 +660,11 @@ def test_transport_selects_session_cookie(
     sent: tuple[str, ...],
     read: str | None,
 ):
-    """A request reads only the session cookie that its transport can set.
+    """A plain HTTP page alone may read the plain cookie, and only without __Host-.
 
     A cookie without the __Host- prefix can be set over plain HTTP, or by a
     sibling subdomain, so it must not authenticate a request from an https
-    page or without an Origin. A local plain HTTP page reads it only when the
-    browser has no __Host- cookie.
+    page or without an Origin.
 
     Args:
         manager: The session manager.
@@ -771,7 +680,7 @@ def test_transport_selects_session_cookie(
     headers = {"cookie": "; ".join([*cookies, "preference=dark"])}
     if origin:
         headers["Origin"] = origin
-    app = _app(manager, "http://localhost:8000")
+    app = _app(manager)
     with TestClient(app, base_url="http://192.0.2.2:3000") as client:
         response = client.get("/", headers=headers)
     assert response.json() == {
@@ -797,9 +706,7 @@ async def test_plain_http_websocket_reads_plain_cookie(manager: SessionTokenMana
             (b"cookie", f"{manager.cookie_name}={manager.encode(session)}".encode()),
         ],
     }
-    await SessionMiddleware(app, manager, "http://localhost:8000")(
-        scope, AsyncMock(), AsyncMock()
-    )
+    await SessionMiddleware(app, manager)(scope, AsyncMock(), AsyncMock())
     assert scope["reflex.session"].id == session.id
     assert scope["headers"] == [(b"origin", b"http://192.0.2.2:3000")]
 
@@ -822,7 +729,7 @@ async def test_websocket_validates_without_setting_cookie(
         "type": "websocket",
         "headers": [(b"cookie", f"__Host-{manager.cookie_name}={cookie}".encode())],
     }
-    await SessionMiddleware(app, manager, "https://api.test")(scope, receive, send)
+    await SessionMiddleware(app, manager)(scope, receive, send)
     assert scope["reflex.session"].id == session.id
     assert scope["headers"] == []
     app.assert_awaited_once_with(scope, receive, send)
@@ -857,7 +764,7 @@ async def test_request_context_isolation(manager: SessionTokenManager, scope_typ
         assert context.session_token is scope["reflex.session"]
         observed.append(context.session_token.id if context.session_token else None)
 
-    middleware = SessionMiddleware(inner, manager, "https://api.test")
+    middleware = SessionMiddleware(inner, manager)
     with root:
         await asyncio.gather(
             *[
@@ -913,7 +820,7 @@ async def test_custom_websocket_state_authority(manager, monkeypatch, authorized
     )
     send = AsyncMock()
     with root:
-        await SessionMiddleware(inner, manager, "https://api.test")(
+        await SessionMiddleware(inner, manager)(
             {"type": "websocket", "headers": headers},
             AsyncMock(),
             send,
@@ -939,7 +846,6 @@ async def test_http_unauthorized_state_access_is_forbidden(
     await SessionMiddleware(
         AsyncMock(side_effect=SessionAuthorizationError("private diagnostics")),
         manager,
-        "https://api.test",
     )(
         {"type": "http", "headers": []},
         AsyncMock(),
@@ -972,7 +878,7 @@ def test_starlette_unauthorized_state_access_is_forbidden(manager: SessionTokenM
         routes=[Route("/", forbidden)],
         exception_handlers={SessionAuthorizationError: session_authorization_error},
     )
-    with TestClient(SessionMiddleware(app, manager, "https://api.test")) as client:
+    with TestClient(SessionMiddleware(app, manager)) as client:
         response = client.get("/")
     assert response.status_code == 403
     assert response.headers["cache-control"] == "no-store"
@@ -1001,7 +907,7 @@ def test_plain_http_session_survives_reload(
         origin: The page's origin, which the backend also serves.
     """
     monkeypatch.setenv("REFLEX_ENV_MODE", mode)
-    with TestClient(_app(manager, "http://localhost:8000"), base_url=origin) as client:
+    with TestClient(_app(manager), base_url=origin) as client:
         first = client.post("/_reflex/session", json={}, headers={"Origin": origin})
         token = first.json()["client_token"]
         reload = client.post(

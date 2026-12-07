@@ -132,17 +132,17 @@ cookies signed with the leaked key stop working.
   `cors_allowed_origins=["*"]` does not count. List the host origins of an
   EmbedPlugin explicitly.
 - Browsers keep a `Secure` cookie only over HTTPS, or on `localhost` in
-  browsers other than Safari. A page served over plain HTTP that also
-  reaches the backend over plain HTTP gets a session cookie without `Secure`
-  or the `__Host-` prefix, with `SameSite=Lax`. On a loopback host, such as
-  `localhost` or `127.0.0.1`, it gets the `Secure` cookie as well, and the
-  backend reads the plain HTTP cookie only when the `Secure` one is missing.
-  On another host, such as a LAN address, each backend worker logs a warning
-  the first time. An https `api_url`, or a trusted
-  `X-Forwarded-Proto: https`, keeps only the `Secure` cookie. The backend
-  reads the plain HTTP cookie only on requests with an `http://` `Origin`
-  header, such as the event WebSocket, uploads, and cross-origin or
-  non-`GET` fetches. Serve production apps over HTTPS.
+  browsers other than Safari. So a page served over plain HTTP gets two
+  session cookies: the `Secure` one, and a plain one without `Secure` or the
+  `__Host-` prefix, with `SameSite=Lax`. The browser keeps the ones it can;
+  Firefox logs that it rejected the `__Host-` cookie on a host other than
+  `localhost`. The backend reads the plain cookie only when the `Secure` one
+  is missing, and only on requests with an `http://` `Origin` header, such as
+  the event WebSocket, uploads, and cross-origin or non-`GET` fetches, so a
+  cookie set over plain HTTP never takes over the session of an HTTPS page.
+  On a host other than a loopback address, such as a LAN address, each
+  backend worker logs a warning the first time. Serve production apps over
+  HTTPS.
 - Cross-site iframes served over HTTPS keep their session in browsers that
   support partitioned cookies. The session belongs to the top-level site.
   Browsers do not send the plain HTTP cookie to cross-site iframes.

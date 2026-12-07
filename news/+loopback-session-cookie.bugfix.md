@@ -1,1 +1,0 @@
-Browser sessions now work in Safari on a page served over plain HTTP from `localhost` or another loopback address. Safari drops `Secure` cookies there, so the backend also sends such a page the plain `SameSite=Lax` session cookie and reads it only when the `Secure` one is missing.

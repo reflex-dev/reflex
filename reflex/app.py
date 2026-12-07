@@ -109,8 +109,6 @@ from reflex.route import (
 )
 from reflex.session_middleware import (
     SessionMiddleware,
-    _clip,
-    _trusted_forwarded_value,
     session_authorization_error,
     session_endpoint,
     trusted_session_origins,
@@ -628,6 +626,51 @@ def _host_authority(host: str, default_port: int) -> tuple[str | None, int] | No
     except ValueError:
         return None
     return parts.hostname, port or default_port
+
+
+_MAX_LOGGED_HEADER = 200
+
+
+def _clip(value: str | None) -> str:
+    """Quote a request header value for a log line, cut to a bounded length.
+
+    Args:
+        value: The header value, if any.
+
+    Returns:
+        The quoted, possibly shortened value.
+    """
+    return repr(value if value is None else value[:_MAX_LOGGED_HEADER])
+
+
+def _trusted_forwarded_value(
+    value: str, trusted_proxy_hops: int, *, appended: bool = True
+) -> str | None:
+    """Pick the entry a trusted proxy chain wrote into a comma-separated header.
+
+    A proxy that appends what it received makes the entry ``trusted_proxy_hops``
+    from the right the outermost trusted proxy's, and any entry left of it the
+    client's. Proxies set ``X-Forwarded-Host`` and ``X-Forwarded-Proto`` rather
+    than append to them, so for those a chain shorter than
+    ``trusted_proxy_hops`` holds only entries trusted proxies wrote, and its
+    leftmost entry is the outermost one.
+
+    Args:
+        value: The header value, e.g. of ``X-Forwarded-For``.
+        trusted_proxy_hops: The number of trusted reverse proxies; 0 trusts none.
+        appended: Whether every trusted proxy appends an entry, as for
+            ``X-Forwarded-For``.
+
+    Returns:
+        The trusted entry, or None when no proxy is trusted, the header is
+        empty, or an appended chain is shorter than ``trusted_proxy_hops``.
+    """
+    if not trusted_proxy_hops:
+        return None
+    entries = [entry.strip() for entry in value.split(",") if entry.strip()]
+    if len(entries) >= trusted_proxy_hops:
+        return entries[-trusted_proxy_hops]
+    return None if appended or not entries else entries[0]
 
 
 def _is_port(text: str) -> bool:
@@ -1296,8 +1339,6 @@ class App(MiddlewareMixin, LifespanMixin):
             # must fail hard rather than pretend to serve a frontend.
             build.build()
 
-        config = get_config()
-
         for plugin in self._lifecycle_plugins():
             plugin.post_compile(app=self)
 
@@ -1351,12 +1392,7 @@ class App(MiddlewareMixin, LifespanMixin):
                 lifespan_apps.append(asgi_app)
 
         cors_options = App._cors_options()
-        asgi_app = SessionMiddleware(
-            asgi_app,
-            manager=self._session_token_manager,
-            api_url=config.api_url,
-            trusted_proxy_hops=config.trusted_proxy_hops,
-        )
+        asgi_app = SessionMiddleware(asgi_app, manager=self._session_token_manager)
         top_asgi_app = _RootMiddleware(
             # Covers the routes a callable transformer adds and the 500 responses
             # that the outermost Starlette app's error handler sends.

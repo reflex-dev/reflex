@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-import enum
 import json
 import logging
 from contextlib import nullcontext
@@ -25,43 +24,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The scope key where SessionMiddleware tells the session endpoint which
-# session cookies the request's transport can keep.
-_COOKIE_TRANSPORT_SCOPE_KEY = "reflex.session_cookie_transport"
-
-
-class _CookieTransport(enum.Enum):
-    """How the browser reaches the backend, which decides its session cookies.
-
-    Each value lists the cookies that the session endpoint sets, by whether each
-    is the Secure __Host- cookie.
-    """
-
-    SECURE = (True,)
-    # Safari refuses Secure cookies over plain HTTP even on a local host.
-    LOOPBACK_HTTP = (True, False)
-    PLAIN_HTTP = (False,)
-
-    def credentials(self, secure: list[str], plain: list[str]) -> list[str]:
-        """Pick the session cookie values that a request may authenticate with.
-
-        A request over HTTPS reads only the __Host- cookie, so a cookie tossed
-        over plain HTTP cannot fixate the session of an HTTPS page. A local plain
-        HTTP request falls back to the plain cookie only without a __Host-
-        cookie.
-
-        Args:
-            secure: The values of the request's __Host- session cookies.
-            plain: The values of the request's plain HTTP session cookies.
-
-        Returns:
-            The values to authenticate with.
-        """
-        if self is _CookieTransport.PLAIN_HTTP:
-            return plain
-        if secure or self is _CookieTransport.SECURE:
-            return secure
-        return plain
+# The scope key where SessionMiddleware tells the session endpoint whether the
+# page that sent the request is served over plain HTTP.
+_HTTP_PAGE_SCOPE_KEY = "reflex.session_http_page"
 
 
 def _origin(url: str) -> str:
@@ -104,60 +69,19 @@ def trusted_session_origins(config: Config) -> tuple[str, ...]:
     return tuple(dict.fromkeys(origin for url in urls if (origin := _origin(url))))
 
 
-_MAX_LOGGED_HEADER = 200
-
-
-def _clip(value: str | None) -> str:
-    """Quote a request header value for a log line, cut to a bounded length.
+def _is_loopback(origin: str) -> bool:
+    """Whether a page origin is on a host that browsers treat as local.
 
     Args:
-        value: The header value, if any.
-
-    Returns:
-        The quoted, possibly shortened value.
-    """
-    return repr(value if value is None else value[:_MAX_LOGGED_HEADER])
-
-
-def _trusted_forwarded_value(
-    value: str, trusted_proxy_hops: int, *, appended: bool = True
-) -> str | None:
-    """Pick the entry a trusted proxy chain wrote into a comma-separated header.
-
-    A proxy that appends what it received makes the entry ``trusted_proxy_hops``
-    from the right the outermost trusted proxy's, and any entry left of it the
-    client's. Proxies set ``X-Forwarded-Host`` and ``X-Forwarded-Proto`` rather
-    than append to them, so for those a chain shorter than
-    ``trusted_proxy_hops`` holds only entries trusted proxies wrote, and its
-    leftmost entry is the outermost one.
-
-    Args:
-        value: The header value, e.g. of ``X-Forwarded-For``.
-        trusted_proxy_hops: The number of trusted reverse proxies; 0 trusts none.
-        appended: Whether every trusted proxy appends an entry, as for
-            ``X-Forwarded-For``.
-
-    Returns:
-        The trusted entry, or None when no proxy is trusted, the header is
-        empty, or an appended chain is shorter than ``trusted_proxy_hops``.
-    """
-    if not trusted_proxy_hops:
-        return None
-    entries = [entry.strip() for entry in value.split(",") if entry.strip()]
-    if len(entries) >= trusted_proxy_hops:
-        return entries[-trusted_proxy_hops]
-    return None if appended or not entries else entries[0]
-
-
-def _is_loopback(hostname: str) -> bool:
-    """Whether browsers treat a host as local, so it accepts Secure cookies over HTTP.
-
-    Args:
-        hostname: The host name or IP address, without IPv6 brackets.
+        origin: The page's Origin header.
 
     Returns:
         Whether the host is localhost, a subdomain of it, or a loopback address.
     """
+    try:
+        hostname = urlsplit(origin).hostname or ""
+    except ValueError:
+        return False
     if hostname == "localhost" or hostname.endswith(".localhost"):
         return True
     try:
@@ -203,115 +127,62 @@ def _session_cookie(
 class SessionMiddleware:
     """Validate sessions, hide their credentials, and scope request state access.
 
-    Browsers drop a Secure cookie that a plain HTTP response from a host other
-    than localhost sets, so each request's transport, not the configuration,
-    decides which session cookie the request reads and the endpoint sets.
+    Browsers drop a Secure cookie over plain HTTP, and Safari even on localhost,
+    so a page served over plain HTTP also gets a plain cookie. Only such a page
+    may authenticate with it, and only without a __Host- cookie, so a cookie
+    tossed over plain HTTP cannot fixate the session of an HTTPS page.
     """
 
-    def __init__(
-        self,
-        app: ASGIApp,
-        manager: SessionTokenManager,
-        api_url: str,
-        trusted_proxy_hops: int = 0,
-    ):
+    def __init__(self, app: ASGIApp, manager: SessionTokenManager):
         """Wrap an ASGI app with browser session handling.
 
         Args:
             app: The next ASGI application.
             manager: The app's session manager.
-            api_url: The configured externally reachable backend URL.
-            trusted_proxy_hops: The number of trusted reverse proxies, whose
-                X-Forwarded-Proto names the scheme that the browser used.
         """
         self.app = app
         self.manager = manager
-        # The frontend keeps the https scheme of an API URL on any page.
-        self._https_api = urlsplit(api_url).scheme == "https"
-        self._trusted_proxy_hops = trusted_proxy_hops
-        self._secure_cookie_name = _cookie_name(manager, secure=True)
+        # Each session cookie name, mapped to whether it is the Secure one.
+        self._cookie_names = {
+            _cookie_name(manager, secure=True): True,
+            _cookie_name(manager, secure=False): False,
+        }
         self._warned = False
-
-    def _transport(
-        self, scope: Scope, origin: str, forwarded_proto: str
-    ) -> _CookieTransport:
-        """Decide how the page that sent a request reaches the backend.
-
-        An https page cannot call a plain HTTP backend, so the Origin shows the
-        browser's scheme even behind a TLS proxy that sends no
-        X-Forwarded-Proto. A request without an Origin is not a page's fetch or
-        WebSocket, or is a same-origin GET, which a cookie tossed over plain
-        HTTP must not authenticate.
-
-        Args:
-            scope: The incoming ASGI scope.
-            origin: The request's Origin header, or an empty string.
-            forwarded_proto: The request's X-Forwarded-Proto header, or an empty
-                string.
-
-        Returns:
-            The transport, which decides the request's session cookies.
-        """
-        if self._https_api or not origin.startswith("http://"):
-            return _CookieTransport.SECURE
-        scheme = _trusted_forwarded_value(
-            forwarded_proto, self._trusted_proxy_hops, appended=False
-        ) or scope.get("scheme", "")
-        if scheme.lower() in {"https", "wss"}:
-            return _CookieTransport.SECURE
-        try:
-            hostname = urlsplit(origin).hostname
-        except ValueError:
-            return _CookieTransport.SECURE
-        if hostname is None:
-            return _CookieTransport.SECURE
-        if _is_loopback(hostname):
-            return _CookieTransport.LOOPBACK_HTTP
-        return _CookieTransport.PLAIN_HTTP
 
     def _split_session_headers(
         self, scope: Scope
-    ) -> tuple[list[tuple[bytes, bytes]], str, str, list[str], list[str]]:
+    ) -> tuple[list[tuple[bytes, bytes]], str, dict[bool, list[str]]]:
         """Take the session cookies out of a request's headers in one pass.
 
         Args:
             scope: The incoming ASGI scope.
 
         Returns:
-            The headers without the session cookies, the Origin and the
-            X-Forwarded-Proto header (each an empty string when absent), and the
-            values of the __Host- and the plain HTTP session cookies.
+            The headers without the session cookies, the Origin header (an empty
+            string when absent), and the session cookie values, keyed by whether
+            each is the Secure __Host- cookie.
         """
-        origin = forwarded_proto = ""
-        secure_credentials, plain_credentials = [], []
+        origin = ""
+        found: dict[bool, list[str]] = {True: [], False: []}
         headers = []
         for name, value in scope.get("headers", []):
             lowered = name.lower()
             if lowered == b"origin":
                 origin = value.decode("latin-1")
-            elif lowered == b"x-forwarded-proto":
-                proto = value.decode("latin-1")
-                forwarded_proto = (
-                    f"{forwarded_proto},{proto}" if forwarded_proto else proto
-                )
-            elif lowered == b"cookie":
-                remaining = []
-                for part in value.decode("latin-1").split(";"):
-                    cookie_name, _, cookie_value = part.strip().partition("=")
-                    if cookie_name == self._secure_cookie_name:
-                        secure_credentials.append(cookie_value)
-                    elif cookie_name == self.manager.cookie_name:
-                        plain_credentials.append(cookie_value)
-                    else:
-                        remaining.append(part)
-                if remaining:
-                    headers.append((
-                        name,
-                        ";".join(remaining).strip().encode("latin-1"),
-                    ))
+            if lowered != b"cookie":
+                headers.append((name, value))
                 continue
-            headers.append((name, value))
-        return headers, origin, forwarded_proto, secure_credentials, plain_credentials
+            remaining = []
+            for part in value.decode("latin-1").split(";"):
+                cookie_name, _, cookie_value = part.strip().partition("=")
+                secure = self._cookie_names.get(cookie_name)
+                if secure is None:
+                    remaining.append(part)
+                else:
+                    found[secure].append(cookie_value)
+            if remaining:
+                headers.append((name, ";".join(remaining).strip().encode("latin-1")))
+        return headers, origin, found
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Validate credentials before invoking HTTP or WebSocket handlers.
@@ -328,23 +199,19 @@ class SessionMiddleware:
             await self.app(scope, receive, send)
             return
 
-        headers, origin, forwarded_proto, secure_credentials, plain_credentials = (
-            self._split_session_headers(scope)
-        )
-        transport = self._transport(scope, origin, forwarded_proto)
-        if transport is _CookieTransport.PLAIN_HTTP and not self._warned:
+        headers, origin, found = self._split_session_headers(scope)
+        http_page = origin.startswith("http://")
+        if http_page and not self._warned and not _is_loopback(origin):
             self._warned = True
             logger.warning(
-                f"Session cookies for the page at {_clip(origin)} are not Secure, "
-                "because it calls the backend over plain HTTP, where browsers drop "
-                "Secure cookies. Serve the app over HTTPS. If browsers already use "
-                "HTTPS through a reverse proxy, set api_url to the public https URL "
-                "or set trusted_proxy_hops so that X-Forwarded-Proto counts. This "
-                "warning is logged once per worker."
+                f"Session cookies for the page at {origin[:200]!r} are not Secure, "
+                "because the page is served over plain HTTP, where browsers drop "
+                "Secure cookies. Serve the app over HTTPS. This warning is logged "
+                "once per worker."
             )
-        credentials = transport.credentials(secure_credentials, plain_credentials)
+        credentials = found[True] or (found[False] if http_page else [])
         scope["headers"] = headers
-        scope[_COOKIE_TRANSPORT_SCOPE_KEY] = transport
+        scope[_HTTP_PAGE_SCOPE_KEY] = http_page
         session = self.manager.decode(credentials[0]) if len(credentials) == 1 else None
         scope["reflex.session"] = session
         response_started = False
@@ -512,6 +379,8 @@ async def session_endpoint(
     )
     response.raw_headers.extend(
         (b"set-cookie", _session_cookie(manager, session, secure))
-        for secure in request.scope[_COOKIE_TRANSPORT_SCOPE_KEY].value
+        for secure in (
+            (True, False) if request.scope[_HTTP_PAGE_SCOPE_KEY] else (True,)
+        )
     )
     return response
