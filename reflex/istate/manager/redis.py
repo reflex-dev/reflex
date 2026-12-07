@@ -1030,7 +1030,7 @@ class StateManagerRedis(StateManager):
         extend = cast("Callable[..., Awaitable[int]]", self.redis.eval)
         return bool(await extend(_EXTEND_LOCK_SCRIPT, 1, lock_key, lock_id, px))
 
-    async def _try_get_lock(self, lock_key: bytes, lock_id: bytes) -> bool | None:
+    async def _try_get_lock(self, lock_key: bytes, lock_id: bytes) -> bool:
         """Try to get a redis lock for a token.
 
         Args:
@@ -1040,16 +1040,18 @@ class StateManagerRedis(StateManager):
         Returns:
             True if the lock was obtained.
         """
-        # With `nx=True` and no `get=True`, SET replies with True or None.
-        return cast(
-            "bool | None",
-            await self.redis.set(
-                lock_key,
-                lock_id,
-                px=self.lock_expiration,
-                nx=True,  # only set if it doesn't exist
-            ),
-        )
+        if await self.redis.set(
+            lock_key,
+            lock_id,
+            px=self.lock_expiration,
+            nx=True,  # only set if it doesn't exist
+        ):
+            return True
+        # A SET retried after its connection closed finds the lock it set
+        # itself, whose reply got lost; it would otherwise wait out the lock
+        # expiration for it. A cluster client closes the connections of
+        # commands in flight when it reloads the cluster's slots.
+        return await self.redis.get(lock_key) == lock_id
 
     async def _handle_lock_release(self, message: RedisPubSubMessage) -> None:
         """Handle a lock release message from redis.

@@ -1453,6 +1453,42 @@ async def test_cancel_while_acquiring_lock_releases_it(
 
 
 @pytest.mark.asyncio
+async def test_retried_lock_acquisition_finds_its_own_lock(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A SET retried after its reply got lost takes the lock it set, without waiting for it to expire.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    lock_key = state_manager_redis._lock_key(token)
+    redis_set = state_manager_redis.redis.set
+    lost_replies = 0
+
+    async def set_and_lose_the_first_reply(*args: Any, **kwargs: Any) -> Any:
+        nonlocal lost_replies
+        result = await redis_set(*args, **kwargs)
+        if kwargs.get("nx") and not lost_replies:
+            lost_replies += 1
+            # As redis-py's retry does once the connection closed.
+            return await redis_set(*args, **kwargs)
+        return result
+
+    monkeypatch.setattr(state_manager_redis.redis, "set", set_and_lose_the_first_reply)
+
+    async with asyncio.timeout(state_manager_redis.lock_expiration / 2000):
+        async with state_manager_redis._lock(token) as lock_id:
+            assert await state_manager_redis.redis.get(lock_key) == lock_id
+            assert not await state_manager_redis._try_get_lock(lock_key, b"other")
+    assert lost_replies == 1
+
+
+@pytest.mark.asyncio
 async def test_cancel_while_releasing_lock_releases_it(
     state_manager_redis: StateManagerRedis,
     root_state: type[RedisTestState],
