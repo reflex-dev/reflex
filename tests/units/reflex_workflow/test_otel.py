@@ -907,7 +907,17 @@ def test_a_raising_trace_point_logs_instead_of_raising(
     caplog: pytest.LogCaptureFixture,
 ):
     class Broken:
+        """A span whose every attribute write fails."""
+
         def set_attributes(self, attributes: dict[str, Any]) -> None:
+            """Raise instead of setting the attributes.
+
+            Args:
+                attributes: The attributes, ignored.
+
+            Raises:
+                RuntimeError: Always.
+            """
             msg = "exporter is down"
             raise RuntimeError(msg)
 
@@ -931,7 +941,17 @@ def test_a_raising_span_still_lets_the_attempt_record_through(
     """The span and the record are guarded apart, so a broken span loses only itself."""
 
     class Broken:
+        """A span whose every attribute write fails."""
+
         def set_attributes(self, attributes: dict[str, Any]) -> None:
+            """Raise instead of setting the attributes.
+
+            Args:
+                attributes: The attributes, ignored.
+
+            Raises:
+                RuntimeError: Always.
+            """
             msg = "exporter is down"
             raise RuntimeError(msg)
 
