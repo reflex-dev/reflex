@@ -7,6 +7,9 @@ import contextlib
 import datetime
 import enum
 import logging
+import math
+import time
+import weakref
 from collections.abc import (
     AsyncIterator,
     Awaitable,
@@ -20,6 +23,7 @@ from typing import Any, TypeAlias, overload
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from reflex_workflow import otel
+from reflex_workflow.engine.backlog import sample_runs
 from reflex_workflow.engine.claim import claim, next_due
 from reflex_workflow.engine.database import Database
 from reflex_workflow.engine.execute import Lease, execute, release
@@ -52,6 +56,16 @@ GIVE_BACK = datetime.timedelta(seconds=5)
 # it down rather than woken again by the worker looking.
 DEFAULT_MAX_IDLE = datetime.timedelta(seconds=30)
 SUSPENDING_MAX_IDLE = datetime.timedelta(hours=1)
+
+# The longest one count for the run count gauge may take, across every table.
+SAMPLE_BUDGET = datetime.timedelta(seconds=5)
+# The soonest a worker counts again after a step started or finished; otherwise
+# it counts once per max_idle_interval.
+RESAMPLE_AFTER = datetime.timedelta(seconds=10)
+
+# The workers in this process whose loop has started and that have not drained,
+# so a draining one leaves the run counts of a table another still serves.
+_RUNNING: weakref.WeakSet[Runner] = weakref.WeakSet()
 
 
 class Runner:
@@ -119,6 +133,17 @@ class Runner:
         self.stopping = False
         # Where the next pass starts, so a busy table cannot always go first.
         self.turn = 0
+        # When the run count gauge was last sampled, on the monotonic clock;
+        # None until the first pass samples it.
+        self.sampled: float | None = None
+        # Whether a step started or finished since then, which a sample taken
+        # before it no longer shows.
+        self.unsampled = True
+        # Where the next count starts, so a table that is slow to count cannot
+        # always spend the budget of the ones after it.
+        self.sample_turn = 0
+        # The count in progress, which runs beside the loop, never in it.
+        self.sampling: asyncio.Task[None] | None = None
 
     async def _claim_from(self, cls: type[Workflow], limit: int) -> int:
         """Claim and start due steps of one workflow table.
@@ -154,10 +179,13 @@ class Runner:
             self.inflight.add(task)
             self.holding[task] = (cls, taken.pk, taken.version, held)
             task.add_done_callback(self._finished)
+        if claimed:
+            self.unsampled = True
         return len(claimed)
 
     def _finished(self, task: asyncio.Task[str]) -> None:
         self.inflight.discard(task)
+        self.unsampled = True
         # A step that ran to the end has settled its own lease.
         if not task.cancelled():
             self.holding.pop(task, None)
@@ -181,6 +209,7 @@ class Runner:
 
     async def loop(self) -> None:
         """Claim and run steps until stopped."""
+        _RUNNING.add(self)
         wake = self.runtime.wake
         while not self.stopping:
             # Cleared before the pass rather than after it: a wake that lands
@@ -198,6 +227,10 @@ class Runner:
                     if free <= 0 or self.stopping:
                         break
                     started += await self._claim_from(cls, free)
+            # In a pass, which has just queried the database, so an idle one is
+            # never woken for it; not on the way out.
+            if not self.stopping:
+                self.sample_runs()
             if started:
                 continue
             # Asked, and reported, before the pass is counted: a caller holding
@@ -208,7 +241,7 @@ class Runner:
             # something woke the loop during the pass: a step that finished
             # meanwhile may have left its next one due, and the wake that says
             # so sends the loop round for another pass instead.
-            seconds = await self.until_something_is_due()
+            seconds = min(await self.until_something_is_due(), self.until_resample())
             if not self.inflight and not wake.is_set():
                 await self.runtime.settled.record()
             # Against the wall clock rather than one timeout of that length: a
@@ -289,6 +322,93 @@ class Runner:
             return cap.total_seconds()
         return min(max(due.away, floor), cap).total_seconds()
 
+    def sample_runs(self) -> None:
+        """Start counting each table's runs by state for the gauge, when it is due.
+
+        Only while telemetry is on, and never while a count is still going. Due
+        once per ``max_idle_interval``, or ``RESAMPLE_AFTER`` after the last
+        count when a step started or finished since, so the gauge does not sit
+        on a count from before the steps a worker just ran. The count runs as a
+        task of its own, and its budget bounds its wait for a connection as well
+        as its query, so a blocked one holds a connection a claim or a lease
+        renewal may be waiting for no longer than that.
+        """
+        if not otel.enabled or self.sampling is not None:
+            return
+        now = time.monotonic()
+        if self.sampled is not None:
+            since = now - self.sampled
+            if since < self.max_idle_interval.total_seconds() and not (
+                self.unsampled and since >= self._resample_after()
+            ):
+                return
+        # Before the count, so a step that ends while it runs is counted next time.
+        self.sampled, self.unsampled = now, False
+        count = len(self.workflows)
+        self.sample_turn = (self.sample_turn + 1) % max(1, count)
+        order = [self.workflows[(self.sample_turn + i) % count] for i in range(count)]
+        self.sampling = asyncio.create_task(
+            sample_runs(self.runtime, order, self._sample_budget())
+        )
+        self.sampling.add_done_callback(self._sampled)
+
+    def _sampled(self, task: asyncio.Task[None]) -> None:
+        """Clear the finished count, and wake the loop if it is already stale.
+
+        Args:
+            task: The count that finished.
+        """
+        if self.sampling is task:
+            self.sampling = None
+        if not task.cancelled() and (err := task.exception()) is not None:
+            logger.error("reflex_workflow could not count runs", exc_info=err)
+        # A step ended while it counted: the loop slept without a resample to
+        # wait for, since one could not start, and now one can.
+        if self.unsampled and not self.stopping:
+            self.runtime.wake.set()
+
+    def _sample_budget(self) -> datetime.timedelta:
+        """Return the longest one count may take, its wait for a connection included.
+
+        Returns:
+            ``SAMPLE_BUDGET``, but never more than a third of the lease: a lease
+            is renewed every third of it, so a renewal that waited out a count
+            holding the pool's only connection still lands before it lapses.
+        """
+        return min(SAMPLE_BUDGET, self.runtime.lease / 3)
+
+    def _resample_after(self) -> float:
+        """Return how soon after a count a step starting or finishing is counted.
+
+        Returns:
+            Seconds: ``RESAMPLE_AFTER``, but never sooner than ``poll_interval``
+            nor later than ``max_idle_interval``.
+        """
+        return min(
+            max(RESAMPLE_AFTER, self.poll_interval), self.max_idle_interval
+        ).total_seconds()
+
+    def until_resample(self) -> float:
+        """Return how long the worker may sleep before the run counts are resampled.
+
+        A step that ended too soon after the last count to be counted yet is
+        counted once ``RESAMPLE_AFTER`` has passed, rather than after however
+        long the worker would otherwise sleep.
+
+        Returns:
+            Seconds, unbounded when there is nothing to recount or a count is
+            still going, which wakes the loop itself when it ends.
+        """
+        if (
+            not otel.enabled
+            or not self.unsampled
+            or self.sampled is None
+            or self.sampling is not None
+        ):
+            return math.inf
+        since = time.monotonic() - self.sampled
+        return max(0.0, self._resample_after() - since)
+
     def _mine(self) -> dict[type[Workflow], list[list[Any]]]:
         """Return the rows this worker is running, by class.
 
@@ -342,11 +462,17 @@ class Runner:
         ever the value this worker last wrote, so a row another worker has since
         taken over is left alone.
 
-        Then exports the telemetry recorded so far, when it is on.
+        A count of runs still going is stopped first. Then exports the telemetry
+        recorded so far, when it is on.
 
         Args:
             timeout: How long to wait for running steps.
         """
+        _RUNNING.discard(self)
+        if (sampling := self.sampling) is not None:
+            sampling.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await sampling
         if self.inflight:
             await asyncio.wait(self.inflight, timeout=timeout.total_seconds())
         cancelled = list(self.inflight)
@@ -364,6 +490,14 @@ class Runner:
             # So the last attempts' spans and points leave before the process
             # does, rather than with the next export interval it will not see.
             otel.set_next_due(self, None)
+            # Only the tables no other worker in the process still serves: that
+            # one keeps reporting its own count of them.
+            served = {
+                cls.__tablename__ for other in _RUNNING for cls in other.workflows
+            }
+            for cls in self.workflows:
+                if cls.__tablename__ not in served:
+                    otel.forget_run_counts(cls.__tablename__)
             await asyncio.to_thread(otel.flush)
 
     async def _give_back(

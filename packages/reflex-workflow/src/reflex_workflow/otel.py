@@ -60,6 +60,7 @@ ATTR_ATTEMPT = "reflex.workflow.attempt"
 ATTR_LANE = "reflex.workflow.lane"
 ATTR_OUTCOME = "reflex.workflow.outcome"
 ATTR_ERROR_TYPE = "error.type"
+ATTR_RUN_STATE = "reflex.workflow.run.state"
 ATTR_NEXT_KIND = "reflex.workflow.next.kind"
 ATTR_NEXT_STEP = "reflex.workflow.next.step"
 ATTR_NEXT_DELAY = "reflex.workflow.next.delay"
@@ -127,6 +128,11 @@ RESULT_ERROR = "error"
 METRIC_STEP_DURATION = "reflex.workflow.step.duration"
 METRIC_STEP_ACTIVE = "reflex.workflow.step.active"
 METRIC_NEXT_DUE = "reflex.workflow.next_due"
+METRIC_RUN_COUNT = "reflex.workflow.run.count"
+
+# The states the run count gauge counts a table's unfinished runs in, each run
+# in exactly one.
+RUN_STATES = ("running", "due", "waiting", "scheduled", "parked")
 
 # Seconds: the semconv HTTP duration buckets, extended to an hour since a step
 # may call a slow provider or render media.
@@ -253,6 +259,11 @@ _step_active: metrics.UpDownCounter
 # thread.
 _next_due_at: dict[object, float] = {}
 
+# The last count of each table's runs by state, read by the run count gauge. Replaced
+# whole rather than changed in place, since the gauge reads it on the exporter's
+# thread.
+_run_counts: dict[str, dict[str, int]] = {}
+
 
 def _create_instruments(meter: metrics.Meter) -> None:
     """Create the metric instruments on the given meter.
@@ -294,6 +305,15 @@ def _create_instruments(meter: metrics.Meter) -> None:
         unit="s",
         description=(
             "Seconds until the soonest run a worker in this process could take comes due."
+        ),
+    )
+    meter.create_observable_gauge(
+        METRIC_RUN_COUNT,
+        callbacks=[_observe_run_counts],
+        unit="{run}",
+        description=(
+            "Unfinished runs of each workflow table, by state. Every worker of a "
+            "table reports the whole table: combine instances with max, not sum."
         ),
     )
 
@@ -361,10 +381,11 @@ def enable(
 
 def disable() -> None:
     """Turn the trace points off, identifiers with them, and reset the metrics."""
-    global enabled, _identifiers, _next_due_at
+    global enabled, _identifiers, _next_due_at, _run_counts
     enabled = False
     _identifiers = False
     _next_due_at = {}
+    _run_counts = {}
 
 
 def flush(timeout_millis: int = 5000) -> None:
@@ -998,6 +1019,51 @@ def _observe_next_due(
     return [metrics.Observation(max(0.0, min(at.values()) - time.monotonic()))]
 
 
+def set_run_counts(table: str, counts: dict[str, int]) -> None:
+    """Remember a table's count of runs by state, for the run count gauge.
+
+    Args:
+        table: The workflow's table name.
+        counts: How many of its unfinished runs are in each state.
+    """
+    global _run_counts
+    if enabled:
+        _run_counts = {**_run_counts, table: counts}
+
+
+def forget_run_counts(table: str | None = None) -> None:
+    """Drop a table's count from the run count gauge, or every table's.
+
+    Args:
+        table: The workflow's table name, or None for all of them.
+    """
+    global _run_counts
+    if table is None:
+        _run_counts = {}
+    elif table in _run_counts:
+        _run_counts = {
+            name: counts for name, counts in _run_counts.items() if name != table
+        }
+
+
+def _observe_run_counts(
+    options: metrics.CallbackOptions,
+) -> Iterable[metrics.Observation]:
+    """Report the last count of each table's runs by state.
+
+    Args:
+        options: The collection's options; unused.
+
+    Returns:
+        One observation per table and state.
+    """
+    return [
+        metrics.Observation(count, {ATTR_TABLE: table, ATTR_RUN_STATE: state})
+        for table, counts in _run_counts.items()
+        for state, count in counts.items()
+    ]
+
+
 def _repeat_attributes(repeat: object, wake_at: object) -> dict[str, Any]:
     """Describe the schedule a repeating step runs on.
 
@@ -1202,6 +1268,7 @@ __all__ = [
     "ATTR_RESULT",
     "ATTR_ROWS",
     "ATTR_RUN",
+    "ATTR_RUN_STATE",
     "ATTR_SCHEDULE_EXPRESSION",
     "ATTR_SCHEDULE_KIND",
     "ATTR_STARTED",
@@ -1218,10 +1285,12 @@ __all__ = [
     "METRIC_CLAIMS",
     "METRIC_CLAIM_DELAY",
     "METRIC_NEXT_DUE",
+    "METRIC_RUN_COUNT",
     "METRIC_STEP_ACTIVE",
     "METRIC_STEP_DURATION",
     "OPERATIONS_METRIC",
     "RESULT_ERROR",
+    "RUN_STATES",
     "TRACE_KEY",
     "Attempt",
     "AttemptEnd",
@@ -1230,6 +1299,7 @@ __all__ = [
     "enable",
     "enabled",
     "flush",
+    "forget_run_counts",
     "measuring",
     "operation",
     "record_claim",
@@ -1238,6 +1308,7 @@ __all__ = [
     "record_landed",
     "record_outcome",
     "set_next_due",
+    "set_run_counts",
     "stamp",
     "stamp_event",
     "step_span",
