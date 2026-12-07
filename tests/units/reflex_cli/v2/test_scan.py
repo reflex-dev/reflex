@@ -305,3 +305,56 @@ def test_scan_times_out(
     assert result.exit_code == 1
     errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
     assert errors == ["Security review timed out. Try again later."]
+
+
+def test_scan_zip_skips_symlinks(tmp_path: Path):
+    """_zip_app_source skips symlinked files, directories, and broken symlinks."""
+    from reflex_cli.v2.scan import _zip_app_source
+
+    secret = tmp_path / "outside.txt"
+    secret.write_text("secret")
+    outside_dir = tmp_path / "outside_dir"
+    outside_dir.mkdir()
+    (outside_dir / "nested.txt").write_text("nested secret")
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "app.py").write_text("print('ok')\n")
+
+    try:
+        (proj / "link.txt").symlink_to(secret)
+        (proj / "link_dir").symlink_to(outside_dir, target_is_directory=True)
+        (proj / "broken.txt").symlink_to(tmp_path / "missing.txt")
+    except OSError as error:
+        pytest.skip(f"symlinks unavailable: {error}")
+
+    with zipfile.ZipFile(io.BytesIO(_zip_app_source(proj))) as archive:
+        assert archive.namelist() == ["app.py"]
+
+
+def test_scan_zip_skips_symlinks_when_is_symlink_is_true(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """_zip_app_source skips entries reported as symlinks."""
+    from reflex_cli.v2.scan import _zip_app_source
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "app.py").write_text("print('ok')\n")
+    (proj / "link.txt").write_text("secret")
+    (proj / "link_dir").mkdir()
+    (proj / "link_dir" / "nested.txt").write_text("nested secret")
+
+    symlinked = {
+        (proj / "link.txt").resolve(),
+        (proj / "link_dir").resolve(),
+    }
+    original_is_symlink = Path.is_symlink
+    monkeypatch.setattr(
+        Path,
+        "is_symlink",
+        lambda self: self.resolve() in symlinked or original_is_symlink(self),
+    )
+
+    with zipfile.ZipFile(io.BytesIO(_zip_app_source(proj))) as archive:
+        assert archive.namelist() == ["app.py"]

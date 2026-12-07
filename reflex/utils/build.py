@@ -56,6 +56,25 @@ def _zip_compress_type(component_name: constants.ComponentName, file: Path) -> i
     return zipfile.ZIP_DEFLATED
 
 
+def _has_symlink_component(path: Path, root_directory: Path) -> bool:
+    """Return whether ``path`` or any intermediate component under ``root_directory`` is a symlink.
+
+    Args:
+        path: The candidate path inside ``root_directory``.
+        root_directory: The resolved archive root directory.
+
+    Returns:
+        Whether the path or any parent component under ``root_directory`` is a symlink.
+    """
+    if path.is_symlink():
+        return True
+    return any(
+        (root_directory / parent).is_symlink()
+        for parent in path.relative_to(root_directory).parents
+        if parent.parts
+    )
+
+
 def _is_excluded_archive_path(
     path: Path, excluded_file_ids: set[tuple[int, int]]
 ) -> bool:
@@ -114,7 +133,7 @@ def _zip(
     # Traverse the root directory in a top-down manner. In this traversal order,
     # we can modify the dirs list in-place to remove directories we don't want to include.
     for directory_path, subdirectories_names, subfiles_names in os.walk(
-        root_directory, topdown=True, followlinks=True
+        root_directory, topdown=True, followlinks=False
     ):
         directory_path = Path(directory_path).resolve()
         # Modify the dirs in-place so excluded and hidden directories are skipped in next traversal.
@@ -122,6 +141,7 @@ def _zip(
             subdirectory_name
             for subdirectory_name in subdirectories_names
             if subdirectory_name not in directory_names_to_exclude
+            and not (directory_path / subdirectory_name).is_symlink()
             and not _is_excluded_archive_path(
                 directory_path / subdirectory_name, excluded_file_ids
             )
@@ -141,7 +161,8 @@ def _zip(
         files_to_zip += [
             directory_path / subfile_name
             for subfile_name in subfiles_names
-            if not _is_excluded_archive_path(
+            if not (directory_path / subfile_name).is_symlink()
+            and not _is_excluded_archive_path(
                 directory_path / subfile_name, excluded_file_ids
             )
         ]
@@ -150,7 +171,8 @@ def _zip(
             files_to_zip += [
                 file
                 for file in root_directory.glob(glob)
-                if not _is_excluded_archive_path(file, excluded_file_ids)
+                if not _has_symlink_component(file, root_directory)
+                and not _is_excluded_archive_path(file, excluded_file_ids)
             ]
     # Create a progress bar for zipping the component.
     progress = console.progress()

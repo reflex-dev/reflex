@@ -96,6 +96,80 @@ def test_zip_excludes_directory_symlink_aliases(tmp_path: Path):
         assert archive.namelist() == []
 
 
+def test_zip_skips_symlinks(tmp_path: Path):
+    """Archive creation must skip file, directory, broken, and globbed symlinks."""
+    secret = tmp_path / "outside.txt"
+    secret.write_text("secret")
+    outside_dir = tmp_path / "outside_dir"
+    outside_dir.mkdir()
+    (outside_dir / "nested.txt").write_text("nested secret")
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "app.py").write_text("print('ok')\n")
+    (proj / ".hidden").mkdir()
+    (proj / ".hidden" / "keep.txt").write_text("keep")
+
+    try:
+        (proj / "link.txt").symlink_to(secret)
+        (proj / "link_dir").symlink_to(outside_dir, target_is_directory=True)
+        (proj / "broken.txt").symlink_to(tmp_path / "missing.txt")
+        (proj / ".hidden" / "glob_link.txt").symlink_to(secret)
+    except OSError as error:
+        pytest.skip(f"symlinks unavailable: {error}")
+
+    out_zip = tmp_path / "backend.zip"
+    build._zip(
+        component_name=constants.ComponentName.BACKEND,
+        target=out_zip,
+        root_directory=proj,
+        exclude_venv_directories=False,
+        globs_to_include=[".hidden/*"],
+    )
+
+    with zipfile.ZipFile(out_zip) as archive:
+        assert sorted(archive.namelist()) == [".hidden/keep.txt", "app.py"]
+
+
+def test_zip_skips_symlinks_when_is_symlink_is_true(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Paths reported as symlinks are excluded from both walk and globs."""
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "app.py").write_text("print('ok')\n")
+    (proj / "link.txt").write_text("secret")
+    (proj / "link_dir").mkdir()
+    (proj / "link_dir" / "nested.txt").write_text("nested secret")
+    (proj / ".hidden").mkdir()
+    (proj / ".hidden" / "keep.txt").write_text("keep")
+    (proj / ".hidden" / "glob_link.txt").write_text("secret")
+
+    symlinked = {
+        (proj / "link.txt").resolve(),
+        (proj / "link_dir").resolve(),
+        (proj / ".hidden" / "glob_link.txt").resolve(),
+    }
+    original_is_symlink = Path.is_symlink
+    monkeypatch.setattr(
+        Path,
+        "is_symlink",
+        lambda self: self.resolve() in symlinked or original_is_symlink(self),
+    )
+
+    out_zip = tmp_path / "backend.zip"
+    build._zip(
+        component_name=constants.ComponentName.BACKEND,
+        target=out_zip,
+        root_directory=proj,
+        exclude_venv_directories=False,
+        globs_to_include=[".hidden/*"],
+    )
+
+    with zipfile.ZipFile(out_zip) as archive:
+        assert sorted(archive.namelist()) == [".hidden/keep.txt", "app.py"]
+
+
 def _make_exportable_app(root: Path):
     """Create the smallest app directory that zip_app can export.
 
