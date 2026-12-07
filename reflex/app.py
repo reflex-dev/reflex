@@ -51,7 +51,7 @@ from reflex_base.event import (
     event_sequence,
     noop,
 )
-from reflex_base.event.context import EventContext, _authorize_server_access
+from reflex_base.event.context import EventContext
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
 from reflex_base.event.processor.browser_calls import (
     RID_KEY,
@@ -2460,12 +2460,6 @@ class App(MiddlewareMixin, LifespanMixin):
                     token=token.ident, session_token=session_token
                 )
             except LookupError:
-                # Without an event processor there is no context to fork, so
-                # check the session here, as a fork would.
-                _authorize_server_access(
-                    None if session_token is dataclasses.MISSING else session_token,
-                    token.ident,
-                )
                 modify_state = self.state_manager.modify_state_with_links
             else:
                 reset_token = EventContext.set(forked_context)
