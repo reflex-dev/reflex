@@ -7,12 +7,13 @@ import os
 import subprocess
 import sys
 import traceback
+import warnings
 from collections.abc import Callable, Generator
 
 import pytest
 from opentelemetry._logs import LoggerProvider as APILoggerProvider
 from opentelemetry._logs import NoOpLoggerProvider, SeverityNumber
-from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk._logs.export import (
     BatchLogRecordProcessor,
     SimpleLogRecordProcessor,
@@ -23,6 +24,11 @@ from reflex_base.utils import log
 from reflex_otel import ReflexInstrumentor
 from reflex_otel import instrumentor as instrumentor_module
 from reflex_otel.logs import ReflexLogHandler, severity_number
+
+try:
+    from opentelemetry.sdk._logs import LoggingHandler
+except ImportError:  # opentelemetry-sdk 1.46 removed the SDK's own handler.
+    LoggingHandler = None
 
 try:
     from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
@@ -224,7 +230,10 @@ def test_an_attempt_record_exports_the_same_attributes_through_the_sdk_handler(
     Only the bridge also sets the event name.
     """
     workflow_otel = pytest.importorskip("reflex_workflow.otel")
-    with pytest.warns(DeprecationWarning, match="LoggingHandler"):
+    if LoggingHandler is None:
+        pytest.skip("this opentelemetry-sdk has no LoggingHandler")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
         sdk_handler = LoggingHandler(logger_provider=logger_provider)
     instrumentor.instrument(
         tracer_provider=TracerProvider(), logger_provider=logger_provider
