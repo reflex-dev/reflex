@@ -18,7 +18,7 @@ If you don't see **Workflows** in the project sidebar, contact Reflex to have th
 
 ## How the pieces fit
 
-- A **workflow** is code in one of your apps. It has steps, and each step's result is saved, so a run picks up where it left off after a restart or a failure.
+- A **workflow** is code in one of your apps. It has steps, and each step's result is saved, so a run picks up where it left off after a restart or a failure. A step that was interrupted before its result was saved runs again from the beginning, so it can repeat an outside action such as sending an email. See [Make steps safe to repeat](/docs/workflows/steps/#make-steps-safe-to-repeat).
 - An **entry point** is the door into a workflow. It reads an incoming event and starts a run. A workflow needs at least one entry point before a trigger can start it.
 - A **trigger** belongs to the project, not to one app. One trigger can start several workflows, in different apps.
 - An **event** is one request a trigger receives, or one time a schedule fires. Each event is delivered to every workflow attached to the trigger.
@@ -54,7 +54,7 @@ You need permission to start threads in the project. To use **In a new app**, yo
 | **Healthy** | It has run, and no recent event failed. |
 | **Failed** | One or more events were rejected or failed. Hover for the newest reason, and click to see the events. |
 | **Delayed** | One or more events are still waiting or retrying. |
-| **Paused** | All of its triggers are paused. |
+| **Paused** | Every trigger linked to it is paused, or its link to that trigger is turned off. |
 | **Not published** | The app has no deployment. Publish the app to start taking events. |
 
 Open a workflow to see its tabs:
