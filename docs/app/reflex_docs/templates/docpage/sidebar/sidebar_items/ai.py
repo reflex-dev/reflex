@@ -128,7 +128,9 @@ def get_ai_builder_integrations():
         create_item(
             "Data Infrastructure",
             children=[
+                ai_builder.integrations.atlan,
                 ai_builder.integrations.aws,
+                ai_builder.integrations.box,
                 ai_builder.integrations.database,
                 ai_builder.integrations.databricks,
                 ai_builder.integrations.hubspot,
@@ -151,6 +153,7 @@ def get_ai_builder_integrations():
                 ai_builder.integrations.github,
                 ai_builder.integrations.jira,
                 ai_builder.integrations.linear,
+                ai_builder.integrations.lucid,
             ],
         ),
         create_item("Payments", children=[ai_builder.integrations.stripe]),
