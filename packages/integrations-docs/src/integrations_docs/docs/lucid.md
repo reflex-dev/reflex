@@ -1,5 +1,5 @@
 ---
-tags: Developer Tools
+tags: DevTools
 description: Connect your apps to Lucid to search, read, create, and export Lucidchart and Lucidspark documents.
 ---
 # Lucid Integration
@@ -33,5 +33,5 @@ Once connected, your app can read and create the Lucid documents the key allows.
 ## Step 3: Notes
 
 * **Keep your key secure:** Never expose your Lucid API key in client-side code.
-* **A missing grant looks like a refusal:** If the app can list documents but not read or create them, add the grant to the key in the developer portal.
+* **A missing grant looks like a refusal:** If the app can list documents but not read or create them, create a new key with the grants it needs and update the Lucid connection in Reflex Build. Lucid does not let you change the grants of an existing key.
 * **Share it across projects:** Move the connection to your organization to reuse one Lucid key in every project.
