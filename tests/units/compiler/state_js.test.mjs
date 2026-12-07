@@ -787,6 +787,27 @@ test("blocked localStorage during delayed bootAuth reports storage_blocked witho
   assert.equal(app.sockets[0].namespaceConnects, 0);
 });
 
+test("blocked sessionStorage during delayed bootAuth reports storage_blocked without retrying", async () => {
+  const app = await setup({ deferNamespaceConnect: true, storedToken: null });
+  app.flush();
+  await app.connect();
+  const socket = app.socket.current;
+  const blocked = new Error("sessionStorage blocked later");
+  app.window.sessionStorage.getItem = () => {
+    throw blocked;
+  };
+
+  socket.finishNamespaceConnect();
+
+  assert.equal(socket.namespaceConnects, 0);
+  assert.equal(socket.disconnects, 1);
+  assert.equal(app.timers.size, 0);
+  assert.equal(app.connectErrors.length, 1);
+  const [error] = app.connectErrors;
+  assert.equal(error.code, "storage_blocked");
+  assert.equal(error.cause, blocked);
+});
+
 test("a caller selecting another transport gets its requested configuration", async () => {
   const app = await setup();
   app.flush();

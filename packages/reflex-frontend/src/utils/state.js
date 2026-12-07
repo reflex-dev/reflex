@@ -1749,8 +1749,10 @@ export const connect = async (
   // out of request logs.
   const bootAuth = (first) => (callback) => {
     let boot_event;
+    let authToken;
     try {
       boot_event = withRouterData(app.initialEvents(first)[0], params);
+      authToken = getToken();
     } catch (error) {
       // Blocked storage during hydration cannot build the CONNECT auth payload:
       // report it and abort this pending attempt without scheduling a retry.
@@ -1767,7 +1769,7 @@ export const connect = async (
     callback({
       event: boot_event,
       state_schema: app.stateSchema,
-      token: getToken(),
+      token: authToken,
       page: PAGE_ID,
     });
   };
@@ -1820,8 +1822,7 @@ export const connect = async (
     if (wait === undefined) {
       try {
         wait =
-          Number(localStore().getItem(sessionRefreshStorageKey())) -
-          Date.now();
+          Number(localStore().getItem(sessionRefreshStorageKey())) - Date.now();
       } catch {
         wait = 0;
       }
