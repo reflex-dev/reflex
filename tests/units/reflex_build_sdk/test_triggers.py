@@ -646,3 +646,174 @@ def test_a_payload_error_location_never_quotes_a_dict_key():
     )
     assert triggers._location(Order, ("customerId",)) == "customerId"
     assert triggers._location(Order, ("note", "sku")) == "note.sku"
+
+
+# The platform also signs with the app's ML-DSA-65 key. ML-DSA signatures are
+# randomized, so the public key derived from the seed is what is pinned.
+MLDSA_SIGNING_KEY = "whsk_mldsa65_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+MLDSA_PUBLIC_KEY_SHA256 = (
+    "d666806e11cee19a7c989f7445f90dd419cf4d2d51db8c0fdb4c0f0a542238c9"
+)
+OTHER_MLDSA_SIGNING_KEY = "whsk_mldsa65_ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8="
+
+
+def _mldsa_public_key(signing_key: str = MLDSA_SIGNING_KEY) -> str:
+    return triggers.public_key(signing_key)
+
+
+def _versions(headers: dict[str, str]) -> list[str]:
+    return [part.split(",", 1)[0] for part in headers["webhook-signature"].split(" ")]
+
+
+def test_an_mldsa_signing_key_has_its_pinned_public_key():
+    public = _mldsa_public_key()
+    raw = base64.b64decode(public.removeprefix("whpk_mldsa65_"), validate=True)
+    assert public.startswith("whpk_mldsa65_")
+    assert len(raw) == 1952
+    assert hashlib.sha256(raw).hexdigest() == MLDSA_PUBLIC_KEY_SHA256
+
+
+def test_a_delivery_signed_with_both_kinds_verifies_against_either_or_both():
+    headers = triggers.sign(
+        WIRE_BODY, [SIGNING_KEY, MLDSA_SIGNING_KEY], msg_id="dlv_1", timestamp=NOW
+    )
+    assert _versions(headers) == ["v1a", "v1m65"]
+    # The Ed25519 signature is the one an SDK that reads only v1a pins.
+    assert (
+        headers["webhook-signature"].split(" ")[0]
+        == (
+            triggers.sign(WIRE_BODY, SIGNING_KEY, msg_id="dlv_1", timestamp=NOW)[
+                "webhook-signature"
+            ]
+        )
+    )
+    for public_keys in (
+        PUBLIC_KEY,
+        _mldsa_public_key(),
+        [PUBLIC_KEY, _mldsa_public_key()],
+    ):
+        assert triggers.verify(
+            WIRE_BODY, headers, public_keys=public_keys, now=NOW
+        ) == ("dlv_1", NOW)
+
+
+def test_once_an_mldsa_key_is_held_an_ed25519_signature_alone_is_refused():
+    assert (
+        _refusal(WIRE_BODY, WIRE_HEADERS, public_keys=[PUBLIC_KEY, _mldsa_public_key()])
+        == "InvalidSignature: no ML-DSA-65 signature matches"
+    )
+
+
+def test_an_mldsa_signature_alone_does_not_answer_for_the_ed25519_key():
+    headers = triggers.sign(WIRE_BODY, MLDSA_SIGNING_KEY, msg_id="dlv_1", timestamp=NOW)
+    assert (
+        _refusal(WIRE_BODY, headers, public_keys=[PUBLIC_KEY, _mldsa_public_key()])
+        == "InvalidSignature: no signature matches"
+    )
+
+
+@pytest.mark.parametrize(
+    ("signing_keys", "body"),
+    [
+        ([SIGNING_KEY, OTHER_MLDSA_SIGNING_KEY], WIRE_BODY),
+        ([SIGNING_KEY, MLDSA_SIGNING_KEY], WIRE_BODY + b" "),
+    ],
+    ids=["another-mldsa-key", "altered-body"],
+)
+def test_an_mldsa_signature_of_anything_else_is_refused(signing_keys, body):
+    headers = triggers.sign(WIRE_BODY, signing_keys, msg_id="dlv_1", timestamp=NOW)
+    if body != WIRE_BODY:
+        # Re-sign the Ed25519 half over the altered body, so only ML-DSA fails.
+        ed25519 = triggers.sign(body, SIGNING_KEY, msg_id="dlv_1", timestamp=NOW)
+        headers["webhook-signature"] = " ".join([
+            ed25519["webhook-signature"],
+            headers["webhook-signature"].split(" ")[1],
+        ])
+    assert (
+        _refusal(body, headers, public_keys=[PUBLIC_KEY, _mldsa_public_key()])
+        == "InvalidSignature: no ML-DSA-65 signature matches"
+    )
+
+
+def test_old_and_new_mldsa_keys_verify_while_one_rotates(monkeypatch):
+    headers = triggers.sign(
+        WIRE_BODY,
+        [SIGNING_KEY, OTHER_MLDSA_SIGNING_KEY, MLDSA_SIGNING_KEY],
+        msg_id="dlv_1",
+        timestamp=NOW,
+    )
+    assert _versions(headers) == ["v1a", "v1m65", "v1m65"]
+    monkeypatch.setenv(triggers.PUBLIC_KEY_ENV, PUBLIC_KEY)
+    for held in (_mldsa_public_key(), _mldsa_public_key(OTHER_MLDSA_SIGNING_KEY)):
+        monkeypatch.setenv(triggers.MLDSA_PUBLIC_KEY_ENV, held)
+        assert triggers.verify(WIRE_BODY, headers, now=NOW) == ("dlv_1", NOW)
+
+
+def test_the_mldsa_public_key_comes_from_its_own_variable(monkeypatch):
+    monkeypatch.setenv(triggers.PUBLIC_KEY_ENV, PUBLIC_KEY)
+    monkeypatch.setenv(triggers.MLDSA_PUBLIC_KEY_ENV, _mldsa_public_key())
+    assert (
+        _refusal(WIRE_BODY, WIRE_HEADERS)
+        == "InvalidSignature: no ML-DSA-65 signature matches"
+    )
+    headers = triggers.sign(
+        WIRE_BODY, [SIGNING_KEY, MLDSA_SIGNING_KEY], msg_id="dlv_1", timestamp=NOW
+    )
+    assert triggers.parse_delivery(WIRE_BODY, headers, now=NOW).id == "dlv_1"
+    # Without the variable, the Ed25519 signature is all that is asked, as before.
+    monkeypatch.delenv(triggers.MLDSA_PUBLIC_KEY_ENV)
+    assert triggers.verify(WIRE_BODY, WIRE_HEADERS, now=NOW) == ("dlv_7b1f0c1e", NOW)
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "whsk_mldsa65_",
+        "whsk_mldsa65_c2hvcnQ=",
+        "whsk_mldsa65_!!!!",
+        f"{MLDSA_SIGNING_KEY} whsk_mldsa65_!!!!",
+    ],
+)
+def test_an_mldsa_signing_key_that_is_not_a_key_signs_nothing(key):
+    with pytest.raises(ValueError) as raised:
+        triggers.sign(WIRE_BODY, key, msg_id="x")
+    assert str(raised.value) == "a trigger key is not a valid whsk_mldsa65_ key"
+
+
+@pytest.mark.parametrize("key", ["whpk_mldsa65_", "whpk_mldsa65_c2hvcnQ="])
+def test_an_mldsa_public_key_that_is_not_a_key_verifies_nothing(key):
+    assert (
+        _refusal(WIRE_BODY, WIRE_HEADERS, public_keys=[PUBLIC_KEY, key])
+        == "InvalidSignature: a trigger key is not a valid whpk_mldsa65_ key"
+    )
+
+
+def test_a_cryptography_without_mldsa_says_what_to_install(monkeypatch):
+    from cryptography.hazmat.primitives import asymmetric
+
+    monkeypatch.delattr(asymmetric, "mldsa", raising=False)
+    monkeypatch.setitem(
+        sys.modules, "cryptography.hazmat.primitives.asymmetric.mldsa", None
+    )
+    needs = (
+        "ML-DSA-65 trigger signatures need cryptography 48 or later: install"
+        " reflex-build-sdk[triggers]"
+    )
+    with pytest.raises(ImportError) as raised:
+        triggers.sign(WIRE_BODY, MLDSA_SIGNING_KEY, msg_id="x")
+    assert str(raised.value) == needs
+    with pytest.raises(ImportError) as raised:
+        triggers.verify(
+            WIRE_BODY,
+            WIRE_HEADERS,
+            public_keys=[
+                PUBLIC_KEY,
+                "whpk_mldsa65_" + base64.b64encode(bytes(1952)).decode(),
+            ],
+            now=NOW,
+        )
+    assert str(raised.value) == needs
+    # An Ed25519-only app does not need ML-DSA at all.
+    assert triggers.verify(
+        WIRE_BODY, WIRE_HEADERS, public_keys=PUBLIC_KEY, now=NOW
+    ) == ("dlv_7b1f0c1e", NOW)
