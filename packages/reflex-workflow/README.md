@@ -437,13 +437,70 @@ class State(rx.State):
         await Expense(amount=amount).start(Expense.submit)
 ```
 
-## Tracing
+## Telemetry
 
 With [`reflex-otel`](../reflex-otel) instrumented, every step attempt is an OpenTelemetry
 span named `<table>.<step>`, linked to the span that scheduled it: the `start`, `run` or
 `deliver` call that scheduled it, or the step that returned it. Nothing to configure
 here; `ReflexInstrumentor().instrument()` turns it on, and without it the engine imports
 nothing from `opentelemetry`.
+
+Each span carries `reflex.workflow.table`, `.step`, `.attempt`, `.lane` and `.outcome`
+(`ok`, `retry`, `failed` or `fenced`). Once an attempt's commit has landed, the span also
+says what the run was left to do next:
+
+| Attribute | Value |
+| --- | --- |
+| `reflex.workflow.next.kind` | `step` (runs now), `wake` (runs after a delay), `wait` (for an event), `repeat` (on a schedule), `fan_out` (waits for children), `retry` or `stop`; a wait whose event is already held is `step`, since the run is due at once and runs the event's step |
+| `reflex.workflow.next.step` | The step that runs next: the one returned, the event's step for a wait that already has its event, the timeout step of a wait, the step that joins a fan-out, or the step being retried |
+| `reflex.workflow.next.delay` | Seconds until it runs: the delay, the wait's timeout, the schedule's interval, or the retry's backoff |
+| `reflex.workflow.next.at` | When a cron or custom schedule runs next, in ISO 8601 and in UTC; a custom schedule's naive time is given as returned, and a value that is not a time as its string |
+| `reflex.workflow.wait.step` | The step a delivered event runs, for an attempt that returned a wait, including one whose event was already held |
+| `reflex.workflow.schedule.kind` | `interval`, `cron` or `custom`, for a repeat |
+| `reflex.workflow.schedule.expression` | The cron expression, for a cron schedule |
+| `reflex.workflow.children` | How many children a fan-out started |
+
+A `fenced` attempt has none of these, since what it asked for did not stand. These
+attributes hold only what the code declares: step names, counts, durations and
+schedules, never arguments or row columns. A failed attempt's span also records its
+exception, whose message can quote the values that caused it. Recording these never
+changes what the engine does: an error while recording is logged and the attempt's
+result stands.
+
+Row columns stay out of spans unless you opt in. With identifiers on, each span also
+names its run, so the attempts of one run can be put together and two runs of the same
+step told apart:
+
+| Attribute | Value |
+| --- | --- |
+| `reflex.workflow.run` | The run's primary key as a JSON array in column order, even for one column: the text of `AttemptLog.run`, so `run = '<attribute>'::jsonb` joins a span to its attempts |
+| `reflex.workflow.parent.table`, `reflex.workflow.parent.run` | The run that fanned this one out, in the same form |
+| `reflex.workflow.event.key` | The key of the event the attempt runs, when it was delivered with one, on every attempt of it |
+
+A key the engine cannot write as JSON (a NaN or infinite float, a type it has no stored
+form for) leaves `reflex.workflow.run` off the span; that attempt's commit fails on the
+same key. `reflex_workflow.otel.enable(identifiers=True)` turns them on without the
+instrumentor; `enable()` without the argument keeps the current setting, and `disable()`
+turns them off with the trace points.
+
+The worker running the step needs identifiers on to record any of them. For an event key
+there is one more condition. An event held until its run arms the wait is named by the claim
+that takes it, from what the engine already stores for the event, so only the worker's setting
+counts. An event applied to a run that is already waiting goes straight into the step's
+stored arguments, and its key goes with them only when the process that called `deliver` has
+identifiers on too: with them off, nothing beyond what the engine keeps for deduplication is
+written, so an app that never opts in stores no extra copy of its event keys. Turn identifiers on
+in every process that delivers events, not only in the workers, when spans should name every
+event.
+
+Turn them on when your keys are surrogate ids, with
+`ReflexInstrumentor().instrument(workflow_identifiers=True)` or
+`OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS=true`.
+
+Attempt spans are trace roots, so there is no sampled parent for a ratio sampler
+(`traceidratio`, `parentbased_traceidratio`) to follow, and it drops a share of attempts
+outright. Workers whose spans feed anything that reconstructs runs from them should run
+with `OTEL_TRACES_SAMPLER=always_on`.
 
 Each attempt whose result landed (`ok`, `retry` or `failed`; a fenced attempt left nothing)
 is also one `INFO` record on the `reflex_workflow.attempts` logger, with or without
@@ -453,9 +510,10 @@ tracing, for consumers that read an event stream rather than spans:
 expense.submit attempt 2: retry
 ```
 
-The record's extras are the attributes the attempt's span gets (`reflex.workflow.table`,
-`.step`, `.attempt`, `.lane`, `.outcome` and, on a failure, `error.type`), built once for
-both, and `otel.event.name` is `reflex.workflow.attempt`. A handler that exports a record's
+The record's extras are the attributes the attempt's span ends with, built once for both:
+`reflex.workflow.table`, `.step`, `.attempt`, `.lane`, `.outcome`, `error.type` on a
+failure, the `reflex.workflow.next.*` attributes above, and with identifiers on, the run,
+parent and event key. `otel.event.name` is `reflex.workflow.attempt`. A handler that exports a record's
 extras as attributes, such as the `reflex-otel` log bridge or the OpenTelemetry SDK's own
 `LoggingHandler`, exports the same attributes either way; only the bridge also makes
 `reflex.workflow.attempt` the OTLP record's event name. The bridge exports `INFO` whatever
@@ -470,8 +528,9 @@ handler without stopping its export, add a filter to that handler, such as
 record altogether, set `logging.getLogger("reflex_workflow.attempts").setLevel(logging.WARNING)`;
 that stops the export too.
 
-The record carries no run identifier. With tracing on it is written inside the attempt's
-span, so the span's trace and span ids tie it to its run.
+With tracing on it is written inside the attempt's span, so a bridged record also carries
+the span's trace and span ids. Identifiers follow the same opt-in as the spans: off, the
+record names no run, only the table, step and attempt.
 
 Each `start`, `run`, `deliver` and `cancel` is a span of its own, inside the caller's
 span, named after the OpenTelemetry messaging conventions as `<operation> <table>`, such
@@ -484,7 +543,9 @@ for the step it schedules, and what the call returned: `reflex.workflow.started`
 start (false when the run already existed), and `reflex.workflow.rows` for the runs a
 `run` or `cancel` matched or that accepted a delivery. A delivery also carries its
 `restart` argument as `reflex.workflow.restart`. A call that raises ends its span as an
-error carrying `error.type` and the exception.
+error carrying `error.type` and the exception. With identifiers on in the calling process,
+a `start` that created its run also carries `reflex.workflow.run`, and a `deliver` given a
+`key` carries it as `reflex.workflow.event.key`, so the call joins the attempts it caused.
 
 The `reflex.workflow.operations` counter counts every call by `messaging.operation.name`,
 `reflex.workflow.table`, `reflex.workflow.step` (where there is one) and

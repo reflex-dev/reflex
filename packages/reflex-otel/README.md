@@ -88,6 +88,8 @@ though an exception message that quotes them leaves with the exception: a
 SQLAlchemy error quotes its statement and bound parameters unless the engine
 is created with `hide_parameters=True`. `OTEL_LOGRECORD_ATTRIBUTE_VALUE_LENGTH_LIMIT`
 caps the length of every exported log attribute, `exception.stacktrace` included.
+The one opt-in exception is `workflow_identifiers`, which records a workflow run's
+primary key, its parent's, and the key of the event it runs.
 
 Metrics:
 
@@ -173,7 +175,10 @@ app origin.
 `OTEL_PYTHON_REFLEX_EXCLUDED_URLS`, else `OTEL_PYTHON_EXCLUDED_URLS`, else
 `/ping` plus the compiled frontend's `/assets/` when the backend serves it,
 as `reflex run --env prod` does on one port; pass `""`, or set the variable
-to an empty string, to exclude nothing) and the ASGI hooks
+to an empty string, to exclude nothing), `workflow_identifiers` (record each
+reflex-workflow attempt's run, parent and event keys on its span; defaults to
+`OTEL_PYTHON_REFLEX_WORKFLOW_IDENTIFIERS`, true when it is `true`; with neither set,
+reflex-workflow keeps its own setting, off unless turned on) and the ASGI hooks
 `server_request_hook`, `client_request_hook`, `client_response_hook`.
 Call `instrument()` before the app is served: `uninstrument()` turns the
 framework trace points off again, but an ASGI middleware that was already
