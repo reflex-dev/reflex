@@ -518,6 +518,19 @@ def test_bridge_flush_exports_what_the_batch_holds(
         provider.shutdown()
 
 
+@pytest.mark.parametrize(
+    ("call", "expected"),
+    [(lambda h: h.flush(), 5000), (lambda h: h.force_flush(250), 250)],
+)
+def test_bridge_flush_waits_as_long_as_it_is_told(
+    mocker, call: Callable[[ReflexLogHandler], None], expected: int
+):
+    """``force_flush`` hands its timeout to the provider; ``flush`` waits 5 s."""
+    provider = mocker.Mock()
+    call(ReflexLogHandler(REFLEX_LOGGER, logger_provider=provider))
+    provider.force_flush.assert_called_once_with(timeout_millis=expected)
+
+
 @pytest.mark.usefixtures("managed")
 def test_bridge_detaches_at_exit_before_the_sdk_shuts_down(
     instrumentor: ReflexInstrumentor,

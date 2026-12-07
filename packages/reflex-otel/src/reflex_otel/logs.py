@@ -199,15 +199,22 @@ class ReflexLogHandler(logging.Handler):
         return not self._source.propagate and is_managed_mode()
 
     def flush(self) -> None:
-        """Export the records the logger provider still holds.
+        """Export the records the logger provider still holds."""
+        self.force_flush()
+
+    def force_flush(self, timeout_millis: int = _FLUSH_TIMEOUT_MILLIS) -> None:
+        """Export the records the logger provider still holds, within a timeout.
 
         ``reflex_base.otel.flush`` calls it before a worker exits without
         running ``atexit``, where a batch processor would drop what it queues.
+
+        Args:
+            timeout_millis: How long to wait for the provider to export.
         """
         provider = self._logger_provider or get_logger_provider()
         force_flush = getattr(provider, "force_flush", None)
         if force_flush is not None:
-            force_flush(timeout_millis=_FLUSH_TIMEOUT_MILLIS)
+            force_flush(timeout_millis=timeout_millis)
 
     def _logger(self, name: str) -> Logger:
         """Get the OTel logger for a stdlib logger name, created once.
