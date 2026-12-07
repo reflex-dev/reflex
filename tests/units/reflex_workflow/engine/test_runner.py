@@ -5670,7 +5670,9 @@ async def test_the_run_count_gauge_counts_each_unfinished_run_in_one_state(
     await worker.sampling
     sampled = {
         point.attributes[otel.ATTR_RUN_STATE]: point.value
-        for point in metric_points(workflow_metrics, otel.METRIC_RUN_COUNT)
+        for point in metric_points(
+            workflow_metrics, otel.METRIC_RUN_COUNT, otel.INSTRUMENTATION_NAME
+        )
         if point.attributes[otel.ATTR_TABLE] == Counted.__tablename__
     }
     assert sampled == expected
@@ -5797,7 +5799,9 @@ async def test_the_run_count_gauge_is_fresh_when_a_worker_sleeps_after_a_burst(
     def gauge() -> dict[str, int]:
         return {
             point.attributes[otel.ATTR_RUN_STATE]: point.value
-            for point in metric_points(workflow_metrics, otel.METRIC_RUN_COUNT)
+            for point in metric_points(
+                workflow_metrics, otel.METRIC_RUN_COUNT, otel.INSTRUMENTATION_NAME
+            )
             if point.attributes[otel.ATTR_TABLE] == Counted.__tablename__
         }
 
@@ -5957,7 +5961,9 @@ async def test_a_table_that_cannot_be_counted_drops_out_of_the_run_count_gauge(
     def tables() -> set[str]:
         return {
             point.attributes[otel.ATTR_TABLE]
-            for point in metric_points(workflow_metrics, otel.METRIC_RUN_COUNT)
+            for point in metric_points(
+                workflow_metrics, otel.METRIC_RUN_COUNT, otel.INSTRUMENTATION_NAME
+            )
         } & {cls.__tablename__ for cls in (failing, stuck, last)}
 
     for cls in (failing, stuck, last):
