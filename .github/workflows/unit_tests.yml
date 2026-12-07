@@ -192,7 +192,7 @@ jobs:
           REFLEX_REDIS_URL=$SENTINEL_URL REFLEX_OPLOCK_ENABLED=true \
             uv run pytest tests/units/istate tests/units/utils/test_token_manager.py
       - name: Run failover tests
-        run: REFLEX_TEST_REDIS_HA_PROJECT=reflex-redis-ha uv run pytest tests/redis_ha -s
+        run: REFLEX_TEST_REDIS_HA_PROJECT=reflex-redis-ha uv run pytest tests/redis_ha -s -o faulthandler_timeout=300
       - name: Stop the Sentinel deployment
         if: always()
         run: $COMPOSE down -v
