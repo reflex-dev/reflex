@@ -3,8 +3,9 @@
 import asyncio
 import contextlib
 import dataclasses
+import functools
 import logging
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import Iterable
 from dataclasses import MISSING
 from operator import itemgetter
 from types import TracebackType
@@ -103,6 +104,109 @@ async def _refresh_patched_tree(root_state: BaseState) -> None:
         await root_state._get_resolved_delta()
 
 
+@functools.lru_cache(maxsize=256)
+def _owned_field_names(state_cls: type[BaseState]) -> tuple[str, ...]:
+    """Return the field names declared directly on ``state_cls``.
+
+    Args:
+        state_cls: The state class to inspect.
+
+    Returns:
+        Tuple of owned field names.
+    """
+    return tuple(
+        name
+        for name, field in state_cls.get_fields().items()
+        if field._owner is state_cls
+    )
+
+
+@dataclasses.dataclass(slots=True)
+class _AppliedPatch:
+    """Record of one active linked-state patch in global application order."""
+
+    token: str
+    state_cls: type[BaseState]
+    full_delta: bool
+    original_state: BaseState
+    original_parent_state: BaseState
+    linked_state: BaseState
+    linked_parent_state: BaseState | None
+    state_name: str
+
+    @classmethod
+    async def create(
+        cls,
+        original_state: BaseState,
+        linked_state: BaseState,
+        full_delta: bool,
+        refresh_tree: bool,
+        token: str,
+        state_cls: type[BaseState],
+    ) -> "_AppliedPatch":
+        """Patch ``linked_state`` into ``original_state``'s tree and return its handle.
+
+        Args:
+            original_state: The original shared state.
+            linked_state: The linked shared state.
+            full_delta: If True, mark all Vars in linked_state dirty and mark dirty.
+            refresh_tree: Whether to refresh router-dependent computed vars right
+                after patching.
+            token: The linked token owning ``linked_state``.
+            state_cls: The shared state class being patched.
+
+        Returns:
+            The applied patch record needed to restore the original state.
+
+        Raises:
+            ReflexRuntimeError: If ``original_state`` is a root state.
+        """
+        if (original_parent_state := original_state.parent_state) is None:
+            msg = "Cannot patch root state as linked state."
+            raise ReflexRuntimeError(msg)
+
+        state_name = original_state.get_name()
+        original_parent_state.substates[state_name] = linked_state
+        linked_parent_state = linked_state.parent_state
+        linked_state.parent_state = original_parent_state
+        # The linked state is in this client's tree for now.
+        _forget_tree_lock(linked_state)
+        patch = cls(
+            token=token,
+            state_cls=state_cls,
+            full_delta=full_delta,
+            original_state=original_state,
+            original_parent_state=original_parent_state,
+            linked_state=linked_state,
+            linked_parent_state=linked_parent_state,
+            state_name=state_name,
+        )
+        try:
+            if full_delta:
+                linked_state.dirty_vars.update(_owned_field_names(type(linked_state)))
+                linked_state.dirty_vars.update(linked_state.computed_vars)
+                linked_state._mark_dirty()
+            if refresh_tree:
+                await _refresh_patched_tree(original_state._get_root_state())
+        except BaseException:
+            patch.restore()
+            raise
+        return patch
+
+    def restore(self) -> None:
+        """Restore the original state and clear linked state tree lock."""
+        original_state = self.original_state
+        linked_state = self.linked_state
+        self.original_parent_state.substates[self.state_name] = original_state
+        linked_state.parent_state = self.linked_parent_state
+        _forget_tree_lock(linked_state)
+        # Computed vars reading this state cached the linked state's values:
+        # recompute them from the original state it is swapped back for.
+        original_state._mark_dirty_computed_vars(
+            _owned_field_names(type(original_state))
+        )
+
+
 @contextlib.asynccontextmanager
 async def _patch_state(
     original_state: BaseState,
@@ -123,45 +227,23 @@ async def _patch_state(
             after patching. False defers this when batch-patching multiple states
             so computed vars never evaluate against a half-patched tree.
     """
-    if (original_parent_state := original_state.parent_state) is None:
-        msg = "Cannot patch root state as linked state."
-        raise ReflexRuntimeError(msg)
-
-    state_name = original_state.get_name()
-    original_parent_state.substates[state_name] = linked_state
-    linked_parent_state = linked_state.parent_state
-    linked_state.parent_state = original_parent_state
-    # The linked state is in this client's tree for now.
-    _forget_tree_lock(linked_state)
+    patch = await _AppliedPatch.create(
+        original_state=original_state,
+        linked_state=linked_state,
+        full_delta=full_delta,
+        refresh_tree=refresh_tree,
+        token="",
+        state_cls=type(original_state),
+    )
     try:
-        if full_delta:
-            linked_cls = type(linked_state)
-            linked_state.dirty_vars.update(
-                name
-                for name, f in linked_cls.get_fields().items()
-                if f._owner is linked_cls
-            )
-            linked_state.dirty_vars.update(linked_state.computed_vars)
-            linked_state._mark_dirty()
-        if refresh_tree:
-            await _refresh_patched_tree(original_state._get_root_state())
         yield
     finally:
-        original_parent_state.substates[state_name] = original_state
-        linked_state.parent_state = linked_parent_state
-        _forget_tree_lock(linked_state)
-        # Computed vars reading this state cached the linked state's values:
-        # recompute them from the original state it is swapped back for.
-        original_cls = type(original_state)
-        original_state._mark_dirty_computed_vars(
-            name
-            for name, f in original_cls.get_fields().items()
-            if f._owner is original_cls
-        )
+        patch.restore()
 
 
-_EMPTY_SNAPSHOT_VARS: frozenset[str] = frozenset()
-_Snapshot = tuple[bool, frozenset[str], tuple[tuple[str, object], ...], int]
+_EMPTY_SNAPSHOT_VARS: set[str] = set()
+_DirtyValues = tuple[tuple[str, object], ...] | list[tuple[str, object]]
+_Snapshot = tuple[bool, set[str], _DirtyValues, int]
 _CLEAN_SNAPSHOT: _Snapshot = (False, _EMPTY_SNAPSHOT_VARS, (), 0)
 
 
@@ -180,10 +262,15 @@ def _state_snapshot(state: BaseState) -> _Snapshot:
             return _CLEAN_SNAPSHOT
         return (state._was_touched, _EMPTY_SNAPSHOT_VARS, (), state._mutations)
     state_dict = state.__dict__
+    if len(dirty_vars) == 1:
+        (name,) = dirty_vars
+        dirty_values: _DirtyValues = ((name, state_dict.get(name)),)
+    else:
+        dirty_values = [(name, state_dict.get(name)) for name in dirty_vars]
     return (
         state._was_touched,
-        frozenset(dirty_vars),
-        tuple((name, state_dict.get(name)) for name in sorted(dirty_vars)),
+        dirty_vars.copy(),
+        dirty_values,
         state._mutations,
     )
 
@@ -209,6 +296,23 @@ def _snapshot_matches(state: BaseState, snap: _Snapshot) -> bool:
         return True
     state_dict = state.__dict__
     return all(state_dict.get(name) is value for name, value in dirty_values)
+
+
+def _chain_exit_exception(
+    exc: BaseException | None, exit_exc: BaseException
+) -> tuple[type[BaseException], BaseException, TracebackType | None]:
+    """Chain a cleanup exception onto an active exception, if present.
+
+    Args:
+        exc: Previously active exception, or None.
+        exit_exc: Exception raised during cleanup.
+
+    Returns:
+        Updated exception triple ``(type, exc, traceback)``.
+    """
+    if exc is not None and exit_exc.__context__ is None:
+        exit_exc.__context__ = exc
+    return type(exit_exc), exit_exc, exit_exc.__traceback__
 
 
 async def _exit_contexts(
@@ -237,11 +341,7 @@ async def _exit_contexts(
             if await cm.__aexit__(exc_type, exc, tb):
                 exc_type = exc = tb = None
         except BaseException as exit_exc:
-            if exc is not None and exit_exc.__context__ is None:
-                exit_exc.__context__ = exc
-            exc_type = type(exit_exc)
-            exc = exit_exc
-            tb = exit_exc.__traceback__
+            exc_type, exc, tb = _chain_exit_exception(exc, exit_exc)
     return exc_type, exc, tb
 
 
@@ -256,16 +356,6 @@ class _HeldToken:
     )
     snapshots: dict[int, _Snapshot] = dataclasses.field(default_factory=dict)
     in_setup: int = 0
-
-
-@dataclasses.dataclass(slots=True)
-class _AppliedPatch:
-    """Record of one active _patch_state context in global application order."""
-
-    token: str
-    state_cls: type["SharedStateBaseInternal"]
-    full_delta: bool
-    exit_cm: contextlib.AbstractAsyncContextManager[None]
 
 
 def _refresh_reacquired_subtree(existing: BaseState, fresh: BaseState) -> None:
@@ -390,7 +480,7 @@ class SharedStateBaseInternal(State):
     )
     if TYPE_CHECKING:
         _held_locks: dict[str, _HeldToken] | None
-        _held_locks_lock: asyncio.Lock
+        _held_locks_lock: asyncio.Lock | None
         _held_patches: list[_AppliedPatch] | None
         # The dirty vars of the last event, applied to linked clients; None
         # outside of shared states.
@@ -405,7 +495,7 @@ class SharedStateBaseInternal(State):
         """
         super()._init_bookkeeping(parent_state)
         self._held_locks = None
-        self._held_locks_lock = asyncio.Lock()
+        self._held_locks_lock = None
         self._held_patches = None
         self._previous_dirty_vars = None
 
@@ -579,6 +669,7 @@ class SharedStateBaseInternal(State):
         full_delta: bool,
         existing_state: "SharedState | None" = None,
         refresh_tree: bool = True,
+        client_token: str | None = None,
     ) -> Self:
         """Resolve and patch this state into a held linked token lock.
 
@@ -591,6 +682,7 @@ class SharedStateBaseInternal(State):
                 if re-acquiring from storage returns a distinct object.
             refresh_tree: Whether to refresh router-dependent computed vars right
                 after patching.
+            client_token: Client token of the owning root state, if already resolved.
 
         Returns:
             The linked state patched into the tree.
@@ -617,7 +709,8 @@ class SharedStateBaseInternal(State):
             else:
                 linked_state = resolved
 
-        client_token = self.rx_router_session.client_token
+        if client_token is None:
+            client_token = self.rx_router_session.client_token
         added_linked_from = client_token not in linked_state._linked_from
         previous_linked_to = linked_state._linked_to
         changed_linked_to = previous_linked_to != token
@@ -632,14 +725,15 @@ class SharedStateBaseInternal(State):
         if changed_linked_to:
             linked_state._linked_to = token
 
-        patch_cm = _patch_state(
-            original_state=self,
-            linked_state=linked_state,
-            full_delta=full_delta,
-            refresh_tree=refresh_tree,
-        )
         try:
-            await patch_cm.__aenter__()
+            patch = await _AppliedPatch.create(
+                original_state=self,
+                linked_state=linked_state,
+                full_delta=full_delta,
+                refresh_tree=refresh_tree,
+                token=token,
+                state_cls=type(self),
+            )
         except BaseException:
             if added_linked_from:
                 linked_state._linked_from.discard(client_token)
@@ -655,15 +749,8 @@ class SharedStateBaseInternal(State):
 
         if not already_in_held:
             held.states[type(self)] = linked_state
-        holder._held_patches.append(
-            _AppliedPatch(
-                token=token,
-                state_cls=type(self),
-                full_delta=full_delta,
-                exit_cm=patch_cm,
-            )
-        )
-        # Snapshot after link bookkeeping and _patch_state so a same-handler
+        holder._held_patches.append(patch)
+        # Snapshot after link bookkeeping and patching so a same-handler
         # _link_to with no user mutations stays safely releasable.
         if (state_id := id(linked_state)) not in held.snapshots:
             held.snapshots[state_id] = (
@@ -678,7 +765,12 @@ class SharedStateBaseInternal(State):
         return cast(Self, linked_state)
 
     async def _internal_patch_linked_state(
-        self, token: str, full_delta: bool = False, refresh_tree: bool = True
+        self,
+        token: str,
+        full_delta: bool = False,
+        refresh_tree: bool = True,
+        holder: "SharedStateBaseInternal | None" = None,
+        client_token: str | None = None,
     ) -> Self:
         """Load and replace this state with the linked state for a given token.
 
@@ -691,6 +783,8 @@ class SharedStateBaseInternal(State):
                 delta to update cached computed vars
             refresh_tree: Whether to refresh router-dependent computed vars right
                 after patching.
+            holder: Cached SharedStateBaseInternal tracking locks for this tree.
+            client_token: Client token of the owning root state, if already resolved.
 
         Returns:
             The state that was linked into the tree.
@@ -699,7 +793,8 @@ class SharedStateBaseInternal(State):
             ReflexRuntimeError: If called outside `_modify_linked_states` or the
                 resolved state is not a SharedState.
         """
-        holder = self._linked_locks_holder()
+        if holder is None:
+            holder = self._linked_locks_holder()
         if holder._held_locks is None or holder._held_patches is None:
             msg = "Cannot link shared state outside of _modify_linked_states context."
             raise ReflexRuntimeError(msg)
@@ -710,8 +805,11 @@ class SharedStateBaseInternal(State):
         held: _HeldToken | None = None
         pending_exc: BaseException | None = None
 
+        if (held_locks_lock := holder._held_locks_lock) is None:
+            held_locks_lock = holder._held_locks_lock = asyncio.Lock()
+
         try:
-            async with holder._held_locks_lock:
+            async with held_locks_lock:
                 if (held := holder._held_locks.get(token)) is None:
                     higher_tokens = (
                         {t for t in holder._held_locks if t > token}
@@ -737,7 +835,7 @@ class SharedStateBaseInternal(State):
                             unwound_patches = holder._held_patches[first_higher_idx:]
                             del holder._held_patches[first_higher_idx:]
                             for patch in reversed(unwound_patches):
-                                await patch.exit_cm.__aexit__(None, None, None)
+                                patch.restore()
 
                         # Temporarily release clean higher-ordered locks in LIFO order,
                         # then acquire `token` and re-acquire them in canonical order.
@@ -800,6 +898,9 @@ class SharedStateBaseInternal(State):
                     if (patch_held := holder._held_locks.get(patch.token)) is None:
                         continue
                     live_orig = holder._get_state_from_cache(patch.state_cls)
+                    if not isinstance(live_orig, SharedStateBaseInternal):
+                        msg = f"Expected SharedStateBaseInternal for {patch.state_cls}."
+                        raise ReflexRuntimeError(msg)
                     await live_orig._patch_into_held_token(
                         holder,
                         patch_held,
@@ -809,6 +910,7 @@ class SharedStateBaseInternal(State):
                             patch.state_cls
                         ),
                         refresh_tree=False,
+                        client_token=client_token,
                     )
                     reapplied = True
             if pending_exc is not None:
@@ -817,7 +919,12 @@ class SharedStateBaseInternal(State):
                 raise pending_exc
             assert held is not None
             return await self._patch_into_held_token(
-                holder, held, token, full_delta, refresh_tree=refresh_tree
+                holder,
+                held,
+                token,
+                full_delta,
+                refresh_tree=refresh_tree,
+                client_token=client_token,
             )
         finally:
             if held is not None:
@@ -840,10 +947,9 @@ class SharedStateBaseInternal(State):
             for linked_state in held.states.values()
         ]
 
-    @contextlib.asynccontextmanager
-    async def _modify_linked_states(
+    def _modify_linked_states(
         self, previous_dirty_vars: dict[str, set[str]] | None = None
-    ) -> AsyncIterator[None]:
+    ) -> "_ModifyLinkedStates":
         """Take lock, fetch all linked states, and patch them into the current state tree.
 
         If previous_dirty_vars is NOT provided, then any dirty vars after
@@ -851,128 +957,13 @@ class SharedStateBaseInternal(State):
         state's linked token.
 
         Args:
-            previous_dirty_vars: When apply linked state changes to other
+            previous_dirty_vars: When applying linked state changes to other
                 tokens, provide mapping of state full_name to set of dirty vars.
 
-        Yields:
-            None.
+        Returns:
+            Async context manager wrapping the linked-state locks and patches.
         """
-        holder = self._linked_locks_holder()
-        if holder._held_locks is not None or holder._held_patches is not None:
-            msg = "Cannot nest _modify_linked_states contexts."
-            raise ReflexRuntimeError(msg)
-        if self._reflex_internal_links is None:
-            msg = "No linked states to modify."
-            raise ReflexRuntimeError(msg)
-        holder._held_locks = held_locks = {}
-        holder._held_patches = held_patches = []
-        current_dirty_vars: dict[str, set[str]] = {}
-        affected_tokens: set[str] = set()
-        exc_type: type[BaseException] | None = None
-        exc: BaseException | None = None
-        tb: TracebackType | None = None
-        try:
-            # Go through all linked states in canonical token order so concurrent
-            # clients do not acquire locks in opposite orders.
-            if self._reflex_internal_links:
-                link_items = self._reflex_internal_links.items()
-                ordered_links = (
-                    sorted(link_items, key=itemgetter(1, 0))
-                    if len(self._reflex_internal_links) > 1
-                    else link_items
-                )
-                patched = False
-                for linked_state_name, linked_token in ordered_links:
-                    linked_state_cls: type[SharedState] = (
-                        self.get_root_state().get_class_substate(  # pyright: ignore[reportAssignmentType]
-                            linked_state_name
-                        )
-                    )
-                    try:
-                        original_state = self._get_state_from_cache(linked_state_cls)
-                    except ValueError:
-                        # This state wasn't required for processing the event.
-                        continue
-                    linked_state = await original_state._internal_patch_linked_state(
-                        linked_token, refresh_tree=False
-                    )
-                    patched = True
-                    if (
-                        previous_dirty_vars
-                        and (dv := previous_dirty_vars.get(linked_state_name))
-                        is not None
-                    ):
-                        linked_state.dirty_vars.update(dv)
-                        linked_state._mark_dirty()
-                if patched:
-                    await _refresh_patched_tree(self._get_root_state())
-            yield None
-            # Collect dirty vars and other affected clients that need to be updated.
-            if held_locks:
-                for held in held_locks.values():
-                    for linked_state in held.states.values():
-                        if linked_state._previous_dirty_vars is not None:
-                            current_dirty_vars[linked_state.get_full_name()] = set(
-                                linked_state._previous_dirty_vars
-                            )
-                        if (
-                            linked_state._was_touched
-                            or linked_state._previous_dirty_vars is not None
-                        ):
-                            affected_tokens.update(
-                                token
-                                for token in linked_state._linked_from
-                                if token != self.rx_router_session.client_token
-                            )
-        except BaseException as caught:
-            exc_type = type(caught)
-            exc = caught
-            tb = caught.__traceback__
-        finally:
-            if held_patches:
-                exc_type, exc, tb = await _exit_contexts(
-                    (patch.exit_cm for patch in reversed(held_patches)),
-                    exc_type,
-                    exc,
-                    tb,
-                )
-            if held_locks:
-                exc_type, exc, tb = await _exit_contexts(
-                    (held.lock_cm for held in reversed(list(held_locks.values()))),
-                    exc_type,
-                    exc,
-                    tb,
-                )
-            # Reset together: one is never set without the others, and the held
-            # states belong to other clients' trees.
-            holder._held_locks = None
-            holder._held_patches = None
-        if exc is not None:
-            raise exc
-
-        # When modifying a shared token directly (empty _reflex_internal_links),
-        # the held locks will be empty. Check SharedState substates for linked
-        # clients that need to be notified.
-        if not self._reflex_internal_links:
-            shared_state_base_internal = await self.get_state(SharedStateBaseInternal)
-            if not isinstance(shared_state_base_internal, SharedStateBaseInternal):
-                msg = "Expected SharedStateBaseInternal in substates."
-                raise ReflexRuntimeError(msg)
-            # Collect affected tokens from all potentially linked states.
-            shared_state_base_internal._collect_shared_token_updates(
-                affected_tokens, current_dirty_vars
-            )
-
-        # Only propagate dirty vars when we are not already propagating from
-        # another state, and only when some other client is linked: every event
-        # in an app that defines a SharedState lands here, most with nothing to
-        # propagate and no need for the registered App the fan-out reads.
-        if previous_dirty_vars is None and affected_tokens:
-            _do_update_other_tokens(
-                affected_tokens=affected_tokens,
-                previous_dirty_vars=current_dirty_vars,
-                state_type=type(self),
-            )
+        return _ModifyLinkedStates(self, previous_dirty_vars)
 
     def _collect_shared_token_updates(
         self,
@@ -1001,6 +992,208 @@ class SharedStateBaseInternal(State):
                 if substate._was_touched or substate._previous_dirty_vars:
                     affected_tokens.update(substate._linked_from)
             substate._collect_shared_token_updates(affected_tokens, current_dirty_vars)
+
+
+class _ModifyLinkedStates:
+    """Async context manager behind ``SharedStateBaseInternal._modify_linked_states``."""
+
+    __slots__ = (
+        "_client_token",
+        "_held_locks",
+        "_held_patches",
+        "_holder",
+        "_live_root",
+        "_previous_dirty_vars",
+        "_shared_state",
+    )
+
+    def __init__(
+        self,
+        shared_state: SharedStateBaseInternal,
+        previous_dirty_vars: dict[str, set[str]] | None,
+    ) -> None:
+        """Store arguments for ``_modify_linked_states``.
+
+        Args:
+            shared_state: The SharedStateBaseInternal entering the context.
+            previous_dirty_vars: Optional dirty vars mapping for fan-out updates.
+        """
+        self._shared_state = shared_state
+        self._previous_dirty_vars = previous_dirty_vars
+        self._holder = shared_state._linked_locks_holder()
+        self._held_locks: dict[str, _HeldToken] | None = None
+        self._held_patches: list[_AppliedPatch] | None = None
+        self._live_root: BaseState | None = None
+        self._client_token: str | None = None
+
+    async def __aenter__(self) -> None:
+        """Acquire locks and patch linked states into the client state tree."""
+        shared_state = self._shared_state
+        holder = self._holder
+        if holder._held_locks is not None or holder._held_patches is not None:
+            msg = "Cannot nest _modify_linked_states contexts."
+            raise ReflexRuntimeError(msg)
+        links = shared_state._reflex_internal_links
+        if links is None:
+            msg = "No linked states to modify."
+            raise ReflexRuntimeError(msg)
+        holder._held_locks = self._held_locks = {}
+        holder._held_patches = self._held_patches = []
+        if not links:
+            return
+        try:
+            root_state = shared_state.get_root_state()
+            live_root = self._live_root = shared_state._get_root_state()
+            client_token = self._client_token = live_root.rx_router_session.client_token
+            link_items = links.items()
+            ordered_links = (
+                sorted(link_items, key=itemgetter(1, 0))
+                if len(links) > 1
+                else link_items
+            )
+            previous_dirty_vars = self._previous_dirty_vars
+            patched_targets: list[tuple[SharedStateBaseInternal, set[str]]] | None = (
+                [] if previous_dirty_vars else None
+            )
+            patched = False
+            for linked_state_name, linked_token in ordered_links:
+                linked_state_cls: type[SharedState] = root_state.get_class_substate(  # pyright: ignore[reportAssignmentType]
+                    linked_state_name
+                )
+                try:
+                    original_state = shared_state._get_state_from_cache(
+                        linked_state_cls, live_root
+                    )
+                except ValueError:
+                    # This state wasn't required for processing the event.
+                    continue
+                linked_state = await original_state._internal_patch_linked_state(
+                    linked_token,
+                    refresh_tree=False,
+                    holder=holder,
+                    client_token=client_token,
+                )
+                patched = True
+                if (
+                    patched_targets is not None
+                    and previous_dirty_vars is not None
+                    and (dv := previous_dirty_vars.get(linked_state_name)) is not None
+                ):
+                    patched_targets.append((linked_state, dv))
+            if patched:
+                await _refresh_patched_tree(live_root)
+            if patched_targets:
+                for linked_state, dv in patched_targets:
+                    linked_state.dirty_vars.update(dv)
+                    linked_state._mark_dirty()
+        except BaseException as exc:
+            await self.__aexit__(type(exc), exc, exc.__traceback__)
+            raise
+        return
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        """Restore patched states, release locks, and fan out dirty updates."""
+        shared_state = self._shared_state
+        holder = self._holder
+        held_locks = self._held_locks
+        held_patches = self._held_patches
+        previous_dirty_vars = self._previous_dirty_vars
+        in_exc = exc
+        current_dirty_vars: dict[str, set[str]] = {}
+        affected_tokens: set[str] = set()
+        try:
+            # Collect dirty vars and other affected clients that need to be updated.
+            if exc is None and previous_dirty_vars is None and held_locks:
+                if (client_token := self._client_token) is None:
+                    if (live_root := self._live_root) is None:
+                        live_root = shared_state._get_root_state()
+                    client_token = live_root.rx_router_session.client_token
+                for held in held_locks.values():
+                    for linked_state in held.states.values():
+                        if linked_state._previous_dirty_vars is not None:
+                            current_dirty_vars[linked_state.get_full_name()] = set(
+                                linked_state._previous_dirty_vars
+                            )
+                        if (
+                            linked_state._was_touched
+                            or linked_state._previous_dirty_vars is not None
+                        ):
+                            affected_tokens.update(linked_state._linked_from)
+                affected_tokens.discard(client_token)
+        except BaseException as caught:
+            exc_type = type(caught)
+            exc = caught
+            tb = caught.__traceback__
+        finally:
+            if held_patches:
+                for patch in reversed(held_patches):
+                    try:
+                        patch.restore()
+                    except BaseException as exit_exc:
+                        exc_type, exc, tb = _chain_exit_exception(exc, exit_exc)
+            if held_locks:
+                if len(held_locks) == 1:
+                    try:
+                        if await next(iter(held_locks.values())).lock_cm.__aexit__(
+                            exc_type, exc, tb
+                        ):
+                            exc_type = exc = tb = None
+                    except BaseException as exit_exc:
+                        exc_type, exc, tb = _chain_exit_exception(exc, exit_exc)
+                else:
+                    exc_type, exc, tb = await _exit_contexts(
+                        [held.lock_cm for held in reversed(held_locks.values())],
+                        exc_type,
+                        exc,
+                        tb,
+                    )
+            # Reset together: one is never set without the others, and the held
+            # states belong to other clients' trees.
+            holder._held_locks = None
+            holder._held_patches = None
+        if exc is not None:
+            if exc is not in_exc:
+                raise exc
+            return
+
+        if previous_dirty_vars is None:
+            # When modifying a shared token directly (empty _reflex_internal_links),
+            # the held locks will be empty. Check SharedState substates for linked
+            # clients that need to be notified.
+            if not shared_state._reflex_internal_links:
+                if type(shared_state) is SharedStateBaseInternal:
+                    shared_state._collect_shared_token_updates(
+                        affected_tokens, current_dirty_vars
+                    )
+                else:
+                    shared_state_base_internal = await shared_state.get_state(
+                        SharedStateBaseInternal
+                    )
+                    if not isinstance(
+                        shared_state_base_internal, SharedStateBaseInternal
+                    ):
+                        msg = "Expected SharedStateBaseInternal in substates."
+                        raise ReflexRuntimeError(msg)
+                    shared_state_base_internal._collect_shared_token_updates(
+                        affected_tokens, current_dirty_vars
+                    )
+
+            # Only propagate dirty vars when we are not already propagating from
+            # another state, and only when some other client is linked: every event
+            # in an app that defines a SharedState lands here, most with nothing to
+            # propagate and no need for the registered App the fan-out reads.
+            if affected_tokens:
+                _do_update_other_tokens(
+                    affected_tokens=affected_tokens,
+                    previous_dirty_vars=current_dirty_vars,
+                    state_type=type(shared_state),
+                )
+        return
 
 
 class SharedState(SharedStateBaseInternal, mixin=True):

@@ -290,7 +290,9 @@ class _ModifyStateWithLinks(Generic[TOKEN_TYPE]):
             The root state for the token.
         """
         manager = self._manager
-        token = manager._coerce_token(self._token)
+        token = self._token
+        if isinstance(token, str):
+            token = manager._coerce_token(token)
         state_context = self._state_context = manager.modify_state(
             token, **self._context
         )
@@ -422,29 +424,39 @@ def reset_disk_state_manager():
             path.unlink()
 
 
+class _LocalLock(asyncio.Lock):
+    """An asyncio lock carrying owner and active-waiter slots for deadlock checks."""
+
+    __slots__ = ("owner", "waiters")
+
+    def __init__(self) -> None:
+        """Initialize an unlocked local lock."""
+        super().__init__()
+        self.owner: asyncio.Task[Any] | None = None
+        self.waiters: int = 0
+
+
 def _check_lock_cycle(
-    lock: asyncio.Lock,
+    lock: _LocalLock,
     lock_key: str,
-    task: asyncio.Task,
-    lock_owners: dict[asyncio.Lock, asyncio.Task],
-    waiting_for: dict[asyncio.Task, asyncio.Lock],
+    task: asyncio.Task[Any],
+    waiting_for: dict[asyncio.Task[Any], _LocalLock],
 ) -> None:
     """Raise if waiting on ``lock`` would close a wait-for cycle.
 
     Args:
-        lock: The asyncio lock being acquired.
+        lock: The local lock being acquired.
         lock_key: The token lock key for diagnostics.
         task: The task requesting the lock.
-        lock_owners: Mapping from held locks to their owning tasks.
         waiting_for: Mapping from waiting tasks to the lock they await.
 
     Raises:
         ReflexRuntimeError: If acquiring ``lock`` would deadlock.
     """
-    cur_lock: asyncio.Lock | None = lock
-    seen: set[asyncio.Task] = set()
+    cur_lock: _LocalLock | None = lock
+    seen: set[asyncio.Task[Any]] = set()
     while cur_lock is not None:
-        owner = lock_owners.get(cur_lock)
+        owner = cur_lock.owner
         if owner is None or owner in seen:
             return
         if owner is task:
@@ -455,56 +467,31 @@ def _check_lock_cycle(
 
 
 async def _acquire_local_lock(
-    lock: asyncio.Lock,
+    lock: _LocalLock,
     lock_key: str,
-    lock_owners: dict[asyncio.Lock, asyncio.Task],
-    waiting_for: dict[asyncio.Task, asyncio.Lock],
-    lock_waiters: dict[asyncio.Lock, int] | None = None,
+    waiting_for: dict[asyncio.Task[Any], _LocalLock],
 ) -> None:
     """Acquire an in-process state lock, rejecting wait-for deadlock cycles.
 
     Args:
-        lock: The asyncio lock protecting ``lock_key``.
+        lock: The local lock protecting ``lock_key``.
         lock_key: The token lock key for diagnostics.
-        lock_owners: Mapping from held locks to their owning tasks.
         waiting_for: Mapping from waiting tasks to the lock they await.
-        lock_waiters: Optional mapping counting active waiters per lock across
-            ``asyncio.Lock`` release-to-resume handoffs.
     """
     task = asyncio.current_task()
     if task is not None:
         if lock.locked():
-            _check_lock_cycle(lock, lock_key, task, lock_owners, waiting_for)
+            _check_lock_cycle(lock, lock_key, task, waiting_for)
         waiting_for[task] = lock
-    if lock_waiters is not None:
-        lock_waiters[lock] = lock_waiters.get(lock, 0) + 1
+    lock.waiters += 1
     try:
         await lock.acquire()
     finally:
-        if lock_waiters is not None:
-            remaining = lock_waiters[lock] - 1
-            if remaining > 0:
-                lock_waiters[lock] = remaining
-            else:
-                lock_waiters.pop(lock, None)
+        lock.waiters -= 1
         if task is not None:
             waiting_for.pop(task, None)
     if task is not None:
-        lock_owners[lock] = task
-
-
-def _release_local_lock(
-    lock: asyncio.Lock,
-    lock_owners: dict[asyncio.Lock, asyncio.Task],
-) -> None:
-    """Release an in-process state lock and clear its recorded owner.
-
-    Args:
-        lock: The asyncio lock being released.
-        lock_owners: Mapping from held locks to their owning tasks.
-    """
-    lock_owners.pop(lock, None)
-    lock.release()
+        lock.owner = task
 
 
 def get_state_manager() -> StateManager:

@@ -257,7 +257,7 @@ async def test_handoff_waiter_still_tracks_wait_for_cycle():
         # Let woken_waiter enter _acquire_local_lock and queue on lock_a.
         await asyncio.sleep(0)
         lock_a = manager._states_locks[tok_a.lock_key]
-        assert lock_a in manager._lock_waiters
+        assert lock_a.waiters == 1
 
         async with manager.modify_state(tok_b):
             holder_release.set()
@@ -265,7 +265,7 @@ async def test_handoff_waiter_still_tracks_wait_for_cycle():
             # letting t_waiter run yet: lock_a.locked() is False during handoff.
             await asyncio.sleep(0)
             assert not lock_a.locked()
-            assert lock_a in manager._lock_waiters
+            assert lock_a.waiters == 1
             async with asyncio.timeout(2.0), manager.modify_state(tok_a):
                 pass
 
@@ -275,7 +275,7 @@ async def test_handoff_waiter_still_tracks_wait_for_cycle():
             str(exc_info.value)
             == f"Deadlock detected while acquiring lock for token {tok_b.lock_key}."
         )
-        assert manager._lock_waiters == {}
+        assert lock_a.waiters == 0
         assert manager._waiting_for == {}
     finally:
         holder_release.set()
