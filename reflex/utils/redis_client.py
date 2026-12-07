@@ -90,7 +90,10 @@ def _parse_host(address: str) -> tuple[str, int]:
     if not host:
         msg = f"REFLEX_REDIS_URL has a Sentinel address without a host: {address!r}."
         raise ValueError(msg)
-    return unquote(host), port or DEFAULT_SENTINEL_PORT
+    if port == 0:
+        msg = f"REFLEX_REDIS_URL has a Sentinel address with port 0: {address!r}."
+        raise ValueError(msg)
+    return unquote(host), DEFAULT_SENTINEL_PORT if port is None else port
 
 
 def _parse_number(

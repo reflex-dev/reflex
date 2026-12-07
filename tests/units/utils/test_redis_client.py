@@ -127,6 +127,10 @@ def test_parse_sentinel_url_tls():
             "REFLEX_REDIS_URL has an invalid Sentinel address 's1:port'.",
         ),
         (
+            "redis+sentinel://s1:0/mymaster",
+            "REFLEX_REDIS_URL has a Sentinel address with port 0: 's1:0'.",
+        ),
+        (
             "redis+sentinel://s1",
             f"REFLEX_REDIS_URL must name the master set in its path, e.g. {EXAMPLE}.",
         ),
