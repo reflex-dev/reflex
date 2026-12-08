@@ -101,7 +101,7 @@ def _zip(
 
     """
     target = Path(target)
-    root_directory = Path(root_directory).resolve()
+    root_directory = Path(root_directory)
     directory_names_to_exclude = directory_names_to_exclude or set()
     files_to_exclude = files_to_exclude or set()
     excluded_file_ids = set()
@@ -110,48 +110,64 @@ def _zip(
             stat = excluded_file.stat()
             excluded_file_ids.add((stat.st_dev, stat.st_ino))
 
+    visited_dir_ids: set[tuple[int, int]] = set()
+    if root_directory.exists():
+        root_stat = root_directory.stat()
+        visited_dir_ids.add((root_stat.st_dev, root_stat.st_ino))
+
     files_to_zip: list[Path] = []
     # Traverse the root directory in a top-down manner. In this traversal order,
     # we can modify the dirs list in-place to remove directories we don't want to include.
     for directory_path, subdirectories_names, subfiles_names in os.walk(
         root_directory, topdown=True, followlinks=True
     ):
-        directory_path = Path(directory_path).resolve()
-        # Modify the dirs in-place so excluded and hidden directories are skipped in next traversal.
-        subdirectories_names[:] = [
-            subdirectory_name
-            for subdirectory_name in subdirectories_names
-            if subdirectory_name not in directory_names_to_exclude
-            and not _is_excluded_archive_path(
-                directory_path / subdirectory_name, excluded_file_ids
-            )
-            and not subdirectory_name.startswith(".")
-            and (
-                not exclude_venv_directories
-                or not _looks_like_venv_directory(directory_path / subdirectory_name)
-            )
-        ]
-        # Modify the files in-place so the hidden files and db files are excluded.
-        subfiles_names[:] = [
-            subfile_name
-            for subfile_name in subfiles_names
-            if not subfile_name.startswith(".")
-            and (include_db_file or not subfile_name.endswith(".db"))
-        ]
-        files_to_zip += [
-            directory_path / subfile_name
-            for subfile_name in subfiles_names
-            if not _is_excluded_archive_path(
-                directory_path / subfile_name, excluded_file_ids
-            )
-        ]
+        dir_path = Path(directory_path)
+        # Modify the dirs in-place so excluded, hidden, and already-visited directories
+        # (including symlink loops and duplicate internal directory symlinks) are skipped.
+        kept_subdirectories: list[str] = []
+        for subdirectory_name in subdirectories_names:
+            if (
+                subdirectory_name in directory_names_to_exclude
+                or subdirectory_name.startswith(".")
+            ):
+                continue
+            subdirectory_path = dir_path / subdirectory_name
+            if not subdirectory_path.exists():
+                logger.warning(
+                    f"Skipping missing or broken symlink: {subdirectory_path}"
+                )
+                continue
+            if exclude_venv_directories and _looks_like_venv_directory(
+                subdirectory_path
+            ):
+                continue
+            subdir_stat = subdirectory_path.stat()
+            subdir_id = (subdir_stat.st_dev, subdir_stat.st_ino)
+            if subdir_id in excluded_file_ids or subdir_id in visited_dir_ids:
+                continue
+            visited_dir_ids.add(subdir_id)
+            kept_subdirectories.append(subdirectory_name)
+        subdirectories_names[:] = kept_subdirectories
+
+        for subfile_name in subfiles_names:
+            if subfile_name.startswith(".") or (
+                not include_db_file and subfile_name.endswith(".db")
+            ):
+                continue
+            subfile_path = dir_path / subfile_name
+            if not subfile_path.exists():
+                logger.warning(f"Skipping missing or broken symlink: {subfile_path}")
+                continue
+            if not _is_excluded_archive_path(subfile_path, excluded_file_ids):
+                files_to_zip.append(subfile_path)
     if globs_to_include:
         for glob in globs_to_include:
-            files_to_zip += [
-                file
-                for file in root_directory.glob(glob)
-                if not _is_excluded_archive_path(file, excluded_file_ids)
-            ]
+            for file in root_directory.glob(glob):
+                if not file.exists():
+                    logger.warning(f"Skipping missing or broken symlink: {file}")
+                    continue
+                if not _is_excluded_archive_path(file, excluded_file_ids):
+                    files_to_zip.append(file)
     # Create a progress bar for zipping the component.
     progress = console.progress()
     task = progress.add_task(

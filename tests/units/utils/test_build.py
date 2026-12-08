@@ -96,6 +96,80 @@ def test_zip_excludes_directory_symlink_aliases(tmp_path: Path):
         assert archive.namelist() == []
 
 
+@pytest.mark.skipif(constants.IS_WINDOWS, reason="Requires directory symlinks")
+def test_zip_follows_directory_symlink_outside_root(tmp_path: Path):
+    """A directory symlink pointing outside the root is archived under its in-app path."""
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "mod.py").write_text("X = 1")
+    root = tmp_path / "app"
+    root.mkdir()
+    (root / "app.py").write_text("print('app')")
+    (root / "shared").symlink_to(shared, target_is_directory=True)
+    target = tmp_path / "backend.zip"
+
+    build._zip(
+        component_name=constants.ComponentName.BACKEND,
+        target=target,
+        root_directory=root,
+        exclude_venv_directories=True,
+    )
+
+    with zipfile.ZipFile(target) as archive:
+        assert sorted(archive.namelist()) == ["app.py", "shared/mod.py"]
+        assert archive.read("shared/mod.py") == b"X = 1"
+
+
+@pytest.mark.skipif(constants.IS_WINDOWS, reason="Requires symlinks")
+def test_zip_skips_dangling_symlink_with_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    """Dangling symlinks are skipped with a warning instead of crashing."""
+    root = tmp_path / "app"
+    root.mkdir()
+    (root / "app.py").write_text("print('app')")
+    (root / "gone").symlink_to(root / "does-not-exist")
+    target = tmp_path / "backend.zip"
+
+    build._zip(
+        component_name=constants.ComponentName.BACKEND,
+        target=target,
+        root_directory=root,
+        exclude_venv_directories=True,
+    )
+
+    with zipfile.ZipFile(target) as archive:
+        assert archive.namelist() == ["app.py"]
+    assert "Skipping missing or broken symlink" in caplog.text
+    assert "gone" in caplog.text
+
+
+@pytest.mark.skipif(constants.IS_WINDOWS, reason="Requires directory symlinks")
+def test_zip_deduplicates_internal_directory_symlinks_and_loops(tmp_path: Path):
+    """Internal directory symlinks and symlink loops do not duplicate files or loop."""
+    root = tmp_path / "app"
+    root.mkdir()
+    pkg = root / "pkg"
+    pkg.mkdir()
+    (pkg / "mod.py").write_text("Y = 2")
+    (root / "pkg_alias").symlink_to(pkg, target_is_directory=True)
+    (pkg / "loop").symlink_to(root, target_is_directory=True)
+    target = tmp_path / "backend.zip"
+
+    build._zip(
+        component_name=constants.ComponentName.BACKEND,
+        target=target,
+        root_directory=root,
+        exclude_venv_directories=True,
+    )
+
+    with zipfile.ZipFile(target) as archive:
+        names = archive.namelist()
+        assert len(names) == 1
+        assert names[0] in {"pkg/mod.py", "pkg_alias/mod.py"}
+        assert archive.read(names[0]) == b"Y = 2"
+
+
 def _make_exportable_app(root: Path):
     """Create the smallest app directory that zip_app can export.
 
