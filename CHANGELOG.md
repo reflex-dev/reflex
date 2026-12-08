@@ -1,3 +1,18 @@
+## v0.12.0a3 (2026-12-08)
+
+### Bug Fixes
+
+- A single-port production app behind a TLS-terminating reverse proxy that keeps the `Host` header now gets its session cookie without setting `api_url` or `deploy_url`. The session endpoint no longer rejects the `https` page with 403 because the proxy forwards it over plain HTTP, so state survives a reload and uploads work. ([#8165](https://github.com/reflex-dev/reflex/issues/8165))
+
+### Documentation
+
+- The self-hosting docs, the browser sessions guide and the Docker examples' `Caddyfile`s now forward every path under `/_reflex/` to the backend, not only `/_reflex/session`. That also reaches the routes reflex-enterprise serves there, such as `/_reflex/cookies/sync`, `/_reflex/auth/token` and `/_reflex/mcp`, and a reverse proxy set up this way needs no change when later releases add backend routes under that prefix. ([#8168](https://github.com/reflex-dev/reflex/issues/8168))
+
+### Miscellaneous
+
+- The backend logs, once per worker, when it refuses a browser session to a page whose origin it does not trust, naming the origin to add to `deploy_url` or `cors_allowed_origins`. ([#8166](https://github.com/reflex-dev/reflex/issues/8166))
+
+
 ## v0.12.0a2 (2026-12-07)
 
 ### Bug Fixes

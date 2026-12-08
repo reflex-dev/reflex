@@ -1,3 +1,11 @@
+## v0.12.0a3 (2026-12-08)
+
+### Bug Fixes
+
+- Stop a tab from reconnecting in a tight loop when the backend that takes its socket cannot verify the session cookie that another backend signed, as with replicas that use different `REFLEX_SECRET_KEY` values or a rolling key change. The tab now reconnects once, then keeps the session of its connection. A production page's browser console no longer names backend settings when a session request fails: it logs the failure alone, such as `Session request failed: 405.`, while development pages keep the hints and the backend log names a key or origin problem. ([#8166](https://github.com/reflex-dev/reflex/issues/8166))
+- On Python builds where a new thread inherits its starter's context (free-threaded 3.14t, or `PYTHON_THREAD_INHERIT_CONTEXT=1`), a thread or an executor's worker thread that starts during a request or a lifespan task no longer keeps that session or `SessionToken.SYSTEM`: code in it has no session, as on other builds. `asyncio.to_thread` and `threading.Thread(context=contextvars.copy_context())` keep the session. ([#8170](https://github.com/reflex-dev/reflex/issues/8170))
+
+
 ## v0.12.0a2 (2026-12-07)
 
 ### Features
