@@ -70,7 +70,8 @@ After the upgrade:
   or a webhook that calls `app.modify_state`, raises
   `SessionAuthorizationError`. Pass `session_token=SessionToken.SYSTEM` (see
   [Server-side state access](#server-side-state-access)). This includes
-  `app.modify_state` with the token of an `rx.SharedState`.
+  `app.modify_state` with the token of an `rx.SharedState`, and code that
+  runs in a plain thread or an executor.
 - A client that is not a browser must use the client token that the backend
   sends (see [Clients that are not browsers](#clients-that-are-not-browsers)).
 
@@ -134,12 +135,21 @@ cookies signed with the leaked key stop working.
   `cors_allowed_origins`, and the local development origins.
   `cors_allowed_origins=["*"]` does not count. List the host origins of an
   EmbedPlugin explicitly.
-- Browsers store the cookie only over HTTPS or on `localhost`. A production
-  app served over plain HTTP on another host has no session cookie, so under
-  `enforce` every new connection starts with fresh state. In development on
-  another host, set `api_url` to the address that the browser uses.
-- Cross-site iframes keep their session in browsers that support partitioned
-  cookies. The session belongs to the top-level site.
+- Browsers keep a `Secure` cookie only over HTTPS, or on `localhost` in
+  browsers other than Safari. So a page served over plain HTTP gets two
+  session cookies: the `Secure` one, and a plain one without `Secure` or the
+  `__Host-` prefix, with `SameSite=Lax`. The browser keeps the ones it can,
+  and on a host other than `localhost` its developer tools report that it
+  rejected the `__Host-` cookie. The backend reads the plain cookie only when
+  the `Secure` one is missing, and only on requests with an `http://`
+  `Origin` header, such as the event WebSocket, uploads, and cross-origin or
+  non-`GET` fetches, so a cookie set over plain HTTP never takes over the
+  session of an HTTPS page. The first time a page on a host other than a
+  loopback address, such as a LAN address, sends only the plain cookie, each
+  backend worker logs a warning. Serve production apps over HTTPS.
+- Cross-site iframes served over HTTPS keep their session in browsers that
+  support partitioned cookies. The session belongs to the top-level site.
+  Browsers do not send the plain HTTP cookie to cross-site iframes.
 
 The session cookie is removed from request headers before they reach app code.
 Use `rx.Cookie` for cookies that browser JavaScript must read.
@@ -155,8 +165,23 @@ the current event or request. Under `enforce`, a handler cannot change the
 state of another session, or link an `rx.SharedState` to a client token that
 another session owns.
 
-Lifespan tasks run with `SessionToken.SYSTEM`. For trusted server-side
-fan-out, pass it explicitly:
+Code outside any request or event has no session, so under `enforce` it raises
+`SessionAuthorizationError` for a client token. That is code in a plain
+`threading.Thread` or in `loop.run_in_executor`, including a coroutine that
+such a thread schedules with `asyncio.run_coroutine_threadsafe` or
+`loop.call_soon_threadsafe`, and code in a process that does not run the
+server, such as a worker script. `asyncio.create_task`, `asyncio.to_thread`,
+and a thread that runs in `contextvars.copy_context()` keep the session of the
+code that started them.
+
+On a free-threaded Python build, a new thread starts with a copy of the context
+that starts it, and an executor's worker thread keeps the context of the call
+that created the worker, which can belong to another request. Hand work to a
+thread with `asyncio.to_thread`, or pass `session_token` explicitly.
+
+Lifespan tasks run with `SessionToken.SYSTEM`, and so do the tasks they start
+with `asyncio.create_task` or `asyncio.to_thread`. For other trusted
+server-side work, pass it explicitly:
 
 ```python
 from reflex_base.session import SessionToken
@@ -201,9 +226,9 @@ await sio.connect(
 When the cookie exchange fails, the browser console logs the reason, such as
 `Session request failed: 405`, followed by `The browser has no session cookie
 until the exchange succeeds`.
-Check that your proxy forwards `/_reflex/session`, that the app is served over
-HTTPS, and that the frontend origin is trusted (see
-[Origins, cookies, and embedding](#origins-cookies-and-embedding)).
+Check that your proxy forwards `/_reflex/session` and that the frontend origin
+is trusted (see
+[Origins, cookies, and embedding](#origins,-cookies,-and-embedding)).
 
 **All tabs lose their state after a restart or deploy.** `REFLEX_SECRET_KEY`
 is not set, or the backends do not share it.
@@ -215,5 +240,6 @@ origin to `deploy_url` or `cors_allowed_origins`.
 cookie. Reload the page; if that does not help, see the first item.
 
 **Server code raises `SessionAuthorizationError`.** It changes the state of
-another session. Pass `session_token=SessionToken.SYSTEM` if the code is
+another session, or it runs outside any request or event, such as in a plain
+thread or an executor. Pass `session_token=SessionToken.SYSTEM` if the code is
 trusted.

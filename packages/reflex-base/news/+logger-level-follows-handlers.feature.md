@@ -1,0 +1,1 @@
+Under the reflex CLI the `reflex` logger passes the lowest level any of its handlers sets, while the terminal sink filters at the CLI log level itself, so a handler attached with a lower level of its own (such as the reflex-otel log bridge) receives records the terminal does not print.

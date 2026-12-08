@@ -7,6 +7,7 @@ import contextlib
 import copy
 import dataclasses
 import functools
+import gc
 import importlib
 import inspect
 import ipaddress
@@ -16,6 +17,7 @@ import operator
 import os
 import sys
 import tempfile
+import threading
 import time
 import traceback
 import urllib.parse
@@ -26,6 +28,7 @@ from collections.abc import (
     Collection,
     Coroutine,
     Iterable,
+    Iterator,
     Mapping,
     Sequence,
 )
@@ -51,7 +54,7 @@ from reflex_base.event import (
     event_sequence,
     noop,
 )
-from reflex_base.event.context import EventContext
+from reflex_base.event.context import EventContext, _authorize_server_access
 from reflex_base.event.processor import BaseStateEventProcessor, EventProcessor
 from reflex_base.event.processor.browser_calls import (
     RID_KEY,
@@ -109,6 +112,7 @@ from reflex.route import (
 )
 from reflex.session_middleware import (
     SessionMiddleware,
+    _clip,
     session_authorization_error,
     session_endpoint,
     trusted_session_origins,
@@ -628,21 +632,6 @@ def _host_authority(host: str, default_port: int) -> tuple[str | None, int] | No
     return parts.hostname, port or default_port
 
 
-_MAX_LOGGED_HEADER = 200
-
-
-def _clip(value: str | None) -> str:
-    """Quote a request header value for a log line, cut to a bounded length.
-
-    Args:
-        value: The header value, if any.
-
-    Returns:
-        The quoted, possibly shortened value.
-    """
-    return repr(value if value is None else value[:_MAX_LOGGED_HEADER])
-
-
 def _trusted_forwarded_value(
     value: str, trusted_proxy_hops: int, *, appended: bool = True
 ) -> str | None:
@@ -898,6 +887,54 @@ def _socket_cors_allowed_origins() -> list[str] | _SocketOriginCheck:
         same_origin=not _cors_origins_explicit(config),
         trusted_proxy_hops=config.trusted_proxy_hops,
     )
+
+
+# Above any count a compile reaches, so no automatic full collection starts.
+_DEFERRED_FULL_COLLECTION_THRESHOLD = 1 << 30
+# CPython 3.14.0 to 3.14.4 collect the old generation incrementally: they ignore
+# threshold2 and pace the old generation's increments by threshold1.
+_INCREMENTAL_GC = (3, 14) <= sys.version_info[:3] < (3, 14, 5)
+# The thresholds are process-wide and compiles can overlap in threads, so only
+# the first block to enter defers and only the last to leave restores.
+_deferral_lock = threading.Lock()
+_deferral_depth = 0
+_thresholds_before_deferral = gc.get_threshold()
+
+
+@contextlib.contextmanager
+def _defer_full_collections() -> Iterator[None]:
+    """Hold back the cyclic GC's automatic full collections for the block.
+
+    A compile keeps every page's component tree alive until it returns, so each
+    full collection during it walks a heap that only grows. Young collections
+    still free the short-lived cycles, and the first full collection after the
+    block walks the compiled app once.
+
+    Yields:
+        None.
+    """
+    global _deferral_depth, _thresholds_before_deferral
+
+    with _deferral_lock:
+        if not _deferral_depth:
+            _thresholds_before_deferral = gc.get_threshold()
+            threshold0, threshold1, threshold2 = _thresholds_before_deferral
+            if _INCREMENTAL_GC:
+                gc.set_threshold(
+                    threshold0, _DEFERRED_FULL_COLLECTION_THRESHOLD, threshold2
+                )
+            else:
+                gc.set_threshold(
+                    threshold0, threshold1, _DEFERRED_FULL_COLLECTION_THRESHOLD
+                )
+        _deferral_depth += 1
+    try:
+        yield
+    finally:
+        with _deferral_lock:
+            _deferral_depth -= 1
+            if not _deferral_depth:
+                gc.set_threshold(*_thresholds_before_deferral)
 
 
 @dataclasses.dataclass()
@@ -1249,12 +1286,16 @@ class App(MiddlewareMixin, LifespanMixin):
         """Set Reflex contexts needed for state and event processing.
 
         Pushes RegistrationContext and EventContext into the current
-        contextvars scope, but only if they are not already set.
+        contextvars scope, but only if they are not already set. The
+        EventContext pushed here has no session: pass one to reach the state
+        of a client.
 
         Can be used as a context manager::
 
             with app.set_contexts():
-                async with app.modify_state(token) as state:
+                async with app.modify_state(
+                    token, session_token=SessionToken.SYSTEM
+                ) as state:
                     ...
 
         Returns:
@@ -1339,8 +1380,6 @@ class App(MiddlewareMixin, LifespanMixin):
             # must fail hard rather than pretend to serve a frontend.
             build.build()
 
-        config = get_config()
-
         for plugin in self._lifecycle_plugins():
             plugin.post_compile(app=self)
 
@@ -1394,9 +1433,7 @@ class App(MiddlewareMixin, LifespanMixin):
                 lifespan_apps.append(asgi_app)
 
         cors_options = App._cors_options()
-        asgi_app = SessionMiddleware(
-            asgi_app, manager=self._session_token_manager, api_url=config.api_url
-        )
+        asgi_app = SessionMiddleware(asgi_app, manager=self._session_token_manager)
         top_asgi_app = _RootMiddleware(
             # Covers the routes a callable transformer adds and the 500 responses
             # that the outermost Starlette app's error handler sends.
@@ -1457,7 +1494,6 @@ class App(MiddlewareMixin, LifespanMixin):
         return await session_endpoint(
             request,
             manager=self._session_token_manager,
-            api_url=config.api_url,
             allowed_origins=trusted_session_origins(config),
         )
 
@@ -2292,8 +2328,13 @@ class App(MiddlewareMixin, LifespanMixin):
         """
         from reflex_base.utils.deterministic_hash import clear_hash_caches
 
-        # One record of client state declarations spans the whole compile.
-        with otel.compile_span(trigger, dry_run), _collect_declarations():
+        # One record of client state declarations spans the whole compile. Full
+        # collections come back only once everything else has exited.
+        with (
+            _defer_full_collections(),
+            otel.compile_span(trigger, dry_run),
+            _collect_declarations(),
+        ):
             ctx = TelemetryContext.start(trigger=trigger)
             try:
                 if ctx is None:
@@ -2424,7 +2465,10 @@ class App(MiddlewareMixin, LifespanMixin):
                 is not supported.
             background: Whether the modification is happening in a background task.
             previous_dirty_vars: Vars that are considered dirty from a previous operation.
-            session_token: The session authorizing access, or omitted to inherit the current context.
+            session_token: The session authorizing access. Omitted, the session
+                of the current request or event applies. Code outside any request
+                or event, such as a plain thread or an executor, has no session,
+                except the lifespan tasks, which run as ``SessionToken.SYSTEM``.
 
         Yields:
             The state to modify.
@@ -2453,6 +2497,12 @@ class App(MiddlewareMixin, LifespanMixin):
                     token=token.ident, session_token=session_token
                 )
             except LookupError:
+                # Without an event processor there is no context to fork, so
+                # check the session here, as a fork would.
+                _authorize_server_access(
+                    None if session_token is dataclasses.MISSING else session_token,
+                    token.ident,
+                )
                 modify_state = self.state_manager.modify_state_with_links
             else:
                 reset_token = EventContext.set(forked_context)
