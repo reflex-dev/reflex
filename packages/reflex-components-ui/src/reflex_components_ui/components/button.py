@@ -19,7 +19,7 @@ from reflex_base.vars.base import LiteralVar, Var, VarData
 from reflex_components_core.core.breakpoints import Responsive
 from reflex_components_core.el import elements
 
-from reflex_components_ui.base import Part
+from reflex_components_ui.base import Part, UIComponent
 from reflex_components_ui.components._sdk import SDKPart, entry
 from reflex_components_ui.components.spinner import leaves, while_loading
 from reflex_components_ui.props import LiteralVariant, literal_value
@@ -27,13 +27,20 @@ from reflex_components_ui.style import ComponentStyles, StyleError
 from reflex_components_ui.styles.button import BUTTON
 from reflex_components_ui.themes import LiteralAccentColor, LiteralRadius
 
-# The triggers of Radix Themes, which render their child with their props.
+# The triggers of Radix Themes, which render their child with their props,
+# and the components that render it with their class names and no type: the
+# elements of rx.ui and the rest of Radix Themes.
 try:
-    from reflex_components_radix.themes.base import RadixThemesTriggerComponent
+    from reflex_components_radix.themes.base import (
+        RadixThemesComponent,
+        RadixThemesTriggerComponent,
+    )
 
     _RADIX_TRIGGERS: tuple[type, ...] = (RadixThemesTriggerComponent,)
-except ImportError:  # Without Radix Themes, there is no trigger of it.
+    _TYPELESS: tuple[type, ...] = (UIComponent, RadixThemesComponent)
+except ImportError:  # Without Radix Themes, there is no component of it.
     _RADIX_TRIGGERS = ()
+    _TYPELESS = (UIComponent,)
 
 LiteralButtonSize = Literal["1", "2", "3", "4"]
 
@@ -209,14 +216,18 @@ def _is_trigger(component: BaseComponent) -> bool:
 
     Returns:
         Whether it renders its child with props of its own, as a trigger of
-        UI SDK, a Radix trigger or any element with ``as_child`` do: the
-        button it renders takes its type from it.
+        UI SDK, a Radix trigger or another component with ``as_child`` do:
+        the button it renders takes its type from it. A layout element of
+        rx.ui or of Radix Themes gives it none.
     """
-    if isinstance(component, SDKPart) and component._child is not None:  # pyright: ignore[reportAttributeAccessIssue]
+    if isinstance(component, SDKPart):
+        return component._child is not None  # pyright: ignore[reportAttributeAccessIssue]
+    if isinstance(component, _RADIX_TRIGGERS):
         return True
-    if literal_value(getattr(component, "as_child", None)) is True:
-        return True
-    return isinstance(component, _RADIX_TRIGGERS)
+    return (
+        not isinstance(component, _TYPELESS)
+        and literal_value(getattr(component, "as_child", None)) is True
+    )
 
 
 def mark_form_buttons(form: BaseComponent, marked: set[int]) -> None:
