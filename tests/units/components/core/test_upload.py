@@ -598,6 +598,11 @@ def test_buffered_upload_args_file_rejected():
         ("./C:relative_drive.txt", "relative_drive.txt"),
         ("//server/share/file.txt", "file.txt"),
         ("a/C:/b/file.txt", "a/C_/b/file.txt"),
+        # Only the leading segment can name a drive; a later colon is replaced.
+        ("/folder/a:report.txt", "a_report.txt"),
+        ("C:/folder/a:report.txt", "a_report.txt"),
+        ("C:/.", "upload"),
+        ("./C:", "upload"),
     ],
 )
 def test_upload_filename_sanitization_drops_path_segments(filename: str, expected: str):

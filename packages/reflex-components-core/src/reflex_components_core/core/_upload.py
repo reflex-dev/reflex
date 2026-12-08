@@ -132,9 +132,12 @@ def _sanitize_upload_filename(filename: str) -> str:
     parts = [part for part in segments if part.strip(". ")]
     # A leading separator (root or UNC share) or a drive on the first real
     # segment, even behind "./", makes the path absolute: keep only its name.
-    if not segments[0] or (parts and parts[0][1:2] == ":"):
+    has_drive = bool(parts) and parts[0][1:2] == ":"
+    if not segments[0] or has_drive:
         name = segments[-1]
-        if name[1:2] == ":":
+        if has_drive and len(parts) == 1:
+            # The name is the drive segment itself (or a dot-only segment after
+            # it, which stays dot-only); a colon elsewhere is replaced below.
             name = name[2:]
         parts = [name] if name.strip(". ") else []
     if not parts:
