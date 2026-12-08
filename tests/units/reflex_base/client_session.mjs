@@ -326,6 +326,66 @@ test("cookie-wins exchange adopts its token and reconnects the provisional socke
   assert.equal(tab.runtime.getToken(), "cookie-tab");
 });
 
+test("a backend that does not accept the cookie gets one reconnect, not a loop", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  // Replicas with different keys behind a round-robin balancer: each session
+  // request reaches the replica that signed the cookie, and each socket the
+  // other one, so every exchange answers with the cookie's session.
+  let exchanges = 0;
+  const tab = await browserSession({
+    fetch: async () => ({
+      ok: true,
+      json: async () => ({
+        client_token: `cookie-tab-${++exchanges}`,
+        expires_in: 100,
+      }),
+    }),
+  });
+  await tab.connect();
+  await (await tab.accept("socket-tab-1", "credential-1")).exchange;
+  // The first answer moves the socket to the cookie's session, as for a cold
+  // tab that raced another.
+  assert.deepEqual(tab.connections, ["", "cookie-tab-1"]);
+  // The connection opened for the cookie gets a session of its own again.
+  await (await tab.accept("socket-tab-2", "credential-2")).exchange;
+  await tick();
+  assert.deepEqual(tab.connections, ["", "cookie-tab-1"]);
+  assert.equal(tab.socket.current.connected, true);
+  assert.equal(tab.runtime.getToken(), "socket-tab-2");
+  await tab.runtime.waitForSession();
+  // A renewal on that connection keeps it too.
+  await tab.callbacks.get("session_token")("credential-3");
+  assert.equal(exchanges, 3);
+  assert.deepEqual(tab.connections, ["", "cookie-tab-1"]);
+  assert.equal(tab.runtime.getToken(), "socket-tab-2");
+  assert.deepEqual(
+    logged.mock.calls.map((call) => call.arguments),
+    [
+      [
+        "The backend of this connection did not accept the session cookie, " +
+          "so this page keeps the session of its connection. Backends may be " +
+          "using different REFLEX_SECRET_KEY values.",
+      ],
+    ],
+  );
+  // A connection that the network dropped may reach a backend that accepts
+  // the cookie, so it gets its reconnect again.
+  tab.socket.current.connected = false;
+  tab.callbacks.get("disconnect")("transport close");
+  await tick();
+  assert.deepEqual(tab.connections, ["", "cookie-tab-1", "socket-tab-2"]);
+  await (await tab.accept("socket-tab-3", "credential-4")).exchange;
+  assert.deepEqual(tab.connections, [
+    "",
+    "cookie-tab-1",
+    "socket-tab-2",
+    "cookie-tab-4",
+  ]);
+  await tab.accept("cookie-tab-4");
+  assert.equal(tab.runtime.getToken(), "cookie-tab-4");
+  assert.equal(logged.mock.calls.length, 1);
+});
+
 for (const teardown of [false, true]) {
   test(`cookie-wins readiness waits for reconnect and respects teardown=${teardown}`, async () => {
     let finish;
@@ -409,6 +469,32 @@ test("failed exchange releases the cold-tab lock and logs the failure", async (t
     [[exchangeFailure("Session request failed: 503")]],
   );
   assert.equal(first.runtime.getToken(), "first-tab");
+});
+
+test("a credential the backend cannot verify points at the signing key", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  // The session request reached a replica with another key than the socket's.
+  const tab = await browserSession({
+    fetch: async () => ({ ok: false, status: 401 }),
+  });
+  await tab.connect();
+  await (await tab.accept("first-tab", "credential")).exchange;
+  assert.deepEqual(tab.errors, []);
+  assert.deepEqual(
+    logged.mock.calls.map((call) => call.arguments),
+    [
+      [
+        "Session request failed: 401. The browser has no session cookie until " +
+          "the exchange succeeds; it is retried in the background. Backends " +
+          "may be using different REFLEX_SECRET_KEY values.",
+      ],
+    ],
+  );
+  // Another attempt can reach the replica that issued the credential.
+  assert.deepEqual(
+    [...tab.timeouts.keys()].map((id) => tab.delays.get(id)),
+    [1000],
+  );
 });
 
 test("stalled exchange times out without holding up hydration", async (t) => {

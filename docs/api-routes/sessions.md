@@ -111,15 +111,27 @@ in each worker, and the workers reject each other's sessions.
 If you replace the old key with the new key, every session resets at once.
 ```
 
-1. Put the new key first and the old key after it, separated by a comma:
-   `REFLEX_SECRET_KEY=<new key>,<old key>`. Restart every backend.
-2. Wait at least `session_token_max_age`. Active sessions move to the new key
-   as their cookies renew.
-3. Remove the old key: `REFLEX_SECRET_KEY=<new key>`, and restart every
-   backend.
+A backend signs cookies with the first key in `REFLEX_SECRET_KEY` and accepts
+cookies signed with any of its keys. While backends restart one at a time,
+every backend must accept the key that the others sign with. So change the key
+in three steps, and finish each step on every backend before you start the
+next:
+
+1. Add the new key after the old key, separated by a comma:
+   `REFLEX_SECRET_KEY=<old key>,<new key>`. Restart every backend. They still
+   sign with the old key, and now accept the new one.
+2. Put the new key first: `REFLEX_SECRET_KEY=<new key>,<old key>`. Restart
+   every backend. Active sessions move to the new key as their cookies renew.
+3. Wait at least `session_token_max_age` after step 2. Then remove the old
+   key: `REFLEX_SECRET_KEY=<new key>`, and restart every backend.
+
+If all your backends restart at the same time, as a single server does, you
+can skip step 1.
 
 If the old key leaked, set only the new key at once. Every session resets, and
-cookies signed with the leaked key stop working.
+cookies signed with the leaked key stop working. Backends reject each other's
+sessions until all of them run the new key, so restart them all at once
+instead of one at a time.
 
 ## Origins, cookies, and embedding
 
@@ -229,6 +241,12 @@ is trusted (see
 
 **All tabs lose their state after a restart or deploy.** `REFLEX_SECRET_KEY`
 is not set, or the backends do not share it.
+
+**The browser console says that backends may be using different
+`REFLEX_SECRET_KEY` values.** A backend could not verify a session that
+another backend signed, and the backend logs `Unrecognized session signing
+key`. Reloads then lose their state. Set the same key on every backend, and
+change it as [Changing the key](#changing-the-key) describes.
 
 **The browser console says the backend does not trust the origin.** Add that
 origin to `deploy_url` or `cors_allowed_origins`.
