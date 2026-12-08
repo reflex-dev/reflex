@@ -1,3 +1,16 @@
+## v0.12.0a2 (2026-12-07)
+
+### Features
+
+- An OpenTelemetry flush (`reflex_base.otel.flush`, which a compile worker runs before it exits) flushes the `reflex` logger's handlers as well as its spans, so reflex-otel's log bridge exports the records its batch still holds. ([#8115](https://github.com/reflex-dev/reflex/issues/8115))
+- Under the reflex CLI the `reflex` logger passes the lowest level any of its handlers sets, while the terminal sink filters at the CLI log level itself, so a handler attached with a lower level of its own (such as the reflex-otel log bridge) receives records the terminal does not print. ([#8115](https://github.com/reflex-dev/reflex/issues/8115))
+- `--json` log lines of Reflex's own loggers (the `reflex` logger and the packages under it, such as `reflex_workflow` and `reflex_otel`) include the record's extras as keys of their own, the standard keys winning over an extra of the same name; lines of other loggers routed to the `--json` sink, such as Granian's, keep the standard keys only. The terminal and `--json` sinks show records of the `reflex_workflow.attempts` logger only at `--loglevel debug`. ([#8117](https://github.com/reflex-dev/reflex/issues/8117))
+
+### Bug Fixes
+
+- The event processor's root context, which code outside any request or event falls back to, has no session instead of `SessionToken.SYSTEM`, so it no longer authorizes every client token. Only the context that starts the processor, where the server runs its lifespan tasks, runs as `SYSTEM`. `SessionAuthorizationError` for a missing session now says how to pass one. ([#8141](https://github.com/reflex-dev/reflex/issues/8141))
+
+
 ## v0.12.0a1 (2026-12-04)
 
 ### Breaking Changes

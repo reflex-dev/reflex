@@ -1,3 +1,16 @@
+## v0.12.0a2 (2026-12-07)
+
+### Bug Fixes
+
+- Browser sessions now work on a page served over plain HTTP, such as a LAN address, or `localhost` in Safari. The backend also sends such a page a session cookie without `Secure` (with `SameSite=Lax` and no `__Host-` prefix), and reads it only for a page served over plain HTTP whose `Secure` cookie is missing, so state survives a reload and uploads no longer return 403. Each worker logs a warning the first time a page on a host other than a loopback address uses it. See [Origins, cookies, and embedding](https://reflex.dev/docs/api-routes/sessions/#origins,-cookies,-and-embedding) for the limits. ([#8132](https://github.com/reflex-dev/reflex/issues/8132))
+- `app.modify_state` and event enqueueing in code that the server runs outside any request or event, such as a plain thread, an executor, or a coroutine that one of them schedules onto the event loop, no longer run as `SessionToken.SYSTEM`. That code has no session, so under `enforce` it raises `SessionAuthorizationError` for a client token. Trusted code passes `session_token=SessionToken.SYSTEM`; lifespan tasks still run as `SYSTEM`. See [Server-side state access](https://reflex.dev/docs/api-routes/sessions/#server-side-state-access). ([#8141](https://github.com/reflex-dev/reflex/issues/8141))
+- `app.modify_state` in a process that does not run the server, such as a worker script, no longer skips the session check. Under `enforce` it raises `SessionAuthorizationError` for a client token unless it is given the session that owns the token, or `session_token=SessionToken.SYSTEM` for trusted work. See [Server-side state access](https://reflex.dev/docs/api-routes/sessions/#server-side-state-access). ([#8156](https://github.com/reflex-dev/reflex/issues/8156))
+
+### Performance
+
+- Compiling no longer rescans the growing component trees in automatic full garbage collections, and `reflex compile` and `reflex export` no longer spend their exit collecting the compiled app: an export of a site with 129 pages went from 28 s to 19 s. ([#8030](https://github.com/reflex-dev/reflex/issues/8030))
+
+
 ## v0.12.0a1 (2026-12-04)
 
 ### Breaking Changes
