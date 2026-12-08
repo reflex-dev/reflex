@@ -5,11 +5,16 @@ import { createQueueRuntime } from "./client_event_queue_runtime.mjs";
 
 const source = fs.readFileSync(process.argv[2], "utf8");
 const tick = () => new Promise((resolve) => setImmediate(resolve));
-/** The console message for a failed exchange that the backend did not deny. */
-const exchangeFailure = (reason) =>
+/** The development console message for a failed exchange the backend did not deny. */
+const exchangeFailure = (
+  reason,
+  hint = "Check that requests to /_reflex/session reach the backend, for " +
+    "example through your reverse proxy.",
+) =>
   `${reason}. The browser has no session cookie until the exchange succeeds; ` +
-  "it is retried in the background. Check that requests to /_reflex/session " +
-  "reach the backend, for example through your reverse proxy.";
+  `it is retried in the background. ${hint}`;
+/** The hint for a session that another backend's key signed. */
+const KEY_HINT = "Backends may be using different REFLEX_SECRET_KEY values.";
 
 /** Create browser storage with Web Storage's missing-value behavior. */
 function storage() {
@@ -43,6 +48,7 @@ async function browserSession({
   webLocks,
   warm = false,
   eventURL = "ws://localhost:8000/prefix/_event",
+  isDevMode = false,
 } = {}) {
   const callbacks = new Map();
   const documentListeners = new Map();
@@ -56,7 +62,11 @@ async function browserSession({
   const uploads = [];
   const socket = { current: null };
   const window = {
-    location: { hostname: "localhost", protocol: "http:" },
+    location: {
+      hostname: "localhost",
+      protocol: "http:",
+      origin: "http://localhost:3000",
+    },
     navigator: { locks: webLocks },
     localStorage,
     sessionStorage,
@@ -83,6 +93,7 @@ async function browserSession({
     },
   };
   const runtime = await createQueueRuntime(source, {
+    isDevMode,
     uploadFiles: async (...args) => {
       try {
         await args[10]?.();
@@ -326,65 +337,76 @@ test("cookie-wins exchange adopts its token and reconnects the provisional socke
   assert.equal(tab.runtime.getToken(), "cookie-tab");
 });
 
-test("a backend that does not accept the cookie gets one reconnect, not a loop", async (t) => {
-  const logged = t.mock.method(console, "error", () => {});
-  // Replicas with different keys behind a round-robin balancer: each session
-  // request reaches the replica that signed the cookie, and each socket the
-  // other one, so every exchange answers with the cookie's session.
-  let exchanges = 0;
-  const tab = await browserSession({
-    fetch: async () => ({
-      ok: true,
-      json: async () => ({
-        client_token: `cookie-tab-${++exchanges}`,
-        expires_in: 100,
+for (const isDevMode of [false, true]) {
+  test(`a backend that does not accept the cookie gets one reconnect, not a loop, isDevMode=${isDevMode}`, async (t) => {
+    const logged = t.mock.method(console, "error", () => {});
+    // Replicas with different keys behind a round-robin balancer: each session
+    // request reaches the replica that signed the cookie, and each socket the
+    // other one, so every exchange answers with the cookie's session.
+    let exchanges = 0;
+    const tab = await browserSession({
+      isDevMode,
+      fetch: async () => ({
+        ok: true,
+        json: async () => ({
+          client_token: `cookie-tab-${++exchanges}`,
+          expires_in: 100,
+        }),
       }),
-    }),
+    });
+    await tab.connect();
+    await (await tab.accept("socket-tab-1", "credential-1")).exchange;
+    // The first answer moves the socket to the cookie's session, as for a cold
+    // tab that raced another.
+    assert.deepEqual(tab.connections, ["", "cookie-tab-1"]);
+    // The connection opened for the cookie gets a session of its own again.
+    await (await tab.accept("socket-tab-2", "credential-2")).exchange;
+    await tick();
+    assert.deepEqual(tab.connections, ["", "cookie-tab-1"]);
+    assert.equal(tab.socket.current.connected, true);
+    assert.equal(tab.runtime.getToken(), "socket-tab-2");
+    await tab.runtime.waitForSession();
+    // A renewal on that connection keeps it too.
+    await tab.callbacks.get("session_token")("credential-3");
+    assert.equal(exchanges, 3);
+    assert.deepEqual(tab.connections, ["", "cookie-tab-1"]);
+    assert.equal(tab.runtime.getToken(), "socket-tab-2");
+    // A production page leaves the cause to the backend log, which names the
+    // signing key it did not recognize.
+    const expected = isDevMode
+      ? [
+          [
+            "The backend of this connection did not accept the session cookie, " +
+              "so this page keeps the session of its connection. " +
+              KEY_HINT,
+          ],
+        ]
+      : [];
+    assert.deepEqual(
+      logged.mock.calls.map((call) => call.arguments),
+      expected,
+    );
+    // A connection that the network dropped may reach a backend that accepts
+    // the cookie, so it gets its reconnect again.
+    tab.socket.current.connected = false;
+    tab.callbacks.get("disconnect")("transport close");
+    await tick();
+    assert.deepEqual(tab.connections, ["", "cookie-tab-1", "socket-tab-2"]);
+    await (await tab.accept("socket-tab-3", "credential-4")).exchange;
+    assert.deepEqual(tab.connections, [
+      "",
+      "cookie-tab-1",
+      "socket-tab-2",
+      "cookie-tab-4",
+    ]);
+    await tab.accept("cookie-tab-4");
+    assert.equal(tab.runtime.getToken(), "cookie-tab-4");
+    assert.deepEqual(
+      logged.mock.calls.map((call) => call.arguments),
+      expected,
+    );
   });
-  await tab.connect();
-  await (await tab.accept("socket-tab-1", "credential-1")).exchange;
-  // The first answer moves the socket to the cookie's session, as for a cold
-  // tab that raced another.
-  assert.deepEqual(tab.connections, ["", "cookie-tab-1"]);
-  // The connection opened for the cookie gets a session of its own again.
-  await (await tab.accept("socket-tab-2", "credential-2")).exchange;
-  await tick();
-  assert.deepEqual(tab.connections, ["", "cookie-tab-1"]);
-  assert.equal(tab.socket.current.connected, true);
-  assert.equal(tab.runtime.getToken(), "socket-tab-2");
-  await tab.runtime.waitForSession();
-  // A renewal on that connection keeps it too.
-  await tab.callbacks.get("session_token")("credential-3");
-  assert.equal(exchanges, 3);
-  assert.deepEqual(tab.connections, ["", "cookie-tab-1"]);
-  assert.equal(tab.runtime.getToken(), "socket-tab-2");
-  assert.deepEqual(
-    logged.mock.calls.map((call) => call.arguments),
-    [
-      [
-        "The backend of this connection did not accept the session cookie, " +
-          "so this page keeps the session of its connection. Backends may be " +
-          "using different REFLEX_SECRET_KEY values.",
-      ],
-    ],
-  );
-  // A connection that the network dropped may reach a backend that accepts
-  // the cookie, so it gets its reconnect again.
-  tab.socket.current.connected = false;
-  tab.callbacks.get("disconnect")("transport close");
-  await tick();
-  assert.deepEqual(tab.connections, ["", "cookie-tab-1", "socket-tab-2"]);
-  await (await tab.accept("socket-tab-3", "credential-4")).exchange;
-  assert.deepEqual(tab.connections, [
-    "",
-    "cookie-tab-1",
-    "socket-tab-2",
-    "cookie-tab-4",
-  ]);
-  await tab.accept("cookie-tab-4");
-  assert.equal(tab.runtime.getToken(), "cookie-tab-4");
-  assert.equal(logged.mock.calls.length, 1);
-});
+}
 
 for (const teardown of [false, true]) {
   test(`cookie-wins readiness waits for reconnect and respects teardown=${teardown}`, async () => {
@@ -449,57 +471,71 @@ test("refresh and duplicate-tab updates preserve a socket with matching identity
   assert.deepEqual(tab.connections, [""]);
 });
 
-test("failed exchange releases the cold-tab lock and logs the failure", async (t) => {
-  const logged = t.mock.method(console, "error", () => {});
-  const webLocks = locks();
-  const first = await browserSession({
-    webLocks,
-    fetch: async () => ({ ok: false, status: 503 }),
-  });
-  const second = await browserSession({ webLocks });
-  await first.connect();
-  await second.connect();
-  await (await first.accept("first-tab", "credential")).exchange;
-  await tick();
-  assert.deepEqual(second.connections, [""]);
-  // The socket works, so the failure is logged, not shown as a lost connection.
-  assert.deepEqual(first.errors, []);
-  assert.deepEqual(
-    logged.mock.calls.map((call) => call.arguments),
-    [[exchangeFailure("Session request failed: 503")]],
-  );
-  assert.equal(first.runtime.getToken(), "first-tab");
-});
-
-test("a credential the backend cannot verify points at the signing key", async (t) => {
-  const logged = t.mock.method(console, "error", () => {});
-  // The session request reached a replica with another key than the socket's.
-  const tab = await browserSession({
-    fetch: async () => ({ ok: false, status: 401 }),
-  });
-  await tab.connect();
-  await (await tab.accept("first-tab", "credential")).exchange;
-  assert.deepEqual(tab.errors, []);
-  assert.deepEqual(
-    logged.mock.calls.map((call) => call.arguments),
-    [
+for (const isDevMode of [false, true]) {
+  test(`failed exchange releases the cold-tab lock and logs the failure, isDevMode=${isDevMode}`, async (t) => {
+    const logged = t.mock.method(console, "error", () => {});
+    const webLocks = locks();
+    const first = await browserSession({
+      webLocks,
+      isDevMode,
+      fetch: async () => ({ ok: false, status: 503 }),
+    });
+    const second = await browserSession({ webLocks });
+    await first.connect();
+    await second.connect();
+    await (await first.accept("first-tab", "credential")).exchange;
+    await tick();
+    assert.deepEqual(second.connections, [""]);
+    // The socket works, so the failure is logged, not shown as a lost connection.
+    assert.deepEqual(first.errors, []);
+    // Only a development page names the backend settings to check.
+    assert.deepEqual(
+      logged.mock.calls.map((call) => call.arguments),
       [
-        "Session request failed: 401. The browser has no session cookie until " +
-          "the exchange succeeds; it is retried in the background. Backends " +
-          "may be using different REFLEX_SECRET_KEY values.",
+        [
+          isDevMode
+            ? exchangeFailure("Session request failed: 503")
+            : "Session request failed: 503.",
+        ],
       ],
-    ],
-  );
-  // Another attempt can reach the replica that issued the credential.
-  assert.deepEqual(
-    [...tab.timeouts.keys()].map((id) => tab.delays.get(id)),
-    [1000],
-  );
-});
+    );
+    assert.equal(first.runtime.getToken(), "first-tab");
+  });
+}
+
+for (const isDevMode of [false, true]) {
+  test(`a credential the backend cannot verify points at the signing key, isDevMode=${isDevMode}`, async (t) => {
+    const logged = t.mock.method(console, "error", () => {});
+    // The session request reached a replica with another key than the socket's.
+    const tab = await browserSession({
+      isDevMode,
+      fetch: async () => ({ ok: false, status: 401 }),
+    });
+    await tab.connect();
+    await (await tab.accept("first-tab", "credential")).exchange;
+    assert.deepEqual(tab.errors, []);
+    assert.deepEqual(
+      logged.mock.calls.map((call) => call.arguments),
+      [
+        [
+          isDevMode
+            ? exchangeFailure("Session request failed: 401", KEY_HINT)
+            : "Session request failed: 401.",
+        ],
+      ],
+    );
+    // Another attempt can reach the replica that issued the credential.
+    assert.deepEqual(
+      [...tab.timeouts.keys()].map((id) => tab.delays.get(id)),
+      [1000],
+    );
+  });
+}
 
 test("stalled exchange times out without holding up hydration", async (t) => {
   const logged = t.mock.method(console, "error", () => {});
   const tab = await browserSession({
+    isDevMode: true,
     fetch: (_url, { signal }) =>
       new Promise((_resolve, reject) => {
         signal.addEventListener("abort", () => reject(new Error("timed out")));
@@ -687,25 +723,42 @@ test("an exchange completing after disconnect cannot replace a newer connection'
   assert.equal(tab.timeouts.size, 0);
 });
 
-test("an untrusted origin ends the exchange without blocking uploads", async () => {
-  const tab = await browserSession({
-    fetch: async () => ({ ok: false, status: 403 }),
+for (const isDevMode of [false, true]) {
+  test(`an untrusted origin ends the exchange without blocking uploads, isDevMode=${isDevMode}`, async (t) => {
+    const logged = t.mock.method(console, "error", () => {});
+    const tab = await browserSession({
+      isDevMode,
+      fetch: async () => ({ ok: false, status: 403 }),
+    });
+    await tab.connect();
+    await (await tab.accept("first-tab", "credential")).exchange;
+    // The socket works, so the page shows no connection error.
+    assert.deepEqual(tab.errors, []);
+    // A production page leaves the origin to check to the backend log.
+    assert.deepEqual(
+      logged.mock.calls.map((call) => call.arguments),
+      [
+        [
+          isDevMode
+            ? "Session request failed: 403. The backend does not trust the " +
+              "origin http://localhost:3000; add it to deploy_url or " +
+              "cors_allowed_origins to persist the browser session."
+            : "Session request failed: 403.",
+        ],
+      ],
+    );
+    await tab.runtime.waitForSession();
+    await tab.runtime.applyRestEvent(
+      { name: "upload", handler: "uploadFiles", payload: { files: [] } },
+      tab.socket.current,
+    );
+    await tick();
+    assert.equal(tab.uploads.length, 1);
+    // The server configuration decides the answer, so a retry cannot change it.
+    assert.equal(tab.timeouts.size, 0);
+    assert.equal(tab.requests.length, 1);
   });
-  await tab.connect();
-  await (await tab.accept("first-tab", "credential")).exchange;
-  // The socket works, so the page shows no connection error.
-  assert.deepEqual(tab.errors, []);
-  await tab.runtime.waitForSession();
-  await tab.runtime.applyRestEvent(
-    { name: "upload", handler: "uploadFiles", payload: { files: [] } },
-    tab.socket.current,
-  );
-  await tick();
-  assert.equal(tab.uploads.length, 1);
-  // The server configuration decides the answer, so a retry cannot change it.
-  assert.equal(tab.timeouts.size, 0);
-  assert.equal(tab.requests.length, 1);
-});
+}
 
 test("a failed cookie renewal does not hold HTTP readiness", async () => {
   const tab = await browserSession({
@@ -779,6 +832,7 @@ test("an exchange that keeps failing stops holding HTTP calls after three attemp
   // A proxy that does not forward /_reflex/session answers 404 without end.
   let stall = false;
   const tab = await browserSession({
+    isDevMode: true,
     fetch: (_url, { signal }) =>
       stall
         ? new Promise((_resolve, reject) => {

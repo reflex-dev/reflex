@@ -299,6 +299,21 @@ const ensureSession = async (sessionCredential, controller) => {
 };
 
 /**
+ * Log a session problem. The hint names backend settings that only the app's
+ * developer can change, so only a development page shows it; a production
+ * page logs the failure alone, and the backend log names the cause.
+ * @param {string} failure What failed, or an empty string when nothing did.
+ * @param {string} hint What the developer should check.
+ */
+const logSessionProblem = (failure, hint) => {
+  if (app.isDevMode) {
+    console.error(failure ? `${failure}. ${hint}` : hint);
+  } else if (failure) {
+    console.error(`${failure}.`);
+  }
+};
+
+/**
  * Check if the backend is disabled.
  *
  * @returns True if the backend is disabled, false otherwise.
@@ -1909,7 +1924,8 @@ export const connect = async (
     // example a replica with another key. Reconnecting again would loop.
     if (reconnectingSession && sessionCredential) {
       cookieNotAccepted = true;
-      console.error(
+      logSessionProblem(
+        "",
         "The backend of this connection did not accept the session cookie, " +
           "so this page keeps the session of its connection. Backends may be " +
           "using different REFLEX_SECRET_KEY values.",
@@ -1964,8 +1980,9 @@ export const connect = async (
       if (error.status === 403) {
         // The backend does not trust this page's origin, so a retry gets the
         // same answer. The socket works without the cookie: release HTTP calls.
-        console.error(
-          `${error.message}. The backend does not trust the origin ${window.location.origin}; ` +
+        logSessionProblem(
+          error.message,
+          `The backend does not trust the origin ${window.location.origin}; ` +
             "add it to deploy_url or cors_allowed_origins to persist the browser session.",
         );
         sessionRejected = true;
@@ -1975,9 +1992,10 @@ export const connect = async (
       // The socket works, so this is not a connection error. Log the first
       // failure of a streak only.
       if (sessionFailures === 0) {
-        console.error(
-          `${error.message}. The browser has no session cookie until the exchange ` +
-            "succeeds; it is retried in the background. " +
+        logSessionProblem(
+          error.message,
+          "The browser has no session cookie until the exchange succeeds; " +
+            "it is retried in the background. " +
             // A backend that cannot verify the credential answers 401.
             (error.status === 401
               ? "Backends may be using different REFLEX_SECRET_KEY values."

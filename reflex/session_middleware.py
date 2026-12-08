@@ -9,6 +9,7 @@ from contextlib import nullcontext
 from ipaddress import ip_address
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
+from weakref import WeakSet
 
 from reflex_base import constants
 from reflex_base.environment import environment
@@ -27,6 +28,11 @@ logger = logging.getLogger(__name__)
 # The scope key where SessionMiddleware tells the session endpoint whether the
 # page that sent the request is served over plain HTTP.
 _HTTP_PAGE_SCOPE_KEY = "reflex.session_http_page"
+
+# The session managers whose worker already logged an exchange refused to a
+# page on an untrusted origin: the browser console of a production page does
+# not say why, so the backend log does, once per worker.
+_warned_untrusted_origin: WeakSet[SessionTokenManager] = WeakSet()
 
 
 def _origin(url: str) -> str:
@@ -371,6 +377,15 @@ async def session_endpoint(
     session = request.scope.get("reflex.session")
     if session is None and "session_token" in payload:
         if not _trusted_origin(request, allowed_origins):
+            origin = request.headers.get("origin")
+            if origin is not None and manager not in _warned_untrusted_origin:
+                _warned_untrusted_origin.add(manager)
+                logger.warning(
+                    f"Refused a browser session to the page at {_clip(origin)}, "
+                    "whose origin the backend does not trust, so the page loses "
+                    "its state on every reload. Add the origin to deploy_url or "
+                    "cors_allowed_origins. This warning is logged once per worker."
+                )
             return JSONResponse(
                 {"detail": "Session exchange requires a trusted Origin."},
                 status_code=403,

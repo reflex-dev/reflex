@@ -235,24 +235,24 @@ await sio.connect(
 ## Troubleshooting
 
 **Every reload starts with fresh state.** The browser has no session cookie.
-When the cookie exchange fails, the browser console logs the reason, such as
-`Session request failed: 405`, followed by `The browser has no session cookie
-until the exchange succeeds`.
-Check that your proxy forwards `/_reflex/session` and that the frontend origin
-is trusted (see
-[Origins, cookies, and embedding](#origins,-cookies,-and-embedding)).
+When the cookie exchange fails, the browser console logs the status, such as
+`Session request failed: 405`. In development, it also says what to check, and
+in production the backend log names the cause, as the next items describe. A
+status that the backend log does not explain, such as 404 or 405, means that
+the request did not reach the backend: check that your proxy forwards
+`/_reflex/session`.
 
 **All tabs lose their state after a restart or deploy.** `REFLEX_SECRET_KEY`
 is not set, or the backends do not share it.
 
-**The browser console says that backends may be using different
-`REFLEX_SECRET_KEY` values.** A backend could not verify a session that
-another backend signed, and the backend logs `Unrecognized session signing
-key`. Reloads then lose their state. Set the same key on every backend, and
-change it as [Changing the key](#changing-the-key) describes.
+**The backend logs `Unrecognized session signing key`.** A backend could not
+verify a session that another backend signed, so reloads lose their state.
+Set the same key on every backend, and change it as
+[Changing the key](#changing-the-key) describes.
 
-**The browser console says the backend does not trust the origin.** Add that
-origin to `deploy_url` or `cors_allowed_origins`.
+**The backend logs that it refused a browser session to a page whose origin it
+does not trust.** Add that origin to `deploy_url` or `cors_allowed_origins`
+(see [Origins, cookies, and embedding](#origins,-cookies,-and-embedding)).
 
 **Uploads return 403.** The session expired or the browser has no session
 cookie. Reload the page; if that does not help, see the first item.
