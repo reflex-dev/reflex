@@ -1429,6 +1429,79 @@ def test_sibling_contexts_isolate_imported_rxconfig(
     assert rxconfig.config.app_name == "sibling"
 
 
+def test_imported_rxconfig_preserves_shared_plugin_references(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
+):
+    """Deep-copying config.plugins keeps intra-config aliases while isolating contexts.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture.
+        monkeypatch: The pytest monkeypatch fixture.
+        clean_config_modules: Cleanup for the rxconfig module the import leaves behind.
+    """
+    project = _write_project(
+        tmp_path / "project",
+        textwrap.dedent(
+            """
+            import dataclasses
+
+            from reflex_base.config import Config
+            from reflex_base.plugins.base import Plugin
+            from reflex_base.plugins.sitemap import SitemapPlugin
+
+
+            @dataclasses.dataclass
+            class SharedStatePlugin(Plugin):
+                shared: list[str]
+
+
+            shared_list = ["init"]
+            config = Config(
+                app_name="shared_plugins",
+                plugins=[
+                    SitemapPlugin(),
+                    SharedStatePlugin(shared=shared_list),
+                    SharedStatePlugin(shared=shared_list),
+                ],
+            )
+            """
+        ),
+    )
+    monkeypatch.setattr(
+        os,
+        "environ",
+        {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("REFLEX_")
+        },
+    )
+    monkeypatch.chdir(project)
+    monkeypatch.syspath_prepend(str(project))
+    monkeypatch.delitem(sys.modules, "rxconfig", raising=False)
+    rxconfig = importlib.import_module("rxconfig")
+
+    with RegistrationContext() as parent:
+        parent_config = reflex_base.config.get_config()
+        parent_a = cast(Any, parent_config.plugins[1])
+        parent_b = cast(Any, parent_config.plugins[2])
+        assert parent_a.shared is parent_b.shared
+        assert parent_a.shared is not rxconfig.shared_list
+
+        parent_a.shared.append("parent")
+        assert parent_b.shared == ["init", "parent"]
+
+        with parent.fork():
+            forked_config = reflex_base.config.get_config()
+            forked_a = cast(Any, forked_config.plugins[1])
+            forked_b = cast(Any, forked_config.plugins[2])
+            assert forked_a.shared is forked_b.shared
+            assert forked_a.shared is not parent_a.shared
+            assert forked_a.shared == ["init"]
+
+    assert rxconfig.shared_list == ["init"]
+
+
 def test_get_config_loads_cwd_rxconfig_over_one_imported_from_another_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_config_modules: None
 ):

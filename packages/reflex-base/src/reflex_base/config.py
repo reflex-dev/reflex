@@ -1172,6 +1172,25 @@ def _copy_plugin(plugin: Plugin) -> Plugin:
             return plugin
 
 
+def _copy_plugins(plugins: list[Plugin]) -> list[Plugin]:
+    """Return an isolated copy of a config's plugin list.
+
+    Deep-copies the list as a whole first so references shared between plugins
+    in the same config stay linked within each context. Falls back to copying
+    each plugin individually only when an entry holds un-deepcopyable state.
+
+    Args:
+        plugins: The list of plugin instances to copy.
+
+    Returns:
+        An independent list of copied plugin instances.
+    """
+    try:
+        return copy.deepcopy(plugins)
+    except (copy.Error, TypeError, pickle.PickleError):
+        return [_copy_plugin(plugin) for plugin in plugins]
+
+
 def _copy_config(config: Config) -> Config:
     """Return a per-context copy of a Config without re-executing rxconfig.py.
 
@@ -1191,7 +1210,7 @@ def _copy_config(config: Config) -> Config:
     copied._non_default_attributes = set(config._non_default_attributes)
     copied.frontend_compression_formats = list(config.frontend_compression_formats)
     copied.frontend_packages = list(config.frontend_packages)
-    copied.plugins = [_copy_plugin(plugin) for plugin in config.plugins]
+    copied.plugins = _copy_plugins(config.plugins)
     copied.disable_plugins = list(config.disable_plugins)
     if isinstance(config.vite_allowed_hosts, list):
         copied.vite_allowed_hosts = list(config.vite_allowed_hosts)
