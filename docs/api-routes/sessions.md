@@ -111,15 +111,30 @@ in each worker, and the workers reject each other's sessions.
 If you replace the old key with the new key, every session resets at once.
 ```
 
-1. Put the new key first and the old key after it, separated by a comma:
-   `REFLEX_SECRET_KEY=<new key>,<old key>`. Restart every backend.
-2. Wait at least `session_token_max_age`. Active sessions move to the new key
-   as their cookies renew.
-3. Remove the old key: `REFLEX_SECRET_KEY=<new key>`, and restart every
-   backend.
+A backend signs cookies with the first key in `REFLEX_SECRET_KEY` and accepts
+cookies signed with any of its keys. While backends restart one at a time,
+every backend must accept the key that the others sign with. So change the key
+in three steps, and finish each step on every backend before you start the
+next:
+
+1. Add the new key after the old key, separated by a comma:
+   `REFLEX_SECRET_KEY=<old key>,<new key>`. Restart every backend. They still
+   sign with the old key, and now accept the new one.
+2. Put the new key first: `REFLEX_SECRET_KEY=<new key>,<old key>`. Restart
+   every backend. Active sessions move to the new key as their cookies renew.
+3. Wait at least `session_token_max_age` after step 2. Then remove the old
+   key: `REFLEX_SECRET_KEY=<new key>`, and restart every backend. If you use
+   the reflex-enterprise Event Handler API or MCP, wait for the longer
+   lifetimes that [Signing key](/docs/enterprise/mcp/deployment/#signing-key)
+   lists.
+
+If all your backends restart at the same time, as a single server does, you
+can skip step 1.
 
 If the old key leaked, set only the new key at once. Every session resets, and
-cookies signed with the leaked key stop working.
+cookies signed with the leaked key stop working. Backends reject each other's
+sessions until all of them run the new key, so restart them all at once
+instead of one at a time.
 
 ## Origins, cookies, and embedding
 
@@ -223,18 +238,24 @@ await sio.connect(
 ## Troubleshooting
 
 **Every reload starts with fresh state.** The browser has no session cookie.
-When the cookie exchange fails, the browser console logs the reason, such as
-`Session request failed: 405`, followed by `The browser has no session cookie
-until the exchange succeeds`.
-Check that your proxy forwards `/_reflex/session` and that the frontend origin
-is trusted (see
-[Origins, cookies, and embedding](#origins,-cookies,-and-embedding)).
+When the cookie exchange fails, the browser console logs the failure, such as
+`Session request failed: 405`. In development, it also says what to check. In
+production, the backend log names the setup problems that the next items
+describe. A 404 or 405 means that the request did not reach the session route:
+check that your proxy forwards `POST` requests for `/_reflex/session` (under
+`backend_path`, if you set one) to the backend.
 
 **All tabs lose their state after a restart or deploy.** `REFLEX_SECRET_KEY`
 is not set, or the backends do not share it.
 
-**The browser console says the backend does not trust the origin.** Add that
-origin to `deploy_url` or `cors_allowed_origins`.
+**The backend logs `Unrecognized session signing key`.** A backend could not
+verify a session that another backend signed, so reloads lose their state.
+Set the same key on every backend, and change it as
+[Changing the key](#changing-the-key) describes.
+
+**The backend logs that it refused a browser session to a page whose origin it
+does not trust.** Add that origin to `deploy_url` or `cors_allowed_origins`
+(see [Origins, cookies, and embedding](#origins,-cookies,-and-embedding)).
 
 **Uploads return 403.** The session expired or the browser has no session
 cookie. Reload the page; if that does not help, see the first item.
