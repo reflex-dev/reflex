@@ -388,11 +388,11 @@ def test_a_full_cache_drops_expired_tokens_then_the_oldest(
     mock_api.add(
         "POST",
         TOKEN_PATH,
-        _traded("a", 300),
-        _traded("b", 40),
-        _traded("c", 300),
-        _traded("d", 300),
-        _traded("e", 300),
+        _traded("traded-a", 300),
+        _traded("traded-b", 40),
+        _traded("traded-c", 300),
+        _traded("traded-d", 300),
+        _traded("traded-e", 300),
     )
     mock_api.add(
         "GET",
@@ -401,17 +401,32 @@ def test_a_full_cache_drops_expired_tokens_then_the_oldest(
     )
 
     def sign_in(name: str) -> None:
-        client.apps.connections.status(APP_ID, "openai", end_user_token=name)
+        client.apps.connections.status(
+            APP_ID, "openai", end_user_token=f"sign-in-{name}"
+        )
+
+    def held() -> dict[str, str]:
+        return {
+            sign_in: traded
+            for (_, sign_in), (traded, _) in client.apps.connections._traded.items()
+        }
 
     for name in ("a", "b", "c"):
         sign_in(name)
-    held = client.apps.connections._traded
     clock[0] = 1020.0
     sign_in("d")
     # b expired at 1010, so it goes and a, the oldest, stays.
-    assert [token for _, token in held] == ["a", "c", "d"]
+    assert held() == {
+        "sign-in-a": "traded-a",
+        "sign-in-c": "traded-c",
+        "sign-in-d": "traded-d",
+    }
     sign_in("e")
-    assert [token for _, token in held] == ["c", "d", "e"]
+    assert held() == {
+        "sign-in-c": "traded-c",
+        "sign-in-d": "traded-d",
+        "sign-in-e": "traded-e",
+    }
 
 
 def test_a_token_too_short_lived_to_reuse_is_traded_again(
