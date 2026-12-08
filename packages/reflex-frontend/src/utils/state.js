@@ -632,6 +632,9 @@ function urlFrom(string) {
   }
 }
 
+// Schemes that run code in the page, or render attacker content, when navigated to.
+const UNSAFE_REDIRECT_SCHEMES = new Set(["javascript:", "vbscript:", "data:"]);
+
 /**
  * Run server-provided JavaScript with this module's exports in scope.
  *
@@ -982,6 +985,13 @@ export const applyEvent = async (event, socket, navigate, params) => {
     if ((event.payload.path ?? undefined) === undefined) {
       return;
     }
+    // Parse the path as the browser will: a path that is not an absolute url
+    // resolves against the page and keeps its scheme.
+    const url = urlFrom(event.payload.path);
+    if (url && UNSAFE_REDIRECT_SCHEMES.has(url.protocol)) {
+      console.error(`Blocked redirect to a ${url.protocol} url.`);
+      return;
+    }
     if (event.payload.external) {
       window.open(
         event.payload.path,
@@ -990,7 +1000,6 @@ export const applyEvent = async (event, socket, navigate, params) => {
       );
       return;
     }
-    const url = urlFrom(event.payload.path);
     let pathname = event.payload.path;
     if (url) {
       if (url.host !== window.location.host) {

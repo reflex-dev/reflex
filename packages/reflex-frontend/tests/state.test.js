@@ -767,3 +767,95 @@ describe("events", () => {
     ]);
   });
 });
+
+describe("_redirect", () => {
+  let assign;
+  let open;
+  let navigate;
+  let errors;
+
+  // jsdom's location.assign is unforgeable, so swap the whole location.
+  const location = Object.getOwnPropertyDescriptor(window, "location");
+
+  beforeEach(() => {
+    assign = vi.fn();
+    const { host, href, origin, pathname } = window.location;
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { host, href, origin, pathname, assign },
+    });
+    open = vi.spyOn(window, "open").mockImplementation(() => null);
+    errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    navigate = vi.fn();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Object.defineProperty(window, "location", location);
+  });
+
+  const redirect = (payload) =>
+    applyEvent({ name: "_redirect", payload }, null, navigate, {});
+
+  test.each([
+    ["javascript:alert(document.domain)", "javascript:"],
+    ["JAVASCRIPT:alert(1)", "javascript:"],
+    ["  java\tscript:alert(1)", "javascript:"],
+    ["\u0000javascript:alert(1)", "javascript:"],
+    ["vbscript:msgbox(1)", "vbscript:"],
+    ["data:text/html,<script>alert(1)</script>", "data:"],
+  ])("blocks %j in the same tab and in a new one", async (path, scheme) => {
+    await redirect({ path, external: false, replace: false });
+    await redirect({ path, external: false, replace: true });
+    await redirect({ path, external: true, popup: false });
+    await redirect({ path, external: true, popup: true });
+    expect(assign).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(errors.mock.calls).toEqual(
+      Array(4).fill([`Blocked redirect to a ${scheme} url.`]),
+    );
+  });
+
+  test("follows web, mail and app urls and relative paths", async () => {
+    const here = window.location.origin;
+    for (const path of [
+      "https://reflex.dev/docs",
+      "http://reflex.dev",
+      "mailto:team@example.com",
+      "tel:+15555550100",
+      "slack://open",
+      `${here}/same/origin?q=1#top`,
+      "/dashboard",
+      "settings",
+    ]) {
+      await redirect({ path, external: false, replace: false });
+      await redirect({ path, external: true, popup: false });
+    }
+    await redirect({ path: "/replaced", external: false, replace: true });
+    expect(assign.mock.calls).toEqual([
+      ["https://reflex.dev/docs"],
+      ["http://reflex.dev"],
+      ["mailto:team@example.com"],
+      ["tel:+15555550100"],
+      ["slack://open"],
+    ]);
+    expect(navigate.mock.calls).toEqual([
+      ["/same/origin?q=1#top"],
+      ["/dashboard"],
+      ["settings"],
+      ["/replaced", { replace: true }],
+    ]);
+    expect(open.mock.calls.map(([url]) => url)).toEqual([
+      "https://reflex.dev/docs",
+      "http://reflex.dev",
+      "mailto:team@example.com",
+      "tel:+15555550100",
+      "slack://open",
+      `${here}/same/origin?q=1#top`,
+      "/dashboard",
+      "settings",
+    ]);
+    expect(errors).not.toHaveBeenCalled();
+  });
+});
