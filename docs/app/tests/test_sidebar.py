@@ -146,6 +146,31 @@ def test_single_page_group_label_uses_foreground(title, active):
     assert "docs-sidebar-group-label" in classes
 
 
+def test_single_page_group_aligns_highlight_and_focus_ring_with_label():
+    """Single-page group links indent the link itself rather than using left padding."""
+    import reflex as rx
+
+    from reflex_docs.templates.docpage.sidebar.sidebar import sidebar_item_comp
+    from reflex_docs.templates.docpage.sidebar.state import SideBarItem
+
+    component = sidebar_item_comp(
+        0,
+        SideBarItem(
+            names="Workflows",
+            children=[SideBarItem(names="Tutorial", link="/workflows/tutorial/")],
+        ),
+        rx.Var.create([]),
+        rx.Var.create("/workflows/tutorial/"),
+    )
+    link = component.children[0]
+    assert str(link.class_name) == (
+        "flex min-h-8 w-auto max-w-[14rem] ml-[2.5rem] items-center rounded-lg py-1 "
+        "text-foreground hover:!text-foreground transition-colors "
+        "[&[aria-current=page]]:bg-accent "
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    )
+
+
 @pytest.mark.parametrize(
     ("stylesheet", "selector"),
     [

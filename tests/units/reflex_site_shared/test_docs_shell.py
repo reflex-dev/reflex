@@ -90,9 +90,19 @@ def test_sidebar_active_pill_stays_inside_indented_row() -> None:
 
     parents = find_pill(rendered, [])
     assert parents is not None, "active highlight pill not found"
+    link = next(n for n in reversed(parents) if n.get("name") == "RadixThemesLink")
+    link_class = next(
+        p
+        for p in (link.get("props") or [])
+        if isinstance(p, str) and p.startswith("className:")
+    )
+    assert link_class == (
+        'className:("block w-auto max-w-[14rem] "+guideMarginClassRxMemo+" rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring")'
+    )
+
     flex = next(n for n in reversed(parents) if n.get("name") == "RadixThemesFlex")
     assert (flex.get("props") or []) == [
-        'className:(isTrue(activeRxMemo) ? ("relative "+guideMarginClassRxMemo+" flex h-8 max-w-[14rem] items-center") : "relative flex h-8 items-center pl-4")'
+        'className:(isTrue(activeRxMemo) ? "relative flex h-8 w-full items-center" : "relative flex h-8 items-center pl-4")'
     ]
 
     label = next(
