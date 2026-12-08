@@ -4,13 +4,15 @@ import asyncio
 import functools
 import pickle
 import time
-from collections.abc import Callable, Generator
+import uuid
+from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import asynccontextmanager
 from functools import partial
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+import pytest_asyncio
 from pytest_mock import MockerFixture
 from redis.asyncio.client import PubSub
 from reflex_base.event.context import EventContext
@@ -20,6 +22,7 @@ from reflex import config
 from reflex.app import EventNamespace
 from reflex.istate.data import RouterData
 from reflex.state import StateUpdate
+from reflex.utils import prerequisites
 from reflex.utils.tasks import ensure_task
 from reflex.utils.token_manager import (
     LocalTokenManager,
@@ -798,18 +801,25 @@ def session_environ() -> dict[str, Any]:
     return {"asgi.scope": {"reflex.session": codec.create()}}
 
 
-@pytest.fixture
-def event_namespace_factory(
+@pytest_asyncio.fixture
+async def event_namespace_factory(
     attached_mock_event_context: EventContext,
-) -> Generator[Callable[[], EventNamespace], None, None]:
+    monkeypatch: pytest.MonkeyPatch,
+) -> AsyncGenerator[Callable[[], EventNamespace], None]:
     """Create namespaces with validated browser sessions and an active context.
 
     Args:
         attached_mock_event_context: The active event context.
+        monkeypatch: Pytest monkeypatch fixture.
 
     Yields:
         The EventNamespace factory function.
     """
+    monkeypatch.setattr(
+        RedisTokenManager,
+        "_token_socket_record_prefix",
+        f"token_manager_socket_record_{uuid.uuid4().hex}_",
+    )
     namespace = config.get_config().get_event_namespace()
     created_objs = []
 
@@ -826,10 +836,88 @@ def event_namespace_factory(
         created_objs.append(event_namespace)
         return event_namespace
 
-    yield new_event_namespace
+    try:
+        yield new_event_namespace
+    finally:
+        for obj in created_objs:
+            try:
+                await obj._token_manager.disconnect_all()
+            finally:
+                await obj._token_manager.close()
 
-    for obj in created_objs:
-        asyncio.run(obj._token_manager.disconnect_all())
+
+@pytest.fixture
+def redis_teardown_probe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Generator[dict[str, Any], None, None]:
+    """Patch Redis lookup with a mock client that records teardown loop affinity.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Yields:
+        Probe dictionary tracking keys, test loop, and Redis teardown calls.
+    """
+    redis = mock_redis()
+    redis_keys: dict[bytes, Any] = cast(Any, redis)._internals["keys"]
+    redis.exists = AsyncMock(side_effect=lambda key: key.encode() in redis_keys)
+    orig_delete = redis.delete
+    orig_aclose = redis.aclose
+    probe: dict[str, Any] = {
+        "keys": redis_keys,
+        "test_loop": None,
+        "linked": False,
+        "delete_loops": [],
+        "aclose_loops": [],
+    }
+
+    async def tracked_delete(key: str | bytes) -> int:
+        probe["delete_loops"].append(asyncio.get_running_loop())
+        return await orig_delete(key)
+
+    async def tracked_aclose() -> None:
+        probe["aclose_loops"].append(asyncio.get_running_loop())
+        await orig_aclose()
+
+    redis.delete = AsyncMock(side_effect=tracked_delete)
+    redis.aclose = AsyncMock(side_effect=tracked_aclose)
+    monkeypatch.setattr(prerequisites, "check_redis_used", lambda: True)
+    monkeypatch.setattr(prerequisites, "get_redis", lambda: redis)
+
+    yield probe
+
+    if (test_loop := probe["test_loop"]) is not None and probe["linked"]:
+        assert probe["delete_loops"] == [test_loop]
+        assert probe["aclose_loops"] == [test_loop]
+        assert redis_keys == {}
+
+
+@pytest.mark.asyncio
+async def test_event_namespace_factory_tears_down_redis_on_test_loop(
+    redis_teardown_probe: dict[str, Any],
+    event_namespace_factory: Callable[[], EventNamespace],
+) -> None:
+    """Verify event_namespace_factory disconnects and closes Redis on the test loop.
+
+    Args:
+        redis_teardown_probe: Probe verifying teardown runs after fixture cleanup.
+        event_namespace_factory: Factory fixture for EventNamespace instances.
+    """
+    redis_teardown_probe["test_loop"] = asyncio.get_running_loop()
+    namespace = event_namespace_factory()
+    manager = namespace._token_manager
+    assert isinstance(manager, RedisTokenManager)
+    prefix = manager._token_socket_record_prefix
+    assert prefix != "token_manager_socket_record_"
+    suffix = prefix.removeprefix("token_manager_socket_record_")
+    assert suffix != prefix
+    assert len(suffix) == 33
+    assert suffix.endswith("_")
+
+    assert await manager.link_token_to_sid("token1", "sid1") is None
+    redis_teardown_probe["linked"] = True
+    redis_key = f"{prefix}token1".encode()
+    assert redis_key in redis_teardown_probe["keys"]
 
 
 @pytest.mark.usefixtures("redis_url")

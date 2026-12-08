@@ -15,7 +15,10 @@ from reflex_base.config import get_config
 from reflex_base.environment import environment
 from reflex_base.event import Event
 from reflex_base.state.token import TOKEN_TYPE, StateToken
-from reflex_base.utils.exceptions import InvalidStateManagerModeError
+from reflex_base.utils.exceptions import (
+    InvalidStateManagerModeError,
+    ReflexRuntimeError,
+)
 from typing_extensions import ReadOnly, Unpack, deprecated
 
 from reflex.utils import console, prerequisites
@@ -287,7 +290,9 @@ class _ModifyStateWithLinks(Generic[TOKEN_TYPE]):
             The root state for the token.
         """
         manager = self._manager
-        token = manager._coerce_token(self._token)
+        token = self._token
+        if isinstance(token, str):
+            token = manager._coerce_token(token)
         state_context = self._state_context = manager.modify_state(
             token, **self._context
         )
@@ -417,6 +422,76 @@ def reset_disk_state_manager():
     if states_directory.exists():
         for path in states_directory.iterdir():
             path.unlink()
+
+
+class _LocalLock(asyncio.Lock):
+    """An asyncio lock carrying owner and active-waiter slots for deadlock checks."""
+
+    __slots__ = ("owner", "waiters")
+
+    def __init__(self) -> None:
+        """Initialize an unlocked local lock."""
+        super().__init__()
+        self.owner: asyncio.Task[Any] | None = None
+        self.waiters: int = 0
+
+
+def _check_lock_cycle(
+    lock: _LocalLock,
+    lock_key: str,
+    task: asyncio.Task[Any],
+    waiting_for: dict[asyncio.Task[Any], _LocalLock],
+) -> None:
+    """Raise if waiting on ``lock`` would close a wait-for cycle.
+
+    Args:
+        lock: The local lock being acquired.
+        lock_key: The token lock key for diagnostics.
+        task: The task requesting the lock.
+        waiting_for: Mapping from waiting tasks to the lock they await.
+
+    Raises:
+        ReflexRuntimeError: If acquiring ``lock`` would deadlock.
+    """
+    cur_lock: _LocalLock | None = lock
+    seen: set[asyncio.Task[Any]] = set()
+    while cur_lock is not None:
+        owner = cur_lock.owner
+        if owner is None or owner in seen:
+            return
+        if owner is task:
+            msg = f"Deadlock detected while acquiring lock for token {lock_key}."
+            raise ReflexRuntimeError(msg)
+        seen.add(owner)
+        cur_lock = waiting_for.get(owner)
+
+
+async def _acquire_local_lock(
+    lock: _LocalLock,
+    lock_key: str,
+    waiting_for: dict[asyncio.Task[Any], _LocalLock],
+) -> None:
+    """Acquire an in-process state lock, rejecting wait-for deadlock cycles.
+
+    Args:
+        lock: The local lock protecting ``lock_key``.
+        lock_key: The token lock key for diagnostics.
+        waiting_for: Mapping from waiting tasks to the lock they await.
+    """
+    task = asyncio.current_task()
+    if task is not None:
+        if lock.locked():
+            _check_lock_cycle(lock, lock_key, task, waiting_for)
+        waiting_for[task] = lock
+    lock.waiters += 1
+    try:
+        await lock.acquire()
+    finally:
+        lock.waiters -= 1
+        if task is not None:
+            waiting_for.pop(task, None)
+    if task is not None:
+        lock.owner = task
 
 
 def get_state_manager() -> StateManager:

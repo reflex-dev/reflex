@@ -6,6 +6,7 @@ import dataclasses
 import functools
 import logging
 import time
+from asyncio import current_task as _current_task
 from collections.abc import AsyncIterator
 from hashlib import md5
 from pathlib import Path
@@ -18,9 +19,11 @@ from typing_extensions import Unpack, override
 from reflex.istate.manager import (
     StateManager,
     StateModificationContext,
+    _acquire_local_lock,
     _default_token_expiration,
     _dev_hot_reload_active,
     _drop_cached_var_values,
+    _LocalLock,
     _release_state_tree,
     _save_after_failure,
 )
@@ -76,7 +79,7 @@ class StateManagerDisk(StateManager):
     _state_manager_lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
 
     # The dict of mutexes for each client
-    _states_locks: dict[str, asyncio.Lock] = dataclasses.field(
+    _states_locks: dict[str, _LocalLock] = dataclasses.field(
         default_factory=dict,
         init=False,
     )
@@ -108,6 +111,10 @@ class StateManagerDisk(StateManager):
     _next_disk_purge: float = dataclasses.field(default=0.0, init=False)
     # Token expiration used to compute _next_disk_purge.
     _disk_purge_token_expiration: int = dataclasses.field(default=0, init=False)
+    _waiting_for: dict[asyncio.Task[Any], _LocalLock] = dataclasses.field(
+        default_factory=dict,
+        init=False,
+    )
 
     def __post_init__(self):
         """Create a new state manager."""
@@ -483,15 +490,23 @@ class StateManagerDisk(StateManager):
         Yields:
             The state for the token.
         """
-        token = self._coerce_token(token)
+        if isinstance(token, str):
+            token = self._coerce_token(token)
         # Disk state manager ignores the substate suffix and always returns the top-level state.
         lock_key = token.lock_key
-        if lock_key not in self._states_locks:
+        lock = self._states_locks.get(lock_key)
+        if lock is None:
             async with self._state_manager_lock:
-                if lock_key not in self._states_locks:
-                    self._states_locks[lock_key] = asyncio.Lock()
+                lock = self._states_locks.get(lock_key)
+                if lock is None:
+                    lock = self._states_locks[lock_key] = _LocalLock()
 
-        async with self._states_locks[lock_key]:
+        if lock.locked() or lock.waiters:
+            await _acquire_local_lock(lock, lock_key, self._waiting_for)
+        else:
+            await lock.acquire()
+            lock.owner = _current_task()
+        try:
             state = await self.get_state(token)
             try:
                 yield state
@@ -500,6 +515,9 @@ class StateManagerDisk(StateManager):
                 await _save_after_failure(self.set_state(token, state, **context))
                 raise
             await self.set_state(token, state, **context)
+        finally:
+            lock.owner = None
+            lock.release()
 
     async def close(self):
         """Close the state manager, flushing any pending writes to disk."""
