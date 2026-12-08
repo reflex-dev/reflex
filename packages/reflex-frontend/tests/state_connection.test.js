@@ -342,11 +342,8 @@ test("a failed session exchange is logged once per streak, not reported as a con
     await act(async () => socket.trigger("session_token", "credential"));
   }
 
-  const message =
-    "Session request failed: 405. The browser has no session cookie until " +
-    "the exchange succeeds; it is retried in the background. Check that " +
-    "requests to /_reflex/session reach the backend, for example through " +
-    "your reverse proxy.";
+  // A production page leaves the backend settings to check out of its console.
+  const message = "Session request failed: 405.";
   expect(fetch).toHaveBeenCalledTimes(4);
   expect(loop.connectErrors()).toEqual([]);
   expect(logged.mock.calls).toEqual([[message], [message]]);

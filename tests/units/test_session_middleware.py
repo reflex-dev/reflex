@@ -194,22 +194,39 @@ def test_exchange_websocket_session(manager: SessionTokenManager):
     [None, "null", "https://evil.test", "*", "https://api.test.evil.test", "https://["],
 )
 def test_exchange_rejects_untrusted_origin(
-    manager: SessionTokenManager, origin: str | None
+    manager: SessionTokenManager,
+    origin: str | None,
+    caplog: pytest.LogCaptureFixture,
 ):
     """An attacker cannot install a known session through wildcard CORS.
+
+    The worker logs the first refusal for a page, since the page's own console
+    leaves the cause to the backend log in production.
 
     Args:
         manager: The session manager.
         origin: An untrusted or missing request Origin.
+        caplog: Captured log fixture.
     """
     with TestClient(_app(manager), base_url="https://api.test") as client:
-        response = client.post(
-            "/_reflex/session",
-            json={"session_token": manager.encode(manager.create(), exchange=True)},
-            headers={"Origin": origin} if origin else {},
-        )
-    assert response.status_code == 403
-    assert "set-cookie" not in response.headers
+        responses = [
+            client.post(
+                "/_reflex/session",
+                json={"session_token": manager.encode(manager.create(), exchange=True)},
+                headers={"Origin": origin} if origin else {},
+            )
+            for _ in range(2)
+        ]
+    for response in responses:
+        assert response.status_code == 403
+        assert "set-cookie" not in response.headers
+    warning = (
+        f"Refused a browser session to the page at {origin!r}, whose origin "
+        "the backend does not trust, so the page loses its state on every "
+        "reload. Add the origin to deploy_url or cors_allowed_origins. This "
+        "warning is logged once per worker."
+    )
+    assert caplog.messages == ([] if origin is None else [warning])
 
 
 @pytest.mark.parametrize(
