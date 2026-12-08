@@ -41,7 +41,11 @@ from reflex_base.event.processor.event_processor import (
 from reflex_base.event.processor.future import EventFuture
 from reflex_base.registry import RegisteredEventHandler
 from reflex_base.state.token import BaseStateToken
-from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
+from reflex_base.utils.exceptions import (
+    BrowserDisconnectedError,
+    BrowserResultSerializationError,
+    EventHandlerTypeError,
+)
 from reflex_base.utils.form import form_data_as_dict, transform_form_data
 from reflex_base.utils.format import format_event_handler
 from reflex_base.utils.serializers import deserializers
@@ -1089,7 +1093,8 @@ class BaseStateEventProcessor(EventProcessor):
 
         Returns:
             Client storage values keyed by fully qualified var name, or None
-            if no browser tab is reachable or the request times out.
+            if no browser tab is reachable, the request times out, or the
+            reply cannot be serialized.
         """
         if ctx.call_frontend_impl is None:
             return None
@@ -1099,7 +1104,11 @@ class BaseStateEventProcessor(EventProcessor):
                 Event(name="_get_client_storage"),
                 get_config().browser_call_timeout,
             )
-        except (BrowserDisconnectedError, TimeoutError):
+        except (
+            BrowserDisconnectedError,
+            BrowserResultSerializationError,
+            TimeoutError,
+        ):
             return None
         return result if isinstance(result, dict) else None
 
@@ -1125,9 +1134,10 @@ class BaseStateEventProcessor(EventProcessor):
         # The context, not the event: a chained event carries none of its own
         # and inherits the producing view's through fork().
         router_data = ctx.router_data
-        acquire_start = perf_counter() if otel.enabled else 0.0
         client_storage_vars: dict[str, Any] | None = None
+        middleware_ran = False
         for attempt in range(2):
+            acquire_start = perf_counter() if otel.enabled else 0.0
             # Get the state for the session exclusively.
             async with ctx.modify_state(
                 BaseStateToken(
@@ -1151,7 +1161,10 @@ class BaseStateEventProcessor(EventProcessor):
                     and type(state._get_root_state()) is State
                     and State._has_client_storage()
                 ):
-                    pass  # Release the state lock before querying the browser.
+                    middleware_ran = True
+                    if await _process_middleware(ctx, state, event):
+                        return None
+                    # Release the state lock before querying the browser.
                 else:
                     # re-assign only when the value is set and different
                     if router_data and previous_router_data != router_data:
@@ -1166,8 +1179,10 @@ class BaseStateEventProcessor(EventProcessor):
                         if merged_router_data != previous_router_data:
                             state.router_data = merged_router_data
 
-                    if await _process_middleware(ctx, state, event):
-                        return None
+                    if not middleware_ran:
+                        middleware_ran = True
+                        if await _process_middleware(ctx, state, event):
+                            return None
 
                     # Get the event's substate.
                     substate = await state.get_state(registered_handler.states[0])

@@ -38,7 +38,11 @@ from reflex_base.event.processor.base_state_processor import (
 )
 from reflex_base.registry import RegistrationContext
 from reflex_base.state.token import BaseStateToken
-from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
+from reflex_base.utils.exceptions import (
+    BrowserDisconnectedError,
+    BrowserResultSerializationError,
+    EventHandlerTypeError,
+)
 from reflex_base.utils.form import FORM_DATA_ENTRIES_KEY, FormData
 from reflex_base.utils.types import Receive, Scope, Send
 
@@ -7047,3 +7051,129 @@ async def test_rehydrate_after_expiry_falls_back_when_browser_disconnected(
     async with _read_back(real_base_state_processor, token) as root:
         substate = await root.get_state(DisconnectedStorageState)
         assert substate.seen == "default_local"
+
+
+async def test_rehydrate_after_expiry_falls_back_on_serialization_error(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+):
+    """If _get_client_storage exceeds the message limit, defaults apply.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+    """
+
+    class SerializationErrorStorageState(State):
+        local_val: str = rx.LocalStorage("default_local")
+        seen: str = ""
+
+        @event
+        def check(self):
+            self.seen = self.local_val
+
+    wired_app.add_page(lambda: rx.text("index"), route="/")
+
+    async def call_frontend_impl(  # noqa: RUF029
+        _token: str, _frontend_event: Event, _timeout: float | None
+    ) -> Any:
+        err_name = "RangeError"
+        err_msg = "payload too large"
+        raise BrowserResultSerializationError(err_name, err_msg)
+
+    root_ctx = real_base_state_processor._root_context
+    assert root_ctx is not None
+    real_base_state_processor._set_root_context(
+        dataclasses.replace(root_ctx, call_frontend_impl=call_frontend_impl)
+    )
+
+    async with real_base_state_processor as processor:
+        await _send(
+            processor,
+            token,
+            _client_event(SerializationErrorStorageState.check(), _view("/")),
+        )
+
+    async with _read_back(real_base_state_processor, token) as root:
+        substate = await root.get_state(SerializationErrorStorageState)
+        assert substate.seen == "default_local"
+
+
+async def test_rehydrate_after_expiry_runs_middleware_before_browser_query_once(
+    wired_app: App,
+    real_base_state_processor: BaseStateEventProcessor,
+    token: str,
+):
+    """Middleware runs before _get_client_storage and is not rerun on retry.
+
+    Args:
+        wired_app: The App wired to the processor's state manager.
+        real_base_state_processor: The unmocked BaseStateEventProcessor.
+        token: The client token.
+    """
+
+    class MiddlewareStorageState(State):
+        local_val: str = rx.LocalStorage("default_local")
+        seen: str = ""
+
+        @event
+        def allowed(self):
+            self.seen = self.local_val
+
+        @event
+        def blocked(self):
+            self.seen = "should_not_run"
+
+    middleware_calls: list[str] = []
+
+    class GateMiddleware(Middleware):
+        async def preprocess(self, app, state, event):
+            middleware_calls.append(event.name)
+            if event.name.endswith(".blocked"):
+                return StateUpdate()
+            return None
+
+    wired_app.add_middleware(GateMiddleware())
+    wired_app.add_page(lambda: rx.text("index"), route="/")
+
+    state_name = MiddlewareStorageState.get_full_name()
+    frontend_calls: list[str] = []
+
+    async def call_frontend_impl(  # noqa: RUF029
+        _token: str, frontend_event: Event, _timeout: float | None
+    ) -> Any:
+        frontend_calls.append(frontend_event.name)
+        if frontend_event.name == "_get_client_storage":
+            return {f"{state_name}.local_val": "browser_local"}
+        return None
+
+    root_ctx = real_base_state_processor._root_context
+    assert root_ctx is not None
+    real_base_state_processor._set_root_context(
+        dataclasses.replace(root_ctx, call_frontend_impl=call_frontend_impl)
+    )
+
+    async with real_base_state_processor as processor:
+        # Blocked event on expired state must not query browser storage.
+        await _send(
+            processor,
+            token,
+            _client_event(MiddlewareStorageState.blocked(), _view("/")),
+        )
+        assert frontend_calls == []
+        assert middleware_calls == [f"{state_name}.blocked"]
+
+        # Allowed event runs middleware once, fetches storage, then runs handler.
+        await _send(
+            processor,
+            token,
+            _client_event(MiddlewareStorageState.allowed(), _view("/")),
+        )
+
+    assert frontend_calls == ["_get_client_storage"]
+    assert middleware_calls == [f"{state_name}.blocked", f"{state_name}.allowed"]
+    async with _read_back(real_base_state_processor, token) as root:
+        substate = await root.get_state(MiddlewareStorageState)
+        assert substate.seen == "browser_local"

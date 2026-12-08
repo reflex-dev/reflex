@@ -1154,9 +1154,11 @@ export const applyEvent = async (event, socket, navigate, params) => {
 
   if (event.name === "_get_client_storage") {
     if (event.payload?.rid) {
-      void sendScriptResult(socket, event.payload.rid, () =>
-        hydrateClientStorage(app.clientStorage ?? {}),
-      );
+      void sendScriptResult(socket, event.payload.rid, () => {
+        const values = hydrateClientStorage(app.clientStorage ?? {});
+        recordSentStorageVars(values);
+        return values;
+      });
     }
     return;
   }
@@ -2130,6 +2132,29 @@ export const hydrateClientStorage = (client_storage) => {
 };
 
 /**
+ * Remember synced localStorage values sent to the backend, to recognise their echoes.
+ *
+ * Only synced vars: the tab sends another tab's newer value only for those.
+ * @param {Record<string, unknown>} vars Storage values keyed by state var name.
+ */
+const recordSentStorageVars = (vars) => {
+  const local_storage = app.clientStorage?.local_storage;
+  if (!vars || !local_storage) {
+    return;
+  }
+  for (const [state_key, value] of Object.entries(vars)) {
+    if (!local_storage[state_key]?.sync) {
+      continue;
+    }
+    const sent = (sentStorageValues[state_key] ??= []);
+    sent.push({ value, writes: localStorageWrites });
+    if (sent.length > MAX_SENT_STORAGE_VALUES) {
+      sent.shift();
+    }
+  }
+};
+
+/**
  * Remember the synced localStorage values an event sends, to recognise their echoes.
  *
  * Only synced vars: the tab sends another tab's newer value only for those.
@@ -2145,17 +2170,7 @@ const recordSentStorageValues = (event) => {
   ) {
     return;
   }
-  const local_storage = app.clientStorage.local_storage;
-  for (const [state_key, value] of Object.entries(vars)) {
-    if (!local_storage?.[state_key]?.sync) {
-      continue;
-    }
-    const sent = (sentStorageValues[state_key] ??= []);
-    sent.push({ value, writes: localStorageWrites });
-    if (sent.length > MAX_SENT_STORAGE_VALUES) {
-      sent.shift();
-    }
-  }
+  recordSentStorageVars(vars);
 };
 
 /**
