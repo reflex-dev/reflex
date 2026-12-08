@@ -1,1 +1,0 @@
-Add `reflex_base.session.may_be_client_token`, which matches signed client tokens and the unsigned UUID tokens of older Reflex versions, for code that must authorize any token that may name a client's own state.

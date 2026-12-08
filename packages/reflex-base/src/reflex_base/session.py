@@ -26,12 +26,8 @@ logger = logging.getLogger(__name__)
 _SESSION_KEY_PURPOSE = b"reflex-session"
 _SID = re.compile(r"[0-9a-f]{32}\Z")
 _CLIENT_TOKEN = re.compile(r"([0-9a-f]{32})\.([0-9a-f]{32})\Z")
-# A signed client token, or the UUID token of a tab of an older Reflex or of
-# the off mode, in any letter case.
-_ANY_CLIENT_TOKEN = re.compile(
-    r"[0-9a-f]{32}\.[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",
-    re.IGNORECASE,
-)
+# The state idents of shared states start with this, and no client token may.
+SHARED_TOKEN_PREFIX = "reflex-shared/"
 _BASE64URL = re.compile(r"[A-Za-z0-9_-]+\Z")
 _AUTH_CACHE_SIZE = 128
 # Seconds that a credential sent over a socket stays exchangeable for a cookie.
@@ -93,22 +89,6 @@ def is_client_token(value: str) -> bool:
         Whether the value is a nonce with an authentication tag.
     """
     return _CLIENT_TOKEN.fullmatch(value) is not None
-
-
-def may_be_client_token(value: str) -> bool:
-    """Check whether a value may be the token of a client's own state.
-
-    Besides session-bound client tokens, this matches the unsigned UUID tokens
-    of older Reflex versions and of the off mode, whose states the state
-    manager may still hold.
-
-    Args:
-        value: The value to check.
-
-    Returns:
-        Whether the value has the format of a signed or a legacy client token.
-    """
-    return _ANY_CLIENT_TOKEN.fullmatch(value) is not None
 
 
 def ensure_secret_key() -> str:
@@ -247,15 +227,22 @@ def session_token_mode() -> Literal["off", "warn", "enforce"]:
 def authorize(session: SessionToken | None, client_token: str) -> None:
     """Check that a session may access the state of a client token.
 
+    Every mode rejects a token in the namespace of shared states: only
+    SessionToken.SYSTEM reaches a shared state by its state ident.
+
     Args:
         session: The session that requests access, or None for anonymous access.
         client_token: The client token whose state is requested.
 
     Raises:
-        SessionAuthorizationError: If enforcement rejects the client token.
+        SessionAuthorizationError: If enforcement rejects the client token, or
+            the token names a shared state.
     """
     if not client_token or (session is not None and session.authorizes(client_token)):
         return
+    if client_token.startswith(SHARED_TOKEN_PREFIX):
+        msg = "A shared state token is not a client token."
+        raise SessionAuthorizationError(msg)
     mode = session_token_mode()
     if mode == "off":
         return
@@ -456,7 +443,8 @@ class SessionTokenManager:
         """Get the client token that a tab uses with its session.
 
         A tab keeps the token that it presents when the session owns it. The
-        compatibility modes also keep a token that the session does not own.
+        compatibility modes also keep a token that the session does not own,
+        unless it is in the namespace of shared states.
 
         Args:
             session: The session of the tab.
@@ -466,7 +454,11 @@ class SessionTokenManager:
             The presented token, or a new token bound to the session.
         """
         if client_token and (
-            session.authorizes(client_token) or session_token_mode() != "enforce"
+            session.authorizes(client_token)
+            or (
+                session_token_mode() != "enforce"
+                and not client_token.startswith(SHARED_TOKEN_PREFIX)
+            )
         ):
             return client_token
         return self.create_client_token(session)

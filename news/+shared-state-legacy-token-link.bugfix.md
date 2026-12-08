@@ -1,1 +1,0 @@
-Under `REFLEX_SESSION_TOKEN_MODE=enforce`, `rx.SharedState._link_to` now rejects a token in UUID format, the unsigned client token of older Reflex versions and of the `off` mode, with `SessionAuthorizationError`, so a link can no longer reach the state of a client that connected with one. Give a shared token another form, such as `f"room-{uuid.uuid4()}"`.

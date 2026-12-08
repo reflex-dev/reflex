@@ -13,14 +13,17 @@ from reflex_base.config import Config
 from reflex_base.environment import environment
 from reflex_base.session import (
     _AUTH_CACHE_SIZE,
+    SHARED_TOKEN_PREFIX,
     SessionToken,
     SessionTokenManager,
     _load_secrets,
+    authorize,
     ensure_secret_key,
-    is_client_token,
-    may_be_client_token,
 )
-from reflex_base.utils.exceptions import EnvironmentVarValueError
+from reflex_base.utils.exceptions import (
+    EnvironmentVarValueError,
+    SessionAuthorizationError,
+)
 
 GENERATED_KEY = environment.REFLEX_GENERATED_SECRET_KEY.name
 SECRET = b"a" * 32
@@ -221,34 +224,6 @@ def test_client_token_binding_and_format(manager):
     assert not other_session.authorizes(token)
     assert not session.authorizes(nonce + "." + "0" * 32)
     assert SessionToken.SYSTEM.authorizes("trusted-internal-token")
-
-
-@pytest.mark.parametrize(
-    ("token", "signed", "may_be_client"),
-    [
-        ("a" * 32 + "." + "b" * 32, True, True),
-        ("A" * 32 + "." + "b" * 32, False, True),
-        ("0f8fad5b-d9cb-469f-a165-70867728950e", False, True),
-        ("0F8FAD5B-D9CB-469F-A165-70867728950E", False, True),
-        ("00000000-0000-0000-0000-000000000000", False, True),
-        ("0f8fad5bd9cb469fa16570867728950e", False, False),
-        ("room-0f8fad5b-d9cb-469f-a165-70867728950e", False, False),
-        ("0f8fad5b-d9cb-469f-a165-70867728950e\n", False, False),
-        ("a" * 32 + "." + "b" * 31, False, False),
-        ("shared-global-counter", False, False),
-        ("", False, False),
-    ],
-)
-def test_client_token_formats(token, signed, may_be_client):
-    """Tell signed client tokens and legacy UUID tokens from shared tokens.
-
-    Args:
-        token: The value to check.
-        signed: Whether it has the format of a signed client token.
-        may_be_client: Whether it may be the token of a client's own state.
-    """
-    assert is_client_token(token) is signed
-    assert may_be_client_token(token) is may_be_client
 
 
 @pytest.mark.parametrize(
@@ -563,6 +538,28 @@ def test_client_token_for_replaces_unowned_tokens_only_when_enforced(
     kept = manager.client_token_for(session, foreign)
     assert (kept == foreign) is (mode != "enforce")
     assert session.authorizes(kept) is (mode == "enforce")
+    # No mode keeps a token in the namespace of shared states.
+    assert session.authorizes(
+        manager.client_token_for(session, f"{SHARED_TOKEN_PREFIX}lobby")
+    )
+
+
+@pytest.mark.parametrize("mode", ["off", "warn", "enforce"])
+def test_shared_state_tokens_are_never_client_tokens(manager, monkeypatch, mode):
+    """Every mode refuses a token in the namespace of shared states, except to SYSTEM.
+
+    Args:
+        manager: The session codec fixture.
+        monkeypatch: The environment override fixture.
+        mode: The session token mode.
+    """
+    monkeypatch.setenv("REFLEX_SESSION_TOKEN_MODE", mode)
+    shared = f"{SHARED_TOKEN_PREFIX}lobby"
+    for session in (None, manager.create()):
+        with pytest.raises(SessionAuthorizationError) as error:
+            authorize(session, shared)
+        assert str(error.value) == "A shared state token is not a client token."
+    authorize(SessionToken.SYSTEM, shared)
 
 
 def test_refresh_stops_at_the_maximum_session_age(monkeypatch):
