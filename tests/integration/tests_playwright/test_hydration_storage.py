@@ -5,11 +5,14 @@ import re
 import time
 from collections.abc import Callable, Generator
 from itertools import pairwise
+from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import Page, WebSocketRoute, expect
+from reflex_base.config import get_config
 
 from reflex.testing import AppHarness, AppHarnessProd
+from tests.integration.utils import CLIENT_TOKEN_JS, SESSION_REFRESH_KEY_JS
 
 
 def HydrationStorageApp():
@@ -937,3 +940,37 @@ def test_hydration_over_server_limit_is_reported_once(
     page.evaluate("localStorage.removeItem('hydrate-local')")
     page.reload()
     expect(page.locator("#hydrated")).to_have_text("true")
+
+
+def test_client_token_stays_out_of_socket_url(
+    hydration_storage_app: AppHarness, page: Page
+):
+    """The event socket URL carries no client token, yet a reload keeps the token.
+
+    The token rides in the CONNECT auth payload; a backend that did not read it
+    there would give the reloaded tab a new token and fresh state.
+
+    Args:
+        hydration_storage_app: The running app.
+        page: A fresh browser page.
+    """
+    assert hydration_storage_app.frontend_url is not None
+    urls: list[str] = []
+    page.on(
+        "websocket", lambda ws: urls.append(ws.url) if "/_event" in ws.url else None
+    )
+    page.goto(hydration_storage_app.frontend_url)
+    expect(page.locator("#hydrated")).to_have_text("true")
+    # The cookie exchange settles the tab's token before the reload.
+    page.wait_for_function(f"() => {SESSION_REFRESH_KEY_JS} !== undefined")
+    token = page.evaluate(CLIENT_TOKEN_JS)
+
+    page.reload()
+    expect(page.locator("#hydrated")).to_have_text("true")
+
+    assert page.evaluate(CLIENT_TOKEN_JS) == token
+    frontend_host = urlsplit(hydration_storage_app.frontend_url).hostname
+    api_port = urlsplit(get_config().api_url).port
+    expected = f"ws://{frontend_host}:{api_port}/_event/?EIO=4&transport=websocket"
+    assert len(urls) >= 2
+    assert urls == [expected] * len(urls)

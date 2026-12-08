@@ -15,6 +15,8 @@ import random
 
 Area charts in Reflex are built on [Recharts](https://recharts.org/), a React charting library, and created in pure Python. A Recharts area chart displays quantitative data using filled areas between a line connecting data points and the axis.
 
+For large datasets with millions of data points, see the [XY area chart](/docs/xy/charts/area-chart/), which stays responsive with pan, zoom, and hover.
+
 ## Basic Example
 
 ```python demo graphing

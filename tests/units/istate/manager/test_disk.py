@@ -12,11 +12,11 @@ from unittest.mock import Mock
 import pytest
 from reflex_base.constants import Env
 from reflex_base.environment import environment
+from reflex_base.state.token import BaseStateToken, StateToken
 from reflex_base.vars.base import computed_var
 
 from reflex.istate.manager import disk
 from reflex.istate.manager.disk import StateManagerDisk
-from reflex.istate.manager.token import BaseStateToken, StateToken
 from reflex.state import BaseState
 from reflex.utils import prerequisites
 
