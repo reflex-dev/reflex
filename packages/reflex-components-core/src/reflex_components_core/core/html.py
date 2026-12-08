@@ -10,16 +10,20 @@ from reflex_components_core.el.elements.typography import Div
 # DOMPurify needs a DOM, so a page prerendered at build time renders an empty
 # placeholder, which hydration matches before rendering again in the browser,
 # where the HTML is always sanitized. Styles are dropped so it can't restyle
-# the page.
+# the page. The var carries everything it needs, since it may be rendered
+# where only its hooks and imports are collected, like a markdown component map.
 _SANITIZE_HTML = FunctionStringVar.create(
     '((html) => rx_html_in_browser ? DOMPurify.sanitize(html, {FORBID_TAGS: ["style"], FORBID_ATTR: ["style"]}) : "")',
     _var_data=VarData(
         imports={
             "dompurify@3.5.1": ImportVar(tag="DOMPurify", is_default=True),
-            "react": ImportVar(tag="useSyncExternalStore"),
+            "react": [
+                ImportVar(tag="useCallback"),
+                ImportVar(tag="useSyncExternalStore"),
+            ],
         },
         hooks={
-            "const rx_html_in_browser = useSyncExternalStore(rxHtmlSubscribeNoop, () => true, () => false);": None
+            "const rx_html_in_browser = useSyncExternalStore(useCallback(() => () => {}, []), () => true, () => false);": None
         },
     ),
 )
@@ -33,12 +37,6 @@ class Html(Div):
     """
 
     dangerouslySetInnerHTML: Var[dict[str, str]] = field(doc="The HTML to render.")  # noqa: N815
-
-    sanitize: bool = field(
-        doc="Whether the HTML is sanitized in the browser.",
-        default=False,
-        is_javascript_property=False,
-    )
 
     @classmethod
     def create(cls, *children, sanitize: bool | None = None, **props):
@@ -65,7 +63,6 @@ class Html(Div):
         content = Var.create(children[0])
         if sanitize is None:
             sanitize = not isinstance(content, LiteralVar)
-        props["sanitize"] = sanitize
         props["dangerouslySetInnerHTML"] = {
             "__html": _SANITIZE_HTML.call(content) if sanitize else content
         }
@@ -78,15 +75,6 @@ class Html(Div):
 
         # Create the component.
         return super().create(**props)
-
-    def add_custom_code(self) -> list[str]:
-        """Add the subscribe function the sanitizing hook needs.
-
-        Returns:
-            The custom code.
-        """
-        # A stable subscribe function, so the store is never resubscribed.
-        return ["const rxHtmlSubscribeNoop = () => () => {};"] if self.sanitize else []
 
 
 html = Html.create

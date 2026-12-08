@@ -6,10 +6,9 @@ from reflex.state import State
 
 _DOMPURIFY_IMPORT = {
     "dompurify@3.5.1": [ImportVar(tag="DOMPurify", is_default=True)],
-    "react": [ImportVar(tag="useSyncExternalStore")],
+    "react": [ImportVar(tag="useCallback"), ImportVar(tag="useSyncExternalStore")],
 }
-_IN_BROWSER_HOOK = "const rx_html_in_browser = useSyncExternalStore(rxHtmlSubscribeNoop, () => true, () => false);"
-_SUBSCRIBE_NOOP = {"const rxHtmlSubscribeNoop = () => () => {};": None}
+_IN_BROWSER_HOOK = "const rx_html_in_browser = useSyncExternalStore(useCallback(() => () => {}, []), () => true, () => false);"
 
 
 def _sanitized(html_js: str) -> str:
@@ -72,7 +71,7 @@ def test_html_create_sanitize_literal():
     )
     assert html._get_all_imports() == _DOMPURIFY_IMPORT
     assert html._get_all_hooks() == {_IN_BROWSER_HOOK: None}
-    assert html._get_all_custom_code() == _SUBSCRIBE_NOOP
+    assert html._get_all_custom_code() == {}
 
 
 @pytest.mark.parametrize(
@@ -111,9 +110,7 @@ def test_html_fstring_create(
         == f'jsx("div",{{className:"rx-Html",dangerouslySetInnerHTML:({{ ["__html"] : {expected_html} }})}},)'
     )
     assert html._get_all_imports() == expected_imports
-    assert html._get_all_custom_code() == (
-        _SUBSCRIBE_NOOP if sanitize is not False else {}
-    )
+    assert html._get_all_custom_code() == {}
 
 
 def test_html_state_var_create():

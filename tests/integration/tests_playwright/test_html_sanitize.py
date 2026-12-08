@@ -48,6 +48,12 @@ def SanitizeApp():
             rx.html(State.html_raw, sanitize=False, id="html_raw"),
             rx.markdown(State.markdown_sanitized, id="markdown_sanitized"),
             rx.markdown(State.markdown_raw, sanitize=False, id="markdown_raw"),
+            rx.markdown(
+                "# Mapped",
+                component_map={
+                    "h1": lambda _: rx.html(State.html_sanitized, id="html_mapped")
+                },
+            ),
         )
 
     app = rx.App()
@@ -88,7 +94,7 @@ def test_state_html_is_sanitized(sanitize_app: AppHarness, page: Page):
     page.wait_for_function("(window.xss ?? []).length >= 2")
     assert sorted(page.evaluate("window.xss")) == ["html_raw", "markdown_raw"]
 
-    for html_id in ("html_default", "html_sanitized"):
+    for html_id in ("html_default", "html_sanitized", "html_mapped"):
         assert page.locator(f"#{html_id}").inner_html() == '<b>safe</b><img src="x">'
 
     markdown = page.locator("#markdown_sanitized")
