@@ -293,7 +293,8 @@ def _trusted_origin(request: Request, allowed_origins: tuple[str, ...]) -> bool:
 
     The frontend replaces a loopback API host with the host of its own page, so
     a page on the host that this request reached is trusted when it uses the
-    scheme of the request. Development serves that page on another port.
+    scheme of the request, or https, since a TLS-terminating proxy need not
+    send X-Forwarded-Proto. Development serves that page on another port.
     Production trusts only the origin of the request itself.
 
     Args:
@@ -313,7 +314,10 @@ def _trusted_origin(request: Request, allowed_origins: tuple[str, ...]) -> bool:
         hostname, port = page.hostname, page.port
     except ValueError:
         return False
-    if page.scheme != request.url.scheme or hostname != request.url.hostname:
+    # An http page never matches a request that arrived over https.
+    if page.scheme not in ("https", request.url.scheme) or (
+        hostname != request.url.hostname
+    ):
         return False
     # Development serves the frontend on another port of the backend host.
     if environment.REFLEX_ENV_MODE.get() == constants.Env.DEV:
