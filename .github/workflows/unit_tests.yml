@@ -59,7 +59,10 @@ jobs:
   unit-tests:
     needs: changes
     if: needs.changes.outputs.run == 'true'
-    timeout-minutes: 30
+    # A leg runs the unit tests five times (without the optional dependencies,
+    # with coverage, in two redis modes and against postgres): about 30
+    # minutes on 3.14.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -220,7 +223,7 @@ jobs:
       - run: npm test
 
   unit-tests-macos:
-    timeout-minutes: 30
+    timeout-minutes: 45
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
