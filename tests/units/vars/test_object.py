@@ -616,13 +616,7 @@ def test_plain_property_on_typing_union_raises() -> None:
 
 def test_get_keeps_a_falsy_value() -> None:
     """A key holding 0, "", false or [] is returned, not the default."""
-    obj = Var(_js_expr="obj", _var_type=dict[str, int]).to(
-        ObjectVar, dict[str, int]
-    )
+    obj = Var(_js_expr="obj", _var_type=dict[str, int]).to(ObjectVar, dict[str, int])
 
-    assert str(obj.get("a", 1)) == (
-        '(isTrue(isNotNullOrUndefined(obj?.["a"])) ? obj?.["a"] : 1)'
-    )
-    assert str(obj.get("a")) == (
-        '(isTrue(isNotNullOrUndefined(obj?.["a"])) ? obj?.["a"] : null)'
-    )
+    assert str(obj.get("a", 1)) == '(isNotNullOrUndefined(obj?.["a"]) ? obj?.["a"] : 1)'
+    assert str(obj.get("a")) == '(isNotNullOrUndefined(obj?.["a"]) ? obj?.["a"] : null)'
