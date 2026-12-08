@@ -6,7 +6,13 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from reflex_base.event import EventChain, EventHandler, EventSpec, parse_args_spec
+from reflex_base.event import (
+    Event,
+    EventChain,
+    EventHandler,
+    EventSpec,
+    parse_args_spec,
+)
 from reflex_base.event.context import EventContext
 from reflex_base.session import SessionToken, SessionTokenManager
 from reflex_base.utils.exceptions import BackendVarFormatError, ConfigError
@@ -224,6 +230,24 @@ def test_cancel_upload():
 def test_get_upload_url():
     url = get_upload_url("foo_file")
     assert isinstance(url, Var)
+
+
+def test_download_upload_url_from_backend_handler_payload():
+    """A backend handler sends the upload url as the source text the frontend parses.
+
+    The `_download` handler in reflex-frontend's `utils/state.js` matches this
+    exact form, and its tests use these payloads.
+    """
+    events = Event.from_event_type([
+        rx.download(url=get_upload_url(name))
+        for name in ["a.txt", "dir/b c.txt", '"+alert(1)+"', "\u00fc\u2028x"]
+    ])
+    assert [event.payload for event in events] == [
+        {"url": '(getBackendURL(env.UPLOAD)+"/a.txt")', "filename": ""},
+        {"url": '(getBackendURL(env.UPLOAD)+"/dir/b c.txt")', "filename": ""},
+        {"url": '(getBackendURL(env.UPLOAD)+"/\\"+alert(1)+\\"")', "filename": ""},
+        {"url": '(getBackendURL(env.UPLOAD)+"/\\u00fc\\u2028x")', "filename": ""},
+    ]
 
 
 class BackendUploadUrlState(BaseState):

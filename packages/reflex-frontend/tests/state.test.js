@@ -813,7 +813,7 @@ describe("_redirect", () => {
     expect(open).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
     expect(errors.mock.calls).toEqual(
-      Array(4).fill([`Blocked redirect to a ${scheme} url.`]),
+      Array(4).fill([`Blocked _redirect with a ${scheme} url.`]),
     );
   });
 
@@ -857,5 +857,96 @@ describe("_redirect", () => {
       "settings",
     ]);
     expect(errors).not.toHaveBeenCalled();
+  });
+});
+
+describe("_download urls", () => {
+  let clicked;
+  let errors;
+
+  beforeEach(() => {
+    clicked = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+      function () {
+        clicked.push(this.href);
+      },
+    );
+    errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete globalThis.pwned;
+  });
+
+  const download = (url) =>
+    applyEvent(
+      { name: "_download", payload: { url, filename: "f" } },
+      null,
+      null,
+      null,
+    );
+
+  test("builds an upload url a backend handler sent as source text", async () => {
+    // The payloads test_upload.py pins for `rx.download(url=rx.get_upload_url(...))`.
+    for (const url of [
+      '(getBackendURL(env.UPLOAD)+"/a.txt")',
+      '(getBackendURL(env.UPLOAD)+"/dir/b c.txt")',
+      '(getBackendURL(env.UPLOAD)+"/\\"+alert(1)+\\"")',
+      '(getBackendURL(env.UPLOAD)+"/\\u00fc\\u2028x")',
+    ]) {
+      await download(url);
+    }
+    expect(clicked).toEqual([
+      "http://localhost:8000/_upload/a.txt",
+      "http://localhost:8000/_upload/dir/b%20c.txt",
+      "http://localhost:8000/_upload/%22+alert(1)+%22",
+      "http://localhost:8000/_upload/%C3%BC%E2%80%A8x",
+    ]);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  test("never evaluates a url that only mentions the upload endpoint", async () => {
+    const urls = [
+      "/files/;globalThis.pwned=1//getBackendURL(env.UPLOAD)",
+      "/*getBackendURL(env.UPLOAD)*/ globalThis.pwned=1",
+      '(getBackendURL(env.UPLOAD)+"/a")+(globalThis.pwned=1)+("")',
+      '(getBackendURL(env.UPLOAD)+"/a"+(globalThis.pwned=1))',
+    ];
+    for (const url of urls) {
+      await download(url);
+    }
+    expect(globalThis.pwned).toBeUndefined();
+    // Each stays a plain url on the page's origin.
+    expect(clicked).toEqual(
+      urls.map((url) => new URL(url, document.baseURI).href),
+    );
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  test("blocks script urls and keeps web, data and relative ones", async () => {
+    for (const url of [
+      "javascript:globalThis.pwned=1",
+      "JAVASCRIPT:globalThis.pwned=1",
+      " java\tscript:globalThis.pwned=1",
+      "vbscript:msgbox(1)",
+      "https://reflex.dev/file.pdf",
+      "/assets/guide.pdf",
+      "data:text/plain;base64",
+    ]) {
+      await download(url);
+    }
+    expect(globalThis.pwned).toBeUndefined();
+    expect(clicked).toEqual([
+      "https://reflex.dev/file.pdf",
+      new URL("/assets/guide.pdf", document.baseURI).href,
+      "data:text/plain;base64",
+    ]);
+    expect(errors.mock.calls).toEqual([
+      ["Blocked _download with a javascript: url."],
+      ["Blocked _download with a javascript: url."],
+      ["Blocked _download with a javascript: url."],
+      ["Blocked _download with a vbscript: url."],
+    ]);
   });
 });

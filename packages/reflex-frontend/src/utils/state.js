@@ -632,8 +632,52 @@ function urlFrom(string) {
   }
 }
 
-// Schemes that run code in the page, or render attacker content, when navigated to.
-const UNSAFE_REDIRECT_SCHEMES = new Set(["javascript:", "vbscript:", "data:"]);
+// Schemes that run code in the page when navigated to.
+const SCRIPT_SCHEMES = ["javascript:", "vbscript:"];
+// A redirect also refuses data: urls, which render attacker content; a
+// download needs them for inline data.
+const BLOCKED_SCHEMES = {
+  _redirect: new Set([...SCRIPT_SCHEMES, "data:"]),
+  _download: new Set(SCRIPT_SCHEMES),
+};
+
+/**
+ * Check whether an event may navigate to a url, logging when it may not.
+ * @param {string} eventName The event navigating, a key of BLOCKED_SCHEMES.
+ * @param {URL | undefined} url The parsed url, undefined for a relative one.
+ *
+ * @returns {boolean} True when the url has a scheme the event refuses.
+ */
+function isBlockedUrl(eventName, url) {
+  if (url && BLOCKED_SCHEMES[eventName].has(url.protocol)) {
+    console.error(`Blocked ${eventName} with a ${url.protocol} url.`);
+    return true;
+  }
+  return false;
+}
+
+// The source text a backend handler sends for `rx.get_upload_url`: the upload
+// endpoint plus a JSON string literal.
+const UPLOAD_URL_SOURCE =
+  /^\(getBackendURL\(env\.UPLOAD\)\+("(?:[^"\\]|\\.)*")\)$/;
+
+/**
+ * Build the url of an uploaded file from the source text a backend handler sent.
+ * @param {string} source The url the _download event carries.
+ *
+ * @returns {string | undefined} The upload url, undefined for any other url.
+ */
+function uploadUrlFrom(source) {
+  const match = UPLOAD_URL_SOURCE.exec(source);
+  if (!match) {
+    return undefined;
+  }
+  try {
+    return `${getBackendURL(env.UPLOAD)}${JSON.parse(match[1])}`;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Run server-provided JavaScript with this module's exports in scope.
@@ -988,8 +1032,7 @@ export const applyEvent = async (event, socket, navigate, params) => {
     // Parse the path as the browser will: a path that is not an absolute url
     // resolves against the page and keeps its scheme.
     const url = urlFrom(event.payload.path);
-    if (url && UNSAFE_REDIRECT_SCHEMES.has(url.protocol)) {
-      console.error(`Blocked redirect to a ${url.protocol} url.`);
+    if (isBlockedUrl(event.name, url)) {
       return;
     }
     if (event.payload.external) {
@@ -1076,15 +1119,10 @@ export const applyEvent = async (event, socket, navigate, params) => {
   if (event.name === "_download") {
     const a = document.createElement("a");
     a.hidden = true;
-    a.href = event.payload.url;
-    // Special case when linking to uploaded files
-    if (a.href.includes("getBackendURL(env.UPLOAD)")) {
-      a.href = eval?.(
-        event.payload.url.replace(
-          "getBackendURL(env.UPLOAD)",
-          `"${getBackendURL(env.UPLOAD)}"`,
-        ),
-      );
+    a.href = uploadUrlFrom(event.payload.url) ?? event.payload.url;
+    // The anchor resolves the url as a click will navigate to it.
+    if (isBlockedUrl(event.name, urlFrom(a.href))) {
+      return;
     }
     a.download = event.payload.filename;
     // iOS WebKit ignores the download attribute of data: urls and only shows

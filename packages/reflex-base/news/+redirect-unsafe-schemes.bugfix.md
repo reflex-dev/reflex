@@ -1,1 +1,0 @@
-`rx.redirect` now refuses `javascript:`, `vbscript:` and `data:` urls, logging an error in the browser console instead of navigating, so a redirect to a user-supplied url (such as a `?next=` parameter) can no longer run script in the app's page.
