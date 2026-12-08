@@ -1028,28 +1028,22 @@ async def test_oplock_lease_waits_for_lock_updates_subscriber(
     state_token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
     state_manager_redis._oplock_enabled = True
     redis = state_manager_redis.redis
-    pubsub = redis.pubsub
+    listen = redis_pubsub.TopologyPubSub.listen
     confirm = asyncio.Event()
 
-    @contextlib.asynccontextmanager
-    async def delayed_confirmation_pubsub():
-        async with pubsub() as ps:
-            listen = ps.listen
-
-            async def delayed_listen():
-                await confirm.wait()
-                async for message in listen():
-                    yield message
-
-            ps.listen = delayed_listen
-            yield ps
+    async def delayed_listen(
+        self: redis_pubsub.TopologyPubSub,
+    ) -> AsyncGenerator[dict[str, Any]]:
+        await confirm.wait()
+        async for message in listen(self):
+            yield message
 
     # Restart the subscriber with its subscription confirmation held back.
     if (lock_task := state_manager_redis._lock_task) is not None:
         lock_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await lock_task
-    monkeypatch.setattr(redis, "pubsub", delayed_confirmation_pubsub)
+    monkeypatch.setattr(redis_pubsub.TopologyPubSub, "listen", delayed_listen)
 
     async def modify() -> int:
         async with state_manager_redis.modify_state(state_token) as new_state:
