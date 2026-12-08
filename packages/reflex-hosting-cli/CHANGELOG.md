@@ -1,3 +1,10 @@
+## v0.2.6 (2026-12-07)
+
+### Miscellaneous
+
+- Allow reflex-build-sdk 0.1.6. ([#8163](https://github.com/reflex-dev/reflex/issues/8163))
+
+
 ## v0.2.5 (2026-12-04)
 
 ### Miscellaneous
