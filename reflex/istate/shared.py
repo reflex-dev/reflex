@@ -574,7 +574,13 @@ class SharedState(SharedStateBaseInternal, mixin=True):
 
         Returns:
             The state token of the shared state.
+
+        Raises:
+            ReflexRuntimeError: If the token is empty, which no client can link to.
         """
+        if not token:
+            msg = "A shared state token cannot be empty."
+            raise ReflexRuntimeError(msg)
         return BaseStateToken(ident=_shared_ident(token), cls=cls)
 
     @_override_base_method

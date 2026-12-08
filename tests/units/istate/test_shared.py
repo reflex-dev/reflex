@@ -13,6 +13,7 @@ from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionToken
+from reflex_base.utils.exceptions import ReflexRuntimeError
 
 import reflex as rx
 from reflex.istate.data import RouterData, SessionData
@@ -534,3 +535,10 @@ def test_shared_state_token(token: str, ident: str):
     assert SharedState.shared_state_token(token) == BaseStateToken(
         ident=ident, cls=SharedState
     )
+
+
+def test_shared_state_token_rejects_an_empty_token():
+    """An empty token names no shared state, since no client can link to it."""
+    with pytest.raises(ReflexRuntimeError) as error:
+        SharedState.shared_state_token("")
+    assert str(error.value) == "A shared state token cannot be empty."
