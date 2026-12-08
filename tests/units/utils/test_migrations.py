@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -1295,20 +1296,41 @@ def _assert_env_failure_reported(caplog: pytest.LogCaptureFixture, error: str) -
         caplog: The log capture fixture.
         error: The exception class name the message must name.
     """
-    (message,) = [message for message in _errors(caplog) if error in message]
+    (record,) = [
+        record
+        for record in caplog.records
+        if record.levelno >= logging.ERROR and error in record.getMessage()
+    ]
+    message = record.getMessage()
     assert "not the Reflex template" in message
     assert "reflex db init" in message
+    assert record.exc_info is None
 
 
+@pytest.mark.parametrize("script_location", ["%(here)s/alembic", "alembic"])
 def test_custom_env_failure_is_reported_with_the_fix(
-    project: Path, caplog: pytest.LogCaptureFixture
+    project: Path, caplog: pytest.LogCaptureFixture, script_location: str
 ):
     """A hand-edited env.py that fails is reported with the hint, not a traceback.
 
     The startup check logs it and lets the app start, as 0.10.x, which never ran
     env.py, did; the commands exit with status 1. env.py itself is kept.
+
+    Args:
+        project: The project directory.
+        caplog: The log capture fixture.
+        script_location: The ``script_location`` value to write to alembic.ini.
     """
     _db("init")
+    ini = project / "alembic.ini"
+    ini.write_text(
+        re.sub(
+            r"^script_location\s*=.*$",
+            f"script_location = {script_location}",
+            ini.read_text(),
+            flags=re.MULTILINE,
+        )
+    )
     source = _write_custom_env(project, HAND_EDITED_METADATA)
     caplog.clear()
 

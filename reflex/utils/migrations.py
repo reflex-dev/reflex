@@ -232,7 +232,7 @@ def script_directory() -> Path:
     import alembic.script
 
     config = alembic.config.Config(environment.ALEMBIC_CONFIG.get())
-    return Path(alembic.script.ScriptDirectory.from_config(config).dir)
+    return Path(alembic.script.ScriptDirectory.from_config(config).dir).resolve()
 
 
 def env_kind() -> EnvKind | None:
@@ -332,11 +332,11 @@ def _raised_in_env_py(error: Exception) -> bool:
         True if the innermost frame in the script directory is env.py's, or
         env.py failed to compile, which leaves only its file name.
     """
-    scripts = script_directory()
+    scripts = script_directory().resolve()
     paths = [frame.filename for frame in traceback.extract_tb(error.__traceback__)]
     if isinstance(error, SyntaxError) and error.filename:
         paths.append(error.filename)
-    for path in map(Path, reversed(paths)):
+    for path in (Path(p).resolve() for p in reversed(paths)):
         if path.is_relative_to(scripts):
             return path == scripts / "env.py"
     return False
