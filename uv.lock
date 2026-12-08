@@ -4230,7 +4230,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "python-multipart", specifier = ">=0.0.21" },
+    { name = "python-multipart", specifier = ">=0.0.27" },
     { name = "reflex-base", editable = "packages/reflex-base" },
     { name = "reflex-components-lucide", editable = "packages/reflex-components-lucide" },
     { name = "reflex-components-sonner", editable = "packages/reflex-components-sonner" },

@@ -1,0 +1,1 @@
+The upload endpoint now rejects a request with more than 1000 files or any text field besides the bound handler args with HTTP 400, so a client can no longer make the server hold up to 1 GiB of ignored form fields in memory. `python-multipart` 0.0.27 or newer is required, which caps the headers of each multipart part.

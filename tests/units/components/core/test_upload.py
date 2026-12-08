@@ -6,6 +6,7 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from python_multipart.exceptions import MultipartParseError
 from reflex_base.event import EventChain, EventHandler, EventSpec, parse_args_spec
 from reflex_base.event.context import EventContext
 from reflex_base.session import SessionToken, SessionTokenManager
@@ -18,6 +19,7 @@ from reflex_components_core.core._upload import (
     _buffered_upload_args,
     _decode_event_args,
     _sanitize_upload_filename,
+    _upload_buffered_file,
     _upload_file_from_starlette,
     _UploadChunkMultipartParser,
     upload,
@@ -858,3 +860,129 @@ def test_upload_namespace():
 
     assert isinstance(up_ns(id="foo_id"), StyledUpload)
     assert isinstance(up_ns.root(id="foo_id"), Upload)
+
+
+async def test_chunk_parser_header_flood_rejected():
+    """A part with more headers than python-multipart allows is rejected."""
+    headers = "".join(f"X-Header-{i}: {'A' * 128}\r\n" for i in range(2000))
+    body = (
+        "--BOUNDARY\r\n"
+        'Content-Disposition: form-data; name="files"; filename="a.txt"\r\n'
+        f"{headers}\r\n"
+        "hello\r\n"
+        "--BOUNDARY--\r\n"
+    ).encode()
+    with pytest.raises(MultipartParseError) as err:
+        await _run_chunk_parser(body, "BOUNDARY")
+    assert str(err.value) == "Maximum header count exceeded"
+
+
+async def test_chunk_parser_too_many_files_rejected(monkeypatch):
+    """File parts past the cap are rejected instead of streamed to the handler."""
+    monkeypatch.setattr("reflex_components_core.core._upload.MAX_UPLOAD_FILES", 1)
+    file_part = (
+        "--BOUNDARY\r\n"
+        'Content-Disposition: form-data; name="files"; filename="a.txt"\r\n\r\n'
+        "\r\n"
+    )
+    body = (file_part * 2 + "--BOUNDARY--\r\n").encode()
+    with pytest.raises(MultiPartException) as err:
+        await _run_chunk_parser(body, "BOUNDARY")
+    assert err.value.message == "Too many files. Maximum number of files is 1."
+
+
+async def test_chunk_parser_too_many_fields_rejected():
+    """Text fields other than the bound args are rejected, not skipped one by one."""
+    body = (
+        b"--BOUNDARY\r\n"
+        b'Content-Disposition: form-data; name="__reflex_event_args"\r\n\r\n'
+        b"{}\r\n"
+        b"--BOUNDARY\r\n"
+        b'Content-Disposition: form-data; name="ignored"\r\n\r\n'
+        b"\r\n"
+        b"--BOUNDARY--\r\n"
+    )
+    with pytest.raises(MultiPartException) as err:
+        await _run_chunk_parser(body, "BOUNDARY")
+    assert err.value.message == "Too many fields. Maximum number of fields is 1."
+
+
+async def _run_buffered_upload(body: bytes) -> None:
+    """Parse a buffered upload request through the upload endpoint's form limits.
+
+    Args:
+        body: The multipart request body, with boundary ``BOUNDARY``.
+    """
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "headers": [(b"content-type", b"multipart/form-data; boundary=BOUNDARY")],
+            # Starlette reports a multipart error as a 400 only inside an app.
+            "app": None,
+        },
+        receive=AsyncMock(
+            return_value={"type": "http.request", "body": body, "more_body": False}
+        ),
+    )
+    await _upload_buffered_file(
+        request,
+        Mock(),
+        token="token",
+        handler_name=f"{UploadStateTest.get_full_name()}.drop_handler",
+        handler_upload_param=("files", list[rx.UploadFile]),
+    )
+
+
+@pytest.mark.parametrize(
+    ("body", "max_files", "detail"),
+    [
+        (
+            # An ignored text field next to the bound args.
+            (
+                b"--BOUNDARY\r\n"
+                b'Content-Disposition: form-data; name="__reflex_event_args"\r\n\r\n'
+                b"{}\r\n"
+                b"--BOUNDARY\r\n"
+                b'Content-Disposition: form-data; name="ignored"\r\n\r\n'
+                b"\r\n"
+                b"--BOUNDARY--\r\n"
+            ),
+            1000,
+            "Too many fields. Maximum number of fields is 1.",
+        ),
+        (
+            b"--BOUNDARY\r\n"
+            b'Content-Disposition: form-data; name="__reflex_event_args"\r\n\r\n'
+            + b"a" * (1024 * 1024 + 1)
+            + b"\r\n--BOUNDARY--\r\n",
+            1000,
+            "Part exceeded maximum size of 1024KB.",
+        ),
+        (
+            b'--BOUNDARY\r\nContent-Disposition: form-data; name="files"; filename="a.txt"\r\n\r\n\r\n'
+            * 2
+            + b"--BOUNDARY--\r\n",
+            1,
+            "Too many files. Maximum number of files is 1.",
+        ),
+    ],
+    ids=["extra_field", "oversized_args", "too_many_files"],
+)
+async def test_buffered_upload_form_limits(
+    monkeypatch: pytest.MonkeyPatch, body: bytes, max_files: int, detail: str
+):
+    """The buffered upload parses only what the upload template sends.
+
+    Args:
+        monkeypatch: Fixture to lower the file cap.
+        body: The multipart request body.
+        max_files: The file cap to apply.
+        detail: The expected error detail.
+    """
+    monkeypatch.setattr(
+        "reflex_components_core.core._upload.MAX_UPLOAD_FILES", max_files
+    )
+    with pytest.raises(HTTPException) as err:
+        await _run_buffered_upload(body)
+    assert (err.value.status_code, err.value.detail) == (400, detail)

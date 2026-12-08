@@ -307,7 +307,8 @@ class _UploadChunkMultipartParser:
     _extra_args_raw: str | None = None
     _started: bool = False
     _seen_upload_chunk: bool = False
-    _part_count: int = 0
+    _file_count: int = 0
+    _field_count: int = 0
     _emitted_chunk_count: int = 0
     _emitted_bytes: int = 0
     _stream_chunk_count: int = 0
@@ -401,6 +402,12 @@ class _UploadChunkMultipartParser:
             raise MultiPartException(msg) from err
 
         if b"filename" not in options:
+            self._field_count += 1
+            if self._field_count > MAX_UPLOAD_FIELDS:
+                msg = (
+                    f"Too many fields. Maximum number of fields is {MAX_UPLOAD_FIELDS}."
+                )
+                raise MultiPartException(msg)
             # Capture the bound-args field; ignore any other non-file field.
             if field_name == UPLOAD_EVENT_ARGS_FIELD:
                 if self._seen_upload_chunk:
@@ -415,6 +422,10 @@ class _UploadChunkMultipartParser:
             # A file under the args field name would otherwise be pushed as a
             # phantom file upload; reject it instead of silently dropping it.
             msg = "Upload event args must be a text field, not a file."
+            raise MultiPartException(msg)
+        self._file_count += 1
+        if self._file_count > MAX_UPLOAD_FILES:
+            msg = f"Too many files. Maximum number of files is {MAX_UPLOAD_FILES}."
             raise MultiPartException(msg)
         filename = _sanitize_upload_filename(
             _user_safe_decode(options[b"filename"], self._charset)
@@ -435,7 +446,6 @@ class _UploadChunkMultipartParser:
         # The args field precedes the files, so by the first file part the bound
         # args are fully parsed and the handler can be dispatched.
         self._seen_upload_chunk = True
-        self._part_count += 1
 
     def on_end(self) -> None:
         """Finalize parser callbacks."""
@@ -537,6 +547,11 @@ UPLOAD_EVENT_ARGS_FIELD = "__reflex_event_args"
 # (file parts are backpressured via the chunk iterator; this field is not).
 MAX_UPLOAD_EVENT_ARGS_BYTES = 1024 * 1024
 
+# Caps on the parts of one upload request, buffered or streamed. The web upload
+# template sends only file parts and the one bound-args text field.
+MAX_UPLOAD_FILES = 1000
+MAX_UPLOAD_FIELDS = 1
+
 # What the client is told when the upload handler raises; the details go to the
 # backend exception handler, which may run in prod.
 _UPLOAD_HANDLER_ERROR = "The upload handler raised an exception."
@@ -637,7 +652,13 @@ async def _upload_buffered_file(
     from reflex.state import StateUpdate
 
     try:
-        form_data = await request.form()
+        # Starlette keeps every text field in memory, up to 1000 of 1 MiB each by
+        # default; only the bound-args field is read, so allow only that one.
+        form_data = await request.form(
+            max_files=MAX_UPLOAD_FILES,
+            max_fields=MAX_UPLOAD_FIELDS,
+            max_part_size=MAX_UPLOAD_EVENT_ARGS_BYTES,
+        )
     except ClientDisconnect:
         return Response()
 
