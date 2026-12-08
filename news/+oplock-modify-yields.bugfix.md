@@ -1,0 +1,1 @@
+With `REFLEX_OPLOCK_ENABLED`, a loop of `modify_state` calls on a leased token (such as a background task entering `async with self` repeatedly) no longer blocks every other task in the process or keeps its lease from expiring.

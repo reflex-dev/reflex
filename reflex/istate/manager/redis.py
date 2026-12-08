@@ -722,6 +722,10 @@ class StateManagerRedis(StateManager):
                 yield state
             return
 
+        # Serving a leased token from memory never suspends otherwise, so a
+        # loop of modifications would starve every other task, the lease's
+        # own expiry among them.
+        await asyncio.sleep(0)
         # Opportunistically reuse existing lock.
         async with self._get_state_cached(token) as cached_state:
             if cached_state is not None:

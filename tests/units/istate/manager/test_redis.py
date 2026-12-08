@@ -722,6 +722,46 @@ async def test_oplock_prunes_idle_state_locks(
     assert state_manager_redis._cached_states_locks == {}
 
 
+async def test_modifying_a_leased_token_lets_other_tasks_run(
+    state_manager_redis: StateManagerRedis,
+    root_state: type[RedisTestState],
+):
+    """Back-to-back modifications of a leased token yield to the event loop.
+
+    Args:
+        state_manager_redis: The StateManagerRedis to test.
+        root_state: The root state class.
+    """
+    state_manager_redis._oplock_enabled = True
+    state_manager_redis.oplock_hold_time_ms = 50
+    await _subscribed(state_manager_redis)
+    token = BaseStateToken(ident=str(uuid.uuid4()), cls=root_state)
+    async with state_manager_redis.modify_state(token) as state:
+        state.count = 1
+    lease_task = state_manager_redis._local_leases[token.lock_key]
+
+    ticks = 0
+
+    async def bystander() -> None:
+        nonlocal ticks
+        while True:
+            ticks += 1
+            await asyncio.sleep(0)
+
+    bystander_task = asyncio.create_task(bystander())
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    try:
+        while not lease_task.done() and loop.time() - start < 2:
+            async with state_manager_redis.modify_state(token) as state:
+                state.count += 1
+    finally:
+        bystander_task.cancel()
+
+    assert lease_task.done()
+    assert ticks > 0
+
+
 @pytest.mark.asyncio
 async def test_cached_state_lock_stays_registered_while_used():
     """Keep a lock registered through a cancelled waiter and a release, until its last user exits."""
