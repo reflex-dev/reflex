@@ -149,7 +149,9 @@ instead of one at a time.
   `proxy_set_header X-Forwarded-Host $host;`, works when `trusted_proxy_hops`
   is set, as for the event WebSocket. Since a page can set that header on a
   fetch, the session endpoint reads it only from requests that the browser
-  marks `Sec-Fetch-Site: same-origin`. When the frontend is served from
+  marks `Sec-Fetch-Site: same-origin`. Browsers send that header only over
+  HTTPS and to `localhost`, so behind such a proxy a page served over plain
+  HTTP needs `deploy_url` set to its origin. When the frontend is served from
   another origin, set `api_url` to the public backend URL and `deploy_url` to
   the frontend's URL.
 - Apps on the same host must have different `app_name` values, because
