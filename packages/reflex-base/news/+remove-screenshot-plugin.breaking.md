@@ -1,1 +1,1 @@
-Remove the private `reflex_base.plugins._ScreenshotPlugin` and its `_screenshot` module, which exposed the unauthenticated `/_active_connections` and `/_clone_state` backend endpoints.
+Remove the private `reflex_base.plugins._ScreenshotPlugin`, the `REFLEX_ADD_ALL_ROUTES_ENDPOINT` environment variable, `constants.Endpoint.ALL_ROUTES` and the `ALL_ROUTES` key of the compiled `env.json`.
