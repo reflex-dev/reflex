@@ -14,7 +14,8 @@ def SanitizeApp():
 
     def html_payload(name: str) -> str:
         return (
-            f'<b>safe</b><img src="x" onerror="(window.xss ||= []).push(\'{name}\')">'
+            f'<style>b {{ color: red }}</style><b style="color: red">safe</b>'
+            f'<img src="x" onerror="(window.xss ||= []).push(\'{name}\')">'
         )
 
     def markdown_payload(name: str) -> str:
@@ -25,10 +26,18 @@ def SanitizeApp():
         )
 
     class State(rx.State):
-        html_sanitized: str = html_payload("html_sanitized")
-        html_raw: str = html_payload("html_raw")
-        markdown_sanitized: str = markdown_payload("markdown_sanitized")
-        markdown_raw: str = markdown_payload("markdown_raw")
+        html_sanitized: str = ""
+        html_raw: str = ""
+        markdown_sanitized: str = ""
+        markdown_raw: str = ""
+
+        @rx.event
+        def load_payloads(self):
+            # Delivered from the backend, as stored user input would be.
+            self.html_sanitized = html_payload("html_sanitized")
+            self.html_raw = html_payload("html_raw")
+            self.markdown_sanitized = markdown_payload("markdown_sanitized")
+            self.markdown_raw = markdown_payload("markdown_raw")
 
     def index():
         return rx.vstack(
@@ -39,20 +48,23 @@ def SanitizeApp():
         )
 
     app = rx.App()
-    app.add_page(index)
+    app.add_page(index, on_load=State.load_payloads)
 
 
 @pytest.fixture(scope="module")
-def sanitize_app(tmp_path_factory) -> Generator[AppHarness, None, None]:
-    """Start SanitizeApp app at tmp_path via AppHarness.
+def sanitize_app(
+    app_harness_env: type[AppHarness], tmp_path_factory
+) -> Generator[AppHarness, None, None]:
+    """Start SanitizeApp in dev and prod, where pages are prerendered.
 
     Args:
+        app_harness_env: The development or production app harness.
         tmp_path_factory: pytest tmp_path_factory fixture
 
     Yields:
         The running app harness.
     """
-    with AppHarness.create(
+    with app_harness_env.create(
         root=tmp_path_factory.mktemp("sanitize_app"), app_source=SanitizeApp
     ) as harness:
         assert harness.app_instance is not None, "app is not running"

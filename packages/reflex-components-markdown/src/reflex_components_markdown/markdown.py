@@ -542,8 +542,10 @@ class MarkdownWrapper(Div):
             ValueError: If the children are not valid.
         """
         if sanitize is None:
-            sanitize = len(children) == 1 and not isinstance(
-                Var.create(children[0]), LiteralVar
+            sanitize = (
+                len(children) == 1
+                and isinstance(children[0], (str, Var))
+                and not isinstance(Var.create(children[0]), LiteralVar)
             )
         remark_plugins = LiteralArrayVar.create([
             *_plugins_if(use_math, markdown.plugin.math),

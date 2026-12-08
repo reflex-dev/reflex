@@ -40,7 +40,7 @@ rx.html(
 
 ## Sanitizing HTML
 
-HTML that depends on state, such as user input, may contain scripts that run in your users' browsers. When the HTML is a state var, Reflex sanitizes it with [DOMPurify](https://github.com/cure53/DOMPurify), which removes scripts, event handlers, iframes and other markup that can run code. HTML written as a literal string in your app is trusted and renders as is.
+HTML that depends on state, such as user input, may contain scripts that run in your users' browsers. When the HTML is a state var, Reflex sanitizes it with [DOMPurify](https://github.com/cure53/DOMPurify), which removes scripts, event handlers, iframes and other markup that can run code, as well as `<style>` elements and `style` attributes. HTML written as a literal string in your app is trusted and renders as is.
 
 Pass `sanitize=True` to sanitize literal HTML too, or `sanitize=False` to render trusted state-dependent HTML unchanged:
 

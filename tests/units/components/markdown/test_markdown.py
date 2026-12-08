@@ -325,3 +325,12 @@ def test_markdown_sanitize_imports():
     assert (
         "rehype-sanitize@6.0.0" not in rx.markdown("x").children[0]._get_all_imports()
     )
+
+
+def test_markdown_invalid_child():
+    """An invalid child reaches the markdown component's own validation."""
+    with pytest.raises(ValueError) as err:
+        rx.markdown(object())
+    assert str(err.value) == (
+        "Markdown component must have exactly one child containing the markdown source."
+    )

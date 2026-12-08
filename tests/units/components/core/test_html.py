@@ -5,6 +5,23 @@ from reflex_components_core.core.html import Html
 from reflex.state import State
 
 _DOMPURIFY_IMPORT = {"dompurify@3.5.1": [ImportVar(tag="DOMPurify", is_default=True)]}
+
+
+def _sanitized(html_js: str) -> str:
+    """Get the JS expression that sanitizes HTML in the browser.
+
+    Args:
+        html_js: The JS expression of the HTML.
+
+    Returns:
+        The sanitizing JS expression.
+    """
+    return (
+        '(((html) => typeof window === "undefined" ? html : DOMPurify.sanitize(html, '
+        f'{{FORBID_TAGS: ["style"], FORBID_ATTR: ["style"]}}))({html_js!s}))'
+    )
+
+
 _STATE_CONTEXT_IMPORT = {
     "$/utils/context-registry": [ImportVar(tag="useStateContext")],
 }
@@ -42,7 +59,9 @@ def test_html_create_sanitize_literal():
     html = Html.create("<p>Hello !</p>", sanitize=True)
     assert (
         str(html)
-        == 'jsx("div",{className:"rx-Html",dangerouslySetInnerHTML:({ ["__html"] : (DOMPurify.sanitize("<p>Hello !</p>")) })},)'
+        == 'jsx("div",{className:"rx-Html",dangerouslySetInnerHTML:({ ["__html"] : '
+        + _sanitized('"<p>Hello !</p>"')
+        + " })},)"
     )
     assert html._get_all_imports() == _DOMPURIFY_IMPORT
 
@@ -52,12 +71,12 @@ def test_html_create_sanitize_literal():
     [
         (
             None,
-            f'(DOMPurify.sanitize(("<p>Hello "+{HtmlState.myvar!s}+"!</p>")))',
+            _sanitized(f'("<p>Hello "+{HtmlState.myvar!s}+"!</p>")'),
             {**_DOMPURIFY_IMPORT, **_STATE_CONTEXT_IMPORT},
         ),
         (
             True,
-            f'(DOMPurify.sanitize(("<p>Hello "+{HtmlState.myvar!s}+"!</p>")))',
+            _sanitized(f'("<p>Hello "+{HtmlState.myvar!s}+"!</p>")'),
             {**_DOMPURIFY_IMPORT, **_STATE_CONTEXT_IMPORT},
         ),
         (
@@ -90,6 +109,8 @@ def test_html_state_var_create():
     html = Html.create(HtmlState.myvar)
     assert (
         str(html)
-        == f'jsx("div",{{className:"rx-Html",dangerouslySetInnerHTML:({{ ["__html"] : (DOMPurify.sanitize({HtmlState.myvar!s})) }})}},)'
+        == 'jsx("div",{className:"rx-Html",dangerouslySetInnerHTML:({ ["__html"] : '
+        + _sanitized(str(HtmlState.myvar))
+        + " })},)"
     )
     assert html._get_all_imports() == {**_DOMPURIFY_IMPORT, **_STATE_CONTEXT_IMPORT}

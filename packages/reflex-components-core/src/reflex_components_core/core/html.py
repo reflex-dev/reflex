@@ -7,8 +7,11 @@ from reflex_base.vars.function import FunctionStringVar
 
 from reflex_components_core.el.elements.typography import Div
 
+# DOMPurify needs a DOM, so prerendering a page at build time, which renders
+# only the app's own default state, passes the HTML through. In the browser it
+# is always sanitized; styles are dropped so the HTML can't restyle the page.
 _SANITIZE_HTML = FunctionStringVar.create(
-    "DOMPurify.sanitize",
+    '((html) => typeof window === "undefined" ? html : DOMPurify.sanitize(html, {FORBID_TAGS: ["style"], FORBID_ATTR: ["style"]}))',
     _var_data=VarData(
         imports={"dompurify@3.5.1": ImportVar(tag="DOMPurify", is_default=True)}
     ),
@@ -31,8 +34,8 @@ class Html(Div):
         Args:
             *children: The children of the component.
             sanitize: Whether to sanitize the HTML with DOMPurify in the browser,
-                removing scripts, event handlers and other markup that can run
-                code. Defaults to sanitizing HTML that depends on state, which
+                removing scripts, event handlers, styles and other markup that
+                can run code or restyle the page. Defaults to sanitizing HTML that depends on state, which
                 may hold user input; literal HTML written in the app is trusted.
             **props: The props to pass to the component.
 

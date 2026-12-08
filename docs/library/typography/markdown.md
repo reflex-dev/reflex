@@ -112,7 +112,7 @@ and `rehype_plugins` props in conjunction with the `rx.markdown.plugin` helper.
 1. The npm package name and version of the plugin (e.g. `remark-emoji@5.0.2`).
 2. The named export to use from the plugin (e.g. `remarkEmoji`).
 
-Plugins you pass run after the built-in ones, so rehype plugins see sanitized HTML.
+Plugins you pass run after the built-in ones, so rehype plugins see sanitized HTML when sanitizing is on.
 
 ### Remark Plugin Example
 
