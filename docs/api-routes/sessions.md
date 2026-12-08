@@ -189,10 +189,12 @@ server, such as a worker script. `asyncio.create_task`, `asyncio.to_thread`,
 and a thread that runs in `contextvars.copy_context()` keep the session of the
 code that started them.
 
-On a free-threaded Python build, a new thread starts with a copy of the context
-that starts it, and an executor's worker thread keeps the context of the call
-that created the worker, which can belong to another request. Hand work to a
-thread with `asyncio.to_thread`, or pass `session_token` explicitly.
+This holds on a free-threaded Python build too, and with
+`PYTHON_THREAD_INHERIT_CONTEXT=1`, where a new thread starts with a copy of the
+context of the code that starts it. Reflex leaves the session out of that copy,
+so a thread, or an executor's worker thread, that starts during a request or a
+lifespan task has no session either. A thread started with
+`context=contextvars.copy_context()` keeps it.
 
 Lifespan tasks run with `SessionToken.SYSTEM`, and so do the tasks they start
 with `asyncio.create_task` or `asyncio.to_thread`. For other trusted
