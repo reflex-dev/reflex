@@ -8,7 +8,7 @@ from collections.abc import AsyncGenerator, Callable
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
-from redis.asyncio import Redis
+from redis.asyncio import Redis, RedisCluster
 from redis.typing import EncodableT, KeyT
 
 from reflex.istate.manager.redis import (
@@ -342,7 +342,7 @@ def mock_redis() -> Redis:
 
 
 @contextlib.asynccontextmanager
-async def real_redis() -> AsyncGenerator[Redis | None]:
+async def real_redis() -> AsyncGenerator[Redis | RedisCluster | None]:
     """Get a real redis client for testing.
 
     Yields:
