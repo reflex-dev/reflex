@@ -754,6 +754,7 @@ async def test_modifying_a_leased_token_lets_other_tasks_run(
     try:
         while not lease_task.done() and loop.time() - start < 2:
             async with state_manager_redis.modify_state(token) as state:
+                assert isinstance(state, root_state)
                 state.count += 1
     finally:
         bystander_task.cancel()

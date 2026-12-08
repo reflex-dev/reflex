@@ -722,10 +722,6 @@ class StateManagerRedis(StateManager):
                 yield state
             return
 
-        # Serving a leased token from memory never suspends otherwise, so a
-        # loop of modifications would starve every other task, the lease's
-        # own expiry among them.
-        await asyncio.sleep(0)
         # Opportunistically reuse existing lock.
         async with self._get_state_cached(token) as cached_state:
             if cached_state is not None:
@@ -739,7 +735,12 @@ class StateManagerRedis(StateManager):
                     # A waiter queued on the redis lock only learns about the
                     # lease from here, also when the holder failed.
                     self._notify_next_waiter(self._lock_key(token))
-                return
+        if cached_state is not None:
+            # Serving a leased token from memory never suspends otherwise, so a
+            # loop of modifications would starve every other task, the lease's
+            # own expiry among them.
+            await asyncio.sleep(0)
+            return
 
         # Opportunistic locking is enabled, so try to hold the lock across multiple calls.
         lock_key = token.lock_key
