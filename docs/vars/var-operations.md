@@ -373,6 +373,8 @@ We use the `reverse` operation to reverse a list var. The var must be of type `l
 
 Finally we use the `join` operation to join a list var into a string.
 
+An optional list var (`list[str] | None`) holding `None` acts as an empty list in every list operation: `contains` is false, `length` is 0 and `join` gives an empty string.
+
 ```python demo exec
 class ListsState(rx.State):
     list_1: list = [1, 2, 3, 4, 6]
@@ -432,6 +434,8 @@ A var annotated as `set` or `frozenset` supports set operations rather than list
 
 Sets have no order or index. To use list operations such as indexing, `map` or `join`, call `to_array()` first; `rx.foreach` accepts a set var directly.
 
+An optional set var (`set[str] | None`) holding `None` acts as an empty set in every operation: `contains` is false, `length` is 0, `union` gives the other set, `issubset` is true, and `to_array()` is an empty list. A set built by `union`, `intersection`, `difference` or `symmetric_difference` is never `None`.
+
 Python's set operators are not set operations on a var: `==` compares the frontend values by reference, and `|` and `&` are the logical `or` and `and` of any var. Use the named methods instead, for example `a.issubset(b) & b.issubset(a)` for equality.
 
 ```python demo exec
@@ -482,6 +486,8 @@ def var_string_example():
         ),
     )
 ```
+
+An optional string var (`str | None`) holding `None` acts as an empty string in the string methods (`lower`, `upper`, `title`, `capitalize`, `strip`, `lstrip`, `rstrip`, `split`, `contains`, `startswith`, `endswith`, `replace`, `reversed`, `length`, indexing, slicing and `*`): each gives what it gives for `""`. For example, `lower` gives an empty string, `contains("a")` is false, `length` is 0 and `split(" ")` gives `[""]`. Concatenation is not covered: `State.name + "!"` and `f"Hi {State.name}"` render `None` as the text `null`. Use `rx.cond` to choose a fallback. The comparison operators are not covered either.
 
 ## Get Item (Indexing)
 

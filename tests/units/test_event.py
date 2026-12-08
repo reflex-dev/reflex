@@ -1,3 +1,4 @@
+import inspect
 import json
 import logging
 import shutil
@@ -12,6 +13,7 @@ from reflex_base.constants import LogLevel
 from reflex_base.constants.compiler import Hooks, Imports
 from reflex_base.event import (
     BACKGROUND_TASK_MARKER,
+    EVENT_ACTIONS_MARKER,
     Event,
     EventChain,
     EventChainVar,
@@ -19,6 +21,7 @@ from reflex_base.event import (
     EventSpec,
     LambdaEventCallback,
     _check_event_args_subclass_of_callback,
+    _is_bound_event_handler,
     call_event_handler,
     event,
     event_sequence,
@@ -31,7 +34,6 @@ from reflex_base.utils import console, format, log
 from reflex_base.utils.exceptions import (
     BackendVarFormatError,
     EventHandlerArgTypeMismatchError,
-    EventHandlerTypeError,
     EventHandlerValueError,
 )
 from reflex_base.utils.form import FormData
@@ -41,6 +43,7 @@ from typing_extensions import TypeAliasType
 
 import reflex as rx
 from reflex.state import BaseState
+from tests.units.field_errors import backend_var_error
 
 
 def make_var(value) -> Var:
@@ -265,20 +268,96 @@ def test_state_event_handler_type_hints_are_stable_after_class_patch():
     assert handler.prevent_default._type_hints is handler._type_hints
 
 
-def test_backend_var_event_arg_reports_repr():
-    """A backend var passed as an event arg reports its repr, not a format error."""
+async def test_inherited_handler_binds_like_its_function():
+    """An inherited handler accessed on a substate keeps its kind and name, and runs on its state."""
 
-    class S(BaseState):
+    class BindParent(BaseState):
+        value: int = 0
+
+        def sync_handler(self, amount: int):
+            self.value += amount
+
+        async def async_handler(self, amount: int):
+            self.value += amount
+
+        def gen_handler(self):
+            self.value += 1
+            yield
+            return "returned"  # noqa: B901
+
+        async def async_gen_handler(self):
+            self.value += 1
+            yield
+
+    class BindChild(BindParent):
+        pass
+
+    parent = BindParent()  # pyright: ignore[reportCallIssue]
+    child = cast("BindParent", parent.substates[BindChild.get_name()])
+    for name in ("sync_handler", "async_handler", "gen_handler", "async_gen_handler"):
+        bound = getattr(child, name)
+        assert inspect.ismethod(bound)
+        assert bound.__self__ is child
+        assert bound.__name__ == name
+    assert not inspect.iscoroutinefunction(child.sync_handler)
+    assert inspect.iscoroutinefunction(child.async_handler)
+    assert inspect.isgeneratorfunction(child.gen_handler)
+    assert inspect.isasyncgenfunction(child.async_gen_handler)
+
+    child.sync_handler(1)
+    await child.async_handler(2)
+    gen = child.gen_handler()
+    next(gen)
+    with pytest.raises(StopIteration) as stop:
+        next(gen)
+    assert stop.value.value == "returned"
+    async for _ in child.async_gen_handler():
+        pass
+    assert parent.value == 5
+
+    with pytest.raises(ValueError, match="non-async"):
+        await rx.run_in_thread(child.async_handler)  # pyright: ignore[reportArgumentType]
+
+
+def test_inherited_handler_on_a_substate_is_a_bound_event_handler():
+    """A handler accessed on a state is recognized as bound, inherited or not."""
+
+    class BoundParent(BaseState):
+        def handler(self):
+            pass
+
+        def _helper(self):
+            pass
+
+    class BoundChild(BoundParent):
+        pass
+
+    parent = BoundParent()  # pyright: ignore[reportCallIssue]
+    child = cast("BoundParent", parent.substates[BoundChild.get_name()])
+    assert _is_bound_event_handler(parent.handler) is True
+    assert _is_bound_event_handler(child.handler) is True
+    assert _is_bound_event_handler(child._helper) is False
+
+
+def test_backend_var_event_arg_raises_format_error():
+    """A backend var passed as an event arg raises the backend var format error."""
+
+    class BackendEventArgState(BaseState):
         _secret: int = 42
 
         @event
         def on_event(self, value: int):
             pass
 
-    with pytest.raises(EventHandlerTypeError, match=r"Got Field\(default=42"):
-        S.on_event(S._secret)
-    with pytest.raises(EventHandlerTypeError, match=r"Got Field\(default=42"):
-        cast(EventSpec, S.on_event()).add_args(S._secret)  # pyright: ignore[reportArgumentType]
+    expected = backend_var_error("BackendEventArgState._secret")
+    with pytest.raises(BackendVarFormatError) as call_info:
+        BackendEventArgState.on_event(BackendEventArgState._secret)
+    with pytest.raises(BackendVarFormatError) as add_args_info:
+        cast(EventSpec, BackendEventArgState.on_event()).add_args(
+            BackendEventArgState._secret  # pyright: ignore[reportArgumentType]
+        )
+    assert str(call_info.value) == expected
+    assert str(add_args_info.value) == expected
 
 
 class BackendTriggerState(BaseState):
@@ -450,7 +529,7 @@ def test_from_event_type_shares_plain_payload_values():
 
 def test_from_event_type_detaches_proxied_payload_values():
     """A MutableProxy payload value is detached from the state by copy."""
-    from reflex.istate.proxy import MutableProxy
+    from reflex_base.state.proxy import MutableProxy
 
     state = _ProxyPayloadState()
     proxied = state.rows
@@ -467,7 +546,7 @@ def test_from_event_type_detaches_proxied_payload_values():
 
 def test_from_event_type_detaches_nested_proxied_payload_values():
     """Proxies nested in plain containers are detached; clean parts shared."""
-    from reflex.istate.proxy import MutableProxy
+    from reflex_base.state.proxy import MutableProxy
 
     state = _ProxyPayloadState()
     plain = [{"z": 9}]
@@ -1103,6 +1182,16 @@ def test_event_decorator_backward_compatibility():
     bg_handler = MyTestState.handle_old_background
     assert bg_handler.event_actions == {}
     assert hasattr(bg_handler.fn, BACKGROUND_TASK_MARKER)
+
+
+def test_event_decorator_accepts_bound_method():
+    """rx.event sets no attribute on what it decorates, so a bound method works."""
+
+    class Obj:
+        def method(self):
+            pass
+
+    event(Obj().method)  # pyright: ignore[reportCallIssue, reportArgumentType]
 
 
 def test_event_var_in_rx_cond():
@@ -1771,7 +1860,7 @@ def test_rx_event_on_a_function_without_a_state_parameter_stays_a_function():
 
     with patch.object(console, "deprecate", wraps=console.deprecate) as mock_deprecate:
         decorated_ping = event(ping)  # pyright: ignore [reportCallIssue, reportArgumentType]
-        decorated_summarize = event(stop_propagation=True)(summarize)  # pyright: ignore [reportArgumentType]
+        decorated_summarize = event(stop_propagation=True)(summarize)  # pyright: ignore [reportCallIssue, reportArgumentType]
 
     assert [call.kwargs["feature_name"] for call in mock_deprecate.call_args_list] == [
         "@rx.event on a function without a state parameter"
@@ -1818,3 +1907,215 @@ def test_rx_event_on_a_non_state_class_method_still_calls_it() -> None:
     )
     assert isinstance(Helper.compute, EventHandler)
     assert Helper().compute(3) == 6  # pyright: ignore [reportCallIssue]
+
+
+@pytest.mark.parametrize(
+    ("outer", "inner", "is_background", "event_actions"),
+    [
+        (event, event, False, {}),
+        (event, event(background=True), True, {}),
+        (event, event(throttle=300), False, {"throttle": 300}),
+        (event(background=True), event, True, {}),
+        (event(throttle=300), event, False, {"throttle": 300}),
+        (event(), event, False, {}),
+    ],
+    ids=[
+        "event/event",
+        "event/event(background)",
+        "event/event(throttle)",
+        "event(background)/event",
+        "event(throttle)/event",
+        "event()/event",
+    ],
+)
+async def test_repeated_rx_event_is_one_handler(
+    outer: Callable, inner: Callable, is_background: bool, event_actions: dict
+):
+    """A second @rx.event on a method silently merges into one registered handler.
+
+    Args:
+        outer: The decorator applied last.
+        inner: The decorator applied first.
+        is_background: Whether the handler should be a background task.
+        event_actions: The event actions the handler should carry.
+    """
+    from reflex.utils import console as state_console
+
+    with (
+        patch.object(console, "deprecate") as event_deprecate,
+        patch.object(state_console, "deprecate") as state_deprecate,
+    ):
+
+        class RepeatedState(BaseState):
+            @outer
+            @inner
+            async def handle(self, value: int) -> int:
+                return value * 2
+
+    event_deprecate.assert_not_called()
+    state_deprecate.assert_not_called()
+    handler = RepeatedState.__dict__["handle"]
+    assert isinstance(handler, EventHandler)
+    assert handler.state is RepeatedState
+    assert RepeatedState.event_handlers["handle"] is handler
+    assert format.format_event_handler(handler).endswith(".handle")
+    assert handler.fn.__qualname__.endswith("RepeatedState.handle")
+    assert handler.is_background is is_background
+    assert handler.event_actions == event_actions
+    assert await handler.fn(RepeatedState(), 3) == 6
+
+
+def test_repeated_rx_event_merges_event_actions():
+    """The outer @rx.event's options win where both decorators set one."""
+
+    class MergedState(BaseState):
+        @event(throttle=300, stop_propagation=True)
+        @event(throttle=100, debounce=50)
+        def handle(self):
+            pass
+
+    assert MergedState.handle.event_actions == {
+        "throttle": 300,
+        "stopPropagation": True,
+        "debounce": 50,
+    }
+
+
+def test_repeated_rx_event_outer_false_and_zero_override():
+    """An outer False or 0 turns off the inner decorator's action."""
+
+    class OverrideState(BaseState):
+        @event(prevent_default=False, temporal=False)
+        @event(prevent_default=True, temporal=True, debounce=50)
+        def handle(self):
+            pass
+
+        @event(throttle=0)
+        @event(throttle=300)
+        def throttled(self):
+            pass
+
+    assert OverrideState.handle.event_actions == {
+        "preventDefault": False,
+        "temporal": False,
+        "debounce": 50,
+    }
+    assert OverrideState.throttled.event_actions == {"throttle": 0}
+
+
+def test_repeated_rx_event_outer_false_overrides_background_and_supersedes():
+    """An outer background=False or supersedes=False turns off the inner True."""
+
+    class OverrideFlagsState(BaseState):
+        @event(background=False, supersedes=False)
+        @event(background=True, supersedes=True)
+        async def handle(self):
+            pass
+
+    handler = OverrideFlagsState.__dict__["handle"]
+    assert handler.is_background is False
+    assert handler.supersedes is False
+
+
+@pytest.mark.parametrize(
+    "options", [{}, {"background": True}, {"throttle": 300}], ids=str
+)
+def test_rx_event_on_a_handler_of_another_state_raises(options: dict):
+    """Decorating a handler bound to a state raises and leaves that handler as it is.
+
+    Args:
+        options: The options of the second decorator.
+    """
+
+    class OwnerState(BaseState):
+        @event
+        async def handle(self):
+            pass
+
+    with pytest.raises(TypeError, match="already an event handler"):
+
+        class OtherState(BaseState):
+            # Type-checks, but raises at runtime.
+            alias = event(OwnerState.handle, **options)
+
+    handler = OwnerState.__dict__["handle"]
+    assert handler.is_background is False
+    assert not hasattr(handler.fn, EVENT_ACTIONS_MARKER)
+
+
+def test_rx_event_with_only_false_actions_has_no_actions():
+    """A single @rx.event whose actions are all False or 0 carries none, as before."""
+
+    class FalseState(BaseState):
+        @event(prevent_default=False, temporal=False, throttle=0)
+        def handle(self):
+            pass
+
+    assert FalseState.handle.event_actions == {}
+
+
+def test_repeated_rx_event_on_a_mixin_is_copied_with_merged_actions():
+    """A state copying a mixin's repeated @rx.event gets the merged actions."""
+
+    class RepeatedMixin(BaseState, mixin=True):
+        @event(stop_propagation=True)
+        @event(background=True, throttle=100)
+        async def work(self):
+            pass
+
+    class UsesRepeatedMixin(RepeatedMixin, BaseState):
+        pass
+
+    handler = UsesRepeatedMixin.event_handlers["work"]
+    assert handler.state is UsesRepeatedMixin
+    assert handler.fn is not RepeatedMixin.__dict__["work"].fn
+    assert handler.is_background
+    expected = {"throttle": 100, "stopPropagation": True}
+    assert handler.event_actions == expected
+    assert getattr(handler.fn, EVENT_ACTIONS_MARKER) == expected
+
+
+def test_repeated_rx_event_on_a_decentralized_handler():
+    """A second @rx.event on a decentralized handler re-registers it under its name."""
+
+    class S(BaseState):
+        field: Field[str] = field("")
+
+    before = set(RegistrationContext.get().event_handlers)
+
+    @event(stop_propagation=True)
+    @event(throttle=300)
+    def e(s: S):
+        s.field = "foo"
+
+    assert isinstance(e, EventHandler)
+    name = format.format_event_handler(e)
+    assert set(RegistrationContext.get().event_handlers) - before == {name}
+    assert RegistrationContext.get().event_handlers[name].handler is e
+    assert e.event_actions == {"throttle": 300, "stopPropagation": True}
+    assert e.state is S
+    assert S.event_handlers[e.fn.__name__] is e
+
+
+def test_repeated_rx_event_on_a_decentralized_handler_in_main():
+    """A repeated @rx.event on a handler of ``__main__`` is not taken for a private one.
+
+    Registering it renames it to ``_main___<name>``, which the second
+    decorator must not reject.
+    """
+
+    class S(BaseState):
+        field: Field[str] = field("")
+
+    def handle(s: S):
+        s.field = "foo"
+
+    handle.__module__ = "__main__"
+    once = event(handle)  # pyright: ignore [reportArgumentType]
+    assert once.fn.__name__.startswith("_main___")
+    twice = event(stop_propagation=True)(once)
+
+    assert isinstance(twice, EventHandler)
+    assert twice.fn is once.fn
+    assert twice.event_actions == {"stopPropagation": True}
+    assert S.event_handlers[twice.fn.__name__] is twice

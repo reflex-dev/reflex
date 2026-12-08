@@ -66,11 +66,13 @@ class Lookalike(Base, Workflow):
 def test_resolve_accepts_calls_bare_steps_and_none():
     call = Review.decide("reject")
     no_delay = datetime.timedelta()
-    assert resolve(Review, None) == Scheduled(None, None)
-    assert resolve(Review, call) == Scheduled(call, no_delay)
-    assert resolve(Review, Review.escalate) == Scheduled(Review.escalate(), no_delay)
+    assert resolve(Review, None) == Scheduled("stop", None, None)
+    assert resolve(Review, call) == Scheduled("step", call, no_delay)
+    assert resolve(Review, Review.escalate) == Scheduled(
+        "step", Review.escalate(), no_delay
+    )
     assert resolve(Review, wake_in(call, datetime.timedelta(days=2))) == Scheduled(
-        call, datetime.timedelta(days=2)
+        "wake", call, datetime.timedelta(days=2)
     )
 
 
@@ -78,9 +80,11 @@ def test_resolve_turns_a_wait_into_a_deadline_and_a_channel():
     day = datetime.timedelta(days=1)
     assert resolve(
         Review, wait_for(Review.decide, timeout=day, on_timeout=Review.escalate)
-    ) == Scheduled(Review.escalate(), day, "decide")
+    ) == Scheduled("wait", Review.escalate(), day, "decide")
     # Without a deadline the row only waits: nothing is scheduled to wake it.
-    assert resolve(Review, wait_for(Review.decide)) == Scheduled(None, None, "decide")
+    assert resolve(Review, wait_for(Review.decide)) == Scheduled(
+        "wait", None, None, "decide"
+    )
 
 
 def test_wait_for_needs_a_timeout_and_its_step_together():

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import logging
 import os
 import select
@@ -20,6 +21,7 @@ import click
 from reflex_base import constants
 from reflex_base.config import get_config, reload_config
 from reflex_base.environment import environment
+from reflex_base.session import ensure_secret_key
 from reflex_base.utils import console, log, supervisor
 from reflex_base.utils.process_tree import (
     descendant_pids,
@@ -292,6 +294,15 @@ def _init(
 
     # Validate the app name.
     app_name = prerequisites.validate_app_name(name)
+    if not constants.Config.FILE.exists() and os.path.lexists(app_name):
+        # The app's code goes there and init rewrites its imports, so stop
+        # before anything is written.
+        logger.error(
+            f"Cannot initialize {app_name}: {app_name} already exists in this "
+            "directory. Move it aside, or pass --name to choose another app name."
+        )
+        raise SystemExit(1)
+
     console.rule(f"[bold]Initializing {app_name}")
 
     # Check prerequisites.
@@ -698,6 +709,10 @@ def _run(
     # Set env mode in the environment
     environment.REFLEX_ENV_MODE.set(env)
 
+    if running_mode.has_backend():
+        # Backend workers and reloads inherit the environment, so they share one key.
+        ensure_secret_key()
+
     # Preview serves a real (but readable) frontend bundle: disable JS/CSS
     # minification by default for readable output and to speed up rebuilds.
     # Sourcemaps are left off (the default) since un-minified output is already
@@ -731,9 +746,6 @@ def _run(
         config._set_persistent(backend_port=backend_port)
     if backend_host != config.backend_host:
         config._set_persistent(backend_host=backend_host)
-
-    # Reload the config to make sure the env vars are persistent.
-    reload_config()
 
     console.rule("[bold]Starting Reflex App")
 
@@ -906,6 +918,18 @@ def run(
     )
 
 
+def _skip_exit_collections() -> None:
+    """Keep the interpreter's collections at exit off the compiled app.
+
+    The compiled pages stay alive until the process ends, and the full
+    collections the interpreter runs while it shuts down walk all of them again,
+    which for an app with many pages takes as long as the compile. Only for
+    commands that exit right after, whether they succeeded or not: a long-lived
+    process must not keep garbage frozen.
+    """
+    gc.freeze()
+
+
 @cli.command()
 @log_options
 @click.option(
@@ -931,7 +955,12 @@ def compile(dry: bool, rich: bool):
         _init(name=get_config().app_name)
     reload_config()
     starting_time = time.monotonic()
-    prerequisites.get_compiled_app(dry_run=dry, use_rich=rich, trigger="cli_compile")
+    try:
+        prerequisites.get_compiled_app(
+            dry_run=dry, use_rich=rich, trigger="cli_compile"
+        )
+    finally:
+        _skip_exit_collections()
     elapsed_time = time.monotonic() - starting_time
     logger.log(log.SUCCESS, f"App compiled successfully in {elapsed_time:.3f} seconds.")
 
@@ -1021,17 +1050,20 @@ def export(
     if running_mode.has_frontend() and prerequisites.needs_reinit():
         _init(name=config.app_name)
 
-    export_utils.export(
-        zipping=zip,
-        frontend=running_mode.has_frontend(),
-        backend=running_mode.has_backend(),
-        zip_dest_dir=zip_dest_dir,
-        upload_db_file=upload_db_file,
-        env=constants.Env.DEV if env == constants.Env.DEV else constants.Env.PROD,
-        loglevel=config.loglevel.subprocess_level(),
-        backend_excluded_dirs=backend_excluded_dirs,
-        prerender_routes=ssr,
-    )
+    try:
+        export_utils.export(
+            zipping=zip,
+            frontend=running_mode.has_frontend(),
+            backend=running_mode.has_backend(),
+            zip_dest_dir=zip_dest_dir,
+            upload_db_file=upload_db_file,
+            env=constants.Env.DEV if env == constants.Env.DEV else constants.Env.PROD,
+            loglevel=config.loglevel.subprocess_level(),
+            backend_excluded_dirs=backend_excluded_dirs,
+            prerender_routes=ssr,
+        )
+    finally:
+        _skip_exit_collections()
 
 
 @cli.command()
@@ -1109,11 +1141,34 @@ def _skip_compile():
     environment.REFLEX_SKIP_COMPILE.set(True)
 
 
+@contextmanager
+def _alembic_errors() -> Generator[None, None, None]:
+    """Report a failed alembic command as a CLI error.
+
+    Yields:
+        None, while the alembic commands run.
+
+    Raises:
+        Exit: With status 1 when alembic, or env.py as it runs, raises.
+    """
+    from alembic.util.exc import CommandError
+
+    from reflex.utils import migrations
+
+    try:
+        yield
+    except CommandError as error:
+        logger.error(migrations.describe_error(error), extra={"rich": True})
+        raise click.exceptions.Exit(1) from None
+    except Exception as error:
+        migrations.report_failure(error)
+        raise click.exceptions.Exit(1) from None
+
+
 @db_cli.command(name="init")
 def db_init():
-    """Create database schema and migration configuration."""
-    from reflex import model
-    from reflex.utils import prerequisites
+    """Create the migration environment and apply the initial revision."""
+    from reflex.utils import migrations
 
     config = get_config()
 
@@ -1124,6 +1179,23 @@ def db_init():
 
     # Check the alembic config.
     if environment.ALEMBIC_CONFIG.get().exists():
+        with _alembic_errors():
+            backup = migrations.update_legacy_env()
+            env_py = migrations.script_directory() / "env.py"
+        if backup is not None:
+            logger.info(
+                f"{migrations.UPDATED_ENV_MESSAGE.format(backup=backup)} "
+                "Existing revisions are kept."
+            )
+            return
+        if not env_py.exists():
+            # Written afresh, so that an env.py edited by hand can be replaced
+            # with the current template by moving it aside.
+            migrations.install_env()
+            logger.info(
+                f"Created {env_py} from the template. Existing revisions are kept."
+            )
+            return
         logger.error(
             "Database is already initialized. Use "
             "[bold]reflex db makemigrations[/bold] to create schema change "
@@ -1133,58 +1205,46 @@ def db_init():
         )
         return
 
-    # Initialize the database.
-    _skip_compile()
-    prerequisites.get_compiled_app()
-    model.alembic_init()
-    model.migrate(autogenerate=True)
+    # Evaluate every page without rendering or writing anything, so that models
+    # they or plugin route hooks import lazily are in the first revision too.
+    migrations.evaluate_pages()
+
+    # alembic init, then a first autogenerated revision applied to the database.
+    with _alembic_errors():
+        migrations.init()
+        logger.info(
+            f"Created {environment.ALEMBIC_CONFIG.get()} and the migration "
+            "environment in alembic/ (env.py, script.py.mako, versions/)."
+        )
+        migrations.run("revision", "--autogenerate", "--message", "Initial revision")
+        migrations.run("upgrade", "head")
 
 
 @db_cli.command()
 def migrate():
-    """Create or update database schema from migration scripts."""
-    from reflex import model
-    from reflex.utils import prerequisites
+    """Apply migration scripts to the database (alembic upgrade head)."""
+    from reflex.utils import migrations, prerequisites
 
-    prerequisites.get_app()
     if not prerequisites.check_db_initialized():
-        return
-    model.migrate()
+        raise click.exceptions.Exit(1)
+    with _alembic_errors():
+        migrations.run("upgrade", "head")
+    # After the upgrade, since a page may query the database when evaluated, and
+    # before the schema check, so that it compares models that pages or plugin
+    # route hooks import lazily.
+    migrations.evaluate_pages()
     prerequisites.check_schema_up_to_date()
 
 
 @db_cli.command()
 def status():
-    """Check the status of the database schema."""
-    from reflex.model import format_revision, get_migration_history
-    from reflex.utils import prerequisites
+    """Show the migration history and the revision the database is at."""
+    from reflex.utils import migrations, prerequisites
 
-    prerequisites.get_app()
     if not prerequisites.check_db_initialized():
-        logger.info(
-            "Database is not initialized. Run [bold]reflex db init[/bold] to initialize.",
-            extra={"rich": True},
-        )
-        return
-
-    # Run alembic check command and display output
-    import reflex_base.config
-
-    config = reflex_base.config.get_config()
-    console.print(f"[bold]\\[{config.db_url}][/bold]")
-
-    # Get migration history using Model method
-    current_rev, revisions = get_migration_history()
-    if current_rev is None and not revisions:
-        return
-
-    current_reached_ref = [current_rev is None]
-
-    # Show migration history in chronological order
-    console.print("<base>")
-    for rev in revisions:
-        # Format and print the revision
-        console.print(format_revision(rev, current_rev, current_reached_ref))
+        raise click.exceptions.Exit(1)
+    with _alembic_errors():
+        migrations.run("history", "--indicate-current")
 
 
 @db_cli.command()
@@ -1193,26 +1253,16 @@ def status():
     help="Human readable identifier for the generated revision.",
 )
 def makemigrations(message: str | None):
-    """Create autogenerated alembic migration scripts."""
-    from alembic.util.exc import CommandError
+    """Generate a migration script from model changes (alembic revision --autogenerate)."""
+    from reflex.utils import migrations, prerequisites
 
-    from reflex import model
-    from reflex.utils import prerequisites
-
-    # TODO see if we can use `get_app()` instead (no compile).  Would _skip_compile still be needed then?
-    _skip_compile()
-    prerequisites.get_compiled_app()
+    # So that models pages or plugin route hooks import lazily are compared too.
+    migrations.evaluate_pages()
     if not prerequisites.check_db_initialized():
-        return
-    with model.get_engine().connect() as connection:
-        try:
-            model.alembic_autogenerate(connection=connection, message=message)
-        except CommandError as command_error:
-            if "Target database is not up to date." not in str(command_error):
-                raise
-            logger.error(
-                f"{command_error} Run [bold]reflex db migrate[/bold] to update database."
-            )
+        raise click.exceptions.Exit(1)
+    with _alembic_errors():
+        if not migrations.autogenerate(message):
+            logger.info("No model changes detected; no revision was written.")
 
 
 @cli.command()

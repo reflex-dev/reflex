@@ -7,27 +7,44 @@ import dataclasses
 import functools
 import inspect
 import logging
+import sys
 import warnings
 from collections.abc import Mapping, Sequence
 from enum import Enum
 from importlib.util import find_spec
 from time import perf_counter
-from typing import TYPE_CHECKING, Any
+from types import FunctionType, MethodType
+from typing import TYPE_CHECKING, Any, get_args
 
-from reflex.istate.manager.token import BaseStateToken
-from reflex.istate.proxy import StateProxy
 from reflex.utils import types
 from reflex_base import otel
+from reflex_base.config import get_config
 from reflex_base.constants import CompileVars
-from reflex_base.event import Event, EventHandler, EventSpec
+from reflex_base.event import (
+    _UNDECORATED_STATE_METHOD_HINT,
+    _UNDECORATED_STATE_METHOD_MARKER,
+    Event,
+    EventHandler,
+    EventSpec,
+    _BrowserCallSpec,
+    _is_bound_event_handler,
+)
 from reflex_base.event.context import EventContext
-from reflex_base.event.processor.event_processor import EventProcessor, EventQueueEntry
+from reflex_base.event.processor.browser_calls import ClientToken
+from reflex_base.event.processor.event_processor import (
+    EventProcessor,
+    EventQueueEntry,
+    _done_record,
+    _value_record,
+)
 from reflex_base.event.processor.future import EventFuture
 from reflex_base.registry import RegisteredEventHandler
+from reflex_base.state.token import BaseStateToken
+from reflex_base.utils.exceptions import BrowserDisconnectedError, EventHandlerTypeError
 from reflex_base.utils.form import form_data_as_dict, transform_form_data
 from reflex_base.utils.format import format_event_handler
 from reflex_base.utils.serializers import deserializers
-from reflex_base.utils.types import is_non_string_sequence
+from reflex_base.utils.types import Unset, is_non_string_sequence
 
 logger = logging.getLogger(__name__)
 
@@ -101,24 +118,133 @@ def _is_empty_sequence(value: Any) -> bool:
     return is_non_string_sequence(value) and len(value) == 0
 
 
-def _holds_events_or_coroutines(value: Any) -> bool:
-    """Whether a sequence holds an event or an unawaited coroutine.
+def _creator_function(value: Any) -> Any:
+    """The function that runs when a callable is called.
+
+    Args:
+        value: A callable.
+
+    Returns:
+        The callable itself for a function or method, else its class's
+        ``__call__`` (for a callable object such as ``rx.toast``).
+    """
+    return (
+        value if isinstance(value, (FunctionType, MethodType)) else type(value).__call__
+    )
+
+
+def _is_event_creator(value: Any) -> bool:
+    """Whether a callable is declared to return an EventSpec, like ``rx.redirect``.
+
+    Reflex does not mark its event creators, but each one (``rx.redirect``,
+    ``rx.call_script``, ``rx.toast`` ...) is annotated to return the EventSpec it
+    creates, as are helpers wrapping them. Returned uncalled, such a callable is a
+    mistake for the event it would create, never a result.
+
+    Args:
+        value: The callable a handler returned.
+
+    Returns:
+        True if the function, or the ``__call__`` of a callable object such as
+        ``rx.toast``, is annotated to return an EventSpec.
+    """
+    try:
+        returns = _creator_function(value).__annotations__.get("return")
+    except (AttributeError, NameError):
+        # Not annotated (a builtin, a class), or a deferred annotation naming
+        # something undefined.
+        return False
+    if isinstance(returns, str):
+        return returns.rpartition(".")[2] == "EventSpec"
+    return isinstance(returns, type) and issubclass(returns, EventSpec)
+
+
+def _creator_reference(creator: Any) -> str | None:
+    """How to name an event creator in the hint to call it.
+
+    Args:
+        creator: The uncalled event creator.
+
+    Returns:
+        ``rx.<name>`` when reflex exports the creator's function under its own
+        name, as for ``rx.redirect``; None for another one defined by reflex,
+        whose name is internal (``Toaster.send_toast`` for ``rx.toast``); else
+        the function's qualified name, for an app's own creator.
+    """
+    fn = _creator_function(creator)
+    if getattr(sys.modules.get("reflex"), fn.__name__, None) is creator:
+        return f"rx.{fn.__name__}"
+    package = fn.__module__.partition(".")[0]
+    if package == "reflex" or package.startswith(("reflex_base", "reflex_components_")):
+        return None
+    return fn.__qualname__
+
+
+def _is_mistaken_event(value: Any) -> bool:
+    """Whether a value can only be an event its handler failed to reference or call.
 
     Args:
         value: The value a handler returned.
 
     Returns:
-        True for a sequence ``_is_event_like`` rejects that still holds an
-        event (mixed with other values) or a coroutine.
+        True for ``self.handler`` (meant ``type(self).handler``), for a state
+        method left undecorated by explicit event handler mode, and for an
+        uncalled event creator such as ``rx.redirect``.
     """
+    return callable(value) and (
+        getattr(value, _UNDECORATED_STATE_METHOD_MARKER, False) is True
+        or _is_bound_event_handler(value)
+        or _is_event_creator(value)
+    )
+
+
+def _is_invalid_result(value: Any) -> bool:
+    """Whether a return value ``_is_event_like`` rejects is a bug rather than a result.
+
+    Args:
+        value: The value a handler returned.
+
+    Returns:
+        True for a coroutine that was never awaited, a mistaken event, and a
+        sequence that holds an event (mixed with other values), a coroutine or
+        a mistaken event.
+    """
+    if inspect.iscoroutine(value) or _is_mistaken_event(value):
+        return True
     if not is_non_string_sequence(value):
         return False
     try:
         return any(
-            isinstance(e, _EVENT_LIKE_TYPES) or inspect.iscoroutine(e) for e in value
+            isinstance(e, _EVENT_LIKE_TYPES)
+            or inspect.iscoroutine(e)
+            or _is_mistaken_event(e)
+            for e in value
         )
     except TypeError:
         return False
+
+
+def _is_result(value: Any) -> bool:
+    """Whether a value a handler yielded or returned is a result rather than events.
+
+    Shared by yields and return values: None is a plain delta flush, an event
+    or a non-empty sequence of events chains, and what ``_is_invalid_result``
+    calls a bug (an unawaited coroutine, a mistaken event like
+    ``self.handler``, events mixed with other values) raises once it reaches
+    ``_check_valid_yield``. Anything else, an empty sequence included (a
+    result such as no search hits, not an empty chain), is a result.
+
+    Args:
+        value: The value a handler yielded or returned.
+
+    Returns:
+        True if the value is a result.
+    """
+    if value is None:
+        return False
+    if _is_event_like(value):
+        return _is_empty_sequence(value)
+    return not _is_invalid_result(value)
 
 
 def _check_valid_yield(events: Any, handler_name: str = "unknown") -> Any:
@@ -149,10 +275,52 @@ def _check_valid_yield(events: Any, handler_name: str = "unknown") -> Any:
         )
 
     msg = (
-        f"Your handler {handler_name} must only return/yield: None, Events or other EventHandlers referenced by their class (i.e. using `type(self)` or other class references)."
+        f"Your handler {handler_name} must only return/yield: None, Events or other EventHandlers referenced by their class (i.e. using `type(self)` or other class references),"
+        " or a result value; not events mixed with other values, nor coroutines it did not await."
         f" Returned events of types {', '.join(map(str, map(type, events)))!s}."
     )
+    if creators := [
+        e
+        for e in events
+        if callable(e) and not isinstance(e, _EVENT_LIKE_TYPES) and _is_event_creator(e)
+    ]:
+        refs = [_creator_reference(c) for c in creators]
+        msg += f" Did you mean to call {'it' if len(creators) == 1 else 'them'}" + (
+            "?" if None in refs else f": {', '.join(f'{r}(...)' for r in refs)}?"
+        )
+    for e in events:
+        if getattr(e, _UNDECORATED_STATE_METHOD_MARKER, False) is True:
+            msg += (
+                f" {e.__qualname__} is not an event handler. "
+                f"{_UNDECORATED_STATE_METHOD_HINT}"
+            )
     raise TypeError(msg)
+
+
+def _transform_set_arg(
+    value: list, origin: type[set | frozenset], hinted_args: Any
+) -> set | frozenset | list:
+    """Build the set or frozenset an argument is annotated with from its array.
+
+    Args:
+        value: The received array.
+        origin: set or frozenset.
+        hinted_args: The type hint for the argument.
+
+    Returns:
+        The set, or the array unchanged when its elements stay unhashable.
+    """
+    try:
+        return origin(value)
+    except TypeError:
+        pass
+    # Arrays and objects are unhashable until the element hint turns them into
+    # tuples, frozensets or dataclasses.
+    (element_hint,) = get_args(hinted_args) or (Any,)
+    try:
+        return origin([_transform_event_arg(x, element_hint) for x in value])
+    except (TypeError, ValueError):
+        return value
 
 
 def _transform_event_arg(value: Any, hinted_args: Any) -> Any:
@@ -176,9 +344,10 @@ def _transform_event_arg(value: Any, hinted_args: Any) -> Any:
             return value
         hinted_args = types.value_inside_optional(hinted_args)
     if isinstance(value, dict) and isinstance(hinted_args, type):
-        from reflex.model import Model
-
-        if issubclass(hinted_args, Model):
+        # No class subclasses rx.Model before reflex.model is loaded, so never
+        # import it (and SQLAlchemy with it) here, inside the event.
+        model = getattr(sys.modules.get("reflex.model"), "Model", None)
+        if model is not None and issubclass(hinted_args, model):
             # Remove non-fields from the payload
             model_fields = hinted_args.model_fields
             return hinted_args(**{
@@ -188,10 +357,12 @@ def _transform_event_arg(value: Any, hinted_args: Any) -> Any:
             return hinted_args(**value)
         if BaseModelV2 is not None and issubclass(hinted_args, BaseModelV2):
             return hinted_args.model_validate(value)
-    if isinstance(value, list) and (hinted_args is set or hinted_args is frozenset):
-        return set(value)
-    if isinstance(value, list) and hinted_args is tuple:
-        return tuple(value)
+    if isinstance(value, list):
+        origin = types.get_origin(hinted_args) or hinted_args
+        if origin is tuple:
+            return tuple(value)
+        if origin is set or origin is frozenset:
+            return _transform_set_arg(value, origin, hinted_args)
     if isinstance(hinted_args, type) and issubclass(hinted_args, Enum):
         try:
             return hinted_args(value)
@@ -332,54 +503,108 @@ async def _route_events(ctx: EventContext, events: Sequence[Event]) -> None:
         await ctx.enqueue(*backend_events)
 
 
+async def _resolve_delta(
+    ctx: EventContext, root_state: BaseState
+) -> Mapping[str, Mapping[str, Any]]:
+    """Resolve the tree's pending changes into a delta and clean the tree.
+
+    The clean deliberately runs after resolution: the SharedState fan-out
+    captures its dirty vars at clean time, and resolving the delta is what
+    re-marks linked vars through the patch machinery, so cleaning earlier
+    would fan out a stale set (see tests/integration/test_linked_state.py).
+
+    Args:
+        ctx: The active event context.
+        root_state: The locked root of the state tree.
+
+    Returns:
+        The delta, empty when nothing changed.
+    """
+    try:
+        # Resolving suspends on async computed vars. While inline runs
+        # exist (this one included), a gathered sibling can assign a
+        # field meanwhile, after the delta was snapshotted; the clean
+        # below would drop that value unsent, so pick late assignments
+        # up until none happened during the resolve. A plain event has
+        # no inline runs and skips this. The clean runs before the emit:
+        # a write during the emit's await re-dirties its field instead
+        # of being cleaned, and the next flush sends it.
+        concurrent = bool(ctx.inline_tasks)
+        seen = _written_snapshot(root_state) if concurrent else {}
+        delta = await root_state._get_resolved_delta()
+        while concurrent and _written_since(
+            seen, written := _written_snapshot(root_state)
+        ):
+            seen = written
+            for name, late in (await root_state._get_resolved_delta()).items():
+                delta[name] = {**delta.get(name, {}), **late}
+    finally:
+        root_state._clean()
+    return delta
+
+
+async def _process_middleware(
+    ctx: EventContext, state: BaseState, event: Event
+) -> bool:
+    """Pass an event through the middleware before its handler runs.
+
+    A middleware blocks the event by returning an update, which is sent on in
+    the handler's place.
+
+    Args:
+        ctx: The event context, carrying the middleware.
+        state: The locked state the event runs against.
+        event: The event about to run.
+
+    Returns:
+        Whether a middleware blocked the event.
+    """
+    if (
+        ctx.middleware is None
+        or (update := await ctx.middleware._preprocess(state, event)) is None
+    ):
+        return False
+    if update.delta:
+        await ctx.emit_delta(update.delta)
+    if update.events:
+        await _route_events(ctx, update.events)
+    return True
+
+
 async def chain_updates(
     events: Any,
     handler_name: str,
     root_state: BaseState | None = None,
+    request_id: str | None = None,
 ) -> None:
-    """Chain yielded events and emit a delta to the frontend.
+    """Emit a delta to the frontend, then chain yielded events or emit a yielded result.
 
     Check for validitity and convert the EventSpec into qualified Event objects
     to be queued against the current EventContext.
 
     Args:
-        events: Whatever the handler yielded; `_check_valid_yield` raises TypeError
-            for anything that is not an Event, EventHandler, EventSpec, a sequence
-            of those, or None.
+        events: Whatever the handler yielded. A result value (see `_is_result`)
+            is sent to the frontend request it answers, or dropped without one;
+            `_check_valid_yield` raises TypeError for events mixed with other
+            values and for coroutines.
         handler_name: The name of the handler that yielded the events, used for error messages.
         root_state: The root state of the app, no delta emitted if omitted.
+        request_id: The frontend's id for the request whose handler yielded,
+            if a result should be sent to it.
     """
     ctx = EventContext.get()
 
-    if root_state is not None:
-        # Emit deltas first, so any frontend events are processed with the
-        # latest state. The clean deliberately runs after resolution: the
-        # SharedState fan-out captures its dirty vars at clean time, and
-        # resolving the delta is what re-marks linked vars through the patch
-        # machinery, so cleaning earlier would fan out a stale set (see
-        # tests/integration/test_linked_state.py).
-        try:
-            # Resolving suspends on async computed vars. While inline runs
-            # exist (this one included), a gathered sibling can assign a
-            # field meanwhile, after the delta was snapshotted; the clean
-            # below would drop that value unsent, so pick late assignments
-            # up until none happened during the resolve. A plain event has
-            # no inline runs and skips this. The clean runs before the emit:
-            # a write during the emit's await re-dirties its field instead
-            # of being cleaned, and the next flush sends it.
-            concurrent = bool(ctx.inline_tasks)
-            seen = _written_snapshot(root_state) if concurrent else {}
-            delta = await root_state._get_resolved_delta()
-            while concurrent and _written_since(
-                seen, written := _written_snapshot(root_state)
-            ):
-                seen = written
-                for name, late in (await root_state._get_resolved_delta()).items():
-                    delta[name] = {**delta.get(name, {}), **late}
-        finally:
-            root_state._clean()
-        if delta:
-            await ctx.emit_delta(delta)
+    # Emit deltas first, so any frontend events are processed with the latest
+    # state and a result follows the changes made before it.
+    delta = await _resolve_delta(ctx, root_state) if root_state is not None else None
+    if _is_result(events):
+        if request_id is not None:
+            # One message: the record follows the changes made before it.
+            await ctx.emit_result(_value_record(request_id, events), delta=delta)
+            return
+        events = None
+    if delta:
+        await ctx.emit_delta(delta)
 
     # Convert valid EventHandler and EventSpec into Event
     if events is not None and (
@@ -411,21 +636,19 @@ async def _flush_failed_handler(root_state: BaseState, handler_name: str) -> Non
         logger.exception(f"Error flushing delta after handler {handler_name} failed:")
 
 
-def ensure_locked(
-    state: BaseState | StateProxy, root_state: BaseState | None
-) -> BaseState | None:
+def ensure_locked(state: BaseState, root_state: BaseState | None) -> BaseState | None:
     """The root to flush deltas from, only while the state lock is held.
 
     Foreground handlers pass the locked root in. A background handler
-    yielding from inside ``async with self`` is suspended while its proxy
-    still holds the lock, so flushing through the proxy's root keeps the
-    documented ordering: deltas reach the frontend before the yielded event.
-    Outside the proxy context there is no lock, and flushing there is the
-    unlocked snapshot/clean that discards concurrent writes. Evaluated per
-    yield: a generator can move between inside and outside the context.
+    yielding from inside ``async with self`` is suspended while its event
+    context still holds the lock, so flushing its root keeps the documented
+    ordering: deltas reach the frontend before the yielded event. Outside the
+    block there is no lock, and flushing there is the unlocked snapshot/clean
+    that discards concurrent writes. Evaluated per yield: a generator can move
+    between inside and outside the block.
 
     Args:
-        state: The state the handler runs against, possibly a StateProxy.
+        state: The state the handler runs against.
         root_state: The locked root passed by foreground callers, if any.
 
     Returns:
@@ -433,9 +656,88 @@ def ensure_locked(
     """
     if root_state is not None:
         return root_state
-    if isinstance(state, StateProxy) and state._is_mutable():
-        return state.__wrapped__._get_root_state()
-    return None
+    root = state._get_root_state()
+    return root if EventContext.get().state_locks.holds(root) else None
+
+
+def _client_context(spec: EventSpec) -> EventContext:
+    """Get the active EventContext of a client, to await an event spec in.
+
+    Args:
+        spec: The awaited event spec.
+
+    Returns:
+        The active EventContext.
+
+    Raises:
+        EventHandlerTypeError: If there is no active EventContext for a
+            client (outside an event handler and ``app.modify_state``).
+    """
+    try:
+        ctx = EventContext.get()
+    except LookupError:
+        ctx = None
+    # The event processor's root context, which every request to the app
+    # carries, belongs to no client: running there would share one state
+    # between every caller.
+    if ctx is None or not ctx.token:
+        msg = (
+            f"Event handler `{format_event_handler(spec.handler)}` can only be "
+            "awaited from an event handler or inside `app.modify_state`; use it "
+            "as an event trigger or yield it instead."
+        )
+        raise EventHandlerTypeError(msg)
+    return ctx
+
+
+async def _await_browser_call(spec: _BrowserCallSpec) -> Any:
+    """Run a script in the client's browser and wait for its result.
+
+    This is what awaiting ``rx.call_script``, ``rx.call_function`` or
+    ``rx.run_script`` does.
+
+    Args:
+        spec: The spec of the ``_call_script`` or ``_call_function`` event.
+
+    Returns:
+        The script's result.
+
+    Raises:
+        EventHandlerTypeError: If there is no active EventContext for a
+            client, the state lock is held, which would hold up every other
+            event of the client until the browser answers, or the event also
+            has a result callback.
+        BrowserDisconnectedError: If no frontend is attached to the app.
+    """
+    ctx = _client_context(spec)
+    event = spec._to_event(ctx.router_data)
+    if ctx.locked_root is not None:
+        msg = (
+            f"`{event.name}` cannot be awaited while the state lock is held, as "
+            "every other event of this tab would wait for the browser's answer; "
+            "await it in a background event handler, outside `async with self`."
+        )
+        raise EventHandlerTypeError(msg)
+    if event.payload["callback"] is not None:
+        msg = (
+            f"`{event.name}` was given a callback and awaited; pass either "
+            "callback= or await its result, not both."
+        )
+        raise EventHandlerTypeError(msg)
+    if ctx.call_frontend_impl is None:
+        msg = (
+            f"`{event.name}` cannot run in a browser: the app is running "
+            "without a frontend connection (for example in a test, or a "
+            "process that runs only the backend), so no tab can return a "
+            "result. Await browser scripts in handlers triggered from a page "
+            "of the running app, and catch BrowserDisconnectedError where no "
+            "page may be connected."
+        )
+        raise BrowserDisconnectedError(msg)
+    timeout = spec.timeout
+    if isinstance(timeout, Unset):
+        timeout = get_config().browser_call_timeout
+    return await ctx.call_frontend_impl(ClientToken(ctx.token), event, timeout)
 
 
 async def execute_event_inline(spec: EventSpec) -> Any:
@@ -455,22 +757,14 @@ async def execute_event_inline(spec: EventSpec) -> Any:
         The handler's return value.
 
     Raises:
-        EventHandlerTypeError: If there is no active EventContext, the spec is
-            a frontend-only or upload event, or a background handler is
-            awaited while the state lock is held (which would deadlock).
+        EventHandlerTypeError: If there is no active EventContext for a
+            client (outside an event handler and ``app.modify_state``), the
+            spec is a frontend-only or upload event, or a background handler
+            is awaited while the state lock is held (which would deadlock).
     """
     from reflex_base.registry import RegistrationContext
-    from reflex_base.utils.exceptions import EventHandlerTypeError
 
-    try:
-        ctx = EventContext.get()
-    except LookupError as le:
-        msg = (
-            f"Event handler `{format_event_handler(spec.handler)}` can only be "
-            "awaited from an event handler or inside `app.modify_state`; use it "
-            "as an event trigger or yield it instead."
-        )
-        raise EventHandlerTypeError(msg) from le
+    ctx = _client_context(spec)
     event = spec._to_event(ctx.router_data)
     name = event.name
     if spec.client_handler_name:
@@ -487,6 +781,9 @@ async def execute_event_inline(spec: EventSpec) -> Any:
     root_state = ctx.locked_root
     if root_state is None:
         (future,) = await ctx.enqueue(event)
+        # An exception the event raises is delivered here, like the inline
+        # call's, so it is this caller's to catch or to fail with.
+        future.awaited = True
         return await future
     if handler.is_background:
         msg = (
@@ -506,6 +803,10 @@ async def execute_event_inline(spec: EventSpec) -> Any:
     else:
         ctx.inline_tasks.add(task)
     try:
+        # Inside the registered run, so the lock stays held while a
+        # middleware awaits.
+        if await _process_middleware(ctx, root_state, event):
+            return None
         substate = await root_state.get_state(registered.states[0])
         return await process_event(
             handler=handler,
@@ -521,8 +822,9 @@ async def execute_event_inline(spec: EventSpec) -> Any:
 async def process_event(
     handler: EventHandler,
     payload: dict,
-    state: BaseState | StateProxy,
+    state: BaseState,
     root_state: BaseState | None,
+    request_id: str | None = None,
 ) -> Any:
     """Process event.
 
@@ -536,6 +838,10 @@ async def process_event(
             concurrent events on a shared state tree, and background state
             changes are emitted by the ``async with self`` context exits
             instead.
+        request_id: The frontend's id for the request this run answers, to
+            send the values the handler yields to. Only the event processor's
+            top-level run passes it: a handler awaited inline shares its
+            caller's context, and its values are not the caller's.
 
     Returns:
         The handler's return value, None when it returned nothing or events
@@ -562,6 +868,7 @@ async def process_event(
                 event,
                 root_state=ensure_locked(state, root_state),
                 handler_name=handler_name,
+                request_id=request_id,
             )
         events = None
 
@@ -573,32 +880,49 @@ async def process_event(
                     next(events),
                     root_state=ensure_locked(state, root_state),
                     handler_name=handler_name,
+                    request_id=request_id,
                 )
         except StopIteration as si:
             # the "return" value of the generator is not available
             # in the loop, we must catch StopIteration to access it
             events = si.value
 
-    # Chain a returned event (or events); anything else, an empty sequence
-    # included (a result such as no search hits, not an empty chain), is the
-    # result.
-    if events is None or (_is_event_like(events) and not _is_empty_sequence(events)):
+    # The return value is the result (resolving the event's future) or events
+    # to chain; an invalid one raises in chain_updates after the delta flush.
+    is_result = _is_result(events)
+    flush_root = ensure_locked(state, root_state)
+    if request_id is None or flush_root is None:
         await chain_updates(
-            events,
-            root_state=ensure_locked(state, root_state),
+            None if is_result else events,
+            root_state=flush_root,
             handler_name=handler_name,
         )
-        return None
-    # A coroutine that was never awaited, or events mixed with other values,
-    # is a bug, not a result: chain_updates flushes the delta and then raises
-    # for it, as it does for any invalid yield.
-    invalid = inspect.iscoroutine(events) or _holds_events_or_coroutines(events)
-    await chain_updates(
-        events if invalid else None,
-        root_state=ensure_locked(state, root_state),
-        handler_name=handler_name,
+        return events if is_result else None
+    # Returned events are validated before anything is sent: an invalid one
+    # raises here, and the caller flushes the failed handler's changes.
+    chained = (
+        None
+        if is_result or events is None
+        else Event.from_event_type(_check_valid_yield(events, handler_name))
     )
-    return events
+    # The final flush carries the completion record, so finishing the request
+    # costs no message of its own: sent separately, it cut throughput by a
+    # third under load. The request does not wait for the events it chains.
+    ctx = EventContext.get()
+    # The inline runs the handler started still change the locked tree: the
+    # request completes once they are done, as the lock release would wait.
+    # Yield once first, so a run scheduled right before returning registers.
+    await asyncio.sleep(0)
+    if ctx.inline_tasks:
+        await ctx._finish_inline_tasks()
+    await ctx.emit_result(
+        _done_record(request_id, events if is_result else None),
+        delta=await _resolve_delta(ctx, flush_root),
+    )
+    ctx.mark_result_sent()
+    if chained:
+        await _route_events(ctx, chained)
+    return events if is_result else None
 
 
 class BaseStateEventProcessor(EventProcessor):
@@ -739,6 +1063,7 @@ class BaseStateEventProcessor(EventProcessor):
         Args:
             token: The disconnected client token.
         """
+        super()._on_disconnect(token)
         _, on_load_name = _connect_supersedes()
         for future in self._pending_hydrates.pop(token, {}).values():
             future.cancel()
@@ -767,7 +1092,7 @@ class BaseStateEventProcessor(EventProcessor):
         router_data = ctx.router_data
         acquire_start = perf_counter() if otel.enabled else 0.0
         # Get the state for the session exclusively.
-        async with ctx.state_manager.modify_state_with_links(
+        async with ctx.modify_state(
             BaseStateToken(
                 ident=ctx.token,
                 cls=registered_handler.states[0],
@@ -795,73 +1120,60 @@ class BaseStateEventProcessor(EventProcessor):
                 if merged_router_data != previous_router_data:
                     state.router_data = merged_router_data
 
-            # Preprocess the event.
-            if (
-                self.middleware is not None
-                and (update := await self.middleware._preprocess(state, event))
-                is not None
-            ):
-                # If there was an update, yield it.
-                if update.delta:
-                    await ctx.emit_delta(update.delta)
-                if update.events:
-                    await _route_events(ctx, update.events)
+            if await _process_middleware(ctx, state, event):
                 return None
 
             # Get the event's substate.
             substate = await state.get_state(registered_handler.states[0])
             root_state = state._get_root_state()
 
-            # Not `holding_lock`: this is the hot path of every event, and
-            # the plain try/finally spares the context manager's overhead.
-            ctx.set_locked_root(root_state)
-            try:
-                if needs_to_rehydrate:
-                    await self._rehydrate(root_state)
+            if needs_to_rehydrate:
+                await self._rehydrate(root_state)
 
-                # Process non-background events while holding the lock.
-                if not registered_handler.handler.is_background:
-                    try:
-                        return await process_event(
-                            handler=registered_handler.handler,
-                            payload=event.payload,
-                            state=substate,
-                            root_state=root_state,
-                        )
-                    except (Exception, asyncio.CancelledError):
-                        await _flush_failed_handler(
-                            root_state, registered_handler.handler.fn.__qualname__
-                        )
-                        raise
-            finally:
-                await ctx.release_lock()
-        # Otherwise drop the state lock and start processing the background task
-        # with a proxy state. No root_state: the lock is no longer held, and
+            # Process non-background events while holding the lock.
+            if not registered_handler.handler.is_background:
+                try:
+                    return await process_event(
+                        handler=registered_handler.handler,
+                        payload=event.payload,
+                        state=substate,
+                        root_state=root_state,
+                        request_id=ctx.request_id,
+                    )
+                except (Exception, asyncio.CancelledError):
+                    await _flush_failed_handler(
+                        root_state, registered_handler.handler.fn.__qualname__
+                    )
+                    raise
+        # Otherwise drop the state lock and start processing the background task,
+        # whose state is read-only until entered. No root_state: the lock is no
+        # longer held, and
         # under a shared state tree (opportunistic locking, in-memory manager)
         # computing a delta here races whatever event holds the lock now -- a
         # foreground write landing between this task's dirty-var snapshot and
         # its _clean() would be discarded before any delta carries it. A
         # background task's own state changes are emitted (and cleaned) by its
         # `async with self` context exits, which re-acquire the lock.
-        proxy = StateProxy(substate)
-        # Leave the tree loaded under the lock to the proxy, which replaces it on
-        # `async with self`. A manager like redis loads a fresh tree for every
-        # lock, so these locals would pin an extra copy for the whole task.
-        del state, substate, root_state
+        # Leave the tree loaded under the lock to the handler's state, which takes
+        # its place in the reloaded tree on `async with self`. A manager like redis
+        # loads a fresh tree for every lock, so these locals would pin an extra
+        # copy for the whole task.
+        del state, root_state
         handler_error: BaseException | None = None
         result = None
         try:
             result = await process_event(
                 handler=registered_handler.handler,
-                state=proxy,
+                state=substate,
                 payload=event.payload,
                 root_state=None,
+                request_id=ctx.request_id,
             )
         except BaseException as ex:
             handler_error = ex
             raise
         finally:
-            if not proxy._self_entered_context:
+            if not ctx.state_locks.entered:
                 # A handler that never entered `async with self` emitted nothing,
                 # but every background event used to flush a delta (refreshing
                 # uncached computed vars, and any dirty vars the preamble left,
@@ -869,7 +1181,7 @@ class BaseStateEventProcessor(EventProcessor):
                 # also when the handler raises, so the client gets the same
                 # refresh regardless of how the task ended.
                 try:
-                    async with ctx.state_manager.modify_state_with_links(
+                    async with ctx.modify_state(
                         BaseStateToken(
                             ident=ctx.token,
                             cls=registered_handler.states[0],

@@ -240,12 +240,14 @@ def disable() -> None:
 
 
 def flush(timeout_millis: int = 5000) -> None:
-    """Flush spans already ended by the current process.
+    """Flush spans already ended by the current process, and the log records it wrote.
 
     Multiprocessing children exit with ``os._exit``. Before Python 3.13 that
     skips ``atexit`` entirely, and since 3.13 it only runs hooks registered
     after the fork, so the SDK's shutdown flush is skipped for any provider
-    created before the worker started.
+    created before the worker started. The ``reflex`` logger's handlers are
+    flushed too: reflex-otel's log bridge flushes its logger provider, whose
+    batch processor would otherwise drop what it still holds.
 
     Args:
         timeout_millis: Maximum time to wait for exporters to flush.
@@ -256,6 +258,15 @@ def flush(timeout_millis: int = 5000) -> None:
     force_flush = getattr(provider, "force_flush", None)
     if force_flush and not force_flush(timeout_millis=timeout_millis):
         logger.debug("OpenTelemetry span flush timed out after %d ms", timeout_millis)
+    for handler in logging.getLogger("reflex").handlers:
+        try:
+            force_flush = getattr(handler, "force_flush", None)
+            if force_flush is not None:
+                force_flush(timeout_millis=timeout_millis)
+            else:
+                handler.flush()
+        except Exception:
+            logger.debug("Flushing log handler %r failed", handler, exc_info=True)
 
 
 def capture_context() -> Context | None:
@@ -273,8 +284,10 @@ def trace_fields() -> dict[str, str] | None:
     """W3C ids of the current span, for correlating a log record with its trace.
 
     Returns:
-        ``trace_id`` (32 hex digits) and ``span_id`` (16 hex digits) of the
-        current span, or None when tracing is off or no valid span is current.
+        ``trace_id`` (32 hex digits), ``span_id`` (16 hex digits) and
+        ``trace_flags`` (the W3C flags byte as 2 hex digits, whose lowest bit is
+        set when the span is sampled) of the current span, or None when tracing
+        is off or no valid span is current.
     """
     if not enabled:
         return None
@@ -284,6 +297,7 @@ def trace_fields() -> dict[str, str] | None:
     return {
         "trace_id": trace.format_trace_id(span_context.trace_id),
         "span_id": trace.format_span_id(span_context.span_id),
+        "trace_flags": f"{span_context.trace_flags:02x}",
     }
 
 
