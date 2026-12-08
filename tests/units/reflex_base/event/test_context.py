@@ -327,7 +327,7 @@ import dataclasses
 import json
 import sys
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from unittest import mock
 
 from reflex_base.event.context import EventContext
@@ -360,16 +360,19 @@ async def main():
     def probe():
         # A coroutine that a thread schedules on the loop runs in the
         # thread's context, as app.modify_state would.
-        return asyncio.run_coroutine_threadsafe(session_on_loop(), loop).result()
+        return asyncio.run_coroutine_threadsafe(session_on_loop(), loop).result(10)
 
     async def in_thread(target, **kwargs):
-        future = loop.create_future()
+        future = Future()
 
         def run():
-            loop.call_soon_threadsafe(future.set_result, target())
+            try:
+                future.set_result(target())
+            except BaseException as error:
+                future.set_exception(error)
 
         threading.Thread(target=run, **kwargs).start()
-        return await future
+        return await asyncio.wrap_future(future)
 
     async def in_thread_with_copy():
         context = contextvars.copy_context()
@@ -443,6 +446,7 @@ def test_threads_do_not_inherit_the_session(tmp_path: Path, inherit_context: int
         text=True,
         check=True,
         cwd=tmp_path,
+        timeout=60,
     )
     # From Python 3.14, where the flag exists, a thread takes a context.
     takes_context = sys.version_info >= (3, 14)
