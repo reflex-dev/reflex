@@ -656,27 +656,71 @@ function isBlockedUrl(eventName, url) {
   return false;
 }
 
-// The source text a backend handler sends for `rx.get_upload_url`: the upload
-// endpoint plus a JSON string literal.
-const UPLOAD_URL_SOURCE =
-  /^\(getBackendURL\(env\.UPLOAD\)\+("(?:[^"\\]|\\.)*")\)$/;
+// The source text a backend handler sends for an url built on
+// `rx.get_upload_url`: the upload endpoint concatenated with JSON string
+// literals, such as `((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")`.
+const UPLOAD_URL_ENDPOINT = "getBackendURL(env.UPLOAD)";
+const UPLOAD_URL_TOKEN =
+  /(getBackendURL\(env\.UPLOAD\))|("(?:[^"\\]|\\.)*")|([()+])/y;
 
 /**
  * Build the url of an uploaded file from the source text a backend handler sent.
- * @param {string} source The url the _download event carries.
  *
- * @returns {string | undefined} The upload url, undefined for any other url.
+ * Parses the concatenation instead of evaluating it, so no payload runs as
+ * code. Concatenation is associative, so the parentheses only need to balance.
+ * The endpoint must be the first operand and appear once, which keeps the url
+ * on the upload origin.
+ * @param {string} source The source text, which contains UPLOAD_URL_ENDPOINT.
+ *
+ * @returns {string | undefined} The upload url, undefined when the source is
+ * anything but such a concatenation.
  */
 function uploadUrlFrom(source) {
-  const match = UPLOAD_URL_SOURCE.exec(source);
-  if (!match) {
+  let depth = 0;
+  let afterOperand = false;
+  let hasEndpoint = false;
+  let suffix = "";
+  UPLOAD_URL_TOKEN.lastIndex = 0;
+  while (UPLOAD_URL_TOKEN.lastIndex < source.length) {
+    const token = UPLOAD_URL_TOKEN.exec(source);
+    if (!token) {
+      return undefined;
+    }
+    const [, endpoint, literal, punctuation] = token;
+    if (punctuation === ")") {
+      if (!afterOperand || --depth < 0) {
+        return undefined;
+      }
+    } else if (punctuation === "+") {
+      if (!afterOperand) {
+        return undefined;
+      }
+      afterOperand = false;
+    } else if (afterOperand) {
+      return undefined;
+    } else if (punctuation === "(") {
+      depth++;
+    } else if (endpoint) {
+      if (hasEndpoint) {
+        return undefined;
+      }
+      hasEndpoint = afterOperand = true;
+    } else {
+      if (!hasEndpoint) {
+        return undefined;
+      }
+      try {
+        suffix += JSON.parse(literal);
+      } catch {
+        return undefined;
+      }
+      afterOperand = true;
+    }
+  }
+  if (!afterOperand || depth !== 0) {
     return undefined;
   }
-  try {
-    return `${getBackendURL(env.UPLOAD)}${JSON.parse(match[1])}`;
-  } catch {
-    return undefined;
-  }
+  return `${getBackendURL(env.UPLOAD)}${suffix}`;
 }
 
 /**
@@ -1119,7 +1163,17 @@ export const applyEvent = async (event, socket, navigate, params) => {
   if (event.name === "_download") {
     const a = document.createElement("a");
     a.hidden = true;
-    a.href = uploadUrlFrom(event.payload.url) ?? event.payload.url;
+    let href = event.payload.url;
+    if (typeof href === "string" && href.includes(UPLOAD_URL_ENDPOINT)) {
+      href = uploadUrlFrom(href);
+      if (href === undefined) {
+        console.error(
+          "Blocked _download of an upload url that is not a string concatenation.",
+        );
+        return;
+      }
+    }
+    a.href = href;
     // The anchor resolves the url as a click will navigate to it.
     if (isBlockedUrl(event.name, urlFrom(a.href))) {
       return;

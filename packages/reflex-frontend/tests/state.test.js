@@ -888,12 +888,14 @@ describe("_download urls", () => {
     );
 
   test("builds an upload url a backend handler sent as source text", async () => {
-    // The payloads test_upload.py pins for `rx.download(url=rx.get_upload_url(...))`.
+    // The payloads test_upload.py pins for urls built on `rx.get_upload_url`.
     for (const url of [
       '(getBackendURL(env.UPLOAD)+"/a.txt")',
       '(getBackendURL(env.UPLOAD)+"/dir/b c.txt")',
       '(getBackendURL(env.UPLOAD)+"/\\"+alert(1)+\\"")',
       '(getBackendURL(env.UPLOAD)+"/\\u00fc\\u2028x")',
+      '((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")',
+      'getBackendURL(env.UPLOAD)+("/a"+("/b"+"#c"))',
     ]) {
       await download(url);
     }
@@ -902,26 +904,39 @@ describe("_download urls", () => {
       "http://localhost:8000/_upload/dir/b%20c.txt",
       "http://localhost:8000/_upload/%22+alert(1)+%22",
       "http://localhost:8000/_upload/%C3%BC%E2%80%A8x",
+      "http://localhost:8000/_upload/a.txt?v=2",
+      "http://localhost:8000/_upload/a/b#c",
     ]);
     expect(errors).not.toHaveBeenCalled();
   });
 
-  test("never evaluates a url that only mentions the upload endpoint", async () => {
-    const urls = [
+  test("refuses an upload url that is not a string concatenation, evaluating none", async () => {
+    for (const url of [
       "/files/;globalThis.pwned=1//getBackendURL(env.UPLOAD)",
       "/*getBackendURL(env.UPLOAD)*/ globalThis.pwned=1",
       '(getBackendURL(env.UPLOAD)+"/a")+(globalThis.pwned=1)+("")',
       '(getBackendURL(env.UPLOAD)+"/a"+(globalThis.pwned=1))',
-    ];
-    for (const url of urls) {
+      '(getBackendURL(env.UPLOAD)+"/a.txt").toLowerCase()',
+      // The endpoint must come first, once, so the url stays on its origin.
+      '("https://evil.example"+getBackendURL(env.UPLOAD))',
+      "(getBackendURL(env.UPLOAD)+getBackendURL(env.UPLOAD))",
+      // Malformed concatenations.
+      '(getBackendURL(env.UPLOAD)+"/a"',
+      'getBackendURL(env.UPLOAD)+"/a")',
+      "getBackendURL(env.UPLOAD)+",
+      'getBackendURL(env.UPLOAD)"/a"',
+      'getBackendURL(env.UPLOAD)+"\\x41"',
+      `${"(".repeat(100000)}getBackendURL(env.UPLOAD)${")".repeat(100000)}x`,
+    ]) {
       await download(url);
     }
     expect(globalThis.pwned).toBeUndefined();
-    // Each stays a plain url on the page's origin.
-    expect(clicked).toEqual(
-      urls.map((url) => new URL(url, document.baseURI).href),
+    expect(clicked).toEqual([]);
+    expect(errors.mock.calls).toEqual(
+      Array(13).fill([
+        "Blocked _download of an upload url that is not a string concatenation.",
+      ]),
     );
-    expect(errors).not.toHaveBeenCalled();
   });
 
   test("blocks script urls and keeps web, data and relative ones", async () => {

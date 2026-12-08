@@ -233,21 +233,28 @@ def test_get_upload_url():
 
 
 def test_download_upload_url_from_backend_handler_payload():
-    """A backend handler sends the upload url as the source text the frontend parses.
+    """A backend handler sends an upload url as the source text the frontend parses.
 
-    The `_download` handler in reflex-frontend's `utils/state.js` matches this
-    exact form, and its tests use these payloads.
+    The `_download` handler in reflex-frontend's `utils/state.js` parses these
+    concatenations, and its tests use these payloads.
     """
     events = Event.from_event_type([
-        rx.download(url=get_upload_url(name))
-        for name in ["a.txt", "dir/b c.txt", '"+alert(1)+"', "\u00fc\u2028x"]
+        *(
+            rx.download(url=get_upload_url(name))
+            for name in ["a.txt", "dir/b c.txt", '"+alert(1)+"', "\u00fc\u2028x"]
+        ),
+        rx.download(url=get_upload_url("a.txt").to(str) + "?v=2"),
+        rx.download(url=Var.create(f"{get_upload_url('a.txt')}?v=2")),
     ])
-    assert [event.payload for event in events] == [
-        {"url": '(getBackendURL(env.UPLOAD)+"/a.txt")', "filename": ""},
-        {"url": '(getBackendURL(env.UPLOAD)+"/dir/b c.txt")', "filename": ""},
-        {"url": '(getBackendURL(env.UPLOAD)+"/\\"+alert(1)+\\"")', "filename": ""},
-        {"url": '(getBackendURL(env.UPLOAD)+"/\\u00fc\\u2028x")', "filename": ""},
+    assert [event.payload["url"] for event in events] == [
+        '(getBackendURL(env.UPLOAD)+"/a.txt")',
+        '(getBackendURL(env.UPLOAD)+"/dir/b c.txt")',
+        '(getBackendURL(env.UPLOAD)+"/\\"+alert(1)+\\"")',
+        '(getBackendURL(env.UPLOAD)+"/\\u00fc\\u2028x")',
+        '((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")',
+        '((getBackendURL(env.UPLOAD)+"/a.txt")+"?v=2")',
     ]
+    assert {event.payload["filename"] for event in events} == {""}
 
 
 class BackendUploadUrlState(BaseState):
