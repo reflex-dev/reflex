@@ -1,6 +1,7 @@
 """Unit tests for shared state fan-out to other linked clients."""
 
 import asyncio
+import hashlib
 import pickle
 from contextlib import asynccontextmanager
 from typing import cast
@@ -12,11 +13,13 @@ from reflex_base.constants.state import FIELD_MARKER
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
 from reflex_base.session import SessionToken
+from reflex_base.utils.exceptions import ReflexRuntimeError
 
 import reflex as rx
 from reflex.istate.data import RouterData, SessionData
 from reflex.istate.manager.token import BaseStateToken
 from reflex.istate.shared import (
+    SharedState,
     SharedStateBaseInternal,
     _do_update_other_tokens,
     _patch_state,
@@ -174,8 +177,8 @@ async def test_modify_linked_states_releases_locks_when_cancelled(
     class ContendedState(rx.SharedState):
         value: int = 0
 
-    held_token = BaseStateToken(ident="held", cls=HeldState)
-    contended_token = BaseStateToken(ident="contended", cls=ContendedState)
+    held_token = HeldState.shared_state_token("held")
+    contended_token = ContendedState.shared_state_token("contended")
     state_manager = mock_root_event_context.state_manager
     context_token = EventContext.set(mock_root_event_context)
     try:
@@ -185,8 +188,8 @@ async def test_modify_linked_states_releases_locks_when_cancelled(
         assert held_parent is not None
         await root_state.get_state(ContendedState)
         root_state._reflex_internal_links = {
-            HeldState.get_full_name(): held_token.ident,
-            ContendedState.get_full_name(): contended_token.ident,
+            HeldState.get_full_name(): "held",
+            ContendedState.get_full_name(): "contended",
         }
         shared_base = root_state.substates[SharedStateBaseInternal.get_name()]
         assert isinstance(shared_base, SharedStateBaseInternal)
@@ -429,7 +432,8 @@ async def test_state_fetched_from_a_linked_tree_stays_out_of_the_entered_tree(
         count: int = 0
 
     ctx = mock_root_event_context.fork(token="private")
-    shared_plain = BaseStateToken(ident="sharedtok", cls=Plain)
+    # A link token may hold an underscore.
+    shared_plain = LinkedCounter.shared_state_token("shared_tok").with_cls(Plain)
     context_token = EventContext.set(ctx)
     try:
         async with ctx.modify_state(shared_plain, with_links=False) as shared_root:
@@ -438,7 +442,7 @@ async def test_state_fetched_from_a_linked_tree_stays_out_of_the_entered_tree(
             BaseStateToken(ident="private", cls=LinkedCounter)
         ) as root:
             (await root.get_state(Plain)).value = 1
-            linked = await (await root.get_state(LinkedCounter))._link_to("sharedtok")
+            linked = await (await root.get_state(LinkedCounter))._link_to("shared_tok")
 
         other = await linked.get_state(Plain)
         assert other.value == 2
@@ -497,3 +501,44 @@ async def test_taking_a_lock_records_no_fetched_state(
         assert dict(ctx.state_locks.fetched) == {}
     finally:
         EventContext.reset(context_token)
+
+
+@pytest.mark.parametrize(
+    ("token", "ident"),
+    [
+        ("lobby", "reflex-shared/lobby"),
+        ("room_1", "reflex-shared/room%5F1"),
+        ("room%5F1", "reflex-shared/room%255F1"),
+        ("a/b c?d=e#f", "reflex-shared/a%2Fb%20c%3Fd%3De%23f"),
+        ("ü-é.~", "reflex-shared/%C3%BC-%C3%A9.~"),
+        ("\ud800", "reflex-shared/%ED%A0%80"),
+        ("r" * 256, "reflex-shared/" + "r" * 256),
+        (
+            "r" * 257,
+            "reflex-shared/"
+            + "r" * 256
+            + hashlib.sha256(("r" * 257).encode()).hexdigest(),
+        ),
+    ],
+)
+def test_shared_state_token(token: str, ident: str):
+    """A link token maps to its own state ident, apart from every client token.
+
+    The ident starts with the prefix that no client token may have, percent
+    encodes the token, underscores included, and replaces what follows the
+    first 256 characters of a longer token with the sha256 of the whole token.
+
+    Args:
+        token: The link token.
+        ident: The expected state ident.
+    """
+    assert SharedState.shared_state_token(token) == BaseStateToken(
+        ident=ident, cls=SharedState
+    )
+
+
+def test_shared_state_token_rejects_an_empty_token():
+    """An empty token names no shared state, since no client can link to it."""
+    with pytest.raises(ReflexRuntimeError) as error:
+        SharedState.shared_state_token("")
+    assert str(error.value) == "A shared state token cannot be empty."
