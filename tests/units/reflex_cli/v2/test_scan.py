@@ -4,6 +4,7 @@ import dataclasses
 import io
 import json
 import logging
+import sys
 import zipfile
 from pathlib import Path
 
@@ -17,7 +18,11 @@ from reflex_build_sdk import (
 )
 from reflex_build_sdk.types import SecurityReviewResult, SecurityViolation
 from reflex_cli.v2.deployments import hosting_cli
-from reflex_cli.v2.scan import _POLL_INTERVAL_SECONDS, _POLL_TIMEOUT_SECONDS
+from reflex_cli.v2.scan import (
+    _POLL_INTERVAL_SECONDS,
+    _POLL_TIMEOUT_SECONDS,
+    _zip_app_source,
+)
 
 from .utils import api_error, as_click_command, fake_client
 
@@ -103,6 +108,21 @@ def test_scan_zip_excludes_build_dirs(mocker: MockFixture, tmp_path: Path):
         names = archive.namelist()
     assert "app.py" in names
     assert not any(".web" in name for name in names)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Requires symlinks")
+def test_scan_zip_leaves_out_symlinks_that_leave_the_app(tmp_path: Path):
+    """A symlink to a file outside the app is not uploaded for review."""
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret")
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "app.py").write_text("import reflex as rx\n")
+    (app / "alias.py").symlink_to(app / "app.py")
+    (app / "link.txt").symlink_to(outside)
+
+    with zipfile.ZipFile(io.BytesIO(_zip_app_source(app))) as archive:
+        assert sorted(archive.namelist()) == ["alias.py", "app.py"]
 
 
 def test_scan_no_files(

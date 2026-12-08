@@ -74,6 +74,7 @@ def _zip_app_source(directory: Path) -> bytes:
     """
     buffer = io.BytesIO()
     file_count = 0
+    app_root = directory.resolve()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for root, dirs, files in os.walk(directory):
             # Prune skip dirs in place so os.walk never descends into them —
@@ -82,7 +83,7 @@ def _zip_app_source(directory: Path) -> bytes:
             root_path = Path(root)
             for name in files:
                 path = root_path / name
-                if not path.is_file():
+                if not path.is_file() or not path.resolve().is_relative_to(app_root):
                     continue
                 if path.stat().st_size > _MAX_FILE_BYTES:
                     continue

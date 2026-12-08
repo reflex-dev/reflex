@@ -76,6 +76,19 @@ def _is_excluded_archive_path(
     return (stat.st_dev, stat.st_ino) in excluded_file_ids
 
 
+def _escapes(path: Path, root_directory: Path) -> bool:
+    """Whether a path resolves, through symlinks, to somewhere outside the root.
+
+    Args:
+        path: The path to check.
+        root_directory: The resolved root of the archive.
+
+    Returns:
+        True if the path's target lies outside the root.
+    """
+    return not path.resolve().is_relative_to(root_directory)
+
+
 def _zip(
     *,
     component_name: constants.ComponentName,
@@ -122,6 +135,7 @@ def _zip(
             subdirectory_name
             for subdirectory_name in subdirectories_names
             if subdirectory_name not in directory_names_to_exclude
+            and not _escapes(directory_path / subdirectory_name, root_directory)
             and not _is_excluded_archive_path(
                 directory_path / subdirectory_name, excluded_file_ids
             )
@@ -141,7 +155,8 @@ def _zip(
         files_to_zip += [
             directory_path / subfile_name
             for subfile_name in subfiles_names
-            if not _is_excluded_archive_path(
+            if not _escapes(directory_path / subfile_name, root_directory)
+            and not _is_excluded_archive_path(
                 directory_path / subfile_name, excluded_file_ids
             )
         ]
@@ -150,7 +165,8 @@ def _zip(
             files_to_zip += [
                 file
                 for file in root_directory.glob(glob)
-                if not _is_excluded_archive_path(file, excluded_file_ids)
+                if not _escapes(file, root_directory)
+                and not _is_excluded_archive_path(file, excluded_file_ids)
             ]
     # Create a progress bar for zipping the component.
     progress = console.progress()

@@ -96,6 +96,32 @@ def test_zip_excludes_directory_symlink_aliases(tmp_path: Path):
         assert archive.namelist() == []
 
 
+@pytest.mark.skipif(constants.IS_WINDOWS, reason="Requires symlinks")
+def test_zip_leaves_out_symlinks_that_leave_the_root(tmp_path: Path):
+    """A symlink to a file or directory outside the root is not archived."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("secret")
+    root = tmp_path / "app"
+    root.mkdir()
+    (root / "app.py").write_text("print('app')")
+    (root / "file_link.txt").symlink_to(outside / "secret.txt")
+    (root / "dir_link").symlink_to(outside, target_is_directory=True)
+    (root / "alias.py").symlink_to(root / "app.py")
+    target = tmp_path / "backend.zip"
+
+    build._zip(
+        component_name=constants.ComponentName.BACKEND,
+        target=target,
+        root_directory=root,
+        exclude_venv_directories=False,
+        globs_to_include=["*.txt"],
+    )
+
+    with zipfile.ZipFile(target) as archive:
+        assert sorted(archive.namelist()) == ["alias.py", "app.py"]
+
+
 def _make_exportable_app(root: Path):
     """Create the smallest app directory that zip_app can export.
 
