@@ -145,10 +145,11 @@ instead of one at a time.
   `Host` header needs no `api_url`: the backend trusts an `https` page on the
   host that a request names, also when the proxy forwards the request over
   plain HTTP. A proxy that rewrites `Host` and sends the original host as
-  `X-Forwarded-Host`, such as Azure Front Door or nginx without
-  `proxy_set_header Host`, works when `trusted_proxy_hops` is set, as for the
-  event WebSocket. When the frontend is served from another origin, set
-  `api_url` to the public backend URL and `deploy_url` to the frontend's URL.
+  `X-Forwarded-Host`, such as Azure Front Door or nginx with
+  `proxy_set_header X-Forwarded-Host $host;`, works when `trusted_proxy_hops`
+  is set, as for the event WebSocket. When the frontend is served from another
+  origin, set `api_url` to the public backend URL and `deploy_url` to the
+  frontend's URL.
 - Apps on the same host must have different `app_name` values, because
   cookies are not scoped by port.
 - The frontend gets its session cookie only from an origin that the backend
@@ -264,8 +265,9 @@ Set the same key on every backend, and change it as
 
 **The backend logs that it refused a browser session to a page whose origin it
 does not trust.** Add that origin to `deploy_url` or `cors_allowed_origins`.
-Behind a reverse proxy that rewrites `Host` and sends `X-Forwarded-Host`, set
-`trusted_proxy_hops` instead (see
+If the origin is the public host of a reverse proxy that rewrites `Host` and
+sends the original host as `X-Forwarded-Host`, set `trusted_proxy_hops` instead
+(see
 [Origins, cookies, and embedding](#origins,-cookies,-and-embedding)).
 
 **Uploads return 403.** The session expired or the browser has no session
