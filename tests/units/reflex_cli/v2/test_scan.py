@@ -17,7 +17,11 @@ from reflex_build_sdk import (
 )
 from reflex_build_sdk.types import SecurityReviewResult, SecurityViolation
 from reflex_cli.v2.deployments import hosting_cli
-from reflex_cli.v2.scan import _POLL_INTERVAL_SECONDS, _POLL_TIMEOUT_SECONDS
+from reflex_cli.v2.scan import (
+    _POLL_INTERVAL_SECONDS,
+    _POLL_TIMEOUT_SECONDS,
+    _zip_app_source,
+)
 
 from .utils import api_error, as_click_command, fake_client
 
@@ -309,8 +313,6 @@ def test_scan_times_out(
 
 def test_scan_zip_skips_symlinks(tmp_path: Path):
     """_zip_app_source skips symlinked files, directories, and broken symlinks."""
-    from reflex_cli.v2.scan import _zip_app_source
-
     secret = tmp_path / "outside.txt"
     secret.write_text("secret")
     outside_dir = tmp_path / "outside_dir"
@@ -336,8 +338,6 @@ def test_scan_zip_skips_symlinks_when_is_symlink_is_true(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """_zip_app_source skips entries reported as symlinks."""
-    from reflex_cli.v2.scan import _zip_app_source
-
     proj = tmp_path / "proj"
     proj.mkdir()
     (proj / "app.py").write_text("print('ok')\n")

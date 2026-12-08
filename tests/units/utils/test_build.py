@@ -124,7 +124,7 @@ def test_zip_skips_symlinks(tmp_path: Path):
         target=out_zip,
         root_directory=proj,
         exclude_venv_directories=False,
-        globs_to_include=[".hidden/*"],
+        globs_to_include=[".hidden/*", "link_dir/*"],
     )
 
     with zipfile.ZipFile(out_zip) as archive:
@@ -163,7 +163,7 @@ def test_zip_skips_symlinks_when_is_symlink_is_true(
         target=out_zip,
         root_directory=proj,
         exclude_venv_directories=False,
-        globs_to_include=[".hidden/*"],
+        globs_to_include=[".hidden/*", "link_dir/*"],
     )
 
     with zipfile.ZipFile(out_zip) as archive:
