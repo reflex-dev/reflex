@@ -88,6 +88,8 @@ Run against the published packages of the build that carries both fixes (the ski
 1. **Original repros.**
    - FINDING-020: `deploy_gaps_a2/NOTES.md` "ISSUES / A" (different keys, and rotation step 1).
    - FINDING-021: `orchestrator/NOTES.md`, both with the hand-written proxy and with real Caddy and nginx.
+   - FINDING-023 (blocking by Masen's decision): `sessions_a2/NOTES.md` "FIXED CLAIM FINDING-008" on free-threaded 3.14t
+     prod and on 3.14 with `PYTHON_THREAD_INHERIT_CONTEXT=1`.
    - Positive control: each must still fail on a2.
 2. **Session regression sweep**, because both fixes edit `session_middleware.py` and `state.js`:
    - The `sessions_a2` cookie matrix: localhost, 127.0.0.1 and LAN IP; dev and prod; Redis with 3 workers.

@@ -17,10 +17,14 @@ names the arm that put it there. The a1 plan is `../2026-12-04-v0.12.0a1/RELEASE
 |---|---|---|---|
 | FINDING-021: TLS proxy without `api_url`/`deploy_url` → session 403, uploads 403 | regression, high impact (the repository's own docker examples; self-hosting.md says it works) | [PR #8165](https://github.com/reflex-dev/reflex/pull/8165) "Keep sessions behind a TLS-terminating proxy without api_url". Its thread ran the real Caddy and nginx shapes: 200, state kept, console empty. | FINDING-028 (a forged `http://` Origin uses up the plain-HTTP warning on an HTTPS deployment) has the same cause, the trusted `X-Forwarded-Proto` being ignored. Check whether #8165 covers `session_middleware.py:218` too. sessions.md "Set `api_url` ... including when TLS terminates at a reverse proxy" should match whatever #8165 makes true. |
 | FINDING-020: replicas with different keys (and rotation step 1) loop ~100 session requests/s per tab | regression vs 0.11.0 replicas, high impact (lost clicks, silent) | [PR #8166](https://github.com/reflex-dev/reflex/pull/8166) "Stop the session reconnect loop between backends with different keys" | The rotation procedure in sessions.md ("Changing the key") and the guide's key bullet must describe a sequence that does not trip the loop (GUIDE_RECHECK G-14). |
+| FINDING-023: free-threaded CPython (and `PYTHON_THREAD_INHERIT_CONTEXT=1`) executor threads keep SYSTEM or another request's session | security; Masen chose to block on it (decision card, 2026-12-08 06:47 UTC) | fix thread requested through the coordinator: one PR off main, regression test first | Cover executor workers and plain threads started inside a request or lifespan task. sessions.md's free-threaded caveat must match the fix. Re-verify on 3.14t prod with `sessions_a2` "FIXED CLAIM FINDING-008". |
 
-Both PRs are open. Neither is in a published build, so neither is verified by this campaign yet.
+The PRs are open, and none is in a published build, so none is verified by this campaign yet.
 
 ## Decisions for Masen
+Decided 2026-12-08 06:47 UTC on the card "Should anything besides the two HIGH fixes block 0.12.0?": also block on
+FINDING-023, nothing else. So FINDING-022 and the a1 small items do not block (items 1 and 4 below).
+
 1. **FINDING-022** (plain-HTTP prod page from a non-loopback host: rxe AG Grid's same-origin GET carries no Origin, gets
    no session, grid empty). Regression vs 0.11.0 + rxe 0.9.15; reflex behaves as sessions.md documents.
    **Recommend:** not blocking reflex 0.12.0. Fix in rxe: have `utils.fetch` send a request that carries `Origin`, or let
@@ -34,6 +38,7 @@ Both PRs are open. Neither is in a published build, so neither is verified by th
      by a lifespan task keeps SYSTEM).
    - Fix in 0.12.1 by not trusting an inherited session context in a thread other than the one it was set in.
    - Make it a blocker only if you want the fail-closed guarantee to hold on 3.14t at launch.
+   - **Decided: blocks the final** (moved to the table above).
 3. **Guide item G-4**, pending since 2026-12-07: a bare `app.state_manager.modify_state` after an event is read-only
    on the memory and disk managers. **Recommend:** one line in the guide. (G-5, xy 0.0.10, is already in the guide PR as an
    "Upgrading xy" section; FINDING-037 is the same issue from the xy side.)
