@@ -123,8 +123,11 @@ cookies signed with the leaked key stop working.
 
 ## Origins, cookies, and embedding
 
-- Set `api_url` to the public backend URL, including when TLS terminates at a
-  reverse proxy.
+- A single-port deployment behind a TLS-terminating proxy that keeps the
+  `Host` header needs no `api_url`: the backend trusts an `https` page on the
+  host that a request names, also when the proxy forwards the request over
+  plain HTTP. When the frontend is served from another origin, set `api_url`
+  to the public backend URL and `deploy_url` to the frontend's URL.
 - Apps on the same host must have different `app_name` values, because
   cookies are not scoped by port.
 - The frontend gets its session cookie only from an origin that the backend
