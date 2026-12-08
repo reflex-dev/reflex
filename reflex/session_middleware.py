@@ -433,8 +433,12 @@ def _trusted_origin(
     The frontend replaces a loopback API host with the host of its own page, so
     a page on the host that this request was sent to is trusted as the event
     websocket trusts it: by the ``Host`` header, or an ``X-Forwarded-Host``
-    from a trusted proxy. A plain HTTP page never matches a request that
-    arrived over https. Development serves that page on another port.
+    from a trusted proxy. A page cannot set headers on a websocket handshake,
+    but it can set ``X-Forwarded-Host`` on a fetch, which a proxy may pass
+    through, so that header counts only when the browser reports the page as
+    same-origin. A plain HTTP page never matches a request that arrived over
+    https, whatever a trusted proxy reports. Development serves that page on
+    another port.
 
     Args:
         request: The incoming session request.
@@ -450,17 +454,19 @@ def _trusted_origin(
         return False
     if origin in allowed_origins:
         return True
-    hosts, forwarded_proto = _request_hosts(
+    # Join repeated header lines as engine.io does for the websocket.
+    (host, forwarded_host), forwarded_proto = _request_hosts(
         headers.get("host"),
-        headers.get("x-forwarded-host"),
-        headers.get("x-forwarded-proto"),
+        ",".join(headers.getlist("x-forwarded-host")),
+        ",".join(headers.getlist("x-forwarded-proto")),
         trusted_proxy_hops,
     )
-    return _origin_matches_request(
-        origin,
-        hosts,
-        forwarded_proto or request.scope.get("scheme"),
-        any_port=environment.REFLEX_ENV_MODE.get() == constants.Env.DEV,
+    scheme = "https" if request.scope.get("scheme") == "https" else forwarded_proto
+    any_port = environment.REFLEX_ENV_MODE.get() == constants.Env.DEV
+    if _origin_matches_request(origin, (host,), scheme, any_port=any_port):
+        return True
+    return headers.get("sec-fetch-site") == "same-origin" and _origin_matches_request(
+        origin, (forwarded_host,), scheme, any_port=any_port
     )
 
 

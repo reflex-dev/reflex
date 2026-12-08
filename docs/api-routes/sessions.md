@@ -147,9 +147,11 @@ instead of one at a time.
   plain HTTP. A proxy that rewrites `Host` and sends the original host as
   `X-Forwarded-Host`, such as Azure Front Door or nginx with
   `proxy_set_header X-Forwarded-Host $host;`, works when `trusted_proxy_hops`
-  is set, as for the event WebSocket. When the frontend is served from another
-  origin, set `api_url` to the public backend URL and `deploy_url` to the
-  frontend's URL.
+  is set, as for the event WebSocket. Since a page can set that header on a
+  fetch, the session endpoint reads it only from requests that the browser
+  marks `Sec-Fetch-Site: same-origin`. When the frontend is served from
+  another origin, set `api_url` to the public backend URL and `deploy_url` to
+  the frontend's URL.
 - Apps on the same host must have different `app_name` values, because
   cookies are not scoped by port.
 - The frontend gets its session cookie only from an origin that the backend
