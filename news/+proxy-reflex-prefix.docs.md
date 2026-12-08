@@ -1,0 +1,1 @@
+The self-hosting docs, the browser sessions guide and the Docker examples' `Caddyfile`s now forward every path under `/_reflex/` to the backend, not only `/_reflex/session`, so a reverse proxy set up this way needs no change when later releases add backend routes under that prefix.

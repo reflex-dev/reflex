@@ -58,9 +58,11 @@ Before you deploy the upgrade:
 - Set `REFLEX_SECRET_KEY` on every backend (see [Signing keys](#signing-keys)).
   Without it, every restart resets the state of all tabs, and replicas reject
   each other's sessions.
-- Route `/_reflex/session` to the backend in your reverse proxy, as you route
-  `/_event` and `/_upload`. Without it, the browser never stores the session
-  cookie, so each reload starts with fresh state.
+- Route every path under `/_reflex/` to the backend in your reverse proxy, as
+  you route `/_event` and `/_upload`. That covers `/_reflex/session` and the
+  backend routes that later releases add under the same prefix. Without it,
+  the browser never stores the session cookie, so each reload starts with
+  fresh state.
 
 After the upgrade:
 
@@ -223,8 +225,8 @@ await sio.connect(
 When the cookie exchange fails, the browser console logs the reason, such as
 `Session request failed: 405`, followed by `The browser has no session cookie
 until the exchange succeeds`.
-Check that your proxy forwards `/_reflex/session` and that the frontend origin
-is trusted (see
+Check that your proxy forwards every path under `/_reflex/`, including
+`/_reflex/session`, and that the frontend origin is trusted (see
 [Origins, cookies, and embedding](#origins,-cookies,-and-embedding)).
 
 **All tabs lose their state after a restart or deploy.** `REFLEX_SECRET_KEY`
