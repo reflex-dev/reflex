@@ -62,7 +62,12 @@ from reflex_base.event.processor.browser_calls import (
     RequestId,
 )
 from reflex_base.registry import RegistrationContext
-from reflex_base.session import SessionToken, SessionTokenManager, authorize
+from reflex_base.session import (
+    SHARED_TOKEN_PREFIX,
+    SessionToken,
+    SessionTokenManager,
+    authorize,
+)
 from reflex_base.state.token import BaseStateToken
 from reflex_base.telemetry_context import CompileTrigger, TelemetryContext
 from reflex_base.utils import memo_paths
@@ -110,8 +115,12 @@ from reflex.route import (
     verify_route_validity,
 )
 from reflex.session_middleware import (
+    _DEFAULT_PORTS,
     SessionMiddleware,
     _clip,
+    _origin_matches_request,
+    _request_hosts,
+    _trusted_forwarded_value,
     session_authorization_error,
     session_endpoint,
     trusted_session_origins,
@@ -506,9 +515,6 @@ class _DrainOversizedBodyMiddleware:
             await socket.close(wait=False)
 
 
-_DEFAULT_PORTS = {"http": 80, "https": 443}
-
-
 def _cors_origins_explicit(config: Config) -> bool:
     """Whether ``cors_allowed_origins`` was set in rxconfig.py or the environment.
 
@@ -603,54 +609,6 @@ def _get_typed_annotation(annotation: Any, globalns: dict[str, Any]) -> Any:
     return annotation
 
 
-def _host_authority(host: str, default_port: int) -> tuple[str | None, int] | None:
-    """Split a ``Host`` header value into a lowercase hostname and a port.
-
-    Args:
-        host: The header value; only its first comma-separated entry is used.
-        default_port: The port to assume when the value names none.
-
-    Returns:
-        The (hostname, port) pair, or None when the value is malformed.
-    """
-    try:
-        parts = urllib.parse.urlsplit(f"//{host.partition(',')[0].strip()}")
-        port = parts.port
-    except ValueError:
-        return None
-    return parts.hostname, port or default_port
-
-
-def _trusted_forwarded_value(
-    value: str, trusted_proxy_hops: int, *, appended: bool = True
-) -> str | None:
-    """Pick the entry a trusted proxy chain wrote into a comma-separated header.
-
-    A proxy that appends what it received makes the entry ``trusted_proxy_hops``
-    from the right the outermost trusted proxy's, and any entry left of it the
-    client's. Proxies set ``X-Forwarded-Host`` and ``X-Forwarded-Proto`` rather
-    than append to them, so for those a chain shorter than
-    ``trusted_proxy_hops`` holds only entries trusted proxies wrote, and its
-    leftmost entry is the outermost one.
-
-    Args:
-        value: The header value, e.g. of ``X-Forwarded-For``.
-        trusted_proxy_hops: The number of trusted reverse proxies; 0 trusts none.
-        appended: Whether every trusted proxy appends an entry, as for
-            ``X-Forwarded-For``.
-
-    Returns:
-        The trusted entry, or None when no proxy is trusted, the header is
-        empty, or an appended chain is shorter than ``trusted_proxy_hops``.
-    """
-    if not trusted_proxy_hops:
-        return None
-    entries = [entry.strip() for entry in value.split(",") if entry.strip()]
-    if len(entries) >= trusted_proxy_hops:
-        return entries[-trusted_proxy_hops]
-    return None if appended or not entries else entries[0]
-
-
 def _is_port(text: str) -> bool:
     """Return whether text is a port number.
 
@@ -693,45 +651,6 @@ def _forwarded_client_ip(entry: str) -> str | None:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
     return str(ip)
-
-
-def _origin_matches_request(
-    origin: str, hosts: Iterable[str | None], forwarded_proto: str | None
-) -> bool:
-    """Whether a browser ``Origin`` names the host the request was sent to.
-
-    An https origin matches a request that arrived over plain http, since a
-    TLS-terminating proxy need not send ``X-Forwarded-Proto``, but an http
-    origin never matches a request that a trusted proxy reports as https.
-
-    Args:
-        origin: The request's ``Origin`` header.
-        hosts: The request's ``Host`` header and any trusted forwarded host.
-        forwarded_proto: The trusted ``X-Forwarded-Proto`` entry, if any.
-
-    Returns:
-        Whether the origin is the request's own origin.
-    """
-    try:
-        parts = urllib.parse.urlsplit(origin)
-        port = parts.port
-    except ValueError:
-        return False
-    default_port = _DEFAULT_PORTS.get(parts.scheme)
-    # A browser serializes an origin as scheme://host[:port], nothing more.
-    if (
-        default_port is None
-        or not parts.hostname
-        or "@" in parts.netloc
-        or origin != f"{parts.scheme}://{parts.netloc}"
-    ):
-        return False
-    if parts.scheme == "http" and (forwarded_proto or "").lower() in ("https", "wss"):
-        return False
-    authority = (parts.hostname, port or default_port)
-    return any(
-        _host_authority(host, default_port) == authority for host in hosts if host
-    )
 
 
 class _SocketOriginCheck:
@@ -786,12 +705,8 @@ class _SocketOriginCheck:
         hops = self._trusted_proxy_hops
         host = environ.get("HTTP_HOST")
         forwarded_host = environ.get("HTTP_X_FORWARDED_HOST")
-        hosts = (
-            host,
-            _trusted_forwarded_value(forwarded_host or "", hops, appended=False),
-        )
-        forwarded_proto = _trusted_forwarded_value(
-            environ.get("HTTP_X_FORWARDED_PROTO", ""), hops, appended=False
+        hosts, forwarded_proto = _request_hosts(
+            host, forwarded_host, environ.get("HTTP_X_FORWARDED_PROTO"), hops
         )
         if _origin_matches_request(origin, hosts, forwarded_proto):
             return True
@@ -1488,6 +1403,7 @@ class App(MiddlewareMixin, LifespanMixin):
             request,
             manager=self._session_token_manager,
             allowed_origins=trusted_session_origins(config),
+            trusted_proxy_hops=config.trusted_proxy_hops,
         )
 
     @staticmethod
@@ -1505,7 +1421,7 @@ class App(MiddlewareMixin, LifespanMixin):
         return plugins
 
     def _add_optional_endpoints(self):
-        """Add optional api endpoints (codespaces auth, all routes)."""
+        """Add optional api endpoints (codespaces auth)."""
         if not self._api:
             return
         config = get_config()
@@ -1515,8 +1431,6 @@ class App(MiddlewareMixin, LifespanMixin):
                 codespaces.auth_codespace,
                 methods=["GET"],
             )
-        if environment.REFLEX_ADD_ALL_ROUTES_ENDPOINT.get():
-            self.add_all_routes_endpoint()
 
     @staticmethod
     def _cors_options() -> dict[str, Any] | None:
@@ -2426,21 +2340,6 @@ class App(MiddlewareMixin, LifespanMixin):
             tmp_marker.unlink(missing_ok=True)
             raise
 
-    def add_all_routes_endpoint(self):
-        """Add an endpoint to the app that returns all the routes."""
-        if not self._api:
-            return
-
-        def all_routes(_request: Request) -> Response:
-            return JSONResponse(list(self._unevaluated_pages.keys()))
-
-        config = get_config()
-        self._api.add_route(
-            config.prepend_backend_path(str(constants.Endpoint.ALL_ROUTES)),
-            all_routes,
-            methods=["GET"],
-        )
-
     @overload
     @deprecated("pass token as rx.BaseStateToken instead of str")
     def modify_state(
@@ -2903,7 +2802,8 @@ class EventNamespace(AsyncNamespace):
             )
         issued_session = None
         if environment.REFLEX_SESSION_TOKEN_MODE.get() == "off":
-            if not token:
+            # A token in the namespace of shared states would open one.
+            if not token or token.startswith(SHARED_TOKEN_PREFIX):
                 token = str(uuid.uuid4())
                 await self.emit("new_token", token, to=sid)
         else:

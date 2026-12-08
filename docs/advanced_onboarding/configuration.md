@@ -175,7 +175,7 @@ REFLEX_CORS_ALLOWED_ORIGINS="https://example.com,https://www.example.com" uv run
 By default the frontend is served from the root of its domain and backend routes are mounted at the root of the backend server. Two settings change that, e.g. when the app shares a domain with other services behind a reverse proxy:
 
 - `frontend_path` serves the frontend under a sub-path: `frontend_path="/app"` serves the frontend at `http://localhost:3000/app`.
-- `backend_path` mounts all backend routes under a prefix: `backend_path="/api"` mounts the event WebSocket, `/ping`, `/_upload`, `/_health`, `/_all_routes` and the `/_reflex/` routes under `/api`. The prefix is automatically included in the backend URLs baked into the frontend. Routes are registered at startup, so changing it requires a full `reflex run` restart.
+- `backend_path` mounts all backend routes under a prefix: `backend_path="/api"` mounts the event WebSocket, `/ping`, `/_upload`, `/_health` and the `/_reflex/` routes under `/api`. The prefix is automatically included in the backend URLs baked into the frontend. Routes are registered at startup, so changing it requires a full `reflex run` restart.
 
 Both values are normalized to start with a `/`.
 
