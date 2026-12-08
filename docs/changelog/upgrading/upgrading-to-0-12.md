@@ -5,24 +5,25 @@ meta_description: "Changes to review when upgrading an app from Reflex 0.11 to 0
 
 # Upgrading to Reflex 0.12
 
-This page covers the 0.12 changes most likely to break an existing app, or to be missed in the [changelog](/docs/changelog/), with the fix for each. Three of them need attention before the first deploy rather than after: the session settings under [Browser sessions](#browser-sessions), [environment variables set by the app module](#environment-variables-set-by-the-app-module), and the `async with self` blocks under [State locks in background tasks](#state-locks-in-background-tasks).
+This page covers the 0.12 changes most likely to break an existing app, or to be missed in the [changelog](/docs/changelog/), with the fix for each. Three of them need attention before the first deploy rather than after: the settings and code changes under [Browser sessions](#browser-sessions), [environment variables set by the app module](#environment-variables-set-by-the-app-module), and the removed state proxies under [State locks in background tasks](#state-locks-in-background-tasks).
 
 ## Browser sessions
 
-Every tab now has a signed, HttpOnly session cookie, and the backend lets a client read or change a tab's state only through the session that owns its client token ([#7361](https://github.com/reflex-dev/reflex/pull/7361), [#7362](https://github.com/reflex-dev/reflex/pull/7362), [#7363](https://github.com/reflex-dev/reflex/pull/7363), [#7364](https://github.com/reflex-dev/reflex/pull/7364)). On 0.11 anyone who knew a client token could do both. A tab that presents a token its session does not own gets a new token and fresh state, and an upload for such a token returns HTTP 403.
+Every tab now has a signed, HttpOnly session cookie, and the backend lets a client read or change a tab's state only through the session that owns its client token ([#7361](https://github.com/reflex-dev/reflex/pull/7361), [#7362](https://github.com/reflex-dev/reflex/pull/7362), [#7363](https://github.com/reflex-dev/reflex/pull/7363), [#7364](https://github.com/reflex-dev/reflex/pull/7364)). On 0.11 anyone who knew a client token could do both. A tab that presents a client token its session does not own gets a new client token and fresh state, and an upload for such a client token returns HTTP 403.
 
 Before you deploy:
 
 - Set `REFLEX_SECRET_KEY` on every backend worker and replica, to a random value of at least 32 bytes. Without it, each `reflex run` signs cookies with a temporary key, so every restart resets the state of all tabs, and replicas reject each other's sessions. Generate one with `python -c "import secrets; print(secrets.token_hex(32))"`. A key shorter than 32 bytes fails at startup.
 - Route `/_reflex/session` to the backend in your reverse proxy, as you route `/_event` and `/_upload`. Without it, the browser never stores the cookie, and each reload starts with fresh state.
 - Serve a production app over HTTPS. Its session cookie is marked `Secure`, so a production app reached over plain HTTP on another host, such as an intranet tool, a docker-compose stack on a LAN or a test VM, starts with fresh state on every reload, and every `rx.upload` returns 403. Neither the server log nor the browser console says that the cookie was refused. In development, `reflex run` sends a plain `SameSite=Lax` cookie when `api_url` is an HTTP address of another host, so an app opened from another machine by its LAN address works once `api_url` is set to that address.
-- Give each app on a host its own `app_name`. Cookies ignore ports, so two copies of one app on one host, such as staging and production or two development checkouts, share a session cookie and reset each other's state on every reload. Two different apps are not affected.
+- Serve each copy of an app on its own hostname. The session cookie is named after `app_name`, and cookies ignore ports, so two copies of one app on one host, such as staging and production, or two development checkouts, share a session cookie and reset each other's state on every reload. Give each copy a hostname of its own, such as `staging.example.com`, or `localhost` and `127.0.0.1` in development. Two different apps are not affected.
 - Raise `session_token_max_age` in `rx.Config` for tabs that stay open for more than a week, such as kiosks and wall dashboards. A session ends at that age, seven days after it was first issued by default, however often the tab renews its cookie, and the open tab then loses its state without a notice.
 
-After you deploy:
+Change your code:
 
-- Tabs that were open during the upgrade get a new client token and lose their state. Reload them: until then they have no session cookie, and anything done in them is lost at the next reload.
-- Server code that changes the state of another client, such as a broadcast or a webhook that calls `app.modify_state`, or that enqueues an event for it, raises `SessionAuthorizationError`. Pass `session_token=SessionToken.SYSTEM` from code you trust; never for a token a request supplies:
+- Server code that changes the state of another client, such as a broadcast or a webhook that calls `app.modify_state`, or that enqueues an event for it, raises `SessionAuthorizationError`. Pass `session_token=SessionToken.SYSTEM` from code you trust, as in the example below, and never for a client token a request supplies. Lifespan tasks already run with `SessionToken.SYSTEM`, so they need no change.
+- A client that is not a browser creates a session with a JSON `POST` to `/_reflex/session` and sends the cookie it receives on later requests. A custom Socket.IO client sends the client token as `auth={"token": client_token}` together with that cookie ([#8089](https://github.com/reflex-dev/reflex/pull/8089)). The backend no longer reads `?token=` from the socket URL, where proxies and access logs recorded it: a client that only sends it there gets a new client token and fresh state on every connect.
+- The browser keeps the client token in `sessionStorage` under `reflex:<websocket URL>:token`, such as `reflex:ws://localhost:8000/_event:token`, instead of `token`. A tab opened after the upgrade has no `sessionStorage.token`, and a tab that was open during it keeps the old key with a stale value. Code that runs inside the app, such as an `rx.call_script` script or a custom component, calls `getToken()` from `utils/state.js`, which reads the new key and falls back to the old one. An end-to-end test cannot reach that module, so it reads the new key: `sessionStorage.getItem(Object.keys(sessionStorage).find((key) => key.endsWith(":token")))`.
 
 ```python
 import reflex as rx
@@ -36,12 +37,11 @@ async with app.modify_state(
     state.message = "Server maintenance starts soon"
 ```
 
-Lifespan tasks already run with `SessionToken.SYSTEM`, so they need no change.
+After you deploy:
 
-- A client that is not a browser creates a session with a JSON `POST` to `/_reflex/session` and sends the cookie it receives on later requests. A custom Socket.IO client sends the client token as `auth={"token": client_token}` together with that cookie ([#8089](https://github.com/reflex-dev/reflex/pull/8089)). The backend no longer reads `?token=` from the socket URL, where proxies and access logs recorded it: a client that only sends it there gets a new token and fresh state on every connect.
-- The browser keeps the client token in `sessionStorage` under `reflex:<websocket URL>:token`, such as `reflex:ws://localhost:8000/_event:token`, instead of `token`. A tab opened after the upgrade has no `sessionStorage.token`, and a tab that was open during it keeps the old key with a stale value, so custom JavaScript and end-to-end tests that read it get `null` or a token the backend no longer knows. Call `getToken()` from `utils/state.js` instead, which `rx.call_script` code can call too; it reads the new key and falls back to the old one.
+- Tabs that were open during the upgrade get a new client token and lose their state. Reload them: until then they have no session cookie, and anything done in them is lost at the next reload.
 
-`REFLEX_SESSION_TOKEN_MODE=warn` keeps a deployment running while you fix the code that fails under `enforce`, and logs each call site; `off` disables the checks. Both turn the protection off, so return to the default `enforce` as soon as you can. The [browser sessions guide](/docs/api-routes/sessions/) covers key rotation, session lifetimes and troubleshooting.
+Keep the default, `enforce`: test the upgrade under it and fix your code before you deploy. `REFLEX_SESSION_TOKEN_MODE=warn` is an escape hatch for a deployment that breaks on code you cannot fix at once. It logs each call site that needs a fix, but it turns the protection off, so remove it as soon as that code is fixed. The [browser sessions guide](/docs/api-routes/sessions/) covers key rotation, session lifetimes and troubleshooting.
 
 ## Environment variables set by the app module
 
@@ -58,16 +58,28 @@ config = rx.Config(
 )
 ```
 
-See [Loading a .env File](/docs/advanced-onboarding/configuration/#loading-a-.env-file).
+Values from the file override variables already set in the environment, which `load_dotenv()` did not do by default, so keep a development `.env` out of a production image. See [Loading a .env File](/docs/advanced-onboarding/configuration/#loading-a-.env-file).
 
 ## State locks in background tasks
 
-A background task now receives the state itself, and a state is writable only while the running event holds its lock ([#7313](https://github.com/reflex-dev/reflex/pull/7313)). On 0.11 the task received a `StateProxy`, which raised `ImmutableStateError` on a write outside `async with self`. The error is the same, and the fix is the same: enter the state before writing to it. What changed is where the check lives, so code that relied on the proxy itself breaks:
+A background task now receives the state itself, and a state is writable only while the running event holds its lock ([#7313](https://github.com/reflex-dev/reflex/pull/7313)). On 0.11 the task received a `StateProxy`. Assigning a var outside `async with self` raises `ImmutableStateError` as it did then; what breaks is code that relied on the proxy, and in-place changes the proxy let through:
 
-- `StateProxy`, `ReadOnlyStateProxy` and `ImmutableMutableProxy` are removed from `reflex.istate.proxy`. Code that imported them, or that checked `isinstance(self, StateProxy)` to tell a background task from a handler, fails to import or is always false.
+- `StateProxy`, `ReadOnlyStateProxy` and `ImmutableMutableProxy` are removed from `reflex.istate.proxy`; its other names still import. Code that imported them fails to import, and `isinstance(self, StateProxy)`, used to tell a background task from a handler, is always false.
+- Changing a var in place outside `async with self` raises `ImmutableStateError` and leaves the var unchanged ([#7713](https://github.com/reflex-dev/reflex/pull/7713)). On 0.11, `items = self.items` followed by `items += ["b"]` changed the backend value silently without sending it, and `self.items += ["b"]` raised only after changing it:
+
+```python
+class State(rx.State):
+    items: list[str] = []
+
+    @rx.event(background=True)
+    async def work(self):
+        items = self.items
+        items += ["b"]  # 0.11: silent change. 0.12: ImmutableStateError.
+        async with self:
+            self.items += ["b"]  # Correct on both.
+```
+
 - `rx.get_state` returns the state, read-only until it is entered with `async with`.
-- Reading `self.other_var` outside `async with self` still works, as it did on the proxy.
-- Changing a var in place outside `async with self` raises `ImmutableStateError` and leaves the var unchanged ([#7713](https://github.com/reflex-dev/reflex/pull/7713)). On 0.11, `items = self.items` followed by `items += ["b"]` changed the backend value silently without sending it, and `self.items += ["b"]` raised only after changing it.
 - A background handler that overrides one from a mixin or a parent state can call it with `await super().handler()` again, where 0.11 raised `ImmutableStateError`.
 
 An `ImmutableStateError` raised outside the lock names the state class and reads:
@@ -76,30 +88,7 @@ An `ImmutableStateError` raised outside the lock names the state class and reads
 State is read-only outside of the event that holds its lock. Use `async with self` to modify state.
 ```
 
-```python
-class State(rx.State):
-    progress: int = 0
-
-    @rx.event(background=True)
-    async def work(self):
-        for step in range(10):
-            await asyncio.sleep(1)
-            self.progress = step  # Raises ImmutableStateError, on 0.11 too.
-```
-
-```python
-class State(rx.State):
-    progress: int = 0
-
-    @rx.event(background=True)
-    async def work(self):
-        for step in range(10):
-            await asyncio.sleep(1)
-            async with self:
-                self.progress = step
-```
-
-`reflex.istate.proxy`, `reflex.istate.delta` and `reflex.istate.manager.token` now re-export `reflex_base.state`, where the core of `rx.State` lives; the old import paths still work for everything but the removed proxies. See [Background Events](/docs/events/background-events/).
+See [Background Events](/docs/events/background-events/).
 
 ## HTTPX2 replaces httpx
 
@@ -107,7 +96,7 @@ Reflex makes its own HTTP requests with [HTTPX2](https://pydantic.dev/docs/httpx
 
 A fresh install also lacks `certifi` and `httpcore`, which came with `httpx`: an app that imports `certifi`, for example for `ssl.create_default_context(cafile=certifi.where())`, fails the same way unless it declares `certifi`.
 
-Either declare `httpx` yourself (`uv add httpx`), or migrate to HTTPX2 and change the imports:
+Either declare `httpx` yourself (`uv add httpx`), or migrate to HTTPX2: declare it (`uv add "httpx2>=2.15.1,<3.0"`) and change the imports:
 
 ```python
 import httpx2 as httpx
@@ -124,7 +113,7 @@ rx.input(id="email")  # 0.11: form_data["email"], with a deprecation warning.
 rx.input(id="email", name="email")  # 0.12.
 ```
 
-Compiling a form whose handler takes the form data still logs a warning for each value-bearing control that has a static `id` but no `name`, naming the control. A checkbox or switch submits `"on"` or nothing under its `name`, rather than `True` or `False`.
+Compiling a form whose handler takes the form data still logs a warning for each value-bearing control that has a static `id` but no `name`, naming the control. A checkbox or switch submits `"on"` or nothing under its `name`, rather than `True` or `False`, so a handler that tested `form_data["agree"] is True` now always takes the other branch. Annotate the handler with a `TypedDict` that declares the field as `bool` to get a `bool`.
 
 A handler annotated `dict`, or not annotated, now receives a field whose name ends in `[]`, such as the `range[]` a two-thumb `rx.slider(name="range")` submits, as the list of its values (`["20", "80"]`) instead of its last value. Read `form_data["range[]"][-1]` for the last value, or annotate the handler with `rx.form.FormData`, where indexing gives the last value and `getlist("range[]")` every value. See [Form](/docs/library/forms/form/).
 
@@ -179,12 +168,12 @@ A backend var used as a component child, a typed prop such as `rx.link(href=Stat
 
 ## Var operations follow Python
 
-Several Var operations now give in the browser what the same Python expression gives, which can change what a page shows:
+Several var operations now give in the browser what the same Python expression gives, which can change what a page shows:
 
 - `%` takes the sign of the divisor: `-7 % 3` is `2`, where it was `-1` ([#7638](https://github.com/reflex-dev/reflex/pull/7638)).
-- `<`, `<=`, `>` and `>=` on list Vars compare item by item, where they compared comma-joined strings: `[1, 10, 0] >= [1, 9, 0]` is now true ([#7656](https://github.com/reflex-dev/reflex/pull/7656)).
+- `<`, `<=`, `>` and `>=` on list vars compare item by item, where they compared comma-joined strings: `[1, 10, 0] >= [1, 9, 0]` is now true ([#7656](https://github.com/reflex-dev/reflex/pull/7656)).
 - `title()` starts a word after any character without case, such as a hyphen or an apostrophe, so `"jean-luc"` renders as `Jean-Luc` ([#8041](https://github.com/reflex-dev/reflex/pull/8041)), and `capitalize()` follows `str.capitalize()` ([#8071](https://github.com/reflex-dev/reflex/pull/8071)).
-- String methods such as `lower`, `strip`, `split` and `contains` on an optional string Var that holds `None` act on `""`, where they crashed the page ([#7902](https://github.com/reflex-dev/reflex/pull/7902)). `+` and f-strings still render `None` as `null`.
+- String methods such as `lower`, `strip`, `split` and `contains` on an optional string var that holds `None` act on `""`, where they crashed the page ([#7902](https://github.com/reflex-dev/reflex/pull/7902)). `+` and f-strings still render `None` as `null`.
 - `data-*` and `aria-*` attributes keep an underscore in their name: `custom_attrs={"data-url_code": "en"}` renders `data-url_code`, where it rendered `data-urlCode`. Update CSS selectors and scripts that use the camel-cased name ([#8056](https://github.com/reflex-dev/reflex/pull/8056)).
 
 ## Event results in the browser
@@ -205,7 +194,7 @@ Upgrade reflex-enterprise to 0.9.14 together with Reflex 0.12. Its requirement o
 pip install -U "reflex==0.12.0" "reflex-enterprise==0.9.14"
 ```
 
-0.9.14 keeps the [Event Handler API](/docs/enterprise/event-handler-api/) and MCP, including MCP OAuth, working under enforced browser sessions: each API token and MCP grant is bound to a signed Reflex session, so every backend needs the same `REFLEX_SECRET_KEY`, and tokens and grants issued before the upgrade stop working once. Clients request a new token or re-run the authorization flow. The [Signing key](/docs/enterprise/mcp/deployment/#signing-key) section covers an unset key, key rotation, and the Redis keys to delete before rolling back to an earlier enterprise release. 0.9.14 also follows Reflex to `httpx2` for its OIDC HTTP client, and with the Redis state manager delivers values guarded by `auth=True` that a background event sets to the signed-in user.
+0.9.14 keeps the [Event Handler API](/docs/enterprise/event-handler-api/) and MCP, including MCP OAuth, working under enforced browser sessions: each API token and MCP grant is bound to a signed Reflex session, so every backend needs the same `REFLEX_SECRET_KEY`, and API tokens and grants issued before the upgrade stop working once. Clients request a new API token or re-run the authorization flow. The [Signing key](/docs/enterprise/mcp/deployment/#signing-key) section covers an unset key, key rotation, and the Redis keys to delete before rolling back to an earlier enterprise release.
 
 ## Deprecations
 
