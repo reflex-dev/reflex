@@ -255,12 +255,17 @@ def test_a_button_of_a_form_submits_it_unless_a_trigger_renders_it(
 ):
     """A button in a form is a submit button, through a condition or a list; one a trigger renders is not.
 
+    A layout element of rx.ui or of Radix Themes with ``as_child`` renders its
+    child with its class names and no type, so the button still submits.
+
     Args:
         ui_plugin: The plugin, as an app configures it.
     """
     plain = rx.ui.button("Save")
     typed = rx.ui.button("Clear", type="button")
     in_radix = rx.ui.button("Pick")
+    in_layout, in_themes_layout = rx.ui.button("Send"), rx.ui.button("Keep")
+    in_drawer = rx.ui.button("Slide")
     shown, hidden = rx.ui.button("Close"), rx.ui.button("Open")
     listed: list[Component] = []
     outside = rx.ui.button("Elsewhere")
@@ -273,7 +278,10 @@ def test_a_button_of_a_form_submits_it_unless_a_trigger_renders_it(
     page = rx.fragment(
         rx.ui.form(
             rx.ui.flex(plain, typed),
+            rx.ui.flex(in_layout, as_child=True),
+            rx.flex(in_themes_layout, as_child=True),
             rx.popover.root(rx.popover.trigger(in_radix)),
+            rx.drawer.root(rx.drawer.trigger(in_drawer)),
             rx.ui.dialog.root(
                 rx.ui.dialog.trigger(rx.cond(FormState.open, shown, hidden))
             ),
@@ -283,17 +291,18 @@ def test_a_button_of_a_form_submits_it_unless_a_trigger_renders_it(
         outside,
     )
     _compile(page, ui_plugin)
-    assert [_type(button) for button in (plain, typed, *listed)] == [
+    assert [
+        _type(button) for button in (plain, typed, in_layout, in_themes_layout, *listed)
+    ] == [
         'type:"submit"',
         'type:"button"',
         'type:"submit"',
+        'type:"submit"',
+        'type:"submit"',
     ]
-    assert [_type(button) for button in (in_radix, shown, hidden, outside)] == [
-        None,
-        None,
-        None,
-        None,
-    ]
+    assert [
+        _type(button) for button in (in_radix, in_drawer, shown, hidden, outside)
+    ] == [None, None, None, None, None]
 
 
 @pytest.mark.usefixtures("preserve_memo_registries")
