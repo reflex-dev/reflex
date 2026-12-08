@@ -509,7 +509,7 @@ async def test_taking_a_lock_records_no_fetched_state(
         ("room_1", "reflex-shared/room%5F1"),
         ("room%5F1", "reflex-shared/room%255F1"),
         ("a/b c?d=e#f", "reflex-shared/a%2Fb%20c%3Fd%3De%23f"),
-        ("café-ü.~", "reflex-shared/caf%C3%A9-%C3%BC.~"),
+        ("ü-é.~", "reflex-shared/%C3%BC-%C3%A9.~"),
         ("\ud800", "reflex-shared/%ED%A0%80"),
         ("r" * 256, "reflex-shared/" + "r" * 256),
         (
