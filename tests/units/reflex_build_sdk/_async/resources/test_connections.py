@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
 from urllib.parse import parse_qsl
 
 import pytest
@@ -12,6 +13,7 @@ from reflex_build_sdk import (
     InternalServerError,
     MissingTokenError,
 )
+from reflex_build_sdk._async.resources import connections as connections_module
 from reflex_build_sdk.types import (
     ConnectionProvider,
     ConnectionStatus,
@@ -348,6 +350,77 @@ async def test_a_traded_token_is_reused_until_it_nears_expiry(
 
     sent = [r.headers.get("X-End-User-Token") for r in mock_api.requests]
     assert sent == [None, "traded-1", "traded-1", "traded-1"]
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Drive the clock the traded-token cache reads.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+
+    Returns:
+        A one-item list holding the current time; set it to move the clock.
+    """
+    now = [1000.0]
+    monkeypatch.setattr(
+        connections_module, "time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+    return now
+
+
+async def test_a_traded_token_is_traded_again_30s_before_it_expires(
+    client: AsyncReflexBuild, mock_api: MockAPI, clock: list[float]
+):
+    mock_api.add("POST", TOKEN_PATH, _traded("traded-1"), _traded("traded-2"))
+    mock_api.add(
+        "GET",
+        f"{PROVIDER_PATH}/status",
+        reply(200, json={"provider": "openai", "connected": True}),
+    )
+
+    for at in (1000.0, 1269.0, 1270.0):
+        clock[0] = at
+        await client.apps.connections.status(APP_ID, "openai", end_user_token=SIGN_IN)
+
+    sent = [r.headers.get("X-End-User-Token") for r in mock_api.requests]
+    assert sent == [None, "traded-1", "traded-1", None, "traded-2"]
+
+
+async def test_a_full_cache_drops_expired_tokens_then_the_oldest(
+    client: AsyncReflexBuild,
+    mock_api: MockAPI,
+    clock: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(connections_module, "_MAX_TRADED", 3)
+    mock_api.add(
+        "POST",
+        TOKEN_PATH,
+        _traded("a", 300),
+        _traded("b", 40),
+        _traded("c", 300),
+        _traded("d", 300),
+        _traded("e", 300),
+    )
+    mock_api.add(
+        "GET",
+        f"{PROVIDER_PATH}/status",
+        reply(200, json={"provider": "openai", "connected": True}),
+    )
+
+    async def sign_in(name: str) -> None:
+        await client.apps.connections.status(APP_ID, "openai", end_user_token=name)
+
+    for name in ("a", "b", "c"):
+        await sign_in(name)
+    held = client.apps.connections._traded
+    clock[0] = 1020.0
+    await sign_in("d")
+    # b expired at 1010, so it goes and a, the oldest, stays.
+    assert [token for _, token in held] == ["a", "c", "d"]
+    await sign_in("e")
+    assert [token for _, token in held] == ["c", "d", "e"]
 
 
 async def test_a_token_too_short_lived_to_reuse_is_traded_again(
