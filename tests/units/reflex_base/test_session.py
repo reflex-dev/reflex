@@ -17,6 +17,8 @@ from reflex_base.session import (
     SessionTokenManager,
     _load_secrets,
     ensure_secret_key,
+    is_client_token,
+    may_be_client_token,
 )
 from reflex_base.utils.exceptions import EnvironmentVarValueError
 
@@ -219,6 +221,34 @@ def test_client_token_binding_and_format(manager):
     assert not other_session.authorizes(token)
     assert not session.authorizes(nonce + "." + "0" * 32)
     assert SessionToken.SYSTEM.authorizes("trusted-internal-token")
+
+
+@pytest.mark.parametrize(
+    ("token", "signed", "may_be_client"),
+    [
+        ("a" * 32 + "." + "b" * 32, True, True),
+        ("A" * 32 + "." + "b" * 32, False, True),
+        ("0f8fad5b-d9cb-469f-a165-70867728950e", False, True),
+        ("0F8FAD5B-D9CB-469F-A165-70867728950E", False, True),
+        ("00000000-0000-0000-0000-000000000000", False, True),
+        ("0f8fad5bd9cb469fa16570867728950e", False, False),
+        ("room-0f8fad5b-d9cb-469f-a165-70867728950e", False, False),
+        ("0f8fad5b-d9cb-469f-a165-70867728950e\n", False, False),
+        ("a" * 32 + "." + "b" * 31, False, False),
+        ("shared-global-counter", False, False),
+        ("", False, False),
+    ],
+)
+def test_client_token_formats(token, signed, may_be_client):
+    """Tell signed client tokens and legacy UUID tokens from shared tokens.
+
+    Args:
+        token: The value to check.
+        signed: Whether it has the format of a signed client token.
+        may_be_client: Whether it may be the token of a client's own state.
+    """
+    assert is_client_token(token) is signed
+    assert may_be_client_token(token) is may_be_client
 
 
 @pytest.mark.parametrize(

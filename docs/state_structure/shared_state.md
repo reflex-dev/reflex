@@ -16,6 +16,8 @@ An `rx.SharedState` subclass behaves similarly to a normal `rx.State` subclass a
 # What should be used as a token?
 
 A token can be any string that uniquely identifies a group of clients that should share the same state. Common choices include room IDs, document IDs, or user group IDs. Ensure that the token is securely generated and managed to prevent unauthorized access to shared state.
+
+A token in the format of a client token, a UUID such as `str(uuid.uuid4())` or a signed client token, links to that client's own state. Under the default `REFLEX_SESSION_TOKEN_MODE=enforce`, linking to one that the session does not own raises `SessionAuthorizationError`. Give a shared token another form, for example `f"room-{uuid.uuid4()}"`.
 ```
 
 ```md alert warning

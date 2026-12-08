@@ -7038,7 +7038,8 @@ async def test_shared_state_link_to_client_token_needs_its_session(
     """A shared state link cannot reach the state of another session's client.
 
     A link to a client token reads and writes that client's instance of the
-    shared state, so enforcement applies the session check to the link.
+    shared state, so enforcement applies the session check to the link. That
+    includes a legacy unsigned UUID token, which no session owns.
 
     Args:
         monkeypatch: Environment fixture; restores root metadata.
@@ -7072,25 +7073,42 @@ async def test_shared_state_link_to_client_token_needs_its_session(
     victim = manager.create_client_token(victim_session)
     attacker = manager.create_client_token(attacker_session)
     second_tab = manager.create_client_token(attacker_session)
+    # A tab of an older Reflex, or of the off mode, has a UUID token.
+    legacy_victim = str(uuid.uuid4())
+    async with app.modify_state(
+        BaseStateToken(ident=legacy_victim, cls=DraftState),
+        session_token=SessionToken.SYSTEM,
+    ) as root_state:
+        (await root_state.get_state(DraftState)).draft = "secret"
 
-    async def link(target: str) -> None:
+    async def link(target: str) -> str:
         """Link the attacker's shared state to a target, as its own session.
 
         Args:
             target: The token to link to.
+
+        Returns:
+            The draft of the linked state.
         """
         async with app.modify_state(
             BaseStateToken(ident=attacker, cls=DraftState),
             session_token=attacker_session,
         ) as root_state:
-            await (await root_state.get_state(DraftState))._link_to(target)
+            linked = await (await root_state.get_state(DraftState))._link_to(target)
+            return linked.draft
 
-    await link("room")
-    await link(second_tab)
+    assert await link("room") == ""
+    assert await link(second_tab) == ""
     if mode == "enforce":
-        with pytest.raises(exceptions.SessionAuthorizationError) as error:
-            await link(victim)
-        assert str(error.value) == "The session does not authorize this client token."
+        for target in (legacy_victim, legacy_victim.upper(), victim):
+            with pytest.raises(exceptions.SessionAuthorizationError) as error:
+                await link(target)
+            assert str(error.value) == (
+                f"Cannot link {DraftState.get_full_name()} to a client token that "
+                "this session does not own. A client token, signed or a UUID, links to that "
+                "client's own state: give a shared token another form, such as "
+                "'room-' and an id."
+            )
         # The rejected link leaves the earlier link in place.
         async with app.modify_state(
             BaseStateToken(ident=second_tab, cls=DraftState),
@@ -7100,7 +7118,8 @@ async def test_shared_state_link_to_client_token_needs_its_session(
             # The test client has no socket, so its router token is empty.
             assert linked._linked_from == {""}
     else:
-        await link(victim)
+        assert await link(victim) == ""
+        assert await link(legacy_victim) == "secret"
     await asyncio.gather(*UPDATE_OTHER_CLIENT_TASKS)
 
 

@@ -26,6 +26,12 @@ logger = logging.getLogger(__name__)
 _SESSION_KEY_PURPOSE = b"reflex-session"
 _SID = re.compile(r"[0-9a-f]{32}\Z")
 _CLIENT_TOKEN = re.compile(r"([0-9a-f]{32})\.([0-9a-f]{32})\Z")
+# A signed client token, or the UUID token of a tab of an older Reflex or of
+# the off mode, in any letter case.
+_ANY_CLIENT_TOKEN = re.compile(
+    r"[0-9a-f]{32}\.[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",
+    re.IGNORECASE,
+)
 _BASE64URL = re.compile(r"[A-Za-z0-9_-]+\Z")
 _AUTH_CACHE_SIZE = 128
 # Seconds that a credential sent over a socket stays exchangeable for a cookie.
@@ -87,6 +93,22 @@ def is_client_token(value: str) -> bool:
         Whether the value is a nonce with an authentication tag.
     """
     return _CLIENT_TOKEN.fullmatch(value) is not None
+
+
+def may_be_client_token(value: str) -> bool:
+    """Check whether a value may be the token of a client's own state.
+
+    Besides session-bound client tokens, this matches the unsigned UUID tokens
+    of older Reflex versions and of the off mode, whose states the state
+    manager may still hold.
+
+    Args:
+        value: The value to check.
+
+    Returns:
+        Whether the value has the format of a signed or a legacy client token.
+    """
+    return _ANY_CLIENT_TOKEN.fullmatch(value) is not None
 
 
 def ensure_secret_key() -> str:

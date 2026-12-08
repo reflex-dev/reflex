@@ -181,7 +181,9 @@ with a non-secret `id`, `issued_at`, `expires_at`, and
 `app.modify_state`, event enqueueing, and chained events use the session of
 the current event or request. Under `enforce`, a handler cannot change the
 state of another session, or link an `rx.SharedState` to a client token that
-another session owns.
+another session owns. A link to a UUID, the unsigned token format of older
+Reflex versions and of the `off` mode, is rejected too, because no session
+owns one. Give a shared token another form, such as `room-` and an id.
 
 Code outside any request or event has no session, so under `enforce` it raises
 `SessionAuthorizationError` for a client token. That is code in a plain

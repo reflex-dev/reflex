@@ -11,11 +11,11 @@ from reflex_base.constants import ROUTER_DATA, ROUTER_VARS
 from reflex_base.event import Event, get_hydrate_event
 from reflex_base.event.context import EventContext
 from reflex_base.registry import RegistrationContext
-from reflex_base.session import SessionToken, authorize, is_client_token
+from reflex_base.session import SessionToken, authorize, may_be_client_token
 from reflex_base.state.delta import _suppress_delta_recording
 from reflex_base.state.proxy import _forget_tree_lock
 from reflex_base.state.token import BaseStateToken
-from reflex_base.utils.exceptions import ReflexRuntimeError
+from reflex_base.utils.exceptions import ReflexRuntimeError, SessionAuthorizationError
 from reflex_base.vars.base import _owner_state
 
 from reflex.state import BaseState, OnLoadInternalState, State, _override_base_method
@@ -244,6 +244,8 @@ class SharedStateBaseInternal(State):
 
         Raises:
             ReflexRuntimeError: If linking fails or token is invalid.
+            SessionAuthorizationError: If the token may be the client token of
+                another session.
         """
         if not token:
             msg = "Cannot link shared state to empty token."
@@ -253,10 +255,21 @@ class SharedStateBaseInternal(State):
             raise ReflexRuntimeError(msg)
         if self._linked_to == token:
             return self  # already linked to this token
-        if is_client_token(token):
-            # A link to a client token reaches that client's own state. Check
-            # before the earlier link changes, so a rejected link keeps it.
-            authorize(EventContext.get().session_token, token)
+        if may_be_client_token(token):
+            # A link to a client token reaches that client's own state. A legacy
+            # UUID token is not signed, so enforcement rejects it for any
+            # session. Check before the earlier link changes, so a rejected link
+            # keeps it.
+            try:
+                authorize(EventContext.get().session_token, token)
+            except SessionAuthorizationError:
+                msg = (
+                    f"Cannot link {self.get_full_name()} to a client token that "
+                    "this session does not own. A client token, signed or a UUID, "
+                    "links to that client's own state: give a shared token another "
+                    "form, such as 'room-' and an id."
+                )
+                raise SessionAuthorizationError(msg) from None
         if self._linked_to and self._linked_to != token:
             # Disassociate from previous linked token since unlink will not be called.
             self._linked_from.discard(self.rx_router_session.client_token)
