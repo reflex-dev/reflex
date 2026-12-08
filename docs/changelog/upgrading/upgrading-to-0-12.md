@@ -1,6 +1,6 @@
 ---
 title: "Upgrading to Reflex 0.12"
-meta_description: "Changes to review when upgrading an app from Reflex 0.11 to 0.12, with the fix for each: browser sessions, state locks in background tasks, HTTPX2, form data by name, mixin vars, computed var initial values, event results, Plotly.js 4 and reflex-enterprise 0.9.14."
+meta_description: "Changes to review when upgrading an app from Reflex 0.11 to 0.12, with the fix for each: browser sessions, state locks in background tasks, HTTPX2, form data by name, mixin vars, computed var initial values, event results, Plotly.js 4, reflex-enterprise 0.9.15 and xy 0.0.10."
 ---
 
 # Upgrading to Reflex 0.12
@@ -15,13 +15,13 @@ Before you deploy:
 
 - Set `REFLEX_SECRET_KEY` on every backend worker and replica, to a random value of at least 32 bytes. Without it, each `reflex run` signs cookies with a temporary key, so every restart resets the state of all tabs, and replicas reject each other's sessions. Generate one with `python -c "import secrets; print(secrets.token_hex(32))"`. A key shorter than 32 bytes fails at startup.
 - Route `/_reflex/session` to the backend in your reverse proxy, as you route `/_event` and `/_upload`. Without it, the browser never stores the cookie, and each reload starts with fresh state.
-- Serve a production app over HTTPS. Its session cookie is marked `Secure`, so a production app reached over plain HTTP on another host, such as an intranet tool, a docker-compose stack on a LAN or a test VM, starts with fresh state on every reload, and every `rx.upload` returns 403. Neither the server log nor the browser console says that the cookie was refused. In development, `reflex run` sends a plain `SameSite=Lax` cookie when `api_url` is an HTTP address of another host, so an app opened from another machine by its LAN address works once `api_url` is set to that address.
+- Serve a production app over HTTPS. A page served over plain HTTP, such as an intranet tool on a LAN address, a docker-compose stack or a test VM, or `localhost` in Safari, keeps its session through a second cookie without `Secure` or the `__Host-` prefix, with `SameSite=Lax` ([#8132](https://github.com/reflex-dev/reflex/pull/8132)). Cross-site iframes do not get that cookie, and each backend worker logs a warning the first time a page on a host other than a loopback address uses it. See [Origins, cookies, and embedding](/docs/api-routes/sessions/#origins,-cookies,-and-embedding).
 - Serve each copy of an app on its own hostname. The session cookie is named after `app_name`, and cookies ignore ports, so two copies of one app on one host, such as staging and production, or two development checkouts, share a session cookie and reset each other's state on every reload. Give each copy a hostname of its own, such as `staging.example.com`, or `localhost` and `127.0.0.1` in development. Two different apps are not affected.
 - Raise `session_token_max_age` in `rx.Config` for tabs that stay open for more than a week, such as kiosks and wall dashboards. A session ends at that age, seven days after it was first issued by default, however often the tab renews its cookie, and the open tab then loses its state without a notice.
 
 Change your code:
 
-- Server code that changes the state of another client, such as a broadcast or a webhook that calls `app.modify_state`, or that enqueues an event for it, raises `SessionAuthorizationError`. Pass `session_token=SessionToken.SYSTEM` from code you trust, as in the example below, and never for a client token a request supplies. Lifespan tasks already run with `SessionToken.SYSTEM`, so they need no change.
+- Server code that changes the state of another client, such as a broadcast or a webhook that calls `app.modify_state`, or that enqueues an event for it, raises `SessionAuthorizationError`. So does such code outside any request or event, such as in a plain thread, an executor, or a worker script that does not run the server ([#8141](https://github.com/reflex-dev/reflex/pull/8141), [#8156](https://github.com/reflex-dev/reflex/pull/8156)); `asyncio.create_task` and `asyncio.to_thread` keep the session of the code that starts them. Pass `session_token=SessionToken.SYSTEM` from code you trust, as in the example below, and never for a client token a request supplies. Lifespan tasks, and the tasks they start with `asyncio.create_task` or `asyncio.to_thread`, already run with `SessionToken.SYSTEM`, so they need no change. See [Server-side state access](/docs/api-routes/sessions/#server-side-state-access).
 - A client that is not a browser creates a session with a JSON `POST` to `/_reflex/session` and sends the cookie it receives on later requests. A custom Socket.IO client sends the client token as `auth={"token": client_token}` together with that cookie ([#8089](https://github.com/reflex-dev/reflex/pull/8089)). The backend no longer reads `?token=` from the socket URL, where proxies and access logs recorded it: a client that only sends it there gets a new client token and fresh state on every connect.
 - The browser keeps the client token in `sessionStorage` under `reflex:<websocket URL>:token`, such as `reflex:ws://localhost:8000/_event:token`, instead of `token`. A tab opened after the upgrade has no `sessionStorage.token`, and a tab that was open during it keeps the old key with a stale value. Code that runs inside the app, such as an `rx.call_script` script or a custom component, calls `getToken()` from `utils/state.js`, which reads the new key and falls back to the old one. An end-to-end test cannot reach that module, so it reads the new key: `sessionStorage.getItem(Object.keys(sessionStorage).find((key) => key.endsWith(":token")))`.
 
@@ -188,13 +188,25 @@ JavaScript that awaited a trigger's callback is affected: on 0.11 the promise re
 
 ## Upgrading reflex-enterprise
 
-Upgrade reflex-enterprise to 0.9.14 together with Reflex 0.12. Its requirement on `reflex` does not move it forward on its own, so name both:
+Upgrade reflex-enterprise to 0.9.15 together with Reflex 0.12. Its requirement on `reflex` does not move it forward on its own, so name both:
 
 ```bash
-pip install -U "reflex==0.12.0" "reflex-enterprise==0.9.14"
+pip install -U "reflex==0.12.0" "reflex-enterprise==0.9.15"
 ```
 
-0.9.14 keeps the [Event Handler API](/docs/enterprise/event-handler-api/) and MCP, including MCP OAuth, working under enforced browser sessions: each API token and MCP grant is bound to a signed Reflex session, so every backend needs the same `REFLEX_SECRET_KEY`, and API tokens and grants issued before the upgrade stop working once. Clients request a new API token or re-run the authorization flow. The [Signing key](/docs/enterprise/mcp/deployment/#signing-key) section covers an unset key, key rotation, and the Redis keys to delete before rolling back to an earlier enterprise release.
+Since 0.9.14, reflex-enterprise keeps the [Event Handler API](/docs/enterprise/event-handler-api/) and MCP, including MCP OAuth, working under enforced browser sessions: each API token and MCP grant is bound to a signed Reflex session, so every backend needs the same `REFLEX_SECRET_KEY`, and API tokens and grants issued before the upgrade stop working once. Clients request a new API token or re-run the authorization flow. The [Signing key](/docs/enterprise/mcp/deployment/#signing-key) section covers an unset key, key rotation, and the Redis keys to delete before rolling back to an earlier enterprise release.
+
+0.9.15 also fixes three things that broke on 0.12: AG Grid `ModelWrapper`, `ModelWrapperSSRM` and other grids that load rows from a datasource stayed empty when the backend is on another origin than the page, as under `reflex run` in development; the `ModelWrapper` add dialog left out a ticked boolean column; and `queue_event` on an MCP upload handler failed because the state was read-only.
+
+## Upgrading xy
+
+Apps that chart with xy's Reflex integration need xy 0.0.10 or later with Reflex 0.12 ([xy#560](https://github.com/reflex-dev/xy/pull/560)). Earlier releases cannot build a chart token from the new session-bound client tokens, so a state with an `@rxy.data` or `@rxy.figure` var raises `ValueError` (`cannot build a valid xyd1 token`, or `xyv1` for a figure), and the page never hydrates:
+
+```bash
+pip install -U "xy[reflex]>=0.0.10"
+```
+
+xy 0.0.10 also gives `line_chart` and `area_chart` a shared-x tooltip by default; pass `xy.tooltip(mode="nearest")` to keep the previous one.
 
 ## Deprecations
 
