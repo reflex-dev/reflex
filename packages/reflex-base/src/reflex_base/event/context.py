@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import dataclasses
 import functools
 import logging
 import os
+import sys
+import threading
 import weakref
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
@@ -534,3 +537,45 @@ class EventContext(BaseContext):
             One future per event, each resolving to its handler's return value.
         """
         return await self.enqueue_impl(self.token, *event)
+
+
+_start_thread = threading.Thread.start
+
+
+def _start_thread_without_event_context(self: threading.Thread) -> None:
+    """Start a thread that inherits every contextvar of its starter but the EventContext.
+
+    Where a new thread starts with a copy of the contextvars of the code that
+    starts it (``sys.flags.thread_inherit_context``, the default on
+    free-threaded builds), a thread or an executor's worker started during a
+    request or a lifespan task would keep that session for its whole life, and
+    authorize it for all the work it runs later. Without the EventContext, the
+    code in such a thread has no session, as on every other build. A thread
+    given a context runs in that context.
+
+    Args:
+        self: The thread to start.
+    """
+    if EventContext._context_var.get(None) is None:
+        _start_thread(self)
+    else:
+        contextvars.Context().run(_start_thread_in, self, contextvars.copy_context())
+
+
+def _start_thread_in(thread: threading.Thread, inherited: contextvars.Context) -> None:
+    """Set the inherited contextvars but the EventContext here, then start a thread.
+
+    Args:
+        thread: The thread to start.
+        inherited: The context of the code that starts the thread.
+    """
+    event_context = EventContext._context_var
+    for var, value in inherited.items():
+        if var is not event_context:
+            var.set(value)
+    _start_thread(thread)
+
+
+# The flag exists from Python 3.14; before it, threads start with an empty context.
+if getattr(sys.flags, "thread_inherit_context", False):
+    threading.Thread.start = _start_thread_without_event_context
